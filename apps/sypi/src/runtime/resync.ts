@@ -10,26 +10,38 @@ export function createResync(read: () => Promise<void>): {
   exclusive: <T>(selection: () => Promise<T>) => Promise<T>;
 } {
   let reading: Promise<void> | undefined;
-  let looping: Promise<void> | undefined;
+  let looping = false;
   let selecting = 0;
   let again = false;
-  const resync = (): Promise<void> => {
-    again = true;
-    looping ??= (async () => {
-      try {
-        // `selecting` is changed by `exclusive` while a read is awaited.
-        // eslint-disable-next-line no-unmodified-loop-condition
-        while (again && selecting === 0) {
-          again = false;
+  // Requests no read has begun for yet; a selection in progress leaves them here until its follow-up read.
+  let waiting: { done: () => void; fail: (error: unknown) => void }[] = [];
+  const run = (): void => {
+    if (looping) return;
+    looping = true;
+    void (async () => {
+      // `selecting` is changed by `exclusive` while a read is awaited.
+      // eslint-disable-next-line no-unmodified-loop-condition
+      while (again && selecting === 0) {
+        again = false;
+        const covered = waiting;
+        waiting = [];
+        try {
           reading = read();
           await reading;
-          reading = undefined;
+          for (const { done } of covered) done();
+        } catch (error) {
+          for (const { fail } of covered) fail(error);
         }
-      } finally {
-        looping = undefined;
+        reading = undefined;
       }
+      looping = false;
     })();
-    return looping;
+  };
+  const resync = (): Promise<void> => {
+    again = true;
+    const settled = new Promise<void>((done, fail) => waiting.push({ done, fail }));
+    run();
+    return settled;
   };
   const exclusive = async <T>(selection: () => Promise<T>): Promise<T> => {
     selecting++;
@@ -38,7 +50,7 @@ export function createResync(read: () => Promise<void>): {
       return await selection();
     } finally {
       selecting--;
-      if (selecting === 0 && again) void resync();
+      if (selecting === 0) run();
     }
   };
   return { resync, exclusive };
