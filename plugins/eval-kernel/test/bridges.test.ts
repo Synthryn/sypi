@@ -219,3 +219,106 @@ describe("bridges inside a JavaScript cell", () => {
     }
   });
 });
+
+const recorder = () => {
+  const calls: { name: unknown; args: unknown }[] = [];
+  const run = (async (effect: { kind: string; [key: string]: unknown }) => {
+    if (effect.kind === "tool.catalog")
+      return {
+        status: "completed",
+        value: { tools: ["command", "read", "write", "wait"].map((name) => ({ name })) },
+      };
+    calls.push({ name: effect["name"], args: JSON.parse(String(effect["argumentsJson"])) });
+    return { status: "completed", value: { status: "completed", text: "ok" } };
+  }) as Parameters<typeof createBridge>[1];
+  return { calls, run };
+};
+describe("cell helpers sh, read, write, output and wait", () => {
+  const expected = [
+    {
+      name: "command",
+      args: {
+        executable: "/bin/sh",
+        argv: ["-c", "ls"],
+        cwd: ".",
+        why: "cell sh()",
+        background: null,
+        interactive: null,
+        timeoutSeconds: 5,
+        nonInteractive: null,
+      },
+    },
+    { name: "read", args: { path: "a", range: { offset: 2, length: 10 } } },
+    { name: "read", args: { path: "a", range: null } },
+    {
+      name: "write",
+      args: { path: "b", mode: "create", expectedRevision: "target-absent", content: "x" },
+    },
+    {
+      name: "write",
+      args: { path: "b", mode: "replace", expectedRevision: "sha256:r", content: "y" },
+    },
+    { name: "read", args: { path: "@jobs/j1/streams/stderr", range: null } },
+    { name: "wait", args: { jobs: ["j1"], timeoutSeconds: 3, until: "all" } },
+    { name: "wait", args: { jobs: null, timeoutSeconds: null, until: null } },
+  ];
+  const sources = {
+    python: [
+      'sh("ls", timeout=5)',
+      'read("a", 2, 10)',
+      'read("a")',
+      'write("b", "x")',
+      'write("b", "y", revision="sha256:r")',
+      'output("j1", "stderr")',
+      'wait(["j1"], timeout=3, until="all")',
+      "wait()",
+    ].join("\n"),
+    javascript: `(async () => {
+      await sh("ls", { timeout: 5 });
+      await read("a", { offset: 2, limit: 10 });
+      await read("a");
+      await write("b", "x");
+      await write("b", "y", { revision: "sha256:r" });
+      await output("j1", { stream: "stderr" });
+      await wait({ jobs: ["j1"], timeout: 3, until: "all" });
+      await wait();
+    })()`,
+  } as const;
+
+  for (const language of ["python", "javascript"] as const) {
+    it(`sends the tool bridge's arguments and is refused without bridgeTools (${language})`, async () => {
+      const launch = launchFor(language, DEFAULTS, cwd);
+      if ("problem" in launch) throw new Error(launch.problem);
+      const kernel = new Kernel(language);
+      const base = {
+        timeoutMs: 15000,
+        maxOutputBytes: 4000,
+        maxRows: 50,
+        maxColumns: 20,
+        launch,
+        idleMs: 0,
+        code: sources[language],
+      };
+      try {
+        const seen = recorder();
+        const open = await kernel.run({
+          ...base,
+          bridge: createBridge(on, seen.run, "r", noSpend()),
+        });
+        expect(open.error ?? "").toBe("");
+        expect(seen.calls).toEqual(expected);
+        const shut = recorder();
+        const refused = await kernel.run({
+          ...base,
+          code: language === "python" ? 'sh("ls")' : '(async () => sh("ls"))()',
+          bridge: createBridge({ ...on, bridgeTools: false }, shut.run, "r", noSpend()),
+        });
+        expect(refused.ok).toBe(false);
+        expect(refused.error).toMatch(/tool is off/);
+        expect(shut.calls).toEqual([]);
+      } finally {
+        await kernel.stop();
+      }
+    });
+  }
+});

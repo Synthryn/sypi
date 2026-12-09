@@ -46,6 +46,7 @@ JavaScript cells run in one shared context with `require`, `fetch`, `console`, `
 Off by default. With `bridges` on, a cell can call, in Python (JavaScript the same, awaited inside an async function):
 
 - `tool.<name>(...)` or `tool["name"](...)`: runs one of the session's tools with the arguments you pass (keywords or one dict). It goes through the normal nested-tool path, so it needs the same grants and approvals as the model's own call; a cell never gets more than the session has and cannot grant itself anything. A denied call raises `BridgeError`.
+- `sh(command, timeout=None)`, `read(path, offset=0, limit=None)`, `write(path, content, revision=None)`, `output(job, stream=None)` and `wait(jobs=None, timeout=None, until=None)` (JavaScript: options object after the positional arguments): thin wrappers over `tool.command` (`/bin/sh -c`), `read` (byte window), `write` (creates; pass a revision from `read` to replace), `read` of `@jobs/<id>` and `wait`. They are tool calls, so `bridgeTools`, the call limit and the approvals apply exactly as for `tool.<name>()`.
 - `agent(prompt, role=None)` and `workpool(prompts)`: run subagents (the package's `worker` role) and return their text; `workpool` runs the prompts at most `bridgeConcurrency` at a time.
 - `completion(prompt, role=None)`: one background model call, returns text.
 - `judge(question, subject)` returns `{verdict, reason}`; `judge_batch(items)` does it for many.

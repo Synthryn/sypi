@@ -146,7 +146,35 @@ def completion(prompt, role=None, max_tokens=None):
     return _call("completion", {"prompt": prompt, "role": role, "maxTokens": max_tokens})
 
 
-_ns.update(tool=_Tools(), agent=agent, workpool=workpool, judge=judge, judge_batch=judge_batch, completion=completion, BridgeError=BridgeError)
+def _tool(name, **arguments):
+    return _call("tool", {"name": name, "arguments": arguments})
+
+
+def sh(command, timeout=None):
+    # Same call as tool.command: the grant and approval of the session's command tool apply.
+    return _tool("command", executable="/bin/sh", argv=["-c", command], cwd=".", why="cell sh()", background=None, interactive=None, timeoutSeconds=timeout, nonInteractive=None)
+
+
+def read(path, offset=0, limit=None):
+    # offset and limit are bytes, like the read tool's range.
+    window = None if offset == 0 and limit is None else {"offset": offset, "length": limit or 65536}
+    return _tool("read", path=path, range=window)
+
+
+def write(path, content, revision=None):
+    # Creates the file; pass the current revision (from read) to replace one.
+    return _tool("write", path=path, mode="create" if revision is None else "replace", expectedRevision=revision or "target-absent", content=content)
+
+
+def output(job, stream=None):
+    return _tool("read", path="@jobs/" + str(job) + ("/streams/" + stream if stream else ""), range=None)
+
+
+def wait(jobs=None, timeout=None, until=None):
+    return _tool("wait", jobs=None if jobs is None else list(jobs), timeoutSeconds=timeout, until=until)
+
+
+_ns.update(tool=_Tools(), sh=sh, read=read, write=write, output=output, wait=wait, agent=agent, workpool=workpool, judge=judge, judge_batch=judge_batch, completion=completion, BridgeError=BridgeError)
 
 
 def _figures():
@@ -296,8 +324,20 @@ function call(op, args) {
 const tool = new Proxy({}, {
   get: (_, name) => (typeof name !== "string" || name === "then" ? undefined : (args) => call("tool", { name, arguments: args || {} })),
 });
+const runTool = (name, arguments_) => call("tool", { name, arguments: arguments_ });
 const bridges = {
   tool,
+  // Same calls as tool.command, read, write and wait; offset and limit are bytes.
+  sh: (command, opts = {}) =>
+    runTool("command", { executable: "/bin/sh", argv: ["-c", command], cwd: ".", why: "cell sh()", background: null, interactive: null, timeoutSeconds: opts.timeout ?? null, nonInteractive: null }),
+  read: (path, opts = {}) => {
+    const { offset = 0, limit } = opts;
+    return runTool("read", { path, range: offset === 0 && limit === undefined ? null : { offset, length: limit ?? 65536 } });
+  },
+  write: (path, content, opts = {}) =>
+    runTool("write", { path, mode: opts.revision ? "replace" : "create", expectedRevision: opts.revision || "target-absent", content }),
+  output: (job, opts = {}) => runTool("read", { path: "@jobs/" + job + (opts.stream ? "/streams/" + opts.stream : ""), range: null }),
+  wait: (opts = {}) => runTool("wait", { jobs: opts.jobs ?? null, timeoutSeconds: opts.timeout ?? null, until: opts.until ?? null }),
   BridgeError,
   agent: (prompt, opts = {}) => call("agent", { prompt, role: opts.role }),
   workpool: (tasks, opts = {}) => call("workpool", { tasks, concurrency: opts.concurrency, role: opts.role }),
