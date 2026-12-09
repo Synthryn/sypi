@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configFile, type Host } from "./hosts.ts";
 import type { Settings } from "./state.ts";
@@ -92,6 +93,40 @@ export interface RunResult {
 }
 
 /**
+ * Private directory for shared connections. Short and fixed because a socket path is limited to about
+ * 104 bytes; refused (no sharing) when another user owns it or others can enter it.
+ */
+function controlDir(): string {
+  const dir = `/tmp/sypi-ssh-${process.getuid?.() ?? 0}`;
+  try {
+    mkdirSync(dir, { mode: 0o700, recursive: true });
+    const stat = lstatSync(dir);
+    return stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0
+      ? dir
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Reuse one connection per host for a minute. ssh keeps the first value it reads, so the user's own
+ * config comes first through `Include` and any Control* options it sets win over these defaults.
+ */
+function sharedConfig(userConfig: string): string {
+  const dir = controlDir();
+  if (dir === "") return userConfig;
+  const text = `${userConfig === "/dev/null" ? "" : `Include "${userConfig}"\n`}Host *\n  ControlMaster auto\n  ControlPath ${dir}/%C\n  ControlPersist 60\n`;
+  const path = join(dir, `config-${createHash("sha256").update(text).digest("hex").slice(0, 16)}`);
+  try {
+    if (!existsSync(path)) writeFileSync(path, text, { mode: 0o600 });
+    return path;
+  } catch {
+    return userConfig;
+  }
+}
+
+/**
  * ssh reads the same config the panel lists: `-F` the alternate path, else the file under `home`
  * when it exists, else `/dev/null` so ssh never falls back to the passwd home's config. ssh finds
  * `~` through the passwd entry, not HOME, so known_hosts is pinned under `home` explicitly (identity
@@ -99,9 +134,11 @@ export interface RunResult {
  */
 export function sshArgs(host: Host, settings: Settings, remote: string, home = ""): string[] {
   const file = configFile(settings.configPath, home);
+  const userConfig =
+    file !== "" && (settings.configPath !== "" || existsSync(file)) ? file : "/dev/null";
   return [
     "-F",
-    file !== "" && (settings.configPath !== "" || existsSync(file)) ? file : "/dev/null",
+    settings.multiplexing ? sharedConfig(userConfig) : userConfig,
     ...(home === "" ? [] : ["-o", `UserKnownHostsFile=${join(home, ".ssh", "known_hosts")}`]),
     "-T",
     "-o",

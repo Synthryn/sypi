@@ -65,16 +65,17 @@ the reason). No new host, destination or consent is involved; `address-write` as
 
 Type `<name> <value>` in the panel's setting box. An empty value resets text settings.
 
-| Name             | Default | Meaning                                                                                   |
-| ---------------- | ------- | ----------------------------------------------------------------------------------------- |
-| `sshPath`        | `ssh`   | executable (a bare name is looked up on `/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin`) |
-| `configPath`     | empty   | alternate ssh config file instead of `~/.ssh/config`                                      |
-| `agentSocket`    | empty   | `SSH_AUTH_SOCK` for ssh; wins over the agent below                                        |
-| `useAgent`       | off     | `on` lets ssh use the agent socket SyPi was started with (the panel button does the same) |
-| `connectTimeout` | 10      | seconds, 1-120                                                                            |
-| `execTimeout`    | 30      | default command timeout, 1-600                                                            |
-| `maxTimeout`     | 300     | ceiling for a requested `timeoutSeconds`, 1-600                                           |
-| `maxOutput`      | 16000   | stdout bytes returned, 1000-20000                                                         |
+| Name             | Default | Meaning                                                                                                                            |
+| ---------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `sshPath`        | `ssh`   | executable (a bare name is looked up on `/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin`)                                          |
+| `configPath`     | empty   | alternate ssh config file instead of `~/.ssh/config`                                                                               |
+| `agentSocket`    | empty   | `SSH_AUTH_SOCK` for ssh; wins over the agent below                                                                                 |
+| `useAgent`       | off     | `on` lets ssh use the agent socket SyPi was started with (the panel button does the same)                                          |
+| `multiplexing`   | on      | reuse one connection per host for 60 s (`ControlMaster`, sockets in `/tmp/sypi-ssh-<uid>`); Control options in your ssh config win |
+| `connectTimeout` | 10      | seconds, 1-120                                                                                                                     |
+| `execTimeout`    | 30      | default command timeout, 1-600                                                                                                     |
+| `maxTimeout`     | 300     | ceiling for a requested `timeoutSeconds`, 1-600                                                                                    |
+| `maxOutput`      | 16000   | stdout bytes returned, 1000-20000                                                                                                  |
 
 ## Limits
 

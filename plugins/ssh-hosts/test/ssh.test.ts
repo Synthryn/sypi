@@ -1,16 +1,24 @@
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { execRemote, lsRemote, readRemote, runSsh, sshArgs } from "../src/ssh.ts";
 import { fakeSsh, host, scratch, settings } from "./helpers.ts";
 
 const root = scratch("runner");
 const fake = fakeSsh(join(root, "bin"));
-const config = settings({ sshPath: fake.path });
+const config = settings({ sshPath: fake.path, multiplexing: false });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const args = (configPath: string, given = "") =>
-  sshArgs(host("box"), settings({ configPath }), "true", given).slice(0, 4);
+  sshArgs(host("box"), settings({ configPath, multiplexing: false }), "true", given).slice(0, 4);
 
 const run = (remote: { text: string }, options: Partial<Parameters<typeof runSsh>[3]> = {}) =>
   runSsh(host("box"), config, remote.text, { timeoutMs: 10000, outputBytes: 16000, ...options });
@@ -44,6 +52,20 @@ describe("command line", () => {
     ]);
     expect(added?.slice(added.indexOf("-p"))).toEqual(["-p", "2222", "--", "me@10.0.0.2", "true"]);
     expect(config1?.join(" ")).not.toMatch(/-A\b|ForwardAgent/u);
+  });
+
+  it("shares connections through a private config that lets the user's own Control options win", () => {
+    const user = join(root, "user-config");
+    writeFileSync(user, "Host *\n  ControlPath none\n");
+    const file = sshArgs(host("box"), settings({ configPath: user }), "true")[1] ?? "";
+    expect(statSync(dirname(file)).mode & 0o077).toBe(0);
+    expect(statSync(file).mode & 0o077).toBe(0);
+    const text = readFileSync(file, "utf8");
+    expect(text.indexOf(`Include "${user}"`)).toBe(0);
+    expect(text).toMatch(/ControlMaster auto[\s\S]*ControlPersist 60/u);
+    const bare = sshArgs(host("box"), settings(), "true")[1] ?? "";
+    expect(readFileSync(bare, "utf8")).not.toContain("Include");
+    expect(sshArgs(host("box"), settings({ multiplexing: false }), "true")[1]).toBe("/dev/null");
   });
 
   it("reads the config the panel lists: alternate path, default under the home, else nothing", () => {

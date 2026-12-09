@@ -8,6 +8,8 @@ export interface Settings {
   agentSocket: string;
   /** The user allowed ssh to use the agent socket the host offered (off until they say so). */
   useAgent: boolean;
+  /** Reuse one connection per host for a minute (ControlMaster), on by default. */
+  multiplexing: boolean;
   connectTimeout: number;
   execTimeout: number;
   maxTimeout: number;
@@ -61,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   configPath: "",
   agentSocket: "",
   useAgent: false,
+  multiplexing: true,
   connectTimeout: 10,
   execTimeout: 30,
   maxTimeout: 300,
@@ -75,6 +78,7 @@ const SETTING_SPECS: Record<keyof Settings, Spec> = {
   configPath: { kind: "text", max: 1024 },
   agentSocket: { kind: "text", max: 1024 },
   useAgent: { kind: "flag" },
+  multiplexing: { kind: "flag" },
   connectTimeout: { kind: "int", min: 1, max: 120 },
   execTimeout: { kind: "int", min: 1, max: 600 },
   maxTimeout: { kind: "int", min: 1, max: 600 },
@@ -163,11 +167,13 @@ export function parseState(value: unknown): State {
       : DEFAULT_SETTINGS[key];
   };
   const agent = settings["useAgent"];
+  const shared = settings["multiplexing"];
   state.settings = {
     sshPath: text("sshPath"),
     configPath: text("configPath"),
     agentSocket: text("agentSocket"),
     useAgent: typeof agent === "boolean" ? agent : DEFAULT_SETTINGS.useAgent,
+    multiplexing: typeof shared === "boolean" ? shared : DEFAULT_SETTINGS.multiplexing,
     connectTimeout: whole("connectTimeout"),
     execTimeout: whole("execTimeout"),
     maxTimeout: whole("maxTimeout"),
