@@ -8,6 +8,8 @@ import http from "node:http";
 
 const SCRIPTS = JSON.parse(process.env.QUALIFY_SCRIPTS ?? "{}");
 const PORT = Number(process.env.QUALIFY_MODEL_PORT ?? 1234);
+// The launcher holds our stdin: when it dies (even by SIGKILL) the pipe closes and we go with it.
+process.stdin.on("close", () => process.exit(0)).resume();
 const log = (...parts) => process.stderr.write(`${parts.join(" ")}\n`);
 // QUALIFY_SYSTEM_MARK: log (as `SYS`) each place in the request body that contains this text,
 // so a scenario can prove a plugin's request hook reached the model.

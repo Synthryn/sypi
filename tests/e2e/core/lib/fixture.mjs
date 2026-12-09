@@ -121,7 +121,7 @@ export async function createFixture(
     writeFileSync(join(fixture.home, "config", "settings.toml"), settingsText);
     mkdirSync(fixture.workspace, { recursive: true });
   } catch (error) {
-    for (const stop of cleanups) stop();
+    await Promise.allSettled(cleanups.map(async (stop) => stop()));
     throw error;
   }
 
@@ -162,8 +162,9 @@ export async function createFixture(
   };
 
   fixture.dispose = async ({ keep = false } = {}) => {
-    for (const session of sessions) await session.close();
-    for (const stop of cleanups) stop();
+    // Every helper is stopped even when a session fails to close.
+    await Promise.allSettled(sessions.map(async (session) => session.close()));
+    await Promise.allSettled(cleanups.map(async (stop) => stop()));
     for (const left of processesOf(root, 0)) {
       try {
         process.kill(left.pid, "SIGKILL");

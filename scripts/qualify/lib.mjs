@@ -219,9 +219,11 @@ export async function installPlugin({ plugins }, name) {
 export async function spawnHelper(file, env, ready, args = []) {
   const child = spawn(process.execPath, [...args, join(ROOT, "scripts/qualify", file)], {
     env: { ...process.env, ...env },
-    stdio: ["ignore", "ignore", "pipe"],
+    // The stdin pipe is the helper's lifeline: it exits when this process dies, however it dies.
+    stdio: ["pipe", "ignore", "pipe"],
   });
   let output = "";
+  const gone = new Promise((done) => child.once("exit", done));
   await new Promise((done, fail) => {
     child.stderr.on("data", (part) => {
       output += part;
@@ -229,7 +231,17 @@ export async function spawnHelper(file, env, ready, args = []) {
     });
     child.once("close", () => fail(new Error(`${file} exited: ${output}`)));
   });
-  return { output: () => output, stop: () => child.kill("SIGTERM") };
+  return {
+    output: () => output,
+    /** Resolves once the helper has really exited (SIGKILL after 3 s). */
+    async stop() {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      child.kill("SIGTERM");
+      const kill = setTimeout(() => child.kill("SIGKILL"), 3000);
+      await gone;
+      clearTimeout(kill);
+    },
+  };
 }
 
 /**
