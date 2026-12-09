@@ -100,7 +100,7 @@
     "concurrentGenerationWrites": false
   },
   "hostValues": ["dataDirectory", "packageSettings"],
-  "requestedCapabilities": ["model.submit", "workspace.write"],
+  "requestedCapabilities": ["model.submit", "session.compact", "workspace.write"],
   "settings": [
     {
       "id": "maxRuns",
@@ -143,6 +143,13 @@
       "help": "continue: the next run is reminded how the last answer ended; repeat: the same prompt again with no reminder; confirm: pause after each run until you type /loop continue.",
       "choices": ["continue", "repeat", "confirm"],
       "default": "continue"
+    },
+    {
+      "id": "compactBetween",
+      "kind": "boolean",
+      "label": "Compact between runs",
+      "help": "Off by default. Before each next run the chat is summarized as your compact command does, so a long loop does not fill the context. The summary costs one model call per run.",
+      "default": false
     },
     {
       "id": "ratchetEnabled",

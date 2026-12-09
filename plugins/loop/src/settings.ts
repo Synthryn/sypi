@@ -7,6 +7,8 @@ export interface Settings {
   readonly conditionTimeout: number;
   readonly checkCommand: string;
   readonly between: Between;
+  /** Compact the chat before each next run, so a long loop does not fill the context. */
+  readonly compactBetween: boolean;
   readonly ratchetEnabled: boolean;
   readonly ratchetCommand: string;
   readonly ratchetDirection: "lower" | "higher";
@@ -33,6 +35,7 @@ export function settingsOf(value: unknown): Settings {
     ratchetDirection: c["ratchetDirection"] === "higher" ? "higher" : "lower",
     ratchetMaxIterations: whole(c["ratchetMaxIterations"], 1, 100, 20),
     ratchetTimeout: whole(c["ratchetTimeout"], 1, 1800, 300),
+    compactBetween: c["compactBetween"] === true,
     between: between === "repeat" || between === "confirm" ? between : "continue",
   };
 }

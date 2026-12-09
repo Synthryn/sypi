@@ -62,6 +62,13 @@ function installProfileIdentity(value: ReturnType<ProfileDraftCatalog["admit"]>)
     : value;
 }
 
+/** The catalogue scope of one session's own history. */
+const catalogScope = (identity: PluginSessionIdentity) => ({
+  runtimeId: identity.runtimeId,
+  historyId: identity.historyId,
+  clientId: null,
+});
+
 export function installPluginHosting(ctx: RuntimeContext): void {
   ctx.setProfilePackage = setProfilePackage;
   ctx.installedForProfile = installedForProfile;
@@ -210,7 +217,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   /** What packages get beyond their own state that belongs to a session: its job table and the clients' editor. */
   function pluginSessionServices(): Pick<
     PluginHostServices,
-    "jobs" | "openFile" | "openUrl" | "dialog"
+    "jobs" | "openFile" | "openUrl" | "dialog" | "sessionControl"
   > {
     const sessionOf = (identity: PluginSessionIdentity) =>
       [...ctx.sessions.values()].find(
@@ -220,6 +227,26 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           candidate.identity.sessionId === identity.sessionId,
       );
     return {
+      sessionControl: {
+        compact: ({ identity, instructions }) => {
+          if (!sessionOf(identity)) return false;
+          ctx.contextControl.stageManual(identity.sessionId, instructions);
+          return true;
+        },
+        title: async (identity) =>
+          (await ctx.journal.getSessionMetadata(catalogScope(identity), identity))?.title ?? "",
+        rename: async ({ identity, name }) => {
+          const current = await ctx.journal.getSessionMetadata(catalogScope(identity), identity);
+          if (!current) return false;
+          const done = await ctx.journal.updateSessionMetadata(
+            catalogScope(identity),
+            identity,
+            current.revision,
+            { title: name.trim() || null, pinned: current.pinned, archived: current.archived },
+          );
+          return done.status === "updated" || done.status === "unchanged";
+        },
+      },
       jobs: ({ identity, packageId, title, stop, input }) => {
         const submissionId = randomUUID();
         const snapshot = ctx.runTools.jobs.startExternal({

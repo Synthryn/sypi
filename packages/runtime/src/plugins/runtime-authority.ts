@@ -35,6 +35,8 @@ export const effectCapabilities: readonly EffectCapability[] = [
   "model.submit",
   "model.background",
   "session.read",
+  "session.compact",
+  "session.name",
   "tool.catalog",
   "tool.nested",
   "original.read",

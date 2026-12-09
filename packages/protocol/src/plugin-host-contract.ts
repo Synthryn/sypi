@@ -286,8 +286,29 @@ export interface PluginHostToolNestedValue {
   /** The tool's result as JSON text, or why it did not run. */
   readonly text: string;
 }
+/**
+ * Compacts the session's conversation at its next request, as the person's own compact command does;
+ * nothing is sent now. `instructions` (up to 1024 characters) steer the summary. Answers `requested`, or
+ * `unavailable` when no such session is open.
+ */
+export interface PluginHostSessionCompact {
+  readonly kind: "session.compact";
+  readonly instructions?: string;
+}
+/**
+ * Reads or sets the title of the session the call belongs to. Without `name` it answers `{text}` (empty
+ * when untitled); with it the title is replaced and the answer is `requested`, or `unavailable` when the
+ * session has no saved messages yet.
+ */
+export interface PluginHostSessionName {
+  readonly kind: "session.name";
+  readonly name?: string;
+}
+
 export type PluginHostEffectSpec =
   | PluginHostSessionRead
+  | PluginHostSessionCompact
+  | PluginHostSessionName
   | PluginHostToolCatalog
   | PluginHostToolNested
   | PluginTurnEffectSpec

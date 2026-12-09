@@ -15,6 +15,7 @@ import { EffectCancellation, EffectRefusal, type EffectBackend } from "./effects
 import type { ChannelPorts } from "./channels.ts";
 import type { BackgroundModelPorts } from "./background-model.ts";
 import type { SessionReadPorts } from "./session-reads.ts";
+import type { SessionControlPorts } from "./session-control.ts";
 
 /** The session a package's call belongs to. */
 export interface PluginSessionIdentity {
@@ -71,6 +72,8 @@ export interface PluginHostServices {
   readonly background?: BackgroundModelPorts;
   /** Past sessions of a profile, for packages granted `session.read`; absent where the application keeps no history. */
   readonly sessions?: SessionReadPorts;
+  /** Compaction and title of the calling session, for packages granted `session.compact` or `session.name`. */
+  readonly sessionControl?: SessionControlPorts;
   /** What the application does for channel packages; absent where it cannot run a message as a turn. */
   readonly channels?: Pick<ChannelPorts, "deliver" | "decide" | "record" | "redact"> &
     Partial<Pick<ChannelPorts, "open" | "loopbackDevelopment">>;

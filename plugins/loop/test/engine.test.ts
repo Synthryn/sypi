@@ -30,6 +30,8 @@ function app(b: Behaviour = {}) {
   const prompts: string[] = [];
   const cancelled: string[] = [];
   const checked: string[][] = [];
+  /** How many runs had been made when each compaction was requested. */
+  const compactions: number[] = [];
   const answers = [...(b.answers ?? [])];
   const verdicts = [...(b.checks ?? [])];
   let now = 1_000_000;
@@ -45,6 +47,10 @@ function app(b: Behaviour = {}) {
       cancelled.push(String(params["actionId"]));
       release?.();
       return { status: "accepted" };
+    }
+    if (last["kind"] === "session.compact") {
+      compactions.push(prompts.length);
+      return { status: "completed", value: { status: "requested" } };
     }
     if (last["admission"] !== "read-only") throw new Error("a loop run must be read-only");
     prompts.push(last["text"] as string);
@@ -76,6 +82,7 @@ function app(b: Behaviour = {}) {
     prompts,
     cancelled,
     checked,
+    compactions,
     signal,
     tick: (ms: number) => void (now += ms),
     run: (text: string, s = new AbortController().signal) => loop.invoke("occ", scope, text, s),
@@ -187,4 +194,13 @@ it("runs a real check: exit 0 passes, exit 1 fails, a hang is stopped, a missing
   );
   // The shell's `;` is only an argument: nothing after it runs.
   expect((await runCheck(["true", ";", "false"], tmpdir(), 1000, signal)).passed).toBe(true);
+});
+
+it("compacts between runs only when asked, never after the last one", async () => {
+  const on = app({ settings: { maxRuns: 3, compactBetween: true } });
+  await on.run("poll");
+  expect(on.compactions).toEqual([1, 2]);
+  const off = app({ settings: { maxRuns: 3 } });
+  await off.run("poll");
+  expect(off.compactions).toEqual([]);
 });

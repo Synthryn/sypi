@@ -1280,6 +1280,21 @@ that belongs to another profile (or does not exist) is refused the same way.
 Trust: this lets a package read what you and the agent said in earlier sessions. Grant it only to a package that
 needs it; the `memory` package uses it for `autoSummarize` (see its README).
 
+## Compacting and naming the chat: `session.compact`, `session.name`
+
+Two more capabilities of the same kind as `session.read` (declared in `requestedCapabilities`, one plain sentence at
+the review, default-denied, revocable). They act on **the session the call belongs to**, never another one.
+
+| Shape                                        | Capability        | Value                                                                                    |
+| -------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------- |
+| `{ kind: "session.compact", instructions? }` | `session.compact` | `{ status: "requested" }`, or `"unavailable"` when the session is not open               |
+| `{ kind: "session.name" }`                   | `session.name`    | `{ text }`: the title (empty when untitled)                                              |
+| `{ kind: "session.name", name }`             | `session.name`    | `{ status: "requested" }`, or `"unavailable"` when the session has no saved messages yet |
+
+- `session.compact` stages a compaction exactly like the person's own compact command: it happens at the next request,
+  nothing is sent now, and the package never sees the summary. `instructions` (up to 1024 characters) steer it.
+- The `loop` package uses it for its `compactBetween` setting (off by default).
+
 ## Keeping a turn going past the profile limit: `run.continue`
 
 A `run.before_settle` controller can keep a turn going, but the profile's `maxContinuationsPerTurn` bounds it. A package

@@ -46,6 +46,8 @@ export type EffectCapability =
   | "model.request"
   | "tool.call"
   | "session.read"
+  | "session.compact"
+  | "session.name"
   | "tool.catalog"
   | "tool.nested"
   | "original.read"

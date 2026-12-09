@@ -140,6 +140,12 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
         maxChars: integer(256, SESSION_READ_MAX_CHARS),
       },
     ) ||
+    shape(
+      value,
+      { kind: oneOf("session.compact") },
+      { instructions: (item) => text(item, 1024) },
+    ) ||
+    shape(value, { kind: oneOf("session.name") }, { name: (item) => text(item, 512, 1) }) ||
     shape(value, {
       kind: oneOf("tool.nested"),
       name: (item) => text(item, 128, 1),

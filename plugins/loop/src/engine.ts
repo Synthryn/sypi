@@ -148,6 +148,12 @@ export class Loop {
         if (signal.aborted) return ended("interrupted");
       }
       const more = runs < settings.maxRuns && spent() < budget;
+      if (settings.compactBetween && more) {
+        // Best effort: a refused or unavailable compaction only means the next run sees the full chat.
+        await this.host
+          .effect(occurrenceId, { kind: "session.compact" }, 5000, signal)
+          .catch(() => undefined);
+      }
       if (settings.between === "confirm" && more) {
         this.store.set(session, { prompt: start.prompt, runs, elapsed: spent(), lastReply });
         return `Loop paused after ${runs} runs: /loop continue runs the next, /loop stop ends it.`;

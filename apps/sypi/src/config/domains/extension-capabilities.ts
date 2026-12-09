@@ -17,6 +17,16 @@ export const capabilities = labelSettings("extensions", "Extensions", "Extension
     "session.read: can list this profile's recent past sessions in this workspace (title, order, turn count) and read the text you and the agent wrote in them, cut to a size limit. It never sees tool output, attachments or another profile's sessions.",
     "Shown under the permission chips for a package that may read this profile's past sessions.",
   ],
+  capabilitySessionCompact: [
+    "Compact permission text",
+    "session.compact: can ask this chat to summarize its earlier messages before the next request, as your own compact command does. It never sees the summary.",
+    "Shown under the permission chips for a package that may compact this chat.",
+  ],
+  capabilitySessionName: [
+    "Chat name permission text",
+    "session.name: can read this chat's name and replace it.",
+    "Shown under the permission chips for a package that may read or rename this chat.",
+  ],
   capabilityRunContinue: [
     "Keep working permission text",
     "run.continue: can ask to keep the agent working past the turn limit. It never starts on its own: you are asked each time, and can say no.",
@@ -63,6 +73,8 @@ export interface CapabilityLabels {
   readonly capabilityToolCatalog: string;
   readonly capabilityToolNested: string;
   readonly capabilitySessionRead: string;
+  readonly capabilitySessionCompact: string;
+  readonly capabilitySessionName: string;
   readonly capabilityRunContinue: string;
   readonly capabilityDialogAsk: string;
   readonly hostValueUserThemesDirectory: string;

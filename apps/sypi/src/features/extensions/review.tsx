@@ -82,6 +82,12 @@ function Permissions({
           {permissions.capabilities.includes("session.read") && (
             <span className="text-subtle break-words">{labels.capabilitySessionRead}</span>
           )}
+          {permissions.capabilities.includes("session.compact") && (
+            <span className="text-subtle break-words">{labels.capabilitySessionCompact}</span>
+          )}
+          {permissions.capabilities.includes("session.name") && (
+            <span className="text-subtle break-words">{labels.capabilitySessionName}</span>
+          )}
           {permissions.capabilities.includes("run.continue") && (
             <span className="text-subtle break-words">{labels.capabilityRunContinue}</span>
           )}
