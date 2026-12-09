@@ -46,7 +46,7 @@ interface AddedRootContext {
 }
 
 /** SyPi's own state, physical: the state directory, `SYPI_HOME` and `~/.sypi`. */
-function sypiState(stateDirectory: string | undefined, env: NodeJS.ProcessEnv): string[] {
+export function sypiState(stateDirectory: string | undefined, env: NodeJS.ProcessEnv): string[] {
   const home = real(homedir());
   const sypiHome = env["SYPI_HOME"];
   return [

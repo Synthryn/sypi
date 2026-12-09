@@ -51,17 +51,21 @@ interface RecordRow {
   readonly opaque_json: string | null;
 }
 
-/** Completed submissions of one session with their records, oldest first. */
-export function readPackSource(database: DatabaseSync, identity: EventHistoryIdentity): PackSource {
+/** Completed submissions of one session of `profileId` with their records, oldest first. */
+export function readPackSource(
+  database: DatabaseSync,
+  identity: EventHistoryIdentity,
+  profileId: string,
+): PackSource {
   const { runtimeId, historyId, sessionId } = identity;
   const rows = database
     .prepare(
       `SELECT client_id, submission_id, admission_sequence, profile_id
        FROM conversation_submissions_v1
-       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND completed = 1
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ? AND completed = 1
        ORDER BY length(admission_sequence), admission_sequence`,
     )
-    .all(runtimeId, historyId, sessionId) as unknown as SubmissionRow[];
+    .all(runtimeId, historyId, sessionId, profileId) as unknown as SubmissionRow[];
   const records = database.prepare(
     `SELECT record_id, kind, effect_id, content_json, provider_id, opaque_json
      FROM conversation_records_v1

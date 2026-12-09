@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { packConfig } from "../config/domains/storage.ts";
 import { defaultStateDirectory } from "../runtime/open.ts";
 import {
@@ -38,7 +39,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     return 1;
   }
   try {
-    const result = await control.pack(sessionId, file, options);
+    const result = await control.pack(sessionId, resolve(io.cwd, file), options);
     if (!result.ok) {
       io.err(`sypi --pack: ${result.reason}\n`);
       return 1;
@@ -61,7 +62,7 @@ export async function runUnpack(args: readonly string[], io: Io = processIo()): 
     );
     return 2;
   }
-  const file = parsed.positional[0] as string;
+  const path = resolve(io.cwd, parsed.positional[0] as string);
   const { options, connection } = await open(io, parsed.values);
   const control = connection?.control;
   if (control === undefined) {
@@ -70,7 +71,7 @@ export async function runUnpack(args: readonly string[], io: Io = processIo()): 
     return 1;
   }
   try {
-    const seen = await control.inspect(file, options);
+    const seen = await control.inspect(path, options);
     if (!seen.ok) {
       io.err(`sypi --unpack: ${seen.reason}\n`);
       return 1;
@@ -91,7 +92,7 @@ export async function runUnpack(args: readonly string[], io: Io = processIo()): 
         return 0;
       }
     }
-    const done = await control.unpack(file, options);
+    const done = await control.unpack(path, options);
     if (!done.ok) {
       io.err(`sypi --unpack: ${done.reason}\n`);
       return 1;

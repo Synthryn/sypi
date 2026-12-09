@@ -1,9 +1,16 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
-import { buildPack, readPack } from "../../../../packages/runtime/src/sessions/pack.ts";
+import {
+  buildPack,
+  readPack,
+  readTar,
+  tarEnd,
+  tarEntry,
+} from "../../../../packages/runtime/src/sessions/pack.ts";
 import type { PackedSubmission } from "../../../../packages/runtime/src/storage/session-pack.ts";
 import { recordedServiceFixture } from "../../../helpers/recorded-service.ts";
 
@@ -90,7 +97,7 @@ it("imports a session that is already here as a fork, and a foreign one as a pla
       provider: { providerId: "offline-provider", accountBindingId: "offline-account" },
     });
     await f.journal.conversation.completeSubmission(scope);
-    const source = await f.journal.readSessionPack(f.identity);
+    const source = await f.journal.readSessionPack(f.identity, profileId);
     expect(source.submissions).toHaveLength(1);
     const base = {
       identity: f.identity,
@@ -121,4 +128,158 @@ it("imports a session that is already here as a fork, and a foreign one as a pla
   } finally {
     await f.close();
   }
+});
+
+const build = (workspace: string, submissions: PackedSubmission[]) =>
+  buildPack({
+    sourceSessionId: "source",
+    title: null,
+    profileName: "Work",
+    submissions,
+    redactor: new Redactor(),
+    workspace,
+    privateRoots: [],
+    secretFiles: [".env*"],
+    includeFiles: true,
+    maxBytes: 1_000_000,
+    now: new Date(0),
+  });
+
+it("keeps a tool turn as plain assistant text that reads back and imports", async () => {
+  const withTool: PackedSubmission = {
+    records: [
+      ...turn("run it", "").records.slice(0, 1),
+      {
+        recordId: "call",
+        kind: "assistant-message",
+        effectId: null,
+        contentJson: JSON.stringify({ text: "calling" }),
+        providerId: "p",
+        opaqueJson: '{"signature":"private"}',
+      },
+      {
+        recordId: "result",
+        kind: "tool-result",
+        effectId: "effect-1",
+        contentJson: JSON.stringify({ operation: "read", content: "tool output" }),
+        providerId: "p",
+        opaqueJson: '{"call":"private"}',
+      },
+    ],
+  };
+  const built = build(mkdtempSync(join(tmpdir(), "sypi-pack-")), [withTool]);
+  const back = readPack(built.bytes, 1_000_000);
+  const records = back.submissions[0]?.records ?? [];
+  expect(records.map((record) => record.kind)).toEqual(["user-message", "assistant-message"]);
+  expect(records.every((record) => record.effectId === null && record.opaqueJson === null)).toBe(
+    true,
+  );
+  expect(records[1]?.contentJson).toContain("tool output");
+  expect(records[1]?.contentJson).toContain("calling");
+  expect(built.bytes.toString("latin1")).not.toContain("private");
+  const f = await recordedServiceFixture("pack-tool", "client.session.fork");
+  try {
+    const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
+    const imported = await f.journal.importSessionPack({
+      identity: f.identity,
+      clientId: "private-user",
+      targetProfileId: profileId,
+      targetSessionId: "from-pack",
+      sourceSessionId: "elsewhere",
+      submissions: back.submissions,
+    });
+    expect(imported.forkOf).toBeUndefined();
+  } finally {
+    await f.close();
+  }
+});
+
+it("refuses a credential reached through a link but still packs an ordinary file", () => {
+  const workspace = mkdtempSync(join(tmpdir(), "sypi-pack-"));
+  writeFileSync(join(workspace, ".env"), `TOKEN=${ENV_VALUE}`);
+  writeFileSync(join(workspace, "plain.txt"), "plain notes");
+  symlinkSync(join(workspace, ".env"), join(workspace, "notes.txt"));
+  const built = build(workspace, [
+    turn(attach("notes.txt", `TOKEN=${ENV_VALUE}`), "ok"),
+    turn(attach("plain.txt", "plain notes"), "ok"),
+  ]);
+  expect(built.bytes.toString("latin1")).not.toContain(ENV_VALUE);
+  const back = readPack(built.bytes, 1_000_000);
+  expect([...back.files.keys()]).toEqual(["plain.txt"]);
+  expect(back.submissions[1]?.records[0]?.contentJson).toContain("plain notes");
+});
+
+it("refuses a pack session of another profile, but packs the owner's", async () => {
+  const f = await recordedServiceFixture("pack-profile", "client.session.fork");
+  try {
+    const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
+    const scope = { identity: f.identity, clientId: "private-user", submissionId: "s1", profileId };
+    await f.journal.admit({ scope, payload: null });
+    await f.journal.conversation.appendRecord({
+      ...scope,
+      recordId: "user",
+      kind: "user-message",
+      content: { text: "question" },
+    });
+    await f.journal.conversation.completeSubmission(scope);
+    expect((await f.journal.readSessionPack(f.identity, profileId)).submissions).toHaveLength(1);
+    expect((await f.journal.readSessionPack(f.identity, "someone-else")).submissions).toHaveLength(
+      0,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+it("forgets an import when its session is deleted, so a repeat is a new session", async () => {
+  const f = await recordedServiceFixture("pack-purge", "client.session.fork");
+  try {
+    const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
+    const base = {
+      identity: f.identity,
+      clientId: "private-user",
+      targetProfileId: profileId,
+      sourceSessionId: "elsewhere",
+      submissions: [turn("q", "a")],
+    };
+    await f.journal.importSessionPack({ ...base, targetSessionId: "copy-1" });
+    expect(await f.journal.findPackedSession(f.identity, "elsewhere")).toBe("copy-1");
+    await f.journal.deleteSession({ ...f.identity, sessionId: "copy-1" });
+    expect(await f.journal.findPackedSession(f.identity, "elsewhere")).toBeUndefined();
+    const again = await f.journal.importSessionPack({ ...base, targetSessionId: "copy-2" });
+    expect(again.forkOf).toBeUndefined();
+  } finally {
+    await f.close();
+  }
+});
+
+// Rebuilds a pack with `listed` as the manifest's file list and `entries` as the tar's files.
+function repack(listed: string[], entries: Record<string, string>): Buffer {
+  const workspace = mkdtempSync(join(tmpdir(), "sypi-pack-"));
+  const base = build(workspace, [turn("q", "a")]).bytes;
+  const parts = readTar(base, { entries: 10, bytes: 1_000_000 });
+  const manifest = JSON.parse((parts.get("manifest.json") as Buffer).toString());
+  manifest.files = listed.map((path) => {
+    const data = Buffer.from(entries[`files/${path}`] ?? "x");
+    return { path, sha256: createHash("sha256").update(data).digest("hex"), bytes: data.length };
+  });
+  return Buffer.concat([
+    ...tarEntry("manifest.json", Buffer.from(JSON.stringify(manifest)), 0),
+    ...tarEntry("session.json", parts.get("session.json") as Buffer, 0),
+    ...Object.entries(entries).flatMap(([name, text]) => tarEntry(name, Buffer.from(text), 0)),
+    tarEnd(),
+  ]);
+}
+
+it("refuses packs whose files escape, collide or are unlisted, and reads a sound one", () => {
+  const read = (listed: string[], entries: Record<string, string>) =>
+    readPack(repack(listed, entries), 1_000_000);
+  expect([...read(["a/b.txt"], { "files/a/b.txt": "x" }).files.keys()]).toEqual(["a/b.txt"]);
+  expect(() => read(["../x"], { "files/../x": "x" })).toThrow(/unsafe/);
+  expect(() => read(["/abs"], { "files//abs": "x" })).toThrow(/unsafe/);
+  expect(() => read([], { "files/extra.txt": "x" })).toThrow(/unlisted/);
+  expect(() => read(["a", "a/b"], { "files/a": "x", "files/a/b": "x" })).toThrow(/folder/);
+  expect(() => read(["A.txt", "a.txt"], { "files/A.txt": "x", "files/a.txt": "x" })).toThrow(
+    /twice/,
+  );
 });

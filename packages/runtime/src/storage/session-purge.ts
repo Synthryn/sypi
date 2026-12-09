@@ -105,11 +105,12 @@ export function purgeSession(
     ...key,
   );
   run(
-    "DELETE FROM journal_meta WHERE key IN (?, ?, ?, ?)",
+    "DELETE FROM journal_meta WHERE key IN (?, ?, ?, ?, ?)",
     droppedKey(identity),
     clearedKey(identity),
     summaryOffKey(identity),
     `fork:${identity.sessionId}`,
+    `import:${identity.sessionId}`,
   );
   recordPurgedTail(database);
   bumpSessionCatalogRevision(database);

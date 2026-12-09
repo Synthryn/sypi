@@ -318,7 +318,7 @@ async function startWorker(databasePath: string): Promise<void> {
             value = transaction(database, () => forkConversation(database, message.input));
             break;
           case "session-pack-read":
-            value = readPackSource(database, message.identity);
+            value = readPackSource(database, message.identity, message.profileId);
             break;
           case "session-pack-existing":
             value = findExisting(database, message.identity, message.sourceSessionId);

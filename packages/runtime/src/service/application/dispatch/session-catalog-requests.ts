@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
+import { sypiState } from "../../../context/added-root-policy.ts";
 import {
   catalogIdentifier,
   catalogSequence,
@@ -131,7 +132,8 @@ export async function handleSessionCatalogRequest(
                 path,
                 includeFiles: params["includeFiles"] as boolean,
                 maxBytes: maxBytes as number,
-                privateRoots: [],
+                privateRoots: sypiState(stateDirectory, process.env),
+                profileId: ctx.session.profile.id,
               },
             ),
           );

@@ -231,7 +231,7 @@ export interface PrivateJournal extends QueueJournal {
   /** Copies a session's history up to one message into a session that has none; see `forkConversation`. */
   forkConversation(input: ConversationForkInput): Promise<ConversationFork>;
   /** The completed conversation of one session as plain rows, for a session pack; see `readPackSource`. */
-  readSessionPack(identity: EventHistoryIdentity): Promise<PackSource>;
+  readSessionPack(identity: EventHistoryIdentity, profileId: string): Promise<PackSource>;
   /** The session of this journal that holds, or was imported from, `sourceSessionId`. */
   findPackedSession(
     identity: Pick<EventHistoryIdentity, "runtimeId" | "historyId">,
@@ -566,7 +566,8 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
         }),
     },
     forkConversation: (input) => request({ type: "conversation-fork", input }),
-    readSessionPack: (identity) => request({ type: "session-pack-read", identity }),
+    readSessionPack: (identity, profileId) =>
+      request({ type: "session-pack-read", identity, profileId }),
     findPackedSession: (identity, sourceSessionId) =>
       request({ type: "session-pack-existing", identity, sourceSessionId }),
     importSessionPack: (input) => request({ type: "session-pack-import", input }),

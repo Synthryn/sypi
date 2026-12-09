@@ -247,16 +247,42 @@ function referencedPaths(submissions: readonly PackedSubmission[]): string[] {
   return [...seen];
 }
 
+const physical = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/** What a tool call and its result said, as text any provider can read. */
+function toolResultText(json: unknown): string {
+  // A read image's bytes are not text; the note that it was read stays.
+  const shown =
+    isRecord(json) && json["operation"] === "read-image"
+      ? Object.fromEntries(Object.entries(json).filter(([key]) => key !== "data"))
+      : json;
+  return `[tool result] ${JSON.stringify(shown)}`;
+}
+
 export function buildPack(input: BuildPackInput): BuiltPack {
   const { redactor } = input;
   const attached = referencedPaths(input.submissions);
+  // Links are followed, so a file named `notes.txt` that is a link to `.env` is refused as `.env`.
+  const privateRoots = input.privateRoots.map(physical);
   const refused = new Set(
-    attached.filter((path) =>
-      isCredentialPath(resolve(input.workspace, path), input.secretFiles, input.privateRoots),
-    ),
+    attached.filter((path) => {
+      const lexical = resolve(input.workspace, path);
+      return [lexical, physical(lexical)].some((one) =>
+        isCredentialPath(one, input.secretFiles, privateRoots),
+      );
+    }),
   );
-  const masked: PackedSubmission[] = input.submissions.map(({ records }) => ({
-    records: records.map((record) => {
+  const masked: PackedSubmission[] = input.submissions.map(({ records }) => {
+    // Tool calls and results are provider-specific and cannot be replayed from a pack, so a turn
+    // keeps what they said as one assistant message that continues on any provider.
+    const turn: { record: PackedRecord; texts: string[] }[] = [];
+    for (const record of records) {
       let json: unknown;
       try {
         json = JSON.parse(record.contentJson);
@@ -278,22 +304,38 @@ export function buildPack(input: BuildPackInput): BuiltPack {
         resultPaths(record.contentJson).some((path) => refused.has(path))
       )
         json = { omitted: OMITTED };
-      return {
-        recordId: record.recordId,
-        kind: record.kind,
-        effectId: record.effectId,
-        contentJson: JSON.stringify(maskStrings(redactor, json)),
-        providerId: record.providerId,
+      json = maskStrings(redactor, json);
+      if (record.kind === "user-message") {
+        turn.push({
+          record: { ...record, contentJson: JSON.stringify(json), opaqueJson: null },
+          texts: [],
+        });
+        continue;
+      }
+      const last = turn.at(-1);
+      const words =
+        record.kind === "tool-result"
+          ? toolResultText(json)
+          : isRecord(json) && typeof json["text"] === "string"
+            ? json["text"]
+            : "";
+      if (last?.record.kind === "assistant-message") last.texts.push(words);
+      else if (record.kind === "assistant-message")
         // Provider-private state (signatures, encrypted reasoning) stays with the account that made it.
-        opaqueJson: null,
-      };
-    }),
-  }));
+        turn.push({ record: { ...record, opaqueJson: null }, texts: [words] });
+    }
+    return {
+      records: turn.flatMap(({ record, texts }) => {
+        if (record.kind === "user-message") return [record];
+        const text = texts.filter((part) => part !== "").join("\n\n");
+        return text === "" ? [] : [{ ...record, contentJson: JSON.stringify({ text }) }];
+      }),
+    };
+  });
   const session = Buffer.from(JSON.stringify({ submissions: masked }), "utf8");
 
   const files: { entry: PackFileEntry; data: Buffer }[] = [];
   const skipped: { path: string; reason: string }[] = [];
-  let used = session.length;
   const root = realpathSync(input.workspace);
   for (const path of attached) {
     if (!input.includeFiles) break;
@@ -315,7 +357,7 @@ export function buildPack(input: BuildPackInput): BuiltPack {
       continue;
     }
     // The resolved target is checked too: a link named `notes.txt` must not reach a credential.
-    if (isCredentialPath(real, input.secretFiles, input.privateRoots)) {
+    if (isCredentialPath(real, input.secretFiles, privateRoots)) {
       skipped.push({ path, reason: "credential file" });
       continue;
     }
@@ -330,25 +372,18 @@ export function buildPack(input: BuildPackInput): BuiltPack {
       continue;
     }
     const text = Buffer.from(redactor.forExport(bytes.toString("utf8"), inside), "utf8");
-    if (used + text.length > input.maxBytes) {
-      skipped.push({ path, reason: "over the pack size limit" });
-      continue;
-    }
     const stored = inside.split(sep).join("/");
     if (splitName(`files/${stored}`) === undefined) {
       skipped.push({ path, reason: "path too long" });
       continue;
     }
-    used += text.length;
     files.push({
       entry: { path: stored, sha256: sha(text), bytes: text.length },
       data: text,
     });
   }
-  if (session.length > input.maxBytes)
-    throw new Error("the conversation is over the pack size limit");
 
-  const manifest: PackManifest = {
+  const manifest = (): PackManifest => ({
     format: PACK_FORMAT,
     version: PACK_VERSION,
     sourceSessionId: input.sourceSessionId,
@@ -360,15 +395,25 @@ export function buildPack(input: BuildPackInput): BuiltPack {
     files: files.map((file) => file.entry),
     skipped,
     sessionSha256: sha(session),
-  };
+  });
   const mtime = Math.floor(input.now.getTime() / 1000);
-  const parts = [
-    ...tarEntry("manifest.json", Buffer.from(JSON.stringify(manifest, null, 2)), mtime),
-    ...tarEntry("session.json", session, mtime),
-    ...files.flatMap((file) => tarEntry(`files/${file.entry.path}`, file.data, mtime)),
-    tarEnd(),
-  ];
-  return { bytes: Buffer.concat(parts), manifest };
+  const assemble = (): Buffer =>
+    Buffer.concat([
+      ...tarEntry("manifest.json", Buffer.from(JSON.stringify(manifest(), null, 2)), mtime),
+      ...tarEntry("session.json", session, mtime),
+      ...files.flatMap((file) => tarEntry(`files/${file.entry.path}`, file.data, mtime)),
+      tarEnd(),
+    ]);
+  // The limit is the size of the pack file itself, the same measure `unpack` checks.
+  let bytes = assemble();
+  while (bytes.length > input.maxBytes && files.length > 0) {
+    const dropped = files.pop() as (typeof files)[number];
+    skipped.push({ path: dropped.entry.path, reason: "over the pack size limit" });
+    bytes = assemble();
+  }
+  if (bytes.length > input.maxBytes)
+    throw new Error("the conversation is over the pack size limit");
+  return { bytes, manifest: manifest() };
 }
 
 // --- reading ---------------------------------------------------------------------------------
@@ -379,7 +424,7 @@ export interface ReadPack {
   readonly files: ReadonlyMap<string, Buffer>;
 }
 
-const KINDS = new Set(["user-message", "assistant-message", "tool-result"]);
+const KINDS = new Set(["user-message", "assistant-message"]);
 const bounded = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= max;
 
@@ -393,21 +438,19 @@ function parseRecord(value: unknown): PackedRecord {
   if (!isRecord(value) || !KINDS.has(String(value["kind"]))) throw new Error("a record is damaged");
   const kind = value["kind"] as PackedRecord["kind"];
   const { recordId, effectId, contentJson, providerId } = value;
-  if (!bounded(recordId, 256) || typeof contentJson !== "string")
+  if (!bounded(recordId, 256) || typeof contentJson !== "string" || effectId !== null)
     throw new Error("a record is damaged");
   try {
     JSON.parse(contentJson);
   } catch {
     throw new Error("a record is damaged");
   }
-  if (kind === "tool-result" ? !bounded(effectId, 256) : effectId !== null)
-    throw new Error("a record is damaged");
   if (kind === "assistant-message" ? !bounded(providerId, 256) : providerId !== null)
     throw new Error("a record is damaged");
   return {
     recordId,
     kind,
-    effectId: kind === "tool-result" ? (effectId as string) : null,
+    effectId: null,
     contentJson,
     providerId: providerId as string | null,
     opaqueJson: null,
@@ -455,8 +498,23 @@ export function readPack(bytes: Uint8Array, maxBytes: number): ReadPack {
     listed.push({ path: item["path"], sha256: item["sha256"], bytes: data.length });
   }
   for (const name of entries.keys())
-    if (name !== "manifest.json" && name !== "session.json" && !files.has(name.slice(6)))
+    if (
+      name !== "manifest.json" &&
+      name !== "session.json" &&
+      !(name.startsWith("files/") && files.has(name.slice(6)))
+    )
       throw new Error(`the pack holds an unlisted file: ${name}`);
+  // Two files may not share a place on disk: a name twice (any case) or a file that is also a folder.
+  const placed = new Set<string>();
+  for (const path of files.keys()) {
+    const key = path.toLowerCase();
+    if (placed.has(key)) throw new Error(`the pack lists ${path} twice`);
+    placed.add(key);
+  }
+  for (const path of placed)
+    for (let at = path.indexOf("/"); at !== -1; at = path.indexOf("/", at + 1))
+      if (placed.has(path.slice(0, at)))
+        throw new Error("the pack lists a file that is also a folder");
   if (!isRecord(session) || !Array.isArray(session["submissions"]))
     throw new Error("the pack's conversation is damaged");
   const submissions = (session["submissions"] as unknown[]).map((turn): PackedSubmission => {

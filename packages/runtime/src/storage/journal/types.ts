@@ -255,7 +255,11 @@ export type JournalCommand =
     }
   | { readonly type: "conversation-fork"; readonly input: ConversationForkInput }
   | { readonly type: "conversation-fork-links" }
-  | { readonly type: "session-pack-read"; readonly identity: EventHistoryIdentity }
+  | {
+      readonly type: "session-pack-read";
+      readonly identity: EventHistoryIdentity;
+      readonly profileId: string;
+    }
   | {
       readonly type: "session-pack-existing";
       readonly identity: Pick<EventHistoryIdentity, "runtimeId" | "historyId">;
