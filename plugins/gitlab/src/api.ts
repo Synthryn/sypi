@@ -40,6 +40,7 @@ export class GitlabError extends Error {
   constructor(
     message: string,
     readonly effects: "none" | "unknown" = "none",
+    readonly status = 0,
   ) {
     super(message);
   }
@@ -47,7 +48,7 @@ export class GitlabError extends Error {
 
 const STATUS_HINT: Readonly<Record<number, string>> = {
   401: "GitLab refused the token; it is missing, wrong or expired (store a personal access token with the Bearer scheme in the HTTP API connection).",
-  403: "The token may not do this; reading needs the read_api scope, commenting and retrying need api.",
+  403: "The token may not do this; reading needs the read_api scope, commenting, retrying and creating merge requests need api.",
   404: "Not found, or the token cannot see it (a private project answers 404 to anyone without access).",
   429: "GitLab's rate limit was reached; wait a minute.",
 };
@@ -105,6 +106,7 @@ export class Gitlab {
           .slice(0, 600),
         // A server error may still have applied the write; a client error did not.
         mutating && response.status >= 500 ? "unknown" : "none",
+        response.status,
       );
     }
     // A write the server accepted is done even if its (long) answer was cut.
@@ -219,6 +221,36 @@ export class Gitlab {
     );
     const id = record(data)["id"];
     return typeof id === "number" ? id : 0;
+  }
+  /** The branch the project merges into by default. */
+  async defaultBranch(project: string): Promise<string> {
+    const { data } = await this.call("GET", this.root(project));
+    return text(record(data)["default_branch"]);
+  }
+  /** Whether the project has this branch; a 404 is the answer "no", anything else is an error. */
+  async hasBranch(project: string, name: string): Promise<boolean> {
+    try {
+      await this.call(
+        "GET",
+        `${this.root(project)}/repository/branches/${encodeURIComponent(name)}`,
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof GitlabError && error.status === 404) return false;
+      throw error;
+    }
+  }
+  /** Opens a merge request; returns its number and address. */
+  async createMergeRequest(
+    project: string,
+    payload: Record<string, string>,
+  ): Promise<{ iid: number; url: string }> {
+    const { data } = await this.call("POST", `${this.root(project)}/merge_requests`, payload, true);
+    const made = record(data);
+    return {
+      iid: typeof made["iid"] === "number" ? made["iid"] : 0,
+      url: text(made["web_url"]),
+    };
   }
   /** Runs a failed job again. */
   async retry(project: string, jobId: number): Promise<Job | undefined> {

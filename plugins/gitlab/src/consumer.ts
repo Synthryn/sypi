@@ -17,7 +17,7 @@ import { navigate, reload } from "./actions.ts";
 import { USAGE, words } from "./command.ts";
 import { COMMAND, VIEW, root } from "./declarations.ts";
 import { viewDelivery } from "./delivery.ts";
-import { originProject } from "./git.ts";
+import { currentBranch, originProject, runGit } from "./git.ts";
 import { coverage, Host } from "./host.ts";
 import { record } from "./models.ts";
 import { COMPOSE_BYTES, IDLE, interactionsOf, panelChildren, type Drawn } from "./panel.ts";
@@ -39,7 +39,11 @@ export class Consumer {
     private readonly host: Host,
     private readonly view: { registrationId: string; revision: string },
     private readonly drawn: Drawn,
-    private readonly environment: { workspace: string },
+    private readonly environment: {
+      workspace: string;
+      /** Runs git in the workspace; the real one unless a test stands in. */
+      git?: (argv: readonly string[]) => Promise<{ ok: boolean; text: string }>;
+    },
   ) {}
 
   private get instance(): PluginHostInstance {
@@ -204,7 +208,7 @@ export class Consumer {
     return { status: clipLine(session.notice || "shown", 256) };
   }
 
-  /** Nothing leaves this process from gitlab_comment until the user presses Post. */
+  /** Nothing leaves this process from a gitlab write tool until the user presses Post. */
   private async stage(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -215,7 +219,13 @@ export class Consumer {
     remainingMs: number,
   ): Promise<Json> {
     const project = projectOf(str(args, "project"), config, this.origin(config));
-    const staged = await describeWrite(tool, args, api, project, config.baseUrl);
+    const { workspace } = this.environment;
+    const staged = await describeWrite(tool, args, api, project, config.baseUrl, {
+      branch: currentBranch(workspace),
+      origin: () => this.origin(config),
+      git:
+        this.environment.git ?? ((argv) => runGit(argv, workspace, config.timeoutSeconds * 1000)),
+    });
     this.covered(config);
     const session = this.session(scope);
     const id = `w${++this.serial}`;

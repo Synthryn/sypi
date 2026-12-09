@@ -6,11 +6,12 @@ and pipelines of a project, and comments and job retries that wait for your **Po
 
 ## What it adds
 
-| Surface                  | What it does                                                                                                                                                                                                                                                                                                             |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/gitlab` (`/gl`)        | A panel for the project of this checkout: tabs for merge requests, issues and pipelines, a state filter, one row per item. `/gitlab [mrs\|issues\|pipelines] [state] [group/name] [!12\|#7\|number]`, words in any order (`/gitlab !12`, `/gitlab issues closed`, `/gitlab pipelines failed`, `/gitlab pipelines 9001`). |
-| `gitlab_read` (model)    | Read-only. A table of merge requests, issues or pipelines; or, given a number, one merge request (state, branches, diff stats, pipeline status, description, latest comments), one issue, or one pipeline with its jobs.                                                                                                 |
-| `gitlab_comment` (model) | A comment on a merge request or an issue. **Waits for you** (see below); the host also asks for consent on every call.                                                                                                                                                                                                   |
+| Surface                    | What it does                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/gitlab` (`/gl`)          | A panel for the project of this checkout: tabs for merge requests, issues and pipelines, a state filter, one row per item. `/gitlab [mrs\|issues\|pipelines] [state] [group/name] [!12\|#7\|number]`, words in any order (`/gitlab !12`, `/gitlab issues closed`, `/gitlab pipelines failed`, `/gitlab pipelines 9001`). |
+| `gitlab_read` (model)      | Read-only. A table of merge requests, issues or pipelines; or, given a number, one merge request (state, branches, diff stats, pipeline status, description, latest comments), one issue, or one pipeline with its jobs.                                                                                                 |
+| `gitlab_mr_create` (model) | A merge request from a branch (default: the workspace's branch) into a target (default: the project's default branch), optionally a draft. Pushes the branch first when GitLab does not have it. **Waits for you**; the host asks for consent on every call.                                                             |
+| `gitlab_comment` (model)   | A comment on a merge request or an issue. **Waits for you** (see below); the host also asks for consent on every call.                                                                                                                                                                                                   |
 
 In the panel a merge request opens as a card: state, draft, pipeline and conflict badges, the branches, files
 and lines changed, the description, the files with their added and removed lines, the latest comments, **Open in
@@ -60,6 +61,12 @@ item's title, the request, and the exact text, and the tool call waits for you. 
 **Discard** (or no answer before the call's deadline) sends nothing and tells the model so. A comment typed in the
 panel and a **Retry** press stage the same card. A proposal no `POST` destination covers is refused before the card.
 
+`gitlab_mr_create` stages the same way: the card names `source → target` and the request, and shows the title and
+description exactly as sent (a draft gets the `Draft: ` title prefix). When the source branch is not on GitLab, the card
+also lists `git push -u origin <branch>`, which runs in the workspace only on **Post** (argv only, no shell) and only when
+the checkout's `origin` is the project; if the push fails, no merge request is created. A branch that already exists on
+GitLab is not pushed, so unpushed commits on it are not sent.
+
 A comment holds at most 8000 characters (and 15 000 bytes once JSON-encoded, the host's 16 KiB request cap). A
 failed send reports "Not confirmed" and says when the request may nevertheless have been delivered (a lost
 connection or a 5xx answer): check GitLab before retrying.
@@ -88,7 +95,7 @@ list of ten merge requests can reach the cap: the half-read last row is dropped 
 Diff stats are counted from the files that arrived (the first 30, and only as much of their diffs as the cap
 allowed), so a big change shows "partial" next to the line counts; the file count GitLab itself gives is exact.
 The panel cuts its lists, comments and texts by half until the view fits. Retrying is for failed jobs only.
-Merge, close, approve and creating issues or merge requests are not part of this package.
+Merge, close, approve and creating issues are not part of this package.
 
 ## Impact
 

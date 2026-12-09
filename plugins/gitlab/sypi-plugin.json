@@ -5,7 +5,8 @@
     "address": "Read GitLab address",
     "address-list": "List GitLab addresses",
     "gitlab_read": "Read GitLab",
-    "gitlab_comment": "Comment on GitLab"
+    "gitlab_comment": "Comment on GitLab",
+    "gitlab_mr_create": "Create GitLab merge request"
   },
   "identity": {
     "origin": "local:sypi-gitlab",
@@ -226,6 +227,92 @@
           }
         },
         "required": ["kind", "number", "body"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "gitlab_mr_create",
+      "description": "Propose a merge request from a branch (default: this workspace's branch) into the target (default: the project's default branch). If the branch is not on GitLab, the card also pushes it first (git push -u origin). The call waits for the user to press Post or Discard; nothing is pushed or sent otherwise.",
+      "handler": {
+        "id": "gitlab_mr_create",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "maxLength": 2100,
+            "pattern": "^(?:[0-9]{1,12}|[A-Za-z0-9_.-]{1,100}(?:/[A-Za-z0-9_.-]{1,100}){1,19})$",
+            "description": "group/name (subgroups allowed) or the numeric project id. Default: the project of this checkout's origin remote when it is on the connected GitLab, else the package setting."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The merge request title."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "The description, Markdown."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]*$",
+            "description": "Branch to merge. Default: the branch this workspace is on."
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]*$",
+            "description": "Branch to merge into. Default: the project's default branch."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Open as a draft (adds the Draft: title prefix)."
+          }
+        },
+        "required": ["title"],
         "additionalProperties": false
       },
       "outputSchema": {

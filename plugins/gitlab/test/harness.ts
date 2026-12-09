@@ -65,6 +65,11 @@ export const SETTINGS = {
 export const P = `/projects/${encodeURIComponent(PROJECT)}`;
 /** What a healthy GitLab answers; a test puts its own routes over these by "METHOD /path" (no query). */
 export const ROUTES: Record<string, Route> = {
+  [`GET ${P}`]: { body: { id: 1, default_branch: "main" } },
+  [`POST ${P}/merge_requests`]: {
+    status: 201,
+    body: { iid: 13, web_url: "https://gitlab.test/acme/web/-/merge_requests/13" },
+  },
   [`GET ${P}/merge_requests`]: ({ query }) => ({
     body: query.get("state") === "merged" ? [MR_MERGED] : [MR, MR_DRAFT],
   }),
@@ -126,6 +131,8 @@ export interface HarnessOptions {
   gate?: () => Promise<void>;
   /** The checkout the package runs in (its origin remote names the default project). */
   workspace?: string;
+  /** Stands in for git in the workspace. */
+  git?: (argv: readonly string[]) => Promise<{ ok: boolean; text: string }>;
   /** Whether the client draws badges (default yes). */
   badges?: boolean;
 }
@@ -250,7 +257,10 @@ export function createHarness(options: HarnessOptions = {}) {
     hostHelper,
     { registrationId: "view", revision: "rev-0" },
     { badges: options.badges ?? true },
-    { workspace: options.workspace ?? "/nonexistent-gitlab-workspace" },
+    {
+      workspace: options.workspace ?? "/nonexistent-gitlab-workspace",
+      ...(options.git ? { git: options.git } : {}),
+    },
   );
   const latest = () => panels.at(-1)?.root ?? { kind: "text", nodeId: "x", text: "" };
   return {

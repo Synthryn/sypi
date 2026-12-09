@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness, P, SETTINGS, type Harness, type Route } from "./harness.ts";
 
@@ -205,5 +208,129 @@ describe("what the panel proposes itself", () => {
     expect(h.panel()).toContain("No POST destination covers");
     await h.press("retry:9");
     expect(h.panel()).toContain("That job is no longer shown.");
+  });
+});
+
+/** A checkout on `feature/login` whose origin is the project on this GitLab. */
+function checkout(): string {
+  const dir = mkdtempSync(join(tmpdir(), "gitlab-mr-"));
+  mkdirSync(join(dir, ".git"));
+  writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/feature/login\n");
+  writeFileSync(
+    join(dir, ".git", "config"),
+    '[remote "origin"]\n\turl = git@gitlab.test:acme/web.git\n',
+  );
+  return dir;
+}
+const BRANCH = `GET ${P}/repository/branches/feature%2Flogin`;
+const onRemote: Record<string, Route> = { [BRANCH]: { body: { name: "feature/login" } } };
+const MR_POST = `POST ${P}/merge_requests`;
+const posts = (h: Harness) => h.sent.filter((entry) => entry.call.startsWith("POST"));
+
+describe("gitlab_mr_create", () => {
+  it("stages a card, sends nothing before Post, then sends exactly the previewed request", async () => {
+    const h = createHarness({ routes: onRemote, workspace: checkout() });
+    const call = h.invoke("gitlab_mr_create", {
+      ...mine,
+      title: "Add login",
+      description: "Adds /login.",
+    });
+    const approve = await waitFor(h, "approve-");
+    expect(h.panel()).toContain("Approve: Create merge request");
+    expect(h.panel()).toContain(
+      "acme/web · feature/login → main · POST https://gitlab.test/api/v4/projects/…/merge_requests",
+    );
+    expect(h.panel()).toContain("Add login\n\nAdds /login.");
+    expect(h.panel()).not.toContain("git push");
+    expect(posts(h)).toHaveLength(0);
+    await h.press(approve);
+    const done = (await call) as unknown as Outcome;
+    expect(done.status).toBe("posted");
+    expect(done.note).toBe("created !13 https://gitlab.test/acme/web/-/merge_requests/13");
+    expect(h.calls(MR_POST)).toHaveLength(1);
+    expect(h.calls(MR_POST)[0]?.body).toEqual({
+      source_branch: "feature/login",
+      target_branch: "main",
+      title: "Add login",
+      description: "Adds /login.",
+    });
+  });
+
+  it("takes the named source and target, and prefixes Draft: once", async () => {
+    const h = createHarness({
+      routes: { [`GET ${P}/repository/branches/fix`]: { body: {} } },
+    });
+    for (const title of ["Fix it", "Draft: Fix it"]) {
+      const call = h.invoke("gitlab_mr_create", {
+        ...mine,
+        title,
+        source: "fix",
+        target: "release",
+        draft: true,
+      });
+      await h.press(await waitFor(h, "approve-"));
+      expect(((await call) as unknown as Outcome).action).toBe("Create draft merge request");
+    }
+    expect(h.calls(MR_POST).map((entry) => entry.body)).toEqual([
+      { source_branch: "fix", target_branch: "release", title: "Draft: Fix it" },
+      { source_branch: "fix", target_branch: "release", title: "Draft: Fix it" },
+    ]);
+    expect(h.calls(`GET ${P}`)).toHaveLength(0);
+  });
+
+  it("pushes a branch that is not on the remote first, on Post only, and shows the command", async () => {
+    const ran: string[][] = [];
+    const h = createHarness({
+      workspace: checkout(),
+      git: async (argv) => (ran.push([...argv]), { ok: true, text: "" }),
+    });
+    const call = h.invoke("gitlab_mr_create", { ...mine, title: "Add login" });
+    const approve = await waitFor(h, "approve-");
+    expect(h.panel()).toContain("First run: git push -u origin feature/login");
+    expect(ran).toEqual([]);
+    await h.press(approve);
+    expect(((await call) as unknown as Outcome).note).toMatch(
+      /^pushed feature\/login; created !13/u,
+    );
+    expect(ran).toEqual([["push", "-u", "origin", "feature/login"]]);
+    expect(h.calls(MR_POST)).toHaveLength(1);
+  });
+
+  it("stops before the merge request when the push fails", async () => {
+    const h = createHarness({
+      workspace: checkout(),
+      git: async () => ({ ok: false, text: "remote: permission denied" }),
+    });
+    const call = h.invoke("gitlab_mr_create", { ...mine, title: "Add login" });
+    await h.press(await waitFor(h, "approve-"));
+    const done = (await call) as unknown as Outcome;
+    expect(done.status).toBe("failed");
+    expect(done.note).toMatch(/git push failed.*permission denied/u);
+    expect(h.calls(MR_POST)).toHaveLength(0);
+  });
+
+  it("refuses an empty title, a missing branch, and a push this checkout cannot make", async () => {
+    const h = createHarness({ routes: onRemote, workspace: checkout() });
+    await expect(h.invoke("gitlab_mr_create", { ...mine, title: "  " })).rejects.toThrow(
+      /title is required/u,
+    );
+    await expect(
+      h.invoke("gitlab_mr_create", { ...mine, title: "x", source: "--force" }),
+    ).rejects.toThrow(/not a usable branch/u);
+    await expect(
+      h.invoke("gitlab_mr_create", { ...mine, title: "x", source: "main" }),
+    ).rejects.toThrow(/nothing to merge/u);
+    const bare = createHarness({
+      workspace: checkout(),
+      routes: { "GET /projects/other%2Frepo": { body: { default_branch: "main" } } },
+    });
+    await expect(
+      bare.invoke("gitlab_mr_create", { project: "other/repo", title: "x" }),
+    ).rejects.toThrow(/cannot be pushed/u);
+    const detached = createHarness();
+    await expect(detached.invoke("gitlab_mr_create", { ...mine, title: "x" })).rejects.toThrow(
+      /No source branch/u,
+    );
+    expect(h.panels).toHaveLength(0);
   });
 });

@@ -17,6 +17,7 @@ describe("what the host is told", () => {
     expect(manifest.tools.map((tool) => [tool.contributionId, tool.consent])).toEqual([
       ["gitlab_read", { family: "plugin", capability: "tool.invoke", readOnly: true }],
       ["gitlab_comment", { family: "plugin", capability: "tool.invoke", everyCall: true }],
+      ["gitlab_mr_create", { family: "plugin", capability: "tool.invoke", everyCall: true }],
       ["address", { family: "plugin", capability: "tool.invoke", readOnly: true }],
       ["address-list", { family: "plugin", capability: "tool.invoke", readOnly: true }],
     ]);
@@ -24,6 +25,7 @@ describe("what the host is told", () => {
       "address",
       "address-list",
       "gitlab_comment",
+      "gitlab_mr_create",
       "gitlab_read",
     ]);
   });
