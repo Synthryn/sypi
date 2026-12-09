@@ -9,6 +9,7 @@ import {
   unattendedRunsOf,
   type UnattendedRuns,
 } from "../../../../packages/runtime/src/profiles/unattended.ts";
+import { reread } from "./reread.ts";
 
 export { READ_ONLY_RUNS, type UnattendedRuns };
 export type { GrantRecord, ProfileGrants, Starter, StarterOffer };
@@ -84,7 +85,8 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
   return {
     profile,
     profileName: (profileId) => peer.listProfiles().find((entry) => entry.id === profileId)?.label,
-    list: (profileId) => listing(() => peer.listProfileGrants(profileId)),
+    // Other readers of the profile (the editor, a workspace re-read) can supersede these replies.
+    list: (profileId) => listing(() => reread(() => peer.listProfileGrants(profileId))),
     revoke: (displayed, grant) => listing(() => peer.revokeProfileGrant(displayed, grant)),
     async start(name, starter) {
       try {
@@ -101,7 +103,7 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
     confirm: (offer) => listing(() => peer.confirmStarter(offer)),
     unattended: async (profileId) => {
       try {
-        await peer.openDraft(profileId);
+        await reread(() => peer.openDraft(profileId));
         return { ok: true, value: draftUnattended(peer, profileId) };
       } catch (error) {
         return { ok: false, reason: reasonOf(error) };
