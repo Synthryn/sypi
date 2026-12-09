@@ -5,7 +5,8 @@ import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
 import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
-import { bindingsKey, terminalOptions } from "./bindings-key.ts";
+import { CLOSE_GRACE_MS, closeOnSignals, endProcess } from "./close-signals.ts";
+import { bindingsKey, compiles, terminalOptions } from "./bindings-key.ts";
 import { NO_OVERRIDES } from "./actions/catalog.ts";
 import { buildKeymap } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
@@ -65,9 +66,6 @@ import { diagnostics } from "./diagnostics.ts";
 import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
 import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
-
-/** Longest the exit waits for the runtime connection to close. */
-const CLOSE_GRACE_MS = 500;
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
@@ -317,24 +315,26 @@ async function main(): Promise<void> {
     // A changed binding remounts the app on the new keymap (SyTUI compiles it at start); the stores outlive it.
     let mountedBindings = keymap.key;
     let rebinding = false;
+    const remount = (): void => {
+      rebinding = true;
+      handle.exit();
+    };
+    // SyTUI has no public full repaint; a remount draws every cell again (a garbled screen over a bad link).
+    actions.provide({ id: "app.redraw", title: "Redraw screen", run: remount });
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
       const key = bindingsKey(next);
       if (key === mountedBindings) return;
       // The palette and the shortcut sheet read the registry: it follows the key settings.
       actions.rekey(new Map(shippedCatalog(next, NO_OVERRIDES).actions.map((a) => [a.id, a.keys])));
-      try {
-        buildKeymap(next);
-      } catch {
-        return; // an invalid chord keeps the working keymap
-      }
+      if (!compiles(next)) return; // an invalid chord keeps the working keymap
       mountedBindings = key;
-      rebinding = true;
-      handle.exit();
+      remount();
     });
     diagnostics.hold();
     tooltipsReady.set(false);
     handle = mount();
+    closeOnSignals(() => handle.exit());
     void drawn.finally(enableTooltips);
     // The stand-in session is replaced once the runtime attached; its failure ends the run as before.
     let attachFailure: { readonly error: unknown } | undefined;
@@ -392,7 +392,7 @@ async function main(): Promise<void> {
 
 // SyTUI's stylesheet worker keeps a port referenced: a settled client must exit itself.
 main()
-  .then(() => process.exit())
+  .then(endProcess)
   .catch((error: unknown) => {
     cancelEarlyLaunch();
     exitIfUsage(error);

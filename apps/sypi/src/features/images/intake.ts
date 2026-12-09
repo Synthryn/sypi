@@ -167,6 +167,8 @@ export interface ImageIntake {
     pasted: string,
     receive?: ReceiveFiles,
   ): Promise<PasteOutcome> | undefined;
+  /** Attaches the images on the system clipboard (`receive("")` asks the terminal); resolves with what to tell the person, if anything. */
+  pasteClipboard(sessionId: string, receive: ReceiveFiles): Promise<string | undefined>;
   /** Whether `path` names an image by its extension. */
   isImage(path: string): boolean;
 }
@@ -265,6 +267,23 @@ export function createImageIntake(deps: {
       drafts.set(({ [from]: carried = [], ...rest }) =>
         carried.length === 0 ? rest : { ...rest, [to]: [...(rest[to] ?? []), ...carried] },
       );
+    },
+    async pasteClipboard(sessionId, receive) {
+      const t = settings();
+      const receipt = await receive("", t.maxBytes);
+      const files = receipt.ok ? receipt.files.filter((file) => file.kind === "bytes") : [];
+      if (files.length === 0) return t.clipboardEmpty;
+      const failures: string[] = [];
+      for (const [at, file] of files.entries()) {
+        if (of(sessionId).length >= t.maxPerPrompt) {
+          failures.push(fill(t.tooMany, { count: t.maxPerPrompt }));
+          break;
+        }
+        const ext = file.mime.split("/")[1] ?? "png";
+        const loaded = await this.attachBytes(sessionId, `clipboard-${at + 1}.${ext}`, file.bytes);
+        if (!loaded.ok) failures.push(loaded.reason);
+      }
+      return failures.length === 0 ? undefined : failures.join(" ");
     },
     isImage: (path) => isImagePath(path, extensionSet(settings().extensions)),
     paste(sessionId, workspace, pasted, receive) {

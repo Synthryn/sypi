@@ -78,3 +78,27 @@ export function startingControls(
     ? undefined
     : controlsFor(config.effortDefault, model, config.effortBudgets);
 }
+
+/**
+ * The level after `current` for a key that cycles: `default` first, then each level the model takes
+ * (levels sharing a word with a lower one are skipped), then back to `default`.
+ */
+export function nextLevelWord(
+  current: ModelControls | undefined,
+  model: LevelModel,
+  budgets: Readonly<Partial<Record<Level, number>>>,
+): string {
+  const steps: { readonly word: string; readonly controls: ModelControls | undefined }[] = [
+    { word: "default", controls: undefined },
+  ];
+  for (const level of LEVELS) {
+    const controls = controlsFor(level, model, budgets);
+    const seen = steps.some((step) => JSON.stringify(step.controls) === JSON.stringify(controls));
+    if (controls !== undefined && !seen) steps.push({ word: level, controls });
+  }
+  const at = steps.findIndex(
+    (step) =>
+      (step.controls?.effort ?? step.controls?.budget) === (current?.effort ?? current?.budget),
+  );
+  return steps[(at + 1) % steps.length]?.word ?? "default";
+}

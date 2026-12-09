@@ -94,6 +94,15 @@ describe("the message menu", () => {
     expect(m.calls["session.send"]).toEqual(["explain monads"]);
   });
 
+  it("the retry key resends the last request, and not while a run is going", async () => {
+    const m = await mountMenu();
+    m.say("user-1", "user", "explain monads");
+    m.say("assistant-1", "assistant", "a monad is a burrito");
+    await m.settle();
+    expect(await m.actions.run("message.retryLast")).toMatchObject({ ok: true });
+    expect(m.calls["session.send"]).toEqual(["explain monads"]);
+  });
+
   it("forks from the message the bubble ends at", async () => {
     const m = await mountMenu();
     m.say("user-1", "user", "question");

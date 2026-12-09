@@ -8,6 +8,7 @@ import type {
   RuntimeControl,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { samplePng } from "../../../../../apps/sypi/src/testing/fixture/png.ts";
+import { buildCatalog } from "../../../../../apps/sypi/src/actions/catalog.ts";
 import { mount } from "../composer/harness.tsx";
 import {
   COMPOSER_SEND,
@@ -16,6 +17,8 @@ import {
 import { withImages } from "../../../../../apps/sypi/src/features/images/index.tsx";
 import type { ReceiveFiles } from "../../../../../apps/sypi/src/features/images/intake.ts";
 import { receiveSink } from "../../../../../apps/sypi/src/features/images/receive.ts";
+
+const board = (receipt: Awaited<ReturnType<ReceiveFiles>>) => () => Promise.resolve(receipt);
 
 const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
 
@@ -142,6 +145,39 @@ describe("attaching images", () => {
     } finally {
       receiveSink.current = undefined;
       await remote.view.unmount();
+    }
+  });
+
+  it("Ctrl+V runs Paste image: the clipboard's image attaches, and an empty clipboard says so", async () => {
+    receiveSink.current = board({
+      ok: true,
+      source: "clipboard",
+      files: [{ kind: "bytes", mime: "image/png", bytes: samplePng(40, 30) }],
+    });
+    const m = await mount({}, { images: {} });
+    try {
+      expect(buildCatalog(m.actions.list()).byKey("ctrl+v")?.id).toBe("composer.pasteImage");
+      m.client.switchSession("s1");
+      await m.settle();
+      await m.actions.run("composer.pasteImage");
+      await new Promise((r) => setTimeout(r, 300));
+      await m.settle();
+      expect(plain(m.view.frame())).toContain("clipboard-1.png 40x30");
+    } finally {
+      await m.view.unmount();
+    }
+    receiveSink.current = board({ ok: false, code: "SYTUI_CLIPBOARD_EMPTY", message: "empty" });
+    const empty = await mount({}, { images: {} });
+    try {
+      empty.client.switchSession("s1");
+      await empty.settle();
+      await empty.actions.run("composer.pasteImage");
+      await new Promise((r) => setTimeout(r, 300));
+      await empty.settle();
+      expect(plain(empty.view.frame())).toContain("No image on the clipboard");
+    } finally {
+      receiveSink.current = undefined;
+      await empty.view.unmount();
     }
   });
 

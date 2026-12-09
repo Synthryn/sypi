@@ -104,7 +104,7 @@ describe("the editing keys", () => {
     const catalog = defaultCatalog(testConfig());
     expect(catalog.byKey("alt+e")?.id).toBe("composer.editDraft");
     expect(catalog.byKey("alt+shift+e")?.id).toBe("message.edit.last");
-    expect(catalog.byKey("ctrl+l")).toBeUndefined();
+    expect(catalog.byKey("ctrl+l")?.id).toBe("app.redraw");
     expect(catalog.byKey("alt+shift+p")?.id).toBe("plan.toggle");
   });
 

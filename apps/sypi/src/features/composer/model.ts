@@ -155,6 +155,21 @@ export function matchesChord(
   return held.length === parts.length && parts.every((m) => held.includes(m));
 }
 
+/** Where Alt+D stops: past any separators after `at`, then to the end of the word (readline's kill-word). */
+export function wordEnd(text: string, at: number): number {
+  const word = /[\p{L}\p{N}_]/u;
+  let end = at;
+  while (end < text.length && !word.test(text[end] ?? "")) end++;
+  while (end < text.length && word.test(text[end] ?? "")) end++;
+  return end;
+}
+
+/** Alt+D: `text` without the word after `at` (the text field has no forward word delete). */
+export function cutWord(text: string, at: number): string {
+  const from = Math.min(at, text.length);
+  return text.slice(0, from) + text.slice(wordEnd(text, from));
+}
+
 /** Rows the text occupies at `width` columns, counting soft wraps (unknown width: line breaks only). */
 export function visualRows(text: string, width: number): number {
   let rows = 0;

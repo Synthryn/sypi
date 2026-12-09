@@ -5,11 +5,11 @@ import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 const catalog = (preset: string) => defaultCatalog(testConfig({ keys: { preset } }));
 
 describe("the lean key preset", () => {
-  it("binds expand, thinking and effort to their existing actions", () => {
+  it("binds expand, thinking and effort cycling to their existing actions", () => {
     const lean = catalog("lean");
     expect(lean.byKey("ctrl+o")?.id).toBe("tool.expandLast");
     expect(lean.byKey("ctrl+t")?.id).toBe("thinking.toggle");
-    expect(lean.byKey("shift+tab")?.id).toBe("model.effort");
+    expect(lean.byKey("shift+tab")?.id).toBe("model.effortCycle");
     expect(lean.byKey("ctrl+alt+o")?.id).toBe("session.switch");
     expect(lean.byKey("ctrl+alt+t")?.id).toBe("theme.next");
     expect(lean.diagnostics).toEqual([]);

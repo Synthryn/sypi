@@ -178,4 +178,80 @@ export default [
       });
     },
   },
+  {
+    id: "composer.ctrl-c-ctrl-d",
+    area: "composer",
+    title:
+      "Ctrl+C keeps a draft's text recallable instead of quitting, Ctrl+D waits for an empty composer, then both quit",
+    async run(t) {
+      const app = await ready(t);
+      await t.step("Ctrl+C on a draft clears it and the app keeps running", async () => {
+        await app.type("precious draft");
+        await app.waitFor("precious draft");
+        await app.press("Ctrl+C");
+        await app.waitFor("Message SyPi");
+        expect(!app.exited, "Ctrl+C with a draft closed the app");
+      });
+      await t.step("Up brings the cleared draft back", async () => {
+        await app.press("Up");
+        await app.waitFor("precious draft");
+      });
+      await t.step("Ctrl+D with a draft does nothing", async () => {
+        await app.press("Ctrl+D");
+        await app.expectStable(undefined, { ms: 500 });
+        expect(!app.exited, "Ctrl+D with a draft closed the app");
+        await app.waitFor("precious draft");
+      });
+      await t.step("Ctrl+D on an empty composer exits", async () => {
+        await app.press("Ctrl+C");
+        await app.waitFor("Message SyPi");
+        await app.press("Ctrl+D");
+        const done = await app.waitFor(() => app.exited !== undefined, { timeoutMs: 15000 });
+        expect(done !== undefined, "Ctrl+D on an empty composer did not exit");
+      });
+    },
+  },
+  {
+    id: "composer.redraw-retry",
+    area: "composer",
+    title: "Ctrl+L redraws and keeps the draft; Alt+R sends the last request again",
+    async run(t) {
+      const app = await ready(t);
+      await t.step("send a message", async () => {
+        await app.type("say it twice");
+        await app.press("Enter");
+        await app.waitFor(reply, { timeoutMs: 30000 });
+      });
+      await t.step("Ctrl+L redraws with the draft intact", async () => {
+        await app.type("half typed");
+        await app.press("Ctrl+L");
+        await app.waitFor("half typed", { timeoutMs: 15000 });
+        expect(!app.exited, "Ctrl+L closed the app");
+        await app.press("Ctrl+C");
+        await app.waitFor("Message SyPi");
+      });
+      await t.step("Alt+R sends the request again", async () => {
+        await app.press("Alt+r");
+        await app.waitFor(async () => (await app.text()).split(reply).length - 1 >= 2, {
+          timeoutMs: 30000,
+        });
+      });
+    },
+  },
+  {
+    id: "composer.word-delete",
+    area: "composer",
+    title: "Alt+D deletes the word after the cursor",
+    async run(t) {
+      const app = await ready(t);
+      await app.type("alpha beta gamma");
+      await app.waitFor("alpha beta gamma");
+      await t.step("Alt+D removes the word after the cursor", async () => {
+        await app.press("Home");
+        await app.press("Alt+d");
+        await app.waitGone("alpha");
+        await app.waitFor("beta gamma");
+      });
+    },
+  },
 ];

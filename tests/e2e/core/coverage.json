@@ -266,6 +266,14 @@
       "scenarios": ["composer.enter-sends"]
     },
     {
+      "id": "composer.exit-keys",
+      "area": "composer",
+      "kind": "core",
+      "title": "Ctrl+C clears a draft, Ctrl+D quits on an empty composer",
+      "source": "apps/sypi/src/features/composer/exit-keys.ts",
+      "scenarios": ["composer.ctrl-c-ctrl-d", "composer.redraw-retry", "composer.word-delete"]
+    },
+    {
       "id": "composer.click-send",
       "area": "composer",
       "kind": "core",

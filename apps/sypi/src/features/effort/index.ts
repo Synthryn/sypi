@@ -1,11 +1,12 @@
 import { MODEL_LEVELS } from "../models/index.tsx";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { Feature } from "../feature.ts";
-import { controlsFor, parseEffort, withLevel } from "./model.ts";
+import { controlsFor, nextLevelWord, parseEffort, withLevel } from "./model.ts";
 import type { EffortOnce } from "./once.ts";
 import { showEffort } from "./status.ts";
 
 export const MODEL_EFFORT = "model.effort";
+export const MODEL_EFFORT_CYCLE = "model.effortCycle";
 const USAGE = "Use /effort low, medium, high, max or default, then next for the next prompt only.";
 
 /**
@@ -65,7 +66,26 @@ export function effortFeature(deps: {
           };
         },
       });
-      return undo;
+      const cycle = actions.provide({
+        id: MODEL_EFFORT_CYCLE,
+        title: "Next reasoning effort",
+        run: async () => {
+          const listing = await deps.source.models();
+          if (!listing.ok) return { ok: false, reason: listing.reason };
+          const entry = listing.models.find((model) => model.key === listing.current);
+          if (entry === undefined) return { ok: false, reason: config.get().models.noModel };
+          const next = nextLevelWord(
+            await deps.source.controls(),
+            entry,
+            config.get().models.effortBudgets,
+          );
+          return actions.run(MODEL_EFFORT, next);
+        },
+      });
+      return () => {
+        cycle();
+        undo();
+      };
     },
   };
 }

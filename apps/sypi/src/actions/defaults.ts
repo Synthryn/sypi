@@ -39,6 +39,10 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
     "keyboard route is the plan approval question's Start fresh choice; it only applies after a plan is approved",
   "thinking.toggle": "unbound by default; the palette entry is the pointer route",
   "tools.activity.cycle": "unbound by default; the palette entry is the pointer route",
+  "model.effortCycle":
+    "Shift+Tab in the lean preset; unbound by default so Shift+Tab moves focus back",
+  "composer.interrupt": "a typing key inside the composer; the pointer route to leaving is Quit",
+  "composer.eof": "a typing key inside the composer; the pointer route to leaving is Quit",
   "model.preset": "the keyboard route is the Presets list of the model page that /model opens",
 };
 
@@ -51,6 +55,14 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: KEYED_ACTIONS.themeNext, title: "Next theme", keys: [keys.themeNext] },
     { id: "theme.set", title: "Switch theme", slash: ["theme"] },
     { id: KEYED_ACTIONS.quit, title: "Quit", keys: [keys.quit], slash: ["quit"] },
+    {
+      id: "composer.interrupt",
+      title: "Clear draft, or quit when empty",
+      keys: ["ctrl+c"],
+      palette: false,
+    },
+    { id: "composer.pasteImage", title: "Paste image from clipboard", keys: ["ctrl+v"] },
+    { id: "composer.eof", title: "Quit when the draft is empty", keys: ["ctrl+d"], palette: false },
     {
       id: "session.send",
       title: "Send message",
@@ -185,6 +197,9 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "model.cycle", title: "Next model", keys: ["alt+m"] },
     { id: "model.cycleBack", title: "Previous model", keys: ["alt+shift+m"] },
     { id: "model.effort", title: "Reasoning effort", slash: ["effort", "think"] },
+    { id: "app.redraw", title: "Redraw screen", keys: ["ctrl+l"] },
+    { id: "message.retryLast", title: "Retry last request", keys: ["alt+r"] },
+    { id: "model.effortCycle", title: "Next reasoning effort" },
     { id: "model.role.pick", title: "Choose model for a role", palette: false },
     { id: "model.levels", title: "Reasoning levels", palette: false },
     { id: "provider.login", title: "Sign in to a provider", slash: ["login"] },

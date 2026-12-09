@@ -17,6 +17,7 @@ import {
   diffEdit,
   expandPastes,
   matchesChord,
+  cutWord,
   memoryOf,
   parseSlash,
   resolveSlash,
@@ -51,6 +52,7 @@ import type { ComposerSources } from "./sources.ts";
 import { PLUGIN_PANEL_CLOSE } from "../plugin-views/commands.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
 import { useGhost } from "./ghost.ts";
+import { usePasteImage } from "./use-paste-image.ts";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
 export const COMPOSER_SEND = "session.send";
@@ -239,6 +241,7 @@ export function Composer(props: ComposerProps): ReactElement {
     setNotice,
   });
 
+  usePasteImage({ actions, client, sessionId, intake, receive, setNotice });
   const doubleEscape = useDoubleEscape(config, actions, setNotice);
   const onKeyDown = (event: {
     readonly key: string;
@@ -256,11 +259,9 @@ export function Composer(props: ComposerProps): ReactElement {
     if (doubleEscape(event, draft === "" && !running && !open)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
     if (shortcut !== undefined) return void [consume(), shortcut && actions.run(shortcut)];
-    if (empty && plain && event.key === "Escape") {
-      consume();
-      setDismissedFor(draft);
-      return;
-    }
+    const cut = matchesChord(event, "alt+d") ? cutWord(draft, cursor.current) : undefined;
+    if (cut !== undefined) return void [consume(), setDraft(cut)];
+    if (empty && plain && event.key === "Escape") return void [consume(), setDismissedFor(draft)];
     if (open && plain) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         consume();

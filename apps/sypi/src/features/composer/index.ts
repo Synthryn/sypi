@@ -3,6 +3,7 @@ import type { Feature } from "../feature.ts";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake } from "../images/intake.ts";
 import { Composer, COMPOSER_SEND, RUN_STOP } from "./composer.tsx";
+import { COMPOSER_EOF, COMPOSER_INTERRUPT, eofKey, interruptKey } from "./exit-keys.ts";
 import type { ComposerMemory } from "./model.ts";
 import { localSources, type ComposerSources } from "./sources.ts";
 
@@ -53,6 +54,19 @@ export const createComposerFeature = (
           const { shellAddToContext } = context.config.get().composer;
           return sources.shell(command, { addToContext: shellAddToContext });
         },
+      }),
+    );
+    const exit = { client: context.client, memory, actions: context.actions };
+    undo.push(
+      context.actions.provide({
+        id: COMPOSER_INTERRUPT,
+        title: "Clear draft, or quit when empty",
+        run: () => interruptKey(exit),
+      }),
+      context.actions.provide({
+        id: COMPOSER_EOF,
+        title: "Quit when the draft is empty",
+        run: () => eofKey(exit),
       }),
     );
     context.slots.declare("composer", () =>

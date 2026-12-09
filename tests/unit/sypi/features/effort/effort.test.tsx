@@ -91,6 +91,17 @@ describe("/effort", () => {
     expect(m.frame()).not.toContain("(high)");
   });
 
+  it("the cycle key steps default, low, medium, high and back, skipping words the model lacks", async () => {
+    const { m, models } = await mount(["low", "high"]);
+    const seen: unknown[] = [];
+    for (let step = 0; step < 4; step++) {
+      expect(await m.actions.run("model.effortCycle")).toMatchObject({ ok: true });
+      await m.settle();
+      seen.push(models.selected.at(-1)?.controls?.effort);
+    }
+    expect(seen).toEqual(["low", "high", undefined, "low"]);
+  });
+
   it("applies to the next prompt only: it is put back once that prompt is admitted", async () => {
     const { m, models, once } = await mount(["low", "medium", "high"]);
     await m.actions.run("model.effort", "low");

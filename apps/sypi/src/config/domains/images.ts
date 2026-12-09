@@ -188,6 +188,11 @@ const IMAGES_TEXT = textTable(
       "Missing path",
       "Shown when a pasted image path is not a file; {path}.",
     ],
+    clipboardEmpty: [
+      "No image on the clipboard, or your terminal did not send it (that needs the Kitty clipboard protocol).",
+      "Empty clipboard",
+      "Shown when Paste image finds no image on the clipboard.",
+    ],
     remoteMissing: [
       "{path} is not on {host}, and your terminal did not send the file (that needs the Kitty clipboard protocol). Copy it over first (scp {path} {host}:) and paste the remote path.",
       "Missing over SSH",

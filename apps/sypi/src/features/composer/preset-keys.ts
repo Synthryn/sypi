@@ -5,6 +5,8 @@ import type { AppStore } from "../../state/app-state.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import type { FeatureContext } from "../feature.ts";
 import { composerShortcut, FIND_OPEN } from "../find-bar/shortcut.ts";
+import { COMPOSER_EOF, COMPOSER_INTERRUPT } from "./exit-keys.ts";
+import { COMPOSER_PASTE_IMAGE } from "./use-paste-image.ts";
 import { matchesChord } from "./model.ts";
 
 interface KeyEvent {
@@ -24,6 +26,9 @@ const CHORD_IDS: ReadonlySet<string> = new Set([
   ...Object.values(SCROLL_ACTIONS),
   "sidebar.left.toggle",
   "sidebar.right.toggle",
+  COMPOSER_INTERRUPT,
+  COMPOSER_EOF,
+  COMPOSER_PASTE_IMAGE,
 ]);
 
 /** The chord a vim normal-mode key spells: `g`, `shift+g`, `/`, `ctrl+d`. */

@@ -25,15 +25,16 @@ const EMACS: Table = {
   [SCROLL_ACTIONS.pageUp]: ["alt+v"],
   "find.open": ["ctrl+s"],
   "session.new": ["ctrl+alt+n"],
+  "composer.pasteImage": ["alt+i"],
   "palette.open": ["ctrl+shift+p", "super+shift+p"],
   "panes.nvim.open": ["alt+shift+v"],
 };
 
-/** The lean chords for the tool, thinking and effort controls; the session switcher and the theme move to ctrl+alt+o and ctrl+alt+t. */
+/** The lean chords for the tool, thinking and effort controls; the session switcher and the theme move to ctrl+alt+o and ctrl+alt+t. Shift+Tab stays focus-back outside this preset. */
 const LEAN: Table = {
   "tool.expandLast": ["ctrl+o"],
   "thinking.toggle": ["ctrl+t"],
-  "model.effort": ["shift+tab"],
+  "model.effortCycle": ["shift+tab"],
   "session.switch": ["ctrl+alt+o"],
   "theme.next": ["ctrl+alt+t"],
 };

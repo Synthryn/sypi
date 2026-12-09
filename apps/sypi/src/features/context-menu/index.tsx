@@ -3,7 +3,7 @@ import { createStore } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { contextMenus } from "./controller.ts";
 import { diffEntries } from "./items-diff.ts";
-import { messageEntries } from "./items-message.ts";
+import { messageEntries, requestOf } from "./items-message.ts";
 import { deriveRefs, refEntries } from "./items-refs.ts";
 import { toolEntries } from "./items-tool.ts";
 import { createRegistry } from "./registry.ts";
@@ -76,6 +76,24 @@ export function createContextMenuFeature(
             const ui = config.get().contextMenu;
             if (!ui.enabled) return { ok: false, reason: ui.disabled };
             return menus.openFocused() ? undefined : { ok: false, reason: ui.nothingHere };
+          },
+        }),
+        actions.provide({
+          id: "message.retryLast",
+          title: "Retry last request",
+          async run() {
+            const state = client.get();
+            const sessionId = state.activeSessionId ?? "";
+            if (
+              Object.values(state.entities.runs).some(
+                (r) => r.sessionId === sessionId && r.status === "running",
+              )
+            )
+              return { ok: false, reason: "A run is in progress." };
+            const last = state.entities.sessions[sessionId]?.messageIds.at(-1);
+            const request = last === undefined ? "" : requestOf(client, last);
+            if (request === "") return { ok: false, reason: "Nothing to retry." };
+            return actions.run("session.send", request);
           },
         }),
         actions.provide({
