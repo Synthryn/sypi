@@ -6,6 +6,7 @@ import {
   settingRefusal,
   type SettingCatalogEntry,
   type SettingCatalogWire,
+  type SettingSource,
 } from "../../../../packages/protocol/src/setting-protection.ts";
 import type { SettingDefinition, SettingsRegistry } from "./registry.ts";
 import type { Settings } from "./settings.ts";
@@ -17,8 +18,18 @@ const clip = (text: string) =>
   text.length <= MAX_CATALOG_TEXT ? text : `${text.slice(0, MAX_CATALOG_TEXT - 1)}\u2026`;
 const bytesOf = (entry: SettingCatalogEntry) => Buffer.byteLength(JSON.stringify(entry)) + 1;
 
-function entryOf(definition: SettingDefinition, shown: string | undefined, omit: boolean) {
+const textOf = (value: unknown): string =>
+  typeof value === "string" ? value : JSON.stringify(value);
+
+function entryOf(
+  definition: SettingDefinition,
+  shown: string | undefined,
+  omit: boolean,
+  source: SettingSource,
+) {
   const value = omit ? undefined : shown;
+  const fallback = shown === undefined ? undefined : textOf(definition.default);
+  // Most settings sit at their default; leaving out what is implied keeps the whole catalog inside the push budget.
   return {
     id: definition.id,
     type: definition.type,
@@ -26,6 +37,10 @@ function entryOf(definition: SettingDefinition, shown: string | undefined, omit:
     sensitive: definition.sensitive,
     ...(value === undefined ? {} : { value }),
     ...(shown !== undefined && value === undefined ? { valueOmitted: true } : {}),
+    ...(fallback === undefined || fallback === shown || fallback.length > MAX_CATALOG_TEXT
+      ? {}
+      : { default: fallback }),
+    ...(shown === undefined || source === "default" ? {} : { source }),
     ...(definition.options === undefined ? {} : { options: definition.options }),
     ...(definition.min === undefined ? {} : { min: definition.min }),
     ...(definition.max === undefined ? {} : { max: definition.max }),
@@ -48,15 +63,16 @@ export function settingCatalog(
 ): SettingCatalogEntry[] {
   const entries: SettingCatalogEntry[] = [];
   for (const definition of registry.definitions.slice(0, MAX_CATALOG_ENTRIES)) {
-    const { value } = settings.effective(definition);
+    const { value, source } = settings.effective(definition);
     const shown =
-      settingRefusal(definition.id, definition.sensitive) === undefined
-        ? typeof value === "string"
-          ? value
-          : JSON.stringify(value)
-        : undefined;
+      settingRefusal(definition.id, definition.sensitive) === undefined ? textOf(value) : undefined;
     entries.push(
-      entryOf(definition, shown, shown !== undefined && shown.length > MAX_CATALOG_TEXT),
+      entryOf(
+        definition,
+        shown,
+        shown !== undefined && shown.length > MAX_CATALOG_TEXT,
+        source.layer,
+      ),
     );
   }
   return withinBudget(entries);
@@ -96,6 +112,7 @@ export function catalogRevision(entries: readonly SettingCatalogEntry[]): string
         e.id,
         e.type,
         e.description,
+        e.default,
         e.sensitive,
         e.options,
         e.min,
@@ -164,6 +181,7 @@ export function pluginCatalog(packages: readonly PluginSettingsPackage[]): Setti
               : { valueOmitted: true }),
           ...(field.kind === "choice" ? { options: field.choices } : {}),
           ...(field.kind === "integer" ? { min: field.min, max: field.max } : {}),
+          ...(pack.saved[field.id] === undefined ? {} : { source: "profile" as const }),
           live: false,
           global: false,
         },

@@ -38,7 +38,15 @@ function toWire(row: SettingCatalogEntry): ControlObject {
 
 const catalog: SettingCatalogEntry[] = [
   entry({ id: "ask.timeoutSeconds" }),
-  entry({ id: "ui.density", type: "enum", options: ["roomy", "tight"], value: "roomy" }),
+  entry({
+    id: "ui.density",
+    type: "enum",
+    options: ["roomy", "tight"],
+    value: "roomy",
+    default: "roomy",
+    source: "default",
+  }),
+  entry({ id: "ui.pinned", value: "2", default: "1", source: "project" }),
   entry({ id: "ui.theme", restart: true, type: "string", value: "dark" }),
   {
     id: "files.mode",
@@ -77,7 +85,7 @@ const run = (over: Partial<AddressRun> = {}): AddressRun => ({
 
 function harness() {
   const asked: { key: string; value: string; offer: SettingChangeOffer }[] = [];
-  let answer: "session" | "saved" | "declined" = "session";
+  let answer: "session" | "saved" | "declined" | "unanswered" = "session";
   const router = new AddressRuntime([
     settingsKind({
       maxValueChars: () => 64,
@@ -96,6 +104,8 @@ describe("the settings catalog the agent reads", () => {
     expect(await router.read(run(), "@settings")).toContain("ui.density");
     const text = await router.read(run(), "@settings/ui.density");
     expect(text).toContain("type: one of roomy, tight");
+    expect(text).toContain("default: roomy");
+    expect(text).toContain("source: the built-in default");
     expect(text).toContain("about: About ui.density.");
     expect(text).toContain("write the new value to @settings/ui.density");
   });
@@ -125,13 +135,19 @@ describe("the settings catalog the agent reads", () => {
   });
 
   it("says a value was too long to show, rather than hidden", () => {
-    const { value: _value, ...omitted } = entry({ id: "a.b", valueOmitted: true });
+    const { value: _value, ...omitted } = entry({
+      id: "a.b",
+      valueOmitted: true,
+    });
     const [row] = catalogSettings({ revision: "r", entries: [toWire(omitted)] })?.rows ?? [];
     expect(row?.value).toBe("(too long to show)");
   });
 
   it("shows the current value after a delta, and never reveals a refused one", () => {
-    const held = catalogSettings({ revision: "r", entries: catalog.map(toWire) });
+    const held = catalogSettings({
+      revision: "r",
+      entries: catalog.map(toWire),
+    });
     const rows = withValues(held?.rows ?? [], {
       "ask.timeoutSeconds": "7",
       "ui.density": null,
@@ -226,7 +242,11 @@ describe("a change the agent proposes", () => {
     const { router, asked } = harness();
     await router.write(run(), "@settings/panes.layout", '{"b":2}', "create");
     expect(asked).toEqual([
-      { key: "panes.layout", value: '{"b":2}', offer: { session: true, save: false } },
+      {
+        key: "panes.layout",
+        value: '{"b":2}',
+        offer: { session: true, save: false },
+      },
     ]);
     await expect(
       router.write(run(), "@settings/panes.layout", `{"b":"${"x".repeat(64)}"}`, "create"),
@@ -239,6 +259,26 @@ describe("a change the agent proposes", () => {
     await expect(
       router.write(run(), "@settings/ask.timeoutSeconds", "5", "create"),
     ).rejects.toThrow(/declined the change/u);
+  });
+});
+
+describe("a change that cannot or does not happen", () => {
+  it("tells the model not to retry when nobody answers in time", async () => {
+    const { router, answer } = harness();
+    answer("unanswered");
+    await expect(
+      router.write(run(), "@settings/ask.timeoutSeconds", "5", "create"),
+    ).rejects.toThrow(/did not answer in time and nothing changed; do not propose it again/u);
+  });
+
+  it("refuses to save a value a project file pins, without asking, but still offers a session change", async () => {
+    const { router, asked } = harness();
+    await expect(router.write(run(), "@settings/ui.pinned/save", "3", "create")).rejects.toThrow(
+      /pinned by the project's settings.*only the user can change it/u,
+    );
+    expect(asked).toEqual([]);
+    await router.write(run(), "@settings/ui.pinned", "3", "create");
+    expect(asked).toHaveLength(1);
   });
 });
 

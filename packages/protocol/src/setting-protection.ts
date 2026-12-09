@@ -40,6 +40,9 @@ export const MAX_CATALOG_TEXT = 8192;
 /** Most settings one catalog lists; the client stops there and the runtime ignores any beyond. */
 export const MAX_CATALOG_ENTRIES = 4096;
 
+export const SETTING_SOURCES = ["default", "global", "project", "profile", "live"] as const;
+export type SettingSource = (typeof SETTING_SOURCES)[number];
+
 export const SETTING_TYPES = ["boolean", "integer", "string", "enum", "object"] as const;
 
 /**
@@ -55,6 +58,10 @@ export type SettingCatalogEntry = {
   readonly value?: string;
   /** The value was too long to send, so `value` is absent though the setting is not refused. */
   readonly valueOmitted?: boolean;
+  /** The built-in default as text; absent for a refused setting and for one whose default is too long. */
+  readonly default?: string;
+  /** The layer the current value comes from, as `Provenance.layer` names it; absent for a refused setting. */
+  readonly source?: SettingSource;
   readonly options?: readonly string[];
   readonly min?: number;
   readonly max?: number;
@@ -83,9 +90,11 @@ export type SettingCatalogPush = {
 
 /**
  * The values that changed since the catalog the runtime holds, by setting id; `null` marks a value
- * that is too long to send. Applies only to the catalog with this `revision`.
+ * that is too long to send. `sources` names the layer of each changed value that has one. Applies
+ * only to the catalog with this `revision`.
  */
 export type SettingValuesPush = {
   readonly revision: string;
   readonly values: Readonly<Record<string, string | null>>;
+  readonly sources?: Readonly<Record<string, SettingSource>>;
 };

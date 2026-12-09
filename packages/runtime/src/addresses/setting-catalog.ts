@@ -1,8 +1,10 @@
 import {
   MAX_CATALOG_ENTRIES,
   MAX_CATALOG_TEXT,
+  SETTING_SOURCES,
   SETTING_TYPES,
   settingRefusal,
+  type SettingSource,
   type SettingCatalogEntry,
   type SettingCatalogPush,
   type SettingValuesPush,
@@ -16,6 +18,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length <= max;
+const isSource = (value: unknown): value is SettingSource =>
+  SETTING_SOURCES.includes(value as SettingSource);
 const optional = (value: unknown, ok: (v: unknown) => boolean): boolean =>
   value === undefined || ok(value);
 
@@ -30,6 +34,8 @@ function validEntry(entry: unknown): entry is SettingCatalogPush["entries"][numb
     optional(entry["live"], (v) => v === false) &&
     optional(entry["global"], (v) => v === false) &&
     optional(entry["value"], (v) => isText(v, MAX_TEXT)) &&
+    optional(entry["default"], (v) => isText(v, MAX_TEXT)) &&
+    optional(entry["source"], isSource) &&
     optional(
       entry["options"],
       (v) => Array.isArray(v) && v.length <= 256 && v.every((o) => isText(o, MAX_ID)),
@@ -41,6 +47,29 @@ function validEntry(entry: unknown): entry is SettingCatalogPush["entries"][numb
   );
 }
 
+/** Where a layer's value lives, in the words the agent reads. */
+const SOURCE_WORDS: Readonly<Record<SettingSource, string>> = {
+  default: "the built-in default",
+  global: "the user's settings file",
+  project: "the project's settings",
+  profile: "the profile's settings",
+  live: "a change made in this window",
+};
+
+/**
+ * The entry with what the wire leaves out filled in: a missing `source` is the built-in default,
+ * and a setting at its default sent no `default`, so the value is it.
+ */
+function settled(entry: SettingCatalogEntry): SettingCatalogEntry {
+  const source = entry.source ?? "default";
+  const fallback = entry.default ?? (source === "default" ? entry.value : undefined);
+  return {
+    ...entry,
+    source,
+    ...(fallback === undefined ? {} : { default: fallback }),
+  };
+}
+
 /** One setting as an `@settings` row; a refused setting's value is never shown. */
 function rowOf(entry: SettingCatalogEntry): SettingEntry {
   return {
@@ -49,7 +78,7 @@ function rowOf(entry: SettingCatalogEntry): SettingEntry {
       settingRefusal(entry.id, entry.sensitive) !== undefined
         ? "(hidden)"
         : (entry.value ?? (entry.valueOmitted ? "(too long to show)" : "(hidden)")),
-    source: "client settings",
+    source: SOURCE_WORDS[entry.source ?? "default"],
     catalog: entry,
   };
 }
@@ -76,12 +105,14 @@ export function catalogSettings(raw: unknown): HeldCatalog | undefined {
       .slice(0, MAX_CATALOG_ENTRIES)
       .filter(validEntry)
       .map((entry) =>
-        rowOf({
-          ...entry,
-          sensitive: entry.sensitive ?? false,
-          live: entry.live ?? true,
-          global: entry.global ?? true,
-        }),
+        rowOf(
+          settled({
+            ...entry,
+            sensitive: entry.sensitive ?? false,
+            live: entry.live ?? true,
+            global: entry.global ?? true,
+          }),
+        ),
       ),
   };
 }
@@ -98,9 +129,18 @@ export function catalogValues(
     !entries.every(([id, v]) => id.length <= MAX_ID && (v === null || isText(v, MAX_TEXT)))
   )
     return undefined;
+  const sources = raw["sources"];
+  if (
+    sources !== undefined &&
+    (!isRecord(sources) ||
+      Object.keys(sources).length > MAX_CATALOG_ENTRIES ||
+      !Object.values(sources).every(isSource))
+  )
+    return undefined;
   return {
     revision: raw["revision"],
     values: Object.fromEntries(entries) as Record<string, string | null>,
+    ...(sources === undefined ? {} : { sources: sources as Record<string, SettingSource> }),
   };
 }
 
@@ -108,6 +148,7 @@ export function catalogValues(
 export function withValues(
   rows: readonly SettingEntry[],
   values: Readonly<Record<string, string | null>>,
+  sources: Readonly<Record<string, SettingSource>> = {},
 ): SettingEntry[] {
   return rows.map((row) => {
     const { catalog } = row;
@@ -115,7 +156,9 @@ export function withValues(
       catalog !== undefined && Object.hasOwn(values, catalog.id) ? values[catalog.id] : undefined;
     if (catalog === undefined || next === undefined) return row;
     const { value: _old, valueOmitted: _flag, ...rest } = catalog;
-    return rowOf(next === null ? { ...rest, valueOmitted: true } : { ...rest, value: next });
+    const source = sources[catalog.id] ?? catalog.source;
+    const moved = source === undefined ? rest : { ...rest, source };
+    return rowOf(next === null ? { ...moved, valueOmitted: true } : { ...moved, value: next });
   });
 }
 

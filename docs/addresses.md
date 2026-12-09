@@ -244,7 +244,9 @@ values that changed; if the runtime does not hold the list (a new workspace, a r
 it whole again. A setting added later appears without anything else changing. A setting the model
 may not change shows no value. A package's settings are hidden and refused to the model unless the
 package's manifest marks the field `sensitive: false`, which lets the model read its value; no
-change to a package setting is offered to the model yet.
+change to a package setting is offered to the model yet. The description of one setting carries its
+built-in default and the layer its value comes from (the default, the user's settings file, the
+project's or profile's settings, or a change made in this window).
 
 `@settings/<namespace>` lists a whole namespace (`.` and `/` both separate parts: `@settings/ui` and
 `@settings/ui/density`). The model proposes one change at a time by writing the new value (one line)
@@ -258,7 +260,11 @@ change in an approval card showing the setting, its value today, where that valu
 proposed value, the values it accepts and what it does. The choices are decline, until SyPi restarts,
 or save to the user's settings; a setting that only takes effect after a restart (or that only the
 user's settings file may set) offers just the choices that can hold, and the card says when the change
-applies after a restart. The card is always shown; the model cannot approve its own change.
+applies after a restart. The card is always shown; the model cannot approve its own change. If nobody answers before the card
+times out (`addresses.settingApprovalSeconds`), nothing changes and the model is told not to propose
+it again unless the user asks. A value the project's or profile's settings pin (they override the
+user's file) cannot be saved: the model is told why and the person is not asked; a session-only
+change is still offered.
 
 Structured settings (lists and tables) are proposed as one line of JSON. Settings are refused
 without asking for credentials and secrets, for approval, grant, redaction, model-writes and

@@ -3,6 +3,7 @@ import type { SypiConfig } from "../config/schema.ts";
 import {
   MAX_CATALOG_ENTRIES,
   type SettingCatalogEntry,
+  type SettingSource,
 } from "../../../../packages/protocol/src/setting-protection.ts";
 import {
   catalogRevision,
@@ -277,11 +278,13 @@ export function followRuntimePolicy(
     const baseKey = JSON.stringify(base);
     const whole = held?.revision !== revision;
     const changed: Record<string, string | null> = {};
+    const sources: Record<string, SettingSource> = {};
     let count = 0;
     for (const entry of entries) {
       const value = valueOf(entry);
       if (!whole && value !== undefined && held?.values.get(entry.id) !== value) {
         changed[entry.id] = value;
+        sources[entry.id] = entry.source ?? "default";
         count++;
       }
     }
@@ -296,7 +299,7 @@ export function followRuntimePolicy(
         ...(whole
           ? { settingCatalog: { revision, entries: entries.map(toWire) } }
           : count > 0
-            ? { settingValues: { revision, values: changed } }
+            ? { settingValues: { revision, values: changed, sources } }
             : {}),
       },
     };

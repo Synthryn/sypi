@@ -338,6 +338,7 @@ it("sends the catalog whole once, then only the values that changed, in a small 
   expect(delta?.settingValues).toEqual({
     revision: whole?.settingCatalog?.revision,
     values: { "bulk.s5": "w" },
+    sources: { "bulk.s5": "default" },
   });
   expect(JSON.stringify(sent[1]).length).toBeLessThan(JSON.stringify(sent[0]).length / 20);
   stop();
@@ -351,7 +352,6 @@ it("sends nothing when neither the policy nor a value changed", async () => {
   expect(sent).toHaveLength(1);
   stop();
 });
-
 it("sends the whole catalog again, without a notice, when the runtime says it lacks it", async () => {
   let stale = false;
   const { sent, change, stop, said, client } = follow(() => {

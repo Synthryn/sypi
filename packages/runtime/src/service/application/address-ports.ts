@@ -80,6 +80,7 @@ export function settingsChangePort(ctx: RuntimeContext): SettingsChangePort {
       const choice = answer.outcome === "answered" ? answer.selected[0] : undefined;
       if (choice === choices.session) return { outcome: "session" };
       if (choice === choices.save) return { outcome: "saved" };
+      if (answer.outcome === "timed-out") return { outcome: "unanswered" };
       return {
         outcome: "declined",
         reason: answer.text ?? (answer.outcome === "answered" ? "not applied" : "no answer"),

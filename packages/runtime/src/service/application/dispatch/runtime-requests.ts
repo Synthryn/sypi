@@ -451,6 +451,7 @@ export async function handleRuntimeRequest(
             runTools.addresses.policySettings = withValues(
               runTools.addresses.policySettings,
               valueDelta.values,
+              valueDelta.sources,
             );
           else catalogStale = true;
         }

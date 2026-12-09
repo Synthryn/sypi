@@ -53,6 +53,8 @@ it("lists a setting registered later, with its range and live value, without any
     description: "A knob added after the catalog existed.",
     sensitive: false,
     value: "5",
+    default: "3",
+    source: "live",
     min: 1,
     max: 8,
     live: true,
@@ -168,7 +170,10 @@ it("reaches the agent whole, in the runtime's reading, with a very long setting 
   });
   const registry = createRegistry([...SETTINGS.definitions, long]);
   const entries = settingCatalog(registry, open(registry));
-  const rows = catalogSettings({ revision: "r", entries: entries.map(toWire) })?.rows;
+  const rows = catalogSettings({
+    revision: "r",
+    entries: entries.map(toWire),
+  })?.rows;
   expect(rows).toHaveLength(registry.definitions.length);
   expect(rows?.find((row) => row.key === "later.longText")?.value).toBe("(too long to show)");
 });
@@ -178,7 +183,18 @@ it("sends the whole real catalog in a fraction of its full size, and the runtime
   const wire = entries.map(toWire);
   expect(JSON.stringify(wire).length).toBeLessThan(JSON.stringify(entries).length);
   const rows = catalogSettings({ revision: "r", entries: wire })?.rows ?? [];
-  expect(rows.map((row) => row.catalog)).toEqual(entries);
+  // What the wire leaves out is implied: no source is the default layer, no default is the value.
+  expect(rows.map((row) => row.catalog)).toEqual(
+    entries.map((entry) => ({
+      ...entry,
+      source: entry.source ?? "default",
+      ...(entry.default !== undefined ||
+      (entry.source ?? "default") !== "default" ||
+      entry.value === undefined
+        ? {}
+        : { default: entry.value }),
+    })),
+  );
 });
 
 it("names the static catalog alone: a value change keeps the revision, a description change does not", () => {
@@ -198,8 +214,21 @@ const pack = {
   name: "Notes",
   saved: { limit: 7 },
   fields: [
-    { id: "limit", kind: "integer", label: "Limit", min: 1, max: 9, sensitive: false },
-    { id: "mode", kind: "choice", label: "Mode", choices: ["a", "b"], default: "a" },
+    {
+      id: "limit",
+      kind: "integer",
+      label: "Limit",
+      min: 1,
+      max: 9,
+      sensitive: false,
+    },
+    {
+      id: "mode",
+      kind: "choice",
+      label: "Mode",
+      choices: ["a", "b"],
+      default: "a",
+    },
     { id: "baseUrl", kind: "url", label: "Address", sensitive: false },
   ],
 } as const;

@@ -32,6 +32,7 @@ function describe(setting: SettingEntry): string {
     `${setting.key} = ${setting.value}`,
     `source: ${setting.source}`,
     `type: ${describeShape(catalog)}`,
+    ...(catalog.default === undefined ? [] : [`default: ${catalog.default}`]),
     `about: ${catalog.description}`,
     refusal === undefined
       ? `change: write the new value to @settings/${setting.key} (until SyPi restarts) or @settings/${setting.key}/save (kept in the user's settings); the user approves it first${catalog.restart === true ? " and it applies after SyPi restarts" : ""}`
@@ -42,7 +43,9 @@ function describe(setting: SettingEntry): string {
 /** What the person decided about one proposed change. */
 export type SettingChangeVerdict =
   | { readonly outcome: "session" | "saved" }
-  | { readonly outcome: "declined"; readonly reason: string };
+  | { readonly outcome: "declined"; readonly reason: string }
+  /** Nobody answered before the card timed out. */
+  | { readonly outcome: "unanswered" };
 
 /** The choices the card offers for one setting; a setting that waits for a restart is only worth saving. */
 export interface SettingChangeOffer {
@@ -126,6 +129,11 @@ export function settingsKind(port?: SettingsChangePort): AddressKindSpec {
               // A plain write never persists: the choice to keep a value is the `/save` address's, and the card offers exactly that.
               if (save && !catalog.global)
                 throw new AddressError(`${key} cannot be kept in the user's settings by you`);
+              // A project or profile file wins over the user's file, so saving there would change nothing.
+              if (save && (catalog.source === "project" || catalog.source === "profile"))
+                throw new AddressError(
+                  `${key} is pinned by ${known.source}, which overrides the user's settings; saving would change nothing, and only the user can change it there`,
+                );
               if (!save && !canSession)
                 throw new AddressError(
                   `${key} cannot change for this session only${restart ? " (it applies after SyPi restarts)" : ""}; write to @settings/${key}/save to propose keeping it`,
@@ -142,6 +150,10 @@ export function settingsKind(port?: SettingsChangePort): AddressKindSpec {
                   "no interactive client can approve this change; a setting changes only after the user approves that exact change",
                 );
               const verdict = await port.request(run, { key, value }, offer);
+              if (verdict.outcome === "unanswered")
+                throw new AddressError(
+                  "the user did not answer in time and nothing changed; do not propose it again unless they ask",
+                );
               if (verdict.outcome === "declined")
                 throw new AddressError(`the user declined the change: ${verdict.reason}`);
               return verdict.outcome === "saved"
