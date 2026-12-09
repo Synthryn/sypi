@@ -81,6 +81,15 @@ chosen, and a chosen folder comes after `composer.skillRoots`. It is one table s
 **Skills** page, edited as `{".claude/skills": true}`; other names are refused. Which skills a session may use is chosen per profile on the **Skills** page of
 the settings, not per prompt.
 
+Two roots that hold a skill of the same name list both, as `<root>/<name>` (`agents/lint`,
+`claude/lint`, the root named by its folder above `skills`); a name held once stays plain.
+
+`/skill:<name>` invokes a skill, at the start of a prompt or after any space inside one. The prompt
+is sent with that skill's whole `SKILL.md` body and its folder (so relative paths resolve), and the
+rest of what you typed follows as your words; an unknown name is refused, nothing is sent. `$name`
+only completes the name. A session's selected skills (chosen per profile) are already part of every
+request, and the model is never given a list of the other skills, so there is no listing toggle.
+
 ### `!` shell
 
 A prompt that starts with `!` runs the rest as a shell command _you_ run, not the model, in the

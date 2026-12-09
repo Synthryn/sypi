@@ -51,6 +51,26 @@ export function recallPrompt(
   return true;
 }
 
+/** Up or Down (`key`) walking history from the caret's edge, or by setting only while empty or already walking; whether it moved. */
+export function walkPrompt(
+  key: string,
+  view: Parameters<typeof recallPrompt>[0] & {
+    readonly walk: "edge" | "empty";
+    readonly width: number;
+  },
+): boolean {
+  const { draft, remembered, cursor, walk, width } = view;
+  if (view.config.historySize === 0) return false;
+  if (walk !== "edge" && draft !== "" && remembered.position === undefined) return false;
+  const step = historyStep(
+    key,
+    draft,
+    Math.min(cursor.current, draft.length),
+    width > 0 ? width : Number.POSITIVE_INFINITY,
+  );
+  return step !== undefined && recallPrompt(view, step);
+}
+
 /**
  * Which way Up or Down walks history from the caret: only from the first or last row.
  * shortcut: wrapped lines count only by width, so Up/Down on a wrapped first/last row may still recall history

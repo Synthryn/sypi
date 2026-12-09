@@ -27,6 +27,7 @@ import {
 import { ARGUMENT_KINDS } from "./arguments.ts";
 import { bareExit } from "./bare-exit.ts";
 import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
+import { invokeSkills, namesSkill } from "./skill-invoke.ts";
 import { useDoubleEscape } from "./use-double-escape.ts";
 import { composerKey, enterVimStart } from "./preset-keys.ts";
 import {
@@ -40,7 +41,7 @@ import { ComposerFrame } from "./frame.tsx";
 import { usePlaceholder } from "./hint.ts";
 import { MinimalFrame } from "./minimal.tsx";
 import { useRunning } from "./use-running.ts";
-import { historyStep, recallPrompt } from "./recall.ts";
+import { walkPrompt } from "./recall.ts";
 import { mayAutoFocus, useFocusAction } from "./use-focus-action.ts";
 import { useToastedNotice } from "./use-notice.ts";
 import { AttachMenu } from "./attach-menu.tsx";
@@ -170,8 +171,13 @@ export function Composer(props: ComposerProps): ReactElement {
       return;
     // An edited message is sent as typed: it is not a command.
     const shell = editing === undefined ? shellCommand(text, config) : undefined;
+    const invoked =
+      shell === undefined && editing === undefined && namesSkill(text, config)
+        ? await invokeSkills(text, config, (...args) => sources.skills(...args), workspace)
+        : undefined;
+    if (invoked?.ok === false) return setNotice(invoked.reason);
     const slash =
-      config.slashEnabled && editing === undefined
+      config.slashEnabled && editing === undefined && invoked === undefined
         ? parseSlash(text, config.slashPrefix)
         : undefined;
     const command = await resolveSlash(slash?.name, catalog, actions, app.actions);
@@ -195,7 +201,10 @@ export function Composer(props: ComposerProps): ReactElement {
         shell !== undefined
           ? await runShell(shell)
           : command === undefined
-            ? await actions.run(editing === undefined ? COMPOSER_SEND : MESSAGE_RESEND, text)
+            ? await actions.run(
+                editing === undefined ? COMPOSER_SEND : MESSAGE_RESEND,
+                invoked?.text ?? text,
+              )
             : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
       if (!result.ok) return refuse(result.reason);
       said = result.message;
@@ -216,9 +225,6 @@ export function Composer(props: ComposerProps): ReactElement {
     // A command's own words about what it did (`/effort` naming the level) outlast its text.
     if (said !== undefined) setNotice(said);
   };
-
-  const recall = (step: -1 | 1): boolean =>
-    recallPrompt({ client, sessionId, draft, remembered, config, cursor, setDraft }, step);
 
   const pasteMenu = usePasteMenu({
     client,
@@ -302,17 +308,9 @@ export function Composer(props: ComposerProps): ReactElement {
       }
       return;
     }
-    // Up and Down walk history from any line's edge, or (by setting) only while empty or already walking.
-    const walking =
-      app.promptHistory.walk === "edge" || draft === "" || remembered.position !== undefined;
-    if (!plain || config.historySize === 0 || editing !== undefined || !walking) return;
-    const step = historyStep(
-      event.key,
-      draft,
-      Math.min(cursor.current, draft.length),
-      width > 0 ? width : Number.POSITIVE_INFINITY,
-    );
-    if (step !== undefined && recall(step)) consume();
+    const view = { client, sessionId, draft, remembered, config, cursor, setDraft };
+    const walking = { ...view, walk: app.promptHistory.walk, width };
+    if (plain && editing === undefined && walkPrompt(event.key, walking)) consume();
   };
 
   return (
