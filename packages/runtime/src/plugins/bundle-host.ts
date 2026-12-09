@@ -97,8 +97,8 @@ export function createBundleHost(deps: {
 
   const dropServers = async (bundle: Bundle): Promise<void> => {
     if (deps.mcp === undefined) return;
-    const prefix = serverId(bundle, "");
-    for (const id of await deps.mcp.list()) if (id.startsWith(prefix)) await deps.mcp.remove(id);
+    const mine = new Set(bundle.mcpServers.map((s) => serverId(bundle, s.name)));
+    for (const id of await deps.mcp.list()) if (mine.has(id)) await deps.mcp.remove(id);
   };
 
   return {
@@ -159,8 +159,15 @@ export function createBundleHost(deps: {
       return { ok: true };
     },
     async reconcile() {
-      for (const view of views().bundles)
-        if (view.state === "disabled") await dropServers(view.bundle);
+      // A server lives only while its bundle is in a folder loaded now and agreed to as it is now;
+      // the ones left behind by an earlier run's folder or an older version of the bundle go.
+      if (deps.mcp === undefined) return;
+      // Only servers of bundles that were ever agreed to qualify, so a user's own server is never touched.
+      const owned = Object.keys(deps.consent.read()).map((id) => `bundle-${id.replace("@", "-")}-`);
+      const keep = new Set(enabled().flatMap((b) => b.mcpServers.map((s) => serverId(b, s.name))));
+      for (const id of await deps.mcp.list())
+        if (owned.some((prefix) => id.startsWith(prefix)) && !keep.has(id))
+          await deps.mcp.remove(id);
     },
     skillRoots: () => enabled().flatMap((b) => b.skillDirectories),
     promptDirectories: () => enabled().flatMap((b) => b.promptDirectories),

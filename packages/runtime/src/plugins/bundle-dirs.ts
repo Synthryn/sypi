@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
@@ -105,8 +112,7 @@ function inside(root: string, path: string): string | undefined {
 
 function paths(value: unknown): string[] | undefined {
   if (typeof value === "string") return [value];
-  if (Array.isArray(value) && value.every((entry) => typeof entry === "string"))
-    return value;
+  if (Array.isArray(value) && value.every((entry) => typeof entry === "string")) return value;
   return undefined;
 }
 
@@ -271,6 +277,30 @@ function readMcp(root: string, value: unknown, notes: string[]): BundleMcpServer
   return found;
 }
 
+const MAX_TREE_FILES = 4096;
+
+/**
+ * Hash of every file under `root` (`.git` aside). A link must stay inside the folder, so nothing
+ * that runs or loads can come from outside what was hashed; one that leaves refuses the bundle.
+ */
+function treeHashes(root: string): string[][] {
+  const found: string[][] = [];
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    const full = join(entry.parentPath, entry.name);
+    const rel = relative(root, full);
+    if (rel === ".git" || rel.startsWith(`.git${sep}`)) continue;
+    if (entry.isSymbolicLink()) {
+      if (inside(root, full) === undefined)
+        throw new Error(`"${rel}" is a link that leaves the bundle folder`);
+      found.push([rel, "link", readlinkSync(full)]);
+    } else if (entry.isFile()) {
+      if (found.length >= MAX_TREE_FILES) throw new Error(`has more than ${MAX_TREE_FILES} files`);
+      found.push([rel, createHash("sha256").update(readFileSync(full)).digest("hex")]);
+    }
+  }
+  return found.toSorted((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1));
+}
+
 function readBundle(
   directory: string,
   id: (name: string) => string,
@@ -315,17 +345,8 @@ function readBundle(
   }
   const ruleDirectories = folders(root, undefined, "rules", notes, "rules");
   const rules = ruleDirectories.flatMap((folder) => mdFiles(folder).map((f) => f.slice(0, -3)));
-  // What the bundle contributes is hashed whole: a changed file is a new thing to agree to.
-  const contents = [...commandDirectories, ...skillDirectories, ...ruleDirectories].map((folder) =>
-    readdirSync(folder, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .slice(0, 512)
-      .map((entry) => [
-        entry.parentPath,
-        entry.name,
-        sha256(textFile(join(entry.parentPath, entry.name)) ?? ""),
-      ]),
-  );
+  // The whole folder is hashed (hook and server scripts included): a changed file is a new thing to agree to.
+  const contents = treeHashes(root);
   const hooks = readHooks(root, manifest["hooks"], notes);
   const mcpServers = readMcp(root, manifest["mcpServers"], notes);
   const version = text("version");

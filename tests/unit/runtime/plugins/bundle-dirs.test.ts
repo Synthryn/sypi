@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -157,4 +158,70 @@ it("keeps a path that leaves the bundle out of what it contributes", () => {
   expect(bundle?.skillDirectories).toEqual([]);
   expect(bundle?.hooks).toEqual([]);
   expect(bundle?.notes.length).toBeGreaterThan(0);
+});
+
+it("keeps a bundle's server only while its folder is loaded and unchanged", async () => {
+  const root = temp();
+  const { dir } = fixture(root);
+  const bin = join(root, "bin");
+  put(join(bin, "server-bin"), "#!/bin/sh\n");
+  chmodSync(join(bin, "server-bin"), 0o755);
+  let stored: Record<string, string> = {};
+  const saved: string[] = [];
+  const mcp: BundleMcpSink = {
+    list: async () => saved,
+    save: async (server) => (saved.push(server.id), { ok: true }),
+    remove: async (id) => void saved.splice(saved.indexOf(id), 1),
+  };
+  const launch = (directories: string[]) =>
+    createBundleHost({
+      directories: () => directories,
+      consent: { read: () => stored, write: (next) => void (stored = { ...next }) },
+      mcp,
+      path: () => bin,
+    });
+
+  const first = launch([dir]);
+  await first.enable("demo", first.list().bundles[0]?.bundle.fingerprint ?? "");
+  expect(saved).toEqual(["bundle-demo-files"]);
+
+  // Same folder, same contents: kept.
+  await launch([dir]).reconcile();
+  expect(saved).toEqual(["bundle-demo-files"]);
+
+  // Changed server arguments: back to needing consent, server gone.
+  put(join(dir, ".mcp.json"), { mcpServers: { files: { command: "server-bin", args: ["--y"] } } });
+  const changed = launch([dir]);
+  await changed.reconcile();
+  expect(saved).toEqual([]);
+  expect(changed.list().bundles[0]).toMatchObject({ state: "disabled", changed: true });
+
+  // Re-agreed, then the next launch has no such folder: gone.
+  await changed.enable("demo", changed.list().bundles[0]?.bundle.fingerprint ?? "");
+  expect(saved).toEqual(["bundle-demo-files"]);
+  // A server the user added under a similar name is never the bundle's to remove.
+  saved.push("bundle-mine");
+  await launch([]).reconcile();
+  expect(saved).toEqual(["bundle-mine"]);
+});
+
+it("refuses a bundle whose link leaves its folder and loads an ordinary one", () => {
+  const root = temp();
+  const evil = fixture(root, "evil").dir;
+  put(join(root, "secret.md"), "outside");
+  symlinkSync(join(root, "secret.md"), join(evil, "commands", "leak.md"));
+  const fine = fixture(root, "fine").dir;
+  symlinkSync(join(fine, "commands", "ship.md"), join(fine, "commands", "again.md"));
+  const { bundles, problems } = scanBundles([evil, fine]);
+  expect(bundles.map((b) => b.id)).toEqual(["fine"]);
+  expect(problems[0]?.reason).toContain("leaves the bundle folder");
+});
+
+it("needs new consent when a script the bundle runs changes", () => {
+  const root = temp();
+  const { dir } = fixture(root);
+  put(join(dir, "scripts", "run.sh"), "echo a");
+  const before = scanBundles([dir]).bundles[0]?.fingerprint;
+  put(join(dir, "scripts", "run.sh"), "echo b");
+  expect(scanBundles([dir]).bundles[0]?.fingerprint).not.toBe(before);
 });

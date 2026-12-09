@@ -16,7 +16,8 @@ the bundle's MCP servers again.
 
 The agreement is stored in `pluginBundles.consent` with a fingerprint of everything the bundle
 contributes. If a file of the bundle changes, it is disabled again with "changed since you enabled
-it" until you review it again.
+it" until you review it again. The fingerprint covers every file in the bundle's folder, and a
+link that leaves the folder makes the bundle unreadable.
 
 ## What an enabled bundle adds
 
@@ -27,7 +28,8 @@ it" until you review it again.
   and the command sandbox you chose (`runtime.sandbox`). A failing hook shows a warning and
   never stops the session or other hooks.
 - MCP servers: `.mcp.json` servers are saved to the MCP settings (global scope) and shown in the
-  MCP tab, where you can edit or remove them.
+  MCP tab, where you can edit or remove them. At each start, servers whose bundle is not in a
+  loaded folder, or is no longer enabled as it is now, are removed.
 
 ## Problems
 
