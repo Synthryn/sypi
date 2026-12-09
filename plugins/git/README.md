@@ -19,7 +19,7 @@ Settings → Package settings → Git, read afresh for every call: `timeoutSecon
 
 ## Worktrees and child repositories
 
-`/wt` (alias `/worktree`) lists the repository's worktrees; `/wt new <branch> [base]` creates one at `<repo>-wt/<branch>` beside the repository (an existing branch is checked out as it is, a new one starts at `base` or HEAD) and `/wt rm <branch>` removes it, keeping the branch. Git refuses to remove a worktree with changes, and the main checkout can't be removed. A session can't move into the new folder; start sypi there. The command is listed in the palette like any plugin command; hide it with `commands.hidden`.
+`/wt` (alias `/worktree`) lists the repository's worktrees; `/wt new <branch> [base]` creates one at `<repo>-wt/<branch>` beside the repository (an existing branch is checked out as it is, a new one starts at `base` or HEAD) and `/wt rm <branch>` removes it, keeping the branch. Git refuses to remove a worktree with changes, and the main checkout can't be removed. A session can't move into the new folder; start sypi there. The command is hidden by default; remove `wt` from `pluginViews.hiddenCommands` to show it.
 
 `childRepoDiscovery` (on): when sypi starts in a folder that is not a git repository but holds exactly one repository directly below it, the git tools, `/commit` and `/wt` work in that repository. With two or more they refuse and name them.
 
