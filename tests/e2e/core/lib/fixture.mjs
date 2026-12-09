@@ -38,7 +38,8 @@ export const ENTRY = join(ROOT, "dist/apps/sypi/src/main.js");
  */
 export const SEEDS = ["onboarded", "signed-in", "first-run"];
 
-const CALM = '[intent]\nspinner = ""\n[subagents]\nshowElapsed = false\ntickMs = 60000\n';
+const CALM =
+  '[intent]\nspinner = ""\n[subagents]\nshowElapsed = false\ntickMs = 60000\n[tools]\nspinnerFrames = "\u280b"\n[turns]\nduration = false\n';
 
 // Installed trees are read-only; give them write bits first.
 function makeWritable(path) {
@@ -117,7 +118,14 @@ export async function createFixture(
       if (plugins.length > 0) await installPackedPlugins(run.state, plugins, settingsFor);
     }
     run.stop();
-    await until(() => processesOf(root, 0).length === 0, 10000, "the seeding runtime to stop");
+    await until(
+      () => processesOf(root, 0).length === 0,
+      10000,
+      () =>
+        `the seeding runtime to stop; still running:\n${processesOf(root, 0)
+          .map((p) => `${p.pid} ${p.command}`)
+          .join("\n")}`,
+    );
     writeFileSync(join(fixture.home, "config", "settings.toml"), settingsText);
     mkdirSync(fixture.workspace, { recursive: true });
   } catch (error) {
@@ -182,5 +190,5 @@ export async function createFixture(
 
 async function until(test, ms, what) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (test()) return;
-  throw new Error(`timed out waiting for ${what}`);
+  throw new Error(`timed out waiting for ${typeof what === "function" ? what() : what}`);
 }
