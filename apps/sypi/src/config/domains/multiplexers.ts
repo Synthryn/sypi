@@ -141,6 +141,21 @@ const multiplexersUnavailable = text(
   "Shown when a native pane was asked for but cannot open; {reason} says why.",
 );
 
+const multiplexersTerminalTitle = boolSetting({
+  id: "multiplexers.terminalTitle",
+  default: false,
+  description:
+    "When no multiplexer takes the title, name the terminal window or tab the same way; the old title returns on exit where the terminal keeps one.",
+  ui: ui("Terminal window title"),
+});
+const multiplexersTitleSpinner = boolSetting({
+  id: "multiplexers.titleSpinner",
+  default: false,
+  description:
+    "While the agent works, a spinner leads the terminal window title; with reduced motion it stays still.",
+  ui: ui("Title spinner"),
+});
+
 export const MULTIPLEXER_SETTINGS = [
   multiplexersPanes,
   multiplexersJobs,
@@ -156,6 +171,8 @@ export const MULTIPLEXER_SETTINGS = [
   multiplexersStatusRunning,
   multiplexersStatusWaiting,
   multiplexersStatusIdle,
+  multiplexersTerminalTitle,
+  multiplexersTitleSpinner,
   multiplexersShell,
   multiplexersLayoutEditor,
   multiplexersLayoutGit,
@@ -177,6 +194,8 @@ export interface MultiplexersConfig {
   readonly statusRunning: string;
   readonly statusWaiting: string;
   readonly statusIdle: string;
+  readonly terminalTitle: boolean;
+  readonly titleSpinner: boolean;
   readonly shellCommand: string;
   readonly layoutEditor: boolean;
   readonly layoutGit: boolean;
@@ -201,6 +220,8 @@ export function multiplexersConfig(
     statusRunning: get(multiplexersStatusRunning),
     statusWaiting: get(multiplexersStatusWaiting),
     statusIdle: get(multiplexersStatusIdle),
+    terminalTitle: get(multiplexersTerminalTitle),
+    titleSpinner: get(multiplexersTitleSpinner),
     shellCommand: get(multiplexersShell),
     layoutEditor: get(multiplexersLayoutEditor),
     layoutGit: get(multiplexersLayoutGit),

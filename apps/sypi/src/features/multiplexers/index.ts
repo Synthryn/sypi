@@ -1,4 +1,6 @@
 import { basename } from "node:path";
+import { createElement } from "react";
+import type { SytuiTerminalTitle } from "sytui";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientState } from "../../state/client-store.ts";
@@ -7,6 +9,7 @@ import { currentFile, findExecutable, launchOf } from "../panes/model.ts";
 import type { Spawn } from "./drivers.ts";
 import { createMux, type Mux, type Route } from "./service.ts";
 import { fill } from "../../text/template.ts";
+import { TitleBridge } from "./title-bridge.tsx";
 
 export const MUX_LAYOUT = "multiplexers.layout";
 export const MUX_SHELL = "multiplexers.shell";
@@ -34,6 +37,9 @@ export function titleText(config: SypiConfig, state: ClientState): string {
   return title === "" ? words : fill(titleFormat, { title, status: words }).trim();
 }
 
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+const SPIN_MS = 250;
+
 const refusal = (reason: string): ActionResult => ({ ok: false, reason });
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -44,10 +50,12 @@ const message = (error: unknown): string =>
  * native panes. Programs, jobs and agent views route through `multiplexers.*` in their own
  * features. Every part is a setting with auto, on and off.
  */
-export function multiplexersFeature(deps: { readonly mux?: Mux } = {}): Feature {
+export function multiplexersFeature(
+  deps: { readonly mux?: Mux; readonly terminalTitle?: SytuiTerminalTitle } = {},
+): Feature {
   return {
     id: "multiplexers",
-    install({ actions, client, app, config }) {
+    install({ actions, client, app, config, slots }) {
       const mux = deps.mux ?? createMux({ config });
       const settings = () => config.get().environment.multiplexers;
       const workspace = () => app.get().runtime?.workspace ?? process.cwd();
@@ -99,33 +107,73 @@ export function multiplexersFeature(deps: { readonly mux?: Mux } = {}): Feature 
         }),
       ];
 
-      // The title follows the session and its state; the name it replaced comes back when it stops.
+      // The title follows the session and its state: on the multiplexer's pane when one takes it,
+      // else on the terminal window when that is on. The name it replaced comes back when it stops.
+      let terminal = deps.terminalTitle;
       let restore: (() => Promise<void>) | undefined;
       let shown: string | undefined;
+      let frame = 0;
+      let spin: ReturnType<typeof setInterval> | undefined;
       let chain: Promise<unknown> = Promise.resolve();
       const sync = (): void => {
-        const wanted =
-          settings().titles === "off" || mux.route(settings().titles).kind !== "native"
+        const cfg = config.get();
+        const { titles, terminalTitle, titleSpinner } = cfg.environment.multiplexers;
+        const state = client.get();
+        const onMux = titles !== "off" && mux.route(titles).kind === "native";
+        const set = onMux ? undefined : terminalTitle ? terminal : undefined;
+        const spinning = set !== undefined && titleSpinner && statusOf(state) === "running";
+        const animate = spinning && !cfg.progress.reduceMotion;
+        if (animate && spin === undefined) {
+          spin = setInterval(() => {
+            frame = (frame + 1) % SPINNER.length;
+            sync();
+          }, SPIN_MS);
+          spin.unref?.();
+        } else if (!animate && spin !== undefined) {
+          clearInterval(spin);
+          spin = undefined;
+        }
+        const text =
+          !onMux && set === undefined
             ? undefined
-            : titleText(config.get(), client.get());
-        if (wanted === shown) return;
-        shown = wanted;
+            : `${spinning ? `${SPINNER[animate ? frame : 0]} ` : ""}${titleText(cfg, state)}`;
+        const key = text === undefined ? undefined : `${onMux ? "mux" : "terminal"}:${text}`;
+        if (key === shown) return;
+        const moved = shown?.split(":", 1)[0] !== key?.split(":", 1)[0];
+        shown = key;
         const apply = async (): Promise<void> => {
-          if (wanted === undefined) {
+          if (moved) {
             await restore?.();
             restore = undefined;
+          }
+          if (text === undefined) return;
+          if (set === undefined) {
+            const back = await mux.title(text);
+            restore ??= back;
             return;
           }
-          const back = await mux.title(wanted);
-          restore ??= back;
+          const receipt = await set(text);
+          if (receipt.set) restore ??= async () => void (await set(null));
         };
         // a title is decoration: a failing call must not reach the agent
         chain = chain.then(apply).catch(() => undefined);
       };
       sync();
+      const onTitle = (title: SytuiTerminalTitle | undefined): void => {
+        terminal = deps.terminalTitle ?? title;
+        sync();
+      };
+      const bridge = slots.register({
+        slot: "stop",
+        owner: "multiplexers",
+        op: { kind: "add", placement: "before" },
+        render: () => createElement(TitleBridge, { onTitle }),
+      });
       const stops = [client.subscribe(sync), config.subscribe(sync)];
       return () => {
         for (const stop of stops) stop();
+        if (spin !== undefined) clearInterval(spin);
+        if (bridge.ok) bridge.registration.dispose();
         for (const step of undo.toReversed()) step();
         const pending = restore;
         restore = undefined;

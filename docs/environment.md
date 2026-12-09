@@ -56,6 +56,11 @@ multiplexer when SyPi runs inside one and its command is installed, else the bui
 | `multiplexers.titles`  | this pane (or tab, `titleTarget`) is named `titleFormat` with the session title and `statusRunning`, `statusWaiting` or `statusIdle`; the old name returns on exit |
 | `multiplexers.notices` | notices also appear on tmux's message line, herdr's notification or cmux's notification (zellij and rex have none)                                                 |
 
+Outside a multiplexer that takes the title, `multiplexers.terminalTitle` (off) names the terminal
+window or tab the same way and gives the old name back on exit, in terminals that keep one.
+`multiplexers.titleSpinner` (off) puts a spinner in front of it while the agent works; with
+`progress.reduceMotion` it stays still.
+
 `/workspace-layout` opens the editor (`layoutEditor`) and git (`layoutGit`) beside the agent. Also:
 `placement` (`split` or `tab`), `direction`, `splitPercent`, `focusNew`, `shellCommand`.
 
