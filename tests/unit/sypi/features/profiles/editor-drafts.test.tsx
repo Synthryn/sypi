@@ -9,7 +9,7 @@ describe("draft rules", () => {
     const m = await mountProfiles(testAdmin());
     await openPage(m);
     await m.keys("{Tab}");
-    await m.keys("{ArrowDown}".repeat(60));
+    await m.keys("{ArrowUp}");
     const at = m
       .frame()
       .split("\n")
@@ -65,7 +65,7 @@ describe("draft rules", () => {
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Copied into Mirror Image");
     expect(m.admin.editor.saved("mirror-image")?.instructions).toBe("Unsaved words");
-    await m.keys("{ArrowDown}".repeat(60));
+    await m.keys("{ArrowUp}");
     expect(m.frame()).toContain("Unsaved words");
     expect(m.frame()).toContain("unsaved");
     expect(m.admin.editor.saved("main")?.instructions).toBe("Be brief.");
@@ -142,7 +142,7 @@ describe("draft rules", () => {
     await m.keys("{ArrowDown}");
     await m.keys("{Delete}");
     expect(m.frame()).toContain("Delete Alpha? Press delete again to confirm");
-    await m.keys("{ArrowDown}".repeat(60));
+    await m.keys("{ArrowUp}");
     expect(m.frame()).not.toContain("Press delete again");
     expect(m.frame()).toContain("Alpha");
     await m.keys("{ArrowDown}");
@@ -201,7 +201,7 @@ describe("draft rules", () => {
     expect(m.frame()).toContain("Alpha");
     expect(m.frame()).toContain("Review first.");
     expect(m.frame()).not.toContain("Be brief.");
-    await m.keys("{ArrowDown}".repeat(60));
+    await m.keys("{ArrowUp}");
     expect(m.frame()).toContain("Late");
     expect(m.frame()).toContain("Be brief.");
   });
