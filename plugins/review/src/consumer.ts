@@ -25,6 +25,8 @@ interface Context {
   entries: Entry[];
   unreviewed: string[];
   config: Configuration;
+  /** `--ci`: no panel, no questions; the result is a findings list and a verdict. */
+  headless: boolean;
   /** Digest of each file's text as the review read it; Apply is refused when the file differs. */
   revisions: Map<string, string>;
 }
@@ -113,7 +115,7 @@ export class ReviewConsumer {
     context.viewRevision = revision;
   }
 
-  /** `/review [base|staged|path]`: collects the diff, asks the reviewer role, shows the findings. */
+  /** `/review [--ci] [base|staged|commit <rev>|custom <request>|path]`: collects the diff, asks the reviewer role, shows the findings. */
   async command(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -130,16 +132,38 @@ export class ReviewConsumer {
       entries: [],
       unreviewed: [],
       config,
+      headless: false,
       revisions: new Map(),
     };
+    const ci = /^--ci(?:\s+|$)/u.exec(argument);
+    context.headless = ci !== null;
+    let failed = false;
     this.contexts.set(key, context);
     try {
-      await this.review(occurrenceId, scope, context, argument, remainingMs);
+      await this.review(
+        occurrenceId,
+        scope,
+        context,
+        ci ? argument.slice(ci[0].length) : argument,
+        remainingMs,
+      );
     } catch (error) {
       context.status = message(error);
+      failed = true;
     }
-    await this.publish(occurrenceId, scope, context);
-    return { status: context.status, findings: context.entries.length };
+    if (!context.headless) {
+      await this.publish(occurrenceId, scope, context);
+      return { status: context.status, findings: context.entries.length };
+    }
+    // A review that could not run, or left files unread, is not a pass.
+    const findings = context.entries.map((entry) => entry.finding);
+    const blocking = findings.some((f) => f.severity === "critical" || f.severity === "high");
+    return {
+      status: context.status,
+      verdict: failed || blocking || context.unreviewed.length > 0 ? "fail" : "pass",
+      findings,
+      unreviewed: context.unreviewed,
+    };
   }
 
   private async review(
@@ -177,7 +201,10 @@ export class ReviewConsumer {
             kind: "child.delegate",
             parentRunId: scope.runId,
             roleId: config.role,
-            task: prompt(batch, collected.source, config),
+            task: prompt(batch, collected.source, config, {
+              request: collected.request,
+              headless: context.headless,
+            }),
           },
           Math.min(115_000, room),
         )) as { text?: unknown } | null;
@@ -202,7 +229,7 @@ export class ReviewConsumer {
         ? [`${rejected} malformed finding${rejected === 1 ? " was" : "s were"} discarded.`]
         : []),
       ...notes,
-      "Nothing is changed until you choose Apply suggestion.",
+      ...(context.headless ? [] : ["Nothing is changed until you choose Apply suggestion."]),
     ].join(" ");
   }
 

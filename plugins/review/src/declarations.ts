@@ -7,7 +7,7 @@ export const actionHandler = {
   outputContract: "json-v1",
 };
 export const IDLE =
-  "Use /review to review your uncommitted changes; /review staged, /review <base> or /review <path> narrow or widen it.";
+  "Use /review to review your uncommitted changes; /review staged, /review commit <rev>, /review <base>, /review <path> or /review custom <request> narrow, widen or steer it.";
 export const root = {
   kind: "group" as const,
   nodeId: "review",
@@ -20,7 +20,8 @@ export const declarations: readonly ContributionDescriptor[] = [
     kind: "command",
     contributionId: "review",
     name: "review",
-    description: "Review the working diff (or staged changes, a base ref, a path) for problems",
+    description:
+      "Review the working diff (or staged changes, a base ref, a commit, a path) for problems",
     handler: commandHandler,
     placement: { surface: "command-palette", position: 0 },
   },

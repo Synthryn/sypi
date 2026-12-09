@@ -6,12 +6,16 @@
 
 `/review` takes one optional argument:
 
-| Command          | Reviews                                                                                             |
-| ---------------- | --------------------------------------------------------------------------------------------------- |
-| `/review`        | Everything uncommitted: staged and unstaged changes, plus new files git does not yet track          |
-| `/review staged` | Only what is staged                                                                                 |
-| `/review <base>` | Everything since the common ancestor with `<base>` (a branch, tag or commit), plus the working tree |
-| `/review <path>` | The changes under that file or folder; an unchanged file is reviewed whole                          |
+| Command                    | Reviews                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `/review`                  | Everything uncommitted: staged and unstaged changes, plus new files git does not yet track                  |
+| `/review staged`           | Only what is staged                                                                                         |
+| `/review commit <rev>`     | Only that commit's own changes                                                                              |
+| `/review custom <request>` | Everything uncommitted, with your request (for example "check the locking") added to the same review rubric |
+| `/review <base>`           | Everything since the common ancestor with `<base>` (a branch, tag or commit), plus the working tree         |
+| `/review <path>`           | The changes under that file or folder; an unchanged file is reviewed whole                                  |
+
+`/review --ci [scope]` is the headless form: it shows no panel, the reviewer is told nobody can answer questions, and the command returns `verdict` (`fail` when any finding is critical or high, any file went unreviewed, or the review could not run; otherwise `pass`), the findings list (`id`, `severity`, `category`, `file`, `line`, `title`, `explanation`) and the unreviewed files. Nothing is ever applied.
 
 The diff goes to the `reviewer` child role (bound to your profile's model, read-only: it may read files for context). A large diff is split over up to `maxRequests` requests; files that did not fit, binary files and files that could not be read are listed as **Not reviewed**.
 

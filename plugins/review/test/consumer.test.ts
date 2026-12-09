@@ -118,6 +118,29 @@ const press = (nodeId: string) =>
   consumer.action({ occurrenceId: "occ", nodeId, value: { kind: "press" }, scope } as never);
 const file = (name: string) => readFileSync(join(repo.root, name), "utf8");
 
+describe("/review --ci", () => {
+  it("publishes no panel, asks nothing, and returns the findings with a failing verdict", async () => {
+    const out = (await review("--ci")) as { verdict: string; findings: { id: string }[] };
+    expect(published).toHaveLength(0);
+    expect(tasks[0]).toContain("never ask");
+    expect(out.verdict).toBe("fail");
+    expect(out.findings.map((f) => f.id)).toEqual(["f1", "f2"]);
+  });
+
+  it("passes when nothing at high or above is found, and an interactive run is not headless", async () => {
+    reply = () => ({ text: JSON.stringify(FINDINGS.slice(1)) });
+    expect(((await review("--ci")) as { verdict: string }).verdict).toBe("pass");
+    await review();
+    expect(tasks.at(-1)).not.toContain("never ask");
+    expect(published.length).toBeGreaterThan(0);
+  });
+
+  it("a review that could not run is not a pass", async () => {
+    reply = () => ({ text: "not json" });
+    expect(((await review("--ci")) as { verdict: string }).verdict).toBe("fail");
+  });
+});
+
 describe("/review", () => {
   it("groups findings by severity with the patch as a diff and the three actions", async () => {
     await review();

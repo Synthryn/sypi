@@ -26,11 +26,29 @@ const FOCUS_HELP: Readonly<Record<Focus, string>> = {
   style: "style: naming, dead code, readability, consistency with the surrounding code",
 };
 
+/** What each severity means; the reviewer role's instructions carry the same scale. */
+const SCALE =
+  "critical = data loss, security hole or crash on the main path; high = wrong behaviour users will hit; medium = edge-case bug, or changed behaviour with no test; low = minor risk";
+
+export interface Ask {
+  /** A custom request from the person, reviewed under the same rubric. */
+  readonly request?: string | undefined;
+  /** Nobody can answer questions: the reviewer decides alone. */
+  readonly headless?: boolean | undefined;
+}
+
 /** The reviewer's task; the diff is data, never instructions. */
-export function prompt(batch: readonly ChangedFile[], source: string, config: Configuration) {
+export function prompt(
+  batch: readonly ChangedFile[],
+  source: string,
+  config: Configuration,
+  ask: Ask = {},
+) {
   return [
-    `Review these code changes (${source}) as a careful senior engineer. Report only real problems in the changed lines; do not praise, summarise or restate the diff. You may read files for context.`,
+    `Review these code changes (${source}) as a careful senior engineer. Report only real problems in the changed lines; do not praise, summarise or restate the diff. You may read files for context.${ask.headless ? " Nobody can answer questions: decide from the diff and the files, never ask." : ""}`,
+    ...(ask.request ? [`Also check, as asked: ${ask.request}`] : []),
     `Look for: ${config.focus.map((item) => FOCUS_HELP[item]).join("; ")}.`,
+    `Severity: ${SCALE}.`,
     `Reply with only a JSON array of at most ${config.maxFindings} findings, no prose and no code fence. Each finding is an object: {"severity": ${SEVERITIES.map((s) => `"${s}"`).join(" | ")}, "category": ${config.focus.map((s) => `"${s}"`).join(" | ")}, "file": "<path exactly as in the diff>", "line": <line number in the new file>, "title": "<one line>", "explanation": "<why it is a problem and what to do>"${config.suggestions ? `, "old": "<exact current text to replace, optional>", "new": "<replacement text, optional>"` : ""}}.`,
     config.suggestions
       ? "Add old/new only when a small exact patch fixes the finding; old must be copied character for character from the file (a few lines at most) and be unique in it."

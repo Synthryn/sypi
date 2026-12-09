@@ -14,6 +14,8 @@ export interface ChangedFile {
 export interface Collected {
   /** What is being reviewed, for the panel. */
   readonly source: string;
+  /** The person's own request from `/review custom <request>`. */
+  readonly request?: string;
   readonly files: readonly ChangedFile[];
   /** Changed files left out (binary, too big, over the file cap), with the reason. */
   readonly skipped: readonly { readonly path: string; readonly why: string }[];
@@ -88,27 +90,41 @@ function insideWorkspace(workspace: string, arg: string): string | undefined {
 }
 
 /**
- * `/review` arguments: nothing = everything uncommitted; `staged`; an existing path = changes
- * there (or the whole file when unchanged); anything else = a base revision (changes since the
- * common ancestor, including the working tree).
+ * `/review` arguments: nothing = everything uncommitted; `staged`; `commit <rev>` = that commit's
+ * own changes; `custom <request>` = everything uncommitted, reviewed against the request; an
+ * existing path = changes there (or the whole file when unchanged); anything else = a base
+ * revision (changes since the common ancestor, including the working tree).
  */
 export async function collect(
   workspace: string,
   argument: string,
   config: Configuration,
 ): Promise<Collected> {
-  const arg = argument.trim();
+  const custom = /^custom\s+(\S[\s\S]*)$/u.exec(argument.trim());
+  const request = custom?.[1];
+  const arg = custom ? "" : argument.trim();
   const top = await run(workspace, ["rev-parse", "--is-inside-work-tree"]);
   if (top.code !== 0 || top.stdout.trim() !== "true")
     throw new GitError("This folder is not inside a git repository.");
   const head = (await run(workspace, ["rev-parse", "--verify", "--quiet", "HEAD"])).code === 0;
   const flags = ["--relative", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames"];
-  const path = arg === "" || arg === "staged" ? undefined : insideWorkspace(workspace, arg);
+  const path =
+    arg === "" || arg === "staged" || arg.startsWith("commit ")
+      ? undefined
+      : insideWorkspace(workspace, arg);
   let source: string;
   let diffArgs: string[];
   if (arg === "staged") {
     source = "staged changes";
     diffArgs = ["diff", "--cached", ...flags];
+  } else if (/^commit\s+\S+$/u.test(arg)) {
+    const rev = arg.split(/\s+/u)[1] ?? "";
+    const known = isRevision(rev)
+      ? await run(workspace, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`])
+      : undefined;
+    if (known?.code !== 0) throw new GitError(`"${rev}" is not a commit.`);
+    source = `commit ${rev}`;
+    diffArgs = ["show", "--format=", ...flags, rev];
   } else if (path !== undefined) {
     source = path;
     diffArgs = head
@@ -133,7 +149,7 @@ export async function collect(
   const { files, skipped } = splitDiff(diff.stdout, config.maxDiffBytes);
   const seen = new Set([...files, ...skipped].map((file) => file.path));
   const extra: string[] = [];
-  if (config.includeUntracked && arg !== "staged") {
+  if (config.includeUntracked && arg !== "staged" && !arg.startsWith("commit ")) {
     const others = await run(workspace, [
       "ls-files",
       "--others",
@@ -153,7 +169,7 @@ export async function collect(
     if (typeof whole === "string") skipped.push({ path: name, why: whole });
     else files.push(whole);
   }
-  return { source, files: files.slice(0, MAX_FILES), skipped };
+  return { source, ...(request ? { request } : {}), files: files.slice(0, MAX_FILES), skipped };
 }
 
 /** Packs files into at most `requests` batches of at most `limit` bytes; the rest is unreviewed. */

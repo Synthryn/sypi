@@ -23,6 +23,17 @@ describe("collect", () => {
     expect(await paths("")).toEqual(["src/a.ts", "src/b.ts", "src/new.ts"]);
   });
 
+  it("commit reviews only that commit; custom reviews the working tree with the request", async () => {
+    repo.put("src/a.ts", "export const a = 2;\n");
+    repo.git("commit", "-qam", "second");
+    repo.put("src/b.ts", "export const b = 3;\n");
+    expect(await paths("commit HEAD")).toEqual(["src/a.ts"]);
+    const custom = await collect(repo.root, "custom  check the locking", DEFAULTS);
+    expect(custom.request).toBe("check the locking");
+    expect(custom.files.map((file) => file.path)).toEqual(["src/b.ts"]);
+    await expect(collect(repo.root, "commit nope", DEFAULTS)).rejects.toThrow(/not a commit/u);
+  });
+
   it("staged looks only at the index", async () => {
     repo.put("src/a.ts", "export const a = 2;\n");
     repo.git("add", "src/a.ts");
