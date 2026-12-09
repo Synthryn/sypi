@@ -28,4 +28,15 @@ describe("settings rows", () => {
     expect(drawn.rows).toBeLessThanOrEqual(3);
     expect(m.frame()).toContain("abc");
   });
+
+  it("mount a window of a broad search, not every hit, after a narrow one", async () => {
+    const m = await mountSettings({}, [], { rows: 44, still: true });
+    await m.open();
+    await m.keys("e qjx");
+    drawn.rows = 0;
+    // A feed that sat at the end of a short list must not grow to the end of the long one.
+    await m.keys("{Backspace}".repeat(4));
+    expect(drawn.rows).toBeGreaterThan(0);
+    expect(drawn.rows).toBeLessThan(250);
+  });
 });

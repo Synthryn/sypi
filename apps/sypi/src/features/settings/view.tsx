@@ -82,7 +82,7 @@ export function SettingsView({
   // Scroll the selected row into view once per move or when the editor or its error line shrinks the list; an unmounted one is asked for.
   const pending = useRef(true);
   const asked = useRef("");
-  const revealKey = `${state.tab}:${state.selected}`;
+  const revealKey = `${state.tab}:${state.query}:${state.selected}`;
   // A tab opens at its top: its first setting may sit below a long panel and must not pull the list down.
   const atTop = list[0]?.id === state.selected;
   const shownTab = useRef(state.tab);
@@ -230,9 +230,9 @@ export function SettingsView({
         className={`flex flex-col flex-1 min-w-0 min-h-0 ${narrow ? pad : "pr-2"}`}
       >
         {list.length === 0 && <span className="text-subtle">{ui.noMatches}</span>}
-        {/* Only the cards near the window are mounted: a tab can hold over a thousand settings. */}
+        {/* Only the cards near the window are mounted: over a thousand settings per tab; a new query is a new list. */}
         <VirtualFeed
-          key={state.tab}
+          key={`${state.tab}:${state.query}`}
           ref={feed}
           items={items}
           getKey={(item) => (item.section ? "section" : (item.rows[0]?.id ?? ""))}
