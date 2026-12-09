@@ -21,6 +21,7 @@ import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/r
 import { timeRequest } from "../usage/request-timing.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
+  answersWithJson,
   requestChatCompletions,
   type CapturedChatCompletionsOptions,
   type ChatCompletionsResult,
@@ -535,7 +536,7 @@ async function requestRound(input: {
     return { status: "reconcile", reason: "provider-intent" };
   }
 
-  const timer = timeRequest(input.onProgress);
+  const timer = timeRequest(input.onProgress, !answersWithJson(input.options));
   let response: ChatCompletionsResult;
   try {
     const request = {

@@ -278,6 +278,19 @@ function requestBody(
   return serialized;
 }
 
+/** Whether `options` get the whole answer as one JSON body rather than a stream of deltas. */
+export function answersWithJson(options: CapturedChatCompletionsOptions): boolean {
+  return (
+    (options.service === "local" && options.local.responseMode === "json") ||
+    options.service === "siliconflow-cn" ||
+    options.service === "openrouter" ||
+    options.service === "venice" ||
+    options.service === "coreweave" ||
+    options.service === "novita" ||
+    (options.service === "moonshot" && options.moonshot.responseMode === "json")
+  );
+}
+
 /** Internal Chat Completions boundary; it never executes, stores, retries, or falls back. */
 export async function requestChatCompletions(
   request: ChatCompletionsRequest,
@@ -431,15 +444,7 @@ export async function requestChatCompletions(
     }
     return failureBase(selection, state, "rejected", { kind: "http", status: response.status });
   }
-  if (
-    (options.service === "local" && options.local.responseMode === "json") ||
-    options.service === "siliconflow-cn" ||
-    options.service === "openrouter" ||
-    options.service === "venice" ||
-    options.service === "coreweave" ||
-    options.service === "novita" ||
-    (options.service === "moonshot" && options.moonshot.responseMode === "json")
-  ) {
+  if (answersWithJson(options)) {
     return readCompletionJson(response, state, signal);
   }
   if (

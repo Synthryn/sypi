@@ -145,6 +145,27 @@ describe("stats tabs", () => {
     expect(await phoneSpeed.next()).not.toMatch(/\bn\b/u);
   });
 
+  it("keeps every tab label, heading and value whole at 40 columns, as it does wide", async () => {
+    const labels = ["Overview", "Speed", "Cache", "Errors", "Traces"];
+    const pages = [
+      ["Requests", ["Overview"]],
+      ["Time to first token", ["Output tokens per second", "big-model", "800ms"]],
+      ["Cache savings by model", ["big-model", "$0.50", "n/a"]],
+      ["Errors by kind", ["Latest failed requests", "big-model", "failed"]],
+      ["Recent requests", ["big-model", "completed", "3.0s"]],
+    ] as const;
+    for (const columns of [40, 120]) {
+      const m = await mountTabs(columns);
+      for (const [n, [heading, texts]] of pages.entries()) {
+        const frame = n === 0 ? m.view.frame() : await m.next();
+        fits(frame, columns);
+        for (const label of labels) expect(frame).toContain(label);
+        expect(frame).toContain(heading);
+        for (const text of texts) expect(frame).toContain(text);
+      }
+    }
+  });
+
   it("opens a request's details on Enter and moves between rows with the arrows", async () => {
     const m = await mountTabs(120);
     expect(await m.next(4)).not.toContain("Request details");

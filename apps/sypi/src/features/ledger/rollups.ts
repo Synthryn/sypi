@@ -60,7 +60,7 @@ export interface TraceRow extends CallRecord {
   readonly tps: number | null;
 }
 
-const VERSION = 1;
+const VERSION = 2;
 const MODEL_NONE = "";
 
 const SCHEMA = `
@@ -79,6 +79,15 @@ const SCHEMA = `
     PRIMARY KEY (profile_id, call_key)
   ) STRICT;
   CREATE INDEX stats_call_recent ON stats_call (profile_id, finished_at DESC);
+`;
+
+// Every call ever counted, apart from the trace rows that trimming and retention drop, so a receipt read again
+// never adds to a rollup twice. A key is a few bytes; this stays small beside the traces.
+const SEEN_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS stats_seen (
+    profile_id TEXT NOT NULL, call_key TEXT NOT NULL, PRIMARY KEY (profile_id, call_key)
+  ) STRICT, WITHOUT ROWID;
+  INSERT OR IGNORE INTO stats_seen (profile_id, call_key) SELECT profile_id, call_key FROM stats_call;
 `;
 
 /** Nearest-rank percentiles of `values`; `null` for none. */
@@ -127,10 +136,11 @@ export class RollupStore {
     const version = num(db.prepare("PRAGMA user_version").get()?.["user_version"]);
     if (version > VERSION) throw new Error("the stats database was written by a newer client");
     // Each step runs once, in order; a database from before this one is an empty file at version 0.
-    if (version < 1) {
+    const steps = [SCHEMA, SEEN_SCHEMA];
+    if (version < VERSION) {
       db.exec("BEGIN");
       try {
-        db.exec(SCHEMA);
+        for (const step of steps.slice(version)) db.exec(step);
         db.exec(`PRAGMA user_version = ${VERSION}`);
         db.exec("COMMIT");
       } catch (error) {
@@ -147,13 +157,20 @@ export class RollupStore {
 
   /**
    * Counts one call: a trace row, and its day's rollup. Returns false, changing nothing, when the
-   * call was counted before. Only the newest `traceLimit` trace rows are kept.
+   * call was counted before, even if its trace row was trimmed or pruned since. Only the newest `traceLimit` trace rows are kept.
    */
   record(profile: string, call: CallRecord, traceLimit: number): boolean {
     const model = call.model ?? MODEL_NONE;
     this.#db.exec("BEGIN");
     try {
-      const added = this.#db
+      const fresh = this.#db
+        .prepare("INSERT OR IGNORE INTO stats_seen (profile_id, call_key) VALUES (?, ?)")
+        .run(profile, call.key);
+      if (Number(fresh.changes) === 0) {
+        this.#db.exec("COMMIT");
+        return false;
+      }
+      this.#db
         .prepare(
           `INSERT OR IGNORE INTO stats_call (profile_id, call_key, day, finished_at, model, provider, outcome,
              duration_ms, ttft_ms, gen_ms, input, output, cached, cost, saved)
@@ -176,10 +193,6 @@ export class RollupStore {
           call.cost,
           call.saved,
         );
-      if (Number(added.changes) === 0) {
-        this.#db.exec("COMMIT");
-        return false;
-      }
       const ok = call.outcome === "completed";
       // Only a finished answer that streamed in has a speed; a failed one never counts toward it.
       const speed = ok && call.ttftMs !== null ? tokensPerSecond(call.output, call.genMs) : null;

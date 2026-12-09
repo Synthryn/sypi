@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   RollupStore,
@@ -183,6 +186,26 @@ describe("retention", () => {
     expect(store.traces("p", 10)).toHaveLength(3);
   });
 
+  it("does not count a call again after its trace row was trimmed or pruned", () => {
+    const store = open();
+    for (let n = 0; n < 3; n++) store.record("p", call({ key: `k${n}`, finishedAt: 1000 + n }), 2);
+    store.record("p", call({ key: "old", day: "2026-10-01", finishedAt: 1 }), 5);
+    store.prune("p", "2026-11-01");
+    expect(store.traces("p", 10).map((row) => row.key)).toEqual(["k2", "k1"]);
+    const total = (): number | undefined => store.cache("p", "2026-01-01")[0]?.input;
+    expect(total()).toBe(3000);
+    // k0 was trimmed and "old" pruned: reading either receipt again changes nothing.
+    expect(store.record("p", call({ key: "k0", finishedAt: 1000 }), 2)).toBe(false);
+    expect(store.record("p", call({ key: "old", day: "2026-10-01", finishedAt: 1 }), 5)).toBe(
+      false,
+    );
+    expect(total()).toBe(3000);
+    // Control: a call never seen still counts, and the same key under another profile too.
+    expect(store.record("p", call({ key: "k3", finishedAt: 1003 }), 2)).toBe(true);
+    expect(store.record("q", call({ key: "k0" }), 2)).toBe(true);
+    expect(total()).toBe(4000);
+  });
+
   it("lists only failures when asked, newest first", () => {
     const store = open();
     store.record("p", call({ key: "a", finishedAt: 1 }), 10);
@@ -201,5 +224,79 @@ describe("retention", () => {
     store.prune("p", floorDay("2026-11-20", 30));
     expect(store.traces("p", 10).map((row) => row.key)).toEqual(["new"]);
     expect(store.cache("p", "2026-01-01")[0]?.input).toBe(1000);
+  });
+});
+
+/** A database as the first release wrote it: version 1, no seen-key table. */
+function legacy(path: string): void {
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+  const db = new DatabaseSync(path);
+  db.exec(`
+    CREATE TABLE stats_rollup (
+      profile_id TEXT NOT NULL, day TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL,
+      calls INTEGER NOT NULL, failed INTEGER NOT NULL, cancelled INTEGER NOT NULL,
+      input INTEGER NOT NULL, output INTEGER NOT NULL, cached INTEGER NOT NULL, cost REAL NOT NULL,
+      saved REAL NOT NULL, priced INTEGER NOT NULL, gen_ms INTEGER NOT NULL, gen_tokens INTEGER NOT NULL,
+      PRIMARY KEY (profile_id, day, model, provider)
+    ) STRICT;
+    CREATE TABLE stats_call (
+      profile_id TEXT NOT NULL, call_key TEXT NOT NULL, day TEXT NOT NULL, finished_at INTEGER NOT NULL,
+      model TEXT NOT NULL, provider TEXT NOT NULL, outcome TEXT NOT NULL,
+      duration_ms INTEGER, ttft_ms INTEGER, gen_ms INTEGER,
+      input INTEGER, output INTEGER, cached INTEGER, cost REAL, saved REAL,
+      PRIMARY KEY (profile_id, call_key)
+    ) STRICT;
+    INSERT INTO stats_call VALUES ('p', 'kept', '2026-11-20', 5, 'big', 'responses', 'completed',
+      3000, 1000, 2000, 1000, 100, 400, 0.5, 0.002);
+    INSERT INTO stats_rollup VALUES ('p', '2026-11-20', 'big', 'responses', 1, 0, 0, 1000, 100, 400,
+      0.5, 0.002, 1, 2000, 100);
+    PRAGMA user_version = 1;
+  `);
+  db.close();
+}
+
+describe("migration", () => {
+  const dirs: string[] = [];
+  const fresh = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-rollups-"));
+    dirs.push(dir);
+    return join(dir, "stats.sqlite");
+  };
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("opens an older database, keeps its figures, and knows its calls from then on", () => {
+    const path = fresh();
+    legacy(path);
+    const store = RollupStore.open(path);
+    try {
+      expect(store.cache("p", "2026-01-01")[0]?.input).toBe(1000);
+      expect(store.record("p", call({ key: "kept" }), 100)).toBe(false);
+      expect(store.record("p", call({ key: "new" }), 100)).toBe(true);
+      expect(store.cache("p", "2026-01-01")[0]?.input).toBe(2000);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("opens the same file again, and a file that was never a stats database", () => {
+    const path = fresh();
+    legacy(path);
+    RollupStore.open(path).close();
+    const again = RollupStore.open(path);
+    try {
+      expect(again.traces("p", 10).map((row) => row.key)).toEqual(["kept"]);
+      expect(again.record("p", call({ key: "kept" }), 100)).toBe(false);
+    } finally {
+      again.close();
+    }
+    // Control: an empty file gets the whole schema.
+    const empty = RollupStore.open(fresh());
+    try {
+      expect(empty.record("p", call({ key: "a" }), 100)).toBe(true);
+    } finally {
+      empty.close();
+    }
   });
 });
