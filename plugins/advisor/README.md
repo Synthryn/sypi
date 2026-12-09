@@ -69,9 +69,19 @@ question plus summary plus advice) per session (default 60 000); past it the adv
    read-nothing; it only sees the summary.
 
 3. Optional settings (Settings → Plugins → Package settings → Advisor settings, `origin: local:sypi-advisor`, `packageId: advisor`):
-   `role`, `auto`, `autoAfterToolCalls`, `cadence`, `everyN`, `evictStale`, `maxNotes`, `riskyEdits`, `riskyPatterns` (regular expressions tested against
+   `role`, `auto`, `autoAfterToolCalls`, `cadence`, `everyN`, `evictStale`, `maxNotes`, `reviewMode`, `immuneTurns`, `continueSeverity`, `collapsedLines`, `riskyEdits`, `riskyPatterns` (regular expressions tested against
    `"<kind> <target>"`, e.g. `edit .env`), `maxConsultsPerTurn`, `tokenBudget`, `recentMessages`,
    `summaryBytes`, `diffBytes`. Unknown or out-of-range values are refused, not guessed.
+
+## Review at turn end
+
+`reviewMode: "agent-end"` (default `off`) has the advisor review a turn when the agent is about to stop, once per
+turn and only if the turn used tools and no consult already happened. The review costs one advisor call within
+`tokenBudget`. The first `immuneTurns` turns of a session (default 3) are skipped. The advisor opens with
+`Severity: ok|concern|serious`; at or above `continueSeverity` (`concern` by default, `serious`, or `never` to only
+show it) the agent is sent back to work with the advice, once per turn. A failed, slow (25 s) or unlabeled review
+lets the turn end. `/advisor off` pauses it for the session. `collapsedLines` (default 0 = all) limits how many lines of
+advice the card shows.
 
 ## Limits worth knowing
 

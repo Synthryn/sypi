@@ -419,6 +419,7 @@ it("abort: acts on a reply or call while it streams, honours paths, and is off w
   });
 
   const f = fixture({
+    interruptMode: "always",
     rules: [
       {
         id: "words",
@@ -462,4 +463,34 @@ it("abort: acts on a reply or call while it streams, honours paths, and is off w
     status: "unchanged",
   });
   expect((await f.panel()).state.hits).toEqual({ words: 1, env: 1 });
+});
+
+it("disabledRules turns a shipped rule off and builtinRules false drops the shipped set", async () => {
+  const off = fixture({ disabledRules: ["todo-mentioned"] });
+  expect(await off.messages("q1", ["user", "go"], ["assistant", "TODO later"])).toEqual({
+    status: "unchanged",
+  });
+  const none = fixture({ builtinRules: false });
+  expect(await none.messages("q1", ["user", "go"], ["assistant", "TODO later"])).toEqual({
+    status: "unchanged",
+  });
+  expect(() => settings({ disabledRules: [3] })).toThrow("disabledRules");
+});
+
+it("interruptMode limits abort rules to the chosen stream; tool-calls is the default", async () => {
+  const rules = [
+    { id: "words", watch: "text", action: "abort", pattern: "FORBIDDEN", message: "No." },
+    { id: "env", watch: "tool", action: "abort", pattern: "SECRET", message: "No secrets." },
+  ];
+  const decide = async (mode: string | undefined) => {
+    const f = fixture({ rules, ...(mode === undefined ? {} : { interruptMode: mode }) });
+    return [
+      (await f.engine.watch("occ", watchInput("text", "FORBIDDEN"))).decision,
+      (await f.engine.watch("occ", watchInput("tool-input", '{"content":"SECRET'))).decision,
+    ];
+  };
+  expect(await decide(undefined)).toEqual(["allow", "abort"]);
+  expect(await decide("text")).toEqual(["abort", "allow"]);
+  expect(await decide("never")).toEqual(["allow", "allow"]);
+  expect(await decide("always")).toEqual(["abort", "abort"]);
 });

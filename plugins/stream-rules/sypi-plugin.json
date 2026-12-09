@@ -87,6 +87,21 @@
   },
   "settings": [
     {
+      "id": "builtinRules",
+      "kind": "boolean",
+      "label": "Use the shipped rules",
+      "help": "The three shipped example rules (a TODO reminder, outside-src edits held, force-push stopped) apply when you write no rules of your own. Off: none apply. Turn single rules off with disabledRules in the plugin's config.",
+      "default": true
+    },
+    {
+      "id": "interruptMode",
+      "kind": "choice",
+      "label": "Which streams abort rules may cut off",
+      "help": "never: abort rules do nothing. tool-calls: only a tool call being written (default). text: only the reply's words. always: both.",
+      "choices": ["never", "text", "tool-calls", "always"],
+      "default": "tool-calls"
+    },
+    {
       "id": "judgeEnabled",
       "kind": "boolean",
       "label": "Let rules ask a model to judge a call",

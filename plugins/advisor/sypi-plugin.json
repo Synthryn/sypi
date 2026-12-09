@@ -123,6 +123,10 @@
     {
       "event": "tool.before_effect",
       "activation": "enabled"
+    },
+    {
+      "event": "run.before_settle",
+      "activation": "enabled"
     }
   ],
   "ui": {
@@ -179,6 +183,40 @@
       "min": 1,
       "max": 50,
       "default": 3
+    },
+    {
+      "id": "reviewMode",
+      "kind": "choice",
+      "label": "Review at turn end",
+      "help": "off: the advisor speaks only when asked. agent-end: when the agent is about to stop after using tools, the advisor reviews the turn once (one advisor call per turn, within the token budget). /advisor off pauses it for a session.",
+      "choices": ["off", "agent-end"],
+      "default": "off"
+    },
+    {
+      "id": "immuneTurns",
+      "kind": "integer",
+      "label": "Review grace turns",
+      "help": "The first this many turns of a session are not reviewed at turn end, which cuts noisy early advice.",
+      "min": 0,
+      "max": 50,
+      "default": 3
+    },
+    {
+      "id": "continueSeverity",
+      "kind": "choice",
+      "label": "Review wakes the agent at",
+      "help": "Lowest review severity that sends the agent back to work with the advice: concern (concern or serious), serious (serious only) or never (the review is only shown).",
+      "choices": ["never", "concern", "serious"],
+      "default": "concern"
+    },
+    {
+      "id": "collapsedLines",
+      "kind": "integer",
+      "label": "Advice preview lines",
+      "help": "Lines of advice the card shows before '… more lines'; 0 shows all of it.",
+      "min": 0,
+      "max": 40,
+      "default": 0
     },
     {
       "id": "evictStale",

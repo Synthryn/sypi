@@ -10,6 +10,7 @@ import { workingTreeDiff } from "./diff.ts";
 import type { Control } from "./hooks.ts";
 import type { Host, SessionState } from "./host.ts";
 import type { Card, Panel } from "./panel.ts";
+import { REVIEW_QUESTION, preview, severityOf, wakes } from "./watch.ts";
 import { PROMPT, build, clipBytes, redact, task, type Built, type Recorder } from "./summary.ts";
 
 export const SETUP =
@@ -87,6 +88,45 @@ export class Advisor {
       return handler === "advisor"
         ? await this.command(input, call)
         : await this.consult(input as { question: string; plan?: string }, call);
+    } finally {
+      this.panel.done(call.occurrenceId);
+    }
+  }
+
+  /**
+   * `run.before_settle`: with `reviewMode` agent-end, the advisor reviews a turn that used tools (once,
+   * after the grace turns) and a review at or above `continueSeverity` sends the agent back to work.
+   * Any failure lets the turn settle.
+   */
+  async settle(
+    call: Invocation,
+    depth: number,
+  ): Promise<
+    { decision: "settle" } | { decision: "continue"; instruction: string; reason: string }
+  > {
+    const settle = { decision: "settle" } as const;
+    try {
+      const { occurrenceId, scope } = call;
+      const config = await this.host.settings(occurrenceId, scope);
+      const run = this.recorder.run(scope.sessionId, scope.runId);
+      // A turn already continued once is not reviewed again, so a review cannot loop.
+      if (config.reviewMode !== "agent-end" || depth > 0) return settle;
+      if (run.turn <= config.immuneTurns || run.log.length === 0 || run.consults > 0) return settle;
+      const { state } = await this.host.load(occurrenceId, scope.sessionId);
+      if (state.auto === false) return settle;
+      const advice = (await this.consult(
+        { question: REVIEW_QUESTION },
+        { ...call, remainingMs: Math.min(25_000, call.remainingMs) },
+      )) as unknown as Advice;
+      const severity = severityOf(advice.text);
+      if (!wakes(severity, config.continueSeverity)) return settle;
+      return {
+        decision: "continue",
+        instruction: `The advisor reviewed this turn (${severity}). Weigh it, then fix what is right and say why for the rest:\n${clipBytes(advice.text, 1500)}`,
+        reason: `advisor review: ${severity}`,
+      };
+    } catch {
+      return settle;
     } finally {
       this.panel.done(call.occurrenceId);
     }
@@ -202,7 +242,7 @@ export class Advisor {
     return show({
       status: "✓ Advice ready",
       question,
-      advice: clipBytes(advice, MAX_ADVICE),
+      advice: preview(clipBytes(advice, MAX_ADVICE), config.collapsedLines),
       facts: this.facts(built, spent, after, config)
         .map(({ key, value }) => `${key}: ${value}`)
         .join(" · "),
@@ -294,7 +334,7 @@ export class Advisor {
     await this.panel.show(occurrenceId, scope, {
       status: text.trim() === "" ? "✗ The advisor gave no answer" : "✓ Advice ready",
       question: input.question,
-      advice: clipBytes(answer, MAX_ADVICE),
+      advice: preview(clipBytes(answer, MAX_ADVICE), config.collapsedLines),
       facts: facts.map(({ key, value }) => `${key}: ${value}`).join(" · "),
     });
     return this.advice(`Advice from ${role.label}`, answer, facts);

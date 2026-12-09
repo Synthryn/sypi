@@ -7,12 +7,12 @@ import {
   type PluginHostRequest,
   hostFrameId,
 } from "sypi/sdk/host";
-import { transformInput } from "sypi/sdk/hooks";
+import { controllerInput, transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { PlanConsumer, type Request } from "./consumer.ts";
 import { Autosaver } from "./autosave.ts";
 import { declarations } from "./declarations.ts";
-import { HOOKS, SUBMIT } from "./mode-declarations.ts";
+import { HOOKS, SETTLE, SUBMIT } from "./mode-declarations.ts";
 import { PlanMode } from "./mode-runtime.ts";
 import { Effects, ModeStore } from "./mode-store.ts";
 import { MODE_VIEW, ModePanel } from "./mode-view.ts";
@@ -85,6 +85,12 @@ function answer(frame: Invocation, occurrenceId: string) {
   const input = frame.params.input as { arguments?: { text?: unknown } } | null;
   const id = frame.params.handler.id;
   if (id === SUBMIT) return planMode.submit(occurrenceId, frame.params.scope, frame.params.input);
+  if (id === SETTLE)
+    return planMode.settle(
+      occurrenceId,
+      frame.params.scope.sessionId,
+      controllerInput(frame.params.input).depth,
+    );
   if (HOOKS.includes(id)) return planMode.hook(occurrenceId, transformInput(frame.params.input));
   const said = input?.arguments?.text;
   if (id === "review-command")

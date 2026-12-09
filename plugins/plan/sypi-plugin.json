@@ -13,6 +13,13 @@
       "default": false
     },
     {
+      "id": "autoApprove",
+      "kind": "boolean",
+      "label": "Approve plans automatically",
+      "help": "A plan the agent submits is approved at once and work starts without waiting for you: plan, then execute. Off: you approve, revise or cancel each plan.",
+      "default": false
+    },
+    {
       "id": "autosave",
       "kind": "boolean",
       "label": "Save plans to a file",
@@ -141,7 +148,8 @@
   "providers": [],
   "hooks": [
     { "event": "model.before_request", "activation": "enabled" },
-    { "event": "tool.before_effect", "activation": "enabled" }
+    { "event": "tool.before_effect", "activation": "enabled" },
+    { "event": "run.before_settle", "activation": "enabled" }
   ],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
@@ -157,7 +165,7 @@
     "conditionalPrompt": [
       {
         "trigger": "Plan mode on (after /plan, until the plan is cancelled)",
-        "measurement": "One instruction per model request: under 900 bytes while planning or waiting, the approved plan (at most 5500 bytes plus its preamble) once approved"
+        "measurement": "One instruction per model request: about 1.5 KB while planning, under 900 bytes while waiting, the approved plan (at most 5500 bytes plus its preamble) once approved"
       }
     ],
     "modelCalls": { "beforeInvocation": "none", "afterInvocation": "unknown" },

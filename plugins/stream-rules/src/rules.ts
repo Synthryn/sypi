@@ -1,4 +1,5 @@
 import type { PluginHookTool } from "sypi/sdk/hooks";
+import { DEFAULT_RULES } from "./builtin.ts";
 
 export type Action = "remind" | "hold" | "stop" | "abort";
 
@@ -42,6 +43,8 @@ export interface Settings {
   readonly repeatMode: "every" | "once";
   /** User messages that must pass after a rule acted before it may act again; 0 sets no wait. */
   readonly repeatGap: number;
+  /** Which streams an `abort` rule may cut off: none, replies, tool-call arguments, or both. */
+  readonly interruptMode: "never" | "text" | "tool-calls" | "always";
   /** False ignores every rule's `judge`: the rules then act as written. */
   readonly judgeEnabled: boolean;
   /** How long a judge may take before the rule acts as written; the host cuts a hook off at 5. */
@@ -49,41 +52,12 @@ export interface Settings {
   readonly rules: readonly Rule[];
 }
 
-const DEFAULT_RULES: readonly Rule[] = [
-  {
-    id: "secret-in-output",
-    watch: "text",
-    action: "stop",
-    pattern:
-      "(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)",
-    ignoreCase: false,
-    tools: [],
-    paths: [],
-    outside: [],
-    description: "Stops the turn when a reply contains an API key or private key.",
-    message: "A reply contains what looks like a secret. The turn was stopped before it went on.",
-    enabled: true,
-  },
-  {
-    id: "todo-mentioned",
-    watch: "text",
-    action: "remind",
-    pattern: "\\bTODO\\b",
-    ignoreCase: false,
-    tools: [],
-    paths: [],
-    outside: [],
-    description: "Reminds the model to record a TODO it mentioned in the todo list.",
-    message: "Your last reply mentions a TODO. Record it in the todo list so it is not forgotten.",
-    enabled: true,
-  },
-];
-
 export const DEFAULTS: Settings = {
   enabled: true,
   maxReminderBytes: 1200,
   repeatMode: "every",
   repeatGap: 0,
+  interruptMode: "tool-calls",
   judgeEnabled: true,
   judgeSeconds: 3,
   rules: DEFAULT_RULES,
@@ -214,6 +188,9 @@ export function settings(value: unknown): Settings {
       "maxReminderBytes",
       "repeatMode",
       "repeatGap",
+      "interruptMode",
+      "builtinRules",
+      "disabledRules",
       "judgeEnabled",
       "judgeSeconds",
       "rules",
@@ -234,16 +211,27 @@ export function settings(value: unknown): Settings {
   const gap = input["repeatGap"] ?? DEFAULTS.repeatGap;
   if (!(Number.isSafeInteger(gap) && (gap as number) >= 0 && (gap as number) <= 50))
     bad("repeatGap is a whole number from 0 to 50");
+  const interruptMode = input["interruptMode"] ?? DEFAULTS.interruptMode;
+  if (!["never", "text", "tool-calls", "always"].includes(interruptMode as string))
+    bad("interruptMode is never, text, tool-calls or always");
+  const disabled = strings(input["disabledRules"], "disabledRules");
   const list = input["rules"];
   if (list !== undefined && (!Array.isArray(list) || list.length > 32))
     bad("rules must be a list of at most 32 rules");
-  const rules = list === undefined ? DEFAULT_RULES : (list as unknown[]).map(rule);
-  if (new Set(rules.map((entry) => entry.id)).size !== rules.length) bad("rule ids must be unique");
+  const own = (list as unknown[] | undefined)?.map(rule);
+  // `rules` replaces the shipped set; `builtinRules: false` drops the shipped set when `rules` is absent.
+  const shipped = flag(input["builtinRules"], true, "builtinRules") ? DEFAULT_RULES : [];
+  const base = own ?? shipped;
+  if (new Set(base.map((entry) => entry.id)).size !== base.length) bad("rule ids must be unique");
+  const rules = base.map((entry) =>
+    disabled.includes(entry.id) ? { ...entry, enabled: false } : entry,
+  );
   return {
     enabled: flag(input["enabled"], DEFAULTS.enabled, "enabled"),
     maxReminderBytes: (bytes as number | undefined) ?? DEFAULTS.maxReminderBytes,
     repeatMode: mode as Settings["repeatMode"],
     repeatGap: gap as number,
+    interruptMode: interruptMode as Settings["interruptMode"],
     judgeEnabled: flag(input["judgeEnabled"], DEFAULTS.judgeEnabled, "judgeEnabled"),
     judgeSeconds: seconds as number,
     rules,

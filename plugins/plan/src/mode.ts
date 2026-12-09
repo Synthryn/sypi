@@ -196,7 +196,11 @@ export function instruction(mode: Mode, held?: string): string | undefined {
   const parts: string[] = [];
   if (mode.phase === "planning") {
     parts.push(
-      "Plan mode is on. You may read, search and think. Edits, writes, commands and MCP or package tools that change anything are refused until the user approves a plan. When you understand the task, call the plan submit tool (plan__submit) once with a title, ordered steps (each with the files it touches) and the risks, then stop and wait; do not only describe the plan in prose.",
+      "Plan mode is on. You may read, search and think. Edits, writes, commands and MCP or package tools that change anything are refused until the user approves a plan.\n" +
+        "Research first: read the code the task touches and its callers, tests and config; do not guess at what you can look up. If something only the user can decide is unclear, ask one short question and wait.\n" +
+        "Then call the plan submit tool (plan__submit) once, not a prose plan. Give a short title, ordered steps and the risks. Make each step one concrete change that names the files it touches, ordered so the work can be checked as it goes. " +
+        "Leave out steps that are obvious or only restate the task, and include the step that verifies the result (the test or check to run). " +
+        "List the risks: what could break, what you could not check, what needs the user's say-so. Keep the whole plan under about 4 KB. After submitting, stop and wait for the answer.",
     );
     if (mode.objective) parts.push(`What the user wants planned: ${mode.objective}`);
     if (mode.feedback)
@@ -219,6 +223,17 @@ export function instruction(mode: Mode, held?: string): string | undefined {
     );
   return parts.length === 0 ? undefined : parts.join("\n\n");
 }
+
+/** What the agent is told when plan mode is on and it ended its turn without submitting a plan. */
+export const SUBMIT_REMINDER =
+  "Plan mode is on and you have not submitted a plan. If you have what you need, call plan__submit now. If you need an answer from the user, ask your question in one sentence and stop.";
+
+/** The result card when `autoApprove` approved the plan at once: nothing waits for the user. */
+export const approvedCard = (plan: ModePlan) => ({
+  ...card(plan),
+  text: "Approved automatically (autoApprove is on). Carry out the plan now.",
+  meta: [{ key: "State", value: "Approved" }],
+});
 
 /** The structured card the tool returns: the steps as a table, the risks and where the plan stands. */
 export function card(plan: ModePlan) {

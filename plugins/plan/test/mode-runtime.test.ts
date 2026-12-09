@@ -28,6 +28,7 @@ class FakeEffects extends Effects {
   }[] = [];
   failReads = false;
   startInPlan = false;
+  auto = false;
   /** The folder autosave writes to; `undefined` is the setting off. */
   autosaveTo: string | undefined;
   readonly written: { path: string; expectedDigest: string | null; newText: string }[] = [];
@@ -39,6 +40,9 @@ class FakeEffects extends Effects {
   }
   override async startInPlanMode(): Promise<boolean> {
     return this.startInPlan;
+  }
+  override async autoApprove(): Promise<boolean> {
+    return this.auto;
   }
   override async autosave(): Promise<string | undefined> {
     return this.autosaveTo === undefined ? undefined : autosaveDir(this.autosaveTo);
@@ -426,4 +430,52 @@ it("a refused write is reported in the panel and never fails the transition", as
   await t.said("approve");
   expect(t.last()).toMatchObject({ phase: "approved" });
   expect(t.last()?.status).toContain("Autosave failed");
+});
+
+it("a planning turn that ends without a plan is sent back once per round; other phases and continued turns settle", async () => {
+  const t = app();
+  expect(await t.mode.settle("occ", "s", 0)).toEqual({ decision: "settle" });
+  await t.said("");
+  expect(await t.mode.settle("occ", "s", 1)).toEqual({ decision: "settle" });
+  expect(await t.mode.settle("occ", "s", 0)).toMatchObject({ decision: "continue" });
+  expect(await t.mode.settle("occ", "s", 0)).toEqual({ decision: "settle" });
+  await t.mode.submit("occ", scope(), PLAN);
+  expect(await t.mode.settle("occ", "s", 0)).toEqual({ decision: "settle" });
+  await t.said("revise tighter");
+  expect(await t.mode.settle("occ", "s", 0)).toMatchObject({ decision: "continue" });
+});
+
+it("autoApprove approves a submitted plan at once and lifts the hold; off, the plan waits", async () => {
+  const waits = app();
+  await waits.said("");
+  expect(await waits.mode.submit("occ", scope(), PLAN)).toMatchObject({
+    meta: [{ value: "Awaiting approval" }, expect.anything()],
+  });
+  const effects = new FakeEffects();
+  effects.auto = true;
+  const t = app(effects);
+  await t.said("");
+  expect(await t.mode.submit("occ", scope(), PLAN)).toMatchObject({
+    meta: [{ key: "State", value: "Approved" }],
+  });
+  expect(t.last()?.phase).toBe("approved");
+  expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
+});
+
+it("plan mode holds a child run's edits too, since the hook ignores who runs", async () => {
+  const t = app();
+  await t.said("");
+  const child = {
+    kind: "child",
+    owner: { origin: "o", packageId: "p", contributionId: "c" },
+  } as const;
+  expect(
+    await t.mode.hook("occ", {
+      phase: "tool.before_effect",
+      scope: scope("child-run"),
+      run: child,
+      batchId: "b",
+      tool: t.edit,
+    }),
+  ).toMatchObject({ status: "refused" });
 });

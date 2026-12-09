@@ -1,8 +1,9 @@
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginControllerOutput, PluginTransformInput } from "sypi/sdk/hooks";
 import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
 import {
   active,
   approve,
+  approvedCard,
   cancel,
   card,
   enter,
@@ -15,6 +16,7 @@ import {
   refusal,
   revise,
   submit,
+  SUBMIT_REMINDER,
   type Mode,
 } from "./mode.ts";
 import type { Autosaver } from "./autosave.ts";
@@ -52,6 +54,8 @@ export class PlanMode {
   private readonly drafts = new Map<string, string>();
   /** The call refused in a session's run, explained on every later request of that run (a request's hook may run more than once). */
   private readonly held = new Map<string, { readonly runId: string; readonly call: string }>();
+  /** Planning transitions already reminded to submit, per session: a reminder comes once per planning round. */
+  private readonly reminded = new Map<string, number>();
   constructor(
     private readonly store: ModeStore,
     private readonly panel: ModePanel,
@@ -150,10 +154,40 @@ export class PlanMode {
       this.held.delete(scope.sessionId);
       // No write here: the tool is declared read-only, so plans are saved on the user's approval.
       await this.show(occurrenceId, scope, mode, STATUS.review);
-      return card(plan);
+      if (!(await this.store.autoApprove(occurrenceId))) return card(plan);
+      await this.move(occurrenceId, scope, approve);
+      return approvedCard(plan);
     } catch (error) {
       if (error instanceof ModeError) return refusal(error.message);
       throw error;
+    }
+  }
+
+  /**
+   * `run.before_settle`: a turn that ends while the mode is planning, without a plan, is sent back
+   * once per planning round to submit it or ask its question. Any failure lets the turn end.
+   */
+  async settle(
+    occurrenceId: string,
+    sessionId: string,
+    depth: number,
+  ): Promise<PluginControllerOutput> {
+    try {
+      const mode = await this.store.load(occurrenceId, sessionId);
+      if (
+        mode.phase !== "planning" ||
+        depth > 0 ||
+        this.reminded.get(sessionId) === mode.transition
+      )
+        return { decision: "settle" };
+      this.reminded.set(sessionId, mode.transition);
+      return {
+        decision: "continue",
+        instruction: SUBMIT_REMINDER,
+        reason: "plan mode: no plan submitted",
+      };
+    } catch {
+      return { decision: "settle" };
     }
   }
 

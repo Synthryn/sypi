@@ -11,7 +11,8 @@ const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDes
 });
 
 export const SUBMIT = "submit";
-export const HOOKS = ["plan-before-model", "plan-before-tool"];
+export const SETTLE = "plan-settle";
+export const HOOKS = ["plan-before-model", "plan-before-tool", SETTLE];
 
 /**
  * What plan mode adds to the registry, after the checklist's declarations so their positions
@@ -27,4 +28,10 @@ export const modeDeclarations = (actionHandler: {
   manifest.tools[0] as ContributionDescriptor,
   hook("plan-before-model", "model.before_request"),
   hook("plan-before-tool", "tool.before_effect"),
+  {
+    kind: "controller",
+    contributionId: SETTLE,
+    phase: "run.before_settle",
+    handler: { id: SETTLE, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+  },
 ];

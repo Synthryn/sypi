@@ -14,6 +14,14 @@ export interface Settings {
   readonly cadence: "tool-calls" | "turn" | "every-n-turns";
   /** With `every-n-turns`, the turn period (the first turn of each period asks). */
   readonly everyN: number;
+  /** `agent-end` has the advisor review each turn that used tools, when the agent is about to stop. */
+  readonly reviewMode: "off" | "agent-end";
+  /** Early turns of a session the agent-end review skips. */
+  readonly immuneTurns: number;
+  /** Lowest review severity that sends the agent back to work; `never` only shows the review. */
+  readonly continueSeverity: "never" | "concern" | "serious";
+  /** Lines of advice the card shows before "… more"; 0 shows all of it. */
+  readonly collapsedLines: number;
   /** Drop a pending reminder once a consult has happened since it was queued. */
   readonly evictStale: boolean;
   /** Most reminders added to one model request. */
@@ -37,6 +45,10 @@ export const DEFAULTS: Settings = {
   autoAfterToolCalls: 8,
   cadence: "tool-calls",
   everyN: 3,
+  reviewMode: "off",
+  immuneTurns: 3,
+  continueSeverity: "concern",
+  collapsedLines: 0,
   evictStale: true,
   maxNotes: 1,
   riskyEdits: "hold",
@@ -78,6 +90,16 @@ export function settings(value: unknown): Settings {
         : bad("cadence is tool-calls, turn or every-n-turns"),
     ),
     everyN: pick("everyN", (v) => whole(v, "everyN", 1, 50)),
+    reviewMode: pick("reviewMode", (v) =>
+      v === "off" || v === "agent-end" ? v : bad("reviewMode is off or agent-end"),
+    ),
+    immuneTurns: pick("immuneTurns", (v) => whole(v, "immuneTurns", 0, 50)),
+    continueSeverity: pick("continueSeverity", (v) =>
+      v === "never" || v === "concern" || v === "serious"
+        ? v
+        : bad("continueSeverity is never, concern or serious"),
+    ),
+    collapsedLines: pick("collapsedLines", (v) => whole(v, "collapsedLines", 0, 40)),
     evictStale: pick("evictStale", (v) =>
       typeof v === "boolean" ? v : bad("evictStale must be true or false"),
     ),

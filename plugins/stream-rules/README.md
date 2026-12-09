@@ -62,7 +62,7 @@ fired in this session.
 }
 ```
 
-`repeatMode` is `every` (a rule acts on each match) or `once` (a rule acts on its first match of the session and is then left be); `repeatGap` (0 to 50) is how many of your messages must pass after a rule acted before it may act again. A call the hooks already judged keeps its answer when its hook runs again.
+`repeatMode` is `every` (a rule acts on each match) or `once` (a rule acts on its first match of the session and is then left be); `repeatGap` (0 to 50) is how many of your messages must pass after a rule acted before it may act again. `builtinRules` (default true) applies the shipped rules above when you write none; `false` applies none. `disabledRules` (a list of rule ids, default none) turns single rules off, shipped or yours, without deleting them. `interruptMode` (`never`, `text`, `tool-calls`, `always`; default `tool-calls`) says which streams `abort` rules may cut off. Context is never kept or discarded by the plugin: an aborted reply is always dropped from the history by the core. A call the hooks already judged keeps its answer when its hook runs again.
 
 `rules` replaces the shipped defaults when present. A rule has `id`, `watch` (`text` | `tool`), `action`
 (`remind` | `hold` | `stop` | `abort`) and optionally `message`, `description` (shown in `/rules` instead of the pattern), `enabled`, `ignoreCase` (default true) and:

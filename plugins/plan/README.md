@@ -1,6 +1,6 @@
 # Plan mode, planning checklist and change review
 
-Optional, separately installed `@sypi/plan`; absent from the core artifact and startup. Requires Node 22.23.2 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies. It registers two request hooks (`model.before_request`, `tool.before_effect`) that do nothing while plan mode is off, one model tool (`submit`), and no provider, loop or reviewer.
+Optional, separately installed `@sypi/plan`; absent from the core artifact and startup. Requires Node 22.23.2 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies. It registers two request hooks (`model.before_request`, `tool.before_effect`) and a settle hook (`run.before_settle`) that do nothing while plan mode is off, one model tool (`submit`), and no provider, loop or reviewer.
 
 ## Build and install
 
@@ -34,7 +34,7 @@ Package setting `startInPlanMode` (Settings → Package settings → Plan; defau
 
 **What it is not:** a sandbox. The hold is a request hook that refuses core `edit`, `write` and `command` calls and every MCP or package tool that is not read-only (an MCP tool's `readOnlyHint`, or `"readOnly": true` in a package tool's manifest consent; this package's own `submit` is read-only); the host's own permission checks and approvals apply to everything the agent does. A hook that cannot read its stored mode lets the request through rather than failing it.
 
-Context cost: while the mode is on, one instruction (under 900 bytes) is added to each model request; once approved, the plan itself (at most 5500 bytes) plus a short preamble.
+Package setting `autoApprove` (default off) approves a submitted plan at once, so the agent plans and then carries it out without waiting for you (plan-yolo); the plan is still pinned and saved as usual. A turn that ends in plan mode without a submitted plan is sent back once per planning round with a one-line reminder to submit or to ask its question (it hooks `run.before_settle`). Plan mode holds a child run's edits too (the hold does not look at who runs), but SyPi has no plugin hook to compact the session before work starts or to switch to another model at the first edit, so the plan keeps working under one model.\n\nContext cost: while the mode is on, one instruction (about 1.5 KB while planning, under 900 bytes while waiting) is added to each model request; once approved, the plan itself (at most 5500 bytes) plus a short preamble.
 
 ## Checklists and stages
 

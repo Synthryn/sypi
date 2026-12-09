@@ -10,6 +10,7 @@ const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDes
   phase,
   handler: { id, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
 });
+export const SETTLE = "advisor-settle";
 export const HOOKS = ["observe-messages", "nudge", "watch-tools"];
 export const declarations: readonly ContributionDescriptor[] = [
   {
@@ -25,4 +26,10 @@ export const declarations: readonly ContributionDescriptor[] = [
   hook("observe-messages", "message.before_request"),
   hook("nudge", "model.before_request"),
   hook("watch-tools", "tool.before_effect"),
+  {
+    kind: "controller",
+    contributionId: SETTLE,
+    phase: "run.before_settle",
+    handler: { id: SETTLE, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+  },
 ];

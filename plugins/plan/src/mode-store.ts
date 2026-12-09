@@ -52,6 +52,13 @@ export class Effects {
       throw new Error("Invalid plan configuration");
     return value === true;
   }
+  /** Whether a submitted plan is approved at once, without waiting for the user (the `autoApprove` setting). */
+  async autoApprove(occurrenceId: string): Promise<boolean> {
+    const value = await this.setting(occurrenceId, "autoApprove");
+    if (value !== undefined && typeof value !== "boolean")
+      throw new Error("Invalid plan configuration");
+    return value === true;
+  }
   /** The workspace folder plans are saved in while the `autosave` setting is on; `undefined` while it is off. */
   async autosave(occurrenceId: string): Promise<string | undefined> {
     const on = await this.setting(occurrenceId, "autosave");
@@ -92,6 +99,8 @@ export class ModeStore {
     this.cache.set(sessionId, entry);
     return entry;
   }
+
+  autoApprove = (occurrenceId: string) => this.effects.autoApprove(occurrenceId);
 
   async load(occurrenceId: string, sessionId: string): Promise<Mode> {
     return (this.cache.get(sessionId) ?? (await this.read(occurrenceId, sessionId))).mode;

@@ -232,7 +232,10 @@ export class Engine {
     const allow = { decision: "allow" } as const;
     try {
       const { config, rules } = await this.rules(occurrenceId, input.scope);
-      if (!config.enabled) return allow;
+      const { interruptMode } = config;
+      if (!config.enabled || interruptMode === "never") return allow;
+      if (interruptMode !== "always" && (interruptMode === "text") !== (input.source === "text"))
+        return allow;
       const live = this.live(input.scope.sessionId);
       if (input.source === "tool-input") {
         // A window that starts at the beginning is a new call's arguments.
