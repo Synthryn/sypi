@@ -288,9 +288,9 @@ export default [
           const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
           return hit && rows.length >= 1 && rows.every((r) => Math.abs(r - hit.row) <= 1);
         });
-        await app.hoverId("provider-row-mistral:api-key");
+        await app.hoverId("provider-row-deepseek:api-key");
         await app.waitFor(async () => {
-          const hit = (await app.find("Mistral"))[0];
+          const hit = (await app.find("DeepSeek"))[0];
           const screen = await app.screen({ cells: true });
           const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
           return hit && rows.length >= 1 && rows.every((r) => Math.abs(r - hit.row) <= 1);

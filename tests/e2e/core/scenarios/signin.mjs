@@ -130,12 +130,13 @@ export async function signInAnthropic(app) {
 }
 
 /** Signs in to an API-key provider (by its list name) with a typed key; leaves on the success state. */
-export async function signInKey(app, provider, search, key = "sk-e2e-key") {
+export async function signInKey(app, provider, search, key = "sk-e2e-key", rowId) {
   await command(app, "/login");
   await app.waitFor("Search providers");
   await typeInto(app, search);
   await app.waitFor(provider);
-  await app.press("Down", "Enter");
+  if (rowId) await app.clickId(rowId);
+  else await app.press("Down", "Enter");
   await app.waitFor("Save key");
   await typeInto(app, key);
   await app.waitFor("*".repeat(4));
@@ -152,7 +153,7 @@ export async function listHighlights(app, from = "Providers") {
     rows: highlightedRows(screen, {
       top: top + 1,
       bottom: screen.rows - 3,
-      left: screen.cols < 60 ? 1 : 29,
+      left: screen.cols < 60 ? 1 : 18,
       right: 100,
     }),
   };
@@ -351,19 +352,19 @@ export default [
         await app.waitFor("DeepSeek");
       });
       await t.step("hovering a row moves the highlight to it", async () => {
-        const hit = await app.locate("Moonshot (Kimi)");
-        await app.hoverId("provider-row-moonshot:api-key");
+        const hit = await app.locate("DeepSeek");
+        await app.hoverId("provider-row-deepseek:api-key");
         await app.expectStable();
         const { rows } = await listHighlights(app);
         expect(rows.length > 0, "hovering highlights nothing");
         expect(
           rows.includes(hit.row) || rows.includes(hit.row + 1),
-          `highlight is on rows ${rows.join(", ")}, not on the hovered Moonshot row ${hit.row}`,
+          `highlight is on rows ${rows.join(", ")}, not on the hovered DeepSeek row ${hit.row}`,
         );
         const anthropic = (await app.find("Anthropic subscription"))[0];
         expect(
           !rows.includes(anthropic.row),
-          "Anthropic stays highlighted while hovering Moonshot",
+          "Anthropic stays highlighted while hovering DeepSeek",
         );
       });
       await t.step("arrow Down keeps the selected row on screen", async () => {
@@ -388,7 +389,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await t.step("sign in to xAI, then close", async () => {
-        await signInKey(app, "xAI", "xai");
+        await signInKey(app, "xAI", "xai", undefined, "provider-row-xai:api-key");
         await app.clickId("login-close");
         await app.waitFor("Message SyPi");
       });
@@ -397,7 +398,7 @@ export default [
         await app.waitFor(/Sign out of xAI/u);
       });
       await t.step("choosing it signs out", async () => {
-        await app.clickId("provider-signout-xai-responses:api-key:default");
+        await app.clickId("provider-signout-xai:api-key:default");
         await app.waitFor(/Signed out/u, { timeoutMs: 20000 });
       });
       await t.step("the alias /signout opens the same list", async () => {
