@@ -158,9 +158,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run Python or JavaScript cells in a persistent per-session kernel with tables, images and a /eval panel",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e00f747a9538f244d6778e445e33f275d367d5bb/plugins/eval-kernel",
-      "manifestSha256": "sha256:1714dcc1aa099908dab98272bf1a12af06ad591cfa75ac2b0a7bb71a4bca59e4",
-      "artifactSha256": "sha256:cb9be0f67b3de8393614a117193e6bb854a7bc1373941f16c96243f10cd52d39"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/56af5957eee17d73589e8441e76b5d0c2120b7f6/plugins/eval-kernel",
+      "manifestSha256": "sha256:450b4b6295c84b3e895188433cdbf4339032bcf301a13d88a53d4f19a70b0c9b",
+      "artifactSha256": "sha256:af62fef278cc38805b4583093277db4a44f5f6b363e3e16613f66ab6a558267d"
     },
     {
       "id": "security-scan",
