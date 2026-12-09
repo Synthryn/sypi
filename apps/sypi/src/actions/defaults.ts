@@ -4,6 +4,7 @@ import type { ThemeCatalog } from "../theme/registry.ts";
 import { buildCatalog, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
 import { bundledActions } from "../client-extensions/modules.ts";
 import { presetMeta } from "./preset-meta.ts";
+import { APP_SUSPEND } from "../suspend-key.tsx";
 import type { ActionMeta, ActionRegistry, ActionResult, ActionSpec } from "./registry.ts";
 
 export interface ActionDeps {
@@ -204,6 +205,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "model.cycleBack", title: "Previous model", keys: ["alt+shift+m"] },
     { id: "model.effort", title: "Reasoning effort", slash: ["effort", "think"] },
     { id: "app.redraw", title: "Redraw screen", keys: ["ctrl+l"] },
+    { id: APP_SUSPEND, title: "Suspend to shell", keys: bound(keys.suspend) },
     { id: "message.retryLast", title: "Retry last request", keys: ["alt+r"] },
     { id: "model.effortCycle", title: "Next reasoning effort" },
     { id: "model.role.pick", title: "Choose model for a role", palette: false },

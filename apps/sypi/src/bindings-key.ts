@@ -8,7 +8,8 @@ export const bindingsKey = (c: SypiConfig): string =>
 export const terminalOptions = ({ environment: e, ui }: SypiConfig) => ({
   advanced: {
     // Ctrl+C reaches the keymap (a draft is cleared, not lost); closeOnSignals keeps the process signals closing the app.
-    interrupts: { enabled: false },
+    // Job control repaints after `fg` and lets the suspend action stop the client (POSIX only).
+    interrupts: { enabled: false, jobControl: process.platform !== "win32" },
     // Minimal lives under the terminal's own scrollback: finished turns are written above a footer that fits its content.
     ...(ui.mode === "minimal"
       ? ({

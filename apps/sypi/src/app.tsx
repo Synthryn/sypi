@@ -13,6 +13,7 @@ import type { AppStore } from "./state/app-state.ts";
 import { useStore } from "./state/store.ts";
 import { type Store } from "./state/create-store.ts";
 import { EnvironmentProvider } from "./theme/context.tsx";
+import { SuspendKey } from "./suspend-key.tsx";
 import { themeVariables } from "./theme/css.ts";
 import { applyAppearance } from "./theme/appearance.ts";
 import { applyIconPack } from "./theme/icons/apply.ts";
@@ -92,6 +93,7 @@ export function App({
             {keyBindings(config).map((binding) => (
               <KeyBinding key={binding.id} id={binding.id} actions={actions} />
             ))}
+            <SuspendKey actions={actions} />
             {config.ui.mode === "minimal" ? <MinimalShell app={store} /> : <Shell app={store} />}
           </EnvironmentProvider>
         </UiModeProvider>

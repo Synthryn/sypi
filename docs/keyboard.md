@@ -22,6 +22,7 @@ its own meaning for the key.
 | Ctrl+O                               | Session library (`/resume`)                                                               |
 | Ctrl+T                               | Next theme (`keys.themeNext`)                                                             |
 | Ctrl+Q                               | Quit (`keys.quit`)                                                                        |
+| Ctrl+Z                               | Suspend to the shell, `fg` resumes; in the composer only when empty (`keys.suspend`)      |
 | Ctrl+B                               | Toggle the left sidebar                                                                   |
 | Ctrl+Alt+B                           | Toggle the right sidebar                                                                  |
 | F6, Shift+F6                         | Next, previous region                                                                     |

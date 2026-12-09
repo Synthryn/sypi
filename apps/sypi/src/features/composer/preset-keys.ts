@@ -7,6 +7,7 @@ import type { FeatureContext } from "../feature.ts";
 import { composerShortcut, FIND_OPEN } from "../find-bar/shortcut.ts";
 import { COMPOSER_EOF, COMPOSER_INTERRUPT } from "./exit-keys.ts";
 import { COMPOSER_PASTE_IMAGE } from "./use-paste-image.ts";
+import { APP_SUSPEND } from "../../suspend-key.tsx";
 import { matchesChord } from "./model.ts";
 
 interface KeyEvent {
@@ -46,8 +47,8 @@ function typed(event: KeyEvent): string {
  * What a key typed in the composer asks for instead of editing the text: the id of an action to
  * run, `null` to swallow the key (vim normal mode never types), or `undefined` to leave it to
  * the text field. Insert mode, and every preset but vim, leave typing alone: the only keys taken
- * are the find, scroll and sidebar chords the keymap binds (a text field would read those as cursor moves)
- * and, with the vim preset, the normal-mode key on an empty composer.
+ * are the find, scroll and sidebar chords the keymap binds (a text field would read those as cursor moves),
+ * the suspend chord on an empty composer and, with the vim preset, the normal-mode key on an empty composer.
  */
 export function composerKey(
   event: KeyEvent,
@@ -65,6 +66,9 @@ export function composerKey(
   const find = catalog.actions.find((action) => action.id === FIND_OPEN)?.keys;
   const shortcut = composerShortcut(event, config, find);
   if (shortcut !== undefined) return shortcut;
+  // The text field reads Ctrl+Z as undo; with nothing typed there is nothing to undo, so it suspends.
+  const suspend = catalog.actions.find((action) => action.id === APP_SUSPEND)?.keys ?? [];
+  if (draft === "" && suspend.some((chord) => matchesChord(event, chord))) return APP_SUSPEND;
   const { preset, vimNormal } = config.keyPresets;
   if (preset === "vim") {
     if (!normal) {

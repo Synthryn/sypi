@@ -105,6 +105,14 @@ const ACTION_KEYS = {
     "Actions",
     true,
   ),
+  suspend: key(
+    "suspend",
+    "ctrl+z",
+    "Suspend the client to the shell; fg brings it back. In the composer it suspends only with nothing typed: with a draft, Ctrl+Z undoes. Not on Windows.",
+    "Suspend",
+    "Actions",
+    true,
+  ),
   editDraft: key(
     "editDraft",
     "alt+e",

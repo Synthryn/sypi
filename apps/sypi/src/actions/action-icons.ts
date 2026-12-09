@@ -11,6 +11,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "theme.studio": "theme",
   "app.quit": "exit",
   "app.redraw": "refresh",
+  "app.suspend": "terminal",
   "app.exit": "exit",
   "composer.interrupt": "exit",
   "composer.eof": "exit",

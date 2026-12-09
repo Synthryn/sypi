@@ -90,3 +90,28 @@ describe("Alt+D", () => {
     }
   });
 });
+
+describe("Ctrl+Z in the composer", () => {
+  it("undoes typing while there is a draft and suspends only once it is empty", async () => {
+    const mounted = await mountWithQuit();
+    const { view, settle, context } = mounted;
+    const suspends: number[] = [];
+    context.actions.provide({
+      id: "app.suspend",
+      title: "Suspend to shell",
+      keys: ["ctrl+z"],
+      run: () => void suspends.push(1),
+    });
+    try {
+      await view.user.keyboard("keep me");
+      await view.user.keyboard("{Control>}z{/Control}");
+      await settle();
+      expect(suspends).toEqual([]);
+      expect(view.frame()).not.toContain("keep me");
+      await view.user.keyboard("{Control>}z{/Control}");
+      expect(suspends).toEqual([1]);
+    } finally {
+      await view.unmount();
+    }
+  });
+});
