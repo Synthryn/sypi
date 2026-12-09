@@ -177,6 +177,7 @@ function mcpClient(): ControlObject {
     idleStopMinutes: 5,
     notifications: true,
     notificationDebounceMs: 500,
+    shared: false,
   };
 }
 
