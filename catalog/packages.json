@@ -128,9 +128,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run commands, read files and list directories on SSH hosts with per-host approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/577eaca9f90ff81140988203585c521317e7d4fb/plugins/ssh-hosts",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/edd5618a165f7a90201ef1a490144ebcfd7304b4/plugins/ssh-hosts",
       "manifestSha256": "sha256:f3d9630664ea573bee0c8eb8fe896705eed09a157b83b4e7dc16d70f5cb89593",
-      "artifactSha256": "sha256:5267935a07f69e1de643868873829796b9f09f15f54acc3a950f5f27642bf7d6"
+      "artifactSha256": "sha256:85c5d56789dc19e1d51bdaab0178cb377eda54e82e2ff95aca71a12e7c858089"
     },
     {
       "id": "advisor",
@@ -288,9 +288,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Find and run project tasks (package.json, Make, just, Taskfile, cargo, pyproject, mise) from /tasks or the model",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7daf5c6a1b5eda357e6b7d4850b91ea74dc813e0/plugins/task-runner",
-      "manifestSha256": "sha256:445f1a81a02d5b30bfbacc01df44561a3f279524785941c92caa5930afc38280",
-      "artifactSha256": "sha256:d96372a9393ffae09dbe1ac8ea188d20dc8219f2bc21ecb22ac5cdca3d2d9381"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e917f3e8882bea7da9053b6fc71cee3041a1237b/plugins/task-runner",
+      "manifestSha256": "sha256:806099632e4fba22a39082c2a073e6b1bd913c2b387ab9a26c159b21c79a386e",
+      "artifactSha256": "sha256:2df61f7a9ebfbcee3a7a869f66b2add6e5a43add387d01900741805d9ecefe43"
     },
     {
       "id": "http-client",
