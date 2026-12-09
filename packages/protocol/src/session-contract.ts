@@ -59,10 +59,13 @@ function canonicalJson(value: ControlValue): string {
 }
 
 /** Parse one LF-delimited control value; callers own method-schema and authority checks. */
-export function parseControlValue(input: Uint8Array): ControlValue {
+export function parseControlValue(
+  input: Uint8Array,
+  maxBytes = MAX_CONTROL_FRAME_BYTES,
+): ControlValue {
   if (
     input.byteLength === 0 ||
-    input.byteLength > MAX_CONTROL_FRAME_BYTES ||
+    input.byteLength > maxBytes ||
     input[input.byteLength - 1] !== 0x0a
   ) {
     return invalidFrame();
@@ -223,8 +226,11 @@ export function parseControlValue(input: Uint8Array): ControlValue {
 }
 
 /** Parse a bounded value and compute its canonical comparison identity. */
-export function parseControlFrame(input: Uint8Array): ParsedControlFrame {
-  const value = parseControlValue(input);
+export function parseControlFrame(
+  input: Uint8Array,
+  maxBytes = MAX_CONTROL_FRAME_BYTES,
+): ParsedControlFrame {
+  const value = parseControlValue(input, maxBytes);
   return { value, logicalIdentity: canonicalJson(value) };
 }
 

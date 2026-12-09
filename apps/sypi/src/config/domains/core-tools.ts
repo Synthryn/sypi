@@ -82,6 +82,34 @@ const maxLineChars = intSetting({
   ...base,
 });
 
+const outputInlineBytes = intSetting({
+  id: "tools.outputInlineBytes",
+  default: 51200,
+  min: 4096,
+  max: 1048576,
+  description: `Bytes of one command output stream shown to the agent; a longer one keeps its start and end, and the whole output stays readable through its @out address.${RESTART}`,
+  ui: ui("Tools", "Command output shown (bytes)"),
+  ...base,
+});
+const outputInlineLines = intSetting({
+  id: "tools.outputInlineLines",
+  default: 3000,
+  min: 10,
+  max: 100000,
+  description: `Lines of one command output stream shown to the agent before its middle is left out and the rest is read through its @out address.${RESTART}`,
+  ui: ui("Tools", "Command output shown (lines)"),
+  ...base,
+});
+const outputMaxBytes = intSetting({
+  id: "tools.outputMaxBytes",
+  default: 16777216,
+  min: 65536,
+  max: 67108864,
+  description: `Bytes of one command output stream kept to be read back through its @out address; a larger one keeps its start and end.${RESTART}`,
+  ui: ui("Tools", "Command output kept (bytes)"),
+  ...base,
+});
+
 export const CORE_TOOL_SETTINGS = [
   parallelReads,
   commandTimeoutMax,
@@ -92,6 +120,9 @@ export const CORE_TOOL_SETTINGS = [
   globMaxResults,
   globTimeoutSeconds,
   maxLineChars,
+  outputInlineBytes,
+  outputInlineLines,
+  outputMaxBytes,
 ] as const;
 
 /** The core-tool choices the runtime is launched with, in the field names its `--tuning` argument reads. */
@@ -108,5 +139,8 @@ export function toolsTuning(
     globMaxResults: get(globMaxResults),
     globTimeoutSeconds: get(globTimeoutSeconds),
     maxLineChars: get(maxLineChars),
+    outputInlineBytes: get(outputInlineBytes),
+    outputInlineLines: get(outputInlineLines),
+    outputMaxBytes: get(outputMaxBytes),
   };
 }

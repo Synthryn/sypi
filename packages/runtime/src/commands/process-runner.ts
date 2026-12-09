@@ -348,10 +348,52 @@ async function waitForClose(
   return (await wait(waitMs)) ?? wait(CLOSE_GRACE_MS);
 }
 
-function captureChunk(chunk: Buffer, chunks: Buffer[], current: number, cap: number): number {
-  const accepted = chunk.subarray(0, Math.max(0, cap - current));
-  if (accepted.length > 0) chunks.push(Buffer.from(accepted));
-  return accepted.length;
+/** One stream's capture: the first half of the cap and a rolling last half, so a flood keeps its start and its end. */
+class StreamCapture {
+  readonly #head: Buffer[] = [];
+  readonly #tail: Buffer[] = [];
+  #headBytes = 0;
+  #tailBytes = 0;
+  #dropped = 0;
+  readonly #headCap: number;
+  readonly #tailCap: number;
+
+  constructor(cap: number) {
+    this.#headCap = Math.ceil(cap / 2);
+    this.#tailCap = cap - this.#headCap;
+  }
+
+  get truncated(): boolean {
+    return this.#dropped > 0;
+  }
+
+  push(chunk: Buffer): void {
+    const head = chunk.subarray(0, Math.max(0, this.#headCap - this.#headBytes));
+    if (head.length > 0) {
+      this.#head.push(Buffer.from(head));
+      this.#headBytes += head.length;
+    }
+    const rest = chunk.subarray(head.length);
+    if (rest.length === 0) return;
+    this.#tail.push(Buffer.from(rest));
+    this.#tailBytes += rest.length;
+    while (this.#tailBytes > this.#tailCap) {
+      const first = this.#tail[0] as Buffer;
+      const drop = Math.min(first.length, this.#tailBytes - this.#tailCap);
+      this.#dropped += drop;
+      this.#tailBytes -= drop;
+      if (drop === first.length) this.#tail.shift();
+      else this.#tail[0] = first.subarray(drop);
+    }
+  }
+
+  bytes(): Buffer {
+    const marker =
+      this.#dropped > 0 && this.#tailCap > 0
+        ? [Buffer.from(`\n[output truncated: ${this.#dropped} bytes omitted]\n`)]
+        : [];
+    return Buffer.concat([...this.#head, ...marker, ...this.#tail]);
+  }
 }
 
 // A census that timed out or listed nothing under host load is transient; a definite answer
@@ -526,12 +568,8 @@ async function runProcess(
     );
   }
 
-  const stdoutChunks: Buffer[] = [];
-  const stderrChunks: Buffer[] = [];
-  let stdoutBytes = 0;
-  let stderrBytes = 0;
-  let stdoutTruncated = false;
-  let stderrTruncated = false;
+  const stdoutCapture = new StreamCapture(maxStdoutBytes);
+  const stderrCapture = new StreamCapture(maxStderrBytes);
   let exit: ExitRecord = { code: null, signal: null };
   let spawnError: Error | undefined;
   let observerError: string | undefined;
@@ -591,15 +629,11 @@ async function runProcess(
   };
 
   child.stdout?.on("data", (chunk: Buffer) => {
-    const kept = captureChunk(chunk, stdoutChunks, stdoutBytes, maxStdoutBytes);
-    stdoutBytes += kept;
-    stdoutTruncated ||= kept < chunk.length;
+    stdoutCapture.push(chunk);
     observe(onStdout, chunk);
   });
   child.stderr?.on("data", (chunk: Buffer) => {
-    const kept = captureChunk(chunk, stderrChunks, stderrBytes, maxStderrBytes);
-    stderrBytes += kept;
-    stderrTruncated ||= kept < chunk.length;
+    stderrCapture.push(chunk);
     observe(onStderr, chunk);
   });
   child.once("error", (error) => {
@@ -628,10 +662,10 @@ async function runProcess(
   }
 
   const output = (): OwnedCommandOutput => ({
-    stdout: Buffer.concat(stdoutChunks, stdoutBytes),
-    stderr: Buffer.concat(stderrChunks, stderrBytes),
-    stdoutTruncated,
-    stderrTruncated,
+    stdout: stdoutCapture.bytes(),
+    stderr: stderrCapture.bytes(),
+    stdoutTruncated: stdoutCapture.truncated,
+    stderrTruncated: stderrCapture.truncated,
   });
   const first = await Promise.race([
     closed.then((value) => ({ kind: "closed" as const, value })),

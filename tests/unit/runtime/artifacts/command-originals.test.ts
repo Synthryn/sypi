@@ -23,6 +23,12 @@ import {
   createOriginalCollector,
   createOriginalStore,
 } from "../../../../packages/runtime/src/artifacts/originals.ts";
+import {
+  DEFAULT_OUTPUT_LIMITS,
+  setOutputLimits,
+} from "../../../../packages/runtime/src/artifacts/output-limits.ts";
+import { renderOriginal } from "../../../../packages/runtime/src/addresses/run.ts";
+import { setMaxLineChars } from "../../../../packages/runtime/src/tools/line-cap.ts";
 import { ORIGINAL_DAY_MS } from "../../../../packages/runtime/src/artifacts/retention.ts";
 
 function object(value: unknown): ControlObject {
@@ -38,6 +44,9 @@ function text(value: unknown): string {
 it.each(["preview", "range"] as const)(
   "command originals retain bounded partial bytes and fence expired %s reads",
   async (route) => {
+    // Small limits so a modest output crosses both the inline cap and the keep cap.
+    setOutputLimits({ inlineBytes: 8192, maxBytes: 64 * 1024 });
+    setMaxLineChars(100_000);
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-originals-"));
     const stateDirectory = join(root, "state");
     const workspace = join(root, "workspace");
@@ -154,10 +163,18 @@ it.each(["preview", "range"] as const)(
         expect(text(storedResult["stdout"])).not.toContain("split-canary");
         expect(text(storedResult["stdout"])).not.toContain("interrupted-canary");
         expect(text(storedResult["stderr"])).not.toContain("pem-canary");
-        expect(text(storedResult["stderr"])).toBe(
-          stderrCharacter.repeat(Math.min(count, 65536)) +
-            (mode === "killed" ? "\\u000a[redacted]" : ""),
-        );
+        const storedStderr = text(storedResult["stderr"]);
+        // Past the keep limit the middle goes; the start and the end stay.
+        // (The line cap already shortened the one long line before it was stored.)
+        expect(Buffer.byteLength(storedStderr)).toBeLessThanOrEqual(65536);
+        expect(
+          mode === "overflow"
+            ? /^[\\"]+\\u000a\[output truncated: \d+ bytes omitted\]\\u000a[\\"]+/u.test(
+                storedStderr,
+              )
+            : storedStderr ===
+                stderrCharacter.repeat(count) + (mode === "killed" ? "\\u000a[redacted]" : ""),
+        ).toBe(true);
         expect(storedResult["captureStatus"]).toBe(mode === "large" ? undefined : "partial");
         expect(storedResult["storageLimitBytes"]).toBe(mode === "large" ? undefined : 65536);
         expect(storedResult["status"]).toBe(mode === "killed" ? "partial" : "completed");
@@ -222,6 +239,8 @@ it.each(["preview", "range"] as const)(
       ).toEqual({ status: "unavailable" });
       expect(readFileSync(join(workspace, "killed.runs"), "utf8")).toBe("one\n");
     } finally {
+      setOutputLimits(DEFAULT_OUTPUT_LIMITS);
+      setMaxLineChars(2000);
       await collector.close();
       await journal.close();
       await client.close();
@@ -231,3 +250,103 @@ it.each(["preview", "range"] as const)(
   },
   30000,
 );
+
+it("pages an over-cap command output by line from its stored original without rerunning it", async () => {
+  setOutputLimits(DEFAULT_OUTPUT_LIMITS);
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-pages-"));
+  const stateDirectory = join(root, "state");
+  const workspace = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspace);
+  const executable = realpathSync(process.execPath);
+  const policy = { grants: [{ id: "node-pages", executable, directory: "." }] };
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory: workspace,
+    commandPolicy: policy,
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+    clientInstanceId: "pages-user",
+  });
+  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  const directory = join(stateDirectory, "originals");
+  const owner = new RuntimeCommandExecutionOwner({
+    workspaceRoot: workspace,
+    originalsDirectory: directory,
+    policy,
+  });
+  try {
+    const envelope = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest("client.runtime.open", "pages-2", {})),
+    );
+    if (envelope.kind !== "response" || "error" in envelope) throw new Error("open failed");
+    const open = object(envelope.result);
+    const identity = object(
+      object(parseControlFrame(Buffer.from(text(open["frame"]))).value)["identity"],
+    );
+    const profileId = text(object(open["profile"])["id"]);
+    const scope: JournalScope = {
+      identity: {
+        runtimeId: text(identity["runtimeId"]),
+        historyId: text(identity["historyId"]),
+        sessionId: text(identity["sessionId"]),
+      },
+      clientId: "pages-user",
+      submissionId: "pages",
+    };
+    await journal.admit({ scope, payload: { text: "Page it" } });
+    const executor = owner.createTurnExecutor({
+      admitted: {
+        execution: { profileId, runId: "run-pages", generation: "g", configRevision: "c" },
+        admission: { scope, profileId, message: { text: "Page it" } },
+      },
+      journal,
+      approval: { mode: "approve-all" },
+      requestUserApproval: () => {
+        throw new Error("unexpected approval");
+      },
+    });
+    const script =
+      "require('node:fs').appendFileSync('pages.runs','x');" +
+      "for(let i=1;i<=10000;i++)console.log('line '+String(i).padStart(5,'0')+' '+'p'.repeat(10));";
+    const call = {
+      kind: "command" as const,
+      callId: "big",
+      executable,
+      argv: ["-e", script],
+      cwd: ".",
+      why: "Print many lines.",
+    };
+    const result = object(await executor.execute({ call, requestId: "pages-run" }));
+    const shown = text(result["stdout"]);
+    expect(Buffer.byteLength(shown)).toBeLessThanOrEqual(DEFAULT_OUTPUT_LIMITS.inlineBytes);
+    expect(shown.split("\n").length).toBeLessThanOrEqual(DEFAULT_OUTPUT_LIMITS.inlineLines);
+    expect(shown).toContain("line 00001");
+    expect(shown).toContain("line 10000");
+    expect(shown).toMatch(
+      /\[output cut: 220000 bytes, 10001 lines, \d+ bytes omitted; full output .*@out\/big/u,
+    );
+    expect(result["stdoutTruncated"]).toBe(true);
+
+    const effect = (await journal.readSubmission(scope))?.effects[0];
+    if (!effect) throw new Error("missing effect");
+    const store = createOriginalStore({ directory, scope, journal });
+    const pageOf = async () => renderOriginal(await store.read(effect));
+    const whole = await pageOf();
+    const lines = (whole ?? "").split("\n");
+    expect(lines.slice(4999, 5002)).toEqual([
+      `line 05000 ${"p".repeat(10)}`,
+      `line 05001 ${"p".repeat(10)}`,
+      `line 05002 ${"p".repeat(10)}`,
+    ]);
+    expect(await pageOf()).toBe(whole);
+    expect(readFileSync(join(workspace, "pages.runs"), "utf8")).toBe("x");
+  } finally {
+    await journal.close();
+    await client.close();
+    await application.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30000);

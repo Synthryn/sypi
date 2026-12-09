@@ -82,12 +82,10 @@ it("tuning is parsed strictly: ranges, unknown keys and credential-like variable
   expect(() => parseRuntimeTuning("[]")).toThrow(/./u);
   expect(() => applyRuntimeTuning({ commandEnvPass: ["SECRET_X"] })).toThrow(/./u);
   const tuning = parseRuntimeTuning(
-    '{"commandTimeoutSeconds":10,"commandOutputBytes":4096,"jobDeadlineMinutes":2,"stopJobsWithRun":false}',
+    '{"commandTimeoutSeconds":10,"jobDeadlineMinutes":2,"stopJobsWithRun":false}',
   );
   expect(tuningCommandLimits(tuning)).toMatchObject({
     deadlineMs: 10_000,
-    maxStdoutBytes: 4096,
-    maxStderrBytes: 4096,
   });
   expect(tuningJobLimits(tuning)).toMatchObject({ deadlineMs: 120_000, stopWithRun: false });
 });

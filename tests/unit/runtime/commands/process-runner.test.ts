@@ -166,8 +166,12 @@ it("owned command cancellation preserves output and unrelated processes", async 
       maxStderrBytes: 9,
     });
     expect(capped.status).toBe("exited");
-    expect(capped.stdout).toEqual(Buffer.from("O".repeat(8)));
-    expect(capped.stderr).toEqual(Buffer.from("E".repeat(9)));
+    expect(capped.stdout.toString("utf8")).toMatch(
+      /^OOOO\n\[output truncated: \d+ bytes omitted\]\nOOOO$/u,
+    );
+    expect(capped.stderr.toString("utf8")).toMatch(
+      /^EEEEE\n\[output truncated: \d+ bytes omitted\]\nEEEE$/u,
+    );
     expect(capped.stdoutTruncated).toBe(true);
     expect(capped.stderrTruncated).toBe(true);
 
@@ -755,8 +759,12 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
         );
         expect(result.exitCode).toBe(clock ? 0 : null);
         expect(result.cause).toBeUndefined();
-        expect(result.stdout).toEqual(Buffer.from("partial "));
-        expect(result.stderr).toEqual(Buffer.from("partial s"));
+        expect(result.stdout.toString("utf8")).toBe(
+          "part\n[output truncated: 14 bytes omitted]\nady\n",
+        );
+        expect(result.stderr.toString("utf8")).toBe(
+          "parti\n[output truncated: 13 bytes omitted]\nady\n",
+        );
         expect(result.stdoutTruncated).toBe(true);
         expect(result.stderrTruncated).toBe(true);
         expect(result.cleanup).toMatchObject({

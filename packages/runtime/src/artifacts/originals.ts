@@ -9,6 +9,7 @@ import {
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalEffect, JournalScope } from "../storage/journal.ts";
+import { cutMiddle, outputLimits } from "./output-limits.ts";
 import {
   captureOriginalLifetime,
   expireOriginal,
@@ -23,31 +24,28 @@ const ORIGINAL_FORMAT = "sypi-original-candidate-v1";
 const SHA256 = /^[a-f0-9]{64}$/u;
 const SEQUENCE = /^(?:0|[1-9]\d{0,127})$/u;
 
-/** Redacted UTF-8 bytes kept per command stream, before JSON escaping. */
-let ORIGINAL_COMMAND_STREAM_BYTES = 64 * 1024;
+/** A stored original holds two streams, each kept to the output limit, and JSON escaping can double them. */
+const originalFileBytes = (): number => 4 * outputLimits().maxBytes + MAX_CONTROL_FRAME_BYTES;
 
-/** Sets how many bytes of each command stream an original keeps; set once at start. */
-export function setOriginalStreamBytes(bytes: number): void {
-  if (!Number.isSafeInteger(bytes) || bytes < 8 * 1024 || bytes > 1024 * 1024)
-    throw new RangeError("original stream bytes must be 8192 to 1048576");
-  ORIGINAL_COMMAND_STREAM_BYTES = bytes;
-}
+const ESCAPED_LINE_FEED = "\\u000a";
 
-export function commandOutputPrefix(value: string, limit: number): string {
-  const bytes = Buffer.from(value);
-  if (bytes.length <= limit) return value;
-  let end = limit;
-  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
-  return bytes.subarray(0, end).toString("utf8");
-}
+/** A stream beyond the keep limit loses its middle, never its start or its end. */
+const keptOutput = (text: string): string =>
+  cutMiddle(
+    text,
+    outputLimits().maxBytes,
+    Number.MAX_SAFE_INTEGER,
+    ESCAPED_LINE_FEED,
+    (bytes) => `[output truncated: ${bytes} bytes omitted]`,
+  );
 
 function boundedCommandOriginal(value: ControlValue): ControlValue {
   const object = controlObject(value);
   const result = controlObject(object?.["result"]);
   if (!object || result?.["operation"] !== "command") return value;
   if (typeof result["stdout"] !== "string" || typeof result["stderr"] !== "string") return value;
-  const stdout = commandOutputPrefix(result["stdout"], ORIGINAL_COMMAND_STREAM_BYTES);
-  const stderr = commandOutputPrefix(result["stderr"], ORIGINAL_COMMAND_STREAM_BYTES);
+  const stdout = keptOutput(result["stdout"]);
+  const stderr = keptOutput(result["stderr"]);
   const stdoutTruncated = result["stdoutTruncated"] === true || stdout !== result["stdout"];
   const stderrTruncated = result["stderrTruncated"] === true || stderr !== result["stderr"];
   if (result["status"] !== "partial" && !stdoutTruncated && !stderrTruncated) return value;
@@ -60,7 +58,7 @@ function boundedCommandOriginal(value: ControlValue): ControlValue {
       stdoutTruncated,
       stderrTruncated,
       captureStatus: "partial",
-      storageLimitBytes: ORIGINAL_COMMAND_STREAM_BYTES,
+      storageLimitBytes: outputLimits().maxBytes,
     },
   };
 }
@@ -162,13 +160,13 @@ function encode(value: ControlValue): { readonly value: ControlValue; readonly b
 
   let parsed: ReturnType<typeof parseControlFrame>;
   try {
-    parsed = parseControlFrame(Buffer.from(`${json}\n`));
+    parsed = parseControlFrame(Buffer.from(`${json}\n`), originalFileBytes());
   } catch (error) {
     throw new TypeError("original result exceeds the supported control format", { cause: error });
   }
   const bytes = Buffer.from(`${parsed.logicalIdentity}\n`);
-  if (bytes.byteLength > MAX_CONTROL_FRAME_BYTES) {
-    throw new RangeError(`original result must not exceed ${MAX_CONTROL_FRAME_BYTES} bytes`);
+  if (bytes.byteLength > originalFileBytes()) {
+    throw new RangeError(`original result must not exceed ${originalFileBytes()} bytes`);
   }
   return { value: parsed.value, bytes };
 }
@@ -230,7 +228,7 @@ async function readBounded(path: string): Promise<Buffer | undefined> {
     // A substituted FIFO must reach descriptor validation without waiting for a writer.
     handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
     const before = await handle.stat({ bigint: true });
-    if (!before.isFile() || before.size < 1n || before.size > BigInt(MAX_CONTROL_FRAME_BYTES)) {
+    if (!before.isFile() || before.size < 1n || before.size > BigInt(originalFileBytes())) {
       return undefined;
     }
     const bytes = Buffer.alloc(Number(before.size));
@@ -393,7 +391,7 @@ export function createOriginalStore(input: {
 
       let parsed: ReturnType<typeof parseControlFrame>;
       try {
-        parsed = parseControlFrame(bytes);
+        parsed = parseControlFrame(bytes, originalFileBytes());
       } catch {
         return undefined;
       }
@@ -540,7 +538,7 @@ export function createOriginalCollector(input: {
         if (!bytes) continue;
         let record: ControlObject | undefined;
         try {
-          record = controlObject(parseControlFrame(bytes).value);
+          record = controlObject(parseControlFrame(bytes, originalFileBytes()).value);
         } catch {
           continue;
         }
@@ -581,7 +579,7 @@ export function createOriginalCollector(input: {
               ? {
                   operation: controlObject(record["result"])?.["operation"] ?? null,
                   captureStatus: "partial",
-                  storageLimitBytes: ORIGINAL_COMMAND_STREAM_BYTES,
+                  storageLimitBytes: outputLimits().maxBytes,
                 }
               : controlObject(record["result"])?.["operation"],
           )

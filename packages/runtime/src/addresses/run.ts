@@ -40,8 +40,11 @@ export function renderOriginal(value: ControlValue | undefined): string | undefi
   const result = isObject(value) ? value["result"] : undefined;
   if (!isObject(result)) return undefined;
   if (typeof result["text"] === "string") return result["text"];
-  if (typeof result["stdout"] === "string")
-    return `${result["stdout"]}${typeof result["stderr"] === "string" ? result["stderr"] : ""}`;
+  if (typeof result["stdout"] === "string") {
+    // Command output is stored with line feeds escaped; paging by line needs real ones.
+    const lines = `${result["stdout"]}${typeof result["stderr"] === "string" ? result["stderr"] : ""}`;
+    return result["operation"] === "command" ? lines.replaceAll("\\u000a", "\n") : lines;
+  }
   return asText(result["value"] ?? result);
 }
 

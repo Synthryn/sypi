@@ -1,4 +1,4 @@
-import { setOriginalStreamBytes } from "./artifacts/originals.ts";
+import { setOutputLimits } from "./artifacts/output-limits.ts";
 import { setDefaultRetentionDays } from "./artifacts/retention.ts";
 import {
   configureToolSurface,
@@ -41,7 +41,9 @@ import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-s
 
 /** Limits and tool-surface choices the launcher passes as one JSON argument; every field is optional. */
 export interface RuntimeTuning {
-  readonly commandOutputBytes?: number;
+  readonly outputInlineBytes?: number;
+  readonly outputInlineLines?: number;
+  readonly outputMaxBytes?: number;
   readonly commandTimeoutSeconds?: number;
   readonly commandEnvPass?: readonly string[];
   readonly commandDeny?: readonly string[];
@@ -73,7 +75,6 @@ export interface RuntimeTuning {
   readonly personality?: Personality;
   readonly toolIntent?: boolean;
   readonly toolDescriptions?: Readonly<Record<string, string>>;
-  readonly originalStreamBytes?: number;
   readonly originalRetentionDays?: number;
   readonly loopGuard?: boolean;
   readonly loopGuardReasoning?: boolean;
@@ -102,7 +103,9 @@ export interface RuntimeTuning {
 }
 
 const INTEGER_RANGES = {
-  commandOutputBytes: [4096, 1024 * 1024],
+  outputInlineBytes: [4096, 1024 * 1024],
+  outputInlineLines: [10, 100_000],
+  outputMaxBytes: [64 * 1024, 64 * 1024 * 1024],
   commandTimeoutSeconds: [1, 300],
   maxRunningJobs: [1, 64],
   jobOutputBytes: [4096, 8 * 1024 * 1024],
@@ -113,7 +116,6 @@ const INTEGER_RANGES = {
   waitDefaultSeconds: [1, 3600],
   waitMaxSeconds: [10, 3600],
   readMaxBytes: [4096, 256 * 1024],
-  originalStreamBytes: [8 * 1024, 1024 * 1024],
   originalRetentionDays: [1, 365],
   toolLoopThreshold: [2, 100],
   streamAbortRetries: [0, 5],
@@ -220,10 +222,6 @@ export function tuningCommandLimits(tuning: RuntimeTuning): RuntimeCommandLimits
   const limits: { -readonly [K in keyof RuntimeCommandLimits]: number } = {};
   if (tuning.commandTimeoutSeconds !== undefined)
     limits.deadlineMs = tuning.commandTimeoutSeconds * 1000;
-  if (tuning.commandOutputBytes !== undefined) {
-    limits.maxStdoutBytes = tuning.commandOutputBytes;
-    limits.maxStderrBytes = tuning.commandOutputBytes;
-  }
   return Object.keys(limits).length === 0 ? undefined : limits;
 }
 
@@ -274,7 +272,11 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
   if (tuning.globMaxResults !== undefined) setGlobLimits({ maxResults: tuning.globMaxResults });
   if (tuning.globTimeoutSeconds !== undefined)
     setGlobLimits({ timeoutSeconds: tuning.globTimeoutSeconds });
-  if (tuning.originalStreamBytes !== undefined) setOriginalStreamBytes(tuning.originalStreamBytes);
+  setOutputLimits({
+    ...(tuning.outputInlineBytes !== undefined && { inlineBytes: tuning.outputInlineBytes }),
+    ...(tuning.outputInlineLines !== undefined && { inlineLines: tuning.outputInlineLines }),
+    ...(tuning.outputMaxBytes !== undefined && { maxBytes: tuning.outputMaxBytes }),
+  });
   if (tuning.originalRetentionDays !== undefined)
     setDefaultRetentionDays(tuning.originalRetentionDays);
   if (tuning.waitDefaultSeconds !== undefined || tuning.waitMaxSeconds !== undefined) {

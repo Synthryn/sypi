@@ -1176,8 +1176,8 @@ it("admitted command modes bind decisions and execution", async () => {
     assert.equal(floodResult?.status, "completed");
     if (!floodResult || floodResult.status !== "completed" || floodResult.operation !== "command")
       throw new Error("Approve all command did not complete");
-    assert.equal(floodResult.stdout, "OOOOOOOO");
-    assert.equal(floodResult.stderr, "EEEEEEEEE");
+    assert.match(floodResult.stdout, /^OOOO.*\[output truncated: \d+ bytes omitted\].*OOOO$/su);
+    assert.match(floodResult.stderr, /^EEEEE.*\[output truncated: \d+ bytes omitted\].*EEEE$/su);
     assert.equal(floodResult.stdoutTruncated, true);
     assert.equal(floodResult.stderrTruncated, true);
     assert.deepEqual(floodResult.cleanup, {

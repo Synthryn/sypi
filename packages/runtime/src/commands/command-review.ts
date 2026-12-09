@@ -234,12 +234,8 @@ export function sanitizeCommandOutput(
   readonly transformed: boolean;
   readonly truncated: boolean;
 } {
-  const maximumDecodedBytes = 3 * 1024 * 1024;
-  if (Buffer.byteLength(value, "utf8") > maximumDecodedBytes) {
-    throw new RangeError("command output exceeds the supported byte limit");
-  }
   const safeInput = value.replaceAll("\0", "\\u0000");
-  const displayed = boundedText(safeInput, "command output", 384 * 1024);
+  const displayed = boundedText(safeInput, "command output", Number.MAX_SAFE_INTEGER);
   // Control characters are escaped, so a line ends at the escaped line feed.
   const text = capLongLines ? capLines(displayed.value, "\\u000a") : displayed.value;
   return Object.freeze({

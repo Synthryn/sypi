@@ -74,14 +74,6 @@ const list = (
     }),
   );
 
-const commandOutputBytes = limit(
-  "commandOutputBytes",
-  32768,
-  [4096, 1048576],
-  "Commands",
-  "Command output kept (bytes)",
-  "Bytes of each of a command's output streams (standard output and standard error) the agent receives; more is cut and marked truncated.",
-);
 const commandTimeoutSeconds = sensitive(
   limit(
     "commandTimeoutSeconds",
@@ -232,14 +224,6 @@ const toolDescriptionOverrides = sensitive(
     },
   }),
 );
-const originalStreamBytes = limit(
-  "originalStreamBytes",
-  65536,
-  [8192, 1048576],
-  "Tools",
-  "Stored command output (bytes)",
-  "Bytes of each command output stream kept as its stored original; later bytes are not recoverable.",
-);
 const originalRetentionDays = sensitive(
   limit(
     "originalRetentionDays",
@@ -297,7 +281,6 @@ const reviewerMaximumRisk = sensitive(
 );
 
 export const RUNTIME_LIMIT_SETTINGS = [
-  commandOutputBytes,
   commandTimeoutSeconds,
   commandEnvPass,
   backgroundCommands,
@@ -311,7 +294,6 @@ export const RUNTIME_LIMIT_SETTINGS = [
   withholdTools,
   toolIntent,
   toolDescriptionOverrides,
-  originalStreamBytes,
   originalRetentionDays,
   reviewerProvider,
   reviewerModel,
@@ -326,7 +308,6 @@ export function runtimeTuning(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): Record<string, unknown> {
   return {
-    commandOutputBytes: get(commandOutputBytes),
     commandTimeoutSeconds: get(commandTimeoutSeconds),
     commandEnvPass: names(get(commandEnvPass)),
     backgroundCommands: get(backgroundCommands),
@@ -345,7 +326,6 @@ export function runtimeTuning(
     withholdTools: names(get(withholdTools)),
     toolIntent: get(toolIntent),
     toolDescriptions: get(toolDescriptionOverrides),
-    originalStreamBytes: get(originalStreamBytes),
     originalRetentionDays: get(originalRetentionDays),
     ...commandSafetyTuning(get),
     ...networkProxyTuning(get),

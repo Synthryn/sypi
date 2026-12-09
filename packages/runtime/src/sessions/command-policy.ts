@@ -22,20 +22,24 @@ import {
   normalizeCommandReviewCriteria,
   normalizeCommandReviewerSelection,
 } from "../commands/command-review.ts";
+import { outputLimits } from "../artifacts/output-limits.ts";
 import type {
   CapturedGrant,
   NormalizedLimits,
   RuntimeCommandApprovalOptions,
 } from "./command-execution.ts";
 
-const DEFAULT_LIMITS: NormalizedLimits = Object.freeze({
-  deadlineMs: 30_000,
-  maxStdoutBytes: 32 * 1024,
-  maxStderrBytes: 32 * 1024,
-  cleanupBudgetMs: 1_000,
-  terminationGraceMs: 150,
-});
+/** Commands keep up to the stored-output limit per stream; the model sees less, see `modelCommandResult`. */
+const defaultLimits = (): NormalizedLimits =>
+  Object.freeze({
+    deadlineMs: 30_000,
+    maxStdoutBytes: outputLimits().maxBytes,
+    maxStderrBytes: outputLimits().maxBytes,
+    cleanupBudgetMs: 1_000,
+    terminationGraceMs: 150,
+  });
 export const PRIVILEGE_ELEVATION_EXECUTABLES = new Set(["sudo", "su", "doas", "pkexec"]);
+const MAX_CAPTURE_BYTES = 64 * 1024 * 1024;
 const MAX_COMMAND_GRANTS = 128;
 
 let commandTimeoutMax = 300;
@@ -260,7 +264,8 @@ export function checkedRelativePath(value: unknown, label: string): string {
 }
 
 export function captureLimits(value: unknown): NormalizedLimits {
-  if (value === undefined) return DEFAULT_LIMITS;
+  const defaults = defaultLimits();
+  if (value === undefined) return defaults;
   if (
     !isPlainRecord(value) ||
     !exactDataKeys(
@@ -272,11 +277,11 @@ export function captureLimits(value: unknown): NormalizedLimits {
     throw new TypeError("command limits are invalid");
   }
   const limits = {
-    deadlineMs: value["deadlineMs"] ?? DEFAULT_LIMITS.deadlineMs,
-    maxStdoutBytes: value["maxStdoutBytes"] ?? DEFAULT_LIMITS.maxStdoutBytes,
-    maxStderrBytes: value["maxStderrBytes"] ?? DEFAULT_LIMITS.maxStderrBytes,
-    cleanupBudgetMs: value["cleanupBudgetMs"] ?? DEFAULT_LIMITS.cleanupBudgetMs,
-    terminationGraceMs: value["terminationGraceMs"] ?? DEFAULT_LIMITS.terminationGraceMs,
+    deadlineMs: value["deadlineMs"] ?? defaults.deadlineMs,
+    maxStdoutBytes: value["maxStdoutBytes"] ?? defaults.maxStdoutBytes,
+    maxStderrBytes: value["maxStderrBytes"] ?? defaults.maxStderrBytes,
+    cleanupBudgetMs: value["cleanupBudgetMs"] ?? defaults.cleanupBudgetMs,
+    terminationGraceMs: value["terminationGraceMs"] ?? defaults.terminationGraceMs,
   };
   if (
     !Number.isSafeInteger(limits.deadlineMs) ||
@@ -284,10 +289,10 @@ export function captureLimits(value: unknown): NormalizedLimits {
     (limits.deadlineMs as number) > 5 * 60_000 ||
     !Number.isSafeInteger(limits.maxStdoutBytes) ||
     (limits.maxStdoutBytes as number) < 0 ||
-    (limits.maxStdoutBytes as number) > 1024 * 1024 ||
+    (limits.maxStdoutBytes as number) > MAX_CAPTURE_BYTES ||
     !Number.isSafeInteger(limits.maxStderrBytes) ||
     (limits.maxStderrBytes as number) < 0 ||
-    (limits.maxStderrBytes as number) > 1024 * 1024 ||
+    (limits.maxStderrBytes as number) > MAX_CAPTURE_BYTES ||
     !Number.isSafeInteger(limits.cleanupBudgetMs) ||
     (limits.cleanupBudgetMs as number) < 0 ||
     (limits.cleanupBudgetMs as number) > (limits.deadlineMs as number) ||
