@@ -45,8 +45,14 @@ interface Setup {
   files: Map<string, string>;
   refuse?: Set<string>;
   limits?: { active: number; queued: number };
+  tools?: unknown[];
 }
-function harness({ files, refuse = new Set(), limits = { active: 2, queued: 4 } }: Setup) {
+function harness({
+  files,
+  refuse = new Set(),
+  limits = { active: 2, queued: 4 },
+  tools = [],
+}: Setup) {
   const log = { starts: [] as Record<string, unknown>[], writes: [] as Write[], live: 0, peak: 0 };
   const answers = new Map<string, string>();
   const host: FleetHost = {
@@ -55,7 +61,7 @@ function harness({ files, refuse = new Set(), limits = { active: 2, queued: 4 } 
         return {
           parentRunId: "run",
           contextRevision: "c",
-          roles: [role],
+          roles: [{ ...role, tools }],
           effectiveLimits: { providerRequests: 2, total: 16, ...limits },
         };
       if (spec.kind === "child.start") {
@@ -132,6 +138,63 @@ it("refuses before any helper starts when the files exceed the host's helper lim
   await fixFleet(roomy.host, "run", "inv", all, on, new AbortController().signal);
   expect(roomy.log.starts).toHaveLength(3);
   expect(roomy.log.peak).toBe(1);
+});
+
+it("refuses up front when the host allows no active helper, and starts them when it allows one", async () => {
+  const files = new Map([["a.ts", "A"]]);
+  const none = harness({ files, limits: { active: 0, queued: 4 } });
+  const text = await fixFleet(
+    none.host,
+    "run",
+    "inv",
+    [finding("a.ts")],
+    on,
+    new AbortController().signal,
+  );
+  expect(text).toContain("no active helpers");
+  expect(none.log.starts).toHaveLength(0);
+  const one = harness({ files, limits: { active: 1, queued: 0 } });
+  await fixFleet(one.host, "run", "inv", [finding("a.ts")], on, new AbortController().signal);
+  expect(one.log.starts).toHaveLength(1);
+});
+
+it("refuses a fixer role that can change files itself, and starts one that only reads", async () => {
+  const files = new Map([["a.ts", "A"]]);
+  const run = (tools: unknown[]) => {
+    const setup = harness({ files, tools });
+    return fixFleet(
+      setup.host,
+      "run",
+      "inv",
+      [finding("a.ts")],
+      on,
+      new AbortController().signal,
+    ).then((text) => ({ text, starts: setup.log.starts.length }));
+  };
+  const edits = await run([
+    { kind: "core", id: "read" },
+    { kind: "core", id: "edit" },
+  ]);
+  expect(edits.text).toContain("not read-only");
+  expect(edits.starts).toBe(0);
+  const mcp = await run([{ kind: "mcp", selectionId: "s", toolId: "t" }]);
+  expect(mcp.starts).toBe(0);
+  const reads = await run([{ kind: "core", id: "read" }]);
+  expect(reads.starts).toBe(1);
+});
+
+it("writes nothing for a file whose turn comes after the press was stopped", async () => {
+  const files = new Map([["a.ts", "A"]]);
+  const stop = new AbortController();
+  const { host, log } = harness({ files });
+  const effect = host.effect.bind(host);
+  host.effect = async (spec) => {
+    const done = await effect(spec);
+    if (spec.kind === "child.start") stop.abort();
+    return done;
+  };
+  await fixFleet(host, "run", "inv", [finding("a.ts")], on, stop.signal);
+  expect(log.writes).toHaveLength(0);
 });
 
 it("a file edited while its helper worked is not written over", async () => {

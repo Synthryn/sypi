@@ -11,7 +11,6 @@ import type { Limits } from "./limits.ts";
 import type { Finding } from "./present.ts";
 import { digest, planWrites, type Write } from "./rewrite.ts";
 
-/** The child role the package suggests; it only reads, so every change is written by this package through the host's approval. */
 /** Helpers working at once; the host\'s own active limit may lower it. */
 const FIX_CONCURRENCY = 2;
 
@@ -129,6 +128,14 @@ export async function fixFleet(
   const role = offered.roles.find((candidate) => candidate.roleId === FIXER);
   if (!role)
     return `No "${FIXER}" helper role is bound in this profile; bind it in the profile's child roles (see the code intelligence README, Fix all).`;
+  if (offered.effectiveLimits.active < 1)
+    return "The host allows no active helpers right now (active limit 0); raise the subagent limits and press again.";
+  // The helper only proposes; this package writes every change through the host's approval, so it must not hold a tool that changes anything itself.
+  const writer = role.tools.find(
+    (tool) => tool.kind !== "core" || (tool.id !== "read" && tool.id !== "todo"),
+  );
+  if (writer)
+    return `The "${FIXER}" role holds a tool that is not read-only (${writer.kind === "core" ? writer.id : writer.kind}); restrict it to read before running Fix all.`;
   const room = offered.effectiveLimits.active + offered.effectiveLimits.queued;
   if (groups.length > room)
     return `${plural(groups.length, "file")} need helpers but the host allows ${room} (active ${offered.effectiveLimits.active} + queued ${offered.effectiveLimits.queued}); lower diagnosticsFixMaxFiles or raise the subagent limits.`;
@@ -195,6 +202,7 @@ export async function fixFleet(
       if (typeof edits === "string") return set(index, "failed", edits);
       set(index, "approval", "waiting for your approval");
       await turn(async () => {
+        if (signal.aborted) return set(index, "failed", "stopped before writing");
         // The file may have changed while the helper worked: its offsets would then point at other text.
         const now = host.read(group.path);
         if ("reason" in now || digest(now.text) !== digest(before.text))

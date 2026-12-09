@@ -85,3 +85,61 @@ it("checks the named files and publishes the result as a panel", async () => {
   expect(JSON.stringify(published[1])).toContain("warning");
   expect(published[1]?.expectedRevision).toBe("r1");
 });
+
+it("routes the Fix all press to the fleet only when the setting is on", async () => {
+  const kinds: string[] = [];
+  const request = ((method: string, params: { instanceId?: string; effect?: { kind: string } }) => {
+    if (method === "host.configuration.read")
+      return Promise.resolve({ configuration: { diagnosticsFixAll: params.instanceId === "on" } });
+    if (method === "host.effect.admit") {
+      if (params.effect) kinds.push(params.effect.kind);
+      return Promise.resolve({ actionId: "a", actionRevision: "1", remainingMs: 100 });
+    }
+    return Promise.resolve({
+      status: "completed",
+      value: {
+        parentRunId: "r",
+        contextRevision: "c",
+        roles: [],
+        effectiveLimits: { providerRequests: 1, total: 4, active: 1, queued: 0 },
+        revision: "r1",
+      },
+    });
+  }) as never;
+  const press = async (instanceId: string) => {
+    kinds.length = 0;
+    const command = new DiagnosticsCommand(
+      { instanceId, generation: 1, package: { id: "p" } } as never,
+      request,
+      { registrationId: "reg", revision: "r0" },
+      {
+        workspace: "/w",
+        invoke: () =>
+          Promise.resolve({
+            items: [
+              {
+                uri: "file:///w/a.ts",
+                items: [{ range: { start: { line: 0 } }, code: "X", severity: 1, message: "bad" }],
+              },
+            ],
+          }),
+      },
+      new EditedFiles(),
+    );
+    return command.action(
+      {
+        occurrenceId: "occ",
+        scope: { operationId: "o", runId: "r", sessionId: "s", profileId: undefined },
+        nodeId: "fix-all",
+        value: { kind: "press" },
+        remainingMs: 1000,
+        invocationId: "inv",
+      } as never,
+      new AbortController().signal,
+    );
+  };
+  expect(JSON.stringify(await press("off"))).toContain("off");
+  expect(kinds).not.toContain("child.roles");
+  await press("on");
+  expect(kinds).toContain("child.roles");
+});

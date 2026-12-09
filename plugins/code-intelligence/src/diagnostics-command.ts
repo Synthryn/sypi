@@ -221,6 +221,8 @@ export class DiagnosticsCommand {
     if (!limits.diagnosticsFixAll) return say("Fix all is off (diagnosticsFixAll setting).");
     if (this.fleets.has(scope.sessionId)) return say("A fix is already running in this session.");
     this.fleets.add(scope.sessionId);
+    const end = Date.now() + remainingMs;
+    const left = () => Math.max(1, end - Date.now());
     let rows: readonly Row[] = [];
     try {
       const raw = await this.backend.invoke("diagnostics", {}, signal, limits);
@@ -233,7 +235,7 @@ export class DiagnosticsCommand {
           this.instance.instanceId,
           occurrenceId,
           spec,
-          remainingMs,
+          left(),
         );
         if (done.status !== "completed")
           throw new Error(`${spec.kind}: ${done.status}${done.reason ? ` (${done.reason})` : ""}`);
@@ -243,7 +245,7 @@ export class DiagnosticsCommand {
         {
           effect,
           write: (write) =>
-            hostWriter(this.request, this.instance.instanceId, occurrenceId, remainingMs)(write),
+            hostWriter(this.request, this.instance.instanceId, occurrenceId, left())(write),
           read: (path) => readText(join(this.backend.workspace, path), limits.maxFileBytes),
           show: (now, notice) => {
             rows = now.map((row) => ({ ...row }));

@@ -13,7 +13,7 @@ import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
 import { workspaceAsk } from "./ask.ts";
 import { OBSERVER, READ_HOOK, MAP_HOOK, NOTE_HOOK, declarationsFor } from "./declarations.ts";
-import { DIAGNOSTICS_COMMAND, DiagnosticsCommand } from "./diagnostics-command.ts";
+import { DIAGNOSTICS_COMMAND, DiagnosticsCommand, FIX_ALL } from "./diagnostics-command.ts";
 import { limitsOf } from "./limits.ts";
 import { present } from "./present.ts";
 import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
@@ -293,6 +293,43 @@ async function rewrite(
     if (p.occurrenceId) tracker.finish(p.occurrenceId);
   }
 }
+/** The Fix all button of the diagnostics panel; Stop aborts it like any invocation. */
+async function fixAll(frame: Extract<PluginHostRequest, { method: "plugin.view.action" }>) {
+  const p = frame.params;
+  const controller = new AbortController();
+  running.set(p.invocationId, controller);
+  try {
+    await initialized;
+    if (stopping || !p.occurrenceId || !diagnostics)
+      throw new Error("Cancelled or missing occurrence");
+    const output = await diagnostics.action(p, controller.signal);
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: {
+        instanceId: p.instanceId,
+        invocationId: p.invocationId,
+        status: "completed",
+        output,
+      },
+    });
+  } catch (error) {
+    process.stderr.write(`${String(error).slice(0, 1024)}\n`);
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: {
+        instanceId: p.instanceId,
+        invocationId: p.invocationId,
+        status: "failed",
+        output: null,
+      },
+    });
+  } finally {
+    running.delete(p.invocationId);
+    if (p.occurrenceId) tracker.finish(p.occurrenceId);
+  }
+}
 /** `/diagnostics`: the same check as the tool, shown in a panel; the text after the command is its arguments. */
 async function command(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   const p = frame.params;
@@ -501,6 +538,8 @@ process.stdin.on("data", (bytes: Buffer) => {
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
         void stop();
+      } else if (frame.method === "plugin.view.action" && frame.params.nodeId === FIX_ALL) {
+        void fixAll(frame).catch(fail);
       } else if (
         frame.method === "plugin.view.action" ||
         (frame.method === "plugin.invoke" &&
