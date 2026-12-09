@@ -35,7 +35,9 @@ it("selects exact structured search matches and multibyte line excerpts determin
     line: index,
   }));
   const search = input("search", { status: "completed", operation: "search", matches });
-  expect(JSON.parse(reduce(search).text).matches).toEqual(matches.slice(0, 8));
+  expect(JSON.parse(reduce(search).text.split("\n[reduced;")[0] ?? "").matches).toEqual(
+    matches.slice(0, 8),
+  );
   const read = input("read", {
     status: "completed",
     operation: "read",
@@ -125,4 +127,18 @@ it("keeps unrecognised command output on the ordinary failure-first path", () =>
   const projected = reduce(command("hello\nERROR: boom\n", "", 1));
   expect(projected.text).not.toContain("shape:");
   expect(projected.text).toContain("ERROR: boom");
+});
+it("marks reduced output with a notice, only when supported and within budget", () => {
+  const noisy = {
+    status: "completed",
+    operation: "command",
+    exitCode: 0,
+    stdout: "x\n".repeat(3000),
+    stderr: "",
+  };
+  const projected = reduce(input("command", noisy));
+  expect(projected.text).toContain("[reduced;");
+  expect(Buffer.byteLength(projected.text)).toBeLessThanOrEqual(4096);
+  expect(reduce({ ...input("command", noisy), maxBytes: 20 }).text).not.toContain("[reduced;");
+  expect(reduce(input("read", { status: "completed", operation: "unknown" })).text).toBe("");
 });

@@ -1,6 +1,9 @@
 import { shapeOf } from "./shapes.ts";
 import type { ResultProjectionInput, ResultProjectionOutput } from "sypi/sdk/hooks";
 
+/** Tells the model the view is partial and where the whole text lives. */
+const NOTICE =
+  "[reduced; full output: page @out/<this call's id> with :N-M, or the original-read tool]";
 function prefix(text: string, max: number): string {
   const bytes = Buffer.from(text);
   if (bytes.length <= max) return text;
@@ -36,7 +39,10 @@ export function reduce(
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return { supported: false, text: "", transform: "selectors-v2" };
   const value = raw as Readonly<Record<string, unknown>>;
-  const budget = input.maxBytes;
+  const noticeBytes = Buffer.byteLength(NOTICE) + 1;
+  // A budget too small for the notice keeps the excerpt instead.
+  const noticed = input.maxBytes > noticeBytes;
+  const body = noticed ? input.maxBytes - noticeBytes : input.maxBytes;
   let text: string;
   const transform = "selectors-v2";
   if (
@@ -59,9 +65,8 @@ export function reduce(
           `shape: ${shape.name}${typeof value["exitCode"] === "number" ? ` (exit ${value["exitCode"]})` : ""}`,
           ...shape.lines,
           ...(extra.length > 0 ? ["other diagnostics:", ...extra] : []),
-          "full output: original-read",
         ].join("\n"),
-        budget,
+        body,
       );
     } else
       text = prefix(
@@ -71,7 +76,7 @@ export function reduce(
           `stderr excerpts:\n${stderr.ordinary.join("\n")}`,
           `stdout excerpts:\n${stdout.ordinary.join("\n")}`,
         ].join("\n"),
-        budget,
+        body,
       );
   } else if (
     input.producer === "read" &&
@@ -79,7 +84,7 @@ export function reduce(
     typeof value["text"] === "string"
   ) {
     const selected = lines(value["text"]);
-    text = prefix([...selected.diagnostics, ...selected.ordinary].join("\n"), budget);
+    text = prefix([...selected.diagnostics, ...selected.ordinary].join("\n"), body);
   } else if (
     input.producer === "search" &&
     value["operation"] === "search" &&
@@ -90,8 +95,8 @@ export function reduce(
         matches: value["matches"].slice(0, 8),
         truncated: value["truncated"] ?? null,
       }),
-      budget,
+      body,
     );
   } else return { supported: false, text: "", transform: "selectors-v2" };
-  return { supported: true, text, transform };
+  return { supported: true, text: noticed ? `${text}\n${NOTICE}` : text, transform };
 }
