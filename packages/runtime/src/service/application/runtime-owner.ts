@@ -197,6 +197,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.childPolicyApplied = false;
   void ctx.sweepLeftovers();
   ctx.childSettings = DEFAULT_CHILD_SETTINGS;
+  ctx.helperModels = new Map();
   const childWork = new RuntimeChildWork({
     fallbacks: () => ctx.childFallbacks,
     roleModel: (parent, role) => {
@@ -220,6 +221,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     },
     parallel: () => ctx.childParallel,
     settings: () => ctx.childSettings,
+    approvedModels: (sessionId) => ctx.helperModels.get(sessionId) ?? [],
     roleDirs: () => [
       join(ctx.workspaceDirectory, ".sypi", "agents"),
       join(ctx.workspaceDirectory, ".claude", "agents"),

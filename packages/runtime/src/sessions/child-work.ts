@@ -18,7 +18,10 @@ import { executeChild, pendingRole } from "./child-work-run.ts";
 import { reviveChild } from "./child-work-revive.ts";
 import { backgroundRunning } from "./child-background.ts";
 import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
-import { EFFORT_ORDER } from "../service/application/child-delegation-policy.ts";
+import {
+  EFFORT_ORDER,
+  withApprovedModels,
+} from "../service/application/child-delegation-policy.ts";
 import type {
   Admitted,
   ChildCaller,
@@ -63,6 +66,9 @@ export class RuntimeChildWork {
   bind(parent: Admitted, tools: readonly ToolTarget[]): void {
     if (this.childRuns.has(parent.execution.runId)) return;
     if (this.families.has(parent.execution.runId)) throw new Error("child family is already bound");
+    const approved = [
+      ...(this.input.approvedModels?.(parent.admission.scope.identity.sessionId) ?? []),
+    ];
     this.families.set(parent.execution.runId, {
       parent,
       ref: {
@@ -76,6 +82,7 @@ export class RuntimeChildWork {
             parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
           ),
         ),
+        approved,
       ),
       tools: structuredClone(tools),
       children: new Map(),
@@ -84,6 +91,7 @@ export class RuntimeChildWork {
       stopping: false,
       revision: parent.admission.sequence,
       active: 0,
+      approved,
     });
   }
   /** The user's live parallelism setting bounds how many children run at once. */
@@ -101,10 +109,16 @@ export class RuntimeChildWork {
         };
   }
   /** Agent role files (`.sypi/agents`, the user's folders) become roles under the profile's own bindings. */
-  private withRoleFiles(config: HostChildWork): HostChildWork {
+  private withRoleFiles(
+    config: HostChildWork,
+    approvedModels: readonly ChildModelRef[],
+  ): HostChildWork {
     const dirs = this.input.roleDirs?.() ?? [];
     if (dirs.length === 0 || config.roles.length === 0) return config;
-    const approved = (this.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation.allowedModels;
+    const approved = withApprovedModels(
+      (this.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation,
+      approvedModels,
+    ).allowedModels;
     return {
       ...config,
       roles: [...config.roles, ...bindRoleFiles(readRoleFiles(dirs), config.roles, approved)],
@@ -151,7 +165,10 @@ export class RuntimeChildWork {
   }
   /** What the user lets a package choose per spawn, under the cap, for the model to see. */
   private spawnOffer(family: Family): ChildSpawnOffer {
-    const delegation = (this.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation;
+    const delegation = withApprovedModels(
+      (this.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation,
+      family.approved,
+    );
     const cap = EFFORT_ORDER.indexOf(delegation.maxEffort);
     return {
       structured: delegation.structured,

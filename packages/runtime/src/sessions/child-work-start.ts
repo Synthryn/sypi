@@ -7,7 +7,10 @@ import type {
 } from "../../../protocol/src/child-work-contract.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
 import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
-import { pickSpawnModel } from "../service/application/child-delegation-policy.ts";
+import {
+  pickSpawnModel,
+  withApprovedModels,
+} from "../service/application/child-delegation-policy.ts";
 import { backgroundRunning } from "./child-background.ts";
 import { followedRole, withFollowedRole } from "../profiles/model-roles.ts";
 import { WorktreeError, type ChildWorktree } from "./child-worktree.ts";
@@ -38,7 +41,10 @@ export async function startChild(
     found && withFollowedRole(found, host.input.roleModel?.(family.parent, followedRole(found)));
   if (!offeredRole)
     throw new EffectRefusal("not-authorized", "child role was not offered to this contribution");
-  const { delegation } = host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS;
+  const delegation = withApprovedModels(
+    (host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation,
+    family.approved,
+  );
   // The model and effort a spawn asks for come only from the user's approved list, under the cap.
   const picked = pickSpawnModel(delegation, effect, {
     load: (ref, strategy) =>

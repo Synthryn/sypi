@@ -9,7 +9,12 @@ import {
 import { parseRequestTuning } from "../../../../../protocol/src/model-controls.ts";
 import { join } from "node:path";
 import { parseChildWorkPolicy } from "../child-work-policy.ts";
-import { DEFAULT_CHILD_DELEGATION, parseChildDelegation } from "../child-delegation-policy.ts";
+import {
+  DEFAULT_CHILD_DELEGATION,
+  HELPER_SESSIONS_KEPT,
+  parseChildDelegation,
+  parseHelperModels,
+} from "../child-delegation-policy.ts";
 import { setDelegationStrength, setDirectorMode } from "../../../plugins/delegation-note.ts";
 import { parseTransportPolicy } from "../transport-policy.ts";
 import { type EditFormatPolicy, parseEditFormatPolicy } from "../../../tools/edit-formats/index.ts";
@@ -146,6 +151,7 @@ export async function handleRuntimeRequest(
           "childParallel",
           "childWork",
           "childDelegation",
+          "helperModels",
           "addresses",
           "providerRetry",
           "providerMaxInFlight",
@@ -312,6 +318,8 @@ export async function handleRuntimeRequest(
       const delegation = parseChildDelegation(params?.["childDelegation"]);
       if (delegation === "invalid")
         return rpcError(call, -32602, "invalid child delegation settings");
+      const helperModels = parseHelperModels(params?.["helperModels"]);
+      if (helperModels === "invalid") return rpcError(call, -32602, "invalid helper models");
       const transport = parseTransportPolicy(params);
       if (typeof transport === "string") return rpcError(call, -32602, transport);
       if (
@@ -351,6 +359,13 @@ export async function handleRuntimeRequest(
       accounts.pause.setJitter(seconds * 1000);
       if (refresh !== undefined) usage.setInterval(refresh);
       ctx.childFallbacks = fallbacks;
+      // Merged per session, so one client's approvals never replace another's; an empty list clears one.
+      for (const [sessionId, models] of helperModels ?? []) {
+        ctx.helperModels.delete(sessionId);
+        if (models.length > 0) ctx.helperModels.set(sessionId, models);
+        if (ctx.helperModels.size > HELPER_SESSIONS_KEPT)
+          ctx.helperModels.delete(ctx.helperModels.keys().next().value as string);
+      }
       ctx.childParallel = parallel;
       ctx.editFormats = formats;
       if (childWork) {

@@ -13,6 +13,7 @@ import type {
   RequestTuning,
 } from "../../../../protocol/src/model-controls.ts";
 import type {
+  ChildModelRef,
   HostChildWork,
   ChildWorkSnapshot,
 } from "../../../../protocol/src/child-work-contract.ts";
@@ -517,6 +518,8 @@ export interface RuntimeContext {
   modelFallback: ModelFallbackState;
   childParallel: number | undefined;
   childSettings: ChildSettings;
+  /** Models a person approved for helpers, by the session they approved them in; only that session's runs see them. */
+  helperModels: Map<string, readonly ChildModelRef[]>;
   editFormats: EditFormatPolicy | undefined;
   providerForRole: (
     profile: ResolvedProfile,

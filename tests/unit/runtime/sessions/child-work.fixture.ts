@@ -94,6 +94,8 @@ export async function fixture(
     parallel?: number;
     /** The user's live child settings. */
     settings?: ChildSettings;
+    /** The models a person approved for helpers of a session, read when a run is bound. */
+    approvedModels?: (sessionId: string) => readonly ChildModelRef[];
     /** Folders of agent role files. */
     roleDirs?: readonly string[];
     /** Called with a finished background child's snapshot. */
@@ -236,6 +238,7 @@ export async function fixture(
     publish: (snapshot) => void published.push(snapshot),
     worktrees,
     ...(input.settings === undefined ? {} : { settings: () => input.settings as ChildSettings }),
+    ...(input.approvedModels === undefined ? {} : { approvedModels: input.approvedModels }),
     ...(input.roleDirs === undefined ? {} : { roleDirs: () => input.roleDirs ?? [] }),
     ...(input.deliver === undefined ? {} : { deliver: input.deliver }),
     ...(input.post === undefined ? {} : { post: input.post }),

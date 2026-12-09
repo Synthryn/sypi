@@ -13,6 +13,7 @@ import type {
 } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
 import { inMemoryProfileEditor } from "../../../../apps/sypi/src/runtime/profile-editor-memory.ts";
 import { catalogSource, followRuntimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
+import { createHelperApprovals } from "../../../../apps/sypi/src/features/composer/helper-models.ts";
 
 let root = "";
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -62,6 +63,42 @@ it("does not take a reply from the runtime that was left for the new one's", asy
   await vi.waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]?.addresses.settingCatalog).toBeDefined();
   replies[1]?.({ ok: true });
+  stop();
+});
+
+const model = (id: string) => ({ key: `c:${id}`, credentialId: "c", model: id }) as never;
+
+it("sends each session's approvals under its own id, once, so another session's never replace them", async () => {
+  const sent: RuntimePolicy[] = [];
+  const approvals = createHelperApprovals();
+  approvals.approve("s1", model("gpt-5-mini"));
+  const stop = followRuntimePolicy(
+    {
+      setPolicy: async (policy) => {
+        sent.push(policy);
+        return { ok: true };
+      },
+    },
+    open().config,
+    createClientStore({ schedule: () => () => undefined }),
+    { read: () => [], subscribe: () => () => undefined },
+    approvals,
+  );
+  await stop.settled();
+  expect(sent[0]?.helperModels).toEqual({
+    s1: [{ credentialReference: "c", modelReference: "gpt-5-mini" }],
+  });
+  approvals.approve("s2", model("gpt-5"));
+  await stop.settled();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.helperModels).toEqual({
+    s2: [{ credentialReference: "c", modelReference: "gpt-5" }],
+  });
+  // Revoking tells the runtime the session now has none; the other session is not resent.
+  approvals.revoke("s1", "c:gpt-5-mini");
+  await stop.settled();
+  expect(sent).toHaveLength(3);
+  expect(sent[2]?.helperModels).toEqual({ s1: [] });
   stop();
 });
 

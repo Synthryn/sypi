@@ -44,7 +44,7 @@ function fallbackChains(
 }
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
-export function runtimePolicy(config: SypiConfig, approved: helpers.Approved = []): RuntimePolicy {
+export function runtimePolicy(config: SypiConfig): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
   const { transport, mcp } = config;
   const { modelRoles } = config;
@@ -123,7 +123,7 @@ export function runtimePolicy(config: SypiConfig, approved: helpers.Approved = [
       autoApply: subagents.autoApply,
       maxRuntimeSeconds: subagents.maxRuntimeSeconds,
     },
-    childDelegation: helpers.withHelperApprovals(childDelegationPolicy(subagents.spawn), approved),
+    childDelegation: childDelegationPolicy(subagents.spawn),
     providerRetry: transport.retry,
     providerStall: {
       firstEventMs: transport.streamFirstEventTimeoutSeconds * 1000,
@@ -256,6 +256,7 @@ export function followRuntimePolicy(
   catalog: CatalogSource,
   approvals: helpers.HelperApprovals = helpers.helperApprovals,
 ): (() => void) & { settled(): Promise<void> } {
+  const sentApprovals = helpers.approvalSync(approvals, 16);
   let sentBase = "";
   /** The catalog the runtime acknowledged: its revision and every value as sent. */
   let held: { revision: string; values: Map<string, string | null | undefined> } | undefined;
@@ -279,10 +280,8 @@ export function followRuntimePolicy(
     }
     const entries = catalog.read();
     const revision = catalogRevision(entries);
-    const base = runtimePolicy(
-      config.get(),
-      approvals.approved(client.get().activeSessionId ?? ""),
-    );
+    const base = runtimePolicy(config.get());
+    const dirty = sentApprovals.pending();
     const baseKey = JSON.stringify(base);
     const whole = held?.revision !== revision;
     const changed: Record<string, string | null> = {};
@@ -296,12 +295,15 @@ export function followRuntimePolicy(
         count++;
       }
     }
-    if (!whole && count === 0 && baseKey === sentBase) return flush();
+    if (!whole && count === 0 && baseKey === sentBase && dirty.length === 0) return flush();
     sentBase = baseKey;
     sending = true;
     const runtime = attached;
     const policy: RuntimePolicy = {
       ...base,
+      ...(dirty.length === 0
+        ? {}
+        : { helperModels: Object.fromEntries(dirty.map((item) => [item.id, item.refs])) }),
       addresses: {
         ...base.addresses,
         ...(whole
@@ -327,6 +329,7 @@ export function followRuntimePolicy(
         changedWhileSending = true;
       } else {
         held = { revision, values: new Map(entries.map((entry) => [entry.id, valueOf(entry)])) };
+        if (sentApprovals.commit(dirty)) changedWhileSending = true;
       }
       sending = false;
       if (!changedWhileSending) return flush();
@@ -337,11 +340,12 @@ export function followRuntimePolicy(
   push();
   const stopValues = config.subscribe(push);
   const stopCatalog = catalog.subscribe(push);
-  const stopApprovals = helpers.followApprovals(approvals, client, push);
+  const stopApprovals = approvals.subscribe(push);
   const stopAttach = session.onAttach?.(() => {
     attached++;
     held = undefined;
     sentBase = "";
+    sentApprovals.reset();
     changedWhileSending = true;
     push();
   });

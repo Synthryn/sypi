@@ -65,6 +65,51 @@ test("a child runs on the approved model it asked for, and an unlisted model is 
   }
 });
 
+test("a session's approved helper model serves that session's runs only, as admitted", async () => {
+  const seen: string[] = [];
+  const approved = new Map<string, { credentialReference: string; modelReference: string }[]>([
+    ["parent-session", [{ credentialReference: "cheap-account", modelReference: "cheap" }]],
+  ]);
+  const f = await fixture({
+    settings: { ...settings, delegation: { ...policy, allowedModels: [] } },
+    approvedModels: (sessionId) => approved.get(sessionId) ?? [],
+    fallbacks: { review: [{ credentialReference: "cheap-account", modelReference: "cheap" }] },
+    execute: async (_admitted, role) => {
+      seen.push(`${role.credentialReference}/${role.modelReference}`);
+      return done;
+    },
+  });
+  try {
+    const other = await laterAdmission(f, "other-session");
+    const inOther = (key: string) => ({
+      ...f.start(key),
+      parentRunId: other.execution.runId,
+      expectedContextRevision: other.admission.sequence,
+      model: "cheap",
+    });
+    // Allowed control: the session that approved it.
+    await f.children.start({ ...f.start("own"), model: "cheap" }, caller, () => {});
+    // Refused: another session of the same runtime never approved it.
+    await expect(f.children.start(inOther("other"), caller, () => {})).rejects.toThrow(
+      "not in the approved list",
+    );
+    // Showing another session removes nothing from a run already admitted.
+    approved.clear();
+    await f.children.start({ ...f.start("still"), model: "cheap" }, caller, () => {});
+    // A later approval never reaches a run admitted without it.
+    approved.set("other-session", [
+      { credentialReference: "cheap-account", modelReference: "cheap" },
+    ]);
+    await expect(f.children.start(inOther("late"), caller, () => {})).rejects.toThrow(
+      "not in the approved list",
+    );
+    await f.children.join(f.parent.execution.runId);
+    expect(seen).toEqual(["cheap-account/cheap", "cheap-account/cheap"]);
+  } finally {
+    await f.close();
+  }
+});
+
 test("background children are capped, delivered when they end, and the cap frees up", async () => {
   const release = gate<void>();
   const delivered: string[] = [];

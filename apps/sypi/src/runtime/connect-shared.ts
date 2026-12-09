@@ -157,6 +157,13 @@ export interface RuntimePolicy {
   };
   /** What agents may choose per spawn and how isolated and background agents behave. */
   readonly childDelegation: ChildDelegationPolicy;
+  /** Models approved for helpers, by the session they were approved in; a session absent here keeps what it has. */
+  readonly helperModels?: Readonly<
+    Record<
+      string,
+      readonly { readonly credentialReference: string; readonly modelReference: string }[]
+    >
+  >;
   /** Retries of a model request that failed before any reply, and the waits between them. */
   readonly providerRetry: {
     readonly maxAttempts: number;

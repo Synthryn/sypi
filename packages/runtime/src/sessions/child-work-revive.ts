@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ChildWorkRef, ChildWorkSnapshot } from "../../../protocol/src/child-work-contract.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
 import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
+import { withApprovedModels } from "../service/application/child-delegation-policy.ts";
 import type { ChildEntry, ChildWorkHost, Family } from "./child-work-types.ts";
 
 /** What a revived agent is asked when the person pressed Revive without writing anything. */
@@ -20,7 +21,10 @@ export async function reviveChild(
   text: string | undefined,
   awaited = false,
 ): Promise<ChildWorkSnapshot> {
-  const { delegation } = host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS;
+  const delegation = withApprovedModels(
+    (host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation,
+    family.approved,
+  );
   if (!delegation.revive)
     throw new EffectRefusal("not-authorized", "reviving agents is off (subagents.revive)");
   const { snapshot } = entry;

@@ -105,6 +105,60 @@ export function parseChildDelegation(
   return value as unknown as ChildDelegationPolicy;
 }
 
+/** Most sessions one policy names approvals for, and the sessions the runtime keeps them for. */
+const HELPER_SESSIONS_PER_POLICY = 16;
+export const HELPER_SESSIONS_KEPT = 256;
+
+/** Models a person approved for helpers of one session; the credential and model are all the runtime takes. */
+export type HelperModels = ReadonlyMap<string, readonly ChildModelRef[]>;
+
+/** Checks the per-session helper approvals of an untrusted policy; `undefined` when the client names none. */
+export function parseHelperModels(value: unknown): HelperModels | undefined | "invalid" {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return "invalid";
+  const sessions = Object.entries(value);
+  if (sessions.length > HELPER_SESSIONS_PER_POLICY) return "invalid";
+  for (const [sessionId, models] of sessions)
+    if (
+      !text(sessionId, 256) ||
+      !Array.isArray(models) ||
+      models.length > 32 ||
+      !models.every(
+        (entry) =>
+          isRecord(entry) &&
+          exactKeys(entry, ["credentialReference", "modelReference"]) &&
+          text(entry["credentialReference"], 256) &&
+          text(entry["modelReference"], 256),
+      )
+    )
+      return "invalid";
+  return new Map(sessions as [string, readonly ChildModelRef[]][]);
+}
+
+/** The user's delegation policy plus the models one session approved; nothing else in it changes. */
+export function withApprovedModels(
+  policy: ChildDelegationPolicy,
+  approved: readonly ChildModelRef[],
+): ChildDelegationPolicy {
+  const extra = approved
+    .filter(
+      (entry) =>
+        !policy.allowedModels.some(
+          (item) =>
+            item.credentialReference === entry.credentialReference &&
+            item.modelReference === entry.modelReference,
+        ),
+    )
+    .map((entry) => ({
+      credentialReference: entry.credentialReference,
+      modelReference: entry.modelReference,
+      efforts: [] as readonly EffortName[],
+    }));
+  return extra.length === 0
+    ? policy
+    : { ...policy, allowedModels: [...policy.allowedModels, ...extra] };
+}
+
 /** How a spawn spreads over the approved accounts of its model. */
 export type AccountPoolStrategy = "round-robin" | "least-used";
 

@@ -44,6 +44,8 @@ export interface ComposerSources {
     approvedKeys(sessionId: string): readonly string[];
     /** Approves the listed model with `key` for the session; resolves false when it is unknown. */
     approve(sessionId: string, key: string): Promise<boolean>;
+    /** Takes an approved model back out; new helper work is refused it, runs already admitted keep it. */
+    revoke(sessionId: string, key: string): void;
   };
 }
 

@@ -2,12 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { pickSpawnModel } from "../../../../../packages/runtime/src/service/application/child-delegation-policy.ts";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { configFrom } from "../../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import {
+  approvedModelRefs,
   createHelperApprovals,
+  helperModelSource,
+  toggleHelperModel,
   modelCandidates,
 } from "../../../../../apps/sypi/src/features/composer/helper-models.ts";
 import { findTrigger } from "../../../../../apps/sypi/src/features/composer/providers.ts";
@@ -56,29 +58,31 @@ it("opens on the prefix and not once the setting is off", () => {
   expect(findTrigger("use ^gp", { ...composer, modelEnabled: false })).toBeUndefined();
 });
 
-it("an approved model is allowed to helpers in that session only; an unapproved one is refused", () => {
+it("an approval is sent as the credential and model only, and only for the session it was made in", () => {
   const approvals = createHelperApprovals();
   approvals.approve("s1", entry("c", "gpt-5-mini"));
-  const base = config();
-  const policyFor = (session: string) =>
-    runtimePolicy(base, approvals.approved(session)).childDelegation as Parameters<
-      typeof pickSpawnModel
-    >[0];
-  expect(pickSpawnModel(policyFor("s1"), { model: "gpt-5-mini" })).toEqual({
-    binding: { credentialReference: "c", modelReference: "gpt-5-mini" },
-  });
-  expect(pickSpawnModel(policyFor("s1"), { model: "gpt-5" })).toHaveProperty("refusal");
-  // Another session never saw the approval.
-  expect(pickSpawnModel(policyFor("s2"), { model: "gpt-5-mini" })).toHaveProperty("refusal");
+  expect(approvedModelRefs(approvals.approved("s1"))).toEqual([
+    { credentialReference: "c", modelReference: "gpt-5-mini" },
+  ]);
+  expect(approvals.approved("s2")).toEqual([]);
+  expect(approvals.sessions()).toEqual(["s1"]);
+  expect({ ...runtimePolicy(config()).childDelegation, allowedModels: [] }).toEqual(
+    runtimePolicy(config()).childDelegation,
+  );
 });
 
-it("approving adds an allowed model and nothing else: the roles, models and limits stay", () => {
-  const base = config();
-  const plain = runtimePolicy(base);
-  const approved = runtimePolicy(base, [entry("c", "gpt-5-mini")]);
-  expect({ ...approved, childDelegation: undefined }).toEqual({
-    ...plain,
-    childDelegation: undefined,
-  });
-  expect({ ...approved.childDelegation, allowedModels: [] }).toEqual(plain.childDelegation);
+it("picking an approved row again revokes it for that session only, and picking it first approves", async () => {
+  const approvals = createHelperApprovals();
+  const helper = helperModelSource(
+    { models: async () => ({ ok: true, models: [entry("c", "gpt-5")] }) } as never,
+    approvals,
+  );
+  const pick = { key: entry("c", "gpt-5").key, label: "gpt-5" };
+  expect(await toggleHelperModel(helper, "s1", pick)).toBe(
+    "gpt-5 approved for helpers, this session only",
+  );
+  expect(await toggleHelperModel(helper, "s2", pick)).toContain("approved for helpers");
+  expect(await toggleHelperModel(helper, "s1", pick)).toBe("gpt-5 no longer approved for helpers");
+  expect(approvals.approved("s1")).toEqual([]);
+  expect(approvals.approved("s2")).toHaveLength(1);
 });

@@ -27,6 +27,8 @@ export interface Family {
   stopping: boolean;
   revision: string;
   active: number;
+  /** Models the parent's session approved for helpers when this run was admitted; later approvals never reach it. */
+  readonly approved: readonly ChildModelRef[];
 }
 export interface ChildEntry {
   snapshot: ChildWorkSnapshot;
@@ -90,6 +92,8 @@ export interface ChildWorkOwnerOptions {
   readonly roleDirs?: () => readonly string[];
   /** The models the parent's profile itself reaches (its own and its roles'): a child may be moved to these. */
   readonly profileModels?: (parent: Admitted) => readonly ChildModelRef[];
+  /** The models a person approved for helpers of this session, read once when a run is bound. */
+  readonly approvedModels?: (sessionId: string) => readonly ChildModelRef[];
 }
 /** What the extracted child-work operations need from their owner. */
 export interface ChildWorkHost {

@@ -51,6 +51,7 @@ import { useRemoteCandidates } from "./use-remote-candidates.ts";
 import { PasteMenu } from "./paste-menu-view.tsx";
 import { usePasteMenu } from "./use-paste-menu.ts";
 import type { ComposerSources } from "./sources.ts";
+import { toggleHelperModel } from "./helper-models.ts";
 import { PLUGIN_PANEL_CLOSE } from "../plugin-views/commands.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
 import { useGhost } from "./ghost.ts";
@@ -126,9 +127,7 @@ export function Composer(props: ComposerProps): ReactElement {
     cursor.current = next.length;
     setDraft(next);
     if (trigger.kind === "model" && sessionId !== "")
-      void sources.helperModels
-        ?.approve(sessionId, choice.key)
-        .then((ok) => ok && setNotice(`${choice.label} approved for helpers, this session only`));
+      void toggleHelperModel(sources.helperModels, sessionId, choice).then(setNotice);
   };
 
   /** Starts the user's shell command; the runtime streams its output into the transcript. */
