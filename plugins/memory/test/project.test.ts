@@ -235,7 +235,7 @@ it("file-changed is recorded as existing only when the host says the file exists
   await settle(fakeHost(options), "run", 120_000);
   expect(stored()).toMatchObject({ playbooks: [], draft: { name: "ship-it" } });
   // Control: the file exists, so the name is recorded and the draft cleared.
-  const existing = fakeHost({ ...options, changed: undefined, existing: ["ship-it"] });
+  const existing = fakeHost({ ...options, changed: [], existing: ["ship-it"] });
   await settle(existing, "run", 120_000);
   expect(stored()).toMatchObject({ playbooks: ["ship-it"], draft: null });
 });
