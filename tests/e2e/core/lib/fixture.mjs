@@ -189,6 +189,10 @@ export async function createFixture(
 }
 
 async function until(test, ms, what) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return;
+  // Test once more after the deadline: a late timer must not fail a condition that already holds.
+  for (const end = Date.now() + ms; ; await sleep(150)) {
+    if (await test()) return;
+    if (Date.now() >= end) break;
+  }
   throw new Error(`timed out waiting for ${typeof what === "function" ? await what() : what}`);
 }
