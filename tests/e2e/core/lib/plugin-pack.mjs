@@ -32,9 +32,16 @@ function isStale(dir) {
   const sources = readdirSync(dir)
     .filter((name) => !["dist", "node_modules", "test"].includes(name) && !name.endsWith(".tgz"))
     .map((name) => join(dir, name));
-  return (
-    !archive || newest(join(dir, archive)) < Math.max(...sources.filter(existsSync).map(newest))
-  );
+  if (!archive) return true;
+  const path = join(dir, archive);
+  // The host reads only a root-level manifest; an archive packed with an older layout is stale whatever its age.
+  if (
+    !execFileSync("tar", ["-tzf", path], { encoding: "utf8" })
+      .split("\n")
+      .includes("plugin-manifest.json")
+  )
+    return true;
+  return newest(path) < Math.max(...sources.filter(existsSync).map(newest));
 }
 
 function alive(pid) {
