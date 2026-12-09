@@ -5,11 +5,8 @@ import { mount } from "./harness.tsx";
 async function mountWithQuit() {
   const mounted = await mount();
   const quits: number[] = [];
-  mounted.context.actions.provide({
-    id: "app.quit",
-    title: "Quit",
-    run: () => void quits.push(1),
-  });
+  for (const id of ["app.quit", "app.exit"])
+    mounted.context.actions.provide({ id, title: "Quit", run: () => void quits.push(1) });
   mounted.client.switchSession("a");
   return { ...mounted, quits };
 }

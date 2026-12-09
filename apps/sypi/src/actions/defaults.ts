@@ -19,7 +19,7 @@ export interface ActionDeps {
 export type ActionHandler = ActionSpec["run"];
 
 /** The ids of the shipped actions that have a default key, keyed by their `keys` setting. */
-const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit" } as const;
+const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit", exit: "app.exit" } as const;
 
 /** Parity exceptions: actions whose routes are not the usual key, slash and palette trio, with the reason. */
 export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
@@ -60,6 +60,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: KEYED_ACTIONS.themeNext, title: "Next theme", keys: [keys.themeNext] },
     { id: "theme.set", title: "Switch theme", slash: ["theme"] },
     { id: KEYED_ACTIONS.quit, title: "Quit", keys: [keys.quit], slash: ["quit"] },
+    { id: KEYED_ACTIONS.exit, title: "Exit now", palette: false },
     {
       id: "composer.interrupt",
       title: "Clear draft, or quit when empty",
@@ -300,6 +301,7 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
       if (next !== undefined) select(next);
     },
     [KEYED_ACTIONS.quit]: deps.exit,
+    [KEYED_ACTIONS.exit]: deps.exit,
     ...deps.handlers,
   };
   for (const meta of defaultMeta(deps.keys ?? defaultConfig("").keys)) {
