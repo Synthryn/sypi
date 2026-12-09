@@ -81,7 +81,7 @@ export function accountPool(
 export const isLocalRole = (policy: ModelFallbackPolicy, role: ModelRole | undefined): boolean =>
   role !== undefined && policy.localRoles?.includes(role) === true;
 
-/** Whether a local-only role may use `provider`: a Custom endpoint on loopback, or any when the user allowed more. */
+/** Whether a local-only role may use `provider`: a Custom endpoint on loopback, or an https host when the user allowed more. */
 export function localRoleMayUse(
   policy: ModelFallbackPolicy,
   provider: {
@@ -94,7 +94,7 @@ export function localRoleMayUse(
     return false;
   const { protocol, hostname } = new URL(provider.local.endpoint);
   const loopback = protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(hostname);
-  return loopback || policy.localAllowRemote === true;
+  return loopback || (policy.localAllowRemote === true && protocol === "https:");
 }
 
 /** The models a request on `role` moves to when its own model fails; a local-only role never follows the shared chain. */

@@ -111,6 +111,18 @@ it("a local role refuses a non-loopback endpoint unless the user allowed it", ()
       local("https://models.example.com/v1/chat/completions"),
     ),
   ).toBe(true);
+  expect(
+    localRoleMayUse(
+      { ...base, localAllowRemote: true },
+      local("http://models.example.com/v1/chat/completions"),
+    ),
+  ).toBe(false);
+  expect(
+    localRoleMayUse(
+      { ...base, localAllowRemote: true },
+      local("http://127.0.0.1:11434/v1/chat/completions"),
+    ),
+  ).toBe(true);
 });
 
 it("the policy takes local roles and refuses an unknown role", () => {
