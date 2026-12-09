@@ -25,3 +25,11 @@ export function remoteOrigin(
     return undefined;
   }
 }
+
+/** A signed-in label is taken: the form offers the next free one so signing in adds an account. */
+export function freeLabel(label: string, provider: ProviderEntry): string {
+  const taken = new Set(provider.accounts.map((account) => account.accountId));
+  let next = label;
+  for (let n = 2; taken.has(next); n++) next = `${label}-${n}`;
+  return next;
+}

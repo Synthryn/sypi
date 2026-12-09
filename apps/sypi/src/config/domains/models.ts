@@ -116,6 +116,11 @@ const MODELS_TEXT = textTable(
       "Sign-out entry",
       "Entry that removes an account; {provider} and {account}.",
     ],
+    signOutActive: [
+      "in use",
+      "Active account mark",
+      "Shown beside the signed-in account the current model runs on.",
+    ],
     sheetTitle: [
       "Sign in to {provider}",
       "Sheet title",

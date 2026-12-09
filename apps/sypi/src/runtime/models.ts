@@ -62,6 +62,8 @@ export interface SignedInAccount {
   readonly accountId: string;
   readonly model: string;
   readonly billing: "subscription" | "API billing";
+  /** Whether the session's current model runs on this account. */
+  readonly active?: boolean;
   /** The remote origin already confirmed for this account, when it has one. */
   readonly confirmed?: string;
 }
@@ -69,6 +71,8 @@ export interface SignedInAccount {
 /** One way to sign in to one provider (a provider with a device code and a key is two entries). */
 export interface ProviderEntry {
   readonly id: string;
+  /** Passed to the runtime with the account when this entry is a second way to sign in to `id`. */
+  readonly method?: "device";
   readonly flow: SignInFlow;
   readonly label: string;
   /** Account settings the runtime needs besides the key (as JSON), named by the catalogue. */
@@ -113,6 +117,8 @@ export interface SignInAccount {
   readonly model: string;
   /** Provider account settings as JSON; empty for the provider's defaults. */
   readonly optionsJson: string;
+  /** Set when the provider entry signs in by device code though the provider also has a browser sign-in. */
+  readonly method?: "device";
 }
 
 export interface LoginChallenge {

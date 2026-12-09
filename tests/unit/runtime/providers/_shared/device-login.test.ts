@@ -170,4 +170,51 @@ describe("device login", () => {
     expect(again.secret).toMatchObject({ accessToken: GITHUB_TOKEN });
     expect(calls).toHaveLength(before);
   });
+
+  it("signs in to Codex by device code and names the account from the identity token", async () => {
+    const claims = { "https://api.openai.com/auth": { chatgpt_account_id: "acct_42" } };
+    const idToken = `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
+    let polls = 0;
+    const { auth, calls } = setup((call) => {
+      if (call.url.endsWith("/usercode"))
+        return Response.json({ device_auth_id: "dev-1", user_code: "ABCD-EFGH", interval: "5" });
+      if (call.url.endsWith("/deviceauth/token"))
+        return ++polls < 2
+          ? new Response("", { status: 403 })
+          : Response.json({ authorization_code: "auth-1", code_verifier: "ver-1" });
+      return Response.json({
+        access_token: "access-token-1234",
+        refresh_token: "refresh-token-1234",
+        expires_in: 3600,
+        id_token: idToken,
+      });
+    });
+    const challenge = await auth.begin("ui", "openai-codex", binding("openai-codex"), "device");
+    expect(challenge).toMatchObject({ userCode: "ABCD-EFGH", callbackListening: false });
+    const record = await auth.finish("ui", challenge.loginId, "");
+    expect(record.binding.accountId).toBe("acct_42");
+    expect(polls).toBe(2);
+    expect(calls.at(-1)?.form.get("code_verifier")).toBe("ver-1");
+    expect(calls.at(-1)?.form.get("redirect_uri")).toBe(
+      "https://auth.openai.com/deviceauth/callback",
+    );
+  });
+
+  it("signs in to xAI Grok by device code like any plan provider", async () => {
+    const { auth, calls } = setup((call) =>
+      call.url.endsWith("/oauth2/device/code")
+        ? Response.json({
+            device_code: "d",
+            user_code: "XAI-1",
+            verification_uri: "https://accounts.x.ai/device",
+            expires_in: 900,
+          })
+        : Response.json({ access_token: "xat", refresh_token: "xrt", expires_in: 3600 }),
+    );
+    const challenge = await auth.begin("ui", "xai-oauth", binding("xai-oauth"));
+    expect(challenge.userCode).toBe("XAI-1");
+    const record = await auth.finish("ui", challenge.loginId, "");
+    expect(record.secret).toMatchObject({ type: "oauth", accessToken: "xat" });
+    expect(calls[0]?.form.get("scope")).toContain("grok-cli:access");
+  });
 });

@@ -74,7 +74,7 @@ export const MODES = {
     load: () => import("./login.ts"),
   },
   logout: {
-    usage: ["sypi --logout [provider]", `Also: ${WHERE}, --state-directory <dir>`],
+    usage: ["sypi --logout [provider [account]]", `Also: ${WHERE}, --state-directory <dir>`],
     globals: STATE_FLAGS,
     load: () => import("./logout.ts"),
   },

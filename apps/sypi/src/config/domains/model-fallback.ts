@@ -3,7 +3,13 @@ import {
   type ModelRole,
 } from "../../../../../packages/protocol/src/model-controls.ts";
 import { isRecord } from "../files.ts";
-import { choiceSetting, objectSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import {
+  choiceSetting,
+  intSetting,
+  objectSetting,
+  sensitive,
+  type SettingDefinition,
+} from "../registry.ts";
 
 /** One model a role may fall back to, by the runtime's references. */
 export interface FallbackModel {
@@ -86,7 +92,75 @@ const fallbackOn = sensitive(
   }),
 );
 
+/** One account's place in account routing, by the runtime's credential reference. */
+export interface AccountPolicy {
+  readonly credential: string;
+  readonly priority: number;
+  /** Percent of the usage window kept back on this account; the global reserve when absent. */
+  readonly reserve?: number;
+  readonly disabled: boolean;
+}
+
+const accountRouting = sensitive(
+  choiceSetting({
+    id: "models.accountRouting",
+    default: "off",
+    options: ["off", "on"],
+    description:
+      "on: when a model fails on one account, the same model on your other signed-in accounts is tried first (best priority first), skipping disabled accounts and accounts whose subscription usage is within the reserve of its limit, then the fallback chain follows the same skipping. off: only the fallback chain is used.",
+    ui: { ...FALLBACKS, label: "Account routing" },
+  }),
+);
+const accountReserve = sensitive(
+  intSetting({
+    id: "models.accountReservePct",
+    default: 10,
+    min: 0,
+    max: 99,
+    description:
+      "With account routing on, an account whose subscription usage window is this percent or less from its limit (and not yet reset) is skipped as a fallback; 0 skips only an exhausted window.",
+    ui: { ...FALLBACKS, label: "Account reserve (%)" },
+  }),
+);
+const accountPolicies = sensitive(
+  objectSetting<readonly AccountPolicy[]>({
+    id: "models.accountPolicies",
+    default: [],
+    description:
+      "Per-account routing rules, used with account routing on: a list of { credential, priority (lower first, default 0), reserve (percent, optional), disabled (default false) }. A disabled account is never used as a fallback.",
+    ui: { ...FALLBACKS, label: "Account policies" },
+    parse(value) {
+      if (!Array.isArray(value) || value.length > 32)
+        return { error: "must be a list of at most 32 accounts" };
+      const accounts: AccountPolicy[] = [];
+      for (const item of value) {
+        if (!isRecord(item) || typeof item["credential"] !== "string" || item["credential"] === "")
+          return { error: "each account needs a credential" };
+        const { priority = 0, reserve, disabled = false } = item;
+        if (typeof priority !== "number" || !Number.isInteger(priority))
+          return { error: "priority must be a whole number" };
+        if (
+          reserve !== undefined &&
+          !(typeof reserve === "number" && reserve >= 0 && reserve <= 99)
+        )
+          return { error: "reserve must be from 0 to 99" };
+        if (typeof disabled !== "boolean") return { error: "disabled must be true or false" };
+        accounts.push({
+          credential: item["credential"],
+          priority,
+          disabled,
+          ...(reserve === undefined ? {} : { reserve }),
+        });
+      }
+      return { value: accounts };
+    },
+  }),
+);
+
 export const MODEL_FALLBACK_SETTINGS: readonly SettingDefinition[] = [
+  accountRouting,
+  accountReserve,
+  accountPolicies,
   fallbackChain,
   fallbackChains,
   fallbackRevert,
@@ -98,6 +172,9 @@ export interface ModelFallbackConfig {
   readonly fallbackChains: Readonly<Partial<Record<ModelRole, readonly FallbackModel[]>>>;
   readonly fallbackRevert: "next-turn" | "stay";
   readonly fallbackOn: "all" | "rate-limit" | "unavailable";
+  readonly accountRouting: "off" | "on";
+  readonly accountReservePct: number;
+  readonly accountPolicies: readonly AccountPolicy[];
 }
 
 export const modelFallbackConfig = (
@@ -107,4 +184,7 @@ export const modelFallbackConfig = (
   fallbackChains: get(fallbackChains),
   fallbackRevert: get(fallbackRevert),
   fallbackOn: get(fallbackOn),
+  accountRouting: get(accountRouting),
+  accountReservePct: get(accountReserve),
+  accountPolicies: get(accountPolicies),
 });

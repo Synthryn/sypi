@@ -14,7 +14,7 @@ import {
 } from "./shared-io.ts";
 
 const LOGIN_USAGE = "usage: sypi --login [provider] [--account <name>] [--model <id>]\n";
-const LOGOUT_USAGE = "usage: sypi --logout [provider]\n";
+const LOGOUT_USAGE = "usage: sypi --logout [provider [account]]\n";
 
 const isYes = (answer: string): boolean => /^y(es)?$/iu.test(answer.trim());
 
@@ -210,10 +210,10 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   }
 }
 
-/** `sypi --logout [provider]`: signs out of every account of the provider, or lists the accounts to choose from. */
+/** `sypi --logout [provider [account]]`: signs out of one account, asking which when several match. */
 export async function logout(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--state-directory", ...WHERE_FLAGS], []);
-  if (typeof parsed === "string" || parsed.positional.length > 1) {
+  if (typeof parsed === "string" || parsed.positional.length > 2) {
     io.err(
       `sypi --logout: ${typeof parsed === "string" ? parsed : "too many arguments"}\n${LOGOUT_USAGE}`,
     );
@@ -231,17 +231,26 @@ export async function logout(args: readonly string[], io: Io = processIo()): Pro
           return 1;
         }
         const named = parsed.positional[0];
+        const label = parsed.positional[1];
         const accounts = listing.providers
           .filter((p) => named === undefined || p.id === named)
-          .flatMap((provider) => provider.accounts.map((account) => ({ provider, account })));
+          .flatMap((provider) =>
+            provider.accounts
+              .filter((account) => label === undefined || account.accountId === label)
+              .map((account) => ({ provider, account })),
+          );
         if (accounts.length === 0) {
           io.err(
-            `sypi: ${named === undefined ? "not signed in to anything" : `not signed in to ${named}`}\n`,
+            `sypi: ${
+              named === undefined
+                ? "not signed in to anything"
+                : `not signed in to ${named}${label === undefined ? "" : ` as ${label}`}`
+            }\n`,
           );
           return 1;
         }
         let targets = accounts;
-        if (accounts.length > 1 && named === undefined) {
+        if (accounts.length > 1 && label === undefined) {
           accounts.forEach(({ provider, account }, i) =>
             io.out(`${i + 1}. ${provider.label}: ${account.accountId}\n`),
           );

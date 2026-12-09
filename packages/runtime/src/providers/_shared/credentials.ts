@@ -14,7 +14,12 @@ import {
   type ResolvedStorage,
 } from "./secret-backends.ts";
 
-export type OAuthProvider = "anthropic" | "openai-codex" | "github-copilot" | "kimi-code";
+export type OAuthProvider =
+  | "anthropic"
+  | "openai-codex"
+  | "github-copilot"
+  | "kimi-code"
+  | "xai-oauth";
 export type CloudProvider = "aws" | "vertex" | "entra";
 export interface CredentialBinding {
   provider: string;

@@ -221,6 +221,8 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
       try {
         const listed = await auth({ action: "list" });
         const catalogue = listed.catalogue ?? [];
+        const activeCredential = (await currentBinding().catch(() => undefined))
+          ?.credentialReference;
         const accountsOf = (id: string, billing: ProviderAccountStatus["billing"]) =>
           listed.accounts
             .filter((account) => account.provider === id && account.billing === billing)
@@ -230,6 +232,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
                 accountId: account.accountId,
                 model: account.model,
                 billing: account.billing,
+                ...(account.id === activeCredential ? { active: true } : {}),
                 ...(account.confirmed === undefined ? {} : { confirmed: account.confirmed }),
               }),
             );
@@ -242,6 +245,19 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           models: entry.models,
           accounts: accountsOf(entry.id, "subscription"),
         }));
+        // The browser sign-in needs a browser on this machine; the device code does not.
+        const codex = SUBSCRIPTIONS.find((entry) => entry.id === "openai-codex");
+        if (codex !== undefined)
+          providers.push({
+            id: codex.id,
+            flow: "device-code",
+            method: "device",
+            label: `${codex.label} (device code)`,
+            requires: [],
+            secretOptional: false,
+            models: codex.models,
+            accounts: [],
+          });
         for (const entry of catalogue) {
           // Only the disclosures meant for the person at sign-in; the rest of the quirks are docs.
           const notes = entry.quirks.filter((quirk) => /^(?:WARNING|HINT): /u.test(quirk));
@@ -317,7 +333,11 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
       try {
         const { challenge } = await auth({
           action: "begin",
-          account: { provider: provider.id, ...account },
+          account: {
+            provider: provider.id,
+            ...account,
+            ...(provider.method === undefined ? {} : { method: provider.method }),
+          },
         });
         if (challenge === undefined) return { ok: false, reason: "the runtime started no sign-in" };
         const { loginId, url, userCode } = challenge;

@@ -77,6 +77,7 @@ export function providerSources(
       // Credential ids differ per home: the row is named by provider flow and account.
       testKey: `${signInId(provider)}:${account.accountId}`,
       label: fill(text.signOutItem, { provider: provider.label, account: account.accountId }),
+      ...(account.active === true ? { description: text.signOutActive } : {}),
       keywords: provider.id,
     })),
   );

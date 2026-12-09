@@ -7,6 +7,7 @@ import {
   RpcError,
   RpcPeer,
 } from "../../../../packages/runtime/src/acp/rpc.ts";
+import { authenticate, rpcState } from "./authenticate.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ApprovalChoice } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
@@ -92,7 +93,7 @@ export async function runAcp(
   const files = peerFiles(peer, () => session.sessionId);
   const writer = writeSyncer(client, options.workspace, files);
   const syncsWrites = (): boolean => options.editorWrites && editorWrites && editorReads;
-  const rpc = createRpc(session, client, { busy, switched: () => arm() });
+  const rpc = createRpc(session, client, rpcState(peer, busy, arm));
 
   function arm(): void {
     watch?.stop();
@@ -302,7 +303,7 @@ export async function runAcp(
     if (!initialized) throw new RpcError(INVALID_REQUEST, "initialize first");
     switch (method) {
       case "authenticate":
-        return {};
+        return authenticate(session, peer, params);
       case "session/new": {
         cwdOf(params);
         idle();

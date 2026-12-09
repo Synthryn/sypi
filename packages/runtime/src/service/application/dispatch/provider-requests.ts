@@ -76,7 +76,13 @@ export async function handleProviderRequest(
             !isBrowserLogin(binding.provider)
           )
             return rpcError(call, -32602, "Select a subscription provider");
-          else challenge = await accounts.auth.begin(connectionId, binding.provider, binding);
+          else
+            challenge = await accounts.auth.begin(
+              connectionId,
+              binding.provider,
+              binding,
+              request.account.method,
+            );
         } else if (request.action === "api-key") {
           if (
             request.account.provider === "anthropic" ||

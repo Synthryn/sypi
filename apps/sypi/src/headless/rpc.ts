@@ -1,6 +1,7 @@
 import type { ModelControls } from "../../../../packages/protocol/src/model-controls.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ClientStore } from "../state/client-store.ts";
+import { accountsOf, listLoginProviders, startLogin, viewOf } from "../runtime/login-core.ts";
 import { usageOf } from "./print.ts";
 import { selectModel } from "./session.ts";
 
@@ -17,6 +18,8 @@ export interface RpcState {
   readonly busy: () => boolean;
   /** The connection now serves `sessionId`: the run watch must follow it. */
   readonly switched: (sessionId: string) => void;
+  /** Send an event frame to the host (a sign-in finishing outside any command). */
+  readonly emit: (event: Record<string, unknown>) => void;
 }
 
 type Message = Record<string, unknown>;
@@ -131,6 +134,62 @@ export function createRpc(
           current: entry.key === listing.current,
         })),
       });
+    },
+    get_login_providers: async () => {
+      const listed = await listLoginProviders(models);
+      return listed.ok ? done({ providers: listed.providers.map(viewOf) }) : refuse(listed.reason);
+    },
+    login: async (message) => {
+      const provider = text(message["provider"]);
+      if (provider === undefined) return refuse("login needs a provider");
+      const started = await startLogin(models, {
+        provider,
+        account: text(message["account"]),
+        model: text(message["model"]),
+        key: text(message["key"]),
+      });
+      if (!started.ok) return refuse(started.reason);
+      if (started.signedIn) return done({ signedIn: true });
+      const { challenge, codeRequired } = started;
+      const login = {
+        loginId: challenge.loginId,
+        url: challenge.url,
+        ...(challenge.userCode === undefined ? {} : { userCode: challenge.userCode }),
+        codeRequired,
+      };
+      // A device code finishes when the person approves it: the host learns of it by event.
+      if (!codeRequired)
+        void models.finish(challenge.loginId, "").then((finished) =>
+          state.emit({
+            type: "login_complete",
+            loginId: challenge.loginId,
+            ok: finished.ok,
+            ...(finished.ok ? {} : { reason: finished.reason }),
+          }),
+        );
+      return done({ signedIn: false, ...login });
+    },
+    login_finish: async (message) => {
+      const loginId = text(message["loginId"]);
+      const code = text(message["code"]);
+      if (loginId === undefined || code === undefined)
+        return refuse("login_finish needs a loginId and the code");
+      return outcome(await models.finish(loginId, code));
+    },
+    login_cancel: async (message) => {
+      const loginId = text(message["loginId"]);
+      return loginId === undefined
+        ? refuse("login_cancel needs a loginId")
+        : outcome(await models.cancel(loginId));
+    },
+    get_logout_accounts: async () => {
+      const listed = await listLoginProviders(models);
+      return listed.ok ? done({ accounts: accountsOf(listed.providers) }) : refuse(listed.reason);
+    },
+    logout: async (message) => {
+      const id = text(message["credentialId"]);
+      if (id === undefined) return refuse("logout needs a credentialId from get_logout_accounts");
+      return outcome(await models.signOut(id));
     },
     set_model: async (message) => {
       const name = text(message["model"]);

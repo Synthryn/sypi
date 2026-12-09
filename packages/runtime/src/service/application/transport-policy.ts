@@ -5,7 +5,11 @@ import type {
 import type { McpBudget } from "../../mcp/connection-runtime.ts";
 import { type McpClientPolicy, parseMcpClientPolicy } from "../../mcp/client-policy.ts";
 import { resolveFallbacks } from "../../profiles/child-work.ts";
-import type { ModelFallbackPolicy } from "../../sessions/provider-fallback.ts";
+import type {
+  AccountQuota,
+  ModelFallbackPolicy,
+  QuotaPolicy,
+} from "../../sessions/provider-fallback.ts";
 import { isModelRole } from "../../profiles/model-roles.ts";
 import { exactKeys, isRecord } from "./rpc-frames.ts";
 
@@ -23,20 +27,51 @@ const whole = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 
 /** The model chain of a turn: its steps are checked like a role's fallback chain. */
+function parseQuota(value: unknown): QuotaPolicy | undefined {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["reservePct", "accounts"]) ||
+    !whole(value["reservePct"], 0, 99) ||
+    !Array.isArray(value["accounts"]) ||
+    value["accounts"].length > 32
+  )
+    return undefined;
+  const accounts: AccountQuota[] = [];
+  for (const item of value["accounts"] as unknown[]) {
+    if (
+      !isRecord(item) ||
+      typeof item["credentialReference"] !== "string" ||
+      item["credentialReference"] === "" ||
+      !whole(item["priority"], -1000, 1000) ||
+      typeof item["disabled"] !== "boolean" ||
+      (item["reservePct"] !== undefined && !whole(item["reservePct"], 0, 99)) ||
+      !Object.keys(item).every((k) =>
+        ["credentialReference", "priority", "disabled", "reservePct"].includes(k),
+      )
+    )
+      return undefined;
+    accounts.push(item as unknown as AccountQuota);
+  }
+  return { reservePct: value["reservePct"], accounts };
+}
+
 function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
   if (
     !isRecord(value) ||
-    !exactKeys(Object.fromEntries(Object.entries(value).filter(([key]) => key !== "roleChains")), [
-      "chain",
-      "revert",
-      "on",
-    ]) ||
+    !exactKeys(
+      Object.fromEntries(
+        Object.entries(value).filter(([key]) => key !== "roleChains" && key !== "quota"),
+      ),
+      ["chain", "revert", "on"],
+    ) ||
     (value["revert"] !== "next-turn" && value["revert"] !== "stay") ||
     (value["on"] !== "all" && value["on"] !== "rate-limit" && value["on"] !== "unavailable") ||
     !Array.isArray(value["chain"])
   )
     return undefined;
   try {
+    const quota = parseQuota(value["quota"]);
+    if (value["quota"] !== undefined && quota === undefined) return undefined;
     const roles = value["roleChains"];
     if (roles !== undefined && (!isRecord(roles) || !Object.keys(roles).every(isModelRole)))
       return undefined;
@@ -47,6 +82,7 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
         chain,
         revert: value["revert"],
         on: value["on"],
+        ...(quota === undefined ? {} : { quota }),
         ...(roles === undefined
           ? {}
           : { roleChains: Object.fromEntries(Object.keys(roles).map((r) => [r, chains?.[r]])) }),

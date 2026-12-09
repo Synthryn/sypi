@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
+import { listLoginProviders, providerKey } from "../runtime/login-core.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 
 const PAGE = 50;
@@ -117,6 +118,15 @@ export async function listPage(
   };
 }
 
+/** One ACP auth method per provider that signs in by device code (a browser round trip needs a pasted code ACP cannot carry); the id is the provider key. */
+async function authMethodsOf(session: RuntimeSession): Promise<Record<string, unknown>[]> {
+  const listed = await listLoginProviders(session.models);
+  if (!listed.ok) return [];
+  return listed.providers
+    .filter((p) => p.refusal === undefined && p.flow === "device-code")
+    .map((p) => ({ id: providerKey(p), name: `Sign in to ${p.label}` }));
+}
+
 /** The `initialize` answer: protocol version 1, what SyPi takes in prompts and which session methods it has. */
 export async function initializeResult(
   session: RuntimeSession,
@@ -136,7 +146,7 @@ export async function initializeResult(
       sessionCapabilities: { list: {}, resume: {}, fork: {}, close: {} },
     },
     agentInfo: { name: "sypi", title: "SyPi", version },
-    authMethods: [],
+    authMethods: await authMethodsOf(session),
   };
 }
 

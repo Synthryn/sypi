@@ -71,6 +71,7 @@ import {
   nextFallback,
   newFallbackState,
 } from "../../sessions/provider-fallback.ts";
+import { accountRouting } from "./account-routing.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
@@ -886,18 +887,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       ...(rolled ? [keyOf(rolled)] : []),
       keyOf(selectedProvider),
     ]);
-    const nextRef =
-      cause &&
-      nextFallback(
-        policy,
-        tried,
-        (ref) =>
-          providerBindingForReferences(
-            ref.credentialReference,
-            ref.modelReference,
-            ctx.providers,
-          ) !== undefined,
-      );
+    const routing = accountRouting(policy, ctx.providers, selectedProvider);
+    const nextRef = cause && nextFallback(policy, tried, routing.allows, routing.pool);
     const nextProvider =
       nextRef &&
       providerBindingForReferences(

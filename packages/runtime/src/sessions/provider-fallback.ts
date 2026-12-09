@@ -12,7 +12,63 @@ export interface ModelFallbackPolicy {
   readonly revert: "next-turn" | "stay";
   readonly on: FallbackTrigger;
   /** A role's own chain; a role without one follows `chain`. */
+  /** Account routing: other accounts of the failing model are tried first, within these rules. */
+  readonly quota?: QuotaPolicy;
   readonly roleChains?: Readonly<Partial<Record<ModelRole, readonly ChildModelRef[]>>>;
+}
+
+export interface AccountQuota {
+  readonly credentialReference: string;
+  readonly priority: number;
+  readonly reservePct?: number;
+  readonly disabled: boolean;
+}
+export interface QuotaPolicy {
+  readonly reservePct: number;
+  readonly accounts: readonly AccountQuota[];
+}
+
+/** A signed-in binding as account routing sees it. */
+export interface PoolBinding extends ChildModelRef {
+  readonly family: string;
+  readonly model: string;
+  readonly windows: readonly { usedPercent: number | null; resetsAt: string }[];
+}
+
+/** Whether routing may send a request to `binding`: not disabled, and no live window within the reserve of its limit. */
+export function quotaAllows(quota: QuotaPolicy, binding: PoolBinding, now = Date.now()): boolean {
+  const own = quota.accounts.find((a) => a.credentialReference === binding.credentialReference);
+  if (own?.disabled) return false;
+  const left = 100 - (own?.reservePct ?? quota.reservePct);
+  return !binding.windows.some(
+    (w) => w.usedPercent !== null && w.usedPercent >= left && Date.parse(w.resetsAt) > now,
+  );
+}
+
+/** The other accounts serving the model that failed, best priority first (a stable sort keeps listing order within one). */
+export function accountPool(
+  quota: QuotaPolicy,
+  failed: ChildModelRef,
+  bindings: readonly PoolBinding[],
+): readonly ChildModelRef[] {
+  const home = bindings.find(
+    (b) =>
+      b.credentialReference === failed.credentialReference &&
+      b.modelReference === failed.modelReference,
+  );
+  const priority = (b: PoolBinding) =>
+    quota.accounts.find((a) => a.credentialReference === b.credentialReference)?.priority ?? 0;
+  return home
+    ? bindings
+        .filter(
+          (b) =>
+            b.family === home.family &&
+            b.model === home.model &&
+            b.credentialReference !== home.credentialReference,
+        )
+        .toSorted((a, b) => priority(a) - priority(b))
+        .map(({ credentialReference, modelReference }) => ({ credentialReference, modelReference }))
+    : [];
 }
 
 /** The models a request on `role` moves to when its own model fails. */
@@ -97,5 +153,6 @@ export const nextFallback = (
   policy: ModelFallbackPolicy,
   tried: ReadonlySet<string>,
   available: (ref: ChildModelRef) => boolean,
+  pool: readonly ChildModelRef[] = [],
 ): ChildModelRef | undefined =>
-  policy.chain.find((ref) => !tried.has(keyOf(ref)) && available(ref));
+  [...pool, ...policy.chain].find((ref) => !tried.has(keyOf(ref)) && available(ref));

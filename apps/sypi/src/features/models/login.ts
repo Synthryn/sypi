@@ -11,7 +11,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import { createAgentMaintenance } from "./login-agent.ts";
 import { createCustomFile, type CustomFile } from "./login-custom-file.ts";
-import { remoteOrigin, routeSettingsOf } from "./login-route.ts";
+import { freeLabel, remoteOrigin, routeSettingsOf } from "./login-route.ts";
 
 export interface LoginState {
   readonly stage: "closed" | "providers" | "form" | "challenge" | "done";
@@ -226,7 +226,7 @@ export function createLogin(deps: {
       patch({
         stage: "form",
         provider,
-        accountId: config.signInAccounts[provider.id] ?? config.defaultAccount,
+        accountId: freeLabel(config.signInAccounts[provider.id] ?? config.defaultAccount, provider),
         model: config.signInModels[provider.id] ?? provider.models?.[0]?.id ?? "",
         choosingModel: false,
         options: "",
@@ -281,7 +281,7 @@ export function createLogin(deps: {
       patch({ secretLength: secret.length, error: undefined });
     },
     async submit() {
-      const { provider, model, busy, settings, accountId, confirmed } = state.get();
+      const { provider, model, busy, settings, confirmed } = state.get();
       const config = deps.config();
       if (provider === undefined || busy) return;
       const agent = provider.flow === "agent";
@@ -296,9 +296,8 @@ export function createLogin(deps: {
       }
       const origin = remoteOrigin(provider, settings["url"]);
       if (origin !== undefined && confirmed !== origin) {
-        const known = provider.accounts.some(
-          (entry) => entry.accountId === accountId && entry.confirmed === origin,
-        );
+        // Any account of this provider that confirmed the origin counts: a new account added beside it trusts the same host.
+        const known = provider.accounts.some((entry) => entry.confirmed === origin);
         if (!known) {
           patch({ confirm: origin, error: undefined });
           return;

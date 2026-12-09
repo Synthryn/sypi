@@ -1,3 +1,4 @@
+import { adoptEnvTokens } from "./env-tokens.ts";
 import { isRecord, parseJsonObject } from "../../../protocol/src/value-guards.ts";
 import { readSubscriptionUsage } from "../providers/_shared/subscription-usage.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
@@ -264,6 +265,7 @@ export class ProviderAccounts {
     this.auth = new ProviderAuth(new CredentialStore(stateDirectory, workspaceDirectory), fetcher);
     this.customFile = new CustomProviderFile(this, env, new Set(BUILT_IN_PROVIDERS));
     this.retireLegacyAntigravity();
+    adoptEnvTokens(this.auth.store, this.env, (input) => this.binding(input));
   }
   /**
    * The earlier Antigravity provider kept Google credentials inside SyPi and spoke to a Google

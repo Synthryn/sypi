@@ -135,4 +135,17 @@ describe("sypi --logout", () => {
     const none = source([provider({ id: "a" })]);
     expect(await runLogout(["a"], harness({ source: none.models }))).toBe(1);
   });
+
+  it("signs out of one account of a provider with several, named or chosen", async () => {
+    const two = [account, { ...account, credentialId: "cred-2", accountId: "home" }];
+    const named = source([provider({ id: "a", accounts: two })]);
+    expect(await runLogout(["a", "home"], harness({ source: named.models }))).toBe(0);
+    expect(named.calls.signOut.mock.calls).toEqual([["cred-2"]]);
+    const chosen = source([provider({ id: "a", accounts: two })]);
+    expect(await runLogout(["a"], harness({ source: chosen.models, answers: ["1"] }))).toBe(0);
+    expect(chosen.calls.signOut.mock.calls).toEqual([["cred-1"]]);
+    const missing = source([provider({ id: "a", accounts: two })]);
+    expect(await runLogout(["a", "nobody"], harness({ source: missing.models }))).toBe(1);
+    expect(missing.calls.signOut).not.toHaveBeenCalled();
+  });
 });

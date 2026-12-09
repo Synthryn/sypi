@@ -109,6 +109,7 @@ import { vllmProvider } from "./vllm/index.ts";
 import { waferServerlessProvider } from "./wafer-serverless/index.ts";
 import { xaiProvider } from "./xai/index.ts";
 import { xaiResponsesProvider } from "./xai/responses.ts";
+import { xaiOauthDevice, xaiOauthProvider } from "./xai-oauth/index.ts";
 import { zaiAnthropicProvider } from "./zai/index.ts";
 import { zaiLogin } from "./zai/login.ts";
 
@@ -125,6 +126,7 @@ const DEVICE_LOGINS: Readonly<
   "github-copilot": githubCopilotDevice,
   "github-copilot-enterprise": copilotEnterpriseDevice,
   "kimi-code": kimiCodeDevice,
+  "xai-oauth": xaiOauthDevice,
 };
 export type DeviceLoginProvider = string;
 export function isDeviceLogin(provider: string): boolean {
@@ -174,6 +176,7 @@ export function hostTransport(provider: string): HostTransport | undefined {
 /** API-key and local providers of the OpenAI-style family, in picker order. */
 export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   xaiProvider,
+  xaiOauthProvider,
   deepseekProvider,
   groqProvider,
   cerebrasProvider,

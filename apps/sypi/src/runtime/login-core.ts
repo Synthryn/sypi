@@ -1,0 +1,104 @@
+import type { LoginChallenge, ModelsSource, ProviderEntry } from "./models.ts";
+
+/** The sign-in and sign-out a host without a terminal drives: the RPC commands and ACP's `authenticate`. */
+export interface LoginAccountView {
+  readonly credentialId: string;
+  readonly provider: string;
+  readonly accountId: string;
+  readonly model: string;
+  readonly active: boolean;
+}
+
+export interface LoginProviderView {
+  readonly id: string;
+  readonly label: string;
+  /** How the person signs in: a pasted key, a code typed at an address, a browser round trip, or nothing. */
+  readonly flow: ProviderEntry["flow"];
+  readonly accounts: readonly LoginAccountView[];
+}
+
+export type LoginFailure = { readonly ok: false; readonly reason: string };
+const failed = (reason: string): LoginFailure => ({ ok: false, reason });
+
+/** A provider named by id, or by `id:flow` where one id has two sign-ins (Codex by browser or device code). */
+export const providerKey = (provider: Pick<ProviderEntry, "id" | "flow">): string =>
+  `${provider.id}:${provider.flow}`;
+
+export async function listLoginProviders(
+  models: ModelsSource,
+): Promise<{ ok: true; providers: readonly ProviderEntry[] } | LoginFailure> {
+  const listing = await models.providers();
+  return listing.ok ? { ok: true, providers: listing.providers } : failed(listing.reason);
+}
+
+export const viewOf = (provider: ProviderEntry): LoginProviderView => ({
+  id: provider.id,
+  label: provider.label,
+  flow: provider.flow,
+  accounts: provider.accounts.map((account) => ({
+    credentialId: account.credentialId,
+    provider: provider.id,
+    accountId: account.accountId,
+    model: account.model,
+    active: account.active === true,
+  })),
+});
+
+/** Every signed-in account across providers; what a sign-out chooses from. */
+export const accountsOf = (providers: readonly ProviderEntry[]): LoginAccountView[] =>
+  providers.flatMap((provider) => viewOf(provider).accounts);
+
+export interface LoginRequest {
+  readonly provider: string;
+  readonly account?: string | undefined;
+  readonly model?: string | undefined;
+  readonly key?: string | undefined;
+}
+
+export type LoginStart =
+  | { readonly ok: true; readonly signedIn: true }
+  | {
+      readonly ok: true;
+      readonly signedIn: false;
+      readonly challenge: LoginChallenge;
+      /** Whether the person must hand back a code (browser sign-in) or only approve it (device code). */
+      readonly codeRequired: boolean;
+    }
+  | LoginFailure;
+
+/**
+ * Begin a sign-in: a pasted key or keyless account completes at once; a device or browser sign-in
+ * returns the challenge the host shows, then `models.finish` completes it.
+ */
+export async function startLogin(models: ModelsSource, request: LoginRequest): Promise<LoginStart> {
+  const listed = await listLoginProviders(models);
+  if (!listed.ok) return listed;
+  const provider = listed.providers.find(
+    (p) => providerKey(p) === request.provider || p.id === request.provider,
+  );
+  if (provider === undefined)
+    return failed(
+      `no provider "${request.provider}"; choose one of: ${listed.providers.map(providerKey).join(", ")}`,
+    );
+  if (provider.refusal !== undefined) return failed(provider.refusal);
+  if (provider.flow === "agent" || provider.flow === "cloud")
+    return failed(`${provider.label} signs in inside its own tool; use the terminal sign-in`);
+  const model = request.model ?? provider.models?.[0]?.id ?? "";
+  if (model === "") return failed("this provider needs a model");
+  const account = { accountId: request.account ?? "default", model, optionsJson: "" };
+  if (provider.flow === "api-key" || provider.flow === "keyless") {
+    const key = provider.flow === "keyless" ? "" : (request.key ?? "");
+    if (provider.flow === "api-key" && key === "" && !provider.secretOptional)
+      return failed("this provider needs a key");
+    const stored = await models.apiKey(provider, account, key);
+    return stored.ok ? { ok: true, signedIn: true } : failed(stored.reason);
+  }
+  const begun = await models.begin(provider, account);
+  if (!begun.ok) return failed(begun.reason);
+  return {
+    ok: true,
+    signedIn: false,
+    challenge: begun.challenge,
+    codeRequired: provider.flow === "oauth",
+  };
+}

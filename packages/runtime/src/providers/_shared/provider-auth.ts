@@ -83,6 +83,13 @@ function deviceFailure(step: string, error: unknown): LoginFailure {
   return new LoginFailure(`${step} (${why}); login again`, { cause: error });
 }
 
+const CODEX_DEVICE = {
+  userCode: "https://auth.openai.com/api/accounts/deviceauth/usercode",
+  token: "https://auth.openai.com/api/accounts/deviceauth/token",
+  redirect: "https://auth.openai.com/deviceauth/callback",
+  verify: "https://auth.openai.com/codex/device",
+} as const;
+
 export class ProviderAuth {
   private readonly logins = new Map<string, Login>();
   private readonly refreshes = new Map<string, Promise<CredentialRecord>>();
@@ -130,8 +137,11 @@ export class ProviderAuth {
     owner: string,
     provider: string,
     binding: CredentialBinding,
+    method?: "device",
   ): Promise<LoginChallenge> {
     if (this.browser.handles(provider)) return this.browser.begin(owner, provider, binding);
+    if (method === "device" && provider === "openai-codex")
+      return this.beginCodexDevice(owner, binding);
     if (isDeviceLogin(provider)) return this.beginDevice(owner, provider, binding);
     if (provider !== "anthropic" && provider !== "openai-codex")
       throw new Error("Unsupported subscription login");
@@ -215,6 +225,8 @@ export class ProviderAuth {
     const login = this.logins.get(loginId);
     if (!login || login.owner !== owner || login.completing || login.expiresAt <= this.clock())
       throw new LoginFailure("Login expired or unavailable; start sign-in again");
+    if (login.device && login.provider === "openai-codex")
+      return this.finishCodexDevice(owner, loginId, login, login.device);
     if (login.device && isDeviceLogin(login.provider))
       return this.finishDevice(owner, loginId, login, login.provider, login.device);
     let code = login.code;
@@ -263,6 +275,146 @@ export class ProviderAuth {
           ? { ...login.binding, accountId: codexAccountId(token.idToken) }
           : login.binding;
       return this.store.save(binding, token.secret);
+    } finally {
+      this.cancel(owner, loginId);
+    }
+  }
+  /** ChatGPT's own device flow: it is not RFC 8628, a code is exchanged once the person approves. */
+  private async beginCodexDevice(
+    owner: string,
+    binding: CredentialBinding,
+  ): Promise<LoginChallenge> {
+    this.cancelOwner(owner);
+    const abort = new AbortController();
+    let device: DeviceChallenge;
+    try {
+      const json = await this.codexJson(
+        CODEX_DEVICE.userCode,
+        { client_id: openaiSubscription.oauth.clientId },
+        abort.signal,
+      );
+      const authId = json["device_auth_id"];
+      const userCode = json["user_code"];
+      const interval = Number(json["interval"]);
+      if (
+        typeof authId !== "string" ||
+        typeof userCode !== "string" ||
+        authId === "" ||
+        userCode === ""
+      )
+        throw new DeviceFlowError("malformed");
+      device = {
+        deviceCode: authId,
+        userCode,
+        verificationUrl: CODEX_DEVICE.verify,
+        intervalSeconds: Number.isFinite(interval) && interval > 0 ? interval : 5,
+        expiresInSeconds: 15 * 60,
+      };
+    } catch (error) {
+      throw deviceFailure("Provider login could not start", error);
+    }
+    const loginId = randomUUID();
+    const timer = setTimeout(() => this.cancel(owner, loginId), device.expiresInSeconds * 1000);
+    timer.unref();
+    this.logins.set(loginId, {
+      owner,
+      provider: "openai-codex",
+      binding,
+      verifier: "",
+      state: "",
+      expiresAt: this.clock() + device.expiresInSeconds * 1000,
+      abort,
+      device,
+      timer,
+    });
+    return {
+      loginId,
+      url: device.verificationUrl,
+      callbackListening: false,
+      userCode: device.userCode,
+    };
+  }
+  /** One JSON POST to ChatGPT's device endpoints; the status is returned so polling can read "pending". */
+  private async codexJson(
+    url: string,
+    body: Record<string, string>,
+    signal: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    let response: Response;
+    try {
+      response = await this.fetcher(url, {
+        method: "POST",
+        redirect: "error",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      });
+    } catch {
+      throw new DeviceFlowError(signal.aborted ? "cancelled" : "request");
+    }
+    // 403 and 404 mean the person has not approved the code yet.
+    if (response.status === 403 || response.status === 404) return { pending: true };
+    if (!response.ok) throw new DeviceFlowError("request");
+    try {
+      const text = await response.text();
+      if (text.length > 65_536) throw new Error("size");
+      return parseJsonObject(text, "device response");
+    } catch {
+      throw new DeviceFlowError("malformed");
+    }
+  }
+  private async finishCodexDevice(
+    owner: string,
+    loginId: string,
+    login: Login,
+    device: DeviceChallenge,
+  ): Promise<CredentialRecord> {
+    login.completing = true;
+    try {
+      const deadline = login.expiresAt;
+      let interval = device.intervalSeconds;
+      let approved: Record<string, unknown> | undefined;
+      while (approved === undefined && this.clock() < deadline) {
+        await this.sleep(interval * 1000, login.abort.signal);
+        if (login.abort.signal.aborted) throw new Error("Login cancelled or expired");
+        const json = await this.codexJson(
+          CODEX_DEVICE.token,
+          { device_auth_id: device.deviceCode, user_code: device.userCode },
+          login.abort.signal,
+        ).catch((error: unknown) => {
+          throw error instanceof DeviceFlowError && error.kind === "cancelled"
+            ? new Error("Login cancelled or expired")
+            : deviceFailure("Provider login failed", error);
+        });
+        if (json["pending"] !== true) approved = json;
+        interval = Math.max(interval, 1);
+      }
+      const code = approved?.["authorization_code"];
+      const verifier = approved?.["code_verifier"];
+      if (
+        typeof code !== "string" ||
+        typeof verifier !== "string" ||
+        code === "" ||
+        verifier === ""
+      )
+        throw new LoginFailure("Provider login failed (the code expired); login again");
+      const token = await this.token(
+        "openai-codex",
+        {
+          grant_type: "authorization_code",
+          code,
+          client_id: openaiSubscription.oauth.clientId,
+          redirect_uri: CODEX_DEVICE.redirect,
+          code_verifier: verifier,
+        },
+        undefined,
+        login.abort.signal,
+      );
+      if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
+      return this.store.save(
+        { ...login.binding, accountId: codexAccountId(token.idToken) },
+        token.secret,
+      );
     } finally {
       this.cancel(owner, loginId);
     }

@@ -487,6 +487,14 @@ models of those providers are left out of the model lists and of the sign-in sta
 SyPi does not ask them for their model lists. Accounts stay signed in; remove the id to bring the
 models back.
 
+### Account routing
+
+`models.accountRouting = "on"` (default `off`) makes a failed turn try the same model on your other
+signed-in accounts of that provider before the fallback chain. `models.accountPolicies` is a list of
+`{ credential, priority, reserve, disabled }` (lower priority first; a disabled account is never used).
+Accounts, and chain steps, whose subscription usage window (not yet reset) is within `models.accountReservePct`
+(default 10) of its limit are skipped. Usage is what the provider's own response headers last reported.
+
 ### Fallback chain for the main session
 
 `models.fallbackChain` is an ordered list of `{ credential, model }` runtime references (at most 8,

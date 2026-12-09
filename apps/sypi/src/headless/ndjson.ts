@@ -135,6 +135,7 @@ export async function runNdjson(
 
   const rpc = createRpc(session, client, {
     busy,
+    emit: send,
     switched: (id) => {
       sessionId = id;
       guard.rebase();

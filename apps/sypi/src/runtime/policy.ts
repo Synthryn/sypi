@@ -90,6 +90,19 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
           }),
       revert: config.models.fallbackRevert,
       on: config.models.fallbackOn,
+      ...(config.models.accountRouting === "on"
+        ? {
+            quota: {
+              reservePct: config.models.accountReservePct,
+              accounts: config.models.accountPolicies.map((account) => ({
+                credentialReference: account.credential,
+                priority: account.priority,
+                disabled: account.disabled,
+                ...(account.reserve === undefined ? {} : { reservePct: account.reserve }),
+              })),
+            },
+          }
+        : {}),
     },
     childParallel: subagents.parallel,
     childWork: {
