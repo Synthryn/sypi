@@ -633,6 +633,16 @@
       "artifactSha256": "sha256:831984867a42cd0741c39c5a010e52edc1233fd98b224b50289ace9a792946e9"
     },
     {
+      "id": "autoresearch",
+      "origin": "local:sypi-autoresearch",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Try code changes on a side branch against a benchmark, keep the ones that improve a metric, and report the best commit",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/028c02a3b0aa6e790f8b4f0809695ecf327898fd/plugins/autoresearch",
+      "manifestSha256": "sha256:be0c6b24048dbfc926bdb4d8daa8c15964b06b9bd6f65ab3b5f52f2f919d2b38",
+      "artifactSha256": "sha256:9335d8dcf1804cde8af5f04d81a93b9f23f7d8b3153e795b5303483f0019c429"
+    },
+    {
       "id": "keep-awake",
       "origin": "local:sypi-keep-awake",
       "version": "0.1.0",
