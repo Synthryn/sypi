@@ -49,8 +49,20 @@ async function openExtensions(app, t) {
  */
 async function typePath(app, dir) {
   await app.clickId("extensions-path");
+  // Typed keys land in the focused control: a path typed with the field unfocused (or the sheet gone) would go to the composer.
+  await app.expectFocused("extensions-path");
   await app.type(dir);
   await app.waitFor(dir.slice(0, 12), { timeoutMs: 5000 });
+}
+
+/**
+ * Presses Install on the open review and waits until the install is done. The list shows the package as
+ * soon as it contributes, but the review sheet stays up until the reply: a click or Escape before then
+ * lands on the review (or on the scrim of a sheet that is still being laid out), not on the page beneath it.
+ */
+async function confirmInstall(app) {
+  await app.clickId("extension-review-confirm");
+  await app.waitIdGone("extension-review-confirm", { timeoutMs: 40000 });
 }
 
 /** Extensions page -> path field -> Review -> Install. Leaves the page open with the package listed. */
@@ -61,7 +73,7 @@ async function installLocal(app, t, name) {
   await typePath(app, dir);
   await app.press("Enter");
   await app.waitFor("Cancel", { timeoutMs: 20000 });
-  await app.clickId("extension-review-confirm");
+  await confirmInstall(app);
   await installed(app);
 }
 
@@ -341,7 +353,7 @@ export default [
         await typePath(app, pluginDir(name));
         await app.press("Enter");
         await app.waitFor("Cancel", { timeoutMs: 20000 });
-        await app.clickId("extension-review-confirm");
+        await confirmInstall(app);
         await app.waitIdPrefix(`extension-toggle-${name}`);
       }
       await app.press("Esc");
@@ -380,7 +392,9 @@ export default [
         await app.waitGone("Start one with /goal");
       });
       await t.step("a further Escape changes nothing and typing carries on", async () => {
-        await app.press("Esc");
+        // The Kitty form of Escape: a legacy lone ESC followed at once by text (a starved client reads both
+        // together) is Alt+<first letter>, which no terminal can tell from the user's keys.
+        await app.type("\x1b[27u");
         await app.type("still typing");
         await app.waitFor("still typing");
       });
