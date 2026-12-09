@@ -113,7 +113,7 @@ Using the client:
 Runtime and package reference:
 
 - [Permissions](docs/permissions.md), [capability and blocker inventory](docs/capability-support.md)
-- [Plugin SDK](docs/plugin-sdk.md), [lifecycle](docs/plugin-lifecycle.md),
+- [Plugin SDK](docs/plugin-sdk.md), [embedding SyPi](docs/embedding.md), [lifecycle](docs/plugin-lifecycle.md),
   [installation](docs/plugin-installation.md),
   [installation inspection](docs/plugin-installation-inspection.md),
   [release](docs/plugin-release.md)

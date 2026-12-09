@@ -41,6 +41,10 @@
       "types": "./dist/packages/plugin-sdk/src/client.d.ts",
       "import": "./dist/packages/plugin-sdk/src/client.js"
     },
+    "./sdk/embed": {
+      "types": "./dist/packages/plugin-sdk/src/embed.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/embed.js"
+    },
     "./sdk/redaction": {
       "types": "./dist/packages/plugin-sdk/src/redaction.d.ts",
       "import": "./dist/packages/plugin-sdk/src/redaction.js"

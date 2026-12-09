@@ -19,6 +19,7 @@
     "packages/plugin-sdk/src/contributions.ts",
     "packages/plugin-sdk/src/addresses.ts",
     "packages/plugin-sdk/src/client.ts",
+    "packages/plugin-sdk/src/embed.ts",
     "packages/plugin-sdk/src/draw.ts",
     "packages/plugin-sdk/src/redaction.ts",
     "packages/plugin-sdk/src/process.ts"

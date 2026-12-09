@@ -10,6 +10,7 @@ The private Node ESM package has these supported entrypoints:
 | `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                                                                  |
 | `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                                                                       |
 | `sypi/sdk/addresses`     | The `address`, `address-write` and `address-list` tools' requests, replies and schemas, for packages that offer an `@<package>/...` meta address kind |
+| `sypi/sdk/embed`         | Start or attach to a runtime session, send prompts, stream typed events, answer approvals ([Embedding SyPi](embedding.md))                            |
 | `sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                                                                     |
 | `sypi/sdk/redaction`     | `Redactor`, `BUILTIN_PATTERNS` and `SecretPattern`: the runtime's own secret redaction, for plugins that show or store text                           |
 | `sypi/sdk/process`       | `startOwnedSession` and `OwnedSession`: the runtime's owned process-group runner for plugins that spawn commands                                      |
@@ -629,7 +630,11 @@ const echo = {
   kind: "tool",
   contributionId: "echo",
   description: "Return the supplied short text",
-  handler: { id: "echo", inputContract: "echo-input-v1", outputContract: "echo-output-v1" },
+  handler: {
+    id: "echo",
+    inputContract: "echo-input-v1",
+    outputContract: "echo-output-v1",
+  },
   inputSchemaRevision: "echo-input-v1",
   outputSchemaRevision: "echo-output-v1",
   inputSchema: {
@@ -712,7 +717,11 @@ case, 32 characters at most) by declaring one read-only tool whose contribution 
   "kind": "tool",
   "contributionId": "address",
   "description": "Read a Notion page as an address: @notion/page/<id>",
-  "handler": { "id": "address", "inputContract": "json-v1", "outputContract": "json-v1" },
+  "handler": {
+    "id": "address",
+    "inputContract": "json-v1",
+    "outputContract": "json-v1"
+  },
   "inputSchemaRevision": "json-v1",
   "outputSchemaRevision": "json-v1",
   "inputSchema": {
@@ -730,7 +739,11 @@ case, 32 characters at most) by declaring one read-only tool whose contribution 
     "required": ["text"],
     "additionalProperties": false
   },
-  "consent": { "family": "plugin", "capability": "tool.invoke", "readOnly": true }
+  "consent": {
+    "family": "plugin",
+    "capability": "tool.invoke",
+    "readOnly": true
+  }
 }
 ```
 
@@ -958,7 +971,11 @@ Save to publish the SyPi-owned `appearance.hostLayout` field. For example:
   {
     "slot": "right",
     "contents": [
-      { "origin": "local", "packageId": "dashboard", "contributionId": "status-layout" }
+      {
+        "origin": "local",
+        "packageId": "dashboard",
+        "contributionId": "status-layout"
+      }
     ],
     "collapsed": false
   }
@@ -1441,8 +1458,14 @@ selectDialog("Deploy to which stage?", [
   { label: "staging" },
   { label: "production", description: "Live traffic" },
 ]);
-confirmDialog("Overwrite the report?", { confirmLabel: "Overwrite", declineLabel: "Keep" });
-inputDialog("Name the release", { message: "Shown in the changelog", timeoutSeconds: 300 });
+confirmDialog("Overwrite the report?", {
+  confirmLabel: "Overwrite",
+  declineLabel: "Keep",
+});
+inputDialog("Name the release", {
+  message: "Shown in the changelog",
+  timeoutSeconds: 300,
+});
 ```
 
 The effect is `{kind: "dialog.ask", dialog: "select" | "confirm" | "input", title, message?, options?, multiple?,
@@ -1488,8 +1511,16 @@ reaches the machine that it did not ask for.
   "requestedCapabilities": ["network.request", "channel"],
   "channels": [{ "id": "chat", "label": "Chat", "hosts": ["*.chat.example"] }],
   "settings": [
-    { "id": "chatSenders", "kind": "text", "label": "Members who may message the app" },
-    { "id": "chatApprovers", "kind": "text", "label": "Members who may answer approvals" }
+    {
+      "id": "chatSenders",
+      "kind": "text",
+      "label": "Members who may message the app"
+    },
+    {
+      "id": "chatApprovers",
+      "kind": "text",
+      "label": "Members who may answer approvals"
+    }
   ]
 }
 ```
