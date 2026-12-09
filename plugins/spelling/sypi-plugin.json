@@ -1,0 +1,86 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Spelling",
+  "identity": {
+    "origin": "local:sypi-spelling",
+    "id": "spelling",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [],
+  "tools": [],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "message.committed",
+      "activation": "enabled",
+      "includeText": true
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["composer-words", "running-work"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": [],
+  "requestedCapabilities": ["presentation.publish"],
+  "settings": [
+    {
+      "id": "autocomplete",
+      "kind": "boolean",
+      "label": "Complete words I spell correctly",
+      "help": "Offers words from your sent messages that the spell checker accepts to finish the word you are typing; Tab accepts. Needs the composer words surface (composer.ghostText on). Works on this device only: no model is asked and nothing is sent anywhere.",
+      "default": true
+    },
+    {
+      "id": "typoDetection",
+      "kind": "boolean",
+      "label": "Name typos in my messages",
+      "help": "After you send a message, shows the misspelt words and the checker's best fix in the status line. Uses the macOS spell checker, or aspell or hunspell when installed; stays quiet when none is found. Nothing is sent anywhere.",
+      "default": true
+    },
+    {
+      "id": "autocorrect",
+      "kind": "boolean",
+      "label": "Offer corrections of my typos",
+      "help": "Puts the right spelling of each word you misspelt first in the words Tab completes. It cannot rewrite what you are typing or have sent.",
+      "default": false
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
