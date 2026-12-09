@@ -128,9 +128,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run commands, read files and list directories on SSH hosts with per-host approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c72065cb7439a56e10696b8011bd2b7e10d2d7ec/plugins/ssh-hosts",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1a90bc5335585e4ad28624942b5cdc35c8233cbd/plugins/ssh-hosts",
       "manifestSha256": "sha256:0146cbbb85ea27977c53dc7cfbde563073e2a16b8ed74c20bd21a9a697c66338",
-      "artifactSha256": "sha256:583153a4fcc31e0833feb38a6c456a8868466187e5346a45be17a5bfde077b58"
+      "artifactSha256": "sha256:1b4c6c1359eb2d15cde1f3b185ad75fe6ff231fba9dd8b02cacff40ec078077b"
     },
     {
       "id": "advisor",
@@ -638,9 +638,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Try code changes on a side branch against a benchmark, keep the ones that improve a metric, and report the best commit",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/028c02a3b0aa6e790f8b4f0809695ecf327898fd/plugins/autoresearch",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/25116e5e0f27856651525d2161908e305a7c2fe6/plugins/autoresearch",
       "manifestSha256": "sha256:be0c6b24048dbfc926bdb4d8daa8c15964b06b9bd6f65ab3b5f52f2f919d2b38",
-      "artifactSha256": "sha256:9335d8dcf1804cde8af5f04d81a93b9f23f7d8b3153e795b5303483f0019c429"
+      "artifactSha256": "sha256:daf7136f8e2ffe1012129c71efbe71bb30e0c8118963fcbf66f9df267f249a0a"
     },
     {
       "id": "keep-awake",
