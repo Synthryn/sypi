@@ -1,0 +1,392 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Computer use",
+  "identity": {
+    "origin": "local:sypi-computer",
+    "id": "computer",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "read",
+      "description": "Look at the person's macOS desktop (the machine SyPi runs on; over SSH that is the remote host). action list: displays and windows with ids and sizes in points. screenshot: a picture of a display (default 1), a windowId, or a region x,y,width,height in points; you see the picture. accessibility_tree: the front app's (or app's) UI elements, bounded. clipboard_read: the clipboard text. Each is a separate setting the person turned on; an off one returns status refused saying which. Missing macOS permissions return status refused naming the System Settings pane.",
+      "handler": {
+        "id": "read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "maxLength": 24,
+            "enum": ["list", "screenshot", "accessibility_tree", "clipboard_read"]
+          },
+          "display": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "windowId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "x": {
+            "type": "integer",
+            "minimum": -20000,
+            "maximum": 20000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": -20000,
+            "maximum": 20000
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000
+          },
+          "app": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["done", "refused", "cancelled", "failed"]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "operation": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["read-image"]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "mimeType": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["image/png", "image/jpeg"]
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 58700
+          }
+        },
+        "required": ["status", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "control",
+      "description": "Send real mouse and keyboard input to the person's macOS desktop and write the clipboard, as a queue of actions run in order (click, double_click, right_click at x,y screen points; drag x,y to toX,toY; scroll deltaX/deltaY lines; type text; key combos like cmd+c, return, ctrl+alt+left; clipboard_write text; wait ms). Off unless the person turned on allowControl, and every call asks for approval. The person can cancel the run at any moment; the running action stops and the rest of the queue is dropped. Use screenshots (computer read) to find coordinates; check the result after acting.",
+      "handler": {
+        "id": "control",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "actions": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "enum": [
+                    "click",
+                    "double_click",
+                    "right_click",
+                    "drag",
+                    "scroll",
+                    "type",
+                    "key",
+                    "clipboard_write",
+                    "wait"
+                  ]
+                },
+                "x": {
+                  "type": "integer",
+                  "minimum": -20000,
+                  "maximum": 20000
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": -20000,
+                  "maximum": 20000
+                },
+                "toX": {
+                  "type": "integer",
+                  "minimum": -20000,
+                  "maximum": 20000
+                },
+                "toY": {
+                  "type": "integer",
+                  "minimum": -20000,
+                  "maximum": 20000
+                },
+                "deltaX": {
+                  "type": "integer",
+                  "minimum": -100,
+                  "maximum": 100
+                },
+                "deltaY": {
+                  "type": "integer",
+                  "minimum": -100,
+                  "maximum": 100
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "keys": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5000
+                }
+              },
+              "required": ["type"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["actions"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["done", "refused", "cancelled", "failed"]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "operation": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["read-image"]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "mimeType": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["image/png", "image/jpeg"]
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 58700
+          }
+        },
+        "required": ["status", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  },
+  "toolTitles": {
+    "read": "Look at the computer",
+    "control": "Control the computer"
+  },
+  "settings": [
+    {
+      "id": "allowRead",
+      "kind": "boolean",
+      "label": "Let the model look at the screen",
+      "help": "Lets the model list windows, take screenshots and read the accessibility tree. Screenshots can show anything on screen. Needs macOS Screen Recording and Accessibility permission for your terminal app.",
+      "default": false,
+      "sensitive": true
+    },
+    {
+      "id": "allowClipboardRead",
+      "kind": "boolean",
+      "label": "Let the model read the clipboard",
+      "help": "The clipboard can hold passwords and private text.",
+      "default": false,
+      "sensitive": true
+    },
+    {
+      "id": "allowControl",
+      "kind": "boolean",
+      "label": "Let the model control mouse and keyboard",
+      "help": "Lets the model click, type, press keys, scroll, drag and write the clipboard. Each call still asks for approval; cancelling the run stops it. Needs macOS Accessibility. Refuse for good: tools.approval computer.control=deny.",
+      "default": false,
+      "sensitive": true
+    },
+    {
+      "id": "indicator",
+      "kind": "boolean",
+      "label": "Show a status line while an action runs",
+      "help": "Publishes the running action to the session panel.",
+      "default": true
+    },
+    {
+      "id": "maxActions",
+      "kind": "integer",
+      "label": "Most actions per call",
+      "min": 1,
+      "max": 50,
+      "default": 20
+    },
+    {
+      "id": "pauseMs",
+      "kind": "integer",
+      "label": "Pause between actions (ms)",
+      "help": "Gives you time to cancel between queued actions.",
+      "min": 0,
+      "max": 5000,
+      "default": 150
+    },
+    {
+      "id": "maxTextChars",
+      "kind": "integer",
+      "label": "Longest typed or written text",
+      "min": 1,
+      "max": 10000,
+      "default": 2000
+    },
+    {
+      "id": "clipboardChars",
+      "kind": "integer",
+      "label": "Longest clipboard text returned",
+      "min": 100,
+      "max": 16000,
+      "default": 4000
+    },
+    {
+      "id": "treeDepth",
+      "kind": "integer",
+      "label": "Accessibility tree depth",
+      "min": 1,
+      "max": 20,
+      "default": 6
+    },
+    {
+      "id": "treeNodes",
+      "kind": "integer",
+      "label": "Accessibility tree elements",
+      "min": 10,
+      "max": 2000,
+      "default": 300
+    },
+    {
+      "id": "treeChars",
+      "kind": "integer",
+      "label": "Accessibility tree characters",
+      "min": 500,
+      "max": 16000,
+      "default": 12000
+    },
+    {
+      "id": "imageMaxPixels",
+      "kind": "integer",
+      "label": "Longest screenshot side (pixels)",
+      "min": 200,
+      "max": 2000,
+      "default": 1280
+    },
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "label": "Seconds one action may run",
+      "min": 3,
+      "max": 120,
+      "default": 30
+    }
+  ]
+}
