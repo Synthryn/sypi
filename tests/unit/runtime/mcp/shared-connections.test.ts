@@ -46,12 +46,16 @@ function setup(idleStopMinutes = 0) {
   const stopped: string[] = [];
   const registry = new SharedMcpConnections();
   const runtimes: McpConnectionRuntime[] = [];
-  const client = (shared: boolean) => {
+  const client = (
+    shared: boolean,
+    extra: Partial<ConstructorParameters<typeof McpConnectionRuntime>[0]> = {},
+  ) => {
     const runtime = new McpConnectionRuntime({
       workspaceIdentity: workspace,
       settings: (id) => resolveEffectiveMcpSettings(settings.read(), workspace, id),
       idleStopMinutes: () => idleStopMinutes,
       ...(shared ? { shared: () => registry } : {}),
+      ...extra,
       launch: async ({ profileId, server, signal, onStdout }) => {
         const label = `${profileId}:${server.transport.argv.at(-1)}`;
         launches.push(label);
@@ -81,6 +85,8 @@ function setup(idleStopMinutes = 0) {
   return {
     configure,
     client,
+    settings,
+    workspace,
     launches,
     stopped,
     close: async () => {
@@ -171,6 +177,49 @@ it("with sharing off every client spawns its own process and a disconnect stops 
     await first.disconnect("a", "server");
     expect(f.stopped).toHaveLength(1);
     expect(second.status("a")[0]?.status).toBe("connected");
+  } finally {
+    await f.close();
+  }
+}, 10_000);
+
+it("after the creator lets go, the remaining holder keeps its authority and answers server requests", async () => {
+  const f = setup();
+  try {
+    f.configure("a", "one");
+    let creatorGone = false;
+    const answered = { creator: 0, joiner: 0 };
+    const handlers = (who: "creator" | "joiner") => ({
+      capabilities: { elicitation: { form: {} } },
+      sharesRoots: () => false,
+      handle: async () => {
+        answered[who]++;
+        return { result: { action: "decline" } };
+      },
+    });
+    const creator = f.client(true, {
+      client: () => handlers("creator"),
+      settings: (id) => {
+        const all = resolveEffectiveMcpSettings(f.settings.read(), f.workspace, id);
+        return creatorGone ? { ...all, servers: {} } : all;
+      },
+    });
+    const joiner = f.client(true, { client: () => handlers("joiner") });
+    await connect(creator, "a");
+    await connect(joiner, "a");
+    await creator.disconnect("a", "server");
+    // The creator's own settings no longer name the server; the joiner's still do.
+    creatorGone = true;
+    await joiner.refreshTools("a", "server");
+    expect(joiner.status("a")[0]?.status).toBe("connected");
+    const [tool] = joiner.select({ profileId: "a" } as never, joiner.references("a"));
+    if (!tool) throw new Error("no tool selected");
+    const result = await tool.catalogue.invokeTool({
+      entry: tool.entry,
+      arguments: { elicit: true },
+      authorizeInvocation: () => true,
+    });
+    expect(result.status).toBe("completed");
+    expect(answered).toEqual({ creator: 0, joiner: 1 });
   } finally {
     await f.close();
   }

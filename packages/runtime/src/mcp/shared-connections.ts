@@ -1,4 +1,5 @@
-import type { Connection, McpConnectionRuntime } from "./connection-runtime.ts";
+import type { Connection } from "./connection-types.ts";
+import type { McpConnectionRuntime } from "./connection-runtime.ts";
 
 /**
  * Connections that several runtimes of one process use together, found by the digest of their

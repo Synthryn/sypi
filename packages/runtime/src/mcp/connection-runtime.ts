@@ -1,4 +1,5 @@
 import type { SharedMcpConnections } from "./shared-connections.ts";
+import type { CachedContextEntry, Connection, ContextSnapshot } from "./connection-types.ts";
 import { configureMcpDiscovery } from "./discovery.ts";
 import type { McpClientHandlers } from "./client-requests.ts";
 import {
@@ -7,10 +8,7 @@ import {
   composeMcpInstructionsNotice,
 } from "./instructions.ts";
 import type { McpCredential } from "./credentials.ts";
-import {
-  prepareModernHttpGeneration,
-  type ModernHttpGeneration,
-} from "./modern-http-generation.ts";
+import { prepareModernHttpGeneration } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
 import { DEFAULT_MCP_PROTOCOL_VERSION } from "./current-lifecycle.ts";
 import { randomUUID } from "node:crypto";
@@ -58,47 +56,6 @@ export interface McpConnectionStatus {
 }
 
 const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
-interface CachedContextEntry {
-  readonly view: McpContextEntry;
-  readonly raw: CurrentMcpCatalogueEntry<CurrentMcpContextFamily>;
-  readonly bytes: number;
-}
-interface ContextSnapshot {
-  readonly binding: string;
-  readonly sources: Partial<
-    Record<CurrentMcpContextFamily, readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[]>
-  >;
-  readonly entries: readonly CachedContextEntry[];
-}
-
-export interface Connection {
-  readonly profileId: string;
-  readonly serverId: string;
-  readonly transportBinding: string;
-  readonly protocolVersion: McpServerProtocolVersion;
-  readonly identity: string;
-  readonly controller: AbortController;
-  readonly transport: McpServerSetting["transport"];
-  readonly credential: McpCredential | undefined;
-  fetch?: (input: string, init: RequestInit) => Promise<Response>;
-  catalogue: CurrentMcpCatalogue<"tools"> | ModernToolCatalogue | undefined;
-  modernGeneration?: ModernHttpGeneration;
-  contextCatalogue?: ModernContextCatalogue;
-  contexts?: ContextSnapshot;
-  stopListening?: () => void;
-  lastUsed: number;
-  idleTimer?: ReturnType<typeof setTimeout>;
-  contextPending: boolean;
-  client?: McpClientHandlers;
-  discoveryGeneration: number;
-  refreshing: boolean;
-  excludedTools: readonly string[];
-  status: McpConnectionStatus["status"];
-  commandOutcome: McpConnectionStatus["commandOutcome"];
-  cleanup: Promise<void>;
-  pending?: Promise<void>;
-  shared?: SharedMcpConnections;
-}
 interface McpConnectionRuntimeOptions {
   readonly workspaceIdentity: string;
   readonly settings: (profileId: string) => EffectiveMcpSettings;
@@ -154,6 +111,8 @@ const httpLimits = (budget: McpBudget) => ({
 /** Only the private user Connect action calls connect. Reading/saving settings never does. */
 export class McpConnectionRuntime {
   readonly #connections = new Map<string, Connection>();
+  /** This runtime's own client side of each connection it holds. */
+  readonly #clients = new WeakMap<Connection, McpClientHandlers>();
   /** Servers stopped for being idle; a later message starts them again. */
   readonly #parked = new Set<string>();
   /** What each profile's request was last told about each server's instructions. */
@@ -184,6 +143,31 @@ export class McpConnectionRuntime {
     } catch {
       return false;
     }
+  }
+
+  /** A shared connection stays authorized while any holder's settings still allow it; the creator's alone must not decide. */
+  #live(connection: Connection): boolean {
+    const holders = connection.shared?.holders(connection);
+    // An idle-parked connection with no holder awaits a rejoin and stays as it was.
+    return holders?.length
+      ? holders.some((holder) => holder.#current(connection))
+      : holders
+        ? true
+        : this.#current(connection);
+  }
+
+  /** Answers a shared connection's server requests through a holder still attached, not the one that opened it. */
+  #routed(connection: Connection, own: McpClientHandlers): McpClientHandlers {
+    const holder = () =>
+      (connection.shared?.holders(connection) ?? []).flatMap((item) => {
+        const client = item.#clients.get(connection);
+        return client ? [client] : [];
+      })[0] ?? own;
+    return {
+      capabilities: own.capabilities,
+      sharesRoots: () => holder().sharesRoots(),
+      handle: (method, params, signal) => holder().handle(method, params, signal),
+    };
   }
 
   status(profileId: string): readonly McpConnectionStatus[] {
@@ -321,6 +305,8 @@ export class McpConnectionRuntime {
     const joined = registry?.find(identity);
     if (registry && joined) {
       registry.hold(joined, this);
+      const client = this.#input.client?.(profileId, definition);
+      if (client) this.#clients.set(joined, client);
       this.#connections.set(key(profileId, serverId), joined);
       await joined.pending;
       this.#parked.delete(key(profileId, serverId));
@@ -351,7 +337,7 @@ export class McpConnectionRuntime {
     };
     this.#connections.set(key(profileId, serverId), connection);
     registry?.add(connection, this);
-    const current = () => this.#current(connection);
+    const current = () => this.#live(connection);
     const cancelRequest = () => {
       if (connection.status === "connecting")
         connection.controller.abort(new Error("MCP connection requester closed"));
@@ -376,9 +362,12 @@ export class McpConnectionRuntime {
           if (!(catalogue instanceof CurrentMcpCatalogue))
             throw new Error("Legacy catalogue is unavailable");
           const client = this.#input.client?.(profileId, definition);
-          if (client) connection.client = client;
+          if (client) {
+            this.#clients.set(connection, client);
+            connection.client = registry ? this.#routed(connection, client) : client;
+          }
           await catalogue.enable({
-            ...(client ? { client } : {}),
+            ...(connection.client ? { client: connection.client } : {}),
             protocolVersion,
             source: serverId,
             context: profileId,
@@ -511,7 +500,7 @@ export class McpConnectionRuntime {
         ...(connection.credential ? { authentication: connection.credential.authentication } : {}),
         clientInfo: { name: "SyPi", version: "0.5.0" },
         signal: AbortSignal.any([connection.controller.signal, timeout.signal]),
-        isCurrentAuthority: () => this.#current(connection),
+        isCurrentAuthority: () => this.#live(connection),
         limits: httpLimits(budget),
       });
       if (
@@ -536,7 +525,7 @@ export class McpConnectionRuntime {
         enabled: true,
         signal: connection.controller.signal,
         isCurrentAuthority: () =>
-          this.#current(connection) && connection.modernGeneration === generation,
+          this.#live(connection) && connection.modernGeneration === generation,
         timeoutMs: budget.connectMs,
       };
       const catalogue = new ModernToolCatalogue(generation, scope);
@@ -580,7 +569,7 @@ export class McpConnectionRuntime {
       generation,
       resources,
       signal: connection.controller.signal,
-      current: () => this.#current(connection) && connection.modernGeneration === generation,
+      current: () => this.#live(connection) && connection.modernGeneration === generation,
       notification: (method) => batch.push(method),
       unavailable: () => {
         batch.cancel();
