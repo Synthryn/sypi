@@ -134,7 +134,10 @@ export default [
       expect(runtime, "no runtime process found for this home");
       process.kill(runtime.pid, "SIGSTOP");
       try {
-        await app.type("hi");
+        await app.type("stuck draft");
+        await app.waitFor("stuck draft");
+        await app.type("\x03"); // the first Ctrl+C only clears the draft
+        await app.waitGone("stuck draft");
         await quitsPromptly(app, "with a frozen runtime", t);
       } finally {
         process.kill(runtime.pid, "SIGCONT");

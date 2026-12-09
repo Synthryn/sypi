@@ -184,6 +184,8 @@ export default [
         await app.waitFor("still here", { timeoutMs: 10000 });
       });
       await t.step("Ctrl+C exits promptly", async () => {
+        await app.type("\x03"); // the first Ctrl+C only clears the draft
+        await app.waitGone("still here", { timeoutMs: 10000 });
         const { ms } = await app.quit();
         expect(ms < 2000, `quit took ${ms} ms`);
       });
