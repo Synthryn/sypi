@@ -43,6 +43,20 @@ it("packed core excludes optional memory code, schemas and dependencies", () => 
   const manifest = JSON.parse(readFileSync(join(packageRoot, "sypi-plugin.json"), "utf8"));
   expect(manifest.tools).toEqual(tools);
   expect(manifest.dependencies).toEqual([]);
+  // The installed-tools test runs the ignored packed artifact; a stale pack fails there opaquely.
+  const packed: string[] = [];
+  t({
+    sync: true,
+    file: artifactPath,
+    onReadEntry: (entry) => {
+      if (entry.path !== "sypi-plugin.json") return entry.resume();
+      entry.on("data", (chunk: Buffer) => packed.push(chunk.toString("utf8")));
+    },
+  });
+  expect(
+    JSON.parse(packed.join("")),
+    "sypi-memory-0.1.0.tgz is stale: run `pnpm --dir plugins/memory run build && pnpm --dir plugins/memory run pack`",
+  ).toEqual(manifest);
   expect(manifest.requestedCapabilities).toEqual([
     "state.read",
     "state.write",
