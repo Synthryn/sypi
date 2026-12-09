@@ -1,20 +1,38 @@
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import { join } from "node:path";
+import type {
+  PluginHostInstance,
+  PluginHostJson,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "sypi/sdk/host";
 import type { Backend } from "./backend.ts";
 import type { EditedFiles } from "./check.ts";
-import type { Limits } from "./limits.ts";
+import { fixFleet, type Row } from "./fleet.ts";
+import { hostEffect, hostWriter } from "./host-effect.ts";
+import { limitsOf, type Limits } from "./limits.ts";
 import { publishPanel, type Request } from "./panel.ts";
 import { diagnosticsTable, findings } from "./present.ts";
+import { readText } from "./rewrite.ts";
 import type { Node } from "./rewrite-panel.ts";
 import { Workspace, type Obj } from "./shape.ts";
 
 export const DIAGNOSTICS_COMMAND = "diagnostics";
 export const DIAGNOSTICS_VIEW = "diagnostics";
+export const FIX_ALL = "fix-all";
+export const DIAGNOSTICS_ACTION = {
+  id: "diagnostics-action",
+  inputContract: "json-v1",
+  outputContract: "json-v1",
+};
 export const USAGE = "Use /diagnostics [files...] [--all] [--new]";
 export const diagnosticsRoot = {
   kind: "group" as const,
   nodeId: "diagnostics",
   label: "Diagnostics",
-  children: [{ kind: "text" as const, nodeId: "status", text: USAGE }],
+  children: [
+    { kind: "text" as const, nodeId: "status", text: USAGE },
+    { kind: "button" as const, nodeId: FIX_ALL, label: "Fix all" },
+  ],
 };
 
 export interface Arguments {
@@ -39,7 +57,7 @@ export function parseArguments(text: unknown): Arguments | string {
   return out;
 }
 /** The table as a panel: a heading line, then one section per file whose rows the client draws as a table. */
-export function diagnosticsChildren(table: Obj): Node[] {
+export function diagnosticsChildren(table: Obj, fixable = false): Node[] {
   const rows = (table["rows"] as string[][]) ?? [];
   const head: Node = {
     kind: "text",
@@ -62,13 +80,46 @@ export function diagnosticsChildren(table: Obj): Node[] {
       text: `${line}  ${severity}  ${message.replace(/\s+/gu, " ").replace(/ · /gu, " – ")}`,
     });
   }
-  return [head, ...groups];
+  // The first button of a view is drawn as its primary one.
+  return [
+    head,
+    ...(fixable && table["count"] !== 0
+      ? [{ kind: "button" as const, nodeId: FIX_ALL, label: "Fix all" }]
+      : []),
+    ...groups,
+  ];
+}
+
+/** What the panel shows while the fix fleet works and after it: one section per file with its state. */
+export function fleetChildren(rows: readonly Row[], notice: string): Node[] {
+  const waiting = rows.filter(
+    (row) => row.phase === "queued" || row.phase === "fixing" || row.phase === "approval",
+  );
+  return [
+    {
+      kind: "text",
+      nodeId: "status",
+      text: notice || `Fixing ${String(rows.length)} files, ${String(waiting.length)} still open`,
+    },
+    ...rows.map(
+      (row, index): Node => ({
+        kind: "group",
+        nodeId: `f${String(index)}`,
+        label: row.path,
+        children: [
+          { kind: "text", nodeId: `s${String(index)}`, text: `${row.phase}: ${row.detail}` },
+        ],
+      }),
+    ),
+  ];
 }
 
 /** `/diagnostics`: runs the same check as `code.diagnostics` and shows the result in a panel. */
 export class DiagnosticsCommand {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly revisions = new Map<string, string>();
+  /** Sessions with a fix fleet running: one press at a time per session. */
+  private readonly fleets = new Set<string>();
   constructor(
     private readonly instance: PluginHostInstance,
     private readonly request: Request,
@@ -105,7 +156,10 @@ export class DiagnosticsCommand {
     if (typeof args === "string") children = [{ kind: "text", nodeId: "status", text: args }];
     else
       try {
-        children = diagnosticsChildren(await this.table(args, signal, limits));
+        children = diagnosticsChildren(
+          await this.table(args, signal, limits),
+          limits.diagnosticsFixAll,
+        );
       } catch (error) {
         if (signal.aborted) throw error;
         children = [
@@ -116,6 +170,12 @@ export class DiagnosticsCommand {
           },
         ];
       }
+    await this.publish(occurrenceId, scope, children);
+    return { status: "shown" };
+  }
+
+  /** One publication at a time: each needs the revision the last one made. */
+  private publish(occurrenceId: string, scope: PluginHostScope, children: Node[]) {
     const first = children[0] as { text: string };
     const run = this.queue.then(() =>
       publishPanel(
@@ -134,7 +194,72 @@ export class DiagnosticsCommand {
       ),
     );
     this.queue = run.catch(() => undefined);
-    await run;
-    return { status: "shown" };
+    return run;
+  }
+
+  /**
+   * The Fix all press. The fleet is bound to the pressing run's session, profile and occurrence: its
+   * helpers are children of that run, and every file change is a host write the person approves.
+   */
+  async action(
+    params: PluginHostMethodMap["plugin.view.action"]["params"],
+    signal: AbortSignal,
+  ): Promise<PluginHostJson> {
+    const { occurrenceId, scope, nodeId, value, remainingMs } = params;
+    if (!occurrenceId) throw new Error("Missing admitted occurrence");
+    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (value.kind !== "press" || nodeId !== FIX_ALL) throw new Error("Unsupported action");
+    const say = async (text: string) => {
+      await this.publish(occurrenceId, scope, [{ kind: "text", nodeId: "status", text }]);
+      return { status: text.slice(0, 256) };
+    };
+    const { configuration } = await this.request("host.configuration.read", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+    });
+    const limits = limitsOf(configuration);
+    if (!limits.diagnosticsFixAll) return say("Fix all is off (diagnosticsFixAll setting).");
+    if (this.fleets.has(scope.sessionId)) return say("A fix is already running in this session.");
+    this.fleets.add(scope.sessionId);
+    let rows: readonly Row[] = [];
+    try {
+      const raw = await this.backend.invoke("diagnostics", {}, signal, limits);
+      const items = findings(raw, new Workspace(this.backend.workspace), undefined).filter(
+        (item) => item.severity === "error" || item.severity === "warning",
+      );
+      const effect = async (spec: Parameters<typeof hostEffect>[3]) => {
+        const done = await hostEffect(
+          this.request,
+          this.instance.instanceId,
+          occurrenceId,
+          spec,
+          remainingMs,
+        );
+        if (done.status !== "completed")
+          throw new Error(`${spec.kind}: ${done.status}${done.reason ? ` (${done.reason})` : ""}`);
+        return done.value;
+      };
+      const summary = await fixFleet(
+        {
+          effect,
+          write: (write) =>
+            hostWriter(this.request, this.instance.instanceId, occurrenceId, remainingMs)(write),
+          read: (path) => readText(join(this.backend.workspace, path), limits.maxFileBytes),
+          show: (now, notice) => {
+            rows = now.map((row) => ({ ...row }));
+            return this.publish(occurrenceId, scope, fleetChildren(rows, notice));
+          },
+        },
+        scope.runId,
+        params.invocationId,
+        items,
+        limits,
+        signal,
+      );
+      await this.publish(occurrenceId, scope, fleetChildren(rows, summary));
+      return { status: summary.slice(0, 256) };
+    } finally {
+      this.fleets.delete(scope.sessionId);
+    }
   }
 }

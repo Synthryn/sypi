@@ -50,6 +50,10 @@ export interface Limits {
   askMaxBytes: number;
   askBudgetSeconds: number;
   askModelCalls: number;
+  /** Show the Fix all button on the diagnostics panel; nothing runs until the person presses it. */
+  diagnosticsFixAll: boolean;
+  /** Most files (one helper each) one Fix all press takes on, worst first. */
+  diagnosticsFixMaxFiles: number;
 }
 const STRUCTURAL_DEFAULT = ["typescript", "javascript"];
 const STRUCTURAL_LANGUAGES = [...STRUCTURAL_DEFAULT, ...GRAMMAR_NAMES];
@@ -84,6 +88,8 @@ export const DEFAULT_LIMITS: Limits = {
   askMaxBytes: 4 * 1024 * 1024,
   askBudgetSeconds: 30,
   askModelCalls: 2,
+  diagnosticsFixAll: false,
+  diagnosticsFixMaxFiles: 5,
 };
 const RANGES = {
   maxFiles: [1, 100],
@@ -102,6 +108,7 @@ const RANGES = {
   askMaxBytes: [65536, 67108864],
   askBudgetSeconds: [2, 120],
   askModelCalls: [1, 3],
+  diagnosticsFixMaxFiles: [1, 10],
 } as const;
 type Ranged = keyof typeof RANGES;
 const FLAGS = [
@@ -116,6 +123,7 @@ const FLAGS = [
   "projectServers",
   "syntaxRepair",
   "ask",
+  "diagnosticsFixAll",
 ] as const;
 
 /** The package settings that bound the tools; an absent one keeps its default. */

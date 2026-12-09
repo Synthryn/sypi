@@ -13,6 +13,7 @@ import {
   trackEffects,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
+import { configuration } from "./config.ts";
 import { declarations } from "./declarations.ts";
 import {
   collectAgents,
@@ -152,14 +153,15 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         text = result.text;
       }
     } else if (p.handler.id === "delegate-tool") {
+      const given = await settings(p.occurrenceId, p.scope);
       text = await delegate(
         host,
         p.occurrenceId,
         p.scope,
         p.invocationId,
-        parseTasks(p.input as Record<string, unknown>),
+        parseTasks(p.input as Record<string, unknown>, configuration(given).autoParallel),
         () => cancelledInvocations.has(p.invocationId),
-        await settings(p.occurrenceId, p.scope),
+        given,
       );
     } else if (p.handler.id === "delegate-apply") {
       const input = p.input as { child: string; action: "apply" | "discard" };

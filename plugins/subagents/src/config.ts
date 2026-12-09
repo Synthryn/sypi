@@ -9,9 +9,16 @@ export interface Configuration {
    * `wait` waits for them first, `cancel` stops them.
    */
   readonly pendingJobs: "handoff" | "wait" | "cancel";
+  /** Let the delegate tool take `items` and run the independent groups of them as parallel helpers. */
+  readonly autoParallel: boolean;
 }
 
-export const DEFAULTS: Configuration = { disabledRoles: [], maxDepth: 2, pendingJobs: "handoff" };
+export const DEFAULTS: Configuration = {
+  disabledRoles: [],
+  maxDepth: 2,
+  pendingJobs: "handoff",
+  autoParallel: false,
+};
 
 const fail = (why: string) => new Error(`Invalid subagents configuration: ${why}`);
 
@@ -20,7 +27,9 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!(key in DEFAULTS)) throw fail(`unknown ${key}`);
-  const { disabledRoles, maxDepth, pendingJobs } = input;
+  const { disabledRoles, maxDepth, pendingJobs, autoParallel } = input;
+  if (autoParallel !== undefined && typeof autoParallel !== "boolean")
+    throw fail("autoParallel must be on or off");
   if (disabledRoles !== undefined && typeof disabledRoles !== "string")
     throw fail("disabledRoles must be comma-separated role ids");
   if (
@@ -50,5 +59,6 @@ export function configuration(value: unknown): Configuration {
             .filter(Boolean),
     maxDepth: (maxDepth as number | undefined) ?? DEFAULTS.maxDepth,
     pendingJobs: (pendingJobs as Configuration["pendingJobs"] | undefined) ?? DEFAULTS.pendingJobs,
+    autoParallel: autoParallel ?? DEFAULTS.autoParallel,
   };
 }

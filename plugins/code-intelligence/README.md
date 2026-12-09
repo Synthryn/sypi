@@ -273,6 +273,18 @@ already cached (never downloaded for this) and otherwise the bracket scanner, wh
 While the setting is on, the hook before calls makes reads run one at a time and the host refuses a write or edit over
 8192 characters, as with `outlineOnRead`.
 
+## Fix all (diagnostics panel)
+
+With `diagnosticsFixAll` on (off by default) the `/diagnostics` panel shows a **Fix all** button; nothing runs until it
+is pressed. A press collects the workspace's errors and warnings, groups them by file (weighted by severity, worst
+first), and starts one read-only `fixer` helper per file, at most `diagnosticsFixMaxFiles` (5) files and
+two at once, also bounded by the host's helper limits (more files than those allow is
+refused before any helper starts). Helpers are children of the pressing run, so they stay bound to its profile and
+session, one fleet per session at a time. A helper only proposes edits; the package writes each file through the
+host's write approval, and a refused write, a failed helper, or a file changed meanwhile leaves that file as it was
+while the others carry on. The panel lists every file with its state. Every helper is a model call on the profile's
+`fixer` role (the package suggests one; bind it in the profile).
+
 ## Language servers on demand
 
 Languages beyond TypeScript and JavaScript run on a language server you already have installed. The

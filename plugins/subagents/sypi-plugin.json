@@ -124,6 +124,31 @@
               "additionalProperties": false
             }
           },
+          "items": {
+            "type": "array",
+            "maxItems": 16,
+            "description": "Only when the person turned on autoParallel; refused otherwise. Give role plus items instead of task/tasks: items sharing a file or listing an earlier item in after stay with one helper, run in order; every other group is its own parallel helper (bounded by the host limits). Gather shared facts once and pass them as context; integrate and summarise the answers yourself.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "task": { "type": "string", "minLength": 1, "maxLength": 16384 },
+                "files": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                  "description": "Paths this item touches; items touching the same path stay together."
+                },
+                "after": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": { "type": "integer", "minimum": 0, "maximum": 15 },
+                  "description": "Positions (from 0) of earlier items whose output this item needs."
+                }
+              },
+              "required": ["task"],
+              "additionalProperties": false
+            }
+          },
           "context": {
             "type": "string",
             "minLength": 1,
@@ -444,6 +469,13 @@
       "help": "When a child finishes while its own background jobs still run: report them (handoff), wait for them (wait), or stop them (cancel).",
       "choices": ["handoff", "wait", "cancel"],
       "default": "handoff"
+    },
+    {
+      "id": "autoParallel",
+      "kind": "boolean",
+      "label": "Auto-parallel items",
+      "help": "Off by default. On lets the delegate tool take items: those sharing a file or an earlier item stay with one helper; independent groups run as parallel helpers within the host limits. Each helper is model-billed.",
+      "default": false
     }
   ]
 }

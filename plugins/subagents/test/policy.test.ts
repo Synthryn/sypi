@@ -137,7 +137,10 @@ it("validates settings", () => {
     disabledRoles: [],
     maxDepth: 2,
     pendingJobs: "handoff",
+    autoParallel: false,
   });
+  expect(configuration({ autoParallel: true }).autoParallel).toBe(true);
+  expect(() => configuration({ autoParallel: "yes" })).toThrow("autoParallel");
   expect(() => configuration({ maxDepth: 9 })).toThrow("maxDepth");
   expect(() => configuration({ pendingJobs: "x" })).toThrow("pendingJobs");
 });

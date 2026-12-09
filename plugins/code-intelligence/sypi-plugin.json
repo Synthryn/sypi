@@ -2010,6 +2010,15 @@
     }
   ],
   "loops": [],
+  "childRoles": [
+    {
+      "roleId": "fixer",
+      "label": "Diagnostics fixer",
+      "instructions": "You fix the diagnostics of one file. Read it, then reply with only one JSON value {\"edits\":[{\"oldText\":...,\"newText\":...}]}: each oldText is copied exactly from the file and occurs once in it. Never write the file yourself; say nothing else.",
+      "tools": ["read"],
+      "contributionIds": ["diagnostics"]
+    }
+  ],
   "providers": [],
   "hooks": [
     {
@@ -2038,7 +2047,12 @@
     "workspace.write",
     "presentation.publish",
     "dialog.ask",
-    "model.background"
+    "model.background",
+    "child.roles",
+    "child.start",
+    "child.await",
+    "child.status",
+    "child.cancel"
   ],
   "hostValues": ["packageSettings", "dataDirectory"],
   "impact": {
@@ -2267,6 +2281,22 @@
       "min": 200,
       "max": 4000,
       "default": 3000
+    },
+    {
+      "id": "diagnosticsFixAll",
+      "kind": "boolean",
+      "label": "Fix all button on the diagnostics panel",
+      "help": "Off by default. On adds a Fix all button to the diagnostics panel; pressing it starts one read-only, model-billed helper per file. Every edit still needs your write approval, one diff at a time.",
+      "default": false
+    },
+    {
+      "id": "diagnosticsFixMaxFiles",
+      "kind": "integer",
+      "label": "Fix all: most files per press",
+      "help": "One helper per file, worst first; more files than this are left for the next press. A count above the host's helper limits is refused.",
+      "min": 1,
+      "max": 10,
+      "default": 5
     },
     {
       "id": "serverPresets",

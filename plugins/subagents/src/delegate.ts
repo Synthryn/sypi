@@ -31,6 +31,8 @@ export interface Task {
   readonly background: boolean;
   /** Start without awaiting, and keep running after this turn ends; the host delivers the result later. */
   readonly detached?: boolean;
+  /** Made by grouping `items`: the call is refused when there are more groups than the host's limits hold. */
+  readonly grouped?: boolean;
 }
 
 const MAX_TASKS = 16;
@@ -213,7 +215,14 @@ const oneTask = (value: unknown, defaults: Record<string, unknown>): Task => {
 };
 
 /** One `{role, task}` or a `tasks` list; each may ask for its own worktree, context, model and answer schema. */
-export function parseTasks(input: Record<string, unknown>): Task[] {
+export function parseTasks(input: Record<string, unknown>, autoParallel = false): Task[] {
+  if (input["items"] !== undefined) {
+    if (!autoParallel)
+      throw new Error(
+        "items needs the subagents autoParallel setting, which is off; use role and task, or tasks.",
+      );
+    return groupItems(input);
+  }
   const list = input["tasks"];
   if (list === undefined) return [oneTask(input, {})];
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_TASKS)
@@ -221,6 +230,66 @@ export function parseTasks(input: Record<string, unknown>): Task[] {
   if (input["role"] !== undefined || input["task"] !== undefined)
     throw new Error("Give either role and task, or tasks, not both.");
   return list.map((item) => oneTask(item, input));
+}
+
+/**
+ * `items` (autoParallel on): items that share a file or name an earlier item in `after` stay in one
+ * group, run in order by one helper; each other group is its own helper. Shared `context` is the
+ * parent's, written once and handed to every group; integrating the answers is the parent's job.
+ */
+function groupItems(input: Record<string, unknown>): Task[] {
+  const items = input["items"];
+  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_TASKS)
+    throw new Error(`items takes 1 to ${MAX_TASKS} entries.`);
+  if (input["tasks"] !== undefined || input["task"] !== undefined)
+    throw new Error("Give items, or role and task, or tasks; not a mix.");
+  const root = items.map((_, index) => index);
+  const find = (index: number): number =>
+    root[index] === index ? index : (root[index] = find(root[index] as number));
+  const join = (a: number, b: number) => void (root[find(b)] = find(a));
+  const owner = new Map<string, number>();
+  const texts = items.map((item: unknown, index) => {
+    const entry = (item ?? {}) as Record<string, unknown>;
+    if (typeof entry["task"] !== "string" || entry["task"] === "")
+      throw new Error("Each item needs a task text.");
+    const files = entry["files"] ?? [];
+    const after = entry["after"] ?? [];
+    if (
+      !Array.isArray(files) ||
+      files.length > 64 ||
+      !files.every((f) => typeof f === "string" && f !== "")
+    )
+      throw new Error("files must be a list of paths.");
+    if (
+      !Array.isArray(after) ||
+      !after.every((n) => Number.isSafeInteger(n) && n >= 0 && n < index)
+    )
+      throw new Error("after lists the positions (from 0) of earlier items this one needs.");
+    for (const file of files as string[]) {
+      const key = file.replace(/^\.\//u, "").replace(/\/+$/u, "");
+      const seen = owner.get(key);
+      if (seen === undefined) owner.set(key, index);
+      else join(seen, index);
+    }
+    for (const earlier of after as number[]) join(earlier, index);
+    return entry["task"];
+  });
+  const groups = new Map<number, number[]>();
+  texts.forEach((_, index) => groups.set(find(index), [...(groups.get(find(index)) ?? []), index]));
+  const { items: _items, ...rest } = input;
+  return [...groups.values()].map((members) => ({
+    ...oneTask(
+      {
+        ...rest,
+        task:
+          members.length === 1
+            ? (texts[members[0] as number] as string)
+            : `Do these items in order; later ones may build on earlier ones:\n${members.map((m, n) => `${n + 1}. ${texts[m]}`).join("\n")}`,
+      },
+      {},
+    ),
+    grouped: true,
+  }));
 }
 
 /** The user's Stop or the call's cancellation: nothing more may start. */
@@ -295,6 +364,9 @@ export async function delegate(
       ? ""
       : ` Approved models for model/effort: ${models.map((entry) => `${entry.model} (${entry.efforts.join(", ") || "no effort choice"})`).join("; ")}.`
   }`;
+  const room = offered.effectiveLimits.active + offered.effectiveLimits.queued;
+  if (tasks.some((task) => task.grouped) && tasks.length > room)
+    return `The ${tasks.length} independent groups need more helpers than the host allows (active ${offered.effectiveLimits.active} + queued ${offered.effectiveLimits.queued}); merge items or run them yourself. ${disclosure}`;
   const disabled = new Set(config.disabledRoles);
   const usable = offered.roles.filter((role) => !disabled.has(role.roleId));
   const unknown = tasks.filter((task) => !offered.roles.some((role) => role.roleId === task.role));

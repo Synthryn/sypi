@@ -5,6 +5,7 @@ import {
   DIAGNOSTICS_COMMAND,
   DIAGNOSTICS_VIEW,
   USAGE,
+  DIAGNOSTICS_ACTION,
   diagnosticsRoot,
 } from "./diagnostics-command.ts";
 
@@ -63,10 +64,10 @@ export const declarations: readonly ContributionDescriptor[] = [
     contributionId: "diagnostics-view",
     viewId: DIAGNOSTICS_VIEW,
     placement: { surface: "session-panel", position: 1 },
-    requiredInteractions: ["group", "text"],
+    requiredInteractions: ["group", "text", "button"],
     fallback: { kind: "text", text: USAGE },
     root: diagnosticsRoot,
-    actionHandler: null,
+    actionHandler: DIAGNOSTICS_ACTION,
   },
   {
     kind: "transforming-hook",
