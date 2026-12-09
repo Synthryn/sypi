@@ -66,6 +66,27 @@ it("hands a declaring package the runtime's own home and no other package anythi
     expect(hostValueEnvironment(["homeDirectory"], { ...given, processEnv: { HOME } })).toEqual({});
 });
 
+it("passes only the runtime variables the package's settings name or prefix", () => {
+  const given = {
+    ...context(),
+    processEnv: { DATABASE_URL: "pg://x", AWS_PROFILE: "dev", AWS_REGION: "eu", SECRET: "s" },
+    configuration: {
+      envPassthroughNames: " DATABASE_URL , MISSING, bad-name",
+      envPassthroughPrefixes: "AWS_,",
+    },
+  };
+  expect(
+    JSON.parse(
+      hostValueEnvironment(["environmentPassthrough"], given)["SYPI_PLUGIN_ENVIRONMENT"] ?? "",
+    ),
+  ).toEqual({ DATABASE_URL: "pg://x", AWS_PROFILE: "dev", AWS_REGION: "eu" });
+  for (const configuration of [undefined, null, [], { envPassthroughPrefixes: "" }])
+    expect(hostValueEnvironment(["environmentPassthrough"], { ...given, configuration })).toEqual({
+      SYPI_PLUGIN_ENVIRONMENT: "{}",
+    });
+  expect(hostValueEnvironment(["homeDirectory"], given)).toEqual({});
+});
+
 it("reads settings by the package's own id and defaults to the workspace alone", () => {
   const settings = hostValueEnvironment(["packageSettings"], context("other"));
   expect(JSON.parse(settings["SYPI_PLUGIN_SETTINGS"] ?? "null")).toEqual({ workspace: "ws" });

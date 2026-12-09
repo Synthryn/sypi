@@ -95,8 +95,20 @@ export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
-  const known = [...Object.keys(RANGES), ...FLAGS, "python", "node", "outputDirectory"];
+  // The passthrough lists are read by the host when the plugin starts (see launch.ts).
+  const known = [
+    ...Object.keys(RANGES),
+    ...FLAGS,
+    "python",
+    "node",
+    "outputDirectory",
+    "envPassthroughNames",
+    "envPassthroughPrefixes",
+  ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
+  for (const key of ["envPassthroughNames", "envPassthroughPrefixes"])
+    if (input[key] !== undefined && typeof input[key] !== "string")
+      throw fail(`${key} must be comma-separated names`);
   const directory = input["outputDirectory"] ?? DEFAULTS.outputDirectory;
   if (typeof directory !== "string" || !validFolder(directory))
     throw fail("outputDirectory must be a folder inside the workspace");
@@ -117,8 +129,11 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     result[key] = given;
   }
-  result.python = input["python"] === undefined ? undefined : executable(input["python"], "python");
-  result.node = input["node"] === undefined ? undefined : executable(input["node"], "node");
+  // An emptied settings field means the default interpreter again.
+  const interpreter = (name: "python" | "node") =>
+    input[name] === undefined || input[name] === "" ? undefined : executable(input[name], name);
+  result.python = interpreter("python");
+  result.node = interpreter("node");
   result.outputDirectory = directory;
   if (result.timeoutSeconds > result.maxTimeoutSeconds)
     throw fail("timeoutSeconds is above maxTimeoutSeconds");

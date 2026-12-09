@@ -62,24 +62,25 @@ Each toggle (`bridgeTools`, `bridgeAgents`, `bridgeJudge`, `bridgeCompletion`) c
 
 Settings > Plugins tab > Package settings > Code kernels settings, as a JSON value for package `eval-kernel` with origin `local:sypi-eval-kernel`. Every field is optional:
 
-| Name                                                             | Default      | Meaning                                                           |
-| ---------------------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
-| `python`                                                         | `python3`    | interpreter path or command name                                  |
-| `node`                                                           | plugin's own | interpreter path or command name                                  |
-| `timeoutSeconds`                                                 | 30           | default limit per cell, 1-600                                     |
-| `maxTimeoutSeconds`                                              | 300          | ceiling for a requested `timeoutSeconds`, 1-600                   |
-| `maxOutputBytes`                                                 | 16000        | stdout and stderr bytes kept, each, 1000-20000                    |
-| `maxRows`                                                        | 50           | table rows returned, 1-500                                        |
-| `maxColumns`                                                     | 20           | table columns returned, 1-64                                      |
-| `bridges`                                                        | false        | let cells call tools, agents and models (see Bridges)             |
-| `bridgeTools`, `bridgeAgents`, `bridgeJudge`, `bridgeCompletion` | true         | per-bridge switches, used when `bridges` is on                    |
-| `bridgeMaxCalls`                                                 | 20           | bridge calls per cell, 1-200                                      |
-| `bridgeConcurrency`                                              | 3            | bridge calls at once, 1-8                                         |
-| `maxCellChars`                                                   | 200          | characters kept of a table cell, 10-400                           |
-| `outputDirectory`                                                | `.sypi/eval` | workspace-relative folder for PNG results (no `..`, no links out) |
-| `maxImageBytes`                                                  | 8 MiB        | largest saved image                                               |
-| `maxImages`                                                      | 8            | images kept per cell, 1-16                                        |
-| `idleMinutes`                                                    | 30           | a kernel unused this long is stopped; 0 keeps kernels until reset |
+| Name                                                             | Default      | Meaning                                                                                                    |
+| ---------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------- |
+| `python`                                                         | `python3`    | interpreter path or command name; empty for the default                                                    |
+| `node`                                                           | plugin's own | interpreter path or command name                                                                           |
+| `envPassthroughNames`, `envPassthroughPrefixes`                  | empty        | your environment variables kernels receive, comma-separated names or prefixes; read when the plugin starts |
+| `timeoutSeconds`                                                 | 30           | default limit per cell, 1-600                                                                              |
+| `maxTimeoutSeconds`                                              | 300          | ceiling for a requested `timeoutSeconds`, 1-600                                                            |
+| `maxOutputBytes`                                                 | 16000        | stdout and stderr bytes kept, each, 1000-20000                                                             |
+| `maxRows`                                                        | 50           | table rows returned, 1-500                                                                                 |
+| `maxColumns`                                                     | 20           | table columns returned, 1-64                                                                               |
+| `bridges`                                                        | false        | let cells call tools, agents and models (see Bridges)                                                      |
+| `bridgeTools`, `bridgeAgents`, `bridgeJudge`, `bridgeCompletion` | true         | per-bridge switches, used when `bridges` is on                                                             |
+| `bridgeMaxCalls`                                                 | 20           | bridge calls per cell, 1-200                                                                               |
+| `bridgeConcurrency`                                              | 3            | bridge calls at once, 1-8                                                                                  |
+| `maxCellChars`                                                   | 200          | characters kept of a table cell, 10-400                                                                    |
+| `outputDirectory`                                                | `.sypi/eval` | workspace-relative folder for PNG results (no `..`, no links out)                                          |
+| `maxImageBytes`                                                  | 8 MiB        | largest saved image                                                                                        |
+| `maxImages`                                                      | 8            | images kept per cell, 1-16                                                                                 |
+| `idleMinutes`                                                    | 30           | a kernel unused this long is stopped; 0 keeps kernels until reset                                          |
 
 An invalid value refuses the call before any code runs.
 

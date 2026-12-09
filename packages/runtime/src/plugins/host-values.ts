@@ -11,6 +11,8 @@ interface HostValueContext {
   readonly workspaceId: string;
   readonly packageId: string;
   readonly processEnv: Readonly<Record<string, string | undefined>>;
+  /** The package's admitted settings in the starting profile, when it has any. */
+  readonly configuration?: unknown;
   /** Told when damaged host-owned state was set aside and a default used instead. */
   readonly notify?: (message: string) => void;
 }
@@ -50,6 +52,33 @@ function homeDirectory({ processEnv }: HostValueContext) {
     : {};
 }
 
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+/** Comma-separated variable names (or prefixes) from a settings field; malformed entries are dropped. */
+function variableList(settings: Readonly<Record<string, unknown>>, key: string): string[] {
+  const value = settings[key];
+  if (typeof value !== "string") return [];
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => VARIABLE.test(entry));
+}
+
+/** The runtime's variables the user named in the package's own settings, as they were at start. */
+function environmentPassthrough({ processEnv, configuration }: HostValueContext) {
+  const settings =
+    typeof configuration === "object" && configuration !== null && !Array.isArray(configuration)
+      ? (configuration as Readonly<Record<string, unknown>>)
+      : {};
+  const names = new Set(variableList(settings, "envPassthroughNames"));
+  const prefixes = variableList(settings, "envPassthroughPrefixes");
+  const passed: Record<string, string> = {};
+  for (const [name, value] of Object.entries(processEnv))
+    if (value !== undefined && (names.has(name) || prefixes.some((p) => name.startsWith(p))))
+      passed[name] = value;
+  return { SYPI_PLUGIN_ENVIRONMENT: JSON.stringify(passed) };
+}
+
 const providers: Record<PluginHostValue, (context: HostValueContext) => Record<string, string>> = {
   userThemesDirectory: ({ stateDirectory }) => {
     const themes = userThemesDirectory(stateDirectory);
@@ -59,6 +88,7 @@ const providers: Record<PluginHostValue, (context: HostValueContext) => Record<s
   packageSettings,
   dataDirectory,
   homeDirectory,
+  environmentPassthrough,
 };
 
 /** The environment a package receives for the host values its manifest declares, and nothing else. */

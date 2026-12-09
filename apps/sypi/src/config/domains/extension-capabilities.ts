@@ -1,6 +1,6 @@
 import { labelSettings } from "./label-table.ts";
 
-/** What a package's permission capability means, in words, on its review card. */
+/** What a package's permission capabilities and host values mean, in words, on its review card. */
 export const capabilities = labelSettings("extensions", "Extensions", "Extension manager", {
   capabilityToolCatalog: [
     "Tool list permission text",
@@ -27,6 +27,36 @@ export const capabilities = labelSettings("extensions", "Extensions", "Extension
     "dialog.ask: can ask you a question in a dialog (pick an option, confirm, type a line). It only shows a question with its name on it; you can dismiss it.",
     "Shown under the permission chips for a package that may ask you questions in a dialog.",
   ],
+  hostValueUserThemesDirectory: [
+    "Themes folder text",
+    "Your themes folder",
+    "Shown for a package that receives the location of your user themes folder.",
+  ],
+  hostValueSshAgentSocket: [
+    "SSH agent text",
+    "Your SSH agent (used only if you turn it on in the package)",
+    "Shown for a package that is offered your SSH agent socket.",
+  ],
+  hostValuePackageSettings: [
+    "Package settings text",
+    "Its settings file and workspace",
+    "Shown for a package that receives its own settings file and the workspace id.",
+  ],
+  hostValueDataDirectory: [
+    "Data folder text",
+    "A private folder for its own files",
+    "Shown for a package that receives a private folder to keep its own files in.",
+  ],
+  hostValueHomeDirectory: [
+    "Home folder text",
+    "Your home folder (to read its own per-user files)",
+    "Shown for a package that receives the location of your home folder.",
+  ],
+  hostValueEnvironmentPassthrough: [
+    "Environment passthrough text",
+    "Environment variables you name in its settings",
+    "Shown for a package that receives the environment variables you list in its settings.",
+  ],
 });
 
 export interface CapabilityLabels {
@@ -35,4 +65,10 @@ export interface CapabilityLabels {
   readonly capabilitySessionRead: string;
   readonly capabilityRunContinue: string;
   readonly capabilityDialogAsk: string;
+  readonly hostValueUserThemesDirectory: string;
+  readonly hostValueSshAgentSocket: string;
+  readonly hostValuePackageSettings: string;
+  readonly hostValueDataDirectory: string;
+  readonly hostValueHomeDirectory: string;
+  readonly hostValueEnvironmentPassthrough: string;
 }

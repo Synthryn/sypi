@@ -12,6 +12,7 @@ import { type EffectOccurrenceInput, EffectRefusal } from "./effects.ts";
 import { effectCapabilities, effectLedger } from "./runtime-authority.ts";
 import { managedRuntimeEnvironment } from "../provisioning/catalog.ts";
 import { hostValueEnvironment } from "./host-values.ts";
+import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 
 // A process that died on its own is started again; one that keeps dying stops being restarted
@@ -375,6 +376,12 @@ export function createHostSupervisor(
                 workspaceId,
                 packageId: binding.instance.package.id,
                 processEnv: process.env,
+                configuration: admittedPackageConfiguration(
+                  binding.config,
+                  binding.instance.profileId,
+                  binding.instance.package.origin,
+                  binding.instance.package.id,
+                ),
                 notify: (message) =>
                   ctx.settingsNotices.set(
                     packageKey(binding.instance.package.origin, binding.instance.package.id),

@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
-import { configuration } from "../src/config.ts";
+import { configuration, DEFAULTS } from "../src/config.ts";
+import { launchFor, passedEnvironment } from "../src/launch.ts";
 import { EvalConsumer, type Request } from "../src/consumer.ts";
 
 const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-eval-consumer-")));
@@ -64,11 +65,28 @@ describe("settings", () => {
       { maxRows: 1000 },
       { outputDirectory: "../out" },
       { outputDirectory: "/abs" },
-      { python: "" },
+      { python: 3 },
+      { envPassthroughNames: ["A"] },
       "text",
     ])
       expect(() => configuration(bad)).toThrow(/eval-kernel configuration/u);
     expect(configuration({ maxRows: 7 }).maxRows).toBe(7);
+    // A cleared interpreter field falls back to the default interpreter.
+    expect(configuration({ python: "", node: "" })).toMatchObject({
+      python: undefined,
+      node: undefined,
+    });
+    expect(configuration({ envPassthroughNames: "A,B", envPassthroughPrefixes: "" })).toEqual(
+      DEFAULTS,
+    );
+  });
+  it("pass the user's chosen variables to a kernel without overriding its fixed environment", () => {
+    const passed = passedEnvironment(JSON.stringify({ DATABASE_URL: "pg://x", TERM: "xterm" }));
+    const launch = launchFor("javascript", DEFAULTS, "/w", "/usr/bin", passed);
+    if ("problem" in launch) throw new Error(launch.problem);
+    expect(launch.env).toMatchObject({ DATABASE_URL: "pg://x", TERM: "dumb" });
+    for (const broken of [undefined, "{", "[1]", JSON.stringify({ A: 1 })])
+      expect(passedEnvironment(broken)).toEqual({});
   });
   it("refuse a call with a reason the model can read", async () => {
     const result = await js("1", { maxRows: 0 });

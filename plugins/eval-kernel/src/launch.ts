@@ -33,15 +33,35 @@ export const INSTALL_HINT: Record<Language, string> = {
     "No node found. Set node in the eval-kernel package settings. SyPi never downloads an interpreter.",
 };
 
+/** The runtime variables the user chose to pass to kernels (host value environmentPassthrough). */
+export function passedEnvironment(
+  text = process.env["SYPI_PLUGIN_ENVIRONMENT"],
+): Record<string, string> {
+  if (text === undefined) return {};
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
 /**
  * How to start `language`: the configured interpreter, else python3 on the search path or the
- * plugin's own node. The kernel gets a small fixed environment, not the runtime's.
+ * plugin's own node. The kernel gets a small fixed environment, not the runtime's, plus the
+ * variables the user passes through; the fixed entries win so output stays plain and parseable.
  */
 export function launchFor(
   language: Language,
   config: Configuration,
   workspace: string,
   searchPath = process.env["PATH"],
+  passed = passedEnvironment(),
 ): Launch | { readonly problem: string } {
   const search = [searchPath, DEFAULT_PATH].filter(Boolean).join(delimiter);
   const wanted = language === "python" ? config.python : config.node;
@@ -63,6 +83,7 @@ export function launchFor(
     command,
     cwd: workspace,
     env: {
+      ...passed,
       PATH: search,
       HOME: homedir(),
       LANG: "C.UTF-8",

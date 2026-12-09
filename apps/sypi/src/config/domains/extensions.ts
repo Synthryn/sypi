@@ -119,31 +119,6 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "Terminal: {title} (runs the command in your settings)",
     "One terminal a package may open; the program it runs is always your setting.",
   ],
-  hostValueUserThemesDirectory: [
-    "Themes folder text",
-    "Your themes folder",
-    "Shown for a package that receives the location of your user themes folder.",
-  ],
-  hostValueSshAgentSocket: [
-    "SSH agent text",
-    "Your SSH agent (used only if you turn it on in the package)",
-    "Shown for a package that is offered your SSH agent socket.",
-  ],
-  hostValuePackageSettings: [
-    "Package settings text",
-    "Its settings file and workspace",
-    "Shown for a package that receives its own settings file and the workspace id.",
-  ],
-  hostValueDataDirectory: [
-    "Data folder text",
-    "A private folder for its own files",
-    "Shown for a package that receives a private folder to keep its own files in.",
-  ],
-  hostValueHomeDirectory: [
-    "Home folder text",
-    "Your home folder (to read its own per-user files)",
-    "Shown for a package that receives the location of your home folder.",
-  ],
   programLabel: [
     "Program warning",
     "Runs {command} with full access to your account",

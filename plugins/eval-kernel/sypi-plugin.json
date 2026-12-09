@@ -337,6 +337,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
+  "hostValues": ["environmentPassthrough"],
   "requestedCapabilities": [
     "presentation.publish",
     "job.register",
@@ -375,6 +376,34 @@
     }
   ],
   "settings": [
+    {
+      "id": "python",
+      "kind": "text",
+      "maxLength": 1024,
+      "label": "Python interpreter",
+      "help": "Path or command name of the Python that runs python cells, e.g. .venv/bin/python. Empty: python3 on the search path."
+    },
+    {
+      "id": "node",
+      "kind": "text",
+      "maxLength": 1024,
+      "label": "Node interpreter",
+      "help": "Path or command name of the node that runs javascript cells. Empty: the plugin's own node."
+    },
+    {
+      "id": "envPassthroughNames",
+      "kind": "text",
+      "maxLength": 1024,
+      "label": "Environment variables for kernels",
+      "help": "Comma-separated names of your environment variables kernels receive, e.g. DATABASE_URL,AWS_PROFILE. Applies after the plugin restarts."
+    },
+    {
+      "id": "envPassthroughPrefixes",
+      "kind": "text",
+      "maxLength": 1024,
+      "label": "Environment variable prefixes for kernels",
+      "help": "Comma-separated prefixes; every variable starting with one is passed, e.g. AWS_,PG. Applies after the plugin restarts."
+    },
     {
       "id": "bridges",
       "kind": "boolean",

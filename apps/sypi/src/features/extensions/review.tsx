@@ -100,6 +100,7 @@ const hostValueLabels = (labels: ExtensionsConfig): Record<PluginHostValue, stri
   packageSettings: labels.hostValuePackageSettings,
   dataDirectory: labels.hostValueDataDirectory,
   homeDirectory: labels.hostValueHomeDirectory,
+  environmentPassthrough: labels.hostValueEnvironmentPassthrough,
 });
 
 function Listed({
