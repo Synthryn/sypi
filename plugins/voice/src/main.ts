@@ -19,6 +19,7 @@ import { Host } from "./host.ts";
 import { Panel } from "./panel.ts";
 import { Recorder } from "./recorder.ts";
 import { Speaker } from "./speaker.ts";
+import { CHANNEL, SENDER } from "./talk.ts";
 import { Voice } from "./voice.ts";
 
 const FEATURES = [
@@ -191,6 +192,8 @@ lines.on("line", (line) => {
       frame.method === "plugin.observe"
     )
       void work(frame).catch(fatal);
+    else if (frame.method === "plugin.channel.reply")
+      voice?.channelReply(frame.params.conversation, frame.params.text);
     else if (frame.method === "plugin.ping")
       send({
         jsonrpc: "2.0",
@@ -276,7 +279,25 @@ const initialized = (async () => {
   const view = described.results[VIEW];
   if (!view) throw new Error("Contribution registration refused");
   const host = new Host(instance, tracker.request);
-  voice = new Voice(host, new Panel(host, view), new Recorder(), speaker, dictation);
+  voice = new Voice(
+    host,
+    new Panel(host, view),
+    new Recorder(),
+    speaker,
+    dictation,
+    (conversation, text) =>
+      send({
+        jsonrpc: "2.0",
+        method: "plugin.channel.inbound",
+        params: {
+          instanceId: instance.instanceId,
+          channelId: CHANNEL,
+          sender: SENDER,
+          conversation,
+          text,
+        },
+      }),
+  );
   for (const registration of described.results.slice(VIEW + 3))
     await request("host.events.subscribe", {
       instanceId: instance.instanceId,

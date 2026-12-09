@@ -116,6 +116,12 @@ host pipe, SIGTERM and process exit all kill them, and a process that ignores th
 after a second. The engine gets a small fixed environment (PATH, HOME, locale and the audio-session
 variables such as `XDG_RUNTIME_DIR`), not the runtime's.
 
+## Conversation
+
+Off by default. Turn on **Voice conversation**, type `voice` in **Voice conversation sender**, approve the package's `channel` capability, then run `/voice talk`. The microphone stays open; when you pause (`talkPauseMs`) the speech is transcribed on this machine and sent to the session, and the reply is read aloud sentence by sentence. Speaking over a reply stops it and starts a new turn (use headphones; with speakers the bar for interrupting is raised, or turn **Barge-in** off). The panel's Conversation group shows listening, thinking or speaking, with Mute, Stop speaking and End buttons (also `/voice talk mute|unmute|hush|stop`). A cancelled run ends the conversation.
+
+Engines are the ones above: a recorder (sox or ffmpeg), the dictation transcriber and the read-aloud engine, or a local OpenAI-compatible server (`talkSttUrl` for `/audio/transcriptions`, `talkTtsUrl` for `/audio/speech`). Those URLs must be http(s) on `localhost`, `127.x.x.x` or `[::1]`, without credentials; anything else is refused and redirects are never followed. A missing engine is named in the panel with what to install. Nothing leaves the device. The panel redraws on the last known occurrence, so a phase change may show on the next event or command.
+
 ## Configure
 
 Settings → Plugins → Package settings → Voice settings (declared in the manifest, so the form validates each field); every field is optional and anything unknown or out of range is

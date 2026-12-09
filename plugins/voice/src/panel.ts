@@ -4,6 +4,7 @@ import type { PluginHostScope } from "sypi/sdk/host";
 import type { DictationView } from "./dictate.ts";
 import type { VoiceInfo } from "./engine.ts";
 import type { Host } from "./host.ts";
+import { talkStatus, type TalkView } from "./talk.ts";
 
 export const IDLE =
   "Use /dictate to speak a message, /speak to read something aloud, /voice for settings and status.";
@@ -65,6 +66,9 @@ export interface View {
   readonly voices: readonly VoiceInfo[];
   readonly maxVoices: number;
   readonly dictation: DictationView;
+  /** Whether the Conversation setting is on; the group is drawn only then. */
+  readonly talkEnabled: boolean;
+  readonly talk: TalkView;
 }
 
 const preview = (value: string, max = 160): string =>
@@ -143,6 +147,23 @@ export function nodesOf(view: View): Node[] {
   return [
     // First, so the answer to a command is in view before the long dictation group.
     ...(view.notice === "" ? [] : [text("notice", view.notice)]),
+    ...(view.talkEnabled
+      ? [
+          group("talk", "Conversation", [
+            text("talk-status", `● ${talkStatus(view.talk)}`.replace("● Off", "○ Off")),
+            ...(view.talk.line === undefined || view.talk.line === view.notice
+              ? []
+              : [text("talk-line", preview(view.talk.line))]),
+            ...(view.talk.phase === "off"
+              ? [button("talk-start", "Start conversation")]
+              : [
+                  button("talk-mute", view.talk.muted ? "Unmute microphone" : "Mute microphone"),
+                  button("talk-hush", "Stop speaking"),
+                  button("talk-end", "End conversation"),
+                ]),
+          ]),
+        ]
+      : []),
     ...dictationNodes(view.dictation, view.notice),
     text(
       "status",
@@ -222,7 +243,7 @@ export class Panel {
         requiredInteractions: [
           "group",
           "text",
-          ...(view.ready || view.dictation.ready ? ["button" as const] : []),
+          ...(view.ready || view.dictation.ready || view.talkEnabled ? ["button" as const] : []),
         ],
         fallback: { kind: "text", text: view.engine },
         root: root(children),

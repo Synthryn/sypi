@@ -55,6 +55,8 @@ export class Speaker {
   private queue: Utterance[] = [];
   private last: string | undefined;
   private error: string | undefined;
+  /** Called when the queue ran dry (not when stop() cut it off). */
+  onIdle: (() => void) | undefined;
 
   constructor(
     private readonly spawnProcess: Spawn = spawn,
@@ -135,6 +137,7 @@ export class Speaker {
       if (failure) this.error = failure;
       const next = this.queue.shift();
       if (next) this.start(next);
+      else this.onIdle?.();
     };
     const run = (index: number) => {
       const step = steps[index];

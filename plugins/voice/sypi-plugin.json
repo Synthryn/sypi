@@ -157,7 +157,8 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish", "state.read", "state.write"],
+  "requestedCapabilities": ["presentation.publish", "state.read", "state.write", "channel"],
+  "channels": [{ "id": "voice", "label": "Voice", "hosts": ["localhost"] }],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [
@@ -264,6 +265,80 @@
       "label": "Microphone",
       "help": "sox: the AUDIODEV name. ffmpeg: input such as 0, default or alsa:hw:1. Blank is the default microphone.",
       "maxLength": 100
+    },
+    {
+      "id": "conversation",
+      "kind": "boolean",
+      "label": "Voice conversation",
+      "help": "Allow /voice talk: continuous microphone, speech-to-text on this machine, the reply read aloud, speaking over it interrupts. Local engines only. Off by default.",
+      "default": false
+    },
+    {
+      "id": "voiceSenders",
+      "kind": "text",
+      "label": "Voice conversation sender",
+      "help": "Type voice here (and approve the channel capability) so the conversation can start turns in your session. Only this package ever uses it."
+    },
+    {
+      "id": "voiceApprovers",
+      "kind": "text",
+      "label": "Voice approvers (leave blank)",
+      "help": "Approvals are never answered by voice; leave blank."
+    },
+    {
+      "id": "talkSttUrl",
+      "kind": "text",
+      "label": "Local speech-to-text server",
+      "help": "Optional OpenAI-compatible server on this machine, e.g. http://127.0.0.1:8080/v1 (POST /audio/transcriptions). Only localhost, 127.x.x.x and [::1] are accepted. Blank uses the local transcriber from Dictation.",
+      "maxLength": 200
+    },
+    {
+      "id": "talkTtsUrl",
+      "kind": "text",
+      "label": "Local text-to-speech server",
+      "help": "Optional OpenAI-compatible server on this machine, e.g. http://127.0.0.1:8880/v1 (POST /audio/speech). Only loopback addresses are accepted. Blank uses the read-aloud engine.",
+      "maxLength": 200
+    },
+    {
+      "id": "talkSttModel",
+      "kind": "text",
+      "label": "Speech-to-text server model",
+      "help": "The model name sent to the local server.",
+      "maxLength": 100,
+      "default": "whisper-1"
+    },
+    {
+      "id": "talkTtsModel",
+      "kind": "text",
+      "label": "Text-to-speech server model",
+      "help": "The model name sent to the local server.",
+      "maxLength": 100,
+      "default": "tts-1"
+    },
+    {
+      "id": "talkLevel",
+      "kind": "integer",
+      "label": "Conversation mic level",
+      "help": "How loud a sound must be to count as speech (RMS, 100 to 8000). Raise it in a noisy room.",
+      "min": 100,
+      "max": 8000,
+      "default": 600
+    },
+    {
+      "id": "talkPauseMs",
+      "kind": "integer",
+      "label": "Conversation pause (ms)",
+      "help": "Quiet that ends your turn.",
+      "min": 300,
+      "max": 5000,
+      "default": 900
+    },
+    {
+      "id": "talkBargeIn",
+      "kind": "boolean",
+      "label": "Speaking interrupts the reply",
+      "help": "Off: the microphone is ignored while the reply is read (use headphones when on, or the speaker's echo can cut it off).",
+      "default": true
     },
     {
       "id": "engine",

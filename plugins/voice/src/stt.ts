@@ -115,6 +115,14 @@ export interface RecordPlan {
   readonly watchSilence: boolean;
 }
 
+/** `alsa:hw:1` picks the input format; a bare name uses the platform's own. */
+export function ffmpegInput(device: string | undefined, platform: string = process.platform) {
+  const forced = device !== undefined ? /^(alsa|pulse|avfoundation):(.+)$/u.exec(device) : null;
+  const format = forced?.[1] ?? (platform === "darwin" ? "avfoundation" : "pulse");
+  const raw = forced?.[2] ?? device ?? (platform === "darwin" ? "0" : "default");
+  return { format, input: format === "avfoundation" && !raw.startsWith(":") ? `:${raw}` : raw };
+}
+
 /** Arguments for one mono 16 kHz WAV recording that ends by itself after `maxSeconds` (and on quiet, when asked). */
 export function recordPlan(
   recorder: Recorder,
@@ -149,11 +157,7 @@ export function recordPlan(
       env: config.dictationDevice === undefined ? {} : { AUDIODEV: config.dictationDevice },
       watchSilence: false,
     };
-  // `alsa:hw:1` picks the input format; a bare name uses the platform's own.
-  const device = config.dictationDevice;
-  const forced = device !== undefined ? /^(alsa|pulse|avfoundation):(.+)$/u.exec(device) : null;
-  const format = forced?.[1] ?? (platform === "darwin" ? "avfoundation" : "pulse");
-  const input = forced?.[2] ?? device ?? (platform === "darwin" ? "0" : "default");
+  const { format, input } = ffmpegInput(config.dictationDevice, platform);
   return {
     argv: [
       "-hide_banner",
@@ -161,7 +165,7 @@ export function recordPlan(
       "-f",
       format,
       "-i",
-      format === "avfoundation" && !input.startsWith(":") ? `:${input}` : input,
+      input,
       "-t",
       String(max),
       "-ar",

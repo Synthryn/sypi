@@ -1,3 +1,4 @@
+import { localEngineUrl } from "./local-url.ts";
 import { placeholders, words } from "./template.ts";
 
 /** What the user sets under Settings → Package settings for `voice`; every field is optional. */
@@ -78,6 +79,21 @@ export interface Settings {
   readonly dictationDevice: string | undefined;
   /** One more folder searched for speech model files. */
   readonly modelFolder: string | undefined;
+  /** Allow `/voice talk`, the hands-free conversation. Off by default. */
+  readonly conversation: boolean;
+  /** Host channel ids allowed to start turns; the conversation needs `voice` here. */
+  readonly voiceSenders: string;
+  readonly voiceApprovers: string;
+  /** A local OpenAI-compatible speech-to-text / text-to-speech server; loopback only. */
+  readonly talkSttUrl: string | undefined;
+  readonly talkTtsUrl: string | undefined;
+  readonly talkSttModel: string;
+  readonly talkTtsModel: string;
+  /** RMS a frame needs to count as speech, and the quiet that ends a turn. */
+  readonly talkLevel: number;
+  readonly talkPauseMs: number;
+  /** Speech over the reply stops it and starts a new turn. */
+  readonly talkBargeIn: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -113,6 +129,24 @@ export const DEFAULTS: Settings = {
   dictationMaxSeconds: 120,
   dictationDevice: undefined,
   modelFolder: undefined,
+  conversation: false,
+  voiceSenders: "",
+  voiceApprovers: "",
+  talkSttUrl: undefined,
+  talkTtsUrl: undefined,
+  talkSttModel: "whisper-1",
+  talkTtsModel: "tts-1",
+  talkLevel: 600,
+  talkPauseMs: 900,
+  talkBargeIn: true,
+};
+
+/** A local server address; anything off this machine is refused, never used. */
+const localUrl = (value: unknown, name: string): string => {
+  if (typeof value !== "string") return bad(`${name} must be a web address`);
+  if (value === "") return value; // blank: use the local program instead
+  const checked = localEngineUrl(value);
+  return "problem" in checked ? bad(`${name}: ${checked.problem}`) : value;
 };
 
 const bad = (what: string): never => {
@@ -139,6 +173,10 @@ const label = (value: unknown, name: string): string =>
     ? value
     : bad(`${name} is a name`);
 
+const idList = (value: unknown, name: string): string =>
+  typeof value === "string" && value.length <= 256 && !value.includes("\0")
+    ? value
+    : bad(`${name} must be a short text`);
 const path = (value: unknown, name: string): string =>
   typeof value === "string" &&
   value.length >= 1 &&
@@ -234,5 +272,15 @@ export function settings(value: unknown): Settings {
     ),
     dictationDevice: pick("dictationDevice", (v) => label(v, "dictationDevice")),
     modelFolder: pick("modelFolder", (v) => path(v, "modelFolder")),
+    conversation: pick("conversation", (v) => flag(v, "conversation")),
+    voiceSenders: pick("voiceSenders", (v) => idList(v, "voiceSenders")),
+    voiceApprovers: pick("voiceApprovers", (v) => idList(v, "voiceApprovers")),
+    talkSttUrl: pick("talkSttUrl", (v) => localUrl(v, "talkSttUrl")),
+    talkTtsUrl: pick("talkTtsUrl", (v) => localUrl(v, "talkTtsUrl")),
+    talkSttModel: pick("talkSttModel", (v) => label(v, "talkSttModel")),
+    talkTtsModel: pick("talkTtsModel", (v) => label(v, "talkTtsModel")),
+    talkLevel: pick("talkLevel", (v) => whole(v, "talkLevel", 100, 8000)),
+    talkPauseMs: pick("talkPauseMs", (v) => whole(v, "talkPauseMs", 300, 5000)),
+    talkBargeIn: pick("talkBargeIn", (v) => flag(v, "talkBargeIn")),
   };
 }

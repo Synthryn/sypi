@@ -52,7 +52,7 @@ function setup(config: Record<string, unknown> = {}, engine = fakeEngine("say", 
   const recorder = new Recorder();
   const speaker = new Speaker(undefined, 200);
   speakers.push(speaker);
-  const voice = new Voice(host, panel, recorder, speaker, new Dictation());
+  const voice = new Voice(host, panel, recorder, speaker, new Dictation(), () => {});
   const say = (handler: string, text = "") => voice.command(handler, { arguments: { text } }, call);
   return {
     engine,
@@ -142,6 +142,7 @@ it("with no engine it explains instead of speaking, in /speak, the tool and the 
     new Recorder(),
     new Speaker(),
     new Dictation(),
+    () => {},
   );
   const said = (await bad.command("speak", { arguments: { text: "hi" } }, call)) as {
     text: string;
@@ -332,6 +333,8 @@ it("the panel voice list is capped by panelVoices", async () => {
     error: undefined,
     lastReply: undefined,
     voices,
+    talkEnabled: false,
+    talk: { phase: "off" as const, muted: false, line: undefined },
     dictation: {
       phase: "idle" as const,
       ready: false,
@@ -428,6 +431,8 @@ it("a dictation problem the notice already states shows once", () => {
       lastReply: undefined,
       voices: [],
       maxVoices: 0,
+      talkEnabled: false,
+      talk: { phase: "off", muted: false, line: undefined },
       dictation: {
         phase: "idle",
         ready: false,

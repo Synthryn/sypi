@@ -12,6 +12,7 @@ import { AUTOS, effective, parseSession, type Auto, type Host, type SessionState
 import type { Panel, View } from "./panel.ts";
 import type { Recorder } from "./recorder.ts";
 import type { Speaker } from "./speaker.ts";
+import { Talk } from "./talk.ts";
 import { prepare } from "./text.ts";
 
 export interface Invocation {
@@ -46,10 +47,28 @@ export class Voice {
     readonly recorder: Recorder,
     private readonly speaker: Speaker,
     private readonly dictation: Dictation,
-  ) {}
+    inbound: (conversation: string, text: string) => void,
+  ) {
+    this.talk = new Talk(speaker, { inbound, changed: () => this.refresh() });
+  }
+
+  private readonly talk: Talk;
+  /** The newest call seen: the panel of a running conversation is redrawn with it. */
+  private current: Invocation | undefined;
+
+  /** shortcut: redraws with the last occurrence seen, which lapses after about a minute; a later event or command redraws once more. */
+  private refresh(): void {
+    if (this.current) void this.show(this.current, "").catch(() => undefined);
+  }
+
+  /** The host's answer to a spoken turn. */
+  channelReply(conversation: string, text: string): void {
+    this.talk.reply(conversation, text);
+  }
 
   /** Settings and switches for a session; commands, tools and observers may read the saved switches. */
   async resolve({ occurrenceId, scope }: Invocation, fresh = false): Promise<Resolved> {
+    this.current = { occurrenceId, scope };
     const cached = this.cache.get(scope.sessionId);
     if (!fresh && cached?.loaded && cached.configRevision === scope.configRevision) return cached;
     const config = await this.host.settings(occurrenceId, scope.configRevision);
@@ -115,6 +134,8 @@ export class Voice {
       notice,
       speaking: now.speaking,
       queued: now.queued,
+      talkEnabled: config.conversation,
+      talk: this.talk.view,
       ready: !("problem" in engine),
       engine:
         "problem" in engine
@@ -179,6 +200,17 @@ export class Voice {
           : this.speakNow(config, source),
       );
     }
+    if (word === "talk") {
+      const notice =
+        rest === "stop"
+          ? this.talk.stop()
+          : rest === "mute" || rest === "unmute"
+            ? this.talk.mute(rest === "mute")
+            : rest === "hush"
+              ? this.hushTalk()
+              : this.talk.start(config);
+      return this.show(call, notice);
+    }
     if (word === "test") return this.show(call, this.speakNow(config, TEST_TEXT));
     if ((AUTOS as readonly string[]).includes(word) && (rest === "on" || rest === "off")) {
       const auto = word as Auto;
@@ -231,7 +263,8 @@ export class Voice {
       this.recorder.reply(scope.sessionId, text);
       const { config, state } = await this.resolve(call);
       // speakMode replaces the package switches, so only a session switched off silences it.
-      if (state.replies !== false) {
+      // The conversation speaks the reply itself.
+      if (state.replies !== false && !this.talk.active) {
         if (config.speakMode === "assistant") this.say(config, text);
         else if (config.speakMode === "yield" && state.finished !== false && text.trim() !== "")
           this.unspoken.set(scope.sessionId, text);
@@ -248,7 +281,9 @@ export class Voice {
         this.announced.delete(this.announced.values().next().value as string);
       this.say(config, config.approvalPhrase);
     } else if (event.phase === "run.settled") {
+      this.talk.settled(event.outcome);
       const { config, state } = await this.resolve(call);
+      if (this.talk.active) return;
       const reply = this.unspoken.get(scope.sessionId);
       this.unspoken.delete(scope.sessionId);
       const readsReply = state.replies !== false && state.finished !== false;
@@ -280,17 +315,29 @@ export class Voice {
             config,
             pressed === "dictate-stop" ? "stop" : "",
           )
-        : pressed === "stop"
-          ? this.speaker.stop()
-            ? "Stopped speaking."
-            : "Nothing was being spoken."
-          : pressed === "test"
-            ? this.speakNow(config, TEST_TEXT)
-            : pressed === "speak-last"
-              ? this.speakLast(call, config)
-              : "Not changed: that action is not supported.";
+        : pressed === "talk-start"
+          ? this.talk.start(config)
+          : pressed === "talk-end"
+            ? this.talk.stop()
+            : pressed === "talk-mute"
+              ? this.talk.mute(!this.talk.view.muted)
+              : pressed === "talk-hush"
+                ? this.hushTalk()
+                : pressed === "stop"
+                  ? this.speaker.stop()
+                    ? "Stopped speaking."
+                    : "Nothing was being spoken."
+                  : pressed === "test"
+                    ? this.speakNow(config, TEST_TEXT)
+                    : pressed === "speak-last"
+                      ? this.speakLast(call, config)
+                      : "Not changed: that action is not supported.";
     await this.show(call, notice);
     return { status: notice };
+  }
+
+  private hushTalk(): string {
+    return this.talk.hush() ? "Stopped speaking." : "No conversation is running.";
   }
 
   private speakLast(call: Invocation, config: Settings): string {

@@ -109,6 +109,17 @@ const PLAYERS: readonly (readonly [string, readonly string[]])[] = [
   ["play", ["-q"]],
 ];
 
+/** The first audio player for a WAV file on `search`, or undefined. */
+export function detectPlayer(
+  search: string,
+): { path: string; args: readonly string[] } | undefined {
+  for (const [name, args] of PLAYERS) {
+    const path = onPath(name, search);
+    if (path) return { path, args };
+  }
+  return undefined;
+}
+
 /** Piper (voice model + a player) or a custom command template; both need the user's own files. */
 function detectModelEngine(
   config: Choice,
