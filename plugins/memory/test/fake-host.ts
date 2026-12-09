@@ -43,6 +43,8 @@ export interface Options {
   state?: Map<string, { revision: string; value: unknown }>;
   /** While `value` is true the approval dock refuses workspace writes. */
   refuseWrites?: { value: boolean };
+  /** Skill names that already exist in the workspace: writing them fails as the host does. */
+  existing?: string[];
 }
 
 const instance = {
@@ -160,7 +162,10 @@ export function fakeHost(options: Options = {}): FakeHost {
         };
       }
       case "workspace.write":
-        if (options.refuseWrites?.value) throw new Error("approval-refused");
+        if (options.refuseWrites?.value)
+          throw new Error("workspace.write: refused (not-authorized)");
+        if (options.existing?.some((name) => effect.path.includes(`/${name}/`)))
+          throw new Error("workspace.write: failed (file-changed)");
         return { status: "written" };
       case "model.background":
         background.push(effect.text);

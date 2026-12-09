@@ -108,13 +108,17 @@ it("a playbook is written as an unselected skill file only when asked for, once"
   expect(text).toContain("2. make ship");
 });
 
-it("a refused or too-short write leaves the playbook offerable; an approved one is recorded once", async () => {
+it("a too-short window asks nothing; a refused playbook is not offered again but a new one is", async () => {
   const state = new Map();
   const refuseWrites = { value: true };
+  let name = "Ship It";
   const options = {
     config: { ...on, projectPlaybooks: true },
     sessions: SESSIONS,
-    background: answer,
+    background: (p: string) =>
+      p.startsWith("Below are notes")
+        ? `NAME: ${name}\nDESCRIPTION: Deploy\nSTEPS:\n1. go`
+        : answer(p),
     state,
     refuseWrites,
   };
@@ -122,11 +126,15 @@ it("a refused or too-short write leaves the playbook offerable; an approved one 
   const short = fakeHost(options);
   await settle(short, "run", 30_000);
   expect(writesOf(short)).toHaveLength(0);
-  // Refused by the person: still offerable.
+  // Refused by the person: asked once, then the name is remembered as declined.
   const refused = fakeHost(options);
   await settle(refused, "run", 120_000);
   expect(writesOf(refused)).toHaveLength(1);
-  // Approved: written, recorded, never offered again.
+  const again = fakeHost(options);
+  await settle(again, "run", 120_000);
+  expect(writesOf(again)).toHaveLength(0);
+  // A different playbook is still offered, and once approved is written and recorded once.
+  name = "Release";
   refuseWrites.value = false;
   const approved = fakeHost(options);
   await settle(approved, "run", 120_000);
@@ -134,8 +142,36 @@ it("a refused or too-short write leaves the playbook offerable; an approved one 
   const later = fakeHost(options);
   await settle(later, "run", 120_000);
   expect(writesOf(later)).toHaveLength(0);
-  const stored = state.get(projectKey("/work/a"))?.value as { playbooks: string[] };
-  expect(stored.playbooks).toEqual(["ship-it"]);
+  const stored = state.get(projectKey("/work/a"))?.value as {
+    playbooks: string[];
+    declined: string[];
+  };
+  expect(stored.playbooks).toEqual(["release"]);
+  expect(stored.declined).toEqual(["ship-it"]);
+});
+
+it("a draft whose skill file already exists is cleared and does not block a later draft", async () => {
+  const state = new Map();
+  let name = "Ship It";
+  const options = {
+    config: { ...on, projectPlaybooks: true },
+    sessions: SESSIONS,
+    background: (p: string) =>
+      p.startsWith("Below are notes")
+        ? `NAME: ${name}\nDESCRIPTION: Deploy\nSTEPS:\n1. go`
+        : answer(p),
+    state,
+    existing: ["ship-it"],
+  };
+  await settle(fakeHost(options), "run", 120_000);
+  const stored = () =>
+    state.get(projectKey("/work/a"))?.value as { playbooks: string[]; draft: unknown };
+  expect(stored()).toMatchObject({ playbooks: ["ship-it"], draft: null });
+  name = "Release";
+  const next = fakeHost(options);
+  await settle(next, "run", 120_000);
+  expect(writesOf(next)).toHaveLength(1);
+  expect(stored().playbooks).toEqual(["ship-it", "release"]);
 });
 
 it("a description with a backslash path and quote yields valid frontmatter", async () => {
