@@ -60,6 +60,7 @@ import { notify, isRecord, controlValue } from "./rpc-frames.ts";
 import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-binding.ts";
 import { connectionNeverMade } from "./transcript.ts";
 import { sharingUploadScope } from "../../providers/anthropic/image-files.ts";
+import { warmerFor } from "../../providers/anthropic/cache-warmer.ts";
 import { retryingFetch } from "../../providers/_shared/transient-retry.ts";
 import { contextWindowNotice, withRequestTuning } from "../../providers/_shared/model-controls.ts";
 import { randomUUID } from "node:crypto";
@@ -305,6 +306,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       provider: selectedProvider,
     };
     ctx.activeTurns.set(activeTurn.submissionId, activeTurn);
+    // No keep-alive ping runs while this turn does; released in the `finally` below.
+    const warmer = warmerFor(sessionKey, ctx.requestTuning?.cacheWarming);
     let childStop: Promise<boolean> | undefined;
     const stopChild = () => {
       childStop = ctx.stopActiveTurn(activeTurn);
@@ -346,6 +349,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           : "";
     const warningPrefix =
       fallbackNote +
+      (warmer?.note() ?? "") +
       contextWindowNotice(selectedProvider, ctx.requestTuning, ctx.accounts) +
       (admitted.customization?.warnings ?? [])
         .map((warning) => `[SyPi warning] ${warning}\n`)
@@ -503,7 +507,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           async (input, init) => {
             let reply: Response;
             try {
-              reply = await permitted(input, init);
+              reply = await (warmer?.run(() => permitted(input, init)) ?? permitted(input, init));
             } catch (error) {
               if (!activeTurn.controller.signal.aborted) {
                 observed.detail = describeTransportFailure(error, credentials, redactText);
@@ -828,6 +832,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       ctx.commandApprovalChannels.delete(actualExecution.runId);
       if (ctx.activeTurns.get(activeTurn.submissionId) === activeTurn)
         ctx.activeTurns.delete(activeTurn.submissionId);
+      warmer?.release();
       notify(sendFrame, "runtime.command.stop.state", {
         activeStop: ctx.activeStopSnapshot() ?? null,
       });

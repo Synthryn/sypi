@@ -22,6 +22,7 @@ import {
   exactKeys,
 } from "../rpc-frames.ts";
 import { SESSION_SEARCH_BUDGET_RANGE } from "../../../storage/session-search.ts";
+import { closeAllWarmers } from "../../../providers/anthropic/cache-warmer.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -383,7 +384,10 @@ export async function handleRuntimeRequest(
       if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;
       if (transport.mcpClient) ctx.mcpClient = transport.mcpClient;
       if (transport.modelFallback) ctx.modelFallback.policy = transport.modelFallback;
-      if (tuning) ctx.requestTuning = tuning;
+      if (tuning) {
+        ctx.requestTuning = tuning;
+        if (!tuning.cacheWarming) closeAllWarmers();
+      }
       if (disabled !== undefined) accounts.disabledProviders = new Set(disabled as string[]);
       if (isRecord(custom))
         accounts.customFile.configure(custom["enabled"] as boolean, custom["path"] as string);

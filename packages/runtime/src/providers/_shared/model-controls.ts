@@ -20,6 +20,7 @@ import {
   type FireworksReasoningEffort,
 } from "../_dialects/chat-completions-request.ts";
 import { captureChatCompletionsOptions } from "../_dialects/chat-completions-options.ts";
+import { warmSink } from "../anthropic/cache-warmer.ts";
 import { sharingUploadScope, uploadScopes } from "../anthropic/image-files.ts";
 import { validateChatCompletionsOptionsForModel } from "../_dialects/chat-completions-models.ts";
 
@@ -267,11 +268,21 @@ export function withRequestTuning(
           "anthropic-beta",
           [headers.get("anthropic-beta"), ...added].filter(Boolean).join(","),
         );
-      return provider.fetcher(input, {
+      const sent = {
         ...init,
         ...(added.length > 0 ? { headers } : {}),
         body: JSON.stringify(body),
-      });
+      };
+      const sink = warmSink.getStore();
+      if (sink && cacheEdit(provider, tuning?.cacheRetention) !== undefined)
+        sink({
+          fetcher: provider.fetcher,
+          input,
+          init: sent,
+          ttlMs: tuning?.cacheRetention === "long" ? 3_600_000 : 300_000,
+          window: window ?? STANDARD_CONTEXT_WINDOW,
+        });
+      return provider.fetcher(input, sent);
     }),
   };
 }

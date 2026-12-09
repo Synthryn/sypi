@@ -25,6 +25,21 @@ const SAMPLING_RANGES = {
   presencePenalty: [-2, 2],
   repetitionPenalty: [0, 2],
 } as const;
+/** Keep-alive tuning: `auto` stops once the prompt reaches the smaller of the window share and the token limit; `keepalive` never stops for size. */
+export type CacheWarming = {
+  readonly strategy: "auto" | "keepalive";
+  readonly compactPercent: number;
+  readonly compactTokens: number;
+  readonly maxIdleMinutes: number;
+};
+const isCacheWarming = (value: unknown): value is CacheWarming =>
+  isRecord(value) &&
+  Object.keys(value).length === 4 &&
+  (value["strategy"] === "auto" || value["strategy"] === "keepalive") &&
+  ["compactPercent", "compactTokens", "maxIdleMinutes"].every((key) => {
+    const field = value[key];
+    return typeof field === "number" && Number.isSafeInteger(field) && field >= 1;
+  });
 /** What the person sets on a model request besides reasoning: sampling, a routing variant, a tier. */
 export type RequestTuning = {
   readonly sampling?: Sampling;
@@ -38,6 +53,12 @@ export type RequestTuning = {
   readonly modelTiers?: Readonly<Record<string, string>>;
   /** How long a provider keeps the request prefix cached; absent sends no caching fields. */
   readonly cacheRetention?: "short" | "long";
+  /**
+   * Present while prompt-cache keep-alive is on: after an idle gap the runtime re-sends the last
+   * Messages request with a one-token answer cap shortly before its cache entry expires. Needs
+   * `cacheRetention`; ignored without it.
+   */
+  readonly cacheWarming?: CacheWarming;
   /** The context window in tokens the person chose per model id; a model not named keeps the provider's own. */
   readonly contextWindows?: Readonly<Record<string, number>>;
 };
@@ -173,6 +194,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     googleTier,
     modelTiers: perModel,
     cacheRetention,
+    cacheWarming,
     contextWindows,
     ...extra
   } = value;
@@ -186,6 +208,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     (perModel !== undefined &&
       !(isRecord(perModel) && Object.values(perModel).every((tier) => oneOf(ALL_TIERS, tier)))) ||
     (cacheRetention !== undefined && !oneOf(["short", "long"], cacheRetention)) ||
+    (cacheWarming !== undefined && !isCacheWarming(cacheWarming)) ||
     (contextWindows !== undefined &&
       !(
         isRecord(contextWindows) &&
