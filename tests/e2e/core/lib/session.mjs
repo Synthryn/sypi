@@ -450,8 +450,9 @@ export function createSession(options) {
     },
 
     /** Resolves with the matches (or the predicate's value) once the target is on screen. `target` may be a function of the screen. */
-    async waitFor(target, { timeoutMs = 15000, intervalMs } = {}) {
-      const probe = await prober(target);
+    /** `nth` picks which match must appear, as in `locate`: `{ nth: 1 }` waits for a second one. */
+    async waitFor(target, { timeoutMs = 15000, intervalMs, nth } = {}) {
+      const probe = await prober(nth === undefined ? target : { ...normalize(target), nth });
       const hit = await poll(probe, { timeoutMs, intervalMs });
       if (hit === undefined)
         await failWith(`timed out after ${timeoutMs} ms waiting for ${label(target)}`);

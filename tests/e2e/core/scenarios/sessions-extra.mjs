@@ -446,7 +446,9 @@ export default [
       await command(app, "/model");
       await app.expectStable(undefined, { ms: 800 });
       expect(modelRequests(t) === asked, "/model was sent to the model as chat text");
-      await app.waitFor(/fake-model/u, { nth: 1 });
+      // The picker covers the header: its own row is the one match for the model.
+      await app.waitFor("Choose model");
+      await app.waitFor(/◆ fake-model/u);
       await app.press("Esc");
       await app.waitFor("Message SyPi");
     },
@@ -462,7 +464,8 @@ export default [
       await app.waitId("profile-export");
       await t.step("export preview opens", async () => {
         await app.clickId("profile-export");
-        await app.waitFor(/Export|export/u, { nth: 1 });
+        // The preview loads from the runtime; the panel's own Export button is not proof it opened.
+        await app.waitFor("Portable export preview");
       });
       await t.step("Esc leaves it", async () => {
         await app.press("Esc");

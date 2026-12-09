@@ -115,7 +115,8 @@ export default [
       });
       await t.step("Portable export preview lists what would be exported", async () => {
         await app.clickId("profile-export");
-        await app.waitFor(/export/iu, { nth: 1 });
+        // The preview loads from the runtime; the panel's own Export button is not proof it opened.
+        await app.waitFor("Portable export preview");
       });
     },
   },
