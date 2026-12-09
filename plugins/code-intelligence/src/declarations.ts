@@ -104,6 +104,18 @@ export const declarations: readonly ContributionDescriptor[] = [
   },
 ];
 
-/** What a run registers: the hook before a call only when `outlineOnRead` or `syntaxRepair` is on. */
-export const declarationsFor = (beforeCalls: boolean): readonly ContributionDescriptor[] =>
-  declarations.filter((item) => beforeCalls || item.contributionId !== READ_HOOK);
+export const ASK_TOOL = "code.ask";
+
+/**
+ * What a run registers: the hook before a call only when `outlineOnRead` or `syntaxRepair` is on, and
+ * `code.ask` (whose description costs prompt on every request) only when `ask` is on.
+ */
+export const declarationsFor = (
+  beforeCalls: boolean,
+  ask = false,
+): readonly ContributionDescriptor[] =>
+  declarations.filter(
+    (item) =>
+      (beforeCalls || item.contributionId !== READ_HOOK) &&
+      (ask || item.contributionId !== ASK_TOOL),
+  );

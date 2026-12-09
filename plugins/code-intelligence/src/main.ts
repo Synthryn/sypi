@@ -11,6 +11,7 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
+import { workspaceAsk } from "./ask.ts";
 import { OBSERVER, READ_HOOK, MAP_HOOK, NOTE_HOOK, declarationsFor } from "./declarations.ts";
 import { DIAGNOSTICS_COMMAND, DiagnosticsCommand } from "./diagnostics-command.ts";
 import { limitsOf } from "./limits.ts";
@@ -167,6 +168,27 @@ async function invoke(
             }
           : table
       ) as PluginHostJson;
+    } else if (method === "ask") {
+      const question = input.question?.trim() ?? "";
+      if (!limits.ask) throw new Error("code.ask is turned off in the package settings");
+      if (question === "") throw new Error("A question is required");
+      const { instanceId, occurrenceId } = p;
+      const host = {
+        ask: async (text: string, maxOutputTokens: number, ms: number) => {
+          const done = await hostEffect(
+            tracker.request,
+            instanceId,
+            occurrenceId,
+            { kind: "model.background", text, role: "fast", maxOutputTokens },
+            Math.min(ms, p.remainingMs),
+          );
+          const answer = (done.value as { text?: unknown } | null)?.text;
+          if (done.status !== "completed" || typeof answer !== "string")
+            throw new Error(`model.background ${done.status}`);
+          return answer;
+        },
+      };
+      output = await workspaceAsk(backend.workspace, question, host, limits, controller.signal);
     } else {
       // A language server that is not listed in settings starts only once the person agrees, by name.
       const ask = launchConsent(request, p.instanceId, p.occurrenceId, p.remainingMs);
@@ -512,7 +534,7 @@ process.on("SIGTERM", () => void stop());
 process.on("SIGINT", () => void stop());
 // The before-call hook is registered only when the package starts with `outlineOnRead` or `syntaxRepair` on (the host cannot
 // re-attach a withdrawn hook), so turning either setting on takes effect when the package restarts.
-const declared = declarationsFor(initial.outlineOnRead || initial.syntaxRepair);
+const declared = declarationsFor(initial.outlineOnRead || initial.syntaxRepair, initial.ask);
 const initialized = (async () => {
   const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];

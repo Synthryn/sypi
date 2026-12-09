@@ -73,6 +73,8 @@ export interface Input {
   timeout?: number;
   /** Matches of `ast-search` to pass over before the first one returned. */
   skip?: number;
+  /** The natural-language question of `code.ask`. */
+  question?: string;
 }
 /** Asked before a language server starts; resolves to the person's answer. */
 export type LaunchConsent = (server: {

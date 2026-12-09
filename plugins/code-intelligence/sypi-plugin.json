@@ -12,6 +12,7 @@
     "code.ast-rewrite": "Rewrite by pattern",
     "code.ast-rewrite-apply": "Apply rewrite",
     "code.outline": "Outline a file",
+    "code.ask": "Ask about the workspace",
     "code.hover": "Show hover information",
     "code.implementation": "Find implementations",
     "code.type-definition": "Find type definition",
@@ -1112,6 +1113,77 @@
     },
     {
       "kind": "tool",
+      "contributionId": "code.ask",
+      "description": "Find where something is in the workspace from a plain-language question: candidates come from file names, whole-word content matches and declaration names, and the fast model ranks them. Returns a table (span as path:line, why) of at most 10 places, best first, and says when a budget cut the search short. Read-only; skips ignored and private files.",
+      "handler": {
+        "id": "code.ask",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": ["question"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 600
+              }
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
       "contributionId": "code.ast-edit",
       "description": "List TypeScript language-service AST refactors for a range (a table of refactor/action names), or propose edits using a listed refactor/action (a diff plus exact edits). Never writes; apply the edits (path/start/length/oldText/newText) with core managed edit consent. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
@@ -1985,6 +2057,10 @@
         "measurement": "The outline's rows (at most outlineMaxSymbols per file) in one instruction of at most 3000 characters, once per file until it changes"
       },
       {
+        "trigger": "ask setting on (applies at package start)",
+        "measurement": "The code.ask tool description (about 90 tokens) in the tool list of every request"
+      },
+      {
         "trigger": "syntaxRepair setting on, after an edit or write leaves a new syntax break",
         "measurement": "One short instruction per edited file (at most 5 files) saying the break was repaired or where it is"
       }
@@ -2123,6 +2199,49 @@
       "label": "Check files a subagent changes",
       "help": "On by default, when the write or edit setting is on: a subagent's own changes are checked and the errors go to that subagent's next request. Off checks only the main run.",
       "default": true
+    },
+    {
+      "id": "ask",
+      "kind": "boolean",
+      "label": "Offer the ask-about-the-workspace tool",
+      "help": "Off by default; applies at package start. Adds code.ask, which finds where something is from a plain-language question and uses the fast model, so its description is added to every request while on.",
+      "default": false
+    },
+    {
+      "id": "askMaxCandidates",
+      "kind": "integer",
+      "label": "Ask: candidates ranked",
+      "help": "Most candidate places gathered and shown to the model for one question; the rest are dropped and the result says so.",
+      "min": 5,
+      "max": 100,
+      "default": 30
+    },
+    {
+      "id": "askMaxBytes",
+      "kind": "integer",
+      "label": "Ask: most bytes read",
+      "help": "Total file bytes one question may read; the search stops there and says so.",
+      "min": 65536,
+      "max": 67108864,
+      "default": 4194304
+    },
+    {
+      "id": "askBudgetSeconds",
+      "kind": "integer",
+      "label": "Ask: time budget (seconds)",
+      "help": "Longest one question may spend gathering and ranking; the best candidates found so far are returned.",
+      "min": 2,
+      "max": 120,
+      "default": 30
+    },
+    {
+      "id": "askModelCalls",
+      "kind": "integer",
+      "label": "Ask: fast-model calls",
+      "help": "Most fast-model calls per question: 1 only ranks (keywords come from the question's own words), 2 also asks the model for keywords.",
+      "min": 1,
+      "max": 3,
+      "default": 2
     },
     {
       "id": "syntaxRepair",

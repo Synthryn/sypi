@@ -43,6 +43,13 @@ export interface Limits {
   syntaxRepair: boolean;
   /** Longest region (in lines) the repair is asked for; a larger break is only reported. */
   syntaxRepairMaxLines: number;
+  /** Offer `code.ask`; read when the package starts. */
+  ask: boolean;
+  /** Candidates, bytes read, seconds and model calls one `code.ask` may spend. */
+  askMaxCandidates: number;
+  askMaxBytes: number;
+  askBudgetSeconds: number;
+  askModelCalls: number;
 }
 const STRUCTURAL_DEFAULT = ["typescript", "javascript"];
 const STRUCTURAL_LANGUAGES = [...STRUCTURAL_DEFAULT, ...GRAMMAR_NAMES];
@@ -72,6 +79,11 @@ export const DEFAULT_LIMITS: Limits = {
   diagnosticsPushWaitMs: 2000,
   syntaxRepair: false,
   syntaxRepairMaxLines: 30,
+  ask: false,
+  askMaxCandidates: 30,
+  askMaxBytes: 4 * 1024 * 1024,
+  askBudgetSeconds: 30,
+  askModelCalls: 2,
 };
 const RANGES = {
   maxFiles: [1, 100],
@@ -86,6 +98,10 @@ const RANGES = {
   outlineOnReadMinBytes: [1024, 1048576],
   diagnosticsPushWaitMs: [100, 10000],
   syntaxRepairMaxLines: [1, 200],
+  askMaxCandidates: [5, 100],
+  askMaxBytes: [65536, 67108864],
+  askBudgetSeconds: [2, 120],
+  askModelCalls: [1, 3],
 } as const;
 type Ranged = keyof typeof RANGES;
 const FLAGS = [
@@ -99,6 +115,7 @@ const FLAGS = [
   "localBinaries",
   "projectServers",
   "syntaxRepair",
+  "ask",
 ] as const;
 
 /** The package settings that bound the tools; an absent one keeps its default. */

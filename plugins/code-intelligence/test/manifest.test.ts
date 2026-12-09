@@ -19,5 +19,5 @@ it("registers a hook before tool calls only while outlineOnRead is on, and alway
   expect(declarationsFor(false).map((item) => item.contributionId)).toContain(OBSERVER);
   expect(declarationsFor(false).map((item) => item.contributionId)).not.toContain(READ_HOOK);
   expect(phases(true)).toContain("transforming-hook:tool.before_effect");
-  expect(() => checkManifest(manifest as never, declarationsFor(false))).not.toThrow();
+  expect(() => checkManifest(manifest as never, declarationsFor(true, true))).not.toThrow();
 });

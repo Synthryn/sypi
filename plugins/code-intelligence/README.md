@@ -1,9 +1,9 @@
 # Optional code intelligence
 
-This separately installed package adds eighteen individually consented model tools:
+This separately installed package adds eighteen individually consented model tools (a nineteenth, `code.ask`, only when its setting is on):
 `code.diagnostics`, `code.definition`, `code.references`, `code.hover`, `code.implementation`,
 `code.type-definition`, `code.actions`, `code.rename`, `code.rename-apply`, `code.apply-action`,
-`code.rename-file`, `code.symbols`, `code.servers`, `code.outline`, `code.ast-edit`, `code.ast-search`,
+`code.rename-file`, `code.symbols`, `code.servers`, `code.outline`, `code.ask`, `code.ast-edit`, `code.ast-search`,
 `code.ast-rewrite` and `code.ast-rewrite-apply`. Core does not include this package or its
 TypeScript dependency. Installation does not select tools or grant invocation.
 
@@ -181,6 +181,20 @@ read, search and command result), so the read itself is not shortened. This is t
 each read, so it registers a hook before file tool calls, and only while it is on: the host then runs file reads one at
 a time and refuses a write or edit whose hook input exceeds 8192 characters. The hook is registered when the package
 starts, so changing `outlineOnRead` takes effect after the package restarts.
+
+## Ask about the workspace
+
+`code.ask` (`question`) finds where something is from a plain-language question. It is off by default (`ask`; applies
+at package start) because the tool description would be added to every request and each question spends fast-model
+calls. Candidates come in three stages: file names that contain a keyword, whole-word content matches, and
+declarations whose name parts match (so `retry` finds `computeRetryDelay`). The fast model then ranks them, and the
+result is a table (`span` as `path:line`, `why`) of at most ten places, best first. With `askModelCalls` of 2 (default)
+the model also extracts the keywords; 1 only ranks. If the model cannot answer, results are ordered by match score
+and the summary says so. Budgets: `askMaxCandidates` (30), `askMaxBytes` (4 MiB read), `askBudgetSeconds` (30) and
+`askModelCalls` (2); a search that runs out of one returns what it has and names the budget. Only workspace files
+are read; `node_modules`, `.git`, symlinks, root `.gitignore` patterns (no negation or nested files), files over
+`maxFileBytes` and private names (`.env*`, `*.pem`, `*.key`, SSH/cloud credential folders) are skipped. Files in
+ignored folders still count toward the 20000-file walk.
 
 ## Diagnostics for edited files
 
