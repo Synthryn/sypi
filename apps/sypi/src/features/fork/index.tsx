@@ -91,11 +91,15 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
       let reading = 0;
       async function refreshGroups(): Promise<void> {
         const mine = (reading += 1);
-        const [sessions, links] = await Promise.all([
-          control.library?.list() ?? Promise.resolve([]),
-          control.fork?.links() ?? Promise.resolve([]),
-        ]);
-        if (mine === reading) groups.set(branchGroups(sessions, links));
+        try {
+          const [sessions, links] = await Promise.all([
+            control.library?.list() ?? Promise.resolve([]),
+            control.fork?.links() ?? Promise.resolve([]),
+          ]);
+          if (mine === reading) groups.set(branchGroups(sessions, links));
+        } catch {
+          // Callers fire this and forget it: a runtime that is gone (quit) or refuses keeps the groups as read.
+        }
       }
 
       /** The other branch's summary, from the handoff summary model, sent as this session's next message. */
