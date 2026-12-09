@@ -169,7 +169,10 @@ export function scpArgs(
   remote: string,
   home = "",
 ): string[] {
-  const far = `${host.destination}:${remote}`;
+  // scp wants an IPv6 address in brackets: user@[::1]:path.
+  const at = host.destination.lastIndexOf("@") + 1;
+  const name = host.destination.slice(at);
+  const far = `${host.destination.slice(0, at)}${name.includes(":") && !name.startsWith("[") ? `[${name}]` : name}:${remote}`;
   return [
     ...configArgs(settings, home),
     "-o",
@@ -178,6 +181,8 @@ export function scpArgs(
     `ConnectTimeout=${settings.connectTimeout}`,
     "-o",
     "ClearAllForwardings=yes",
+    // SFTP mode: the remote shell never sees the path (older scp rejects -s and fails closed).
+    "-s",
     ...(host.port === null ? [] : ["-P", String(host.port)]),
     "--",
     ...(direction === "upload" ? [local, far] : [far, local]),

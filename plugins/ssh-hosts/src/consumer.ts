@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  confirmDialog,
+  expectDialogValue,
   type PluginHostEffectSpec,
   type PluginHostInstance,
   type PluginHostJson,
@@ -22,7 +24,7 @@ import { interactionsOf, panelChildren } from "./panel.ts";
 import { SpawnFailure, runProgram, runSsh, script, type RunResult } from "./ssh.ts";
 import { Refusal, hostName, plan, refused, resultOf } from "./tools.ts";
 import { transfer, transferResult, type Direction } from "./transfer.ts";
-import { statSync } from "node:fs";
+import { renameSync, rmSync, statSync } from "node:fs";
 import {
   MAX_ADDED,
   MAX_RECENT,
@@ -87,11 +89,11 @@ export class SshConsumer {
     this.contexts.set(key, fresh);
     return fresh;
   }
-  private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
+  private async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,
-      remainingMs: 5000,
+      remainingMs,
       effect,
     });
     const result = await this.request("host.effect.execute", {
@@ -550,6 +552,24 @@ export class SshConsumer {
           };
         } catch {
           return undefined;
+        }
+      },
+      rename: renameSync,
+      remove: (path) => rmSync(path, { force: true }),
+      confirm: async (title, message) => {
+        try {
+          const value = await this.effect(
+            occurrenceId,
+            confirmDialog(title, {
+              message: message.slice(0, 700),
+              confirmLabel: "Allow",
+              declineLabel: "Refuse",
+            }),
+            remainingMs,
+          );
+          return expectDialogValue(value).confirmed === true;
+        } catch {
+          return false;
         }
       },
     }).catch((error: unknown) => {

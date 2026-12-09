@@ -29,8 +29,8 @@ forgets its approval.
 | `ssh.exec`     | `host`, one of `command` (remote shell text) or `argv` (quoted for you), optional `cwd`, `timeoutSeconds` | host, command, `exitCode`, `signal`, `stdout`, `stderr`, `truncated`, `timedOut`, `durationMs` |
 | `ssh.read`     | `host`, `path`, optional `startLine`/`lineCount`, `maxBytes`                                              | content (byte capped), `truncated`, `exitCode`, `stderr`                                       |
 | `ssh.ls`       | `host`, optional `path`, `maxEntries`                                                                     | entries (`file` or `dir`), `truncated`                                                         |
-| `ssh.upload`   | `host`, absolute `localPath`, `remotePath`, optional `confirmOverwrite`, `confirmTraversal`               | bytes moved, `exitCode`, `stderr`                                                              |
-| `ssh.download` | `host`, `remotePath`, absolute `localPath`, optional `confirmOverwrite`, `confirmTraversal`               | bytes moved, `exitCode`, `stderr`                                                              |
+| `ssh.upload`   | `host`, absolute `localPath`, `remotePath`                                                                | bytes moved, `exitCode`, `stderr`                                                              |
+| `ssh.download` | `host`, `remotePath`, absolute `localPath`                                                                | bytes moved, `exitCode`, `stderr`                                                              |
 
 A command that exits non-zero is a normal result (`exitCode`); `255` is ssh itself failing (unreachable
 host, rejected key, unknown host key). Output is capped while it is read, stdout and stderr separately.
@@ -67,10 +67,12 @@ the reason). No new host, destination or consent is involved; `address-write` as
 
 `ssh.upload` and `ssh.download` copy one regular file through the system `scp` (`BatchMode`, no
 forwarding, the host after `--`). Each transfer asks for approval, and only an approved host is used.
-A transfer is refused before anything moves when the target exists (set `confirmOverwrite` to
-`true`), when a path contains `..` (set `confirmTraversal` to `true`), when the local path is not
-absolute, when the source is missing or not a regular file, or when the file is larger than
-`maxTransferMb`.
+Replacing an existing file, or a `..` in a path, makes SyPi show a confirmation dialog to you; the
+model cannot answer it, and declining refuses the transfer. A transfer is refused before anything
+moves when the remote path has spaces, shell or glob characters or control characters, when the
+local path is not absolute, when the source is missing or not a regular file, or when the file is larger than
+`maxTransferMb`. scp runs in SFTP mode (`-s`, OpenSSH 8.7 or newer; older scp fails). A download goes to a
+temp file beside the target, is size-checked on the bytes received, then renamed into place.
 
 ## Settings
 

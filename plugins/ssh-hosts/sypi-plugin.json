@@ -410,7 +410,7 @@
     {
       "kind": "tool",
       "contributionId": "ssh.upload",
-      "description": "Copy one local file to an approved remote host with the system scp (key/agent auth only). Each transfer asks the user for approval. Refuses relative local paths, \"..\" without confirmTraversal, an existing remote file without confirmOverwrite, and files over the size cap setting. If refused is true nothing moved; stderr says why.",
+      "description": "Copy one local file to an approved remote host with the system scp (key/agent auth only). Each transfer asks the user for approval. Refuses relative local paths, remote paths with spaces, shell, glob or control characters, and files over the size cap setting. An existing remote file or a \"..\" in a path makes the host ask the user in a dialog; a declined dialog refuses. If refused is true nothing moved; stderr says why.",
       "handler": {
         "id": "ssh.upload",
         "inputContract": "json-v1",
@@ -439,14 +439,6 @@
             "minLength": 1,
             "maxLength": 4096,
             "description": "Path on the host (a file, not a folder)"
-          },
-          "confirmOverwrite": {
-            "type": "boolean",
-            "description": "Replace the target file if it exists. Only set after the user agreed."
-          },
-          "confirmTraversal": {
-            "type": "boolean",
-            "description": "Allow \"..\" in either path. Only set after the user agreed."
           }
         },
         "required": ["host", "localPath", "remotePath"],
@@ -507,7 +499,7 @@
     {
       "kind": "tool",
       "contributionId": "ssh.download",
-      "description": "Copy one remote file from an approved host to this computer with the system scp (key/agent auth only). Each transfer asks the user for approval. Refuses relative local paths, \"..\" without confirmTraversal, an existing local file without confirmOverwrite, and files over the size cap setting. If refused is true nothing moved; stderr says why.",
+      "description": "Copy one remote file from an approved host to this computer with the system scp (key/agent auth only). Each transfer asks the user for approval. Refuses relative local paths, remote paths with spaces, shell, glob or control characters, and files over the size cap setting (checked on the bytes received). An existing local file or a \"..\" in a path makes the host ask the user in a dialog; a declined dialog refuses. If refused is true nothing moved; stderr says why.",
       "handler": {
         "id": "ssh.download",
         "inputContract": "json-v1",
@@ -536,14 +528,6 @@
             "minLength": 1,
             "maxLength": 4096,
             "description": "Path on the host (a file, not a folder)"
-          },
-          "confirmOverwrite": {
-            "type": "boolean",
-            "description": "Replace the target file if it exists. Only set after the user agreed."
-          },
-          "confirmTraversal": {
-            "type": "boolean",
-            "description": "Allow \"..\" in either path. Only set after the user agreed."
           }
         },
         "required": ["host", "localPath", "remotePath"],
@@ -761,7 +745,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["state.read", "state.write", "presentation.publish"],
+  "requestedCapabilities": ["state.read", "state.write", "presentation.publish", "dialog.ask"],
   "hostValues": ["sshAgentSocket", "homeDirectory"],
   "impact": {
     "staticPrompt": [],

@@ -172,6 +172,7 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
       "state.read",
       "state.write",
       "presentation.publish",
+      "dialog.ask",
     ]);
     expect((await peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
       state: "active",
