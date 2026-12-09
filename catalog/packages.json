@@ -711,6 +711,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/745bb25a9e1fd40806b8cdffe518b8e5a9c2a3ca/plugins/spelling",
       "manifestSha256": "sha256:9ad186a7c6c25289c2282231a2adde9fd0d72ac164d460a447808ab50575040a",
       "artifactSha256": "sha256:8010d91cdad26646a898d9d0a13e45f0c3c849dfa8ba0d7e625611956f56980c"
+    },
+    {
+      "id": "secrets",
+      "origin": "local:sypi-secrets",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Replaces secrets in provider-bound requests with stable placeholders and restores them for tools",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d06ebd6d80a9c1c2786f3ffeda9026842ccac771/plugins/secrets",
+      "manifestSha256": "sha256:ff4ba013a8d9b9851607fa90c3ee362025c1a65d06a94f26a5f40ecc3586c9e1",
+      "artifactSha256": "sha256:8501075c809f2d5798073a1ce383783f5790b7792c37bc2a40ba688cacf35665"
     }
   ]
 }
