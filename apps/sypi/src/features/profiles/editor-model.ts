@@ -17,6 +17,7 @@ import {
 import { fill } from "../../text/template.ts";
 import { moved } from "./sources-model.ts";
 import type { EditorPage } from "./editor-page.ts";
+import { closedNotice, previewReads } from "./editor-reads.ts";
 import { createTransferActions } from "./editor-transfer.ts";
 
 export type { EditorState, Preview } from "./editor-state.ts";
@@ -43,6 +44,7 @@ export function createEditorPage(deps: {
       ...changes,
     }));
   const text = (): ProfileEditorConfig => deps.config();
+  const { cancelRead, reading } = previewReads(state, patch);
   const refused = (reason: string): void => patch({ notice: fill(text().refused, { reason }) });
   const rows = (): Row[] => {
     const s = state.get();
@@ -90,6 +92,7 @@ export function createEditorPage(deps: {
     if (state.get().selected === id) applied(result);
   };
   const select = async (id: string): Promise<void> => {
+    cancelRead();
     patch({
       selected: id,
       row: 0,
@@ -186,11 +189,10 @@ export function createEditorPage(deps: {
       return;
     }
     if (target === "import") {
-      const previewed = await transfer.previewImport(value.trim());
+      const previewed = await reading(() => transfer.previewImport(value.trim()));
+      if (previewed === undefined) return;
       if (!previewed.ok) return refused(previewed.reason);
-      patch({
-        preview: { kind: "import", path: value.trim(), view: previewed.value },
-      });
+      patch({ preview: { kind: "import", path: value.trim(), view: previewed.value } });
       return;
     }
     if (draft === undefined) return;
@@ -255,6 +257,7 @@ export function createEditorPage(deps: {
     nameOf,
     readList,
     openDraft,
+    reading,
   });
 
   return {
@@ -276,7 +279,7 @@ export function createEditorPage(deps: {
       patch({ bindings: bound.bindings });
       await openDraft(state.get().selected);
     },
-    close: () => patch({ open: false, input: undefined, preview: undefined }),
+    close: () => (cancelRead(), patch({ open: false, input: undefined, preview: undefined })),
     setTab: (tab) => patch({ tab, input: undefined }),
     move(delta) {
       const s = state.get();
@@ -372,14 +375,8 @@ export function createEditorPage(deps: {
     confirmSources,
     closePreview() {
       const { preview } = state.get();
-      patch({
-        preview: undefined,
-        ...(preview?.kind === "export"
-          ? {}
-          : preview?.kind === "starter"
-            ? { notice: fill(text().starterKept, { name: nameOf(preview.profileId) }) }
-            : { notice: text().importCancelled }),
-      });
+      cancelRead();
+      patch({ preview: undefined, ...closedNotice(preview, text(), nameOf) });
     },
     starters: deps.starters,
     moveStarter(delta) {

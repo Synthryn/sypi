@@ -49,6 +49,8 @@ export interface EditorState {
   /** The profile a second delete key press would delete. */
   readonly confirmDelete: string | undefined;
   readonly preview: Preview | undefined;
+  /** A preview is being read from the runtime: Escape cancels it instead of leaving the page. */
+  readonly previewLoading: boolean;
   readonly notice: string | undefined;
 }
 
@@ -68,5 +70,6 @@ export const START: EditorState = {
   input: undefined,
   confirmDelete: undefined,
   preview: undefined,
+  previewLoading: false,
   notice: undefined,
 };

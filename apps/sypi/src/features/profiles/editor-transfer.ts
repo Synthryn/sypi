@@ -16,13 +16,16 @@ export function createTransferActions(deps: {
   readonly nameOf: (id: string) => string;
   readonly readList: (prefer?: string) => Promise<boolean>;
   readonly openDraft: (id: string) => Promise<void>;
+  /** Run a preview read; `undefined` when Escape cancelled it before it answered. */
+  readonly reading: <T>(work: () => Promise<T>) => Promise<T | undefined>;
 }) {
   const { transfer, grants } = deps.admin;
-  const { state, patch, text, refused, nameOf, readList, openDraft } = deps;
+  const { state, patch, text, refused, nameOf, readList, openDraft, reading } = deps;
   const startExport = async () => {
     const { selected } = state.get();
     if (selected === "") return;
-    const view = await transfer.exportPreview(selected);
+    const view = await reading(() => transfer.exportPreview(selected));
+    if (view === undefined) return;
     if (!view.ok) return refused(view.reason);
     patch({
       preview: {
@@ -61,7 +64,8 @@ export function createTransferActions(deps: {
     });
   };
   const openSources = async () => {
-    const found = await transfer.scanSources();
+    const found = await reading(() => transfer.scanSources());
+    if (found === undefined) return;
     if (!found.ok) return refused(found.reason);
     if (found.value.length === 0) return patch({ notice: text().noSources });
     patch({
@@ -78,7 +82,8 @@ export function createTransferActions(deps: {
     if (preview?.kind !== "sources") return;
     const items = chosen(preview);
     if (items.length === 0) return patch({ notice: text().noneChosen });
-    const view = await transfer.previewItems(items);
+    const view = await reading(() => transfer.previewItems(items));
+    if (view === undefined) return;
     if (!view.ok) return refused(view.reason);
     await create(view.value, false, text().sourcesImported);
   };

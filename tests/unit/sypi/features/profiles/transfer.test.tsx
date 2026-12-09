@@ -62,6 +62,32 @@ describe("portable export preview", () => {
     expect(m.frame()).not.toContain("omitted from portable");
   });
 
+  it("Escape while the preview is still loading cancels it and keeps the page", async () => {
+    const base = testAdmin();
+    let answer: (() => void) | undefined;
+    const slow = {
+      ...base,
+      transfer: {
+        ...base.transfer,
+        exportPreview: async (id: string) => {
+          await new Promise<void>((resolve) => (answer = resolve));
+          return base.transfer.exportPreview(id);
+        },
+      },
+    } as typeof base;
+    const m = await mountProfiles(slow, { columns: 80 });
+    await openPage(m);
+    await m.keys("e");
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("Instructions");
+    answer?.();
+    await m.settle();
+    expect(m.frame()).toContain("Instructions");
+    expect(m.frame()).not.toContain("Review export document");
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TITLE=");
+  });
+
   it("shows the warnings before the document, by keyboard and by pointer", async () => {
     const admin = testAdmin({
       exports: {
