@@ -1,7 +1,7 @@
 import type { SessionModel } from "../../runtime/src/sessions/session-state.ts";
 import type { EventProjection, TodoPhase } from "../../protocol/src/event-contract.ts";
 import type { PrivateRuntimeSnapshot } from "../../runtime/src/service/application/types.ts";
-import type { AskActivity } from "./run-activity.ts";
+import type { AskActivity, JobActivity } from "./run-activity.ts";
 
 /** One streamed transcript entry, independent of any UI toolkit. */
 export interface StreamEntry {
@@ -67,5 +67,7 @@ export interface RuntimeClientSnapshot {
   readonly todos?: readonly TodoPhase[];
   /** Questions waiting for an answer at snapshot time; a late attach shows them. */
   readonly asks?: readonly AskActivity[];
+  /** The session's jobs at snapshot time; an ending a snapshot passed is only here. */
+  readonly jobs?: readonly JobActivity[];
   readonly queue?: NonNullable<PrivateRuntimeSnapshot["queue"]>;
 }

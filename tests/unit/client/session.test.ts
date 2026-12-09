@@ -375,6 +375,38 @@ it("a question asked right after a run settles survives the readback that began 
   expect(fresh.activity.asks).toEqual([]);
 });
 
+it("a job's ending that a snapshot passed still reaches the activity, and a stale readback cannot undo it", () => {
+  const session = createClientSession(
+    () => undefined,
+    () => undefined,
+  );
+  const job = {
+    jobId: "job-1",
+    callId: "call-1",
+    label: "tail",
+    status: "running" as const,
+    startedAt: 1,
+    endedAt: null,
+    exitCode: null,
+    signal: null,
+    outputBytes: 0,
+    tail: "",
+  };
+  const ended = { ...job, status: "cancelled" as const, endedAt: 9 };
+  const base = snapshotFrame();
+  session.replaceSnapshot(base, { ...runtimeSnapshot(base, "Work", "answer"), jobs: [job] });
+  expect(session.activity.jobs).toEqual([job]);
+
+  // The ending's frame is covered by this snapshot, so it is never folded: the snapshot carries it.
+  const later = snapshotFrame("history-1", "5");
+  session.replaceSnapshot(later, { ...runtimeSnapshot(later, "Work", "answer"), jobs: [ended] });
+  expect(session.activity.jobs).toEqual([ended]);
+
+  // A readback taken before the ending cannot bring the job back to life.
+  session.replaceSnapshot(base, { ...runtimeSnapshot(base, "Work", "answer"), jobs: [job] });
+  expect(session.activity.jobs).toEqual([ended]);
+});
+
 it("a client that attaches mid-run starts from the snapshot's todos and later events replace them", () => {
   const seen: unknown[] = [];
   const session = createClientSession(

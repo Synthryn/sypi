@@ -5,7 +5,10 @@ import { interleaveRounds } from "../round-entries.ts";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
+import {
+  MAX_ACTIVITY_TEXT,
+  type EventHistoryIdentity,
+} from "../../../../protocol/src/event-contract.ts";
 import type { ControlValue } from "../../../../protocol/src/session-contract.ts";
 import type { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
 import type { ConversationScope, JournalDiscoveryBatch } from "../../storage/journal.ts";
@@ -450,11 +453,20 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     );
     const todos = runToolsFor(ctx.journal)?.todos.read(todoSessionKey(session.identity));
     const asks = runToolsFor(ctx.journal)?.asks.pendingFor(session.identity) ?? [];
+    const jobs = runToolsFor(ctx.journal)?.jobs.list(todoSessionKey(session.identity)) ?? [];
     const live = ctx.portable?.liveViews(session.identity, session.profile.id) ?? new Set<string>();
     return {
       ...snapshot,
       ...(todos === undefined || todos.length === 0 ? {} : { todos }),
       ...(asks.length === 0 ? {} : { asks: asks as unknown as readonly ControlValue[] }),
+      ...(jobs.length === 0
+        ? {}
+        : {
+            jobs: jobs.map((job) => ({
+              ...job,
+              tail: job.tail.slice(-MAX_ACTIVITY_TEXT),
+            })) as unknown as readonly ControlValue[],
+          }),
       // Saved publications have their own bound and cannot evict the conversation window.
       transcript: [
         ...viewStore

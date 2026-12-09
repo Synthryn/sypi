@@ -225,6 +225,8 @@ export interface PrivateRuntimeSnapshot {
   readonly todos?: readonly TodoPhase[];
   /** Questions the model asked that nobody has answered, so a client attaching mid-run shows them. */
   readonly asks?: readonly ControlValue[];
+  /** The session's background jobs, which no event frame replays once a snapshot has passed them. */
+  readonly jobs?: readonly ControlValue[];
   readonly profile: { readonly id: string; readonly label: string };
   /** The selected session: its own id, and the profile it runs under. */
   /** The selected session; `model` is its own choice over the profile's binding, when it has one. */

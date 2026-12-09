@@ -10,7 +10,7 @@ type ClientSessionResult =
 
 type RuntimeData = Pick<
   RuntimeClientSnapshot,
-  "profile" | "session" | "transcript" | "selectionRevision" | "queue" | "todos" | "asks"
+  "profile" | "session" | "transcript" | "selectionRevision" | "queue" | "todos" | "asks" | "jobs"
 >;
 type ResyncRequest = (reason: string) => void;
 type SnapshotSink = (snapshot: RuntimeClientSnapshot) => void;
@@ -76,6 +76,7 @@ export function createClientSession(
       ...(data.queue === undefined ? {} : { queue: data.queue }),
       ...(data.todos === undefined ? {} : { todos: data.todos }),
       ...(data.asks === undefined ? {} : { asks: data.asks }),
+      ...(data.jobs === undefined ? {} : { jobs: data.jobs }),
       ...(data.selectionRevision === undefined
         ? {}
         : { selectionRevision: data.selectionRevision }),
@@ -152,6 +153,21 @@ export function createClientSession(
             newer(ask.askId) && !(runtime.asks ?? []).some((read) => read.askId === ask.askId),
         ),
       ];
+      // A job's ending is one event; a snapshot that passed it is the only place it is still told.
+      const jobs = [
+        ...(runtime.jobs ?? []).map(
+          (read) =>
+            activity.jobs.find((seen) => seen.jobId === read.jobId && seen.status !== "running") ??
+            read,
+        ),
+        ...activity.jobs.filter(
+          (seen) => !(runtime.jobs ?? []).some((j) => j.jobId === seen.jobId),
+        ),
+      ];
+      if (jobs.some((job, i) => job !== activity.jobs[i])) {
+        activity = { ...activity, jobs };
+        onActivity?.(activity);
+      }
       if (
         todos.length > 0 ||
         asks.length > 0 ||
