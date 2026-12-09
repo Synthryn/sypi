@@ -233,7 +233,7 @@ it("installed language tools require separate consent, propose managed edits, an
     await management.approve("user", reviewed.reviewId, "profile");
     scope.generation = management.list().generation;
     const tools = select();
-    expect(tools).toHaveLength(18);
+    expect(tools).toHaveLength(19);
     expect(serverPids(workspace)).toEqual([]);
     const tool = (id: string) => {
       const found = tools.find((entry) => entry.plugin.key.contributionId === `code.${id}`);
