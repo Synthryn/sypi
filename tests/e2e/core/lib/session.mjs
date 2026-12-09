@@ -1,6 +1,7 @@
 // A live terminal session: the built client in a real PTY (driver.py keeps the screen model).
 // Everything waits on observable screen state; nothing sleeps for correctness.
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { existsSync, mkdtempSync } from "node:fs";
@@ -286,8 +287,12 @@ export function spawnKittySession({ kitty, command, cols, rows, cwd, env, cellsO
 }
 
 /** Process ids (other than `except`) whose command line contains `marker` or that sit in process group `pgid`. */
-export function processesOf(marker, pgid, except = []) {
-  const table = execFileSync("ps", ["-axo", "pid=,pgid=,command="], { encoding: "utf8" });
+// Async: polled by every job sharing this process, and a synchronous ps stalls all their screen polling.
+export async function processesOf(marker, pgid, except = []) {
+  const { stdout: table } = await promisify(execFile)("ps", ["-axo", "pid=,pgid=,command="], {
+    encoding: "utf8",
+    maxBuffer: 1 << 26,
+  });
   const found = [];
   for (const line of table.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line);
@@ -630,19 +635,19 @@ export function createSession(options) {
     /** Waits (grace) for every process of this home to be gone; returns whether the detached runtime is still up. */
     async expectNoOrphans({ graceMs = 6000, allowRuntime = true } = {}) {
       const except = [driver.hostPid];
-      const strays = () =>
-        processesOf(marker, 0, except).filter((p) => !(allowRuntime && RUNTIME.test(p.command)));
-      const clean = await poll(async () => strays().length === 0, {
+      const strays = async () =>
+        (await processesOf(marker, 0, except)).filter(
+          (p) => !(allowRuntime && RUNTIME.test(p.command)),
+        );
+      const clean = await poll(async () => (await strays()).length === 0, {
         timeoutMs: graceMs,
         intervalMs: 150,
       });
       if (!clean)
         throw new E2EError(
-          `orphans after exit: ${strays()
-            .map((p) => `${p.pid} ${p.command}`)
-            .join("; ")}`,
+          `orphans after exit: ${(await strays()).map((p) => `${p.pid} ${p.command}`).join("; ")}`,
         );
-      return processesOf(marker, 0, except).some((p) => RUNTIME.test(p.command));
+      return (await processesOf(marker, 0, except)).some((p) => RUNTIME.test(p.command));
     },
     /** Signal the client's process group. */
     signal: (name) => call("signal", { name }),
@@ -656,7 +661,7 @@ export function createSession(options) {
       await Promise.race([driver.hostGone, sleep(3000)]);
       await driver.kill();
       await driver.closeWindow?.();
-      for (const p of processesOf(marker, 0, [process.pid])) {
+      for (const p of await processesOf(marker, 0, [process.pid])) {
         try {
           process.kill(p.pid, "SIGKILL");
         } catch {

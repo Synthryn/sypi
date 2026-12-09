@@ -1,5 +1,5 @@
 // The product reviews the single .tgz inside a plugin folder; it is gitignored and goes stale when the source changes.
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -14,11 +14,16 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { connect } from "../../plugins/lib.mjs";
 
 const PLUGINS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../plugins");
 
-const checked = new Set();
+// Async throughout: a build runs for seconds, and a blocked event loop freezes every other job's
+// screen polling in this process, failing their timing checks.
+const run = promisify(execFile);
+/** dir -> the check or rebuild under way, so concurrent jobs share one. */
+const checked = new Map();
 
 function newest(path) {
   const stat = statSync(path);
@@ -26,7 +31,7 @@ function newest(path) {
   return Math.max(0, ...readdirSync(path).map((name) => newest(join(path, name))));
 }
 
-function isStale(dir) {
+async function isStale(dir) {
   const archive = readdirSync(dir).find((name) => name.endsWith(".tgz"));
   // Everything that can feed the build or the archive: src, host-side code, manifests.
   const sources = readdirSync(dir)
@@ -36,7 +41,7 @@ function isStale(dir) {
   const path = join(dir, archive);
   // The host reads only a root-level manifest; an archive packed with an older layout is stale whatever its age.
   if (
-    !execFileSync("tar", ["-tzf", path], { encoding: "utf8" })
+    !(await run("tar", ["-tzf", path], { encoding: "utf8", maxBuffer: 1 << 26 })).stdout
       .split("\n")
       .includes("plugin-manifest.json")
   )
@@ -54,7 +59,7 @@ function alive(pid) {
 }
 
 /** Runs `fn` holding a cross-process lock for `dir`: install/build/pack rewrite node_modules and dist, so they must not overlap. */
-function withDirLock(dir, fn) {
+async function withDirLock(dir, fn) {
   const lock = join(
     tmpdir(),
     `sypi-e2e-pack-${createHash("sha256").update(dir).digest("hex").slice(0, 16)}.lock`,
@@ -72,13 +77,13 @@ function withDirLock(dir, fn) {
       }
       const owner = ownerOf(lock);
       if (owner !== undefined && !alive(owner)) reap(lock, owner);
-      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      else await new Promise((done) => setTimeout(done, 100));
     }
   } finally {
     rmSync(mine, { force: true });
   }
   try {
-    return fn();
+    return await fn();
   } finally {
     rmSync(lock, { force: true });
   }
@@ -115,23 +120,29 @@ function reap(lock, owner) {
 
 /** Rebuild and pack a plugin folder once per run when its archive is missing or older than its sources. */
 export function ensurePacked(dir) {
-  if (checked.has(dir)) return;
-  if (!isStale(dir)) {
-    checked.add(dir);
-    return;
+  let done = checked.get(dir);
+  if (done === undefined) {
+    done = pack(dir);
+    checked.set(dir, done);
+    done.catch(() => checked.delete(dir));
   }
-  withDirLock(dir, () => {
+  return done;
+}
+
+async function pack(dir) {
+  if (!(await isStale(dir))) return;
+  await withDirLock(dir, async () => {
     // Another job or process may have rebuilt it while this one waited.
-    if (!isStale(dir)) return;
+    if (!(await isStale(dir))) return;
     try {
       // A plugin's node_modules pins the SyPi SDK archive; after an SDK change the build fails on it until reinstalled.
-      execFileSync(
+      await run(
         "pnpm",
         ["install", "--lockfile=false", "--prefer-offline", "--config.strict-dep-builds=false"],
-        { cwd: dir, stdio: "pipe" },
+        { cwd: dir },
       );
-      execFileSync("pnpm", ["run", "build"], { cwd: dir, stdio: "pipe" });
-      execFileSync("pnpm", ["run", "pack"], { cwd: dir, stdio: "pipe" });
+      await run("pnpm", ["run", "build"], { cwd: dir });
+      await run("pnpm", ["run", "pack"], { cwd: dir });
     } catch (error) {
       throw new Error(
         `plugin archive in ${dir} is stale or missing and rebuilding failed; run: (cd ${dir} && pnpm install --lockfile=false && pnpm run build && pnpm run pack)\n${error.message}\n${String(error.stdout ?? "")}\n${String(error.stderr ?? "")}`,
@@ -139,13 +150,12 @@ export function ensurePacked(dir) {
       );
     }
   });
-  checked.add(dir);
 }
 
 /** The plugin folder `plugins/<id>`, packed and current. */
-export function packedPluginDir(id) {
+export async function packedPluginDir(id) {
   const dir = join(PLUGINS, id);
-  ensurePacked(dir);
+  await ensurePacked(dir);
   return dir;
 }
 
@@ -157,7 +167,7 @@ export async function installPackedPlugins(state, ids, settings = {}) {
   const client = await connect(state, { approve: false });
   try {
     for (const id of ids) {
-      const dir = packedPluginDir(id);
+      const dir = await packedPluginDir(id);
       const path = join(
         dir,
         readdirSync(dir).find((name) => name.endsWith(".tgz")),

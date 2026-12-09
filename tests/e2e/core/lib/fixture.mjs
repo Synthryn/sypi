@@ -119,10 +119,10 @@ export async function createFixture(
     }
     run.stop();
     await until(
-      () => processesOf(root, 0).length === 0,
+      async () => (await processesOf(root, 0)).length === 0,
       10000,
-      () =>
-        `the seeding runtime to stop; still running:\n${processesOf(root, 0)
+      async () =>
+        `the seeding runtime to stop; still running:\n${(await processesOf(root, 0))
           .map((p) => `${p.pid} ${p.command}`)
           .join("\n")}`,
     );
@@ -173,7 +173,7 @@ export async function createFixture(
     // Every helper is stopped even when a session fails to close.
     await Promise.allSettled(sessions.map(async (session) => session.close()));
     await Promise.allSettled(cleanups.map(async (stop) => stop()));
-    for (const left of processesOf(root, 0)) {
+    for (const left of await processesOf(root, 0)) {
       try {
         process.kill(left.pid, "SIGKILL");
       } catch {
@@ -189,6 +189,6 @@ export async function createFixture(
 }
 
 async function until(test, ms, what) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (test()) return;
-  throw new Error(`timed out waiting for ${typeof what === "function" ? what() : what}`);
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return;
+  throw new Error(`timed out waiting for ${typeof what === "function" ? await what() : what}`);
 }

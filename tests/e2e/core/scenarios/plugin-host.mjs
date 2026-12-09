@@ -6,9 +6,9 @@ import { expect } from "../lib/expect.mjs";
 import { ensurePacked } from "../lib/plugin-pack.mjs";
 import { installed } from "./kit.js";
 
-function pluginDir(name) {
+async function pluginDir(name) {
   const dir = fileURLToPath(new URL(`../../../../plugins/${name}`, import.meta.url));
-  ensurePacked(dir);
+  await ensurePacked(dir);
   return dir;
 }
 
@@ -67,7 +67,7 @@ async function confirmInstall(app) {
 
 /** Extensions page -> path field -> Review -> Install. Leaves the page open with the package listed. */
 async function installLocal(app, t, name) {
-  const dir = pluginDir(name);
+  const dir = await pluginDir(name);
   expect(existsSync(`${dir}/sypi-plugin.json`), `test package ${dir} is missing`);
   await openExtensions(app, t);
   await typePath(app, dir);
@@ -124,7 +124,7 @@ export default [
       const app = await ready(t);
       await t.step("review shows trust, permissions and files, then Install", async () => {
         await openExtensions(app, t);
-        await typePath(app, pluginDir("cost-guard"));
+        await typePath(app, await pluginDir("cost-guard"));
         await app.press("Enter");
         await app.waitFor("Cancel", { timeoutMs: 20000 });
         await app.waitFor("Permissions");
@@ -184,7 +184,7 @@ export default [
       await app.resize(45, 40);
       await openExtensions(app, t);
       for (const name of ["cost-guard", "voice", "goal"]) {
-        await typePath(app, pluginDir(name));
+        await typePath(app, await pluginDir(name));
         await app.press("Enter");
         await app.waitFor("Cancel", { timeoutMs: 20000 });
         await app.clickId("extension-review-confirm");
@@ -256,7 +256,7 @@ export default [
       const app = await ready(t);
       await installLocal(app, t, "api-mock");
       await t.step("a second single-writer package installs from the same page", async () => {
-        await typePath(app, pluginDir("openapi"));
+        await typePath(app, await pluginDir("openapi"));
         await app.press("Enter");
         await app.waitFor("Cancel", { timeoutMs: 20000 });
         await app.clickId("extension-review-confirm");
@@ -350,7 +350,7 @@ export default [
       const app = await ready(t);
       await installLocal(app, t, "goal");
       for (const name of ["plan", "subagents"]) {
-        await typePath(app, pluginDir(name));
+        await typePath(app, await pluginDir(name));
         await app.press("Enter");
         await app.waitFor("Cancel", { timeoutMs: 20000 });
         await confirmInstall(app);

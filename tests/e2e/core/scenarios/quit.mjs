@@ -3,7 +3,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { sleep } from "../lib/session.mjs";
 
 const LIMIT_MS = 2000;
@@ -16,8 +17,12 @@ async function ready(t, opts) {
 }
 
 /** Full command lines of every process that carries this home's path (lib's processesOf cuts them at 160 characters). */
-function homeProcesses(root) {
-  return execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" })
+async function homeProcesses(root) {
+  const { stdout } = await promisify(execFile)("ps", ["-axo", "pid=,command="], {
+    encoding: "utf8",
+    maxBuffer: 1 << 26,
+  });
+  return stdout
     .split("\n")
     .map((line) => /^\s*(\d+)\s+(.*)$/u.exec(line))
     .filter(
@@ -38,9 +43,13 @@ async function quitsPromptly(app, from, t) {
   const ms = Date.now() - t0;
   expect(ms < LIMIT_MS, `Ctrl+C ${from} took ${ms} ms (limit ${LIMIT_MS} ms)`);
   // Nothing but the detached runtime may remain.
-  for (let i = 0; i < 60 && homeProcesses(t.fixture.root).some((p) => !isRuntime(p)); i += 1)
+  for (
+    let i = 0;
+    i < 60 && (await homeProcesses(t.fixture.root)).some((p) => !isRuntime(p));
+    i += 1
+  )
     await sleep(100);
-  const strays = homeProcesses(t.fixture.root).filter((p) => !isRuntime(p));
+  const strays = (await homeProcesses(t.fixture.root)).filter((p) => !isRuntime(p));
   expect(
     strays.length === 0,
     `orphans after exit: ${strays.map((p) => `${p.pid} ${p.command.slice(0, 120)}`).join("; ")}`,
@@ -130,7 +139,7 @@ export default [
     title: "Ctrl+C exits within 2 s even when the runtime is frozen",
     async run(t) {
       const app = await ready(t);
-      const runtime = homeProcesses(t.fixture.root).find(isRuntime);
+      const runtime = (await homeProcesses(t.fixture.root)).find(isRuntime);
       expect(runtime, "no runtime process found for this home");
       process.kill(runtime.pid, "SIGSTOP");
       try {
