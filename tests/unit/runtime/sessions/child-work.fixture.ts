@@ -343,3 +343,24 @@ export async function fixture(
     },
   };
 }
+
+/** A second turn of the same session: a new parent run the earlier turn's children answer to. */
+export async function laterTurn(f: ChildWorkFixture, sessionId = "parent-session") {
+  return (await laterAdmission(f, sessionId)).execution.runId;
+}
+
+/** The admission of a second turn of the same session, for effects that name its context revision. */
+export async function laterAdmission(f: ChildWorkFixture, sessionId = "parent-session") {
+  const submitted = await f.runtime.submit({
+    scope: {
+      identity: { runtimeId: "runtime", historyId: "history", sessionId },
+      clientId: "user",
+      submissionId: `turn-${sessionId}-${Math.random()}`,
+    },
+    profileId: "profile",
+    message: { text: "next turn" },
+  });
+  if (submitted.status !== "admitted") throw new Error("turn admission failed");
+  f.children.bind(submitted, [{ kind: "core", id: "read" }]);
+  return submitted;
+}

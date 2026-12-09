@@ -57,6 +57,7 @@ export class RuntimeChildWork {
       serialize: (operation) => this.serialize(operation),
       stop: (runId, keepDetached) => this.stop(runId, keepDetached),
       detachedRunning: () => this.detachedRunning(),
+      everyChild: () => this.everyChild(),
     };
   }
   bind(parent: Admitted, tools: readonly ToolTarget[]): void {
@@ -295,7 +296,13 @@ export class RuntimeChildWork {
     return this.serialize(async () => {
       assertCurrent();
       const { family, entry } = this.locate(effect.parentRunId, effect.childRunId, caller);
-      const snapshot = await reviveChild(this.host, family, entry, effect.text);
+      const snapshot = await reviveChild(
+        this.host,
+        family,
+        entry,
+        effect.text,
+        effect.awaited === true,
+      );
       this.keep(family);
       return snapshot;
     });
@@ -477,6 +484,10 @@ export class RuntimeChildWork {
       if (family.parent.admission.scope.identity.sessionId === sessionId) this.stop(runId);
   }
   /** Detached children of every run that have not finished: the ones the user's cap counts. */
+  private *everyChild(): Iterable<ChildEntry> {
+    for (const family of new Set([...this.families.values(), ...this.retained.values()]))
+      yield* family.children.values();
+  }
   private detachedRunning(): number {
     let running = 0;
     for (const family of this.families.values())

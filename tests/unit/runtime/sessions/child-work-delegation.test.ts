@@ -8,7 +8,7 @@ import {
   pickSpawnModel,
 } from "../../../../packages/runtime/src/service/application/child-delegation-policy.ts";
 import { parseRoleFile } from "../../../../packages/runtime/src/sessions/child-role-files.ts";
-import { caller, fixture, gate } from "./child-work.fixture.ts";
+import { caller, fixture, gate, laterAdmission } from "./child-work.fixture.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
 const settings = {
@@ -194,6 +194,59 @@ test("a Claude-style agent file loads with its tools, skills and model", async (
       offered.find((role) => role.roleId === "review")?.modelReference,
     );
   } finally {
+    await f.close();
+  }
+});
+
+test("least-used counts a busy account's children from another turn of the session", async () => {
+  const hold = gate<void>();
+  const two = {
+    ...settings,
+    delegation: {
+      ...policy,
+      maxBackground: 2,
+      maxDetached: 1,
+      allowedModels: [
+        { credentialReference: "acct-1", modelReference: "cheap", efforts: ["low"] as const },
+        { credentialReference: "acct-2", modelReference: "cheap", efforts: ["low"] as const },
+      ],
+    },
+  };
+  const seen: string[] = [];
+  const f = await fixture({
+    settings: two,
+    fallbacks: {
+      review: [
+        { credentialReference: "acct-1", modelReference: "cheap" },
+        { credentialReference: "acct-2", modelReference: "cheap" },
+      ],
+    },
+    execute: async (_admitted, role) => {
+      seen.push(role.credentialReference);
+      if (seen.length === 1) await hold.promise;
+      return done;
+    },
+  });
+  try {
+    // A detached child of the first turn keeps acct-1 busy after that turn ends.
+    await f.children.start({ ...f.start("a"), model: "cheap", detached: true }, caller, () => {});
+    f.children.stop(f.parent.execution.runId, true);
+    const later = await laterAdmission(f);
+    await f.children.start(
+      {
+        ...f.start("b"),
+        parentRunId: later.execution.runId,
+        expectedContextRevision: later.admission.sequence,
+        model: "cheap",
+        accountPool: "least-used",
+      },
+      caller,
+      () => {},
+    );
+    await f.children.join(later.execution.runId);
+    expect(seen).toEqual(["acct-1", "acct-2"]);
+  } finally {
+    hold.resolve();
     await f.close();
   }
 });

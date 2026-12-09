@@ -208,6 +208,8 @@ export type ChildWorkEffect =
       readonly parentRunId: string;
       readonly childRunId: string;
       readonly text?: string;
+      /** The caller awaits the revived child in this turn: it is not detached, and its result is not delivered again. */
+      readonly awaited?: true;
     }
   | {
       /** What an isolated child changed (`diff`), merging it into the workspace (`apply`), or dropping it (`discard`). */
@@ -311,8 +313,9 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
       );
     case "child.revive":
       return (
-        keys(value, ["kind", "parentRunId", "childRunId"], ["text"]) &&
+        keys(value, ["kind", "parentRunId", "childRunId"], ["text", "awaited"]) &&
         id(value["childRunId"]) &&
+        (value["awaited"] === undefined || value["awaited"] === true) &&
         (value["text"] === undefined ||
           (typeof value["text"] === "string" &&
             value["text"].trim().length > 0 &&

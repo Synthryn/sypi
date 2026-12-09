@@ -520,7 +520,8 @@ export async function delegate(
         occurrenceId,
         parentRunId,
         child,
-        revive: spawn?.revive !== false,
+        // An isolated child cannot be revived, so it is only flagged.
+        revive: spawn?.revive !== false && !task.isolate,
         settle: (id) => settle(host, occurrenceId, parentRunId, id),
       });
       if (probed.child !== child) {

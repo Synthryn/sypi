@@ -39,7 +39,7 @@ export interface ChildEntry {
   };
   /** Started with `background`: nobody awaits it, so its result is delivered to the session when it ends. */
   background?: boolean;
-  /** Started with `detached`, or revived: it keeps running after the turn that started it, and its result is delivered to the session. */
+  /** Started with `detached`, or revived without `awaited`: it keeps running after the turn that started it, and its result is delivered to the session. */
   detached?: boolean;
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
   worktree?: {
@@ -103,4 +103,6 @@ export interface ChildWorkHost {
   stop(runId: string, keepDetached?: boolean): void;
   /** Detached children of every run that have not finished. */
   detachedRunning(): number;
+  /** Every child this runtime still tracks: current runs and retained earlier turns of every session. */
+  everyChild(): Iterable<ChildEntry>;
 }

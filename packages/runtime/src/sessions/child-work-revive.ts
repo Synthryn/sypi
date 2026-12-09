@@ -10,14 +10,15 @@ export const REVIVE_PROMPT = "Continue where you stopped, and finish the task yo
 /**
  * Resumes a finished or stopped child as a new child record: a new admission of the same child
  * session, so its saved transcript is its history, under the role (model, tools, grants) it was first admitted with. It
- * runs detached, counts against the user's detached cap, and its result is delivered when it ends.
- * Only an explicit request calls this; nothing revives a child by itself.
+ * runs detached, counts against the user's detached cap, and its result is delivered when it ends,
+ * unless `awaited`: then the caller waits for it, it ends with the turn and nothing is delivered.
  */
 export async function reviveChild(
   host: ChildWorkHost,
   family: Family,
   entry: ChildEntry,
   text: string | undefined,
+  awaited = false,
 ): Promise<ChildWorkSnapshot> {
   const { delegation } = host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS;
   if (!delegation.revive)
@@ -29,7 +30,7 @@ export async function reviveChild(
     throw new EffectRefusal("revision-conflict", "the agent did not retire cleanly");
   if (entry.worktree)
     throw new EffectRefusal("not-authorized", "an isolated agent cannot be revived");
-  if (host.detachedRunning() >= Math.max(delegation.maxDetached, 1))
+  if (!awaited && host.detachedRunning() >= Math.max(delegation.maxDetached, 1))
     throw new EffectRefusal(
       "limit-exceeded",
       `detached agents are limited to ${Math.max(delegation.maxDetached, 1)} at once (subagents.maxDetached)`,
@@ -83,7 +84,7 @@ export async function reviveChild(
     controller: new AbortController(),
     attempted: new Set<string>(),
     done: { promise, resolve, reject },
-    detached: true,
+    ...(awaited ? {} : { detached: true as const }),
   };
   family.children.set(attempt.execution.runId, revived);
   family.keys.set(key, { fingerprint: "revive", entry: revived });

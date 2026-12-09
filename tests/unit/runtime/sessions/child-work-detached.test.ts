@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import type { ChildWorkSnapshot } from "../../../../packages/protocol/src/child-work-contract.ts";
 import { DEFAULT_CHILD_DELEGATION } from "../../../../packages/runtime/src/service/application/child-delegation-policy.ts";
 import type { ChildExecutionOutcome } from "../../../../packages/runtime/src/sessions/child-work.ts";
-import { caller, fixture, gate, response } from "./child-work.fixture.ts";
+import { caller, fixture, gate, laterTurn, response } from "./child-work.fixture.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
 const interrupted: ChildExecutionOutcome = {
@@ -25,21 +25,6 @@ const ends = () => {
   const next = gate<ChildWorkSnapshot>();
   return { next, deliver: (snapshot: ChildWorkSnapshot) => next.resolve(snapshot) };
 };
-/** A second turn of the same session: a new parent run the earlier turn's children answer to. */
-async function laterTurn(f: Awaited<ReturnType<typeof fixture>>, sessionId = "parent-session") {
-  const submitted = await f.runtime.submit({
-    scope: {
-      identity: { runtimeId: "runtime", historyId: "history", sessionId },
-      clientId: "user",
-      submissionId: `turn-${sessionId}-${Math.random()}`,
-    },
-    profileId: "profile",
-    message: { text: "next turn" },
-  });
-  if (submitted.status !== "admitted") throw new Error("turn admission failed");
-  f.children.bind(submitted, [{ kind: "core", id: "read" }]);
-  return submitted.execution.runId;
-}
 
 test("a detached worker outlives the turn that started it and delivers its result later", async () => {
   const release = gate<void>();
@@ -266,6 +251,46 @@ test("reviving is refused when subagents.revive is off", async () => {
     await expect(f.children.reviveByUser(worker.child.execution.runId)).rejects.toThrow(
       "subagents.revive",
     );
+  } finally {
+    await f.close();
+  }
+});
+
+test("an awaited revive ends with its caller's turn and is not delivered again; a plain one is", async () => {
+  const delivered: ChildWorkSnapshot[] = [];
+  const f = await fixture({
+    settings: settings(),
+    deliver: (snapshot) => delivered.push(snapshot),
+    execute: async () => done,
+  });
+  try {
+    const runId = f.parent.execution.runId;
+    const first = await f.children.start(f.start("a"), caller, () => {});
+    const id = first.child.execution.runId;
+    await f.children.join(runId);
+    const later = await laterTurn(f);
+    const awaited = await f.children.revive(
+      { kind: "child.revive", parentRunId: later, childRunId: id, text: "finish", awaited: true },
+      caller,
+      () => {},
+    );
+    await f.children.join(later);
+    expect(delivered).toEqual([]);
+    const next = await laterTurn(f);
+    // The awaited child runs in its own family, so wait until it is revivable again.
+    await vi.waitFor(() =>
+      f.children.revive(
+        {
+          kind: "child.revive",
+          parentRunId: next,
+          childRunId: awaited.child.execution.runId,
+          text: "and again",
+        },
+        caller,
+        () => {},
+      ),
+    );
+    await vi.waitFor(() => expect(delivered).toHaveLength(1));
   } finally {
     await f.close();
   }

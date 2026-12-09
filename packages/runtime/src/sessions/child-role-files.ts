@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, join, sep } from "node:path";
 import type { ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
+import { isDeniedPath } from "../tools/denied-paths.ts";
 import { isDeepStrictEqual } from "node:util";
 
 const MAX_FILES = 32;
@@ -63,14 +64,17 @@ const list = (value: string | undefined): string[] =>
 /**
  * The role with each named skill's SKILL.md (frontmatter dropped) appended to its instructions.
  * Skills live beside the agents folder, as `.claude/agents` sits beside `.claude/skills`; a missing
- * or oversized skill is skipped, so a file never reads outside that folder.
+ * or oversized skill is skipped, as is one that resolves outside the skills folder (a symlink) or
+ * sits on a denied path, so a file never reads outside that folder.
  */
 function withSkills(role: RoleFile, dir: string): RoleFile {
   const parts = (role.skills ?? []).flatMap((skill) => {
     if (!NAME.test(skill)) return [];
     try {
-      const path = join(dir, "..", "skills", skill, "SKILL.md");
-      const info = lstatSync(path);
+      const root = realpathSync(join(dir, "..", "skills"));
+      const path = realpathSync(join(root, skill, "SKILL.md"));
+      if (!path.startsWith(root + sep) || isDeniedPath(path)) return [];
+      const info = statSync(path);
       if (!info.isFile() || info.size > SKILL_BYTES) return [];
       const body = readFileSync(path, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/u, "");
       return [`Skill ${skill}:\n${body.trim()}`];
@@ -99,6 +103,7 @@ export function readRoleFiles(dirs: readonly string[]): readonly RoleFile[] {
     for (const name of names) {
       try {
         const path = join(dir, name);
+        if (isDeniedPath(path)) continue;
         if (!statSync(path).isFile() || statSync(path).size > MAX_BYTES) continue;
         const role = parseRoleFile(path, readFileSync(path, "utf8"));
         if (role !== undefined && !found.has(role.name))

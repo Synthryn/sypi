@@ -42,7 +42,7 @@ export async function startChild(
   // The model and effort a spawn asks for come only from the user's approved list, under the cap.
   const picked = pickSpawnModel(delegation, effect, {
     load: (ref, strategy) =>
-      [...family.children.values()].filter(
+      [...host.everyChild()].filter(
         (entry) =>
           entry.snapshot.role.credentialReference === ref.credentialReference &&
           entry.snapshot.role.modelReference === ref.modelReference &&
@@ -51,7 +51,7 @@ export async function startChild(
     // An account whose binding is gone (signed out) is skipped, as in account routing.
     usable: (ref) => {
       try {
-        host.input.validateRole?.({ ...offeredRole, ...ref });
+        host.input.validateRole?.({ ...offeredRole, ...ref, effort: effect.effort ?? null });
         return true;
       } catch {
         return false;
