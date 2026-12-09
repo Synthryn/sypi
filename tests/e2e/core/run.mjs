@@ -200,7 +200,10 @@ async function worker() {
   try {
     while (!stopped && queue.length > 0) {
       await memoryGuard();
-      const { scenario, index } = queue.shift();
+      // Other workers take from the queue while this one waits on memory.
+      const next = queue.shift();
+      if (next === undefined) break;
+      const { scenario, index } = next;
       const t0 = Date.now();
       let result;
       try {
