@@ -5,6 +5,23 @@ import { INSTRUCTIONS, NAME, openPage, retype, row } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
 describe("draft rules", () => {
+  it("opens the grants view on a tap of the Permissions row, with no key after it", async () => {
+    const m = await mountProfiles(testAdmin());
+    await openPage(m);
+    await m.keys("{Tab}");
+    await m.keys("{ArrowDown}".repeat(60));
+    const at = m
+      .frame()
+      .split("\n")
+      .findIndex((line) => line.includes("Permissions"));
+    expect(at, m.frame()).toBeGreaterThan(-1);
+    const column = (m.frame().split("\n")[at] ?? "").indexOf("Permissions") + 1;
+    await m.view.user.pointer({ row: at, column, action: "down" });
+    await m.view.user.pointer({ row: at, column, action: "up" });
+    await m.settle();
+    expect(m.frame()).toContain("Refresh grants");
+  }, 60_000);
+
   it("reads the catalog again when the runtime attaches after the page opened on the stand-in", async () => {
     const listeners = new Set<() => void>();
     const admin = testAdmin();

@@ -93,7 +93,11 @@ function RowLine({
       data-testid={`profile-editor-row-${testIdKey(row.id)}`}
       className={`flex flex-row gap-2 ${columns < config.responsive.narrowColumns ? "" : "px-2"} ${selected ? "bg-selected" : ""} rounded-row`}
       // A pointer handler, not `onClick`: a press that is no click target never takes focus off the page's field.
-      onPointerDown={() => page.selectRow(index)}
+      // The grants row only opens another view, so a tap opens it: a phone has no Enter to follow the tap with.
+      onPointerDown={() => {
+        page.selectRow(index);
+        if (row.kind === "grants") void page.enter();
+      }}
     >
       <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
       <span
