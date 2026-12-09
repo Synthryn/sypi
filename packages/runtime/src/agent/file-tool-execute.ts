@@ -37,6 +37,7 @@ import {
   argumentsObject,
   capturedCommandCall,
 } from "./file-tool-prepare.ts";
+import { gateToolCall, toolApprovalActive } from "./tool-approval.ts";
 import {
   type AdmittedSubmission,
   type FileTurnToolResult,
@@ -347,11 +348,18 @@ async function runBatchCalls(
         toolResults: Object.freeze(toolResults),
       };
     }
+    // The one admission point for every tool call: core, plugin and MCP calls all run through here.
+    const gated = await gateToolCall(call, commandExecutor, requestId, signal);
+    if (gated !== undefined) {
+      toolResults.push(Object.freeze({ callId: call.callId, result: gated }));
+      continue;
+    }
     if (
       parallelReads &&
       isOverlapping(call) &&
       !overlapped.has(call.callId) &&
-      !hasRequestTransforms(admitted, "tool.before_effect")
+      !hasRequestTransforms(admitted, "tool.before_effect") &&
+      !toolApprovalActive()
     ) {
       let end = index;
       while (end < calls.length && isOverlapping(calls[end] as FileToolCall)) end += 1;

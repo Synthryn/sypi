@@ -25,6 +25,11 @@ import {
   setCommandTimeoutMax,
 } from "./sessions/command-policy.ts";
 import { setParallelReads } from "./agent/file-tool-execute.ts";
+import {
+  setToolApproval,
+  TOOL_APPROVAL_MODES,
+  type ToolApprovalMode,
+} from "./agent/tool-approval.ts";
 import { setGlobLimits } from "./tools/glob.ts";
 import { setListMaxEntries } from "./tools/directory-tree.ts";
 import { checkNetworkProxySetting } from "./network-proxy.ts";
@@ -68,6 +73,7 @@ export interface RuntimeTuning {
   readonly readMaxBytes?: number;
   readonly searchExcludes?: readonly string[];
   readonly deniedPaths?: readonly string[];
+  readonly toolApproval?: readonly string[];
   readonly withholdTools?: readonly string[];
   /** When not empty, the only withholdable tools offered; the rest are withheld. */
   readonly allowTools?: readonly string[];
@@ -158,6 +164,7 @@ const LISTS = [
   "deniedPaths",
   "withholdTools",
   "toolLoopExempt",
+  "toolApproval",
 ] as const;
 
 function proxySettingValid(value: string): boolean {
@@ -244,6 +251,15 @@ export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | und
 /** Installs the process-wide settings; the per-run limits travel through `tuningCommandLimits` and `tuningJobLimits`. */
 export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cwd()): void {
   setDeniedPaths(tuning.deniedPaths ?? [], workspace);
+  setToolApproval(
+    (tuning.toolApproval ?? []).flatMap((entry) => {
+      const at = entry.lastIndexOf("=");
+      const mode = entry.slice(at + 1);
+      return at > 0 && TOOL_APPROVAL_MODES.includes(mode)
+        ? [{ glob: entry.slice(0, at), mode: mode as ToolApprovalMode }]
+        : [];
+    }),
+  );
   if (tuning.commandEnvPass !== undefined) setCommandEnvironmentPass(tuning.commandEnvPass);
   setCommandEnvSettings({
     nonInteractive: tuning.commandNonInteractive ?? true,

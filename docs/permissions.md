@@ -343,6 +343,24 @@ cannot empty it. The runtime reads it at start.
   allowed to run can still reach a denied path by an absolute argument or a script. Pair it with
   the command deny list or an OS sandbox when that matters.
 
+## Tool approval rules
+
+`tools.approval` (Settings, Grants, empty by default) is a comma-separated list of `glob=mode`
+entries that decide, per tool, whether a call is refused or needs your approval. With no entries
+nothing changes. Like `permissions.deniedPaths` it is a sensitive setting: only your own files set
+it, and the runtime reads it at start.
+
+- **Names.** A built-in tool by its name (`command`, `read`, `write`, `edit`, `search`,
+  `workspace_search`, ...), an MCP tool as `mcp.<server>.<tool>`, a plugin tool as
+  `<package>.<tool>`. `*` and `?` are wildcards (`mcp.*`, `github.*`).
+- **Modes.** `deny` refuses the call and tells the model the tool is set to deny. `ask` asks you
+  before each call, even for a tool that would not ask; with no one to ask, the call is refused.
+  `allow` changes nothing: it never skips a safety refusal, the denied paths, the command rules or
+  an approval the call already needs, and it does not make a call skip your approval mode.
+- **Which rule.** The rule with the most literal characters wins; on a tie the later entry wins
+  (`*=ask,read=allow` asks for everything but `read`).
+- **Commands.** `command` keeps its own approval; `ask` adds nothing there, `deny` refuses it.
+
 ## Command safety
 
 Four rules sit in front of the command approval modes. The runtime applies them to the command and

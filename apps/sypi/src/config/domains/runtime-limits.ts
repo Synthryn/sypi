@@ -11,6 +11,7 @@ import { isRecord } from "../files.ts";
 import { commandSafetyTuning } from "./command-safety.ts";
 import { networkProxyTuning } from "./network-proxy.ts";
 import { deniedPathsTuning } from "./denied-paths.ts";
+import { toolApprovalTuning } from "./tool-approval.ts";
 import {
   jobsAutoBackground,
   jobsAutoDeliver,
@@ -330,6 +331,7 @@ export function runtimeTuning(
     ...commandSafetyTuning(get),
     ...networkProxyTuning(get),
     ...deniedPathsTuning(get),
+    ...toolApprovalTuning(get),
     ...turnGuardTuning(get),
     ...toolsTuning(get),
     ...promptKnobsTuning(get),
