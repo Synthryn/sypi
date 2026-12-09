@@ -208,6 +208,8 @@ def ingest(data):
     csi = data.rfind(b"\x1b[")
     if csi >= 0 and re.fullmatch(rb"\x1b\[[0-9;?>=$]*", data[csi:]):
         data, carry = data[:csi], data[csi:] + carry
+    elif data.endswith(b"\x1b"):  # a read can end between ESC and "[": the mode scan above never sees that sequence whole
+        data, carry = data[:-1], b"\x1b" + carry
     pos = 0
     for m in TOKEN.finditer(data):
         text = m.group(0)
