@@ -119,6 +119,31 @@ function historyKey(provider: string): "input" | "contents" | "messages" {
 export const modelReadsImages = (journal: OpenJournal, model: string): boolean | undefined =>
   hosts.get(journal)?.readsImages?.(model);
 
+/** Whether a snapcompact checkpoint reaches the model as its stored source text rather than as frames; projection and preflight share this. */
+export const projectsSnapSource = (
+  journal: OpenJournal,
+  model: string | undefined,
+  imageInput: ContextSettings["imageInput"],
+): boolean =>
+  imageInput === "withhold" || (model !== undefined && modelReadsImages(journal, model) === false);
+
+/** Unknown model limits: the most prior snapcompact source a summary prompt embeds. */
+const UNKNOWN_PRIOR_SOURCE_BYTES = 200_000;
+
+/** The newest part of a prior snapcompact source that fits a quarter of the summarising model's input window, with the cut marked. */
+function boundedPriorSource(source: string, limits: ModelContextLimits, reserve: number): string {
+  const tokens = withReserve(limits, reserve);
+  const window = tokens.maxInputTokens ?? tokens.contextWindow;
+  const budget = window === null ? UNKNOWN_PRIOR_SOURCE_BYTES : Math.floor((window * 3) / 4);
+  const bytes = Buffer.from(source);
+  if (bytes.length <= budget) return source;
+  const tail = bytes
+    .subarray(bytes.length - budget)
+    .toString()
+    .replace(/^\uFFFD+/u, "");
+  return `[older history cut: ${bytes.length - Buffer.byteLength(tail)} bytes omitted; newest part follows]\n${tail}`;
+}
+
 /** The storage bound of a snapcompact checkpoint's text, less room for the escaping the source needs. */
 const MAX_SNAP_BYTES = 900_000;
 
@@ -250,7 +275,10 @@ export async function preflightCompaction(input: {
     records: cut.records.length,
     bytes: cut.records.reduce((bytes, record) => bytes + recordBytes(record), 0),
   };
-  let credit = frameCredit(cut.checkpoint?.text ?? "", cut.checkpoint?.plan.method ?? "");
+  // Frames are only credited when they are what the request carries; the text path carries the source in full.
+  let credit = projectsSnapSource(journal, model, settings.imageInput)
+    ? 0
+    : frameCredit(cut.checkpoint?.text ?? "", cut.checkpoint?.plan.method ?? "");
   const assess = (body: ControlObject) =>
     assessBody({
       settings,
@@ -503,7 +531,7 @@ export async function preflightCompaction(input: {
         delete summaryBody["tools"];
         delete summaryBody["toolConfig"];
         delete summaryBody["tool_choice"];
-        const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? (checkpointSource(cut.checkpoint.text) ?? "[earlier history is held as images and cannot be summarized]") : cut.checkpoint.text}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
+        const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? (priorSource === undefined ? "[earlier history is held as images and cannot be summarized]" : boundedPriorSource(priorSource, limits, settings.reserveTokens)) : cut.checkpoint.text}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
         summaryBody[key] =
           provider === "generate-content"
             ? [{ role: "user", parts: [{ text: prompt }] }]

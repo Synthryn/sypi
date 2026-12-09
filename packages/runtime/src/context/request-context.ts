@@ -66,7 +66,7 @@ import {
   bedrockHistory,
   chatCompletionsHistory,
 } from "./request-native-history.ts";
-import { derivedContextItem, modelReadsImages } from "./compaction.ts";
+import { derivedContextItem, projectsSnapSource } from "./compaction.ts";
 import { checkpointSource, derivedFramesItem } from "./snapcompact.ts";
 import { prunedRecords } from "./prune.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
@@ -694,14 +694,14 @@ export async function captureProviderRequestContext(input: {
   }
   if (cut.checkpoint) {
     const { checkpoint } = cut;
-    const withhold =
-      contextSettings(input.admitted.admission.profile.profile.sections.context?.values ?? {})
-        .imageInput === "withhold";
+    const { imageInput } = contextSettings(
+      input.admitted.admission.profile.profile.sections.context?.values ?? {},
+    );
+    const withhold = imageInput === "withhold";
     // A model that cannot read the frames gets the history they hold as text instead.
     const source =
       checkpoint.plan.method === "snapcompact" &&
-      (withhold ||
-        (input.model !== undefined && modelReadsImages(input.journal, input.model) === false))
+      projectsSnapSource(input.journal, input.model, imageInput)
         ? checkpointSource(checkpoint.text)
         : undefined;
     history.unshift(

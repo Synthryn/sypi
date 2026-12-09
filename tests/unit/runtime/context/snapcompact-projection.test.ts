@@ -2,7 +2,12 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { bindCompactionHost } from "../../../../packages/runtime/src/context/compaction.ts";
+import {
+  bindCompactionHost,
+  preflightCompaction,
+  type CompactionOffer,
+  type ContextReadback,
+} from "../../../../packages/runtime/src/context/compaction.ts";
 import { captureProviderRequestContext } from "../../../../packages/runtime/src/context/request-context.ts";
 import {
   checkpointSource,
@@ -31,7 +36,17 @@ const frame = (renderFrames(SOURCE, 512, 1) as string[])[0] as string;
 async function withCheckpoint(
   text: string,
   readsImages: boolean,
-  run: (context: Record<string, unknown>) => void,
+  run: (
+    context: Record<string, unknown>,
+    ctx: {
+      readonly journal: Awaited<ReturnType<typeof openJournal>>;
+      readonly admitted: Parameters<typeof captureProviderRequestContext>[0]["admitted"];
+      readonly cut: Parameters<typeof preflightCompaction>[0]["cut"];
+      readonly publishes: ContextReadback[];
+      readonly offers: CompactionOffer[];
+    },
+  ) => void | Promise<void>,
+  options: { readonly contextWindow?: number | null } = {},
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-snap-projection-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
@@ -78,16 +93,21 @@ async function withCheckpoint(
     });
     await journal.conversation.completeSubmission(scope("current"));
     await say("next");
+    const publishes: ContextReadback[] = [];
+    const offers: CompactionOffer[] = [];
     bindCompactionHost(journal, {
       limits: () => ({
-        contextWindow: null,
+        contextWindow: options.contextWindow ?? null,
         maxInputTokens: null,
         maxOutputTokens: null,
         source: "unknown",
       }),
       readsImages: () => readsImages,
-      publish: () => undefined,
-      decide: async () => "decline",
+      publish: (state) => void publishes.push(state),
+      decide: async (offer) => {
+        offers.push(offer);
+        return "once";
+      },
     });
     const admitted = {
       admission: {
@@ -119,7 +139,7 @@ async function withCheckpoint(
       apiKey: "sk-zz-9f3",
       model: "m",
     });
-    run(context.fields);
+    await run(context.fields, { journal, admitted, cut: context.cut, publishes, offers });
   } finally {
     await journal.close();
     rmSync(root, { recursive: true, force: true });
@@ -162,4 +182,76 @@ it("frame credit needs a snapcompact checkpoint and a real PNG, and malformed ma
     0,
   );
   expect(frameCredit("<attachment-image>", "summary")).toBe(0);
+});
+
+/** A PNG-looking frame of `side` pixels padded to `bytes` of base64: cheap for a model to read, large on the wire. */
+const bulkyFrame = (side: number, bytes: number): string => {
+  const header = Buffer.alloc(24);
+  Buffer.from("89504e470d0a1a0a", "hex").copy(header);
+  header.writeUInt32BE(side, 16);
+  return Buffer.concat([header, Buffer.alloc(Math.floor((bytes * 3) / 4))]).toString("base64");
+};
+
+const preflightWith = (
+  ctx: Parameters<Parameters<typeof withCheckpoint>[2]>[1],
+  text: string,
+  summarize: (body: Record<string, unknown>) => void = () => undefined,
+) =>
+  preflightCompaction({
+    journal: ctx.journal,
+    admitted: ctx.admitted,
+    cut: ctx.cut,
+    provider: "responses",
+    model: "m",
+    body: { input: [{ role: "user", content: text }] },
+    outputReserve: 0,
+    summarize: async (body) => {
+      summarize(body);
+      return { text: "SUMMARY", completed: true };
+    },
+    project: async () => ({ input: [{ role: "user", content: "short" }] }),
+    rebuild: async () => ({ input: [{ role: "user", content: "short" }] }),
+  });
+
+it("preflight credits frames only for a model that reads them; a text-only model is over capacity", async () => {
+  const text = framesText([bulkyFrame(512, 400_000)], "1", SOURCE);
+  const triggers: Record<string, string | undefined> = {};
+  for (const reads of [true, false])
+    await withCheckpoint(
+      text,
+      reads,
+      async (_fields, ctx) => {
+        await preflightWith(ctx, text).catch(() => undefined);
+        triggers[String(reads)] = ctx.publishes[0]?.capacity.trigger;
+      },
+      { contextWindow: 100_000 },
+    );
+  expect(triggers["true"]).toBe("none");
+  expect(["known-overflow", "estimated-overflow"]).toContain(triggers["false"]);
+});
+
+it("a summary over a snapcompact embeds a bounded newest tail of a huge stored source, a small one whole", async () => {
+  const prompts: string[] = [];
+  const run = async (source: string) => {
+    const text = framesText([frame], "1", source);
+    await withCheckpoint(
+      text,
+      true,
+      async (_fields, ctx) => {
+        await preflightWith(ctx, "x".repeat(150_000), (body) =>
+          prompts.push(JSON.stringify(body)),
+        ).catch(() => undefined);
+      },
+      { contextWindow: 20_000 },
+    );
+  };
+  await run(SOURCE);
+  const huge = `OLDEST-MARK ${"a".repeat(200_000)} NEWEST-MARK`;
+  await run(huge);
+  expect(prompts).toHaveLength(2);
+  expect(prompts[0]).toContain(SOURCE);
+  expect(prompts[1]).toContain("NEWEST-MARK");
+  expect(prompts[1]).toContain("older history cut");
+  expect(prompts[1]).not.toContain("OLDEST-MARK");
+  expect(prompts[1]?.length).toBeLessThan(40_000);
 });
