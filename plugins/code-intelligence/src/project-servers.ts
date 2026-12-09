@@ -67,7 +67,7 @@ export function readProjectServers(workspace: string): ProjectServers {
       );
       continue;
     }
-    out.servers[language] = { command, args: args as string[] };
+    out.servers[language] = { command, args };
   }
   return out;
 }
