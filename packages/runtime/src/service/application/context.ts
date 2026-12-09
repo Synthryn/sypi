@@ -524,6 +524,7 @@ export interface RuntimeContext {
   providerForRole: (
     profile: ResolvedProfile,
     role: ModelRole | undefined,
+    serviceTier?: string,
   ) => PrivateRuntimeProvider | undefined;
   childWorktrees: ChildWorktrees;
   worktreeLeftovers: Map<string, ChildWorktreeLeftover>;
@@ -572,6 +573,7 @@ export interface RuntimeContext {
     approvalSettingsForRequest: RuntimeCommandApprovalOptions,
     mcpTools?: readonly SelectedModelTool[],
     childSignal?: AbortSignal,
+    serviceTier?: string,
   ) => Promise<void>;
   packageSubmissions: Map<
     string,

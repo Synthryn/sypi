@@ -17,7 +17,7 @@ export interface Configuration {
   readonly completionProbe: boolean;
   /** Spread children over the user's approved accounts of their model; `undefined` is off. */
   readonly accountPool: AccountPool | undefined;
-  /** Per role: the model, effort and account pool its children run on. */
+  /** Per role: the model, effort, account pool and service tier its children run on. */
   readonly roleOverrides: Readonly<Record<string, RoleOverride>>;
 }
 

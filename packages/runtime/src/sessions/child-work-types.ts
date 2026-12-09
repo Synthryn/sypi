@@ -43,6 +43,8 @@ export interface ChildEntry {
   background?: boolean;
   /** Started with `detached`, or revived without `awaited`: it keeps running after the turn that started it, and its result is delivered to the session. */
   detached?: boolean;
+  /** The service tier the spawn asked for; every attempt's requests carry it where the model takes one. */
+  serviceTier?: string;
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
   worktree?: {
     readonly tree: ChildWorktree;
@@ -70,6 +72,7 @@ export interface ChildWorkOwnerOptions {
     admitted: Admitted,
     role: ChildRoleBinding,
     signal: AbortSignal,
+    serviceTier?: string,
   ) => Promise<ChildExecutionOutcome>;
   readonly publish: (snapshot: ChildWorkSnapshot) => void;
   /** Hands a finished background child's result to its parent session; nobody awaits such a child. */

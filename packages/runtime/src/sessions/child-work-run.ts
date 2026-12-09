@@ -147,10 +147,20 @@ export async function executeChild(
             entry.current = use;
             entry.attempted.add(keyOf(use));
             if (use === entry.snapshot.role)
-              return host.input.execute(entry.admitted, use, entry.controller.signal);
+              return host.input.execute(
+                entry.admitted,
+                use,
+                entry.controller.signal,
+                entry.serviceTier,
+              );
             const retry = await readmit(host, family, entry, use);
             await moveQueue(host, retry, "running");
-            const attempted = await host.input.execute(retry, use, entry.controller.signal);
+            const attempted = await host.input.execute(
+              retry,
+              use,
+              entry.controller.signal,
+              entry.serviceTier,
+            );
             await moveQueue(
               host,
               retry,

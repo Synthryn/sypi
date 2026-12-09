@@ -1,4 +1,5 @@
 import { isToolTarget } from "./plugin-turn-validation.ts";
+import { ALL_TIERS } from "./model-controls.ts";
 import { oneOf } from "./value-guards.ts";
 import type { EventHistoryIdentity } from "./event-contract.ts";
 import type { ExecutionIdentity } from "./handshake-contract.ts";
@@ -178,6 +179,8 @@ export type ChildWorkEffect =
       readonly model?: string;
       /** An effort approved for `model`, at or under the user's cap. */
       readonly effort?: string;
+      /** A service tier for this child's requests (a model that does not take it ignores it). */
+      readonly serviceTier?: string;
       /**
        * With `model` on several of the user's approved accounts, spread children over them:
        * `round-robin` picks the account with the fewest children started this session,
@@ -279,11 +282,12 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
             "task",
             "context",
           ],
-          ["isolation", "model", "effort", "background", "detached", "accountPool"],
+          ["isolation", "model", "effort", "background", "detached", "accountPool", "serviceTier"],
         ) &&
         (value["isolation"] === undefined || value["isolation"] === "worktree") &&
         (value["model"] === undefined || id(value["model"])) &&
         (value["effort"] === undefined || id(value["effort"])) &&
+        (value["serviceTier"] === undefined || oneOf(ALL_TIERS, value["serviceTier"])) &&
         (value["accountPool"] === undefined ||
           oneOf(["round-robin", "least-used"], value["accountPool"])) &&
         (value["background"] === undefined || value["background"] === true) &&

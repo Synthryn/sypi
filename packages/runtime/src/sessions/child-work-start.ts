@@ -5,6 +5,7 @@ import type {
   ChildWorkRef,
   ChildWorkSnapshot,
 } from "../../../protocol/src/child-work-contract.ts";
+import { ALL_TIERS } from "../../../protocol/src/model-controls.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
 import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
 import {
@@ -65,6 +66,11 @@ export async function startChild(
     },
   });
   if ("refusal" in picked) throw new EffectRefusal("not-authorized", picked.refusal);
+  if (effect.serviceTier !== undefined && !ALL_TIERS.includes(effect.serviceTier))
+    throw new EffectRefusal(
+      "not-authorized",
+      `service tier ${effect.serviceTier} is unknown (one of ${ALL_TIERS.join(", ")})`,
+    );
   const role = picked.binding
     ? { ...offeredRole, ...picked.binding, effort: picked.effort ?? null }
     : offeredRole;
@@ -176,6 +182,7 @@ export async function startChild(
     done: { promise, resolve: resolveDone, reject: rejectDone },
     ...(tree ? { worktree: { tree, state: "active" as const } } : {}),
     ...(effect.background === true ? { background: true } : {}),
+    ...(effect.serviceTier === undefined ? {} : { serviceTier: effect.serviceTier }),
     ...(effect.detached === true ? { detached: true } : {}),
   };
   family.children.set(child.execution.runId, entry);

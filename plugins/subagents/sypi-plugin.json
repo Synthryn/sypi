@@ -497,7 +497,7 @@
       "kind": "text",
       "maxLength": 1000,
       "label": "Per-role model",
-      "help": "role=model effort pool; ... e.g. scout=gpt-5-mini low least-used. The model must be in subagents.allowedModels; a model named on the call wins."
+      "help": "role=model effort pool tier:name; e.g. scout=gpt-5-mini low least-used tier:flex. Model must be in subagents.allowedModels; a call's model wins. Tiers: auto, default, flex, priority, standard_only, fast; a model without it ignores it."
     }
   ]
 }

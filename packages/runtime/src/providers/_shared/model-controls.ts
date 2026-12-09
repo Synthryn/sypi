@@ -231,16 +231,30 @@ export function contextWindowNotice(
     : `[SyPi warning] Context window not applied for ${provider.selection.model}: ${refused}.\n`;
 }
 
+/** The tuning with one model's tier set to `tier`; a model that does not take it still ignores it. */
+function tuningWithTier(
+  tuning: RequestTuning | undefined,
+  model: string,
+  tier: string | undefined,
+): RequestTuning | undefined {
+  return tier === undefined
+    ? tuning
+    : { ...tuning, modelTiers: { ...tuning?.modelTiers, [model]: tier } };
+}
+
 /**
  * Lays the person's sampling, tier and routing choices over every request the provider sends, only
  * in the fields its dialect takes; with nothing to send the provider is returned as it is.
  */
 export function withRequestTuning(
   provider: PrivateRuntimeProvider,
-  tuning: RequestTuning | undefined,
+  sessionTuning: RequestTuning | undefined,
   /** The largest window the provider says the model supports, when it said. */
   supportedWindow: (model: string) => number | null | undefined = () => undefined,
+  /** A tier this provider's requests use in place of the session's (a child's own). */
+  serviceTier?: string,
 ): PrivateRuntimeProvider {
+  const tuning = tuningWithTier(sessionTuning, provider.selection.model, serviceTier);
   const { window } = chosenContextWindow(provider, tuning, supportedWindow);
   // Anthropic's own account takes a window above the standard one only through this beta; the
   // choice is only accepted there when the model has a larger window to turn on.

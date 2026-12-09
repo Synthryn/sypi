@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { delegate, parseTasks, type DelegateHost } from "../src/delegate.ts";
+import { configuration } from "../src/config.ts";
 import { parseOverrides } from "../src/overrides.ts";
 import { stoppedEarly } from "../src/probe.ts";
 
@@ -168,4 +169,22 @@ it("parses and rejects role overrides", () => {
   });
   expect(() => parseOverrides("a")).toThrow("role=model");
   expect(() => parseOverrides("a=m n")).toThrow("two models");
+});
+
+it("a role's tier rides its child.start without a model; other roles inherit", async () => {
+  const tiered = fakeHost({ a: "Done." }, ["a"]);
+  await run(tiered.host, "root-t1", { roleOverrides: "general=tier:priority" });
+  expect(spawned(tiered.effects)).toMatchObject({ serviceTier: "priority" });
+  expect(spawned(tiered.effects)).not.toHaveProperty("model");
+  const other = fakeHost({ a: "Done." }, ["a"]);
+  await run(other.host, "root-t2", { roleOverrides: "scout=tier:priority" });
+  expect(spawned(other.effects)).not.toHaveProperty("serviceTier");
+});
+
+it("parses a tier token and refuses an unknown tier", () => {
+  expect(parseOverrides("a=m low tier:flex")).toEqual({
+    a: { model: "m", effort: "low", serviceTier: "flex" },
+  });
+  expect(() => parseOverrides("a=tier:turbo")).toThrow("not a service tier");
+  expect(() => configuration({ roleOverrides: "a=tier:turbo" })).toThrow("roleOverrides");
 });

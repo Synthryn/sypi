@@ -97,6 +97,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     approvalSettingsForRequest: RuntimeCommandApprovalOptions,
     mcpTools?: readonly SelectedModelTool[],
     childSignal?: AbortSignal,
+    serviceTier?: string,
   ): Promise<void> {
     if (ctx.generatedConversationProfiles.has(current.execution.profileId))
       registerPrivateConversationOrigin(admitted, {
@@ -223,7 +224,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           ctx.providerForRole(admittedProfile, asked)?.selection.model ?? "",
         ),
     });
-    const rolled = ctx.providerForRole(admittedProfile, turnRole);
+    const rolled = ctx.providerForRole(admittedProfile, turnRole, serviceTier);
     const fallback = ctx.modelFallback;
     const submissionKey = admitted.admission.scope.submissionId;
     const sessionKey = current.identity.sessionId;
@@ -254,10 +255,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         standIn.modelReference,
         ctx.providers,
       );
+    const windowOf = (model: string) => ctx.accounts.supportedWindow(model);
     const selectedProvider = standInProvider
-      ? withRequestTuning(standInProvider, ctx.requestTuning, (model) =>
-          ctx.accounts.supportedWindow(model),
-        )
+      ? withRequestTuning(standInProvider, ctx.requestTuning, windowOf, serviceTier)
       : rolled;
     // A bound vision model that is gone must not hand the images to a model that cannot read them.
     const roleGone =

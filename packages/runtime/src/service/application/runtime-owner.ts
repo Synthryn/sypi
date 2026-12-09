@@ -134,7 +134,11 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.requestTuning = undefined;
 
   /** The role's provider, else the profile's own; both come from the admitted profile alone. */
-  const providerForRole = (profile: ResolvedProfile, role: ModelRole | undefined) => {
+  const providerForRole = (
+    profile: ResolvedProfile,
+    role: ModelRole | undefined,
+    serviceTier?: string,
+  ) => {
     const policy = ctx.modelFallback.policy;
     if (isLocalRole(policy, role) && role !== undefined) {
       // A local-only role is its own bound local server or nothing: never the profile's model, never a followed role.
@@ -163,7 +167,12 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     );
     return (
       routed &&
-      withRequestTuning(routed, ctx.requestTuning, (model) => ctx.accounts.supportedWindow(model))
+      withRequestTuning(
+        routed,
+        ctx.requestTuning,
+        (model) => ctx.accounts.supportedWindow(model),
+        serviceTier,
+      )
     );
   };
   ctx.providerForRole = providerForRole;
@@ -283,7 +292,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
         }
       }
     },
-    execute: async (admitted, role, signal) => {
+    execute: async (admitted, role, signal, serviceTier) => {
       const childSession = initialSession(
         ctx.stateDirectory,
         {
@@ -414,6 +423,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
           family.approval,
           childTools,
           signal,
+          serviceTier,
         );
       } finally {
         releaseChildTools?.();
