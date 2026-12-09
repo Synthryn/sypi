@@ -107,7 +107,7 @@ const RANGES = {
   askMaxCandidates: [5, 100],
   askMaxBytes: [65536, 67108864],
   askBudgetSeconds: [2, 120],
-  askModelCalls: [1, 3],
+  askModelCalls: [1, 2],
   diagnosticsFixMaxFiles: [1, 10],
 } as const;
 type Ranged = keyof typeof RANGES;

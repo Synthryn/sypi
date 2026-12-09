@@ -2254,7 +2254,7 @@
       "label": "Ask: fast-model calls",
       "help": "Most fast-model calls per question: 1 only ranks (keywords come from the question's own words), 2 also asks the model for keywords.",
       "min": 1,
-      "max": 3,
+      "max": 2,
       "default": 2
     },
     {

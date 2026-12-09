@@ -57,6 +57,14 @@ const PRIVATE = [
   ".gnupg",
   ".npmrc",
   ".netrc",
+  ".envrc",
+  ".git-credentials",
+  ".pypirc",
+  ".kube/",
+  ".azure/",
+  ".config/gcloud/",
+  ".docker/config.json",
+  "*.tfstate*",
 ];
 const SOURCE = new Map<string, string>();
 for (const family of Object.values(FAMILIES))
@@ -190,7 +198,8 @@ export async function workspaceAsk(
   const order = files.toSorted(
     (a, b) =>
       (pathScore.get(b.path) ?? 0) - (pathScore.get(a.path) ?? 0) ||
-      Number(SOURCE.has(extname(b.path))) - Number(SOURCE.has(extname(a.path))),
+      Number(SOURCE.has(extname(b.path).toLowerCase())) -
+        Number(SOURCE.has(extname(a.path).toLowerCase())),
   );
   const patterns = keywords.map((word) => new RegExp(`\\b${escape(word)}\\b`, "iu"));
   let bytes = 0;
@@ -267,6 +276,7 @@ export async function workspaceAsk(
   let ranked: { candidate: Candidate; why: string }[] = candidates
     .slice(0, MAX_ANSWERS)
     .map((candidate) => ({ candidate, why: `${candidate.stage} match` }));
+  if (candidates.length > 0 && signal.aborted) throw new Error("Cancelled");
   if (candidates.length > 0 && calls < limits.askModelCalls && Date.now() < deadline) {
     const listing = candidates
       .map(

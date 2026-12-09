@@ -24,6 +24,10 @@ beforeAll(() => {
   writeFileSync(join(workspace, ".gitignore"), "build\n");
   writeFileSync(join(workspace, "build/old.ts"), "export function computeRetryDelayOld() {}\n");
   writeFileSync(join(workspace, ".env"), "RETRY_TOKEN=1\n");
+  writeFileSync(join(workspace, ".envrc"), "export RETRY_TOKEN=1\n");
+  writeFileSync(join(workspace, "terraform.tfstate.backup"), '{"retry": 1}\n');
+  mkdirSync(join(workspace, ".kube"));
+  writeFileSync(join(workspace, ".kube/config"), "retry: token\n");
   writeFileSync(join(workspace, "notes.md"), "We retry failed requests.\n");
   symlinkSync("/etc", join(workspace, "etc-link"));
 });
@@ -65,7 +69,7 @@ it("never lists ignored, private or symlinked files, but does list an ordinary o
   });
   const spans = result.rows.map((row) => row[0] ?? "");
   expect(spans).toContain("src/net/pace.ts:1");
-  expect(spans.some((span) => /build|\.env|etc-link/u.test(span))).toBe(false);
+  expect(spans.some((span) => /build|\.env|etc-link|tfstate|\.kube/u.test(span))).toBe(false);
 });
 
 it("returns partial results with a note when the byte budget runs out", async () => {
@@ -103,4 +107,46 @@ it("registers code.ask only when the ask setting is on", () => {
   expect(ids(true)).toContain(ASK_TOOL);
   expect(limitsOf(null).ask).toBe(false);
   expect(limitsOf({ ask: true }).ask).toBe(true);
+});
+
+it("makes no ranking call once cancelled, and ranks when it is not", async () => {
+  const run = async (cancel: boolean) => {
+    const controller = new AbortController();
+    const prompts: string[] = [];
+    const host: AskHost = {
+      ask: async (prompt) => {
+        prompts.push(prompt);
+        if (cancel) controller.abort();
+        return prompt.startsWith("List up to") ? '["greet"]' : '[{"n":1,"why":"x"}]';
+      },
+    };
+    const outcome = await workspaceAsk(
+      workspace,
+      "where is greet",
+      host,
+      DEFAULT_LIMITS,
+      controller.signal,
+    ).then(
+      () => "done",
+      (error: Error) => error.message,
+    );
+    return { outcome, prompts };
+  };
+  const cancelled = await run(true);
+  expect(cancelled.outcome).toBe("Cancelled");
+  expect(cancelled.prompts.some((prompt) => prompt.startsWith("Question about"))).toBe(false);
+  const free = await run(false);
+  expect(free.outcome).toBe("done");
+  expect(free.prompts.some((prompt) => prompt.startsWith("Question about"))).toBe(true);
+});
+
+it("offers the model no more candidates than the cap", async () => {
+  const prompts: string[] = [];
+  const count = async (askMaxCandidates: number) => {
+    prompts.length = 0;
+    await ask(model(["function"], prompts), { askMaxCandidates });
+    return (prompts.at(-1)?.match(/^\d+\. /gmu) ?? []).length;
+  };
+  expect(await count(1)).toBe(1);
+  expect(await count(30)).toBeGreaterThan(1);
 });

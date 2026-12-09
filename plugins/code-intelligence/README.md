@@ -191,9 +191,11 @@ declarations whose name parts match (so `retry` finds `computeRetryDelay`). The 
 result is a table (`span` as `path:line`, `why`) of at most ten places, best first. With `askModelCalls` of 2 (default)
 the model also extracts the keywords; 1 only ranks. If the model cannot answer, results are ordered by match score
 and the summary says so. Budgets: `askMaxCandidates` (30), `askMaxBytes` (4 MiB read), `askBudgetSeconds` (30) and
-`askModelCalls` (2); a search that runs out of one returns what it has and names the budget. Only workspace files
+`askModelCalls` (1-2, default 2); a search that runs out of one returns what it has and names the budget. Only workspace files
 are read; `node_modules`, `.git`, symlinks, root `.gitignore` patterns (no negation or nested files), files over
-`maxFileBytes` and private names (`.env*`, `*.pem`, `*.key`, SSH/cloud credential folders) are skipped. Files in
+`maxFileBytes` and private names (`.env*`, `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `*.tfstate*`,
+`.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `.docker/config.json`, and the `.ssh`, `.aws`, `.gnupg`, `.kube`, `.azure` and
+`.config/gcloud` folders) are skipped. A cancelled question makes no further model call. Files in
 ignored folders still count toward the 20000-file walk.
 
 ## Diagnostics for edited files

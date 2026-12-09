@@ -173,6 +173,7 @@ async function invoke(
       if (!limits.ask) throw new Error("code.ask is turned off in the package settings");
       if (question === "") throw new Error("A question is required");
       const { instanceId, occurrenceId } = p;
+      const end = Date.now() + p.remainingMs;
       const host = {
         ask: async (text: string, maxOutputTokens: number, ms: number) => {
           const done = await hostEffect(
@@ -180,7 +181,7 @@ async function invoke(
             instanceId,
             occurrenceId,
             { kind: "model.background", text, role: "fast", maxOutputTokens },
-            Math.min(ms, p.remainingMs),
+            Math.min(ms, Math.max(1, end - Date.now())),
           );
           const answer = (done.value as { text?: unknown } | null)?.text;
           if (done.status !== "completed" || typeof answer !== "string")
