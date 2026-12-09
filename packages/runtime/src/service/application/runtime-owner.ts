@@ -18,6 +18,7 @@ import {
 } from "../../providers/_shared/transient-retry.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
 import { refsOf, roleRef, routeForRole } from "../../profiles/model-roles.ts";
+import { isLocalRole, localRoleMayUse } from "../../sessions/provider-fallback.ts";
 import { selectPluginTools, type SelectedModelTool } from "../../plugins/tools.ts";
 import { resolvePluginCustomization } from "../../profiles/customization.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
@@ -134,6 +135,19 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
 
   /** The role's provider, else the profile's own; both come from the admitted profile alone. */
   const providerForRole = (profile: ResolvedProfile, role: ModelRole | undefined) => {
+    const policy = ctx.modelFallback.policy;
+    if (isLocalRole(policy, role) && role !== undefined) {
+      // A local-only role is its own bound local server or nothing: never the profile's model, never a followed role.
+      const own = rolesOf(profile)[role];
+      const bound =
+        own &&
+        ctx.providers.find(
+          (p) =>
+            p.credentialReference === own.credentialReference &&
+            p.modelReference === own.modelReference,
+        );
+      if (!bound || !localRoleMayUse(policy, bound)) return undefined;
+    }
     const routed = routeForRole(
       providerBindingFor(profile, ctx.providers),
       rolesOf(profile),

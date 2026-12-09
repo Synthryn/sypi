@@ -1,4 +1,6 @@
 import type { LibraryConfig } from "../../config/domains/library.ts";
+import { postNotice } from "../../state/notice.ts";
+import { noteLocalRoleFailure } from "../models/local-role-notice.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
@@ -51,6 +53,8 @@ export async function titleSession(
     readonly control: () => RuntimeControl;
     readonly config: () => LibraryConfig;
     readonly timeoutMs?: number;
+    /** Roles kept on a local server: a failed request on one is announced once. */
+    readonly localRoles?: () => readonly string[];
   },
   sessionId: string,
   mode: "model" | "local",
@@ -83,6 +87,10 @@ export async function titleSession(
         role: "fast",
       });
       if (answer.status === "answered") title = modelTitle(answer.text, ui.autoTitleLength);
+      else
+        noteLocalRoleFailure(deps.localRoles?.() ?? [], "fast", answer, (t) =>
+          postNotice(deps.client, t),
+        );
     } catch {
       // The local title below stands in.
     } finally {
@@ -133,6 +141,10 @@ async function driftedTitle(
       material: `Title: ${title}\n\nUser: ${user.slice(0, USER_CHARS)}\n\nAssistant: ${reply.slice(0, REPLY_CHARS)}`,
       role: "fast",
     });
+    if (answer.status !== "answered")
+      noteLocalRoleFailure(deps.localRoles?.() ?? [], "fast", answer, (t) =>
+        postNotice(deps.client, t),
+      );
     if (answer.status !== "answered" || /^same\b/i.test(answer.text.trim())) return undefined;
     const next = modelTitle(answer.text, deps.config().autoTitleLength);
     return next === title ? undefined : next;
@@ -157,6 +169,7 @@ export function watchTitles(deps: {
   readonly control: () => RuntimeControl;
   readonly config: () => LibraryConfig;
   readonly timeoutMs?: number;
+  readonly localRoles?: () => readonly string[];
 }): () => void {
   const seen = new Map<string, string>(
     Object.values(deps.client.get().entities.runs).map((run) => [run.id, run.status]),

@@ -387,6 +387,16 @@ package's reflection runs on; `commit` writes commit messages and commit splits 
 `plan.useModelRole` (default off) runs your messages on the `plan` role while plan mode is planning
 or waiting for your decision; with no `plan` model bound the session's own model answers.
 
+Roles `fast` (titles, auto-effort judging, prompt suggestions) and `memory` can stay on your own machine.
+Sign in with the Custom endpoint provider using the address of an Ollama, LM Studio or llama.cpp server
+(the "Detect local model servers" action probes `127.0.0.1` ports 11434, 1234 and 8080 only when you run
+it, and lists their models), bind the role to that model, and list the role in `modelRoles.localRoles`
+(default empty). A listed role only ever uses its own bound server: never the session's model and never the
+shared `models.fallbackChains` chain, so with the server down the job is skipped (title stays default, no
+effort judging, no suggestion) and one notice says so. A chain you set for that role in
+`models.fallbackChains` is still followed. The server must be on loopback (`http://127.0.0.1`, `localhost`,
+`[::1]`) unless `modelRoles.allowRemoteLocal` (default off) allows another confirmed address.
+
 `models.providerOrder` lists providers first in the picker, `models.hidden` keeps models out of
 it and the cycle key (the model in use always shows), and `models.cycleOrder` makes the cycle key
 walk the models bound to the named roles. A role binding may also pin an effort (a third key,

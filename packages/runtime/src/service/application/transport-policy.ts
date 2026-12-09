@@ -66,7 +66,12 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
     !exactKeys(
       Object.fromEntries(
         Object.entries(value).filter(
-          ([key]) => key !== "roleChains" && key !== "modelChains" && key !== "quota",
+          ([key]) =>
+            key !== "roleChains" &&
+            key !== "modelChains" &&
+            key !== "quota" &&
+            key !== "localRoles" &&
+            key !== "localAllowRemote",
         ),
       ),
       ["chain", "revert", "on"],
@@ -81,6 +86,13 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
     if (value["quota"] !== undefined && quota === undefined) return undefined;
     const roles = value["roleChains"];
     if (roles !== undefined && (!isRecord(roles) || !Object.keys(roles).every(isModelRole)))
+      return undefined;
+    const local = value["localRoles"];
+    const allow = value["localAllowRemote"];
+    if (
+      (local !== undefined && (!Array.isArray(local) || !local.every(isModelRole))) ||
+      (allow !== undefined && typeof allow !== "boolean")
+    )
       return undefined;
     const models = value["modelChains"];
     if (models !== undefined && (!isRecord(models) || !Object.keys(models).every(isModelKey)))
@@ -97,6 +109,8 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
         revert: value["revert"],
         on: value["on"],
         ...(quota === undefined ? {} : { quota }),
+        ...(local === undefined ? {} : { localRoles: [...new Set(local)] }),
+        ...(allow === undefined ? {} : { localAllowRemote: allow }),
         ...(roles === undefined
           ? {}
           : { roleChains: Object.fromEntries(Object.keys(roles).map((r) => [r, chains?.[r]])) }),

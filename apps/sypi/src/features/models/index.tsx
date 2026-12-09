@@ -13,6 +13,8 @@ import { createLogin } from "./login.ts";
 import { LoginView } from "./login-view.tsx";
 import { createPicker } from "./picker.ts";
 import { PickerView } from "./picker-view.tsx";
+import { describeLocalServers, detectLocalServers } from "./local-detect.ts";
+import { showToast } from "../toasts/hub.ts";
 
 export const MODEL_PICK = "model.pick";
 export const PROVIDER_LOGIN = "provider.login";
@@ -25,6 +27,8 @@ export const MODEL_ROLE_PICK = "model.role.pick";
 export const MODEL_SAVE_DEFAULT = "model.saveDefault";
 export const MODEL_LEVELS = "model.levels";
 export const SESSION_LOGOUT = "session.logout";
+/** Scans the default loopback ports for Ollama, LM Studio and llama.cpp; only on this explicit action. */
+export const MODEL_DETECT_LOCAL = "model.detectLocal";
 
 /**
  * `/model` and `/login`: the model picker (grouped by provider, searchable, with what each model can
@@ -162,6 +166,18 @@ export function modelsFeature(deps: {
         title: "Reasoning levels",
         run: () => picker.openLevels(),
       });
+      const undoDetect = actions.provide({
+        id: MODEL_DETECT_LOCAL,
+        title: "Detect local model servers",
+        run: async () => {
+          showToast(app, {
+            tone: "info",
+            durationMs: 0,
+            text: describeLocalServers(await detectLocalServers()),
+          });
+          return { ok: true };
+        },
+      });
       // /logout opens the sign-in sheet, whose first group is the accounts signed in to.
       const undoLogout = actions.provide({
         id: SESSION_LOGOUT,
@@ -169,6 +185,7 @@ export function modelsFeature(deps: {
         run: () => login.open(),
       });
       return () => {
+        undoDetect();
         undoLevels();
         undoSaveDefault();
         undoLogout();

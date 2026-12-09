@@ -112,6 +112,9 @@ export interface RuntimePolicy {
         readonly { readonly credentialReference: string; readonly modelReference: string }[]
       >
     >;
+    /** Roles kept on a local server: no own-model fallback, no shared chain, loopback unless allowed. */
+    readonly localRoles?: readonly string[];
+    readonly localAllowRemote?: boolean;
     readonly revert: "next-turn" | "stay";
     readonly on: "all" | "rate-limit" | "unavailable";
   };

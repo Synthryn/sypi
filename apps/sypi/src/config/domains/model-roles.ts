@@ -3,7 +3,13 @@ import {
   type ModelRole,
 } from "../../../../../packages/protocol/src/model-controls.ts";
 import { isRecord } from "../files.ts";
-import { objectSetting, textSetting, type SettingDefinition, sensitive } from "../registry.ts";
+import {
+  boolSetting,
+  objectSetting,
+  textSetting,
+  type SettingDefinition,
+  sensitive,
+} from "../registry.ts";
 
 /** A model and account bound to one role, by the runtime's references; `label` is only for display. */
 export interface RoleBinding {
@@ -20,7 +26,7 @@ export const UNBOUND: RoleBinding = { credential: "", model: "", label: "", effo
 const WHAT: Record<ModelRole, { label: string; says: string }> = {
   fast: {
     label: "Fast",
-    says: "quick jobs: side questions and session titles; also memory and commit work until they have a model of their own",
+    says: "quick jobs: side questions, session titles, auto-effort judging and prompt suggestions; also memory and commit work until they have a model of their own",
   },
   slow: { label: "Deep", says: "hard tasks" },
   plan: { label: "Plan", says: "plans" },
@@ -94,8 +100,36 @@ export const unbound = rolesText(
   "Shown for a role that has no model of its own.",
 );
 
+const localRoles = sensitive(
+  objectSetting<readonly ModelRole[]>({
+    id: "modelRoles.localRoles",
+    default: [],
+    description:
+      "Roles that stay on a local OpenAI-compatible server (Ollama, LM Studio, llama.cpp) bound to them as a Custom endpoint account. Such a role never uses the profile's own model or the shared fallback chain: when its server is down the job is skipped with one notice, unless a fallback chain for that role is set in models.fallbackChains. Use fast for titles, auto-effort judging and prompt suggestions, memory for reflection.",
+    ui: { tab: "Models", group: "Roles", label: "Local-only roles" },
+    parse(value) {
+      if (
+        !Array.isArray(value) ||
+        value.some((r) => !(MODEL_ROLES as readonly unknown[]).includes(r))
+      )
+        return { error: `must be a list of roles (${MODEL_ROLES.join(", ")})` };
+      return { value: [...new Set(value as ModelRole[])] };
+    },
+  }),
+);
+const allowRemoteLocal = sensitive(
+  boolSetting({
+    id: "modelRoles.allowRemoteLocal",
+    default: false,
+    description:
+      "Let a local-only role use a Custom endpoint that is not on this machine (a confirmed https host). Off keeps local-only roles on loopback addresses.",
+    ui: { tab: "Models", group: "Roles", label: "Local roles may leave this machine" },
+  }),
+);
 export const MODEL_ROLE_SETTINGS = [
   ...Object.values(modelRoleSettings),
+  localRoles,
+  allowRemoteLocal,
   pickerTitle,
   unbound,
   effortFormat,
@@ -107,6 +141,10 @@ export interface ModelRolesConfig {
   readonly pickerTitle: string;
   readonly unbound: string;
   readonly effortFormat: string;
+  /** Roles kept on a local server: never the profile's model nor the shared chain. */
+  readonly localRoles: readonly ModelRole[];
+  /** Whether a local-only role may use a non-loopback Custom endpoint. */
+  readonly allowRemoteLocal: boolean;
 }
 
 export function modelRolesConfig(
@@ -122,5 +160,7 @@ export function modelRolesConfig(
     pickerTitle: get(pickerTitle),
     unbound: get(unbound),
     effortFormat: get(effortFormat),
+    localRoles: get(localRoles),
+    allowRemoteLocal: get(allowRemoteLocal),
   };
 }

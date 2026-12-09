@@ -6,6 +6,8 @@ import type { AppStore } from "../../state/app-state.ts";
 import { controlsFor, LEVELS, withLevel, type Level } from "./model.ts";
 import { createEffortOnce, withEffortOnce, type EffortOnce } from "./once.ts";
 import { showEffort } from "./status.ts";
+import { showToast } from "../toasts/hub.ts";
+import { noteLocalRoleFailure } from "../models/local-role-notice.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { Store } from "../../state/create-store.ts";
 
@@ -38,6 +40,7 @@ export interface AutoEffortDeps {
   readonly config: () => AutoConfig;
   /** The profile's role bindings: without one for `fast` no request is made. */
   readonly roles: () => Readonly<Partial<Record<string, RoleBinding>>>;
+  readonly localRoles?: () => readonly string[];
   readonly app: AppStore;
 }
 
@@ -64,6 +67,7 @@ export function createEffort(deps: {
           source: deps.models,
           config: () => deps.config.get().models,
           roles: () => deps.config.get().modelRoles.roles,
+          localRoles: () => deps.config.get().modelRoles.localRoles,
           app: deps.app,
         }),
         once,
@@ -104,7 +108,13 @@ export function withAutoEffort(control: RuntimeControl, deps: AutoEffortDeps): R
         role: "fast",
       })
       .then(
-        (outcome) => (outcome.status === "answered" ? parseJudgement(outcome.text) : undefined),
+        (outcome) => {
+          if (outcome.status === "answered") return parseJudgement(outcome.text);
+          noteLocalRoleFailure(deps.localRoles?.() ?? [], "fast", outcome, (message) =>
+            showToast(deps.app, { tone: "warning", text: message }),
+          );
+          return undefined;
+        },
         () => undefined,
       );
     try {

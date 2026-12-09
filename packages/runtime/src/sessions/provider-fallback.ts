@@ -17,6 +17,10 @@ export interface ModelFallbackPolicy {
   readonly roleChains?: Readonly<Partial<Record<ModelRole, readonly ChildModelRef[]>>>;
   /** A chosen model's own chain, keyed `family/model` or `family/*`; the main session follows it before `chain`. */
   readonly modelChains?: Readonly<Record<string, readonly ChildModelRef[]>>;
+  /** Roles kept on a local server: no own-model fallback and no shared chain, only their own `roleChains` entry. */
+  readonly localRoles?: readonly ModelRole[];
+  /** Lets a local-only role use a Custom endpoint beyond loopback (a confirmed https host). */
+  readonly localAllowRemote?: boolean;
 }
 
 export interface AccountQuota {
@@ -73,11 +77,32 @@ export function accountPool(
     : [];
 }
 
-/** The models a request on `role` moves to when its own model fails. */
+/** Whether `role` stays on a local server. */
+export const isLocalRole = (policy: ModelFallbackPolicy, role: ModelRole | undefined): boolean =>
+  role !== undefined && policy.localRoles?.includes(role) === true;
+
+/** Whether a local-only role may use `provider`: a Custom endpoint on loopback, or any when the user allowed more. */
+export function localRoleMayUse(
+  policy: ModelFallbackPolicy,
+  provider: {
+    readonly kind?: string;
+    readonly service?: string;
+    readonly local?: { readonly endpoint: string };
+  },
+): boolean {
+  if (provider.kind !== "chat-completions" || provider.service !== "local" || !provider.local)
+    return false;
+  const { protocol, hostname } = new URL(provider.local.endpoint);
+  const loopback = protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(hostname);
+  return loopback || policy.localAllowRemote === true;
+}
+
+/** The models a request on `role` moves to when its own model fails; a local-only role never follows the shared chain. */
 export const chainFor = (
   policy: ModelFallbackPolicy,
   role: ModelRole | undefined,
-): readonly ChildModelRef[] => (role && policy.roleChains?.[role]) || policy.chain;
+): readonly ChildModelRef[] =>
+  (role && policy.roleChains?.[role]) || (isLocalRole(policy, role) ? [] : policy.chain);
 
 /** The chain a main-session turn on `primary` follows: its exact `family/model` entry, else `family/*`, else the shared chain. */
 export const mainChain = (

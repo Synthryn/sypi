@@ -94,6 +94,9 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
         modelReference: step.model,
       })),
       ...fallbackChains(config.models.fallbackChains),
+      ...(modelRoles.localRoles.length === 0
+        ? {}
+        : { localRoles: modelRoles.localRoles, localAllowRemote: modelRoles.allowRemoteLocal }),
       revert: config.models.fallbackRevert,
       on: config.models.fallbackOn,
       ...(config.models.accountRouting === "on"

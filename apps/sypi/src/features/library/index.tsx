@@ -123,7 +123,12 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
           const title =
             name === undefined
               ? await titleSession(
-                  { client, control: () => control, config: () => config.get().library },
+                  {
+                    client,
+                    control: () => control,
+                    config: () => config.get().library,
+                    localRoles: () => config.get().modelRoles.localRoles,
+                  },
                   id,
                   ui.titles === "model" ? "model" : "local",
                   true,
@@ -184,6 +189,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         client,
         control: () => control,
         config: () => config.get().library,
+        localRoles: () => config.get().modelRoles.localRoles,
       });
       return () => {
         for (const step of undo.toReversed()) step();
