@@ -100,6 +100,7 @@ export function entryFromNotice(
     case "subscription":
       return { ...base, source: "subscription", severity: "info", actions: [] };
     case "question":
+    case "planReady":
       return {
         ...base,
         source: "approval",

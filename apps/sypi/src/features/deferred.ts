@@ -12,6 +12,7 @@ import { notificationCenter } from "./notification-center/index.tsx";
 import { notificationsFeature } from "./notifications/index.tsx";
 import { paletteFeature } from "./palette/index.tsx";
 import { promptsFeature } from "./prompts/index.tsx";
+import { terminalStatusFeature } from "./terminal-status/index.ts";
 import { toastsFeature } from "./toasts/index.tsx";
 import { regionFocusFeature } from "../shell/region-focus.ts";
 import { sidebarsFeature } from "../shell/sidebars.tsx";
@@ -31,6 +32,7 @@ export const DEFERRED: readonly Feature[] = [
   paletteFeature,
   cheatsheetFeature,
   notificationsFeature,
+  terminalStatusFeature,
   promptsFeature,
   lazyMultiplexers(),
   toastsFeature,

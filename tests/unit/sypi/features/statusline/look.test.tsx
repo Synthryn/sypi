@@ -149,3 +149,33 @@ describe("model formats", () => {
     expect(await shown("short+effort")).toContain("high");
   });
 });
+
+describe("provider icon and effort segment", () => {
+  const model = "anthropic/claude-sonnet-4-5-20250929";
+  const shown = async (statusline: Record<string, unknown>) => {
+    const t = await mount({ statusline: { right: "", ...statusline } });
+    t.app.set((state) => ({
+      ...state,
+      runtime: { profile: "p", workspace: "/w", model, effort: "high" },
+    }));
+    await t.settle();
+    return t.view.frame();
+  };
+
+  it("puts the provider's icon before the model only when asked, and draws effort alone", async () => {
+    const plain = await shown({ left: "model,effort", modelFormat: "short" });
+    expect(plain).toMatch(/claude-sonnet-4-5\s+\S\s+high/u);
+    expect(plain).not.toContain("\u2735");
+    await mounted?.view.unmount();
+    expect(await shown({ left: "model", modelFormat: "short", providerIcon: true })).toMatch(
+      /\u2735 claude-sonnet-4-5/u,
+    );
+  });
+
+  it("draws the ascii separator style as > even outside ASCII mode", async () => {
+    const t = await mount({
+      statusline: { left: "theme,profile", right: "", separatorStyle: "ascii" },
+    });
+    expect(t.view.frame()).toMatch(/Synthryn Dark\s+>\s+Default/u);
+  });
+});

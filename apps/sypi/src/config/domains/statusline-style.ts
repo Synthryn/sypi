@@ -21,6 +21,7 @@ export const SEPARATOR_STYLES = [
   "powerline",
   "powerline-thin",
   "block",
+  "ascii",
   "none",
 ] as const;
 export type SeparatorStyle = (typeof SEPARATOR_STYLES)[number];
@@ -165,7 +166,7 @@ const statuslineSeparatorStyle = choiceSetting({
   default: "custom",
   options: SEPARATOR_STYLES,
   description:
-    "What sits between segments: pipe, slash, powerline (needs a symbol font), powerline-thin, block, none, or custom (the Separator text). ASCII mode draws plain stand-ins.",
+    "What sits between segments: pipe, slash, powerline (needs a symbol font), powerline-thin, block, ascii (a plain > in any mode), none, or custom (the Separator text). ASCII mode draws plain stand-ins.",
   ui: ui("Separator style"),
 });
 const statuslineModelFormat = choiceSetting({
@@ -175,6 +176,14 @@ const statuslineModelFormat = choiceSetting({
   description:
     "How the model segment reads: name (the model with its effort, as the Effort format words it), id (the model id alone), id+effort, short (provider prefix and date or version suffix dropped), short+effort, short+provider (short with the provider after it).",
   ui: ui("Model format"),
+});
+
+const statuslineProviderIcon = boolSetting({
+  id: "statusline.providerIcon",
+  default: false,
+  description:
+    "Draw the provider's icon (from the icon pack) before the model's name in the model segment.",
+  ui: ui("Provider icon"),
 });
 
 export const STATUSLINE_STYLE_SETTINGS = [
@@ -195,6 +204,7 @@ export const STATUSLINE_STYLE_SETTINGS = [
   statuslineSegmentFills,
   statuslineSeparatorStyle,
   statuslineModelFormat,
+  statuslineProviderIcon,
 ] as const;
 
 export interface StatuslineStyleConfig {
@@ -217,6 +227,7 @@ export interface StatuslineStyleConfig {
   readonly segmentFills: Readonly<Record<string, string>>;
   readonly separatorStyle: SeparatorStyle;
   readonly modelFormat: ModelFormat;
+  readonly providerIcon: boolean;
 }
 
 const list = (value: string): readonly string[] =>
@@ -254,5 +265,6 @@ export function statuslineStyleConfig(
     segmentFills: map(get(statuslineSegmentFills)),
     separatorStyle: get(statuslineSeparatorStyle),
     modelFormat: get(statuslineModelFormat),
+    providerIcon: get(statuslineProviderIcon),
   };
 }

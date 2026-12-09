@@ -104,6 +104,10 @@ below) every choice previews live, once as wide as the page and once at 45 colum
   (`|`, `/`, `>>`, `>`, `#`).
 - **Model format**: `statusline.modelFormat` is `name` (default), `id`, `id+effort`, `short` (no
   provider or date), `short+effort` or `short+provider`.
+- **Provider icon**: `statusline.providerIcon` (off by default) puts the provider's icon from the
+  active icon pack before the model name.
+- **Effort segment**: `effort` shows the current effort level on its own, apart from the model name.
+- **Separator style**: `ascii` joins segments with a plain `>`, for terminals without symbol fonts.
 - **Automatic effort**: with `effort.default` = `auto` the model segment shows the level chosen for
   the last prompt as `auto→high` (just `auto` until one is chosen); see `docs/providers.md`.
 - **Rate and quota limits**: the runtime reports no streaming timestamps, so `rate` is the turn's

@@ -1,6 +1,7 @@
 import { modelLabel } from "../effort/status.ts";
 import { compact } from "./machine-segments.ts";
-import type { SegmentRender } from "./segments.ts";
+import { providerIconId } from "./provider-icon.ts";
+import type { SegmentData, SegmentRender } from "./segments.ts";
 
 /** `12s`, `4m05s`, `1h20m`. */
 export function span(ms: number): string {
@@ -56,7 +57,18 @@ export const elapsedSegment: SegmentRender = ({ readings: { timing } }) => {
 const VERSION_SUFFIX = /[-@](\d{8}|latest)$/u;
 
 /** The model in the format `statusline.modelFormat` names; `name` is the model with its effort as `effort.format` words it. */
-export const modelSegment: SegmentRender = ({ app, config }) => {
+export const modelSegment: SegmentRender = (data) => {
+  const text = modelText(data);
+  if (text === null || !data.config.statusline.providerIcon) return text;
+  const model = data.app.runtime?.model ?? "";
+  const provider = model.includes("/") ? model.slice(0, model.indexOf("/")) : undefined;
+  return `${data.theme.icons[providerIconId(provider)]} ${text}`;
+};
+
+/** The reasoning effort alone, as the model is set to it; hidden while none is. */
+export const effortSegment: SegmentRender = ({ app }) => app.runtime?.effort ?? null;
+
+const modelText = ({ app, config }: SegmentData): string | null => {
   const runtime = app.runtime;
   const model = runtime?.model;
   if (model === undefined) return null;

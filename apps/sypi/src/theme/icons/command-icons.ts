@@ -67,6 +67,15 @@ export const COMMAND_ICONS = {
   markdown: ["\u24c2", "\ue73e", "M", "\u{1f4c4}"],
   open: ["\u2197", "\uf08e", ">", "\u{1f4c2}"],
   save: ["\u21e9", "\uf0c7", "s", "\u{1f4be}"],
+  provider: ["\u25cf", "\uf0e8", "*", "\u{1f50c}"],
+  providerAnthropic: ["\u2735", "\uf0eb", "A", "\u{1f9e1}"],
+  providerOpenai: ["\u273a", "\uf0e7", "O", "\u{1f300}"],
+  providerGoogle: ["\u2605", "\uf1a0", "G", "\u{1f50d}"],
+  providerXai: ["\u2715", "\uf00d", "X", "\u274c"],
+  providerMistral: ["\u2630", "\uf0c9", "M", "\u{1f32c}"],
+  providerDeepseek: ["\u25c8", "\uf002", "D", "\u{1f433}"],
+  providerOpenrouter: ["\u21c9", "\uf074", "R", "\u{1f500}"],
+  providerLocal: ["\u2302", "\uf233", "L", "\u{1f3e0}"],
 } as const;
 
 export type CommandIconId = keyof typeof COMMAND_ICONS;

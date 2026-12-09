@@ -27,7 +27,7 @@ Settings -> Keys.
 ## Notifications
 
 SyPi tells you when something needs you even if the terminal is in the background. Events
-(`notifications.onRunFinished`, `onApproval`, `onQuestion`, `onSubscription`, `onError`, `onPaneFinished` for a lazygit or Neovim pane program that exits on its own; the master switch is
+(`notifications.onRunFinished`, `onApproval`, `onQuestion`, `onSubscription`, `onError`, `onPaneFinished` for a lazygit or Neovim pane program that exits on its own, `onPlanReady` (off by default) for a plan waiting for your approval; the master switch is
 `notifications.enabled`) go out through any of three channels:
 
 | Channel (setting)                | How                                                                                                                                                                                                                                                               |
@@ -184,3 +184,7 @@ in full the moment the run ends. Reduce motion, and a motion length (`ui.motionS
 Commands the agent runs start with a no-prompt environment so none can stop and wait for a person: `PAGER`, `GIT_PAGER` and similar set to `cat`, editors that fail with a message, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, ssh in batch mode, `DEBIAN_FRONTEND=noninteractive`, `NO_COLOR=1` and `TERM=dumb`. `CI` is not set, because tools change what they run under it. Turn this off with `runtime.commandNonInteractive`; a single call can set `nonInteractive` to `false` (or `true`) to override the setting. A variable you pass through with `runtime.commandEnvPass` always wins over these defaults.
 
 With `runtime.commandDirenv` on (it is off by default), the nearest `.envrc` at or above a command's directory is loaded through `direnv export json` before the agent's command runs. SyPi never evaluates the file itself, so direnv's own trust applies: a file you have not approved with `direnv allow` is reported once and not loaded. You are asked once per `.envrc` in each session before it is first loaded; declining keeps it unloaded for that session only, and approving in one session does not load it in another. Nothing is cached: direnv runs for each command, so a later `direnv deny` or a change to a file the `.envrc` sources applies at once. Every value the `.envrc` adds or changes is masked (values of credential-named variables such as `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` always; any other value of eight or more characters unless it is a list of directories like `PATH`) in command output, events and stored history. Variables you set yourself and the grant's own environment are never overwritten by the `.envrc`. Only the agent's commands load it, not commands you run yourself.
+
+## Terminal progress and status
+
+`environment.busyIndicator` (off by default) sends the OSC 9;4 indeterminate progress sequence while a turn runs, so terminals such as Ghostty and Windows Terminal show activity in the tab or taskbar, and clears it when the turn ends. `environment.programStatus` (off by default) reports `working`, `blocked` (an approval or question is waiting), `error`, `done` and `idle` with OSC 7501. Both write to the terminal device and are wrapped for tmux.

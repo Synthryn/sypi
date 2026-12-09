@@ -15,6 +15,7 @@ const STYLES: Readonly<Record<Exclude<SeparatorStyle, "custom">, readonly [strin
   powerline: [" \ue0b0 ", " >> "],
   "powerline-thin": [" \ue0b1 ", " > "],
   block: [" \u2588 ", " # "],
+  ascii: [" > ", " > "],
   none: [" ", " "],
 };
 

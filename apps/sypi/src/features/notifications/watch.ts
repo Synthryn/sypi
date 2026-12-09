@@ -33,7 +33,7 @@ export interface WatchDeps {
 
 /**
  * Turns what the stores report into notices: a run that finished (after the configured minimum
- * duration), a failed run, a new approval request, a new question from the agent, a subscription pausing or resuming, a
+ * duration), a failed run, a new approval request, a new question from the agent, a plan reaching review, a subscription pausing or resuming, a
  * background job ending (a cancelled one is the person's own doing and says nothing). Whatever
  * already existed when it started is not announced.
  */
@@ -44,6 +44,7 @@ export function watchEvents(deps: WatchDeps): () => void {
   const asks = new Set<string>();
   const jobs = new Map<string, string>();
   let paused = (deps.app.get().subscription?.length ?? 0) > 0;
+  let plan = deps.app.get().planMode;
   const say = (event: NotificationEvent, state?: string, sessionId?: string) =>
     deps.send(noticeFor(deps.config.get(), event, state, sessionId));
 
@@ -96,6 +97,11 @@ export function watchEvents(deps: WatchDeps): () => void {
     }
   };
   const onApp = () => {
+    const phase = deps.app.get().planMode;
+    if (phase !== plan) {
+      plan = phase;
+      if (phase === "review") say("planReady");
+    }
     const nowPaused = (deps.app.get().subscription?.length ?? 0) > 0;
     if (nowPaused === paused) return;
     paused = nowPaused;

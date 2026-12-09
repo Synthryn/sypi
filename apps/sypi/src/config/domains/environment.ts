@@ -3,7 +3,13 @@ import {
   multiplexersConfig,
   type MultiplexersConfig,
 } from "./multiplexers.ts";
-import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 const environmentCopyOnSelect = choiceSetting({
   id: "environment.copyOnSelect",
@@ -65,6 +71,20 @@ const environmentNotificationSequence = choiceSetting({
   description: `The terminal notification sequence: auto follows the detected terminal, off sends none.${REMOUNT}`,
   ui: ui("Notification sequence"),
 });
+const environmentBusyIndicator = boolSetting({
+  id: "environment.busyIndicator",
+  default: false,
+  description:
+    "Show the terminal's busy indicator (OSC 9;4, a tab or taskbar spinner in terminals that draw one) while a turn runs. Under tmux it needs allow-passthrough.",
+  ui: ui("Busy indicator"),
+});
+const environmentProgramStatus = boolSetting({
+  id: "environment.programStatus",
+  default: false,
+  description:
+    "Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), for terminal tab indicators and agent inboxes. Under tmux it needs allow-passthrough.",
+  ui: ui("Program status"),
+});
 const environmentCopyHosts = textSetting({
   id: "environment.copyHosts",
   default: "tmux,rex,herdr",
@@ -91,6 +111,8 @@ export const ENVIRONMENT_SETTINGS = [
   environmentColorDepth,
   environmentLocale,
   environmentNotificationSequence,
+  environmentBusyIndicator,
+  environmentProgramStatus,
   environmentCopyHosts,
   environmentSshLabel,
   ...MULTIPLEXER_SETTINGS,
@@ -107,6 +129,8 @@ export interface EnvironmentConfig {
   /** Absent: the terminal environment's locale. */
   readonly locale?: string;
   readonly notifications: "auto" | "off";
+  readonly busyIndicator: boolean;
+  readonly programStatus: boolean;
   readonly copyHosts: readonly ("cmux" | "herdr" | "rex" | "screen" | "tmux" | "zellij")[];
   readonly sshLabel: string;
   readonly multiplexers: MultiplexersConfig;
@@ -128,6 +152,8 @@ export function environmentConfig(
     ...(colorDepth === "auto" ? {} : { colorDepth }),
     ...(locale === "" ? {} : { locale }),
     notifications: get(environmentNotificationSequence),
+    busyIndicator: get(environmentBusyIndicator),
+    programStatus: get(environmentProgramStatus),
     copyHosts: get(environmentCopyHosts)
       .split(",")
       .map((host) => host.trim())

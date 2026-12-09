@@ -14,6 +14,7 @@ import type { Readings } from "./probes.ts";
 import { clockSegment, focusSegment } from "./time-segments.ts";
 import {
   cacheSegment,
+  effortSegment,
   elapsedSegment,
   modelSegment,
   rateSegment,
@@ -84,6 +85,7 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
           config.statusline.ellipsis,
         ),
   model: modelSegment,
+  effort: effortSegment,
   run: ({ run, config }) =>
     // A run the person stopped leaves nothing to report: the app is idle again.
     config.statusline.run[run === "running" || run === "failed" ? run : "idle"],

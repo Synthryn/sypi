@@ -244,6 +244,21 @@ describe("what triggers a notice", () => {
     ).toEqual([]);
   });
 
+  it("a plan reaching review notifies once; planning and approval do not", () => {
+    const { sent, app } = watched();
+    for (const phase of ["planning", "review", "review", "approved", undefined, "review"] as const)
+      app.set((state) => ({ ...state, planMode: phase }));
+    expect(sent.map((n) => n.event)).toEqual(["planReady", "planReady"]);
+    expect(rig({}).send({ event: "planReady", title: "t", body: "b" })).toEqual([]);
+    expect(
+      rig({ notifications: { onPlanReady: true } }).send({
+        event: "planReady",
+        title: "t",
+        body: "b",
+      }),
+    ).not.toEqual([]);
+  });
+
   it("a pane program that exits notifies by how it ended, and its switch silences it", () => {
     const { sent, app } = watched();
     announcePaneExit(app, { code: 0 });

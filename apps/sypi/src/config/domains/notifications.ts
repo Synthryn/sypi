@@ -17,6 +17,7 @@ const NOTIFICATION_EVENTS = [
   "jobFinished",
   "question",
   "paneFinished",
+  "planReady",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 const NOTIFICATION_CHANNELS = ["terminal", "native", "ntfy"] as const;
@@ -35,6 +36,7 @@ const EVENT_LABELS: Record<NotificationEvent, string> = {
   jobFinished: "a background job ends",
   question: "the agent asks you a question",
   paneFinished: "a lazygit or Neovim pane program exits",
+  planReady: "a plan is ready for your approval",
 };
 const TITLES: Record<NotificationEvent, readonly [string, string]> = {
   runFinished: ["SyPi: run finished", "The agent is done."],
@@ -47,12 +49,13 @@ const TITLES: Record<NotificationEvent, readonly [string, string]> = {
   ],
   question: ["SyPi: question for you", "The agent is waiting for your answer."],
   paneFinished: ["SyPi: pane {state}", "A program in a pane {state}."],
+  planReady: ["SyPi: plan ready", "The plan is waiting for your approval."],
 };
 
 const eventFlag = (event: NotificationEvent) =>
   boolSetting({
     id: `notifications.on${cap(event)}`,
-    default: true,
+    default: event !== "planReady",
     description: `Notify when ${EVENT_LABELS[event]}.`,
     ui: ui(`Notify when ${EVENT_LABELS[event]}`),
   });
@@ -85,6 +88,7 @@ export const notificationEvents = {
   jobFinished: eventFlag("jobFinished"),
   question: eventFlag("question"),
   paneFinished: eventFlag("paneFinished"),
+  planReady: eventFlag("planReady"),
 };
 const notificationChannels = {
   terminal: channelFlag(
@@ -202,6 +206,7 @@ export function notificationsConfig(get: Get): NotificationsConfig {
       jobFinished: get(notificationEvents.jobFinished),
       question: get(notificationEvents.question),
       paneFinished: get(notificationEvents.paneFinished),
+      planReady: get(notificationEvents.planReady),
     },
     channels: {
       terminal: get(notificationChannels.terminal),
@@ -227,6 +232,7 @@ export function notificationsConfig(get: Get): NotificationsConfig {
       jobFinished: text("jobFinished"),
       question: text("question"),
       paneFinished: text("paneFinished"),
+      planReady: text("planReady"),
     },
   };
 }
