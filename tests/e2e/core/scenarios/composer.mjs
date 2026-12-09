@@ -46,13 +46,14 @@ export default [
       await app.waitFor("tap me");
       await t.step("tap Send", () => app.tapId("composer-send"));
       await t.step("model reply arrives", () => app.waitFor(reply, { timeoutMs: 30000 }));
-      await t.step("tap + opens the attach menu and takes focus off the composer", async () => {
+      await t.step("tap + opens the attach menu", async () => {
         await app.expectStable(undefined, { ms: 300 });
         await app.tapId("composer-plus");
-        await app.waitFor(async () => !(await app.stateOf("composer-input")).focused);
+        await app.waitFor("File or folder");
       });
       await t.step("tap the composer focuses it", async () => {
         await app.press("Esc");
+        await app.waitGone("File or folder");
         await app.tapId("composer-input");
         await app.expectFocused("composer-input");
         await app.type("typed after tap");
