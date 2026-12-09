@@ -9,6 +9,7 @@ import type { Store } from "../../state/create-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import { LIBRARY_OPEN } from "../library/index.tsx";
 import { applyLaunchModel } from "../models/resolve.ts";
+import { addLaunchDirectories, forkRequested } from "./launch-extras.ts";
 import { resumeLastSession, resumeRequested, startUnderProfile } from "./resume-last.ts";
 
 /**
@@ -39,12 +40,15 @@ export async function openLaunchSession(deps: {
           args.profile,
           report,
         )
-      : args.resume !== undefined
-        ? await resumeRequested(real, where, args.resume, report)
-        : config.get().privacy.private || args.prompt !== undefined
-          ? await startNew(control, real.sessionId, report)
-          : await resumeLastSession(real, where, config, deps.diagnostics);
+      : args.fork !== undefined
+        ? await forkRequested(real, where, args.fork, config.get().fork, report)
+        : args.resume !== undefined
+          ? await resumeRequested(real, where, args.resume, report)
+          : config.get().privacy.private || args.prompt !== undefined
+            ? await startNew(control, real.sessionId, report)
+            : await resumeLastSession(real, where, config, deps.diagnostics);
   adoptSession(client, opened, carry);
+  await addLaunchDirectories(real.control, args.addDirs, where.workspace, report);
   if (args.resume?.kind === "pick") void deps.actions.run(LIBRARY_OPEN);
   if (args.model !== undefined || args.effort !== undefined) {
     const { modelRoles, models } = config.get();

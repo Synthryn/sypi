@@ -106,7 +106,15 @@ esac
   });
 
   it("completes the value after a flag, spaced or after =", () => {
-    expect(offers("--effort", "")).toEqual(["low", "medium", "high"]);
+    expect(offers("--effort", "")).toEqual([
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
     expect(offers("--effort", "=", "h")).toEqual(["high"]);
     expect(offers("--model", "")).toEqual(["stub-fast", "stub-deep"]);
     expect(offers("--model", "=")).toEqual(["stub-fast", "stub-deep"]);

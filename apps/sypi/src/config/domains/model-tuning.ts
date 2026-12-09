@@ -145,7 +145,7 @@ const openrouterVariant = sensitive(
     ui: { tab: "Models", group: "Routing", label: "OpenRouter variant" },
   }),
 );
-const tierOpenai = sensitive(
+export const tierOpenai = sensitive(
   choiceSetting({
     id: "models.tierOpenai",
     default: "unset",

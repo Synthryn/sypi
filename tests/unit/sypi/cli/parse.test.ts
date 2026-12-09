@@ -118,10 +118,9 @@ describe("command-line parsing", () => {
   it.each([
     [["--bogus"], /unknown flag "--bogus"$/u],
     [["--modle", "x"], /unknown flag "--modle"; did you mean "--model"\?/u],
-    [["-p"], /unknown flag "-p"/u],
-    [["-x"], /only short flags are -h and -v/u],
+    [["-x"], /only short flags are -h, -v, -c, -r, -p and -e/u],
     [["--private=1"], /--private takes no value/u],
-    [["--effort", "max"], /--effort takes low, medium, high/u],
+    [["--effort", "ultra"], /--effort takes none, minimal, low, medium, high, xhigh, max/u],
     [["--command-approval", "yes"], /--command-approval takes/u],
     [["--model"], /--model needs a value/u],
     [["--set", "novalue"], /--set takes key=value/u],
@@ -224,7 +223,7 @@ describe("dispatch", () => {
     expect((await capture(["--continue"])).code).toBeUndefined();
     expect((await capture(["fix", "the", "failing", "test"])).code).toBeUndefined();
     expect((await capture(["--print", "hello"])).code).toBeUndefined();
-    expect((await capture(["-p", "hello"])).code).toBe(2);
+    expect((await capture(["-x", "hello"])).code).toBe(2);
   });
 
   it("runs a mode with the tokens after it, and refuses prompt words beside one", async () => {

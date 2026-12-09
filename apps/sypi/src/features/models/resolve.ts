@@ -103,7 +103,10 @@ export async function applyLaunchModel(
   }
   let level: ModelControls | undefined;
   if (asked.effort !== undefined) {
-    level = controlsFor(asked.effort as EffortLevel, entry, config.effortBudgets);
+    // The model's own word wins, so a level beyond low/medium/high/max (xhigh, minimal) works as listed.
+    level = entry.efforts.includes(asked.effort)
+      ? { effort: asked.effort }
+      : controlsFor(asked.effort as EffortLevel, entry, config.effortBudgets);
     if (level === undefined) {
       return entry.efforts.length > 0
         ? `${entry.name} takes ${entry.efforts.join(", ")}, not ${asked.effort}`

@@ -35,24 +35,26 @@ for this run only; nothing is written to a file.
 
 ### Session and resume
 
-| Flag                      | Value     | Setting    | Does                                                                                                                               |
-| ------------------------- | --------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `--continue[=id]`         | id        |            | Continues the session with that id, or this workspace's newest one.                                                                |
-| `--resume[=id]`           | id        |            | Resumes the session with that id, or opens the session list to pick one.                                                           |
-| `--profile <name>`        | name      |            | Starts a new session under a runtime profile. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile. |
-| `--workspace <dir>`       | dir       |            | Work in this directory (default: the current one).                                                                                 |
-| `--state-directory <dir>` | dir       |            | Keep runtime state here (default: `<home>/state`).                                                                                 |
-| `--config-file <file>`    | file      |            | Read settings from this one file in place of the global settings layer.                                                            |
-| `--set <key=value>`       | key=value |            | Overrides one setting for this run. Repeatable. See below.                                                                         |
-| `--theme <id>`            | id        | `theme.id` | Use this theme for this run.                                                                                                       |
+| Flag                               | Value     | Setting    | Does                                                                                                                                                                                                              |
+| ---------------------------------- | --------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--continue[=id]`            | id        |            | Continues the session with that id, or this workspace's newest one.                                                                                                                                               |
+| `-r`, `--resume[=id]`, `--session` | id        |            | Resumes the session with that id, or opens the session list to pick one.                                                                                                                                          |
+| `--profile <name>`                 | name      |            | Starts a new session under a runtime profile; the `SYPI_PROFILE` environment variable does the same when the flag is absent. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile. |
+| `--workspace <dir>`, `--cwd`       | dir       |            | Work in this directory (default: the current one).                                                                                                                                                                |
+| `--add-dir <dir>`                  | dir       |            | Also lets the agent work in this directory for this run. Repeatable. A refused directory is reported and the run goes on.                                                                                         |
+| `--fork <id>`                      | id        |            | Starts a new session as a fork of that session. Cannot be combined with `--continue`, `--resume` or `--profile`.                                                                                                  |
+| `--state-directory <dir>`          | dir       |            | Keep runtime state here (default: `<home>/state`).                                                                                                                                                                |
+| `--config-file <file>`             | file      |            | Read settings from this one file in place of the global settings layer.                                                                                                                                           |
+| `--set <key=value>`                | key=value |            | Overrides one setting for this run. Repeatable. See below.                                                                                                                                                        |
+| `--theme <id>`                     | id        | `theme.id` | Use this theme for this run.                                                                                                                                                                                      |
 
 ### Model and effort
 
-| Flag                           | Value                   | Setting               | Does                                                                                                                                                                       |
-| ------------------------------ | ----------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--model <model>`              | model                   |                       | A model's key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`, `memory`, `commit`), or search words. Several matches are refused with the candidates listed. |
-| `--effort <level>`             | `low`, `medium`, `high` |                       | Reasoning effort of the model in use (or of `--model`). Refused for a model without an effort control.                                                                     |
-| `--append-instructions <text>` | text                    | `instructions.append` | Adds text after the agent's base instructions, which stay. Default: empty.                                                                                                 |
+| Flag                           | Value           | Setting               | Does                                                                                                                                                                       |
+| ------------------------------ | --------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--model <model>`              | model           |                       | A model's key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`, `memory`, `commit`), or search words. Several matches are refused with the candidates listed. |
+| `--effort <level>`             | `none` to `max` |                       | Reasoning effort of the model in use (or of `--model`): any level that model lists. Refused for a model without an effort control.                                         |
+| `--append-instructions <text>` | text            | `instructions.append` | Adds text after the agent's base instructions, which stay. Default: empty.                                                                                                 |
 
 ### Safety and approvals
 
@@ -86,29 +88,31 @@ See [headless](headless.md).
 
 ### Tools and plugins
 
-| Flag                        | Value                                        | Setting                     | Does                                                                                                                                                                                                       |
-| --------------------------- | -------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--tools <a,b>`             | a,b                                          | `tools.allowed`             | Offers the agent only these tools for this run (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`). Default: all.                                                   |
-| `--plugin-dir <folder>`     | folder                                       | `pluginBundles.directories` | Reads plugin bundles from this folder, instead of the saved bundle folders, for this run; repeat it for more. Each bundle is listed disabled until you enable it. See [plugin bundles](plugin-bundles.md). |
-| `--fixture-provider`        |                                              |                             | Uses the built-in scripted provider (demos, tests).                                                                                                                                                        |
-| `--fixture-scenario <name>` | `subagents`, `ask`, `tools`, `jobs`, `chain` |                             | What the scripted provider does; needs `--fixture-provider`.                                                                                                                                               |
-| `--fixture <script>`        | script                                       |                             | Runs against a scripted fixture runtime.                                                                                                                                                                   |
-| `--fixture-approval <mode>` | `auto`, `manual`                             |                             | Whether a fixture's approvals are answered after a moment (`auto`, the default) or left to you.                                                                                                            |
+| Flag                                         | Value                                        | Setting                     | Does                                                                                                                                                                                                       |
+| -------------------------------------------- | -------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--tools <a,b>`                              | a,b                                          | `tools.allowed`             | Offers the agent only these tools for this run (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`). Default: all.                                                   |
+| `-e`, `--extension`, `--plugin-dir <folder>` | folder                                       | `pluginBundles.directories` | Reads plugin bundles from this folder, instead of the saved bundle folders, for this run; repeat it for more. Each bundle is listed disabled until you enable it. See [plugin bundles](plugin-bundles.md). |
+| `--fixture-provider`                         |                                              |                             | Uses the built-in scripted provider (demos, tests).                                                                                                                                                        |
+| `--fixture-scenario <name>`                  | `subagents`, `ask`, `tools`, `jobs`, `chain` |                             | What the scripted provider does; needs `--fixture-provider`.                                                                                                                                               |
+| `--fixture <script>`                         | script                                       |                             | Runs against a scripted fixture runtime.                                                                                                                                                                   |
+| `--fixture-approval <mode>`                  | `auto`, `manual`                             |                             | Whether a fixture's approvals are answered after a moment (`auto`, the default) or left to you.                                                                                                            |
 
 ### Maintenance modes
 
 Each mode flag takes the rest of the command line as its own arguments; see [Modes](#modes).
 
-| Flag            | Does                                                                            |
-| --------------- | ------------------------------------------------------------------------------- |
-| `--config`      | Reads and changes settings.                                                     |
-| `--completions` | Prints shell completions.                                                       |
-| `--debug`       | Shows settings and sign-in states, or writes a bundle for a bug report.         |
-| `--login`       | Signs in to a provider.                                                         |
-| `--logout`      | Signs out of a provider.                                                        |
-| `--gc`          | Lists stored files and old sessions past their keep time; cleans up on request. |
-| `--pack`        | Writes one session to a pack file.                                              |
-| `--unpack`      | Imports a session from a pack file.                                             |
+| Flag                 | Does                                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------------------- |
+| `--config`           | Reads and changes settings.                                                                         |
+| `--completions`      | Prints shell completions.                                                                           |
+| `--debug`            | Shows settings and sign-in states, or writes a bundle for a bug report.                             |
+| `--login`            | Signs in to a provider.                                                                             |
+| `--logout`           | Signs out of a provider.                                                                            |
+| `--gc`               | Lists stored files and old sessions past their keep time; cleans up on request.                     |
+| `--models [search]`  | Lists the models you can use, one per line.                                                         |
+| `--update [--check]` | Looks for a newer SyPi and shows the upgrade command; runs it only if you answer yes at the prompt. |
+| `--pack`             | Writes one session to a pack file.                                                                  |
+| `--unpack`           | Imports a session from a pack file.                                                                 |
 
 ### Editor (ACP)
 
@@ -286,3 +290,11 @@ imports nothing (`--yes` skips the question, and is required without a terminal)
 become a new session in your profile, with no tool or effect replayed. A pack whose session is
 already here (or was imported before) becomes a fork of it, never an overwrite. The files go to an
 `imports/<session-id>` folder of the state directory, never over your workspace.
+
+## Slash commands that are off by default
+
+`/retry` (send your last message again), `/pin` and `/unpin` (the open session), `/fast [on|off]`
+(OpenAI priority tier, `models.tierOpenai`), `/remove-dir <path>` and `/forget-approvals` are
+hidden in the slash list. Show one with `commands.<id>.hidden=false`, for example
+`commands.session.retry.hidden=false`. `/copy [N|code]` copies the Nth reply code block (OSC 52, so it
+works over SSH). `/providers` opens sign-in; `/tools` opens permissions.

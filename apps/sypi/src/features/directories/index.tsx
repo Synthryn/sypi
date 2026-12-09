@@ -1,6 +1,7 @@
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
-import { createDirectories, DIRS_ADD, DIRS_OPEN } from "./model.ts";
+import { resolve } from "node:path";
+import { createDirectories, DIRS_ADD, DIRS_OPEN, DIRS_REMOVE } from "./model.ts";
 import { DirectoriesView } from "./view.tsx";
 
 const OWNER = "directories";
@@ -28,6 +29,11 @@ export function directoriesFeature(deps: { readonly control: RuntimeControl }): 
           />
         ),
       });
+      const openList = (): undefined => {
+        void model.sync();
+        model.sheet.set(true);
+        return undefined;
+      };
       const undo = [
         actions.provide({
           id: DIRS_ADD,
@@ -36,14 +42,22 @@ export function directoriesFeature(deps: { readonly control: RuntimeControl }): 
           run: (argument) => model.add(argument ?? ""),
         }),
         actions.provide({
+          id: DIRS_REMOVE,
+          title: "Remove a directory from the workspace",
+          slash: ["remove-dir"],
+          hidden: true,
+          run(argument) {
+            const input = argument?.trim() ?? "";
+            // Without a path the list opens, where each directory has its own remove button.
+            if (input === "") return openList();
+            return model.remove(resolve(app.get().runtime?.workspace ?? process.cwd(), input));
+          },
+        }),
+        actions.provide({
           id: DIRS_OPEN,
           title: "Workspace directories",
           slash: ["dirs"],
-          run() {
-            void model.sync();
-            model.sheet.set(true);
-            return undefined;
-          },
+          run: openList,
         }),
       ];
       // The roots belong to the workspace, but a session switch can follow a new runtime: read them again, once the runtime is there.

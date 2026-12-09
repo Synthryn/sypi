@@ -50,6 +50,8 @@ export interface ActionMeta {
   readonly owner?: ActionOwner;
   /** Listed in the palette (a pointer route). Default true. */
   readonly palette?: boolean;
+  /** Off in completion and palette until the user sets `commands.<id>.hidden=false`. */
+  readonly hidden?: boolean;
 }
 
 export interface ActionRegistry {

@@ -9,6 +9,33 @@ const TEXT = textTable("slashCommands", UI, {
     "Copy refusal",
     "Said when /copy finds no assistant reply in the session.",
   ],
+  copyNoBlock: [
+    "The last reply has no code block {n}.",
+    "Copy code refusal",
+    "Said when /copy names a code block the last assistant reply does not have. {n} is the number asked for.",
+  ],
+  retryNone: [
+    "There is no earlier message to retry.",
+    "Retry refusal",
+    "Said when /retry finds no message of yours in the session.",
+  ],
+  pinNone: [
+    "There is no session to pin yet.",
+    "Pin refusal",
+    "Said when /pin or /unpin runs before the session has any saved state.",
+  ],
+  pinned: ["Session pinned.", "Pinned notice", "Shown after /pin."],
+  unpinned: ["Session unpinned.", "Unpinned notice", "Shown after /unpin."],
+  fastOn: [
+    "Fast mode on: OpenAI requests use the priority tier.",
+    "Fast mode on notice",
+    "Shown after /fast turns the OpenAI priority tier on (the OpenAI tier setting).",
+  ],
+  fastOff: [
+    "Fast mode off: OpenAI requests send no tier.",
+    "Fast mode off notice",
+    "Shown after /fast turns the OpenAI priority tier off.",
+  ],
   statusTitle: ["Status", "Status title", "Title of the /status sheet."],
   statusVersion: ["Version", "Status: version label", "Label of the version row of /status."],
   statusRuntime: ["Runtime", "Status: runtime label", "Label of the runtime row of /status."],

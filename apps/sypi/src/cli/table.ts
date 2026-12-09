@@ -3,7 +3,7 @@
  * table. Add a flag here and nothing else.
  *
  * Grammar:
- * - Every flag starts with `--`; the only short flags are `-h` and `-v`. Anything else on the
+ * - Every flag starts with `--`; the only short flags are `-h`, `-v`, `-c`, `-r`, `-p` and `-e`. Anything else on the
  *   command line is the prompt: `sypi fix the failing test` starts a session with that prompt,
  *   its words joined by single spaces. There are no bare-word subcommands.
  * - `--flag value` and `--flag=value` both work. A flag whose value is optional (`--continue`,
@@ -23,7 +23,7 @@
  */
 
 import { MODES, SHELLS } from "./modes.ts";
-import { PACK_FLAGS } from "./pack-flags.ts";
+import { MAINTENANCE_FLAGS } from "./maintenance-flags.ts";
 import { PLUGIN_DIR_FLAG } from "./plugin-dir-flag.ts";
 
 export type SectionId =
@@ -90,8 +90,10 @@ export interface ModeSpec {
 
 export interface FlagSpec {
   readonly flag: `--${string}`;
-  /** The only short flags are -h and -v. */
-  readonly short?: "-h" | "-v";
+  /** The only short flags are -h, -v, -c, -r, -p and -e. */
+  readonly short?: "-h" | "-v" | "-c" | "-r" | "-p" | "-e";
+  /** Another long spelling of the same flag, for the names other agents use. */
+  readonly alias?: `--${string}`;
   readonly section: SectionId;
   /** What the value is called in help; absent for a switch. */
   readonly value?: string;
@@ -127,6 +129,7 @@ export const FLAGS: readonly FlagSpec[] = [
   // Session and resume
   {
     flag: "--continue",
+    short: "-c",
     section: "session",
     value: "id",
     optional: true,
@@ -136,6 +139,8 @@ export const FLAGS: readonly FlagSpec[] = [
   },
   {
     flag: "--resume",
+    short: "-r",
+    alias: "--session",
     section: "session",
     value: "id",
     optional: true,
@@ -152,10 +157,28 @@ export const FLAGS: readonly FlagSpec[] = [
   },
   {
     flag: "--workspace",
+    alias: "--cwd",
     section: "session",
     value: "dir",
     path: "dir",
     summary: "Work in this directory.",
+  },
+  {
+    flag: "--add-dir",
+    section: "session",
+    value: "dir",
+    path: "dir",
+    repeatable: true,
+    summary: "Add this directory to the workspace, as /add-dir does.",
+    detail:
+      "Added directories are kept for the workspace, like /add-dir: remove one with /remove-dir.",
+  },
+  {
+    flag: "--fork",
+    section: "session",
+    value: "id",
+    dynamic: "sessions",
+    summary: "Start a new session forked from the last reply of this session.",
   },
   {
     flag: "--state-directory",
@@ -200,8 +223,9 @@ export const FLAGS: readonly FlagSpec[] = [
     flag: "--effort",
     section: "model",
     value: "level",
-    choices: ["low", "medium", "high"],
+    choices: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
     summary: "Reasoning effort of the model, for this session.",
+    detail: "Any level the chosen model lists; a level it does not take is refused with its own.",
   },
   {
     flag: "--append-instructions",
@@ -248,6 +272,7 @@ export const FLAGS: readonly FlagSpec[] = [
   // Output and headless
   {
     flag: "--print",
+    short: "-p",
     detail:
       "Prompt words come first, then anything piped on stdin. Pair it with --json for a single JSON object.",
     section: "output",
@@ -331,48 +356,7 @@ export const FLAGS: readonly FlagSpec[] = [
     summary: "Answer a fixture's approvals after a moment (auto) or leave them to you.",
   },
   // Maintenance modes
-  {
-    flag: "--config",
-    detail:
-      "Settings are read from the global file, the project file and the profile; --scope picks which one set writes.",
-    section: "maintenance",
-    summary: "Read and change settings.",
-    mode: MODES["config"],
-  },
-  {
-    flag: "--completions",
-    detail: "Prints the completion script for the shell on stdout.",
-    section: "maintenance",
-    summary: "Print shell completions.",
-    mode: MODES["completions"],
-  },
-  {
-    flag: "--debug",
-    section: "maintenance",
-    summary: "Show settings and sign-in states, or write a bundle for a bug report.",
-    mode: MODES["debug"],
-  },
-  {
-    flag: "--login",
-    section: "maintenance",
-    summary: "Sign in to a provider.",
-    mode: MODES["login"],
-  },
-  {
-    flag: "--logout",
-    section: "maintenance",
-    summary: "Sign out of a provider.",
-    mode: MODES["logout"],
-  },
-  {
-    flag: "--gc",
-    detail:
-      "Without --apply nothing is deleted: it only lists what would go. Add --apply to delete it.",
-    section: "maintenance",
-    summary: "List stored files and old sessions past their keep time; clean up on request.",
-    mode: MODES["gc"],
-  },
-  ...PACK_FLAGS,
+  ...MAINTENANCE_FLAGS,
   {
     flag: "--complete-values",
     section: "maintenance",

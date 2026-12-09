@@ -8,7 +8,11 @@ import {
 } from "../../../../../apps/sypi/src/runtime/grants.ts";
 import { toolSwitches } from "./switches.ts";
 import { mountFeature } from "../testing.tsx";
-import { GRANTS_OPEN, grantsFeature } from "../../../../../apps/sypi/src/features/grants/index.tsx";
+import {
+  GRANTS_FORGET,
+  GRANTS_OPEN,
+  grantsFeature,
+} from "../../../../../apps/sypi/src/features/grants/index.tsx";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -179,6 +183,15 @@ describe("effective grants", () => {
     expect(source.revoked.toSorted()).toEqual(["grant-7", "grant-8"]);
     expect(m.view.frame()).toContain("Forgot 2 approvals");
     expect(m.view.frame()).not.toContain("read files exact src/note");
+  });
+
+  it("/forget-approvals opens the same confirmation without touching anything first", async () => {
+    const source = inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] });
+    const m = await mount(source);
+    await m.actions.run(GRANTS_FORGET);
+    await m.settle();
+    expect(source.revoked).toEqual([]);
+    expect(m.view.frame()).toContain("Forget all 2 remembered approvals?");
   });
 
   it("offers nothing to forget when no approval is in force, and the button is a setting", async () => {

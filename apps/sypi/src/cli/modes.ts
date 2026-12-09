@@ -95,6 +95,16 @@ export const MODES = {
     globals: STATE_FLAGS,
     load: () => import("./pack.ts").then((module) => ({ run: module.runUnpack })),
   },
+  models: {
+    usage: ["sypi --models [search]", `Also: ${WHERE}, --state-directory <dir>`],
+    globals: STATE_FLAGS,
+    load: () => import("./models.ts"),
+  },
+  update: {
+    usage: ["sypi --update [--check]"],
+    flags: [{ flag: "--check", summary: "Only look; never offer to run the upgrade." }],
+    load: () => import("./update.ts"),
+  },
   "complete-values": {
     usage: ["sypi --complete-values models|profiles|sessions|themes"],
     words: ["models", "profiles", "sessions", "themes"],

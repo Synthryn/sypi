@@ -12,6 +12,7 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
 import type { Feature } from "../feature.ts";
 import { useCopy } from "../tool-cards/copy.ts";
+import { codeBlocks } from "../transcript/code-blocks.ts";
 import { fill } from "../../text/template.ts";
 
 export const SLASH_ACTIONS = {
@@ -157,13 +158,24 @@ export function slashCommandsFeature(deps: {
         actions.provide({
           id: SLASH_ACTIONS.copy,
           title: "Copy last reply",
-          run() {
+          run(argument) {
             const state = client.get();
             const ids = state.entities.sessions[state.activeSessionId ?? ""]?.messageIds ?? [];
             const last = ids.findLast((id) => selectMessage(state, id)?.role === "assistant");
             const reply = last === undefined ? "" : plainText(messageMarkdown(state, [last]));
             if (reply === "") return { ok: false, reason: text().copyNone };
-            sink.current(reply);
+            // `/copy 2` is the second code block of the reply, `/copy code` the last one.
+            const word = argument?.trim() ?? "";
+            if (word === "") {
+              sink.current(reply);
+              return;
+            }
+            const blocks = codeBlocks(reply);
+            const asked = word === "code" ? blocks.length : Number(word);
+            const block = Number.isInteger(asked) ? blocks[asked - 1] : undefined;
+            if (block === undefined)
+              return { ok: false, reason: fill(text().copyNoBlock, { n: word }) };
+            sink.current(block.code);
             return undefined;
           },
         }),

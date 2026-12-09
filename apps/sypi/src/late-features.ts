@@ -46,6 +46,7 @@ import type { EffortOnce } from "./features/effort/once.ts";
 import { modelRoleSettings } from "./config/domains/model-roles.ts";
 import { modelsRecent } from "./config/domains/models-extra.ts";
 import { modelsFeature } from "./features/models/index.tsx";
+import { sessionSlashFeature } from "./features/session-commands/slash.ts";
 import { slashCommandsFeature } from "./features/slash-commands/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
@@ -251,6 +252,7 @@ export function lateFeatures(deps: {
       ? []
       : [leftoversFeature({ source: session.leftovers }).feature]),
     libraryFeature({ control }),
+    sessionSlashFeature({ control, settings }),
     forkFeature({ control }),
     lazyHandoff({ control }),
     lazyAddresses({ control }),

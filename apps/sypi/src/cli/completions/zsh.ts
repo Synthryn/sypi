@@ -41,6 +41,7 @@ export function zsh(): string {
   const options = VISIBLE.flatMap((spec: FlagSpec) => [
     option(spec.flag, spec.summary, spec),
     ...(spec.short === undefined ? [] : [option(spec.short, spec.summary)]),
+    ...(spec.alias === undefined ? [] : [option(spec.alias, spec.summary, spec)]),
     ...(spec.negatable === true ? [option(negation(spec), `Opposite of ${spec.flag}.`)] : []),
   ]);
   const inside = MODE_WORDS.map((mode) => `    ${mode.flag}) ${modeSpecs(mode.flags)} ;;`);

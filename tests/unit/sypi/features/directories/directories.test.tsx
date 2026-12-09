@@ -6,7 +6,11 @@ import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/contro
 import type { DirectoriesResult } from "../../../../../apps/sypi/src/runtime/directories-control.ts";
 import { mountFeature } from "../testing.tsx";
 import { directoriesFeature } from "../../../../../apps/sypi/src/features/directories/index.tsx";
-import { DIRS_ADD, DIRS_OPEN } from "../../../../../apps/sypi/src/features/directories/model.ts";
+import {
+  DIRS_ADD,
+  DIRS_OPEN,
+  DIRS_REMOVE,
+} from "../../../../../apps/sypi/src/features/directories/model.ts";
 
 const unmounts: (() => Promise<void>)[] = [];
 const boxes: string[] = [];
@@ -91,6 +95,16 @@ describe("/add-dir and /dirs", () => {
     // Relative to the workspace, `..` reaches a sibling.
     expect(await m.actions.run(DIRS_ADD, "../other-repo")).toMatchObject({ ok: true });
     expect(runtime.held).toEqual([other, other]);
+  });
+
+  it("/remove-dir drops a directory by the path it was added with", async () => {
+    const { workspace, other } = folders();
+    const runtime = new FakeDirectories();
+    const m = await mount(runtime, workspace);
+    await m.actions.run(DIRS_ADD, other);
+    await m.actions.run(DIRS_REMOVE, "../other-repo");
+    expect(runtime.held).toEqual([]);
+    expect(m.app.get().directories ?? []).toEqual([]);
   });
 
   it("refuses a missing path, a file, the workspace itself and a folder inside it", async () => {

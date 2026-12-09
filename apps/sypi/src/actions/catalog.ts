@@ -130,7 +130,7 @@ export function buildCatalog(
           keySource,
           lostKeys: [] as string[],
           slash: [] as string[],
-          hidden: command?.hidden ?? false,
+          hidden: command?.hidden ?? spec.hidden ?? false,
           priority: keymap?.priority ?? command?.priority ?? 0,
           palette: spec.palette ?? true,
           keyScope: spec.keyScope,

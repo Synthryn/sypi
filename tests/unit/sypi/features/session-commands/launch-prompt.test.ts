@@ -7,6 +7,8 @@ const argsWith = (extra: Partial<LaunchArguments>): LaunchArguments =>
   ({
     profile: undefined,
     resume: undefined,
+    addDirs: [],
+    fork: undefined,
     model: undefined,
     effort: undefined,
     overrides: [],

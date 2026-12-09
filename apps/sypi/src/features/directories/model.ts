@@ -12,6 +12,7 @@ import { fill } from "../../text/template.ts";
 
 export const DIRS_OPEN = "session.dirs";
 export const DIRS_ADD = "session.dirs.add";
+export const DIRS_REMOVE = "session.dirs.remove";
 
 export interface Directories {
   /** Whether the `/dirs` sheet is open. */

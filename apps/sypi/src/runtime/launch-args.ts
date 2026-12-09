@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { has, parse, textOf } from "../cli/parse.ts";
+import { allOf, has, parse, textOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
 
 export interface Arguments {
@@ -30,6 +30,10 @@ export interface LaunchArguments extends Arguments {
   readonly resume: ResumeRequest | undefined;
   readonly model: string | undefined;
   readonly effort: string | undefined;
+  /** Directories `--add-dir` adds to the workspace, resolved against the launch directory. */
+  readonly addDirs: readonly string[];
+  /** The session `--fork` starts a new session from. */
+  readonly fork: string | undefined;
   /** Settings for this run only, in the order given: `--set` and the flags that alias a setting. */
   readonly overrides: readonly { readonly id: string; readonly raw: string }[];
   /** The words after the flags: the first message of the session. */
@@ -37,7 +41,10 @@ export interface LaunchArguments extends Arguments {
 }
 
 /** Throws a `UsageError` naming the first thing wrong with the command line. */
-export function parseArguments(args: readonly string[]): LaunchArguments {
+export function parseArguments(
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): LaunchArguments {
   const parsed = parse(args);
   if (parsed.mode !== undefined) {
     throw new UsageError(`${parsed.mode.spec.flag} is a mode and starts no session`);
@@ -69,7 +76,13 @@ export function parseArguments(args: readonly string[]): LaunchArguments {
   if (has(parsed, "--continue") && has(parsed, "--resume")) {
     throw new UsageError("--continue and --resume cannot be combined");
   }
-  if (has(parsed, "--profile") && (has(parsed, "--continue") || has(parsed, "--resume"))) {
+  if (has(parsed, "--fork") && (has(parsed, "--continue") || has(parsed, "--resume"))) {
+    throw new UsageError("--fork cannot be combined with --continue or --resume");
+  }
+  if (
+    has(parsed, "--profile") &&
+    (has(parsed, "--continue") || has(parsed, "--resume") || has(parsed, "--fork"))
+  ) {
     throw new UsageError(
       "--profile cannot be combined with --continue or --resume: a session keeps its own profile",
     );
@@ -92,8 +105,15 @@ export function parseArguments(args: readonly string[]): LaunchArguments {
     fixtureApproval: textOf(parsed, "--fixture-approval"),
     fixtureProvider,
     fixtureScenario: scenario as Arguments["fixtureScenario"],
-    profile: textOf(parsed, "--profile"),
+    // SYPI_PROFILE is the flag's fallback; it never conflicts with a resumed or forked session, which keeps its own profile.
+    profile:
+      textOf(parsed, "--profile") ??
+      (resume === undefined && !has(parsed, "--fork")
+        ? env["SYPI_PROFILE"] || undefined
+        : undefined),
     resume,
+    addDirs: allOf(parsed, "--add-dir"),
+    fork: textOf(parsed, "--fork"),
     model: textOf(parsed, "--model"),
     effort: textOf(parsed, "--effort"),
     overrides,

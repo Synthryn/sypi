@@ -47,12 +47,13 @@ export function distance(a: string, b: string): number {
 function unknownFlag(name: string): UsageError {
   if (!name.startsWith("--")) {
     return new UsageError(
-      `unknown flag "${name}": the only short flags are -h and -v; every other flag starts with "--" (put "--" before a prompt that starts with "-")`,
+      `unknown flag "${name}": the only short flags are -h, -v, -c, -r, -p and -e; every other flag starts with "--" (put "--" before a prompt that starts with "-")`,
       false,
     );
   }
   const names = FLAGS.filter((spec) => spec.hidden !== true).flatMap((spec) => [
     spec.flag,
+    ...(spec.alias === undefined ? [] : [spec.alias]),
     ...(spec.negatable === true ? [`--no-${spec.flag.slice(2)}`] : []),
   ]);
   const limit = Math.max(2, Math.floor(name.length / 4));
@@ -71,7 +72,9 @@ function unknownFlag(name: string): UsageError {
 }
 
 function lookup(name: string): { spec: FlagSpec; negated: boolean } | undefined {
-  const spec = FLAGS.find((entry) => entry.flag === name || entry.short === name);
+  const spec = FLAGS.find(
+    (entry) => entry.flag === name || entry.alias === name || entry.short === name,
+  );
   if (spec !== undefined) return { spec, negated: false };
   if (!name.startsWith("--no-")) return undefined;
   const base = FLAGS.find(

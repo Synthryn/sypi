@@ -9,6 +9,7 @@ export const negation = (spec: FlagSpec): string => `--no-${spec.flag.slice(2)}`
 /** Every spelling a script offers at a flag position outside a mode. */
 export const FLAG_WORDS: readonly string[] = VISIBLE.flatMap((spec) => [
   spec.flag,
+  ...(spec.alias === undefined ? [] : [spec.alias]),
   ...(spec.short === undefined ? [] : [spec.short]),
   ...(spec.negatable === true ? [negation(spec)] : []),
 ]);

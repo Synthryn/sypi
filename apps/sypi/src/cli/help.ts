@@ -55,6 +55,7 @@ type Described = Pick<
   FlagSpec,
   | "flag"
   | "short"
+  | "alias"
   | "value"
   | "optional"
   | "negatable"
@@ -83,7 +84,8 @@ export function flagLabel(spec: Described): string {
         ? `[=${spec.value}]`
         : ` <${spec.value}>`;
   const name = spec.negatable === true ? `--[no-]${spec.flag.slice(2)}` : spec.flag;
-  return `${spec.short === undefined ? "" : `${spec.short}, `}${name}${value}`;
+  const alias = spec.alias === undefined ? "" : `, ${spec.alias}`;
+  return `${spec.short === undefined ? "" : `${spec.short}, `}${name}${alias}${value}`;
 }
 
 /** Breaks `text` at spaces into lines of at most `width` columns; a word longer than that is cut. */

@@ -54,7 +54,10 @@ export function isHeadless(argv: readonly string[]): boolean {
 }
 
 /** Throws a `UsageError` for a malformed command line. */
-export function parseHeadless(argv: readonly string[]): HeadlessOptions {
+export function parseHeadless(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): HeadlessOptions {
   const parsed = parse(argv);
   if (parsed.mode !== undefined) {
     throw new UsageError(`${parsed.mode.spec.flag} cannot be combined with --print or --mode`);
@@ -99,7 +102,9 @@ export function parseHeadless(argv: readonly string[]): HeadlessOptions {
     json: has(parsed, "--json"),
     color: has(parsed, "--color"),
     model: textOf(parsed, "--model"),
-    profile: textOf(parsed, "--profile"),
+    profile:
+      textOf(parsed, "--profile") ??
+      (continued === undefined ? env["SYPI_PROFILE"] || undefined : undefined),
     continue: continued === undefined ? undefined : continued === true ? "last" : String(continued),
     allow: allOf(parsed, "--allow"),
     maxTime: limits.get("--max-time"),

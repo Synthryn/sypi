@@ -6,6 +6,7 @@ import { GrantsManager, GrantsSheet } from "./view.tsx";
 import type { ToolSwitches } from "./tool-switches.ts";
 
 export const GRANTS_OPEN = "grants.open";
+export const GRANTS_FORGET = "grants.forget";
 
 /**
  * Effective grants: every permission a profile holds, what it allows and where, and a revoke that
@@ -33,13 +34,26 @@ export function grantsFeature(deps: {
         op: { kind: "add" },
         render: () => createElement(GrantsSheet, { grants, tools: deps.tools }),
       });
-      const undo = actions.provide({
-        id: GRANTS_OPEN,
-        title: "Permissions",
-        run: (profileId) => grants.open(profileId === "" ? undefined : profileId),
-      });
+      const undo = [
+        actions.provide({
+          id: GRANTS_OPEN,
+          title: "Permissions",
+          run: (profileId) => grants.open(profileId === "" ? undefined : profileId),
+        }),
+        actions.provide({
+          id: GRANTS_FORGET,
+          title: "Forget all approvals",
+          slash: ["forget-approvals"],
+          hidden: true,
+          // Opens the list and asks first; nothing is revoked until the person confirms.
+          async run() {
+            await grants.open(undefined);
+            grants.requestForget();
+          },
+        }),
+      ];
       return () => {
-        undo();
+        for (const step of undo) step();
         grants.close();
         for (const result of [section, sheet]) if (result.ok) result.registration.dispose();
       };
