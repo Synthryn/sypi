@@ -23,6 +23,10 @@ export default [
     fixture: { plugins: ["git"], calm: true },
     async run(t) {
       const dir = t.fixture.workspace;
+      // A wheel gesture glides to its row and the client renders each frame of it late when the machine
+      // is busy: a screen unchanged for a few hundred ms can still be mid-glide, so the position is
+      // only judged after a pause longer than a late frame.
+      const glided = () => app.expectStable(undefined, { ms: 1500 });
       seedPluginWorkspace(dir);
       // Leave only the two-hunk change uncommitted.
       git(dir, "checkout", "--", "README.md");
@@ -49,8 +53,12 @@ export default [
         expect(text.includes("CHANGED-ONE"), `first hunk's lines missing:\n${text}`);
         // The panel is shorter than the two hunks: wheeling brings the second one into view.
         // The header can scroll in a row before its lines do, so wheel until the changed line shows.
-        for (let i = 0; i < 12 && (await app.find(/CHANGED-TWO/u)).length === 0; i += 1)
+        // Each step waits for the glide to land, so the loop judges where the wheel stopped, not a frame
+        // on the way there.
+        for (let i = 0; i < 12 && (await app.find(/CHANGED-TWO/u)).length === 0; i += 1) {
           await app.scroll(/Hunk \d of 2/u, "down", 3);
+          await glided();
+        }
         await app.waitFor(/Hunk 2 of 2/u);
         await app.waitFor(/CHANGED-TWO/u);
         await app.expectStable(undefined, { ms: 400 });
@@ -85,13 +93,14 @@ export default [
         const wheel = /Review changes|Hunk|View|Stage|Select|Discard|staged/u;
         for (let rows = 30; rows < 40; rows += 1) {
           await app.resize(50, rows);
-          await app.expectStable(undefined, { ms: 400 });
+          await glided();
           await app.scroll(wheel, "up", 12);
           await app.expectStable(undefined, { ms: 400 });
           for (let i = 0; i < 30 && (await app.find(/Stage hunk/u)).length === 0; i += 1) {
             await app.scroll(wheel, "down", 1);
             await app.expectStable(undefined, { ms: 400 });
           }
+          await glided();
           if (await edge()) break;
         }
         expect(
