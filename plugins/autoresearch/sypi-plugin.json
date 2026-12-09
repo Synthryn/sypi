@@ -1,0 +1,115 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Autoresearch",
+  "identity": {
+    "origin": "local:sypi-autoresearch",
+    "id": "autoresearch",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "autoresearch",
+      "name": "autoresearch",
+      "description": "Metric-driven experiments in a git worktree on autoresearch/<name>: /autoresearch start <name> <goal>, /autoresearch stop, /autoresearch status",
+      "icon": "repeat"
+    }
+  ],
+  "tools": [],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory", "packageSettings"],
+  "requestedCapabilities": ["model.submit", "presentation.publish", "dialog.ask"],
+  "settings": [
+    {
+      "id": "benchmark",
+      "kind": "text",
+      "label": "Benchmark command",
+      "help": "Run in the experiment's worktree without a shell (words split on spaces, quotes group a word). You approve it before each experiment starts. It must exit 0 and print the metric on stdout.",
+      "maxLength": 512
+    },
+    {
+      "id": "metric",
+      "kind": "text",
+      "label": "Metric",
+      "help": "Where the number is in stdout: regex:<pattern> (first group, else the whole match; the last match counts) or json:<path> such as json:stats.p95 (the whole output or its last line is JSON).",
+      "maxLength": 256
+    },
+    {
+      "id": "direction",
+      "kind": "choice",
+      "label": "Better is",
+      "help": "min: a smaller number is an improvement; max: a larger one is.",
+      "choices": ["min", "max"],
+      "default": "min"
+    },
+    {
+      "id": "maxIterations",
+      "kind": "integer",
+      "label": "Most iterations",
+      "help": "An experiment ends after this many agent steps (1 to 100).",
+      "min": 1,
+      "max": 100,
+      "default": 10
+    },
+    {
+      "id": "maxMinutes",
+      "kind": "integer",
+      "label": "Most minutes",
+      "help": "An experiment ends once it has been running this long (1 to 720).",
+      "min": 1,
+      "max": 720,
+      "default": 30
+    },
+    {
+      "id": "runTimeout",
+      "kind": "integer",
+      "label": "Benchmark timeout (seconds)",
+      "help": "A benchmark run still going after this many seconds is stopped and the change is discarded (1 to 3600).",
+      "min": 1,
+      "max": 3600,
+      "default": 300
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

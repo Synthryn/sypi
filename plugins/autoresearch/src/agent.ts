@@ -1,0 +1,91 @@
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { Agent, Context } from "./engine.ts";
+import type { Host } from "./host.ts";
+import type { Worktrees } from "./git.ts";
+
+const SHOWN_BYTES = 48_000;
+const HISTORY = 10;
+const FILE = /^=== FILE: (.+) ===\n([\s\S]*?)\n=== END ===$/gmu;
+
+/** What the model is asked: the goal, how the runs went, and the files it may rewrite. */
+export function promptFor(
+  context: Context,
+  files: ReadonlyMap<string, string>,
+  listed: string[],
+): string {
+  const { goal, direction, iteration, best, history } = context;
+  const shown = [...files].map(([path, text]) => `=== FILE: ${path} ===\n${text}\n=== END ===`);
+  return (
+    `[Autoresearch, iteration ${iteration}] Goal: ${goal}\n` +
+    `The benchmark metric should go ${direction === "min" ? "down" : "up"}. Best so far: ${best.metric}.\n` +
+    `Recent runs:\n${history
+      .slice(-HISTORY)
+      .map(
+        (r) =>
+          `#${r.iteration}: ${r.metric ?? "no number"} ${r.kept ? "kept" : "discarded"} (${r.note})`,
+      )
+      .join("\n")}\n\n` +
+    `Tracked files: ${listed.join(", ")}\n\n${shown.join("\n")}\n\n` +
+    `Make one focused change. Reply with the files you change, each complete, in exactly this form and nothing else that matches it:\n` +
+    `=== FILE: path/relative/to/repo ===\n<whole new file content>\n=== END ===`
+  );
+}
+
+/** Writes each `=== FILE ===` block of `reply` under `root`; a path outside it (or inside .git) is refused. Returns the paths. */
+export function applyReply(reply: string, root: string): string[] {
+  const base = realpathSync(root);
+  const written: string[] = [];
+  for (const [, path = "", text = ""] of reply.matchAll(FILE)) {
+    const target = resolve(base, path.trim());
+    const inside = relative(base, target);
+    if (
+      isAbsolute(path.trim()) ||
+      inside.startsWith("..") ||
+      inside === "" ||
+      inside.split(sep)[0] === ".git"
+    )
+      throw new Error(`The reply names a path outside the worktree: ${path}`);
+    mkdirSync(dirname(target), { recursive: true });
+    // A symlinked folder must not lead out either.
+    if (relative(base, realpathSync(dirname(target))).startsWith(".."))
+      throw new Error(`The reply names a path outside the worktree: ${path}`);
+    writeFileSync(target, `${text}\n`);
+    written.push(inside);
+  }
+  return written;
+}
+
+/** The real agent step: one `model.submit` whose reply the plugin applies itself, inside the worktree only. */
+export function modelAgent(host: Host, occurrenceId: string, git: Worktrees): Agent {
+  return async (context, cwd, ms, signal) => {
+    const listed = await git.files(cwd);
+    const files = new Map<string, string>();
+    let bytes = 0;
+    for (const path of listed) {
+      let text: string;
+      try {
+        text = readFileSync(join(cwd, path), "utf8");
+      } catch {
+        continue;
+      }
+      if (text.includes("\0") || bytes + text.length > SHOWN_BYTES) continue;
+      bytes += text.length;
+      files.set(path, text);
+    }
+    const answer = await host.effect(
+      occurrenceId,
+      {
+        kind: "model.submit",
+        text: promptFor(context, files, listed.slice(0, 200)),
+        admission: "read-only",
+      },
+      ms,
+      signal,
+    );
+    if (answer.status !== "completed") throw new Error(answer.status);
+    const value = answer.value as { text?: unknown } | null;
+    if (typeof value?.text !== "string") throw new Error("the model sent no text");
+    applyReply(value.text, cwd);
+  };
+}

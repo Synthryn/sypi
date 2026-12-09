@@ -130,6 +130,7 @@ function configFor(pathFromRoot) {
       "plugins/scheduler/test/",
       "plugins/heartbeat/test/",
       "plugins/loop/test/",
+      "plugins/autoresearch/test/",
       "plugins/keep-awake/test/",
       "plugins/computer/test/",
       "plugins/prompt-suggest/test/",
