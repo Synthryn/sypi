@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/29ae90c64f98f34e59013b245de0e1326fcf464e/plugins/memory",
-      "manifestSha256": "sha256:55ebc2a8c6610916498657df7479a5c0b2a7a087285e1f71abb677e70eb50919",
-      "artifactSha256": "sha256:da771e80ac268142cb0620cdaba3d0f315c5ef49f6e76d51b8dd62ad0ef71591"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5109736487f7fd809189ea6418d16c44235d3ed9/plugins/memory",
+      "manifestSha256": "sha256:e6bb2e362e9b830b255f9921d5745ae1a990f9ef848e1e25759551a55c3c6a55",
+      "artifactSha256": "sha256:e9a7ec4b553a518d2227a821e590aecff1a3116329c1ceead104657c932da288"
     },
     {
       "id": "plan",
@@ -721,6 +721,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d06ebd6d80a9c1c2786f3ffeda9026842ccac771/plugins/secrets",
       "manifestSha256": "sha256:ff4ba013a8d9b9851607fa90c3ee362025c1a65d06a94f26a5f40ecc3586c9e1",
       "artifactSha256": "sha256:8501075c809f2d5798073a1ce383783f5790b7792c37bc2a40ba688cacf35665"
+    },
+    {
+      "id": "computer",
+      "origin": "local:sypi-computer",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "macOS screenshots, accessibility tree and approved mouse and keyboard input, all off until granted",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/3eb55aa83ea7101449a0e0ef77da35fbdfd34cde/plugins/computer",
+      "manifestSha256": "sha256:db2cd5e08e46185b017b3759e5b119f73d861139512c2d2eb672d391f22ccf78",
+      "artifactSha256": "sha256:a0492e5a5472d73812eab0a0450557af6ee8e6b11a030e805a805cdde8b92415"
     }
   ]
 }
