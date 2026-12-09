@@ -15,6 +15,7 @@ export const FIXED_SLOTS = [
   "composer.attachments.annotate",
   "composer.banner",
   "message.user.actions",
+  "message.branch",
   "message.actions",
   "intent",
   "statusline",

@@ -270,6 +270,26 @@ export default [
     },
   },
   {
+    id: "sessions.branch-switch",
+    area: "sessions",
+    title:
+      "a forked branch shows its place among the branches under its first own message; the arrows switch",
+    fixture: { scripts: replies },
+    async run(t) {
+      const app = await ready(t);
+      await twoSessions(t, app);
+      await t.step("the branch's first own message shows 2/2", async () => {
+        await app.waitFor(/2\/2/u, { timeoutMs: 15000 });
+        await app.waitId("message-branch-previous");
+      });
+      await t.step("the previous arrow moves to the session it was forked from", async () => {
+        await app.clickId("message-branch-previous");
+        await app.waitGone("beta-session", { timeoutMs: 20000 });
+        await app.waitFor("alpha-session");
+      });
+    },
+  },
+  {
     id: "sessions.timeline",
     area: "sessions",
     title: "/timeline summarises messages by kind, steps with the arrow keys and closes with Esc",

@@ -23,6 +23,10 @@ const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit" } as const;
 
 /** Parity exceptions: actions whose key route has no palette twin, with the reason. */
 export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
+  "session.branch.previous":
+    "reached from the palette and the arrows under a message; no chord is free that a text field leaves alone",
+  "session.branch.next":
+    "reached from the palette and the arrows under a message; no chord is free that a text field leaves alone",
   "session.send": "pointer route is the composer's Send button, which is not a palette entry",
   "composer.newline": "a typing key inside the composer; there is nothing to click",
   "transcript.jumpTail": "pointer route is the transcript's jump-to-live pill",
@@ -219,6 +223,8 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "session.fork", title: "Fork session", slash: ["fork"] },
     { id: "session.fork.pick", title: "Fork from a message", slash: ["fork-from"] },
     { id: "session.tree", title: "Session tree", slash: ["tree"] },
+    { id: "session.branch.previous", title: "Previous branch" },
+    { id: "session.branch.next", title: "Next branch" },
     {
       id: "session.fork.summary",
       title: "Summarize the branch left behind",

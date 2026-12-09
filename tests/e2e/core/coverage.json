@@ -757,7 +757,7 @@
       "kind": "core",
       "title": "/fork (branch), /fork-from",
       "source": "apps/sypi/src/features/fork",
-      "scenarios": ["sessions.fork"]
+      "scenarios": ["sessions.fork", "sessions.branch-switch"]
     },
     {
       "id": "sessions.tree",

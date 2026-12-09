@@ -389,6 +389,7 @@ export const MessageItem = memo(function MessageItem({
               continued: group?.continued === true,
             }}
           />
+          <Slot id="message.branch" props={{ ids: group ?? [messageId] }} />
           {barShown && (
             <Slot id="message.actions" props={{ ids: group ?? [messageId], visible, role }} />
           )}

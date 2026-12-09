@@ -32,6 +32,23 @@ const forkSummarize = choiceSetting({
   ui: { ...UI, label: "Summarize the branch left behind" },
 });
 
+const forkTreeFilter = choiceSetting({
+  id: "fork.treeFilter",
+  default: "all",
+  options: ["all", "path", "forks"] as const,
+  description:
+    "Which sessions the session tree lists: all of the family, path (the sessions this one came from and was forked into), or forks (no handoff continuations).",
+  ui: { ...UI, label: "Session tree filter" },
+});
+const forkSummarizeOnSwitch = choiceSetting({
+  id: "fork.summarizeOnSwitch",
+  default: "never",
+  options: SUMMARIZE,
+  description:
+    "When you move to another branch (previous/next branch), the one you left can be summarized for this one the way a fork does: never says nothing, ask offers it, always sends the summary at once. It uses the handoff summary model (handoff.modelRole), so it spends tokens.",
+  ui: { ...UI, label: "Summarize the branch left when switching" },
+});
+
 const FORK_TEXT = textTable("fork", UI, {
   nameTemplate: [
     "Fork of {title}",
@@ -85,6 +102,26 @@ const FORK_TEXT = textTable("fork", UI, {
     "Drawn before a forked session's title in the tree and the library.",
   ],
   treeIndent: ["  ", "Indent", "Drawn once per level of depth before a session's title."],
+  branchIndicator: [
+    "{index}/{total}",
+    "Branch indicator",
+    "Shown between the arrows under a message where branches differ; {index} is this branch's place and {total} how many there are.",
+  ],
+  branchPrevious: [
+    "Previous branch",
+    "Previous branch label",
+    "Name of the arrow and the palette action that move to the previous branch.",
+  ],
+  branchNext: [
+    "Next branch",
+    "Next branch label",
+    "Name of the arrow and the palette action that move to the next branch.",
+  ],
+  branchNone: [
+    "This session has no other branch",
+    "No branch notice",
+    "Notice when previous/next branch finds no other session forked from the same message.",
+  ],
   treeCurrent: ["current", "Current mark", "Marks the session being served in the tree."],
   summaryPrompt: [
     "Write a branch summary of the conversation below. It was left behind when the person forked an earlier point of the session; the new branch has none of it. Say what was tried, what worked, what failed and which files were touched, so the new branch can use what was learned. Be concise and concrete.",
@@ -129,6 +166,8 @@ export const FORK_SETTINGS = [
   forkExcerptChars,
   forkNest,
   forkSummarize,
+  forkTreeFilter,
+  forkSummarizeOnSwitch,
   ...Object.values(FORK_TEXT),
   ...HANDOFF_SETTINGS,
   ...DIRECTORIES_SETTINGS,
@@ -138,6 +177,8 @@ export type ForkConfig = TextValues<typeof FORK_TEXT> & {
   readonly excerptChars: number;
   readonly nest: boolean;
   readonly summarize: (typeof SUMMARIZE)[number];
+  readonly treeFilter: "all" | "path" | "forks";
+  readonly summarizeOnSwitch: (typeof SUMMARIZE)[number];
 };
 
 export function forkConfig(get: <T>(definition: SettingDefinition<T>) => T): ForkConfig {
@@ -146,5 +187,7 @@ export function forkConfig(get: <T>(definition: SettingDefinition<T>) => T): For
     excerptChars: get(forkExcerptChars),
     nest: get(forkNest),
     summarize: get(forkSummarize),
+    treeFilter: get(forkTreeFilter),
+    summarizeOnSwitch: get(forkSummarizeOnSwitch),
   };
 }

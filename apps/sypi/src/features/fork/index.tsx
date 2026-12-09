@@ -8,7 +8,17 @@ import { PaletteSheet } from "../palette/sheet.tsx";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { resumeSession } from "../library/index.tsx";
-import { linkLine, pickItems, sessionFamily } from "./model.ts";
+import { BranchSwitch, type BranchProps } from "./branch-switch.tsx";
+import {
+  branchGroups,
+  currentBranch,
+  filterFamily,
+  linkLine,
+  pickItems,
+  pointMessage,
+  sessionFamily,
+  type BranchGroup,
+} from "./model.ts";
 import { branchRequest, type LeftBranch } from "./summary.ts";
 import { QuestionSheet, closeOnSessionChange, type Question } from "../question-sheet.tsx";
 import { fill } from "../../text/template.ts";
@@ -18,6 +28,8 @@ export const SESSION_FORK = "session.fork";
 export const SESSION_FORK_PICK = "session.fork.pick";
 export const SESSION_TREE = "session.tree";
 export const SESSION_FORK_SUMMARY = "session.fork.summary";
+export const SESSION_BRANCH_PREVIOUS = "session.branch.previous";
+export const SESSION_BRANCH_NEXT = "session.branch.next";
 
 /** One list the person picks from: the messages to fork from, or the sessions of a family. */
 interface Sheet {
@@ -74,6 +86,17 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
       /** The branch the last fork from an earlier message left behind, for /fork-summary. */
       let left: LeftBranch | undefined;
       let asks = 0;
+      /** The branch groups of the session family, read again whenever another session is served. */
+      const groups = createStore<readonly BranchGroup[]>([]);
+      let reading = 0;
+      async function refreshGroups(): Promise<void> {
+        const mine = (reading += 1);
+        const [sessions, links] = await Promise.all([
+          control.library?.list() ?? Promise.resolve([]),
+          control.fork?.links() ?? Promise.resolve([]),
+        ]);
+        if (mine === reading) groups.set(branchGroups(sessions, links));
+      }
 
       /** The other branch's summary, from the handoff summary model, sent as this session's next message. */
       async function summarizeLeft(): Promise<ActionResult> {
@@ -118,6 +141,7 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
           });
           if (!result.ok) return fail(result.reason);
           client.switchSession(result.sessionId);
+          void refreshGroups();
           postNotice(client, fill(ui.forkedNotice, { excerpt: result.excerpt }));
           left =
             messageId === undefined || ui.summarize === "never"
@@ -153,11 +177,46 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
       }
 
       /** Switches to a session of the tree the way the library does. */
-      async function open(id: string): Promise<void> {
+      async function open(id: string): Promise<boolean> {
         const known = (await control.library?.list())?.find((session) => session.id === id);
-        if (known === undefined || id === client.get().activeSessionId) return;
+        if (known === undefined || id === client.get().activeSessionId) return false;
         const result = await resumeSession(control, client, known);
         if (!result.ok) fail(result.reason);
+        return result.ok;
+      }
+
+      /** Moves to another session of `group`; the branch left behind is offered as a summary when the setting asks. */
+      async function go(id: string, group: BranchGroup): Promise<ActionResult> {
+        const from = client.get().activeSessionId ?? "";
+        const point = pointMessage(client.get(), group, from);
+        if (!(await open(id))) return { ok: false, reason: id };
+        void refreshGroups();
+        const ui = words();
+        left = point === undefined ? undefined : { sessionId: from, messageId: point };
+        if (left === undefined || ui.summarizeOnSwitch === "never") return { ok: true };
+        if (ui.summarizeOnSwitch === "always") return await summarizeLeft();
+        if (ui.summaryOffer.trim() !== "")
+          question.set({
+            title: ui.summaryTitle,
+            body: ui.summaryOffer,
+            yes: ui.summaryYes,
+            no: ui.summaryNo,
+            session: client.get().activeSessionId,
+            accept: () => void summarizeLeft(),
+          });
+        return { ok: true };
+      }
+
+      async function moveBranch(offset: 1 | -1): Promise<ActionResult> {
+        const ui = words();
+        const here = client.get().activeSessionId ?? "";
+        await refreshGroups();
+        const place = currentBranch(groups.get(), here);
+        if (place === undefined) {
+          postNotice(client, ui.branchNone);
+          return { ok: false, reason: ui.branchNone };
+        }
+        return go(offset === 1 ? place.next : place.previous, place.group);
       }
       async function tree(): Promise<ActionResult> {
         const ui = words();
@@ -166,7 +225,11 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
           control.library?.list() ?? Promise.resolve([]),
           control.fork?.links() ?? Promise.resolve([]),
         ]);
-        const rows = sessionFamily(sessions, links, activeId);
+        const rows = filterFamily(
+          sessionFamily(sessions, links, activeId),
+          activeId,
+          ui.treeFilter,
+        );
         sheet.set({
           title: ui.treeTitle,
           placeholder: rows.length === 0 ? ui.treeEmpty : ui.treePlaceholder,
@@ -180,10 +243,26 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
               .filter((part) => part !== "")
               .join(" · "),
           })),
-          choose: (id) => void open(id),
+          choose: (id) => void open(id).then(refreshGroups),
         });
         return { ok: true };
       }
+
+      slots.declare("message.branch", (props: BranchProps) => (
+        <BranchSwitch
+          client={client}
+          groups={groups}
+          go={(id, group) => void go(id, group)}
+          {...props}
+        />
+      ));
+      void refreshGroups();
+      let shown = client.get().activeSessionId;
+      const unwatch = client.subscribe(() => {
+        if (client.get().activeSessionId === shown) return;
+        shown = client.get().activeSessionId;
+        void refreshGroups();
+      });
 
       const registration = slots.register({
         slot: "palette",
@@ -198,6 +277,17 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
       });
       const undo = [
         closeOnSessionChange(question, client),
+        unwatch,
+        actions.provide({
+          id: SESSION_BRANCH_PREVIOUS,
+          title: "Previous branch",
+          run: () => moveBranch(-1),
+        }),
+        actions.provide({
+          id: SESSION_BRANCH_NEXT,
+          title: "Next branch",
+          run: () => moveBranch(1),
+        }),
         actions.provide({
           id: SESSION_FORK,
           title: "Fork session",
