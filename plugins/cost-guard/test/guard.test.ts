@@ -64,6 +64,20 @@ it("the hard stop can be turned off: the warning still fires but nothing is refu
   expect(notices(box).at(-1)?.severity).toBe("warning");
 });
 
+it("a reached limit tells the model to checkpoint, on any quota, and only then", async () => {
+  const box = make({ sessionLimit: 10, dailyTokenLimit: 100, hardStop: false });
+  const told = async () => {
+    const out = await box.guard.hook("occ", { ...box.request(), instructions: ["base"] } as never);
+    return out.status === "replaced" ? out.value.instructions : undefined;
+  };
+  await box.usage({ costUsd: 5 });
+  expect(await told()).toBeUndefined();
+  await box.usage({ input: 150, output: 0, costUsd: 0 });
+  const sent = await told();
+  expect(sent?.[0]).toBe("base");
+  expect(sent).toHaveLength(2);
+});
+
 it("a disabled guard counts nothing and refuses nothing", async () => {
   const box = make({ sessionLimit: 1, enabled: false });
   await box.usage({ costUsd: 5 });

@@ -10,10 +10,15 @@ import type { Publisher } from "./publish.ts";
 
 export type Outcome =
   | { readonly status: "unchanged" }
+  | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } }
   | { readonly status: "refused"; readonly reason: "policy"; readonly message: string };
 const UNCHANGED: Outcome = { status: "unchanged" };
 const TONES = { ok: "neutral", warn: "warning", stop: "danger" } as const;
 const RAISE_HINT = 'Open /budget and press "Raise limit" (or run /budget raise) to continue.';
+
+// Sent only when a limit is reached and requests still go out (hardStop off).
+const WRAP_UP =
+  "A budget limit is reached. Checkpoint your work now (save state, leave nothing half-done), then list the next steps and stop.";
 
 type Observed = PluginHostMethodMap["plugin.observe"]["params"];
 
@@ -47,16 +52,19 @@ export class Guard {
       if (input.phase === "message.before_request")
         await this.status(occurrenceId, input.scope, config);
       else if (input.phase === "model.before_request") {
-        const stops = blocking(
-          config,
-          meters(config, this.ledger, input.scope.sessionId, this.now()),
-        );
+        const all = meters(config, this.ledger, input.scope.sessionId, this.now());
+        const stops = blocking(config, all);
         if (stops.length > 0)
           return {
             status: "refused",
             reason: "policy",
             // The runtime shows only the first 200 characters: the way out comes first.
             message: `Budget reached, nothing was sent. Run /budget raise to continue this session. ${stops.map((meter) => sentence(config, meter)).join(" ")}`,
+          };
+        if (all.some((meter) => meter.level === "stop"))
+          return {
+            status: "replaced",
+            value: { instructions: [...input.instructions, WRAP_UP] },
           };
       }
     } catch (error) {

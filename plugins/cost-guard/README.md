@@ -4,7 +4,7 @@ Counts what every model request costs and refuses the next one once a budget is 
 
 - **Limits** per session, per day and per month, in money, in tokens, or both. A day and a month are shared by every session of the profile.
 - **Warnings** at percentages you choose (default 80 and 95): a notification when a threshold is crossed (once per period and limit), and the status line shows the tightest limit with a glyph that changes from `●` to `▲` to `■`.
-- **Hard stop**: once a limit is reached the next model request is refused before it is sent, with a message that says how to continue. Turn `hardStop` off to only warn.
+- **Hard stop**: once a limit is reached the next model request is refused before it is sent, with a message that says how to continue. Turn `hardStop` off to only warn: requests still go out, and once any limit is reached the model is told to checkpoint its work and list the next steps.
 - **`/budget`** opens a panel: remaining budget per limit as bars, and today's and this month's spend by model (cost, tokens, requests) as bars scaled to the biggest spender.
 - **Raise limit** (a button in the panel, or `/budget raise`): adds `raiseAmount` and `raiseTokens` to every limit for that one session, so the stop lifts for it and no other.
 
