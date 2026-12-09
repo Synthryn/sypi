@@ -96,6 +96,9 @@ They are read when `sypi --acp` starts.
   show a terminal for a command that already ran elsewhere. A command's output reaches the editor as
   the output of its tool call instead. File reads and writes do use `fs/*` (see above).
 - MCP servers the editor lists in `session/new` are ignored; SyPi uses its own MCP settings.
+  Honoring them would add a second, per-session source of tool permissions.
+- SyPi also sends `available_commands_update` (plugin commands), `usage_update` (after each run),
+  `session_info_update` (title) and `config_option_update` (after `session/set_config_option`).
 - `session/list` carries no `updatedAt`. Replay on `session/load` has text only, not tool calls.
 - The mode (`agent` or `plan`) is kept by the server for the session; it is not read back from
   the plan panel.

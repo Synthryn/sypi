@@ -148,6 +148,22 @@ end the session. The run commands `prompt`, `approval_answer`, `ask_answer` and 
 `error` saying so); events and `done` after one belong to the new session, and `--max-cost` counts
 from that session's next run.
 
+### Commands: queue, children, plugins and more
+
+| Command                                  | Fields                                   | Response data                                                  |
+| ---------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
+| `get_queue`                              |                                          | `rows` (`id`, `sessionId`, `state`, `text`), `paused`          |
+| `remove_queued_message`                  | `messageId`                              | Drop a message that has not started                            |
+| `get_available_commands`                 |                                          | `commands` plugins offer                                       |
+| `run_plugin_command`                     | `name`, optional `package`, `text`       | Run one of those commands                                      |
+| `extension_ui_response`                  | `deliveryId`, `nodeId`, optional `value` | Answer an `extension_ui_request`                               |
+| `get_subagents`, `get_subagent_messages` | `agentId` for the second                 | The children of this session and one child's messages          |
+| `cancel_subagent`, `revive_subagent`     | `agentId`                                | Stop or restart a child                                        |
+| `set_session_name`                       | `name`                                   | Retitle the session in the library                             |
+| `get_messages_page`                      | optional `cursor`, `limit`               | `messages`, `cursor`, `next` over the whole saved history      |
+| `bash`, `abort_bash`                     | `command`                                | Run a command through the session's own command tool / stop it |
+| `btw`, `btw_cancel`                      | `text` / `askId`                         | A side question; the answer arrives as a `btw_answer` event    |
+
 ### Events you receive
 
 ```json
@@ -157,16 +173,24 @@ from that session's next run.
 {"type":"approval_request","approvalId":"...","tool":"command","arguments":"command: npm test","scope":"...","prompt":"..."}
 {"type":"ask_request","askId":"...","question":"...","mode":"single","options":["Yes","No"]}
 {"type":"tool_finished","id":"...","name":"command","status":"done","exitCode":0,"output":"..."}
+{"type":"tool_update","id":"...","name":"command","output":"output since the last update"}
+{"type":"queue_update","rows":[],"paused":[]}
+{"type":"subagent_update","agents":[]}
+{"type":"context_update","phase":"...","ratio":0.5}
+{"type":"goal_updated"}
+{"type":"available_commands_update","commands":[]}
+{"type":"plugin_event","deliveryId":"...","severity":"info","text":"a plugin notice"}
+{"type":"extension_ui_request","deliveryId":"...","kind":"dialog","view":{},"nodeIds":["..."]}
 {"type":"warning","message":"cost $0.12 reached --warn-cost $0.10"}
 {"type":"limit_reached","limit":"max-cost","message":"cost $0.61 reached --max-cost $0.50"}
-{"type":"done","ok":true,"sessionId":"..."}
+{"type":"done","ok":true,"sessionId":"...","awaitingAsyncWork":false}
 {"type":"done","ok":false,"error":"the run failed","sessionId":"..."}
 {"type":"response","id":"1","command":"get_state","running":false}
 {"type":"error","id":"1","message":"a line or request that was refused"}
 ```
 
 `text` and `thinking` events are deltas: concatenate them per `blockId`. `exitCode` is present when
-the runtime reported one. `limit_reached` (`limit` is `max-time` or `max-cost`) is followed by the
+the runtime reported one. The `*_update` events and `goal_updated` are pushed when that state changes (and not repeated while it is the same). `awaitingAsyncWork` on `done` is true while a background job of the session still runs. `limit_reached` (`limit` is `max-time` or `max-cost`) is followed by the
 `done` of the stopped run. A run a finished background job starts (see `jobs.autoDeliver`) streams
 the same events and ends with its own `done`. An `error` before `ready` (a bad `--model`,
 `--continue`...) ends the process with exit status `1`.

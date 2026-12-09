@@ -18,13 +18,14 @@ import type { AcpOptions, Turn } from "./types.ts";
 import { ContentError, promptOf } from "./content.ts";
 import { planUpdates } from "./mapping.ts";
 import { toolReporter } from "./tools.ts";
+import { availableCommands, usageUpdate, watchSessionInfo } from "./updates.ts";
 import { askQuestion, type AskEvent } from "./ask.ts";
 import { peerFiles, writeSyncer } from "./write-sync.ts";
 import { permissionRequest, picked } from "./permission.ts";
 import {
   configOptions,
   initializeResult,
-  isWorkspace,
+  checkCwd,
   listPage,
   editorCapabilities,
   planCommand,
@@ -34,9 +35,7 @@ import {
 } from "./session-state.ts";
 
 const INVALID_REQUEST = -32600;
-
-const str = (value: unknown): string | undefined =>
-  typeof value === "string" && value !== "" ? value : undefined;
+const str = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
 const text = (value: string) => ({ type: "text", text: value });
 
 /**
@@ -124,10 +123,13 @@ export async function runAcp(
         return void askEditor(id, event);
       case "ask_request":
         return void askUser(id, event);
+      case "tool_update":
+        return; // the finished call carries the whole output
       case "done": {
         const waiting = turn;
         turn = undefined;
         writer.clear();
+        void usageUpdate(session).then((body) => body && update(id, body));
         waiting?.finish(event);
       }
     }
@@ -203,16 +205,7 @@ export async function runAcp(
     if (id === undefined || !known.has(id)) throw new RpcError(INVALID_PARAMS, "unknown session");
     return id;
   };
-  const cwdOf = (params: Record<string, unknown>): void => {
-    const cwd = str(params["cwd"]);
-    if (cwd === undefined || !cwd.startsWith("/"))
-      throw new RpcError(INVALID_PARAMS, "cwd must be an absolute path");
-    if (!isWorkspace(cwd, options.workspace))
-      throw new RpcError(
-        INVALID_PARAMS,
-        `this server works in ${options.workspace}; start one for ${cwd} with sypi --acp --workspace`,
-      );
-  };
+  const cwdOf = (params: Record<string, unknown>) => checkCwd(params, options.workspace);
   const idle = (): void => {
     if (busy()) throw new RpcError(INVALID_REQUEST, "a prompt is running; cancel it first");
   };
@@ -320,6 +313,7 @@ export async function runAcp(
         known.add(prepared.sessionId);
         modes.set(prepared.sessionId, "agent");
         arm();
+        setImmediate(() => update(prepared.sessionId, availableCommands(session))); // after the reply
         return { sessionId: prepared.sessionId, ...(await sessionState(session, "agent")) };
       }
       case "session/load":
@@ -379,17 +373,22 @@ export async function runAcp(
         if (configId === "model") await command("set_model", { model: value });
         else if (configId === "effort") await command("set_effort", { effort: value });
         else throw new RpcError(INVALID_PARAMS, `unknown option "${String(configId)}"`);
-        return { configOptions: await configOptions(session) };
+        const configs = await configOptions(session);
+        update(id, { sessionUpdate: "config_option_update", configOptions: configs });
+        return { configOptions: configs };
       }
       default:
         throw new RpcError(METHOD_NOT_FOUND, `method "${method}" is not supported`);
     }
   }
 
-  const unsubscribe = planUpdates(client, known, planSent, update);
+  const stops = [
+    planUpdates(client, known, planSent, update),
+    watchSessionInfo(session, client, known, update),
+  ];
 
   await ended;
-  unsubscribe();
+  for (const stop of stops) stop();
   watch?.stop();
   for (const approvalId of awaiting) void control.approve(approvalId, "deny");
   awaiting.clear();

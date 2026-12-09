@@ -103,6 +103,6 @@ describe("watchRun runs", () => {
     client.push({ type: "run.started", sessionId: "s1", seq: 2, runId: "mine" });
     client.push({ type: "run.finished", sessionId: "s1", seq: 3, runId: "mine", status: "done" });
     client.flush();
-    expect(events).toEqual([{ type: "done", ok: true, runs: 1 }]);
+    expect(events).toEqual([{ type: "done", ok: true, awaitingAsyncWork: false, runs: 1 }]);
   });
 });

@@ -279,6 +279,7 @@ describe("sypi --acp", () => {
       { sessionId, configId: "effort", value: "high" },
     );
     expect(effort.configOptions.find((o) => o.id === "effort")?.currentValue).toBe("high");
+    expect(e.updates.filter((u) => u["sessionUpdate"] === "config_option_update")).toHaveLength(2);
     await expect(
       e.call("session/set_config_option", { sessionId, configId: "model", value: "no-such-model" }),
     ).rejects.toThrow(/no model/);

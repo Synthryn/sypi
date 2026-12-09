@@ -5,6 +5,7 @@ import type { HeadlessOptions } from "./args.ts";
 import { createGuard } from "./limits.ts";
 import { usageOf } from "./print.ts";
 import { createRpc, PROTOCOL_VERSIONS } from "./rpc.ts";
+import { pushEvents } from "./push.ts";
 import { prepareSession } from "./session.ts";
 import { quiesce, watchRun, type HeadlessEvent } from "./watch.ts";
 
@@ -152,6 +153,7 @@ export async function runNdjson(
     model: prepared.model ?? null,
   });
   arm();
+  const stopPush = pushEvents(session, send);
 
   /** What a command's reply carries back: the caller's `id` when it sent one. */
   type Reply = { readonly id?: string | number };
@@ -291,5 +293,6 @@ export async function runNdjson(
       });
   }
   watch?.stop();
+  stopPush();
   return approvalFailed ? 1 : 0;
 }

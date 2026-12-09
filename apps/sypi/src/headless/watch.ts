@@ -11,6 +11,13 @@ export type HeadlessEvent =
       readonly input: string;
     }
   | {
+      /** The output a running tool has produced since the last update. */
+      readonly type: "tool_update";
+      readonly id: string;
+      readonly name: string;
+      readonly output: string;
+    }
+  | {
       readonly type: "tool_finished";
       readonly id: string;
       readonly name: string;
@@ -37,6 +44,8 @@ export type HeadlessEvent =
       readonly type: "done";
       readonly ok: boolean;
       readonly error?: string;
+      /** Background jobs of the session are still running: more work may start by itself. */
+      readonly awaitingAsyncWork: boolean;
       /** How many runs this report closes (more than one when queued messages ran back to back). */
       readonly runs: number;
     };
@@ -60,6 +69,9 @@ export function watchRun(
   const sessionId = client.get().activeSessionId;
   const written = new Map(
     Object.values(before.blocks).map((block) => [block.id, block.text.length]),
+  );
+  const shown = new Map(
+    Object.values(before.toolCalls).map((call) => [call.id, call.output.length]),
   );
   const toolState = new Map(Object.values(before.toolCalls).map((call) => [call.id, call.status]));
   const knownCalls = new Set(Object.keys(before.toolCalls));
@@ -100,6 +112,16 @@ export function watchRun(
         if (was === undefined) {
           emit({ type: "tool_started", id: call.id, name: call.name, input: call.input });
         }
+        const seen = shown.get(call.id) ?? 0;
+        if (call.status === "running" && call.output.length > seen) {
+          emit({
+            type: "tool_update",
+            id: call.id,
+            name: call.name,
+            output: call.output.slice(seen),
+          });
+        }
+        shown.set(call.id, call.output.length);
         if (call.status !== "running" && call.status !== was) {
           emit({
             type: "tool_finished",
@@ -179,10 +201,13 @@ export function watchRun(
       readBack = readback === undefined;
       reading = false;
     }
+    const awaitingAsyncWork = Object.values(entities.jobs).some(
+      (job) => job.sessionId === sessionId && job.status === "running",
+    );
     emit(
       error === undefined
-        ? { type: "done", ok: true, runs: closed }
-        : { type: "done", ok: false, error, runs: closed },
+        ? { type: "done", ok: true, awaitingAsyncWork, runs: closed }
+        : { type: "done", ok: false, error, awaitingAsyncWork, runs: closed },
     );
   };
   const stop = client.subscribe(look);

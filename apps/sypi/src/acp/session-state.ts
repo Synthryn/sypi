@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { INVALID_PARAMS, RpcError } from "../../../../packages/runtime/src/acp/rpc.ts";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import { listLoginProviders, providerKey } from "../runtime/login-core.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
@@ -172,4 +173,16 @@ export async function switchPlan(
   const ran = await session.pluginViews?.run(pkg, "plan", mode === "plan" ? undefined : "off");
   if (ran?.ok === true) return undefined;
   return ran === undefined ? "plan mode is unavailable" : ran.reason;
+}
+
+/** Refuses a `cwd` that is not an absolute path inside this server's workspace. */
+export function checkCwd(params: Record<string, unknown>, workspace: string): void {
+  const cwd = str(params["cwd"]);
+  if (cwd === undefined || !cwd.startsWith("/"))
+    throw new RpcError(INVALID_PARAMS, "cwd must be an absolute path");
+  if (!isWorkspace(cwd, workspace))
+    throw new RpcError(
+      INVALID_PARAMS,
+      `this server works in ${workspace}; start one for ${cwd} with sypi --acp --workspace`,
+    );
 }

@@ -106,6 +106,8 @@ export async function runPrint(
       } else if (event.type === "tool_started") {
         tools.set(event.id, { id: event.id, name: event.name, status: "running" });
         separate = true;
+      } else if (event.type === "tool_update") {
+        separate = true; // streamed output is for hosts; print shows the final text only
       } else if (event.type === "tool_finished") {
         tools.set(event.id, { id: event.id, name: event.name, status: event.status });
       } else if (event.type === "approval_request") {
