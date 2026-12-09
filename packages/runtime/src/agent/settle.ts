@@ -49,8 +49,20 @@ async function continueForPlugins(input: {
     revokeContinuationAllowance(identity);
     return false;
   }
-  const { next, skipped } = await consultSettleControllers(admitted, input.requestId, done, signal);
   const tools = runToolsFor(journal);
+  const mask = (text: string) => tools?.redactor.text("transcript", builtinRedact(text)) ?? text;
+  const todos = openTodoTasks(
+    tools?.todos.read(todoSessionKey(admitted.admission.scope.identity)) ?? [],
+  )
+    .map((task) => mask(task).slice(0, 8192))
+    .filter((task) => task.length > 0);
+  const { next, skipped } = await consultSettleControllers(
+    admitted,
+    input.requestId,
+    done,
+    signal,
+    todos,
+  );
   for (const { source, why } of skipped)
     tools?.onSettleSkipped?.({
       scope: admitted.admission.scope,
@@ -63,7 +75,6 @@ async function continueForPlugins(input: {
     return false;
   }
   if (beyond && (next.origin !== grant?.origin || next.packageId !== grant.packageId)) return false;
-  const mask = (text: string) => tools?.redactor.text("transcript", builtinRedact(text)) ?? text;
   await appendContinuationMessage(
     journal,
     admitted,

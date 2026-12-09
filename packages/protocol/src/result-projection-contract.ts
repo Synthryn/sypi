@@ -9,6 +9,8 @@ export interface ResultProjectionInput {
   readonly result: readonly string[];
   readonly reference: { readonly submissionId: string; readonly effectId: string };
   readonly maxBytes: number;
+  /** Command results only: the program run, e.g. `git` (a shell `-c` script names its first word). */
+  readonly program?: string;
 }
 export interface ResultProjectionOutput {
   readonly supported: boolean;
@@ -21,7 +23,12 @@ export function isResultProjectionInput(value: unknown): value is ResultProjecti
   const data = value;
   const reference = data["reference"];
   return (
-    Object.keys(data).length === 5 &&
+    Object.keys(data).length === ("program" in data ? 6 : 5) &&
+    (!("program" in data) ||
+      (data["producer"] === "command" &&
+        typeof data["program"] === "string" &&
+        data["program"].length > 0 &&
+        data["program"].length <= 256)) &&
     data["phase"] === "tool.after_result" &&
     typeof data["producer"] === "string" &&
     ["read", "search", "command"].includes(data["producer"]) &&

@@ -203,6 +203,8 @@ it("controllers are asked in captured order and a child run is never kept going"
     cause: { kind: "provider-complete", requestId: "request-7" },
     depth: 2,
     ordinal: 1,
+    attended: true,
+    openTodos: [],
   });
   const child = fixture([second], { origin: "o", packageId: "p", contributionId: "c" });
   expect(hasSettleControllers(child.admitted)).toBe(false);

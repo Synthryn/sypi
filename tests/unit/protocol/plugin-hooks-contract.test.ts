@@ -448,7 +448,12 @@ it("a controller may continue with an instruction and a reason, never an empty i
     continuationId: "continuation",
     depth: 0,
     ordinal: 0,
+    attended: true,
+    openTodos: [],
   };
+  expect(isPluginHookInput(input)).toBe(true);
+  expect(isPluginHookInput({ ...input, openTodos: [""] })).toBe(false);
+  expect(isPluginHookInput({ ...input, attended: "yes" })).toBe(false);
   expect(isPluginHookOutput(input, { decision: "settle" })).toBe(true);
   expect(isPluginHookOutput(input, { decision: "continue", instruction: "Fix the tests" })).toBe(
     true,

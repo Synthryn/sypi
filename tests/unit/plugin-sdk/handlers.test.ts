@@ -29,6 +29,8 @@ const settle = {
   continuationId: "continuation",
   depth: 0,
   ordinal: 0,
+  attended: true,
+  openTodos: [],
 };
 
 it("hands a handler's output to the host as JSON, naming what the host would refuse", () => {

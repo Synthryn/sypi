@@ -16,6 +16,7 @@ import type {
   PluginHostJson,
   PluginHostScope,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import { isUnattendedSubmission } from "../sessions/admission-ceiling.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { PluginCommandDispatcher } from "./dispatch.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
@@ -410,6 +411,7 @@ export async function consultSettleControllers(
   requestId: string,
   continuations: number,
   signal?: AbortSignal,
+  openTodos: readonly string[] = [],
 ): Promise<{ next?: SettleContinuation; skipped: SettleSkipped[] }> {
   const skipped: SettleSkipped[] = [];
   const events = settleEvents.get(admitted);
@@ -425,6 +427,8 @@ export async function consultSettleControllers(
       continuationId,
       depth: Math.min(continuations, 8),
       ordinal: Math.min(ordinal, 32),
+      attended: !isUnattendedSubmission(admitted),
+      openTodos: openTodos.slice(0, 32),
     };
     if (!isPluginHookInput(request)) {
       skip("its request could not be built");

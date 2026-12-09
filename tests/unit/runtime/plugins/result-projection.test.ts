@@ -3,6 +3,7 @@ import type { ClientSubmitResult } from "../../../../packages/runtime/src/sessio
 import type { PluginCommandDispatcher } from "../../../../packages/runtime/src/plugins/dispatch.ts";
 import {
   bindResultProjection,
+  noteCommandProgram,
   projectToolResult,
 } from "../../../../packages/runtime/src/plugins/result-projection.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
@@ -16,6 +17,7 @@ function fixture(
   settings: PluginHostJson = null,
 ) {
   let calls = 0;
+  const programs: (string | undefined)[] = [];
   const admitted = {
     execution: { runId: "run", profileId: "profile", configRevision: "config" },
     admission: {
@@ -63,11 +65,12 @@ function fixture(
       if (!isResultProjectionInput(input)) throw new Error("invalid projection input");
       expect(JSON.parse(input.result.join(""))).toHaveProperty("operation");
       calls++;
+      programs.push(input.program);
       if (output instanceof Error) throw output;
       return { status: "completed", output };
     },
   } as unknown as PluginCommandDispatcher;
-  return { admitted, dispatcher, calls: () => calls };
+  return { admitted, dispatcher, calls: () => calls, programs };
 }
 it("leaves absent and unavailable-original projections untouched without invoking a plugin", async () => {
   const f = fixture();
@@ -172,4 +175,25 @@ it("projection input refuses JSON containers masquerading as producer identifier
   expect(isResultProjectionInput(input)).toBe(true);
   expect(isResultProjectionInput({ ...input, producer: ["read"] })).toBe(false);
   expect(isResultProjectionInput({ ...input, producer: { operation: "read" } })).toBe(false);
+});
+
+it("tells the projector which program a command ran, seeing through shell scripts", async () => {
+  const f = fixture();
+  bindResultProjection(f.admitted, f.dispatcher, async () => true);
+  const result = {
+    status: "completed",
+    operation: "command",
+    exitCode: 0,
+    stdout: "ordinary".repeat(2000),
+    stderr: "",
+  };
+  noteCommandProgram(f.admitted, "direct", "/usr/bin/git", ["status"]);
+  noteCommandProgram(f.admitted, "shell", "/bin/bash", ["-lc", "  /usr/bin/make -j4 && true"]);
+  for (const id of ["direct", "shell", "unnoted"]) await projectToolResult(f.admitted, id, result);
+  await projectToolResult(f.admitted, "direct", {
+    status: "completed",
+    operation: "read",
+    text: "é".repeat(9000),
+  });
+  expect(f.programs).toEqual(["git", "make", undefined, undefined]);
 });

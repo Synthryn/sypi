@@ -21,6 +21,25 @@ function boundedProjectionText(text: string, limit: number): string {
   while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
   return bytes.subarray(0, end).toString("utf8");
 }
+const programs = new WeakMap<Admitted, Map<string, string>>();
+const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish"]);
+/** Remembers which program a command call ran, so a projector can choose by it. */
+export function noteCommandProgram(
+  admitted: Admitted,
+  callId: string,
+  executable: string,
+  argv: readonly string[],
+): void {
+  if (!projectors.has(admitted)) return;
+  let program = base(executable);
+  const script = argv[0] === "-c" || argv[0] === "-lc" ? argv[1] : undefined;
+  if (SHELLS.has(program) && script !== undefined)
+    program = base(script.trim().split(/\s+/u)[0] ?? "") || program;
+  let calls = programs.get(admitted);
+  if (!calls) programs.set(admitted, (calls = new Map()));
+  calls.set(callId, program.slice(0, 256));
+}
 /** Absence leaves the original object and normal request path untouched. */
 export async function projectToolResult(
   admitted: Admitted,
@@ -81,6 +100,7 @@ export function bindResultProjection(
     const totalBytes = Buffer.byteLength(serialized);
     if (totalBytes <= first.maxBytes) return result;
     const reference = { submissionId: owner.submissionId, effectId };
+    const program = programs.get(admitted)?.get(effectId);
     let text = boundedProjectionText(serialized, first.maxBytes);
     let transform = "host-bounded-v1";
     let fallback = true;
@@ -96,6 +116,7 @@ export function bindResultProjection(
             result: chunks,
             reference,
             maxBytes,
+            ...(producer === "command" && program !== undefined ? { program } : {}),
           },
           owner,
           runId,
