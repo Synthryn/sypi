@@ -28,15 +28,24 @@ class Memory implements Io {
   async guided() {
     return this.guidedSetting;
   }
+  unattendedSetting = false;
+  async continueUnattended() {
+    return this.unattendedSetting;
+  }
 }
 const scope = { sessionId: "s1", runId: "r1" } as PluginHostScope;
-const settle = (depth: number): PluginControllerInput => ({
+const settle = (
+  depth: number,
+  extra: { attended?: boolean; openTodos?: string[] } = {},
+): PluginControllerInput => ({
   phase: "run.before_settle",
   scope,
   cause: { kind: "provider-complete", requestId: "q" },
   continuationId: "c",
   depth,
   ordinal: 0,
+  attended: extra.attended ?? true,
+  openTodos: extra.openTodos ?? [],
 });
 const event = (phase: string, extra: Record<string, unknown> = {}): PluginObserverInput =>
   ({
@@ -83,6 +92,25 @@ describe("goal engine", () => {
     ).toMatchObject({ phase: "complete" });
     expect(await engine.settle("o", settle(3))).toEqual({ decision: "settle" });
     expect(io.notices).toEqual([["info", expect.stringContaining("Goal complete")]]);
+  });
+
+  it("stays out of unattended runs unless the setting allows it, and carries open todos on", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Ship it");
+    await engine.observe("o", event("tool.finished"));
+    expect(await engine.settle("o", settle(0, { attended: false }))).toEqual({
+      decision: "settle",
+    });
+    expect(io.saved).toMatchObject({ turns: 0, status: "active" });
+    io.unattendedSetting = true;
+    const next = await engine.settle(
+      "o",
+      settle(0, { attended: false, openTodos: ["write docs"] }),
+    );
+    expect(next).toMatchObject({
+      decision: "continue",
+      instruction: expect.stringContaining("Open todos:\n- write docs"),
+    });
   });
 
   it("asks the host for a continuation allowance only when a person starts or resumes a goal", async () => {

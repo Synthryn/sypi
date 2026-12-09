@@ -315,6 +315,8 @@ export class Engine {
   settle(occ: string, input: PluginControllerInput): Promise<PluginControllerOutput> {
     const { scope } = input;
     return this.locked(scope.sessionId, async () => {
+      if (!input.attended && !(await this.io.continueUnattended(occ)))
+        return { decision: "settle" };
       const goal = await this.current(occ, scope);
       const live = this.pending(scope.sessionId);
       const decision = model.decide(goal, { depth: input.depth, tools: live.tools }, this.now());
@@ -323,7 +325,11 @@ export class Engine {
       if (decision.kind === "stalled") return { decision: "settle" };
       live.tools = 0;
       live.continuedRun = scope.runId;
-      return { decision: "continue", instruction: decision.instruction, reason: decision.reason };
+      const todos = input.openTodos.map((todo) => `- ${todo}`).join("\n");
+      const instruction = todos
+        ? `${decision.instruction}\nOpen todos:\n${todos}`.slice(0, 8192)
+        : decision.instruction;
+      return { decision: "continue", instruction, reason: decision.reason };
     });
   }
 

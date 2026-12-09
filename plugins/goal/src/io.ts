@@ -36,6 +36,8 @@ export interface Io {
   ): Promise<void>;
   /** The `guided` package setting: every new goal starts guided. */
   guided(occurrenceId: string): Promise<boolean>;
+  /** The `continueUnattended` package setting: keep an active goal going in headless and scheduled runs. */
+  continueUnattended(occurrenceId: string): Promise<boolean>;
 }
 
 export const NOTICE = "goal-notice";
@@ -85,11 +87,19 @@ export class HostIo implements Io {
   }
 
   async guided(occurrenceId: string): Promise<boolean> {
+    return (await this.setting(occurrenceId, "guided")) === true;
+  }
+
+  async continueUnattended(occurrenceId: string): Promise<boolean> {
+    return (await this.setting(occurrenceId, "continueUnattended")) === true;
+  }
+
+  private async setting(occurrenceId: string, id: string): Promise<unknown> {
     const read = await this.request("host.configuration.read", {
       instanceId: this.instance.instanceId,
       occurrenceId,
     });
-    return isRecord(read.configuration) && read.configuration["guided"] === true;
+    return isRecord(read.configuration) ? read.configuration[id] : undefined;
   }
 
   private key(scope: PluginHostScope): string {
