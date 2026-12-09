@@ -347,12 +347,8 @@ export const MessageItem = memo(function MessageItem({
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
   const minimal = useUiMode() === "minimal";
-  const gap =
-    group?.continues === true
-      ? ""
-      : minimal
-        ? "pb-4"
-        : (SPACING_CLASS[config.transcript.spacing] ?? "");
+  const gap = group?.continues === true ? "" : (SPACING_CLASS[config.transcript.spacing] ?? "");
+  const margin = minimal && config.minimalMessages.gutter === "none" ? 0 : config.transcript.gutter;
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
@@ -375,7 +371,7 @@ export const MessageItem = memo(function MessageItem({
         ? {}
         : { "data-testid": `transcript-message-${role}-${position}` })}
       style={fade}
-      className={`${gap} ${minimal ? "" : (GUTTER_CLASS[config.transcript.gutter] ?? "")}`}
+      className={`${gap} ${GUTTER_CLASS[margin] ?? ""}`}
     >
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />

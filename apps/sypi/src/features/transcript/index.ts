@@ -25,7 +25,7 @@ export function declareMessages(
   slots.declare("message.user", userMessage(client, metas));
   slots.declare("message.assistant", assistantMessage(client, metas));
   slots.declare("message.thinking", thinkingBlock(client));
-  declareMinimalMessages(slots, client);
+  declareMinimalMessages(slots, client, metas);
 }
 /** Declared by the transcript; the palette's message results run it with a message id. */
 export const REVEAL_ACTION = "transcript.reveal";

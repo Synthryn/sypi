@@ -98,6 +98,7 @@ import { modelsConfig, type ModelsConfig } from "./domains/models.ts";
 import { modelPresetsConfig, type ModelPresetsConfig } from "./domains/model-presets.ts";
 import { modelRolesConfig, type ModelRolesConfig } from "./domains/model-roles.ts";
 import { searchConfig, type SearchConfig } from "./domains/search.ts";
+import { minimalMessagesConfig, type MinimalMessagesConfig } from "./domains/minimal-messages.ts";
 import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { diffConfig, type DiffConfig } from "./domains/diff.ts";
@@ -141,6 +142,7 @@ export interface DomainConfig {
   readonly editors: EditorsConfig;
   readonly intent: IntentConfig;
   readonly turns: TurnsConfig;
+  readonly minimalMessages: MinimalMessagesConfig;
   readonly outline: OutlineConfig;
   readonly explorer: ExplorerConfig;
   readonly find: FindConfig;
@@ -261,6 +263,7 @@ export function domainConfigFrom(
     editors: editorsConfig(get),
     intent: intentConfig(get),
     turns: turnsConfig(get),
+    minimalMessages: minimalMessagesConfig(get),
     outline: outlineConfig(get),
     explorer: explorerConfig(get),
     find: findConfig(get),

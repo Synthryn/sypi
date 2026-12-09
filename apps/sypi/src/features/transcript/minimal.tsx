@@ -16,6 +16,9 @@ import { isNested } from "../tool-cards/nested-model.ts";
 import { FailedCard } from "./failed-card.tsx";
 import { joinBlocks } from "./failure.ts";
 import { Block, ToolCalls, type MessageProps, type ThinkingProps } from "./message.tsx";
+import type { Store } from "../../state/create-store.ts";
+import { MinimalFrame } from "./minimal-frame.tsx";
+import type { TurnMetas } from "./turn-meta.ts";
 import { isStreaming } from "./streaming.ts";
 import { PackageRequestLine, packageRequest } from "./package-request.tsx";
 import { ToolCall } from "./tool-call.tsx";
@@ -25,7 +28,10 @@ import { ToolCall } from "./tool-call.tsx";
  * No buttons under it: a finished turn is written once into the terminal's scrollback, where nothing
  * can be pressed, so editing goes through its command and keys (the action bar is off too).
  */
-export function minimalUserMessage(client: ClientStore): (props: MessageProps) => ReactElement {
+export function minimalUserMessage(
+  client: ClientStore,
+  metas: Store<TurnMetas>,
+): (props: MessageProps) => ReactElement {
   return function MinimalUserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
     const text = useStore(client, (s) => joinBlocks(s, messageId));
@@ -36,13 +42,13 @@ export function minimalUserMessage(client: ClientStore): (props: MessageProps) =
     if (request !== undefined)
       return <PackageRequestLine client={client} messageId={messageId} request={request} />;
     return (
-      <div className="flex flex-col w-full bg-surface px-col-1 py-4">
+      <MinimalFrame role="user" turn={{ metas, id: messageId, live: false }}>
         {found === undefined ? (
           <p className="break-words text-ink">{text}</p>
         ) : (
           <MarkedText text={text} found={found} />
         )}
-      </div>
+      </MinimalFrame>
     );
   };
 }
@@ -88,22 +94,24 @@ function useItems(client: ClientStore, ids: readonly string[]): readonly Item[] 
 /** The reply as plain text with its tool lines; a blank row between parts, none between two tool lines. */
 export function minimalAssistantMessage(
   client: ClientStore,
+  metas: Store<TurnMetas>,
 ): (props: MessageProps) => ReactElement {
-  return function MinimalAssistantMessage({ messageId, followers = [] }) {
+  return function MinimalAssistantMessage({ messageId, followers = [], continued = false }) {
     const ids = [messageId, ...followers];
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     const streaming = useStore(client, (s) => isStreaming(s, ids.at(-1) ?? messageId));
     const items = useItems(client, ids);
+    const turn = { metas, id: messageId, live: streaming };
     if (failed) {
       return (
-        <div className="flex flex-col">
+        <MinimalFrame role="assistant" turn={turn} continued={continued}>
           <FailedCard client={client} messageId={messageId} />
           <ToolCalls client={client} messageId={messageId} />
-        </div>
+        </MinimalFrame>
       );
     }
     return (
-      <div className="flex flex-col">
+      <MinimalFrame role="assistant" turn={turn} continued={continued}>
         {items.map((item, at) => (
           <div
             key={`${item.kind}-${item.id}`}
@@ -118,7 +126,7 @@ export function minimalAssistantMessage(
             )}
           </div>
         ))}
-      </div>
+      </MinimalFrame>
     );
   };
 }
@@ -162,8 +170,12 @@ export function minimalThinkingBlock(client: ClientStore): (props: ThinkingProps
 }
 
 /** `message.*` for the minimal interface, drawn from the same stores as the full view. */
-export function declareMinimalMessages(slots: SlotRegistry, client: ClientStore): void {
-  slots.declare("message.user", minimalUserMessage(client), "minimal");
-  slots.declare("message.assistant", minimalAssistantMessage(client), "minimal");
+export function declareMinimalMessages(
+  slots: SlotRegistry,
+  client: ClientStore,
+  metas: Store<TurnMetas>,
+): void {
+  slots.declare("message.user", minimalUserMessage(client, metas), "minimal");
+  slots.declare("message.assistant", minimalAssistantMessage(client, metas), "minimal");
   slots.declare("message.thinking", minimalThinkingBlock(client), "minimal");
 }
