@@ -64,6 +64,27 @@ describe.each([
   });
 });
 
+describe("minimal composer height follows the terminal", () => {
+  const grown = async (rows: number, composer: Record<string, unknown> = {}) => {
+    const m = await start(110, rows, composer);
+    for (let n = 0; n < 30; n += 1) await m.view.user.keyboard(`${SHIFT_ENTER}x`);
+    await m.settle();
+    return body(m.view.frame()).length;
+  };
+
+  it.each([
+    [60, 18],
+    [24, 12],
+    [14, 6],
+  ])("on %s rows the prompt grows to %s", async (rows, expected) => {
+    expect(await grown(rows)).toBe(expected);
+  });
+
+  it("obeys a maxRows the user chose", async () => {
+    expect(await grown(60, { maxRows: 5 })).toBe(5);
+  });
+});
+
 it("keeps Full's card unchanged", async () => {
   mounted = await mountShell([composerFeature], {}, { columns: 110, rows: 34 });
   await mounted.settle();

@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { toolCards } from "../../../../../apps/sypi/src/features/tool-cards/index.tsx";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
@@ -153,18 +155,28 @@ describe("minimal transcript", () => {
     expect(m.view.frame()).toContain("\u25c7");
   });
 
-  it("welcomes small and left-aligned: name and version, model and workspace, one hint line", async () => {
+  it("welcomes small and left-aligned: name and version, model and ~ workspace, hints without the palette", async () => {
     const m = await open("minimal", 80, 20);
+    m.actions.register({
+      id: "palette.open",
+      title: "Palette",
+      keys: ["ctrl+shift+p"],
+      run: () => undefined,
+    });
     m.app.set((s) => ({
       ...s,
-      runtime: { profile: "Default", workspace: "/work/project", model: "alpha-1" },
+      runtime: { profile: "Default", workspace: join(homedir(), "work/project"), model: "alpha-1" },
     }));
     await m.settle();
     const frame = m.view.frame();
     expect(frame).toMatch(/SyPi v\S+/u);
     expect(frame).toContain("alpha-1");
-    expect(frame).toContain("/work/project");
+    expect(frame).toContain("~/work/project");
+    expect(frame).not.toContain(homedir());
+    // Other hints stay; only the palette one goes.
     expect(frame).toContain("/ commands");
+    expect(frame).toContain("@ files");
+    expect(frame).not.toContain("palette");
     expect(frame).not.toContain("Welcome to SyPi");
     expect((rowsOf(frame)[rowIndex(frame, "SyPi v")] ?? "").search(/\S/u)).toBeLessThan(4);
   });

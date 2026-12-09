@@ -40,6 +40,7 @@ import {
 import { ComposerFrame } from "./frame.tsx";
 import { usePlaceholder } from "./hint.ts";
 import { MinimalFrame } from "./minimal.tsx";
+import { usePromptRows } from "./minimal-rows.ts";
 import { useRunning } from "./use-running.ts";
 import { walkPrompt } from "./recall.ts";
 import { mayAutoFocus, useFocusAction } from "./use-focus-action.ts";
@@ -91,10 +92,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const cursor = useRef(0);
   const input = useRef<DirectHandle>(null);
   useFocusAction(actions, input);
-  const rows = Math.min(
-    Math.max(config.minRows, config.maxRows),
-    Math.max(config.minRows, visualRows(draft, width)),
-  );
+  const rows = usePromptRows(minimal, config, visualRows(draft, width));
 
   const catalog = buildCatalog(actions.list(), app.actions);
   const trigger = findTrigger(

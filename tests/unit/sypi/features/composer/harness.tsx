@@ -56,8 +56,9 @@ interface RootProps {
 
 function Root({ configStore, slots, actions, graphics }: RootProps) {
   const config = useStore(configStore, (c) => c);
+  // The app remounts on an interface switch; the key stands in for that, so only the stores keep a draft.
   return (
-    <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
+    <ThemeProvider key={config.ui.mode} theme={themeVariables(theme)} mode={theme.scheme}>
       <SlotsProvider value={slots}>
         <UiModeProvider value={config.ui.mode}>
           <EnvironmentProvider value={{ theme, config, actions, graphics }}>

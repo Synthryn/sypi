@@ -32,3 +32,25 @@ describe("a cleared draft", () => {
     }
   });
 });
+
+describe("an interface switch", () => {
+  it("keeps the unsent draft and the sent history from Full to Minimal and back", async () => {
+    const { view, client, configStore, settle } = await mount();
+    try {
+      client.switchSession("a");
+      await view.user.keyboard("sent before{Enter}");
+      await view.user.keyboard("half typed");
+      for (const mode of ["minimal", "full"] as const) {
+        configStore.set((c) => ({ ...c, ui: { ...c.ui, mode } }));
+        await settle();
+        expect(view.frame()).toContain("half typed");
+      }
+      await view.user.keyboard("{Shift>}{Home}{/Shift}{Backspace}{ArrowUp}");
+      expect(view.frame()).toContain("half typed");
+      await view.user.keyboard("{Shift>}{Home}{/Shift}{Backspace}{ArrowUp}{ArrowUp}");
+      expect(view.frame()).toContain("sent before");
+    } finally {
+      await view.unmount();
+    }
+  });
+});

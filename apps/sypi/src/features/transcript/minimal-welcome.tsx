@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 import { parseHints } from "../key-hints.tsx";
+import { shortPath } from "../projects/row.tsx";
 import type { HomeProps } from "./empty.tsx";
 
 /** The empty session in the minimal interface: name and version, model and workspace, one hint line. */
@@ -12,7 +13,10 @@ export function MinimalWelcome({ app, actions }: HomeProps): ReactElement {
   const text = config.emptyState;
   const runtime = useStore(app, (s) => s.runtime);
   const model = runtime?.model;
+  // The palette stays on its keys; the welcome does not advertise it.
+  const paletteKeys = actions.get("palette.open")?.keys ?? [];
   const hint = parseHints(text.hints)
+    .filter(([key]) => !paletteKeys.includes(key))
     .map(([key, meaning]) => `${key} ${meaning}`.trim())
     .join(" · ");
   return (
@@ -30,7 +34,9 @@ export function MinimalWelcome({ app, actions }: HomeProps): ReactElement {
         >
           {model === undefined ? text.chooseModel : fill(text.model, { model })}
         </button>
-        {runtime !== undefined && <span className="text-subtle">· {runtime.workspace}</span>}
+        {runtime !== undefined && (
+          <span className="text-subtle">· {shortPath(runtime.workspace)}</span>
+        )}
       </div>
       {hint !== "" && <span className="text-subtle">{hint}</span>}
     </div>
