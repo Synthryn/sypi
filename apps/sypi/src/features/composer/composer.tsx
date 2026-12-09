@@ -128,7 +128,7 @@ export function Composer(props: ComposerProps): ReactElement {
     if (trigger.kind === "model" && sessionId !== "")
       void sources.helperModels
         ?.approve(sessionId, choice.key)
-        .then((ok) => ok && setNotice(`${choice.label} approved for helpers in this session`));
+        .then((ok) => ok && setNotice(`${choice.label} approved for helpers, this session only`));
   };
 
   /** Starts the user's shell command; the runtime streams its output into the transcript. */
