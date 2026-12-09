@@ -6,6 +6,9 @@ import { expect, highlightedRows } from "../lib/expect.mjs";
 const TITLE = "Command palette";
 // session.mjs turns "Ctrl+Shift+P" into plain Ctrl+P; this is the real chord in the kitty keyboard protocol.
 const CTRL_SHIFT_P = "\x1b[112;6u";
+// The Kitty form of Escape, for keys sent right behind it: a legacy lone ESC followed at once by more
+// bytes (a starved client reads both together) is Alt+<key>, which no terminal can tell from the user's.
+const ESC = "\x1b[27u";
 
 async function ready(t, opts) {
   const app = t.launch(opts);
@@ -76,7 +79,7 @@ export default [
       await t.step("Ctrl+P sent right after Esc opens the palette again", async () => {
         await app.type("\x10");
         await app.waitFor(TITLE);
-        await app.press("Esc");
+        await app.type(ESC);
         await app.type("\x10");
         await app.waitFor("Type a command, session or setting");
         await app.waitFor("Quit");
@@ -86,7 +89,7 @@ export default [
       await t.step("text sent right after Esc reaches the composer", async () => {
         await app.type("\x10");
         await app.waitFor("Type a command, session or setting");
-        await app.press("Esc");
+        await app.type(ESC);
         await app.type("hello");
         await app.waitFor("hello");
         await app.waitGone(TITLE);
