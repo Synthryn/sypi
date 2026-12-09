@@ -202,7 +202,8 @@ export class MemoryConsumer implements Port {
           afterRevision: revision,
         },
       };
-      if (action.kind === "write" && Buffer.byteLength(JSON.stringify(next)) > 60 * 1024)
+      // The host also has to frame the value in a worst-case read response of 64 KiB, which leaves about 60 000 bytes.
+      if (action.kind === "write" && Buffer.byteLength(JSON.stringify(next)) > 58 * 1024)
         return {
           result: JSON.stringify({
             kind: "refused",

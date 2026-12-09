@@ -485,7 +485,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
       expect(
         await turn("memory.write", {
           id: `capacity-${index}`,
-          text: "c".repeat(8000),
+          text: "c".repeat(7000),
           source: "capacity",
         }),
       ).toMatchObject({ kind: "written" });
@@ -493,13 +493,13 @@ it("installed memory tools traverse application consent, isolate profiles and re
       JSON.stringify(
         await turn("memory.write", {
           id: "capacity-overflow",
-          text: "c".repeat(8000),
+          text: "c".repeat(7000),
           source: "capacity",
         }),
       ),
     ).toContain("headroom");
     expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
-      value: { record: { text: "c".repeat(8000) } },
+      value: { record: { text: "c".repeat(7000) } },
     });
     expect(await turn("memory.delete", { id: "capacity-6" })).toMatchObject({ existed: true });
     expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
@@ -558,7 +558,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
     await peer.selectProfile("b");
     await install(updated);
     expect(await turn("memory.read", { id: "capacity-5" })).toMatchObject({
-      value: { record: { text: "c".repeat(8000) } },
+      value: { record: { text: "c".repeat(7000) } },
     });
     await peer.selectProfile("a");
     expect(await plugins.removePlugin("local:sypi-memory", "memory", "drain", true)).toMatchObject({
