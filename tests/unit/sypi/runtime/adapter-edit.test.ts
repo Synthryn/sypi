@@ -76,6 +76,30 @@ describe("an edit card across the call's life", () => {
     });
   });
 
+  it("names a call first read between leaving flight and its outcome being saved", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    const adapter = createRuntimeAdapter(client);
+    const show = (transcript: readonly RuntimeEntry[]) => {
+      adapter.ingest({ profile: { label: "P" }, projection: projection(), transcript });
+      client.flush();
+    };
+    const nameless: RuntimeEntry = {
+      id: "tool-7",
+      kind: "tool",
+      status: "unknown",
+      title: "effect-7",
+      content: "Tool result · outcome unknown",
+    };
+    show([nameless]);
+    const input = JSON.stringify({ path: "@git/diff" });
+    show([{ ...nameless, status: "failed", content: "needs a read grant", tool: "read", input }]);
+    expect(client.get().entities.toolCalls["tool-7"]).toMatchObject({
+      name: "read",
+      input,
+      status: "failed",
+    });
+  });
+
   it("ties a waiting approval to the edit that has no outcome yet, so its card can say it waits", () => {
     const client = createClientStore({ schedule: () => () => undefined });
     const adapter = createRuntimeAdapter(client);

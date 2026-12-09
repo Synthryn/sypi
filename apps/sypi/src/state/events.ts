@@ -53,6 +53,7 @@ export type UiEvent =
   | (Base & {
       readonly type: "toolcall.finished";
       readonly toolCallId: string;
+      readonly name?: string; // A call first seen before the runtime could name it.
       readonly ok: boolean;
       /** The runtime could not confirm how the call ended: neither a success nor a confirmed failure. */
       readonly unknown?: boolean;
@@ -131,16 +132,14 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Tables = { -readonly [K in keyof Entities]: Mutable<Entities[K]> };
 
 /**
- * Applies every event in order as one batch. Tables and entities are copied at most once per batch
- * (so a thousand deltas cost one copy and untouched entities keep their identity); returns the same
- * `entities` reference when nothing changed.
+ * Applies every event in order as one batch. Tables and entities are copied at most once per batch (a
+ * thousand deltas cost one copy; untouched entities keep identity); unchanged returns `entities`.
  */
 export function applyEvents(entities: Entities, events: readonly UiEvent[]): Entities {
   const tables: Tables = { ...entities };
   const copiedTables = new Set<keyof Entities>();
   const owned = new Set<object>();
   let changed = false;
-
   const table = <K extends keyof Entities>(name: K): Tables[K] => {
     if (!copiedTables.has(name)) {
       tables[name] = { ...tables[name] };
@@ -272,6 +271,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         if (call !== undefined) {
           call.status = event.unknown === true ? "unknown" : event.ok ? "done" : "failed";
           if (event.exitCode !== undefined) call.exitCode = event.exitCode;
+          if (event.name !== undefined) call.name = event.name;
           if (event.input !== undefined) call.input = event.input;
           if (event.original !== undefined) call.original = event.original;
         }

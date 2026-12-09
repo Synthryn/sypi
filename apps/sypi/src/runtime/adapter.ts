@@ -205,6 +205,10 @@ export function createRuntimeAdapter(
               type: "toolcall.finished",
               toolCallId: messageId,
               ok: entry.status === "completed",
+              // A snapshot cut after the call left flight but before its outcome was journaled had no name for it.
+              ...(entry.tool === undefined || entry.tool === call?.name
+                ? {}
+                : { name: entry.tool }),
               ...(entry.status === "unknown" ? { unknown: true } : {}),
               ...(entry.exitCode === undefined ? {} : { exitCode: entry.exitCode }),
               // A call seen in flight carries a stub; its saved arguments (an edit's diff) arrive with the result.
