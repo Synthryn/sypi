@@ -11,9 +11,12 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { runCheck } from "./check.ts";
-import { declarations, COMMAND } from "./declarations.ts";
+import { declarationsFor, COMMAND } from "./declarations.ts";
 import { Loop, USAGE } from "./engine.ts";
 import { Host, type Request } from "./host.ts";
+import { runMetric } from "./metric.ts";
+import { Ratchet, TOOL } from "./ratchet.ts";
+import { settingsOf } from "./settings.ts";
 import { Store } from "./state.ts";
 
 const FEATURES = [
@@ -75,6 +78,7 @@ const diagnostic = (error: unknown) => {
     });
 };
 let loop: Loop;
+let ratchet: Ratchet;
 let instance: PluginHostInstance | undefined;
 let initialized: Promise<void>;
 let contributionMode: ContributionMode | undefined;
@@ -95,6 +99,25 @@ async function handle(frame: Extract<PluginHostRequest, { method: "plugin.invoke
   try {
     if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
     if (p.scope.profileId !== instance?.profileId) throw new Error("Profile mismatch");
+    if (p.handler.id === TOOL) {
+      const output = await ratchet.invoke(
+        p.occurrenceId,
+        p.scope.sessionId,
+        p.input,
+        controller.signal,
+      );
+      send({
+        jsonrpc: "2.0",
+        id: frame.id,
+        result: {
+          instanceId: p.instanceId,
+          invocationId: p.invocationId,
+          status: "completed",
+          output,
+        },
+      });
+      return;
+    }
     if (p.handler.id !== COMMAND) throw new Error("Unknown handler");
     const status = await loop.invoke(
       p.occurrenceId,
@@ -130,6 +153,14 @@ async function handle(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     tracker.finish(p.occurrenceId);
   }
 }
+// The settings the package started with: the tool is declared only when they turn it on (applies at package start).
+const offered = (() => {
+  try {
+    return settingsOf(JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "null")).ratchetEnabled;
+  } catch {
+    return false;
+  }
+})();
 const stop = () => process.exit(0);
 let buffered: number[] = [];
 process.stdin.on("data", (bytes: Buffer) => {
@@ -221,7 +252,7 @@ initialized = (async () => {
   const described = await request("host.contributions.describe", {
     instanceId,
     expectedRegistryRevision: revision,
-    mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
+    mutations: declarationsFor(offered).map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
   const dataDirectory = process.env["SYPI_PLUGIN_DATA_DIR"];
@@ -235,6 +266,7 @@ initialized = (async () => {
     runCheck,
     workspace,
   );
+  ratchet = new Ratchet(new Host(handshake.instance, tracker.request), runMetric, workspace);
 })();
 void initialized.catch((error) => {
   diagnostic(error);

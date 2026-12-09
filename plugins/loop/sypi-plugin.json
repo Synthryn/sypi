@@ -30,7 +30,63 @@
       "icon": "repeat"
     }
   ],
-  "tools": [],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "ratchet",
+      "description": "Measured improvement. start measures the baseline (optional target, budget); after your edits call measure: the user's metric command runs, a better number keeps the edits, otherwise the changed files are restored. Also status, stop.",
+      "handler": {
+        "id": "ratchet",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["start", "measure", "status", "stop"]
+          },
+          "target": {
+            "type": "number",
+            "description": "Stop once the metric reaches this value (start only)"
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Most measurements (start only); the user's setting caps it"
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 1500
+          }
+        },
+        "required": ["type", "ok", "summary"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
   "loops": [],
   "providers": [],
   "hooks": [],
@@ -43,8 +99,8 @@
     "schema": 1,
     "concurrentGenerationWrites": false
   },
-  "hostValues": ["dataDirectory"],
-  "requestedCapabilities": ["model.submit"],
+  "hostValues": ["dataDirectory", "packageSettings"],
+  "requestedCapabilities": ["model.submit", "workspace.write"],
   "settings": [
     {
       "id": "maxRuns",
@@ -87,6 +143,46 @@
       "help": "continue: the next run is reminded how the last answer ended; repeat: the same prompt again with no reminder; confirm: pause after each run until you type /loop continue.",
       "choices": ["continue", "repeat", "confirm"],
       "default": "continue"
+    },
+    {
+      "id": "ratchetEnabled",
+      "kind": "boolean",
+      "label": "Offer the ratchet tool",
+      "help": "Off by default; applies at package start. Offers the agent a ratchet tool: it measures each edit with the metric command and restores the changed files when the number gets worse.",
+      "default": false
+    },
+    {
+      "id": "ratchetCommand",
+      "kind": "text",
+      "label": "Ratchet metric command",
+      "help": "Run in the workspace without a shell (words split on spaces, quotes group a word); exit 0, printing a METRIC <n> line or ending with a number. Only this setting names the command.",
+      "maxLength": 512
+    },
+    {
+      "id": "ratchetDirection",
+      "kind": "choice",
+      "label": "Ratchet: better is",
+      "help": "lower: a smaller number is an improvement; higher: a larger one is.",
+      "choices": ["lower", "higher"],
+      "default": "lower"
+    },
+    {
+      "id": "ratchetMaxIterations",
+      "kind": "integer",
+      "label": "Ratchet: most measurements",
+      "help": "A ratchet ends after this many measurements (1 to 100); the agent can ask for fewer.",
+      "min": 1,
+      "max": 100,
+      "default": 20
+    },
+    {
+      "id": "ratchetTimeout",
+      "kind": "integer",
+      "label": "Ratchet: metric timeout (seconds)",
+      "help": "A metric command still running after this many seconds is stopped and the measurement fails (1 to 1800).",
+      "min": 1,
+      "max": 1800,
+      "default": 300
     }
   ],
   "impact": {
@@ -104,5 +200,8 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "toolTitles": {
+    "ratchet": "Ratchet"
   }
 }

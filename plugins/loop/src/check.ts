@@ -22,14 +22,17 @@ export function argvOf(text: string): string[] {
 
 const PATH = ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"];
 
+/** The only environment a user-set command gets: a search path and HOME. */
+export const childEnv = () => ({
+  PATH: [...(process.env["PATH"] ?? "").split(":").filter(Boolean), ...PATH].join(":"),
+  HOME: process.env["HOME"] ?? "",
+});
+
 /** Runs `argv` directly, without a shell; the program is killed on timeout or abort. */
 export const runCheck: Check = (argv, cwd, timeoutMs, signal) => {
   const { promise, resolve } = Promise.withResolvers<Verdict>();
   const [program = "", ...rest] = argv;
-  const env = {
-    PATH: [...(process.env["PATH"] ?? "").split(":").filter(Boolean), ...PATH].join(":"),
-    HOME: process.env["HOME"] ?? "",
-  };
+  const env = childEnv();
   // The first verdict wins; resolving an already settled promise changes nothing.
   const done = (verdict: Verdict) => {
     clearTimeout(timer);

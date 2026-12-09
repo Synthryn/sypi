@@ -7,6 +7,11 @@ export interface Settings {
   readonly conditionTimeout: number;
   readonly checkCommand: string;
   readonly between: Between;
+  readonly ratchetEnabled: boolean;
+  readonly ratchetCommand: string;
+  readonly ratchetDirection: "lower" | "higher";
+  readonly ratchetMaxIterations: number;
+  readonly ratchetTimeout: number;
 }
 
 const whole = (value: unknown, min: number, max: number, fallback: number) =>
@@ -23,6 +28,11 @@ export function settingsOf(value: unknown): Settings {
     maxMinutes: whole(c["maxMinutes"], 1, 720, 60),
     conditionTimeout: whole(c["conditionTimeout"], 1, 600, 60),
     checkCommand: typeof c["checkCommand"] === "string" ? c["checkCommand"].trim() : "",
+    ratchetEnabled: c["ratchetEnabled"] === true,
+    ratchetCommand: typeof c["ratchetCommand"] === "string" ? c["ratchetCommand"].trim() : "",
+    ratchetDirection: c["ratchetDirection"] === "higher" ? "higher" : "lower",
+    ratchetMaxIterations: whole(c["ratchetMaxIterations"], 1, 100, 20),
+    ratchetTimeout: whole(c["ratchetTimeout"], 1, 1800, 300),
     between: between === "repeat" || between === "confirm" ? between : "continue",
   };
 }
