@@ -133,3 +133,14 @@ it("stops when cancelled", async () => {
     "Cancelled",
   );
 });
+
+it("skip pages past maxResults and the result says how to ask for the next page", async () => {
+  const limits = { ...DEFAULT_LIMITS };
+  const first = await search({ pattern: "console.log($$$)", maxResults: 2 }, limits);
+  expect(first.matches).toHaveLength(2);
+  expect(first.message).toContain("skip=2");
+  const rest = await search({ pattern: "console.log($$$)", maxResults: 2, skip: 2 }, limits);
+  const all = await search({ pattern: "console.log($$$)" });
+  expect([...first.matches, ...rest.matches]).toEqual(all.matches.slice(0, 4));
+  expect(rest.matches[0]?.path).toBe(all.matches[2]?.path);
+});

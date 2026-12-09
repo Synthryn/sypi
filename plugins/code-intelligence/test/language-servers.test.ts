@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PluginHostInstance } from "sypi/sdk/host";
 import { Backend, locate, type LaunchConsent } from "../src/backend.ts";
-import { EditedFiles } from "../src/check.ts";
+import { EditedFiles, isGlob, matchingFiles } from "../src/check.ts";
+import { readProjectServers } from "../src/project-servers.ts";
 import { DEFAULT_LIMITS, type Limits } from "../src/limits.ts";
 import { APPLY_ACTION, Applier, RENAME_APPLY, RENAME_FILE } from "../src/lsp-apply.ts";
 import type { Request } from "../src/panel.ts";
@@ -339,5 +340,108 @@ describe("edit tools", () => {
       applier.invoke("o", RENAME_FILE, { file: "old.lua", to: "taken.lua" }, 5000),
     ).rejects.toThrow("already exists");
     expect(read("old.lua")).toBe("return 1\n");
+  });
+});
+
+const ask: LaunchConsent = async () => true;
+describe("project language servers", () => {
+  const hover = (who: Backend, limits: Limits = DEFAULT_LIMITS, answer = ask) =>
+    who.invoke("hover", { file: "main.lua", line: 1, symbol: "count" }, signal(), limits, answer);
+  const program = (dir: string) => {
+    mkdirSync(join(root, dir), { recursive: true });
+    const path = join(root, dir, "lua-language-server");
+    writeFileSync(path, `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "${control}"\n`);
+    chmodSync(path, 0o755);
+  };
+  beforeEach(() => {
+    put("main.lua", "local count = 1\n");
+    process.env["PATH"] = "/usr/bin:/bin";
+  });
+
+  it("localBinaries starts the workspace's own server before PATH, and can be turned off", async () => {
+    program("node_modules/.bin");
+    const who = new Backend({ workspace: root });
+    expect(await hover(who)).toMatchObject({ contents: { kind: "markdown" } });
+    expect(launches()).toBe(1);
+    await who.dispose();
+    const off = new Backend({ workspace: root });
+    await expect(hover(off, { ...DEFAULT_LIMITS, localBinaries: false })).rejects.toThrow(
+      "Unavailable",
+    );
+    await off.dispose();
+  });
+
+  it(".sypi/lsp.json names the server, still asks first, and projectServers turns it off", async () => {
+    mkdirSync(join(root, ".sypi"));
+    put(
+      ".sypi/lsp.json",
+      JSON.stringify({
+        servers: { lua: { command: process.execPath, args: [fixture, control] } },
+      }),
+    );
+    const who = new Backend({ workspace: root });
+    await expect(hover(who, DEFAULT_LIMITS, async () => false)).rejects.toThrow("Declined");
+    expect(launches()).toBe(0);
+    expect(await hover(who)).toMatchObject({ contents: { kind: "markdown" } });
+    expect(launches()).toBe(1);
+    await who.dispose();
+    const off = new Backend({ workspace: root });
+    await expect(hover(off, { ...DEFAULT_LIMITS, projectServers: false })).rejects.toThrow(
+      "Unavailable",
+    );
+    await off.dispose();
+  });
+
+  it("reads the server file strictly: bad entries and unknown keys are reported, good ones kept", () => {
+    mkdirSync(join(root, ".sypi"));
+    put(
+      ".sypi/lsp.json",
+      JSON.stringify({
+        extra: 1,
+        servers: {
+          lua: { command: "lua-ls", args: ["--x"], env: {} },
+          go: { command: 3 },
+          zig: "zls",
+        },
+      }),
+    );
+    const parsed = readProjectServers(root);
+    expect(parsed.servers).toEqual({ lua: { command: "lua-ls", args: ["--x"] } });
+    expect(parsed.problems).toHaveLength(4);
+    put(".sypi/lsp.json", "{nope");
+    expect(readProjectServers(root).problems).toEqual([".sypi/lsp.json is not valid JSON"]);
+  });
+
+  it("status lists state, pid and last error; reload restarts a running server", async () => {
+    await hover(backend);
+    const table = (input: object) =>
+      backend.invoke("servers", input, signal()) as Promise<{
+        summary: string;
+        rows: string[][];
+      }>;
+    const lua = async () => (await table({})).rows.find((row) => row[0] === "lua");
+    expect(await lua()).toMatchObject({ 1: "running" });
+    const before = (await lua())?.[2];
+    expect(before).toMatch(/^\d+$/u);
+    const reloaded = await table({ action: "reload", language: "lua" });
+    expect(reloaded.summary).toMatch(/^Restarted/u);
+    expect((await lua())?.[1]).not.toBe("running");
+    await hover(backend);
+    expect((await lua())?.[2]).not.toBe(before);
+    expect(launches()).toBe(2);
+    const everything = (await table({})).rows.map((row) => row[0]);
+    expect(everything).toContain("go");
+  });
+
+  it("diagnostics takes a glob and says when it cut the list", async () => {
+    for (const name of ["a.lua", "b.lua", "c.lua", "skip.txt"]) put(name, "local x = 1\n");
+    const all = matchingFiles(root, "*", { ...DEFAULT_LIMITS, diagnosticsMaxFiles: 2 });
+    expect(all.files).toEqual(["a.lua", "b.lua"]);
+    expect(all.note).toContain("first 2 of 4");
+    const some = matchingFiles(root, "c.*", DEFAULT_LIMITS);
+    expect(some).toEqual({ files: ["c.lua"] });
+    expect(() => matchingFiles(root, "*.rs", DEFAULT_LIMITS)).toThrow("No source files");
+    expect(isGlob("src/**/*.ts")).toBe(true);
+    expect(isGlob("src/a.ts")).toBe(false);
   });
 });

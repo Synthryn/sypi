@@ -1,9 +1,9 @@
 # Optional code intelligence
 
-This separately installed package adds seventeen individually consented model tools:
+This separately installed package adds eighteen individually consented model tools:
 `code.diagnostics`, `code.definition`, `code.references`, `code.hover`, `code.implementation`,
 `code.type-definition`, `code.actions`, `code.rename`, `code.rename-apply`, `code.apply-action`,
-`code.rename-file`, `code.symbols`, `code.outline`, `code.ast-edit`, `code.ast-search`,
+`code.rename-file`, `code.symbols`, `code.servers`, `code.outline`, `code.ast-edit`, `code.ast-search`,
 `code.ast-rewrite` and `code.ast-rewrite-apply`. Core does not include this package or its
 TypeScript dependency. Installation does not select tools or grant invocation.
 
@@ -38,7 +38,8 @@ array from the file above, or a ready-made preset (see Language servers on deman
 program refuses the request, with no fallback installation or network access. External commands are trusted user configuration, not tool input.
 No server starts before first use. Disable/removal shuts down owned server
 children; cancelling or exceeding the request deadline (15 seconds, setting `requestTimeoutSeconds`) awaits supervised
-process-group retirement and reconciliation before rejecting the request.
+process-group retirement and reconciliation before rejecting the request. Every language-server tool also takes
+`timeout` (seconds, 1–120) for one call.
 Later explicit requests start a fresh server. No automatic retries or background indexing in core.
 
 ## Tool arguments and edit proposals
@@ -98,7 +99,8 @@ does not promise atomic multi-file edits. `code.rename` and AST edits never writ
 ## Structural search
 
 `code.ast-search` finds code by shape using the bundled TypeScript parser (read-only,
-no server). The pattern is ordinary code in which `$NAME` matches any one node (a
+no server). It returns at most `maxResults` matches; `skip` passes over earlier ones, and a cut result says
+which `skip` value gives the next page. The pattern is ordinary code in which `$NAME` matches any one node (a
 repeated name must match equal text) and `$$$NAME` matches zero or more list items
 such as arguments, parameters or statements; a pattern without modifiers such as `export`
 or `async` also matches declarations that have them; `$_` and `$$$` match without capturing.
@@ -137,7 +139,9 @@ filled from what the pattern captured; every name must be captured by the patter
 bare `$$$` cannot be used), and the optional `language` and `paths` of the search. Example:
 `oldApi($A, $$$REST)` → `newApi($A, $$$REST)`. An empty `$$$NAME` takes one neighbouring comma
 with it. The outermost match wins: code nested inside a match is left as it was, so propose
-again after applying. The result is a `proposalId`, the matches per file and a size-capped diff.
+again after applying. `ops` (up to 8 objects of `pattern`, `replacement` and optional `language`) batches several
+rewrites into one proposal and one approval, instead of `pattern`/`replacement`; where two rewrites overlap in a
+file, that file is left out and listed. The result is a `proposalId`, the matches per file and a size-capped diff.
 Files over `maxFileBytes`, binary or non-UTF-8 files, and files whose rewritten text would no longer
 parse are skipped and listed in `skipped`.
 
@@ -180,7 +184,7 @@ starts, so changing `outlineOnRead` takes effect after the package restarts.
 
 ## Diagnostics for edited files
 
-`code.diagnostics` also takes `files` (workspace-relative paths, at most `diagnosticsMaxFiles`, default 10, 1–20;
+`code.diagnostics` also takes a glob or `*` as `file` (workspace scope, at most `diagnosticsMaxFiles` files, with a note when cut), and `files` (workspace-relative paths, at most `diagnosticsMaxFiles`, default 10, 1–20;
 more is refused), `severity` (`"error"` hides warnings, hints and info; default `"all"`) and `onlyNew`. This is the
 action a client or the runtime calls after an edit or write to see what the edit broke:
 
@@ -279,6 +283,16 @@ restarts. `serverPrompt` (on by default) turns that offer off: with it off only 
 never ask: they use a server only if it is listed or you already agreed in this session, and skip the file
 otherwise. Declining refuses the request and starts nothing. Presets add convenience only: the cards still
 mark these servers as candidates, and only the TypeScript service is bundled.
+
+Project servers: `localBinaries` (on by default) looks in the workspace's `node_modules/.bin`, `.venv/bin`,
+`venv/bin` and `vendor/bin` before the machine-wide folders, so the server matches the repository's own
+version. `projectServers` (on by default) reads `.sypi/lsp.json`,
+`{"servers": {"<language>": {"command": "...", "args": []}}}`; `command` is an absolute path, a path relative to
+the workspace, or a name looked up as above. Its entry replaces the preset for that language, always asks
+before it starts (a repository file can name any program), and unknown keys or bad entries are ignored
+with a message. `code.servers` lists each language server (running, starting, failed, idle, not installed;
+pid, workspace root, last error); with `action: "reload"` (and optional `language`) it stops one server
+or all so the next request starts a fresh one.
 
 ## Push-only diagnostics
 

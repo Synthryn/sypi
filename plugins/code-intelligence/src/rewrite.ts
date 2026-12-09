@@ -22,6 +22,8 @@ export interface RewriteInput {
   replacement?: string;
   language?: string;
   paths?: string[];
+  /** Several rewrites proposed as one; each may name its own language. */
+  ops?: { pattern: string; replacement: string; language?: string }[];
 }
 export interface FileProposal {
   path: string;
@@ -200,6 +202,73 @@ export async function propose(
     files.push({ path, digest: digest(read.text), edits, diff: diff.text, cut: diff.cut });
   }
   return { ...base, language: family.name, files, skipped };
+}
+
+/**
+ * One proposal from several that ran against the same files. A file two rewrites both touch keeps
+ * both sets of edits (their offsets all count from the file as read) unless they overlap, in which
+ * case the file is left out and listed, so no edit ever lands on text another one changed.
+ */
+export function mergeProposals(
+  workspace: string,
+  parts: readonly Proposal[],
+  limits: Limits,
+): Proposal {
+  const files = new Map<string, FileProposal>();
+  const skipped: Proposal["skipped"] = parts.flatMap((part) => part.skipped);
+  const dropped = new Set<string>();
+  for (const part of parts) {
+    if (part.message)
+      skipped.push({ path: `${part.language} rewrite`, reason: part.message.slice(0, 128) });
+    for (const file of part.files) {
+      const before = files.get(file.path);
+      if (!before) {
+        files.set(file.path, file);
+        continue;
+      }
+      const edits = [...before.edits, ...file.edits].toSorted((a, b) => a.start - b.start);
+      if (
+        edits.some(
+          (edit, at) =>
+            at > 0 && (edits[at - 1] as Edit).start + (edits[at - 1] as Edit).length > edit.start,
+        )
+      ) {
+        dropped.add(file.path);
+        continue;
+      }
+      const read = readText(join(workspace, file.path), Infinity);
+      if ("reason" in read) {
+        dropped.add(file.path);
+        continue;
+      }
+      const source = new Source(read.text);
+      const diff = diffOf(edits, () => source, FILE_DIFF_CHARS);
+      files.set(file.path, { ...before, edits, diff: diff.text, cut: diff.cut });
+    }
+  }
+  for (const path of dropped) {
+    files.delete(path);
+    if (skipped.length < MAX_SKIPPED) skipped.push({ path, reason: "the rewrites overlap" });
+  }
+  const merged = [...files.values()];
+  const count = merged.reduce((sum, file) => sum + file.edits.length, 0);
+  if (count > limits.maxMatches)
+    throw new Error(
+      `More than ${limits.maxMatches} matches (setting maxMatches); narrow the patterns or paths.`,
+    );
+  if (merged.length > limits.maxFiles)
+    throw new Error(
+      `More than ${limits.maxFiles} files match (setting maxFiles); narrow the patterns or paths.`,
+    );
+  return {
+    id: randomBytes(6).toString("hex"),
+    language: [...new Set(parts.map((part) => part.language))].join(", "),
+    pattern: parts.map((part) => part.pattern).join(" ; "),
+    replacement: parts.map((part) => part.replacement).join(" ; "),
+    files: merged,
+    skipped: skipped.slice(0, MAX_SKIPPED),
+    applied: new Set(),
+  };
 }
 
 /** One host write: `oldText` (when given) occurs once in the file and `newText` replaces it. */

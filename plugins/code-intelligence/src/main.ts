@@ -16,7 +16,7 @@ import { DIAGNOSTICS_COMMAND, DiagnosticsCommand } from "./diagnostics-command.t
 import { limitsOf } from "./limits.ts";
 import { present } from "./present.ts";
 import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
-import { EditedFiles } from "./check.ts";
+import { EditedFiles, isGlob, matchingFiles } from "./check.ts";
 import { ToolNotes } from "./tool-notes.ts";
 import { repoMap } from "./repo-map.ts";
 import { observerInput, transformInput } from "sypi/sdk/hooks";
@@ -147,21 +147,34 @@ async function invoke(
     const method = p.handler.id.replace("code.", "");
     const input = p.input as Input;
     let output: PluginHostJson;
-    if (method === "diagnostics" && input.files)
-      output = (await edited.check(
+    if (method === "diagnostics" && (input.files || isGlob(input.file))) {
+      const picked = input.files
+        ? { files: input.files }
+        : matchingFiles(backend.workspace, input.file ?? "", limits);
+      const { file: _glob, ...rest } = input;
+      const table = await edited.check(
         backend,
-        { ...input, files: input.files },
+        { ...rest, files: picked.files },
         controller.signal,
         limits,
-      )) as PluginHostJson;
-    else {
+      );
+      output = (
+        picked.note
+          ? {
+              ...table,
+              summary: `${String(table["summary"])}; ${picked.note}`.slice(0, 512),
+              truncated: true,
+            }
+          : table
+      ) as PluginHostJson;
+    } else {
       // A language server that is not listed in settings starts only once the person agrees, by name.
       const ask = launchConsent(request, p.instanceId, p.occurrenceId, p.remainingMs);
       const store = grammarStore(request, p.instanceId, p.occurrenceId, p.remainingMs);
       const result = await backend.invoke(method, input, controller.signal, limits, ask, store);
       // Every tool declares a typed result the client draws as a card (matches, table, tree or diff).
       output = (
-        method === "ast-search" || method === "outline"
+        method === "ast-search" || method === "outline" || method === "servers"
           ? result
           : present(method, input, result, backend.workspace, limits.snippetLines)
       ) as PluginHostJson;

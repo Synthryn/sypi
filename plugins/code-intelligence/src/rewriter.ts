@@ -12,7 +12,13 @@ import { publishPanel, type Request } from "./panel.ts";
 import { VIEW, root } from "./declarations.ts";
 import { limitsOf } from "./limits.ts";
 import { treeLanguage, treePropose } from "./tree.ts";
-import { applyProposal, propose, type Proposal, type RewriteInput } from "./rewrite.ts";
+import {
+  applyProposal,
+  mergeProposals,
+  propose,
+  type Proposal,
+  type RewriteInput,
+} from "./rewrite.ts";
 
 export type { Request };
 export const REWRITE = "code.ast-rewrite";
@@ -108,17 +114,26 @@ export class Rewriter {
       const given = input as RewriteInput;
       const limits = limitsOf(configuration);
       const signal = new AbortController().signal;
-      const grammar = treeLanguage(given.language);
-      const proposal = grammar
-        ? await treePropose(
-            this.workspace,
-            grammar,
-            given,
-            limits,
-            signal,
-            grammarStore(this.request, this.instance.instanceId, occurrenceId, remainingMs),
-          )
-        : await propose(this.workspace, given, limits, signal);
+      const store = grammarStore(this.request, this.instance.instanceId, occurrenceId, remainingMs);
+      const one = (op: RewriteInput) => {
+        const grammar = treeLanguage(op.language);
+        return grammar
+          ? treePropose(this.workspace, grammar, op, limits, signal, store)
+          : propose(this.workspace, op, limits, signal);
+      };
+      if (given.ops && (given.pattern !== undefined || given.replacement !== undefined))
+        throw new Error("Give either pattern and replacement or ops, not both");
+      // Ops run one after another: tree-sitter parsing is single-threaded and shares one store.
+      const parts: Proposal[] = [];
+      for (const op of given.ops ?? [])
+        parts.push(
+          await one({
+            ...(given.language ? { language: given.language } : {}),
+            ...(given.paths ? { paths: given.paths } : {}),
+            ...op,
+          }),
+        );
+      const proposal = given.ops ? mergeProposals(this.workspace, parts, limits) : await one(given);
       this.remember(proposal);
       Object.assign(session, {
         proposal,

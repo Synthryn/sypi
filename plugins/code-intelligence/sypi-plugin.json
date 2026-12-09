@@ -18,7 +18,8 @@
     "code.actions": "List code actions",
     "code.rename-apply": "Rename symbol and write",
     "code.apply-action": "Apply code action",
-    "code.rename-file": "Move file and fix imports"
+    "code.rename-file": "Move file and fix imports",
+    "code.servers": "Language servers"
   },
   "identity": {
     "origin": "local:sypi-code-intelligence",
@@ -53,13 +54,13 @@
     {
       "kind": "tool",
       "contributionId": "code.diagnostics",
-      "description": "Read diagnostics for a file, a list of edited files (`files`, at most diagnosticsMaxFiles), or the configured workspace, as a table (file, line, severity, message) sorted by file; a blank file cell continues the file above. With `files`, `onlyNew` reports only findings not seen in the previous check of that file and `severity: \"error\"` hides the rest. Language server reads workspace files.",
+      "description": "Read diagnostics for a file, a list of edited files (`files`, at most diagnosticsMaxFiles), a glob (`file: \"src/**/*.ts\"`, or `*`) up to diagnosticsMaxFiles files, or the configured workspace, as a table (file, line, severity, message) sorted by file; a blank file cell continues the file above. With `files`, `onlyNew` reports only findings not seen in the previous check of that file and `severity: \"error\"` hides the rest. Language server reads workspace files.",
       "handler": {
         "id": "code.diagnostics",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -86,6 +87,11 @@
           },
           "onlyNew": {
             "type": "boolean"
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": [],
@@ -146,10 +152,10 @@
       "description": "Find the definition of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.definition",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -178,6 +184,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file"],
@@ -252,10 +263,10 @@
       "description": "Find references of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.references",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -284,6 +295,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file"],
@@ -358,10 +374,10 @@
       "description": "Show the type and documentation of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.hover",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -390,6 +406,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file"],
@@ -434,10 +455,10 @@
       "description": "Find the implementations of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.implementation",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -466,6 +487,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file"],
@@ -540,10 +566,10 @@
       "description": "Find the type definition of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.type-definition",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -572,6 +598,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file"],
@@ -646,10 +677,10 @@
       "description": "List the language server's code actions (quick fixes, refactors) for the symbol or line you point at, numbered. Language servers only; for TypeScript and JavaScript use code.ast-edit. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.actions",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -678,6 +709,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file"],
@@ -734,14 +770,88 @@
     },
     {
       "kind": "tool",
-      "contributionId": "code.rename",
-      "description": "Propose symbol rename edits only: a diff to read plus exact edits (path/start/length/oldText/newText, UTF-16 offsets). Apply the edits through the core managed edit tool with its separate file consent; this tool never writes. The diff text may be shortened, the edits never are. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "contributionId": "code.servers",
+      "description": "List the language servers (running, starting, failed, not installed; pid, last error), or with `action: \"reload\"` restart one (`language`) or all.",
       "handler": {
-        "id": "code.rename",
+        "id": "code.servers",
         "inputContract": "json-v1",
         "outputContract": "json-v1"
       },
       "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["status", "reload"]
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 600
+              }
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.rename",
+      "description": "Propose symbol rename edits only: a diff to read plus exact edits (path/start/length/oldText/newText, UTF-16 offsets). Apply the edits through the core managed edit tool with its separate file consent; this tool never writes. The diff text may be shortened, the edits never are. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "handler": {
+        "id": "code.rename",
+        "inputContract": "json-v2",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -775,6 +885,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file", "name"],
@@ -852,10 +967,10 @@
       "description": "Search symbols in the configured workspace (up to 100 TypeScript results).",
       "handler": {
         "id": "code.symbols",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -867,6 +982,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["query"],
@@ -996,10 +1116,10 @@
       "description": "List TypeScript language-service AST refactors for a range (a table of refactor/action names), or propose edits using a listed refactor/action (a diff plus exact edits). Never writes; apply the edits (path/start/length/oldText/newText) with core managed edit consent. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.ast-edit",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -1040,6 +1160,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file"],
@@ -1134,13 +1259,13 @@
     {
       "kind": "tool",
       "contributionId": "code.ast-search",
-      "description": "Structural (AST) search of TypeScript/JavaScript files in the workspace, and of Python, Go, Rust, Java, C, C++, Bash, JSON, YAML, TOML, CSS, HTML or Markdown files when the `languages` setting enables them (set `language`; the grammar is downloaded once, after the person agrees). For JSON and TOML write a metavariable as a string, \"$NAME\". The pattern is code in which $NAME matches any one node (reuse a name to require equal text) and $$$NAME matches zero or more list items, e.g. `$A.foo($$$)`. Returns path, line range and snippet per match; a language that is not enabled is reported, not searched. Read-only.",
+      "description": "Structural (AST) search of TypeScript/JavaScript files in the workspace, and of Python, Go, Rust, Java, C, C++, Bash, JSON, YAML, TOML, CSS, HTML or Markdown files when the `languages` setting enables them (set `language`; the grammar is downloaded once, after the person agrees). For JSON and TOML write a metavariable as a string, \"$NAME\". The pattern is code in which $NAME matches any one node (reuse a name to require equal text) and $$$NAME matches zero or more list items, e.g. `$A.foo($$$)`. Returns path, line range and snippet per match; a language that is not enabled is reported, not searched. Read-only. Past the result cap, repeat with `skip`.",
       "handler": {
         "id": "code.ast-search",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -1166,6 +1291,10 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "skip": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": ["pattern"],
@@ -1268,13 +1397,13 @@
     {
       "kind": "tool",
       "contributionId": "code.ast-rewrite",
-      "description": "Propose a structural (AST) rewrite of TypeScript/JavaScript files in the workspace (or of the other languages `code.ast-search` reads, once the `languages` setting enables them); never writes. `pattern` is code in which $NAME matches any one node and $$$NAME zero or more list items (as in code.ast-search); `replacement` is the text each match becomes, with $NAME / $$$NAME filled from what the pattern captured, e.g. pattern `oldApi($A, $$$REST)` replacement `newApi($A, $$$REST)`. Returns a proposalId, matches per file and a size-capped diff. The outermost match wins: code nested inside a match is left, so propose again after applying. Files over 1 MiB, binary files and files the rewrite would break are skipped and listed. The user reviews the proposal in the Structural rewrite panel; to apply it yourself call code.ast-rewrite-apply (each file is still approved by the user).",
+      "description": "Propose a structural (AST) rewrite of TypeScript/JavaScript files in the workspace (or of the other languages `code.ast-search` reads, once the `languages` setting enables them); never writes. `pattern` is code in which $NAME matches any one node and $$$NAME zero or more list items (as in code.ast-search); `replacement` is the text each match becomes, with $NAME / $$$NAME filled from what the pattern captured, e.g. pattern `oldApi($A, $$$REST)` replacement `newApi($A, $$$REST)`. Returns a proposalId, matches per file and a size-capped diff. The outermost match wins: code nested inside a match is left, so propose again after applying. Files over 1 MiB, binary files and files the rewrite would break are skipped and listed. The user reviews the proposal in the Structural rewrite panel; to apply it yourself call code.ast-rewrite-apply (each file is still approved by the user). `ops` batches several rewrites into one proposal.",
       "handler": {
         "id": "code.ast-rewrite",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -1299,9 +1428,33 @@
               "maxLength": 512
             },
             "maxItems": 16
+          },
+          "ops": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "pattern": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "replacement": {
+                  "type": "string",
+                  "maxLength": 4096
+                },
+                "language": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              },
+              "required": ["pattern", "replacement"],
+              "additionalProperties": false
+            }
           }
         },
-        "required": ["pattern", "replacement"],
+        "required": [],
         "additionalProperties": false
       },
       "outputSchema": {
@@ -1470,10 +1623,10 @@
       "description": "Rename the symbol you point at to `name` and write every changed file. Each file is shown to the user as a diff and written only once they approve it; a file that changed since the server answered is refused and left alone. Prefer code.rename when you only need the edits. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.rename-apply",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -1507,6 +1660,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file", "name"],
@@ -1577,10 +1735,10 @@
       "description": "Apply one language server code action from code.actions, chosen by its number or its title (or part of it), pointing at the same place. Each changed file is shown as a diff and written only once the user approves it. An action that only runs a server command is refused. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.apply-action",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -1614,6 +1772,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file", "choose"],
@@ -1684,10 +1847,10 @@
       "description": "Move a file to `to` (inside the workspace, not existing) and update the imports the language server reports. Asks the user to confirm the move; every import edit is shown as a diff and written only once approved. The file is moved only when all edits were written.",
       "handler": {
         "id": "code.rename-file",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -1704,6 +1867,11 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
           }
         },
         "required": ["file", "to"],
@@ -1993,6 +2161,20 @@
       "kind": "boolean",
       "label": "Offer to start unlisted language servers",
       "help": "On by default: when a file of a language whose server is installed but not listed in the presets is used, you are asked, with the exact command, before it starts. Off never offers; only listed presets and your servers file launch.",
+      "default": true
+    },
+    {
+      "id": "localBinaries",
+      "kind": "boolean",
+      "label": "Prefer project language servers",
+      "help": "On by default: a server found in the workspace (node_modules/.bin, .venv/bin, venv/bin, vendor/bin) is used before one on PATH, so its version matches the repository.",
+      "default": true
+    },
+    {
+      "id": "projectServers",
+      "kind": "boolean",
+      "label": "Read the project server file",
+      "help": "On by default: .sypi/lsp.json in the workspace can name the server for a language. Such a server starts only after you agree, like an unlisted preset. Off ignores the file.",
       "default": true
     },
     {

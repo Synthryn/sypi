@@ -1,13 +1,23 @@
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
 import { astSearch } from "./ast-search.ts";
 import type { GrammarStore } from "./grammars.ts";
 import { treeLanguage, treeSearch } from "./tree.ts";
 import { outline } from "./outline.ts";
-import { languageOfFile, lspLanguageId, presetServer } from "./presets.ts";
+import {
+  languageOfFile,
+  localDirectories,
+  lspLanguageId,
+  presetServer,
+  resolveCommand,
+  searchDirectories,
+} from "./presets.ts";
+import { serverTable } from "./server-table.ts";
+import { PROJECT_FILE, readProjectServers } from "./project-servers.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import { isRecord } from "sypi/sdk/host";
 
@@ -59,6 +69,10 @@ export interface Input {
   choose?: string;
   /** New path of a file rename. */
   to?: string;
+  /** Seconds this request may take, instead of the `requestTimeoutSeconds` setting. */
+  timeout?: number;
+  /** Matches of `ast-search` to pass over before the first one returned. */
+  skip?: number;
 }
 /** Asked before a language server starts; resolves to the person's answer. */
 export type LaunchConsent = (server: {
@@ -209,6 +223,11 @@ class Server {
   get ended() {
     return this.stopped;
   }
+  /** The reason the server last failed a request or exited. */
+  lastError: string | undefined;
+  get pid() {
+    return this.session.pid;
+  }
   /** Whether the server answers `textDocument/diagnostic`; one that does not only pushes. */
   get pullsDiagnostics() {
     return member(this.capabilities, "diagnosticProvider") !== undefined;
@@ -325,6 +344,7 @@ class Server {
     else pending.resolve(value);
   }
   private fail(error: Error) {
+    this.lastError = error.message;
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
   }
@@ -455,6 +475,8 @@ function overlapping(
 export class Backend {
   private readonly servers = new Map<string, Server>();
   private readonly starting = new Map<string, Promise<Server>>();
+  /** Why a language's server is not running, until it starts again. */
+  private readonly failures = new Map<string, string>();
   /** Launches the person agreed to (or listed), so later requests need not ask again. */
   private readonly approved = new Set<string>();
   readonly workspace: string;
@@ -472,34 +494,77 @@ export class Backend {
    * installed preset the person agrees to (once per session). Nothing is installed or downloaded.
    */
   private async launchFor(language: string, limits: Limits, ask: LaunchConsent | undefined) {
+    const directories = this.directories(limits);
+    const project = limits.projectServers
+      ? readProjectServers(this.workspace).servers[language]
+      : undefined;
+    if (project) {
+      const command = resolveCommand(project.command, this.workspace, directories);
+      if (!command)
+        throw new Error(
+          `Unavailable: ${PROJECT_FILE} starts \`${project.command}\` for ${language}, which is not installed`,
+        );
+      // A file in the repository can name any program, so it is asked about like an unlisted preset.
+      await this.consent({ language, command, args: project.args }, ask, PROJECT_FILE);
+      return {
+        command,
+        args: project.args,
+        env: { PATH: directories.join(delimiter), HOME: homedir() },
+      };
+    }
     const configured = this.config.servers?.[language];
     if (configured) return { ...configured, env: undefined };
-    const preset = presetServer(language, limits.serverPresets, limits.serverPrompt);
+    const preset = presetServer(language, limits.serverPresets, limits.serverPrompt, directories);
     if (!preset) throw new Error(`Unavailable: no external server configured for ${language}`);
-    const shown = [preset.command, ...preset.args].join(" ");
-    if (!preset.listed && !this.approved.has(shown)) {
-      if (!ask)
-        throw new Error(
-          `Consent required: the ${language} language server \`${shown}\` starts only after you agree; use a code tool (it asks) or list its preset in serverPresets`,
-        );
-      if (!(await ask({ language, command: preset.command, args: preset.args })))
-        throw new Error(`Declined: the ${language} language server \`${shown}\` was not started`);
-      this.approved.add(shown);
-    }
+    if (!preset.listed)
+      await this.consent({ language, command: preset.command, args: preset.args }, ask);
     return preset;
+  }
+  /** The folders a server program is looked up in: the workspace's own first when `localBinaries` is on. */
+  private directories(limits: Limits): string[] {
+    return [
+      ...(limits.localBinaries ? localDirectories(this.workspace) : []),
+      ...searchDirectories(),
+    ];
+  }
+  /** Asks (once per session) before a program the user did not list starts. */
+  private async consent(
+    server: { language: string; command: string; args: string[] },
+    ask: LaunchConsent | undefined,
+    source = "serverPresets",
+  ) {
+    const shown = [server.command, ...server.args].join(" ");
+    if (this.approved.has(shown)) return;
+    if (!ask)
+      throw new Error(
+        `Consent required: the ${server.language} language server \`${shown}\` starts only after you agree; use a code tool (it asks)${source === "serverPresets" ? " or list its preset in serverPresets" : ` or remove it from ${source}`}`,
+      );
+    if (!(await ask(server)))
+      throw new Error(
+        `Declined: the ${server.language} language server \`${shown}\` was not started`,
+      );
+    this.approved.add(shown);
   }
   /** The running server for `key`, started (and initialized) by `start` when there is none. */
   private ready(key: string, start: () => Promise<Server>): Promise<Server> {
     const live = this.servers.get(key);
     if (live && !live.ended) return Promise.resolve(live);
+    if (live) this.failures.set(key, live.lastError ?? "Language server exited");
     this.servers.delete(key);
     let pending = this.starting.get(key);
     if (!pending) {
       pending = start()
-        .then((server) => {
-          this.servers.set(key, server);
-          return server;
-        })
+        .then(
+          (server) => {
+            this.servers.set(key, server);
+            this.failures.delete(key);
+            return server;
+          },
+          (error: unknown) => {
+            this.failures.set(key, error instanceof Error ? error.message : String(error));
+            throw error;
+          },
+        )
         .finally(() => this.starting.delete(key));
       this.starting.set(key, pending);
     }
@@ -566,6 +631,8 @@ export class Backend {
     grammars?: GrammarStore,
   ): Promise<unknown> {
     if (signal.aborted) throw new Error("Cancelled");
+    if (method === "servers") return this.serverTable(input, limits);
+    if (input.timeout !== undefined) limits = { ...limits, requestTimeoutSeconds: input.timeout };
     // Structural search reads files in-process; no language server is involved.
     if (method === "ast-search") {
       const grammar = treeLanguage(input.language);
@@ -597,7 +664,7 @@ export class Backend {
       input.symbol === undefined
     )
       throw new Error("Position required: give line (and symbol) or position");
-    const key = builtin ? "typescript" : language;
+    const key = this.key(language);
     const server = await this.ready(key, async () => {
       if (!builtin) return this.startExternal(language, limits, ask, signal);
       return new Server(
@@ -876,6 +943,35 @@ export class Backend {
       if (stale)
         throw new Error(`Stale: ${label} changed while the request was in flight; request again`);
     }
+  }
+  /** `status` or (with `action: "reload"`) a restart of one language's server or all of them, as a table. */
+  private async serverTable(input: Input, limits: Limits): Promise<unknown> {
+    const wanted = input.language === undefined ? undefined : this.key(input.language);
+    if (input.action === "reload") {
+      await Promise.allSettled(
+        [...this.starting].filter(([key]) => !wanted || key === wanted).map(([, start]) => start),
+      );
+      for (const [key, server] of this.servers)
+        if (!wanted || key === wanted) {
+          this.servers.delete(key);
+          await server.dispose().catch(() => undefined);
+        }
+      for (const key of this.failures.keys())
+        if (!wanted || key === wanted) this.failures.delete(key);
+    }
+    return serverTable({
+      servers: this.servers,
+      starting: this.starting,
+      failures: this.failures,
+      directories: this.directories(limits),
+      root: this.workspace,
+      wanted,
+      restarted: input.action === "reload",
+    });
+  }
+  /** The server key a language is stored under (TypeScript and JavaScript share one). */
+  private key(language: string): string {
+    return ["typescript", "javascript"].includes(language) ? "typescript" : language;
   }
   async dispose() {
     await Promise.allSettled(this.starting.values());

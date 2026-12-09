@@ -12,6 +12,8 @@ export interface SearchInput {
   language?: string;
   paths?: string[];
   maxResults?: number;
+  /** Matches to pass over first, to page past the result cap. */
+  skip?: number;
 }
 export interface Match {
   path: string;
@@ -48,6 +50,10 @@ const RESULT_BUDGET = 21000;
 const SNIPPET_CHARS = 500;
 const CAPTURE_CHARS = 100;
 export const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
+
+/** Tells the model how to reach the matches past the cap. */
+export const nextPage = (skip: number) =>
+  `More matches: repeat the search with skip=${String(skip)}.`;
 
 /** Glob over workspace-relative posix paths: `*`, `**`, `?`, `{a,b}`. */
 function globRegExp(glob: string): RegExp {
@@ -307,11 +313,13 @@ export async function astSearch(
   let bytes = 0;
   let truncated = false;
   let files = 0;
+  let seen = 0;
+  const skip = input.skip ?? 0;
   const visit = (matcher: Matcher, source: SourceFile, path: string) => {
     const check = (node: Node): void => {
       if (truncated || signal.aborted) return;
       matcher.captures = new Map();
-      if (matcher.node(pattern, node, source)) {
+      if (matcher.node(pattern, node, source) && seen++ >= skip) {
         const start = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
         const end = source.getLineAndCharacterOfPosition(node.getEnd()).line;
         const lines = node.getText(source).split("\n");
@@ -366,6 +374,7 @@ export async function astSearch(
     count: matches.length,
     files: matched.size,
     truncated: truncated || budget.files < 0,
+    ...(truncated ? { message: nextPage(skip + matches.length) } : {}),
     matches,
   };
 }

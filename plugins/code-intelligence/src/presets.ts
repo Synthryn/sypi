@@ -1,6 +1,6 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, extname, join } from "node:path";
+import { delimiter, extname, isAbsolute, join, resolve } from "node:path";
 
 interface Preset {
   /** The language (as `language` in tool input) this server answers. */
@@ -86,7 +86,20 @@ const isExecutable = (path: string): boolean => {
   }
 };
 
-const searchDirectories = (): string[] => [
+/** Where a repository keeps its own tool binaries, relative to the workspace. */
+const LOCAL_BINARIES = ["node_modules/.bin", ".venv/bin", "venv/bin", "vendor/bin"];
+
+/** The workspace's own binary folders that exist, searched before the machine-wide ones. */
+export const localDirectories = (workspace: string): string[] =>
+  LOCAL_BINARIES.map((dir) => join(workspace, dir)).filter((dir) => {
+    try {
+      return statSync(dir).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+
+export const searchDirectories = (): string[] => [
   ...(process.env["PATH"] ?? "").split(delimiter).filter(Boolean),
   join(homedir(), "go", "bin"),
   join(homedir(), ".cargo", "bin"),
@@ -95,6 +108,31 @@ const searchDirectories = (): string[] => [
   "/usr/local/bin",
 ];
 const SEARCHED = "PATH, ~/go/bin, ~/.cargo/bin, ~/.local/bin, /opt/homebrew/bin, /usr/local/bin";
+
+/** Whether any server for `language` is installed in `directories`. */
+export const installed = (language: string, directories: readonly string[]): boolean =>
+  Object.values(PRESETS).some(
+    (preset) => preset.language === language && find(preset, directories) !== undefined,
+  );
+
+/** The languages that have a preset. */
+export const presetLanguages = (): string[] => [
+  ...new Set(Object.values(PRESETS).map((preset) => preset.language)),
+];
+
+/** A server command as a program path: absolute, relative to the workspace, or a name searched in `directories`. */
+export const resolveCommand = (
+  command: string,
+  workspace: string,
+  directories: readonly string[],
+): string | undefined => {
+  if (isAbsolute(command)) return isExecutable(command) ? command : undefined;
+  if (command.includes("/")) {
+    const path = resolve(workspace, command);
+    return isExecutable(path) ? path : undefined;
+  }
+  return directories.map((dir) => join(dir, command)).find(isExecutable);
+};
 
 export interface PresetLaunch {
   command: string;

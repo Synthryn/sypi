@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   applyProposal,
   digest,
+  mergeProposals,
   planWrites,
   propose,
   type Proposal,
@@ -209,5 +210,29 @@ describe("structural rewrite", () => {
       expectedDigest: digest("oldApi(1);\n"),
       newText: "newApi(1);\n",
     });
+  });
+});
+
+describe("batched rewrites", () => {
+  it("merges two rewrites of one file into one proposal and applies both", async () => {
+    put("src/m.ts", "oldApi(1);\nlegacy(2);\n");
+    const only = { paths: ["src/m.ts"] };
+    const a = await run({ ...rename, ...only });
+    const b = await run({ pattern: "legacy($A)", replacement: "modern($A)", ...only });
+    const merged = mergeProposals(root, [a, b], LIMITS);
+    expect(merged.files.map((f) => [f.path, f.edits.length])).toEqual([["src/m.ts", 2]]);
+    expect(merged.files[0]?.diff).toContain("+newApi(1);");
+    expect(merged.files[0]?.diff).toContain("+modern(2);");
+    await apply(merged);
+    expect(read("src/m.ts")).toBe("newApi(1);\nmodern(2);\n");
+  });
+  it("leaves out a file where two rewrites overlap rather than corrupt it", async () => {
+    put("src/o.ts", "outer(oldApi(1));\n");
+    const only = { paths: ["src/o.ts"] };
+    const a = await run({ ...rename, ...only });
+    const b = await run({ pattern: "outer($A)", replacement: "wrapped($A)", ...only });
+    const merged = mergeProposals(root, [a, b], LIMITS);
+    expect(merged.files).toEqual([]);
+    expect(merged.skipped).toEqual([{ path: "src/o.ts", reason: "the rewrites overlap" }]);
   });
 });

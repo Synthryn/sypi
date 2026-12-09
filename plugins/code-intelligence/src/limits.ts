@@ -33,6 +33,10 @@ export interface Limits {
   serverPresets: string[];
   /** Offer to launch a known language server that is not listed in `serverPresets` (the person still has to agree). */
   serverPrompt: boolean;
+  /** Prefer a server found under the workspace (`node_modules/.bin`, `.venv/bin`, `vendor/bin`) over one on `PATH`. */
+  localBinaries: boolean;
+  /** Read the workspace's `.sypi/lsp.json` server file. */
+  projectServers: boolean;
   /** Longest wait for a push-only server's diagnostics after a file is opened and saved. */
   diagnosticsPushWaitMs: number;
   /** After an edit leaves a new syntax break, ask the fast model to repair just that region. */
@@ -63,6 +67,8 @@ export const DEFAULT_LIMITS: Limits = {
   languages: [...STRUCTURAL_DEFAULT],
   serverPresets: [],
   serverPrompt: true,
+  localBinaries: true,
+  projectServers: true,
   diagnosticsPushWaitMs: 2000,
   syntaxRepair: false,
   syntaxRepairMaxLines: 30,
@@ -90,6 +96,8 @@ const FLAGS = [
   "diagnosticsSubagentEdits",
   "outlineOnRead",
   "serverPrompt",
+  "localBinaries",
+  "projectServers",
   "syntaxRepair",
 ] as const;
 

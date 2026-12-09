@@ -101,6 +101,20 @@ const labels = () =>
 const read = (name: string) => readFileSync(join(root, name), "utf8");
 
 describe("the rewrite panel", () => {
+  it("ops propose several rewrites as one proposal, and refuse ops mixed with a pattern", async () => {
+    writeFileSync(join(root, "src/a.ts"), "export const a = oldApi(a) + legacy(1);\n");
+    const who = rewriter();
+    const out = await propose(who, {
+      ops: [rename, { pattern: "legacy($A)", replacement: "modern($A)" }],
+    });
+    expect(out.files.find((f) => f.path === "src/a.ts")).toMatchObject({ matches: 2 });
+    expect(out.diff).toContain("newApi(a) + modern(1)");
+    expect(asked).toEqual([]);
+    await press(who, "apply");
+    expect(read("src/a.ts")).toBe("export const a = newApi(a) + modern(1);\n");
+    await expect(propose(who, { ...rename, ops: [rename] })).rejects.toThrow("not both");
+  });
+
   it("proposes without writing, publishes a tree the host accepts, and applies the selected files", async () => {
     const who = rewriter();
     const out = await propose(who);

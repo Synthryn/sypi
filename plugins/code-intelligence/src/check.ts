@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
+import { globFilter, MAX_FILES, walk } from "./ast-search.ts";
+import { languageOfFile } from "./presets.ts";
 import type { Backend, Input } from "./backend.ts";
 import type { Limits } from "./limits.ts";
 import { diagnosticsTable, findings, type Finding } from "./present.ts";
@@ -60,4 +62,35 @@ export class EditedFiles {
         }
       : table;
   }
+}
+
+/** Whether a `file` argument is a glob (or `*`, the whole workspace) rather than one path. */
+export const isGlob = (file: string | undefined): file is string =>
+  file !== undefined && /[*?[{]/u.test(file);
+
+/**
+ * The files a glob names that a language server could check, at most `diagnosticsMaxFiles`; `note`
+ * says how many more there were.
+ */
+export function matchingFiles(
+  workspace: string,
+  glob: string,
+  limits: Limits,
+): { files: string[]; note?: string } {
+  const selected = globFilter([glob]);
+  const files: string[] = [];
+  let more = 0;
+  for (const full of walk(workspace, { files: MAX_FILES })) {
+    const path = relative(workspace, full).split("\\").join("/");
+    if (!languageOfFile(path) || !selected(path)) continue;
+    if (files.length < limits.diagnosticsMaxFiles) files.push(path);
+    else more++;
+  }
+  if (files.length === 0) throw new Error(`No source files match ${glob}`);
+  return more === 0
+    ? { files }
+    : {
+        files,
+        note: `checked the first ${String(files.length)} of ${String(files.length + more)} files (diagnosticsMaxFiles); narrow the glob`,
+      };
 }

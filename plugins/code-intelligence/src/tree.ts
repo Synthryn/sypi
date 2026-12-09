@@ -3,7 +3,14 @@ import { lstatSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import type * as TreeSitter from "web-tree-sitter";
 import type { Language, Node, Parser as ParserType } from "web-tree-sitter";
-import { MAX_FILES, globFilter, walk, type Match, type SearchInput } from "./ast-search.ts";
+import {
+  MAX_FILES,
+  globFilter,
+  nextPage,
+  walk,
+  type Match,
+  type SearchInput,
+} from "./ast-search.ts";
 import { diffOf, type Edit } from "./edits.ts";
 import {
   GRAMMAR_NAMES,
@@ -295,6 +302,8 @@ export async function treeSearch(
     const matched = new Set<string>();
     let bytes = 0;
     let truncated = false;
+    let seen = 0;
+    const skip = input.skip ?? 0;
     const budget = { files: MAX_FILES };
     for (const full of walk(workspace, budget)) {
       if (signal.aborted) throw new Error("Cancelled");
@@ -308,6 +317,7 @@ export async function treeSearch(
       try {
         const matcher = new TreeMatcher(text, grammar.name);
         for (const { node, captures } of matches(tree.rootNode, pattern, matcher, text, false)) {
+          if (seen++ < skip) continue;
           const lines = node.text.split("\n");
           let snippet = lines.slice(0, limits.snippetLines).join("\n");
           if (lines.length > limits.snippetLines || snippet.length > SNIPPET_CHARS)
@@ -341,6 +351,7 @@ export async function treeSearch(
       count: found.length,
       files: matched.size,
       truncated: truncated || budget.files < 0,
+      ...(truncated ? { message: nextPage(skip + found.length) } : {}),
       matches: found,
     };
   } finally {
