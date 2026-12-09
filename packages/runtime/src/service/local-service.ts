@@ -527,6 +527,10 @@ export async function startPrivateLocalService(input: {
           call.kind === "request" &&
           (call.method === "client.session.submit" ||
             call.method === "client.view.action" ||
+            // A side answer lasts a whole model reply; neither it nor its cancel may hold the reads behind it.
+            call.method === "client.side.ask" ||
+            call.method === "client.side.cancel" ||
+            call.method === "client.handoff.summarize" ||
             call.method === "client.mcp.connection.connect" ||
             call.method === "client.mcp.connection.refresh" ||
             call.method === "client.mcp.context.page" ||
