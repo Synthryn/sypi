@@ -7,6 +7,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { WelcomeCard, type HomeProps } from "./empty.tsx";
+import { InlineTranscript } from "./inline.tsx";
 import { declareMinimalMessages } from "./minimal.tsx";
 import { MinimalWelcome } from "./minimal-welcome.tsx";
 import { assistantMessage, userMessage } from "./message.tsx";
@@ -67,6 +68,11 @@ export function createTranscriptFeature(
       });
       slots.declare("transcript", () =>
         createElement(Transcript, { client, app, actions, control, paging }),
+      );
+      slots.declare(
+        "transcript",
+        () => createElement(InlineTranscript, { client, app, actions }),
+        "minimal",
       );
       slots.declare("home", (props: HomeProps) => createElement(WelcomeCard, props));
       slots.declare("home", (props: HomeProps) => createElement(MinimalWelcome, props), "minimal");

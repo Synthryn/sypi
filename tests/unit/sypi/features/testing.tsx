@@ -41,6 +41,8 @@ export async function mountFeature(
     readonly graphics?: boolean;
     /** Use this store (kept in step with real settings by the test) instead of a fresh one. */
     readonly config?: Store<SypiConfig>;
+    /** Run as the Minimal app does: an inline footer that fits its content, under the terminal's scrollback. */
+    readonly inline?: boolean;
     /** Runs before the feature installs, to declare other surfaces. */
     readonly before?: (context: {
       readonly slots: SlotRegistry;
@@ -93,6 +95,9 @@ export async function mountFeature(
     columns: options.columns ?? 100,
     rows: options.rows ?? 24,
     tailwind: { theme: tailwindThemeCss(theme) },
+    ...(options.inline === true
+      ? ({ screenMode: "split-footer", footerHeight: "auto" } as const)
+      : {}),
   });
   /** Pushes events and applies them now. */
   const emit = (...events: UiEvent[]) => {

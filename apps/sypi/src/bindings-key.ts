@@ -5,9 +5,15 @@ import type { SypiConfig } from "./config/schema.ts";
 /** What is fixed for one mount: the keymap SyTUI compiles at start, the terminal options and the presentation; a change remounts. */
 export const bindingsKey = (c: SypiConfig): string =>
   JSON.stringify([keyBindings(c), terminalOptions(c), c.ui.mode]);
-export const terminalOptions = ({ environment: e }: SypiConfig) => ({
-  // Ctrl+C reaches the keymap (a draft is cleared, not lost); closeOnSignals keeps the process signals closing the app.
-  advanced: { interrupts: { enabled: false } },
+export const terminalOptions = ({ environment: e, ui }: SypiConfig) => ({
+  advanced: {
+    // Ctrl+C reaches the keymap (a draft is cleared, not lost); closeOnSignals keeps the process signals closing the app.
+    interrupts: { enabled: false },
+    // Minimal lives under the terminal's own scrollback: finished turns are written above a footer that fits its content.
+    ...(ui.mode === "minimal"
+      ? ({ screenMode: "split-footer", footerHeight: "auto" } as const)
+      : {}),
+  },
   copyOnSelect: e.copyOnSelect,
   mouse: e.mouse,
   hyperlinks: e.hyperlinks,
