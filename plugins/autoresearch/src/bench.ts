@@ -37,19 +37,33 @@ export const runBench: Bench = (argv, cwd, timeoutMs, signal) => {
   let output = "";
   const done = (failure: string) => {
     clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
     resolve({ output, failure });
   };
   const child = spawn(program, rest, {
     cwd,
     env: childEnv(),
     stdio: ["ignore", "pipe", "ignore"],
-    signal,
+    detached: true, // its own process group, so the whole tree can be killed
     shell: false,
   });
+  const killTree = () => {
+    try {
+      process.kill(-(child.pid ?? 0), "SIGKILL");
+    } catch {
+      child.kill("SIGKILL");
+    }
+  };
   const timer = setTimeout(() => {
-    child.kill("SIGKILL");
+    killTree();
     done(`timed out after ${Math.round(timeoutMs / 1000)}s`);
   }, timeoutMs);
+  const abort = () => {
+    killTree();
+    done("interrupted");
+  };
+  if (signal.aborted) abort();
+  else signal.addEventListener("abort", abort, { once: true });
   child.stdout.on("data", (bytes: Buffer) => {
     output = (output + bytes.toString("utf8")).slice(-KEEP);
   });

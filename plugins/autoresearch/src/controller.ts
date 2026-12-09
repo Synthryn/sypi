@@ -68,6 +68,7 @@ export class Autoresearch {
         message:
           `Runs “${settings.benchmark}” (no shell) in a new git worktree on branch autoresearch/${name}, ` +
           `up to ${settings.maxIterations} iterations and ${settings.maxMinutes} minutes, ${settings.runTimeout}s per run. ` +
+          `The benchmark runs code the model has edited, with your user rights, and can reach anything you can. ` +
           `Your checkout and branch are not touched, and nothing is merged.`,
         confirmLabel: "Run",
         declineLabel: "Cancel",

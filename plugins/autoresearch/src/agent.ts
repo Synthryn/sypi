@@ -1,4 +1,13 @@
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  writeSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Agent, Context } from "./engine.ts";
 import type { Host } from "./host.ts";
@@ -32,7 +41,22 @@ export function promptFor(
   );
 }
 
-/** Writes each `=== FILE ===` block of `reply` under `root`; a path outside it (or inside .git) is refused. Returns the paths. */
+/** Throws if any existing component of `inside` under `base` is a symlink (the final one included). */
+function refuseSymlinks(base: string, inside: string, path: string): void {
+  let at = base;
+  for (const part of inside.split(sep)) {
+    at = join(at, part);
+    let link: boolean;
+    try {
+      link = lstatSync(at).isSymbolicLink();
+    } catch {
+      return; // nothing here yet, so nothing further down exists either
+    }
+    if (link) throw new Error(`The reply names a path through a symlink: ${path}`);
+  }
+}
+
+/** Writes each `=== FILE ===` block of `reply` under `root`; a path outside it, inside .git (any case) or through a symlink is refused. Returns the paths. */
 export function applyReply(reply: string, root: string): string[] {
   const base = realpathSync(root);
   const written: string[] = [];
@@ -43,14 +67,21 @@ export function applyReply(reply: string, root: string): string[] {
       isAbsolute(path.trim()) ||
       inside.startsWith("..") ||
       inside === "" ||
-      inside.split(sep)[0] === ".git"
+      inside.split(sep).some((part) => part.toLowerCase() === ".git")
     )
       throw new Error(`The reply names a path outside the worktree: ${path}`);
+    refuseSymlinks(base, inside, path);
     mkdirSync(dirname(target), { recursive: true });
-    // A symlinked folder must not lead out either.
-    if (relative(base, realpathSync(dirname(target))).startsWith(".."))
-      throw new Error(`The reply names a path outside the worktree: ${path}`);
-    writeFileSync(target, `${text}\n`);
+    const fd = openSync(
+      target,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+      0o644,
+    );
+    try {
+      writeSync(fd, `${text}\n`);
+    } finally {
+      closeSync(fd);
+    }
     written.push(inside);
   }
   return written;

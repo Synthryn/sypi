@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -311,3 +313,70 @@ it("writes only inside the worktree when applying a model reply", () => {
     expect(() => applyReply(`=== FILE: ${path} ===\nx\n=== END ===`, t.repo)).toThrow(/outside/);
   expect(dirname(t.repo)).toBe(t.root);
 });
+
+const reply = (path: string) => `=== FILE: ${path} ===\nOWNED\n=== END ===`;
+
+it("refuses writes through a symlink, even a final one, and creates nothing outside", () => {
+  const t = fixture();
+  const wt = join(t.root, "wt");
+  mkdirSync(wt);
+  const outside = join(t.root, "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "f.txt"), "keep\n");
+  symlinkSync(join(outside, "f.txt"), join(wt, "link.txt"));
+  symlinkSync(outside, join(wt, "dirlink"));
+  expect(() => applyReply(reply("link.txt"), wt)).toThrow(/symlink/);
+  expect(() => applyReply(reply("dirlink/new/x.txt"), wt)).toThrow(/symlink/);
+  expect(readFileSync(join(outside, "f.txt"), "utf8")).toBe("keep\n");
+  expect(existsSync(join(outside, "new"))).toBe(false);
+  expect(applyReply(reply("deep/er/ok.txt"), wt)).toEqual(["deep/er/ok.txt"]);
+  expect(readFileSync(join(wt, "deep/er/ok.txt"), "utf8")).toBe("OWNED\n");
+});
+
+it("refuses .git in any case or depth, and allows names that merely contain it", () => {
+  const t = fixture();
+  for (const path of [".GIT", ".Git/config", "sub/.git/x"])
+    expect(() => applyReply(reply(path), t.repo)).toThrow(/outside/);
+  expect(applyReply(reply("gitignore.txt"), t.repo)).toEqual(["gitignore.txt"]);
+});
+
+it("refuses to run git once the worktree's .git file is redirected, leaving the checkout untouched", async () => {
+  const t = fixture();
+  const wt = join(t.root, "wt");
+  await t.git.create("tamper", wt);
+  const real = git(wt, "rev-parse", "--absolute-git-dir");
+  const fake = join(t.root, "fake-gitdir");
+  execFileSync("cp", ["-R", real, fake]);
+  writeFileSync(join(fake, "commondir"), `${join(t.repo, ".git")}\n`);
+  writeFileSync(join(fake, "config"), `[core]\n\tworktree = ${t.repo}\n`);
+  writeFileSync(join(wt, ".git"), `gitdir: ${fake}\n`);
+  writeFileSync(join(t.repo, "score.txt"), "dirty\n");
+  const before = snapshot(t.repo);
+  await expect(t.git.discard(wt)).rejects.toThrow(/Refused/);
+  await expect(t.git.commit(wt, "x")).rejects.toThrow(/Refused/);
+  expect(snapshot(t.repo)).toEqual(before);
+});
+
+it("kills the whole process tree of a timed-out benchmark", async () => {
+  const t = fixture();
+  const pidFile = join(t.root, "pid");
+  writeFileSync(
+    join(t.repo, "tree.mjs"),
+    `import {spawn} from "node:child_process"; import {writeFileSync} from "node:fs";
+const c = spawn("sleep", ["60"], {stdio: "ignore"}); writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); setInterval(() => {}, 1000);`,
+  );
+  const run = await runBench(["node", "tree.mjs"], t.repo, 1500, new AbortController().signal);
+  expect(run.failure).toMatch(/timed out/);
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const deadline = Date.now() + 5000;
+  while (alive() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  expect(alive()).toBe(false);
+}, 15_000);
