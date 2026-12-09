@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createTranscriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
 import { mountFeature } from "../testing.tsx";
+import type { UiMode } from "../../../../../apps/sypi/src/slots/registry.ts";
+import { Slot, UiModeProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
 import { selectSessionUi } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { seed } from "./harness.tsx";
 import { promptHistoryFeature } from "../../../../../apps/sypi/src/features/prompt-history/index.tsx";
@@ -23,9 +25,23 @@ afterEach(async () => {
   for (const m of mounts.splice(0)) await m.view.unmount();
 });
 
-async function start(settings: Record<string, Record<string, unknown>> = {}) {
-  const m = await mountFeature(both, ["transcript"], { settings, rows: 30 });
+async function start(settings: Record<string, Record<string, unknown>> = {}, mode?: UiMode) {
+  const m = await mountFeature(both, mode === undefined ? ["transcript"] : ["stop"], {
+    settings,
+    rows: 30,
+  });
   mounts.push(m);
+  if (mode !== undefined)
+    m.slots.register({
+      slot: "stop",
+      owner: "test",
+      op: { kind: "add" },
+      render: () => (
+        <UiModeProvider value={mode}>
+          <Slot id="transcript" />
+        </UiModeProvider>
+      ),
+    });
   m.actions.register({ id: "composer.focus", title: "focus", run: () => undefined });
   seed(m.client, "s1", "Main", [
     ["first question", "first answer"],
@@ -73,5 +89,16 @@ describe("the Edit button", () => {
     expect(edit).toBeGreaterThan(text);
     expect(lines[text]).not.toContain("\u270e");
     expect(edit - text).toBeLessThanOrEqual(3);
+  });
+
+  it("stays out of the minimal transcript, whose turns land in scrollback, but keeps editing by command", async () => {
+    const m = await start({ promptHistory: { editButton: "always" } }, "minimal");
+    expect(m.view.frame()).toContain("second question");
+    expect(count(m)).toBe(0);
+    await m.actions.run("message.edit.last");
+    await m.settle();
+    expect(selectSessionUi(m.client.get(), "s1").editing).toMatchObject({ number: 2 });
+    const full = await start({ promptHistory: { editButton: "always" } }, "full");
+    expect(count(full)).toBe(2);
   });
 });

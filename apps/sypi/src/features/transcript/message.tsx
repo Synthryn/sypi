@@ -362,7 +362,7 @@ export const MessageItem = memo(function MessageItem({
   const slot = role === "user" || role === "assistant" ? `message.${role}` : undefined;
   const { barShown, visible, props } = useBarState(
     config.messageActions,
-    slot !== undefined && group?.continues !== true && !live,
+    slot !== undefined && group?.continues !== true && !live && !minimal,
     target,
     client,
     group?.at(-1) ?? messageId,

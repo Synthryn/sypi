@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import { Markdown } from "sytui";
 import type { SlotRegistry } from "../../slots/registry.ts";
-import { Slot } from "../../slots/slot.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import {
   selectBlock,
@@ -21,7 +20,11 @@ import { isStreaming } from "./streaming.ts";
 import { PackageRequestLine, packageRequest } from "./package-request.tsx";
 import { ToolCall } from "./tool-call.tsx";
 
-/** The reader's own words: a filled bubble, one cell of padding, one blank filled row above and below. */
+/**
+ * The reader's own words: a filled bubble, one cell of padding, one blank filled row above and below.
+ * No buttons under it: a finished turn is written once into the terminal's scrollback, where nothing
+ * can be pressed, so editing goes through its command and keys (the action bar is off too).
+ */
 export function minimalUserMessage(client: ClientStore): (props: MessageProps) => ReactElement {
   return function MinimalUserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
@@ -33,15 +36,12 @@ export function minimalUserMessage(client: ClientStore): (props: MessageProps) =
     if (request !== undefined)
       return <PackageRequestLine client={client} messageId={messageId} request={request} />;
     return (
-      <div className="flex flex-col">
-        <div className="flex flex-col w-full bg-surface px-col-1 py-4">
-          {found === undefined ? (
-            <p className="break-words text-ink">{text}</p>
-          ) : (
-            <MarkedText text={text} found={found} />
-          )}
-        </div>
-        <Slot id="message.user.actions" props={{ messageId }} />
+      <div className="flex flex-col w-full bg-surface px-col-1 py-4">
+        {found === undefined ? (
+          <p className="break-words text-ink">{text}</p>
+        ) : (
+          <MarkedText text={text} found={found} />
+        )}
       </div>
     );
   };
