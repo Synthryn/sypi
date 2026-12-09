@@ -332,6 +332,23 @@ export function createSession(options) {
     throw new E2EError(`${message}\n--- screen ${state.cols}x${state.rows} ---\n${text}\n---`);
   };
 
+  /** What kept the screen moving: each frame after `start` (the last 12), its time and the rows it changed. */
+  const changes = async (start) => {
+    const frames = await call("frames", { since: start - 1 });
+    const out = [];
+    for (let i = Math.max(1, frames.length - 12); i < frames.length; i += 1) {
+      const [before, after] = [frames[i - 1], frames[i]];
+      const moved = after.rows
+        .map((row, y) => (row === before.rows[y] ? undefined : `  ${String(y)}: ${row.trim()}`))
+        .filter((row) => row !== undefined);
+      out.push(
+        `frame ${String(after.seq)} +${String(Math.round(after.t - before.t))} ms`,
+        ...moved.slice(0, 4),
+      );
+    }
+    return `--- changes ---\n${out.join("\n")}`;
+  };
+
   const poll = async (probe, { timeoutMs = 15000, intervalMs = 40 } = {}) => {
     const end = Date.now() + timeoutMs;
     for (;;) {
@@ -461,10 +478,12 @@ export function createSession(options) {
         return;
       }
       let last = (await call("screen")).seq;
+      const start = last;
       let since = Date.now();
       const end = Date.now() + timeoutMs;
       while (Date.now() - since < ms) {
-        if (Date.now() > end) await failWith(`screen kept changing for ${timeoutMs} ms`);
+        if (Date.now() > end)
+          await failWith(`screen kept changing for ${timeoutMs} ms\n${await changes(start)}`);
         await sleep(40);
         const now = (await call("screen")).seq;
         if (now !== last) [last, since] = [now, Date.now()];

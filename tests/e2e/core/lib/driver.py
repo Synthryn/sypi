@@ -451,6 +451,8 @@ def handle(c):
     if cmd == "mark":
         snapshot()
         return seq
+    if cmd == "frames":
+        return [{"seq": s, "t": t, "rows": rows_} for s, t, rows_ in history if s > c.get("since", 0)]
     if cmd == "state":
         return {"exited": exited, "pid": child, "seq": seq, "bytes": len(raw_tail), "out": out_total}
     if cmd == "tail":
