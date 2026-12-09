@@ -1,6 +1,8 @@
 // Models: /model, /effort, Alt+M cycling, model per role, capability icons. Provider calls go to the fake
 // Anthropic of signin.mjs (two models) and the fixture's fake model.
 import { expect } from "../lib/expect.mjs";
+import { idsOf } from "../lib/inspect.mjs";
+import { sleep } from "../lib/session.mjs";
 import { command, ready, signInAnthropic, startFakeAnthropic, textOf } from "./signin.mjs";
 
 /** Launches signed in to the fake Anthropic (two models) and back on the composer. */
@@ -23,17 +25,27 @@ async function withAnthropic(t, body) {
 const OPUS = "model-row-anthropic/claude-opus-4-6";
 const SONNET = "model-row-anthropic/claude-sonnet-4-6";
 
-/** Clicks a model row (`model-row-<provider>/<model>`) and answers what follows (reasoning level, account change) until the picker is gone. */
+/**
+ * Clicks a model row (`model-row-<provider>/<model>`) and answers what follows (reasoning level, account change)
+ * until the picker is gone. It reads the app's own frame, not the screen text: the text can trail the frame by a
+ * redraw, so a card seen in the text may already be answered or replaced when its button is clicked.
+ */
 async function chooseModel(app, rowId) {
   await app.clickId(rowId);
+  const shown = (id) => idsOf(app.inspectFrame()).includes(id);
+  const answer = async (id) => {
+    await app.clickId(id);
+    await app.waitIdGone(id); // the next look must not see the card just answered
+  };
   const end = Date.now() + 15000;
   while (Date.now() < end) {
-    await app.expectStable(undefined, { ms: 300 });
-    const text = await textOf(app);
-    if (/Reasoning level/u.test(text)) await app.clickId("level-row-default");
-    else if (/History goes to another account/u.test(text))
-      await app.clickId("models-destination-confirm");
-    else if (!/Search models|Choose a level/u.test(text)) return;
+    if (shown("level-row-default")) await answer("level-row-default");
+    else if (shown("models-destination-confirm")) await answer("models-destination-confirm");
+    else if (shown("palette-search")) await sleep(100);
+    else {
+      await app.expectStable(); // the screen text and the frame catch up; a card may still follow
+      if (!shown("palette-search") && !shown("models-destination-confirm")) return;
+    }
   }
   throw new Error("the model picker never closed");
 }

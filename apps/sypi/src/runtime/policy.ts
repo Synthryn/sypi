@@ -378,23 +378,3 @@ export async function sendPolicy(
     return failure(error);
   }
 }
-
-/** Shows the runtime, then keeps the profile label in the store equal to the one the session reports. */
-export function showRuntime<
-  S extends { readonly runtime?: { readonly profile: string } | undefined },
->(
-  client: { subscribe(listener: () => void): () => void },
-  session: { readonly status: { readonly profile: string } },
-  store: { set(update: (current: S) => S): void },
-  runtime: NonNullable<S["runtime"]>,
-): void {
-  store.set((current) => ({ ...current, runtime }));
-  client.subscribe(() => {
-    const { profile } = session.status;
-    store.set((current) =>
-      current.runtime === undefined || current.runtime.profile === profile
-        ? current
-        : { ...current, runtime: { ...current.runtime, profile } },
-    );
-  });
-}

@@ -106,10 +106,12 @@ export function modelsFeature(deps: {
       // when the runtime attaches after the screen was drawn.
       const nameModel = async (): Promise<void> => {
         const model = await deps.source.current();
-        if (app.get().runtime?.model === undefined) {
-          setModel(model);
-          showEffort(app, (await deps.source.controls())?.effort);
-        }
+        if (app.get().runtime?.model !== undefined) return;
+        const effort = (await deps.source.controls())?.effort;
+        // A pick made while the effort was read is newer than this answer: it stands.
+        if (app.get().runtime?.model !== undefined) return;
+        setModel(model);
+        showEffort(app, effort);
       };
       void nameModel();
       let attached = app.get().runtime !== undefined;

@@ -44,7 +44,7 @@ import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature } from "./features/composer/index.ts";
 import { withPlanRole } from "./features/plan-mode/role.ts";
 import { composerSendChain } from "./features/composer/send-chain.ts";
-import { catalogSource, followRuntimePolicy, showRuntime } from "./runtime/policy.ts";
+import { catalogSource, followRuntimePolicy } from "./runtime/policy.ts";
 import { createHarIntake, harFeature } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
 import { createImageIntake, imagesFeature, localImageSource } from "./features/images/index.tsx";
@@ -66,7 +66,7 @@ import { builtinThemes } from "./theme/themes/builtin.ts";
 import { diagnostics } from "./diagnostics.ts";
 import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
-import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
+import { connectRuntimeFor, fixtureName, showRuntime, stateDirectoryFor } from "./runtime/open.ts";
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
@@ -347,7 +347,7 @@ async function main(): Promise<void> {
         handle.exit();
         return;
       }
-      showRuntime(client, session, store, real.status);
+      await showRuntime(client, session, store, real);
       await early?.settled(); // a prompt sent before the attach clears its own draft first
       await openLaunchSession({
         real,

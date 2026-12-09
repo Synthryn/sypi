@@ -10,6 +10,9 @@ const CTRL_ALT_B = "Ctrl+Alt+B";
 async function ready(t, opts) {
   const app = t.launch(opts);
   await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+  // The composer draws on a stand-in session while the runtime starts, and the header names no
+  // profile or model yet; the status line's runtime segment reads "status line" until it attaches.
+  await app.waitFor(/✓ runtime/u, { timeoutMs: 60000 });
   return app;
 }
 
@@ -187,6 +190,9 @@ export default [
     async run(t) {
       const app = await ready(t);
       const size = app.size;
+      // The text is compared whole, so it is taken once the landing is complete: its artwork decodes
+      // after the composer is up and arrives late under load (this window is tall enough to draw it).
+      await app.waitFor(/[\u2801-\u28ff]/u, { timeoutMs: 60000 });
       await app.expectStable(undefined, { ms: 400 });
       for (const [name, bytes] of [
         ["left (Ctrl+B)", "Ctrl+B"],

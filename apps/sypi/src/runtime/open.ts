@@ -86,3 +86,29 @@ export async function fixtureName(name: string): Promise<FixtureScriptName> {
   }
   return name;
 }
+
+/**
+ * Shows the runtime with its model, so the header is never attached yet unnamed, then keeps the
+ * profile label in the store equal to the one the session reports.
+ */
+export async function showRuntime<
+  S extends { readonly runtime?: { readonly profile: string } | undefined },
+>(
+  client: { subscribe(listener: () => void): () => void },
+  session: { readonly status: { readonly profile: string } },
+  store: { set(update: (current: S) => S): void },
+  real: RuntimeSession,
+): Promise<void> {
+  const model = await real.models.current();
+  const level = model === undefined ? undefined : (await real.models.controls())?.effort;
+  const runtime = { ...real.status, ...(model && { model }), ...(level && { effort: level }) };
+  store.set((current) => ({ ...current, runtime: runtime as NonNullable<S["runtime"]> }));
+  client.subscribe(() => {
+    const { profile } = session.status;
+    store.set((current) =>
+      current.runtime === undefined || current.runtime.profile === profile
+        ? current
+        : { ...current, runtime: { ...current.runtime, profile } },
+    );
+  });
+}
