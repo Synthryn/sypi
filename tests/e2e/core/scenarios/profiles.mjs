@@ -151,6 +151,9 @@ export default [
         await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
       }
       await app.waitFor("Permissions");
+      // Each step sent three wheel events and waited for the first to draw: the rest may still be queued,
+      // and a row aimed at now would have moved under the press.
+      await app.expectStable();
       await app.clickId("profile-editor-row-grants");
       await t.step("effective grants of this profile are shown", async () => {
         await app.waitFor(/No permission is granted|grant|Grants|Permissions/u, { nth: 1 });
