@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
 import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
+import { redraw } from "./redraw.ts";
 import { CLOSE_GRACE_MS, closeOnSignals, endProcess } from "./close-signals.ts";
 import { bindingsKey, compiles, terminalOptions } from "./bindings-key.ts";
 import { NO_OVERRIDES } from "./actions/catalog.ts";
@@ -319,8 +320,7 @@ async function main(): Promise<void> {
       rebinding = true;
       handle.exit();
     };
-    // SyTUI has no public full repaint; a remount draws every cell again (a garbled screen over a bad link).
-    actions.provide({ id: "app.redraw", title: "Redraw screen", run: remount });
+    actions.provide({ id: "app.redraw", title: "Redraw screen", run: redraw });
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
       const key = bindingsKey(next);
