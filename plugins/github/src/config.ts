@@ -1,5 +1,6 @@
 import { isPluginHostId } from "sypi/sdk/host";
 import manifest from "../sypi-plugin.json" with { type: "json" };
+import type { CachePolicy } from "./cache.ts";
 
 export interface Destination {
   readonly destinationId: string;
@@ -33,6 +34,8 @@ export interface Configuration {
   readonly timeoutSeconds: number;
   /** Most bytes of a job log read before it is cut. */
   readonly logBytes: number;
+  /** How long repeated reads are answered from memory; undefined when the cache is off. */
+  readonly cache: CachePolicy | undefined;
   readonly read: Destination | undefined;
   readonly writes: readonly WriteDestination[];
 }
@@ -120,6 +123,20 @@ export function configuration(value: unknown): Configuration {
     bad("repository must look like owner/name");
   const writes = input["writes"] ?? [];
   if (!Array.isArray(writes) || writes.length > 64) bad("writes must be a list");
+  const cacheEnabled = input["cacheEnabled"] ?? true;
+  if (typeof cacheEnabled !== "boolean") bad("cacheEnabled must be true or false");
+  const softTtlSeconds = range(
+    input["cacheSoftTtlSeconds"],
+    "cacheSoftTtlSeconds",
+    integer("cacheSoftTtlSeconds"),
+  );
+  const hardTtlSeconds = range(
+    input["cacheHardTtlSeconds"],
+    "cacheHardTtlSeconds",
+    integer("cacheHardTtlSeconds"),
+  );
+  if (hardTtlSeconds < softTtlSeconds)
+    bad("cacheHardTtlSeconds must be at least cacheSoftTtlSeconds");
   if (auth === "token" && (baseUrl === undefined || input["read"] === undefined))
     bad("auth token needs baseUrl and read");
   return {
@@ -133,6 +150,7 @@ export function configuration(value: unknown): Configuration {
     panelComments: range(input["panelComments"], "panelComments", integer("panelComments")),
     timeoutSeconds: range(input["timeoutSeconds"], "timeoutSeconds", integer("timeoutSeconds")),
     logBytes: range(input["logBytes"], "logBytes", integer("logBytes")),
+    cache: cacheEnabled ? { softTtlSeconds, hardTtlSeconds } : undefined,
     read: input["read"] === undefined ? undefined : destination(input["read"], "read"),
     writes: (writes as unknown[]).map((entry) => {
       const target = record(entry, "write destination");

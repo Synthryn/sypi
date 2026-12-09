@@ -17,6 +17,7 @@ import { SETUP, configuration, REPOSITORY, type Configuration } from "./config.t
 import { GhAuth, ghTransport } from "./gh.ts";
 import { checkoutPullRequest, currentBranch, originRepository } from "./git.ts";
 import { GithubError, NoPullRequest, noDestination, type Transport } from "./http.ts";
+import { ReadCache } from "./cache.ts";
 import { record } from "./models.ts";
 import { sendViaDestination, type Request } from "./network.ts";
 import { publishPanel, type Context, type Pending, type WriteOutcome } from "./panel.ts";
@@ -37,6 +38,7 @@ type Args = Readonly<Record<string, unknown>>;
 export class GithubConsumer {
   private readonly contexts = new Map<string, Context>();
   private readonly auth = new GhAuth();
+  private readonly cache = new ReadCache();
   private readonly status: Status | undefined;
   private serial = 0;
   constructor(
@@ -80,6 +82,17 @@ export class GithubConsumer {
 
   /** The user's `gh` login when it is there (and allowed), else the stored token's destinations. */
   private async gateway(
+    occurrenceId: string,
+    config: Configuration,
+    remainingMs: number,
+    mode?: "gh" | "token",
+  ): Promise<Gateway> {
+    const gateway = await this.uncached(occurrenceId, config, remainingMs, mode);
+    if (config.cache === undefined) return gateway;
+    const scope = `${gateway.mode} ${config.host} ${config.baseUrl ?? ""}`;
+    return { ...gateway, transport: this.cache.wrap(gateway.transport, config.cache, scope) };
+  }
+  private async uncached(
     occurrenceId: string,
     config: Configuration,
     remainingMs: number,

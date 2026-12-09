@@ -103,6 +103,31 @@
       "min": 65536,
       "max": 16777216,
       "default": 2097152
+    },
+    {
+      "id": "cacheEnabled",
+      "kind": "boolean",
+      "label": "Cache reads",
+      "help": "Answer a repeated read from memory instead of asking GitHub again. Any write clears it.",
+      "default": true
+    },
+    {
+      "id": "cacheSoftTtlSeconds",
+      "kind": "integer",
+      "label": "Cached read fresh for (seconds)",
+      "help": "Past this a cached read is still answered, and a fresh copy is fetched behind it.",
+      "min": 0,
+      "max": 86400,
+      "default": 300
+    },
+    {
+      "id": "cacheHardTtlSeconds",
+      "kind": "integer",
+      "label": "Cached read kept for (seconds)",
+      "help": "Past this a cached read is fetched again before it is answered.",
+      "min": 0,
+      "max": 2592000,
+      "default": 604800
     }
   ],
   "identity": {
