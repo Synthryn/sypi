@@ -1,5 +1,5 @@
 import { withPromptAdditions } from "./prompt-additions.ts";
-import { baseSections, joinSections } from "./system-sections.ts";
+import { basePrompt, joinSections } from "./system-sections.ts";
 import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../providers/_dialects/chat-completions-body.ts";
 import {
@@ -269,7 +269,7 @@ async function instructionsOf(
   const base =
     tools === undefined
       ? ""
-      : baseSections({
+      : basePrompt({
           tools,
           ...(admitted.addressKinds === undefined ? {} : { kinds: admitted.addressKinds }),
           child: admitted.admission.receipt?.queue?.enqueue.child !== undefined,

@@ -12,6 +12,7 @@ import { configureTodoReminders } from "./agent/settle.ts";
 import { setSubscriptionAutoWait } from "./service/subscription-pause.ts";
 import type { JobLimits } from "./commands/jobs.ts";
 import { setToolDescriptionOverrides } from "./context/tool-descriptions.ts";
+import { configureBasePrompt } from "./context/system-sections.ts";
 import {
   configurePromptAdditions,
   MAX_APPENDED_INSTRUCTIONS,
@@ -78,6 +79,8 @@ export interface RuntimeTuning {
   /** When not empty, the only withholdable tools offered; the rest are withheld. */
   readonly allowTools?: readonly string[];
   readonly appendInstructions?: string;
+  /** `builtin`, `off` or a markdown file path replacing the built-in base prompt. */
+  readonly basePrompt?: string;
   readonly personality?: Personality;
   /** Adds the invitation to draw ```svg figures to the instructions; set only while SVG figures are drawn. */
   readonly inviteSvg?: boolean;
@@ -209,10 +212,12 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
                   ? (PERSONALITIES as readonly unknown[]).includes(entry)
                   : key === "appendInstructions"
                     ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
-                    : key === "toolDescriptions" &&
-                      entry !== null &&
-                      typeof entry === "object" &&
-                      !Array.isArray(entry);
+                    : key === "basePrompt"
+                      ? typeof entry === "string" && entry !== ""
+                      : key === "toolDescriptions" &&
+                        entry !== null &&
+                        typeof entry === "object" &&
+                        !Array.isArray(entry);
     if (!valid) throw new Error(`--tuning ${key} is invalid`);
   }
   const allow = record["allowTools"] as readonly string[] | undefined;
@@ -325,6 +330,7 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
     ...(tuning.inviteSvg === undefined ? {} : { inviteSvg: tuning.inviteSvg }),
     ...(tuning.appendInstructions === undefined ? {} : { append: tuning.appendInstructions }),
   });
+  configureBasePrompt(tuning.basePrompt ?? "builtin", workspace);
   configureLoopGuard(tuning);
   if (tuning.autoRecover !== undefined) configureRecover({ autoRecover: tuning.autoRecover });
   if (tuning.subscriptionAutoWait !== undefined)

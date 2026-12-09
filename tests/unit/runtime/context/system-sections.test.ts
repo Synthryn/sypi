@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
   baseSections,
+  basePrompt,
+  configureBasePrompt,
   environmentLine,
   toolNamesOf,
 } from "../../../../packages/runtime/src/context/system-sections.ts";
@@ -85,4 +87,31 @@ it("lets the profile turn the environment line off and rejects other values", ()
   expect(contextSettings({}).environmentLine).toBe("on");
   expect(contextSettings({ environmentLine: "off" }).environmentLine).toBe("off");
   expect(() => contextSettings({ environmentLine: "maybe" })).toThrow("invalid Context settings");
+});
+
+it("replaces, drops or keeps the base prompt by setting, warning when the file is unusable", () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-base-"));
+  const input = { ...base, tools: tools("read") };
+  const warnings: string[] = [];
+  const warn = (message: string) => warnings.push(message);
+  try {
+    writeFileSync(join(root, "base.md"), "  Custom base.\n");
+    writeFileSync(join(root, "empty.md"), "\n");
+    configureBasePrompt("base.md", root, warn);
+    expect(basePrompt(input)).toBe("Custom base.");
+    configureBasePrompt("off", root, warn);
+    expect(basePrompt(input)).toBe("");
+    expect(warnings).toEqual([]);
+    for (const missing of ["none.md", "empty.md"]) {
+      configureBasePrompt(missing, root, warn);
+      expect(basePrompt(input)).toBe(baseSections(input));
+    }
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain("none.md");
+    configureBasePrompt("builtin", root, warn);
+    expect(basePrompt(input)).toBe(baseSections(input));
+  } finally {
+    configureBasePrompt("builtin", root, warn);
+    rmSync(root, { recursive: true, force: true });
+  }
 });

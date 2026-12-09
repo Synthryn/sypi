@@ -58,7 +58,23 @@ export const promptPersonality = choiceSetting({
   ...base,
 });
 
-export const PROMPT_KNOB_SETTINGS = [toolsAllowed, instructionsAppend, promptPersonality] as const;
+export const contextBasePrompt = sensitive(
+  textSetting({
+    id: "context.basePrompt",
+    default: "builtin",
+    empty: false,
+    description: `The agent's built-in base instructions: builtin keeps them, off drops them, or a path to a markdown file (relative to the workspace) replaces them. Profile instructions and the sections for the tools on offer are unaffected. A missing, unreadable or empty file keeps the built-in base and prints a warning.${RESTART}`,
+    ui: { tab: "Runtime", group: "Instructions", label: "Base prompt" },
+    ...base,
+  }),
+);
+
+export const PROMPT_KNOB_SETTINGS = [
+  toolsAllowed,
+  instructionsAppend,
+  promptPersonality,
+  contextBasePrompt,
+] as const;
 
 /** The tool and instruction choices the runtime is launched with, in the field names its `--tuning` argument reads. */
 export function promptKnobsTuning(
@@ -69,6 +85,7 @@ export function promptKnobsTuning(
       .split(",")
       .filter((name) => name !== ""),
     appendInstructions: get(instructionsAppend),
+    basePrompt: get(contextBasePrompt),
     personality: get(promptPersonality),
     inviteSvg: get(svg),
   };
