@@ -113,7 +113,9 @@ function planned(
 } {
   const { path, missing } = resolveTarget(workspace, effect.path, true);
   const current = readPlain(path);
-  if (effect.expectedDigest === null ? current : current?.digest !== effect.expectedDigest)
+  if (effect.expectedDigest === null) {
+    if (current) throw new EffectFailure({ effects: "none", reason: "file-exists" });
+  } else if (current?.digest !== effect.expectedDigest)
     throw new EffectFailure({ effects: "none", reason: "file-changed" });
   let next = effect.newText;
   if (effect.oldText !== undefined && current) {

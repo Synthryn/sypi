@@ -389,7 +389,7 @@ export interface RuntimeContext {
   pendingMcpApprovals: Map<string, McpConsentTarget | McpContextConsentTarget>;
   pendingPluginApprovals: Map<
     string,
-    { target: PluginConsentTarget; settle(approved: boolean): void }
+    { target: PluginConsentTarget; settle(approved: boolean, byPerson?: boolean): void }
   >;
   requestPluginConsent: (
     target: PluginConsentTarget,

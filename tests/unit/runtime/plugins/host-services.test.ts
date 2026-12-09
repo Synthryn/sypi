@@ -273,7 +273,7 @@ describe("workspace files", () => {
     });
     expect(await run(backend, write("src/a.ts", "x", null))).toMatchObject({
       status: "failed",
-      reason: "file-changed",
+      reason: "file-exists",
     });
     expect(readFileSync(join(workspace, "src/a.ts"), "utf8")).toBe("one\ntwo\nthree\n");
   });

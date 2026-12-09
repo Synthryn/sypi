@@ -61,6 +61,12 @@ interface ToolConsentEffect {
   /** Every call needs its own approval: a saved grant is never matched and none can be made. */
   readonly everyCall?: true;
 }
+/** Reason text of a refusal whose approval a person answered "no": every other refusal (closed session, cancelled turn, stopped profile, stale claim) keeps the bare "not-authorized". */
+export const DENIED_BY_PERSON = "denied-by-person";
+const deniedByPerson = new WeakSet<object>();
+/** Records that the approval asked for this effect was answered "no" by a person, before the request settles false. */
+export const markDeniedByPerson = (context: object) => void deniedByPerson.add(context);
+
 /** Selectors describe future authority; the binding also fixes the exact single-use effect. */
 export function pluginConsentPreparation(
   grants: GrantEnforcement,
@@ -171,7 +177,13 @@ export function pluginConsentPreparation(
           selector,
         },
       };
-      if (listed || !(await request(target, context))) throw new EffectRefusal("not-authorized");
+      if (listed || !(await request(target, context)))
+        throw new EffectRefusal(
+          "not-authorized",
+          !listed && deniedByPerson.has(context) && !context.signal.aborted
+            ? DENIED_BY_PERSON
+            : "not-authorized",
+        );
       claim = await enforced.approved(profileId, snapshot, approvalId, execution, binding);
     }
     let fresh = await grants.capture(profileId);

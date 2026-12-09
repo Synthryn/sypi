@@ -41,10 +41,12 @@ export interface Options {
   workspace?: string;
   /** Managed state to start from, to model a process that restarts over existing memories. */
   state?: Map<string, { revision: string; value: unknown }>;
-  /** While `value` is true the approval dock refuses workspace writes. */
-  refuseWrites?: { value: boolean };
+  /** While `value` is true the approval dock refuses workspace writes: by the person's "no" unless `reason` says otherwise (for example "not-authorized" for a closed session). */
+  refuseWrites?: { value: boolean; reason?: string };
   /** Skill names that already exist in the workspace: writing them fails as the host does. */
   existing?: string[];
+  /** Skill names whose write fails with "file-changed" although no file exists (a concurrent writer). */
+  changed?: string[];
 }
 
 const instance = {
@@ -163,8 +165,12 @@ export function fakeHost(options: Options = {}): FakeHost {
       }
       case "workspace.write":
         if (options.refuseWrites?.value)
-          throw new Error("workspace.write: refused (not-authorized)");
+          throw new Error(
+            `workspace.write: refused (${options.refuseWrites.reason ?? "denied-by-person"})`,
+          );
         if (options.existing?.some((name) => effect.path.includes(`/${name}/`)))
+          throw new Error("workspace.write: failed (file-exists)");
+        if (options.changed?.some((name) => effect.path.includes(`/${name}/`)))
           throw new Error("workspace.write: failed (file-changed)");
         return { status: "written" };
       case "model.background":

@@ -10,6 +10,7 @@ import {
 } from "../../../../packages/runtime/src/plugins/backends/workspace-files.ts";
 import {
   pluginConsentPreparation,
+  markDeniedByPerson,
   type PluginConsentTarget,
 } from "../../../../packages/runtime/src/plugins/dispatch-effects.ts";
 import type { EffectBackendContext } from "../../../../packages/runtime/src/plugins/effects.ts";
@@ -32,7 +33,7 @@ const occurrence = {
 let root: string | undefined;
 afterEach(() => root && rmSync(root, { recursive: true, force: true }));
 
-async function setup(approve: boolean) {
+async function setup(approve: boolean, byPerson = false) {
   root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-write-consent-"));
   const workspace = join(root, "workspace");
   mkdirSync(workspace);
@@ -44,7 +45,10 @@ async function setup(approve: boolean) {
     grants.enforcement,
     async (target) => {
       asked.push(target);
-      if (!approve) return false;
+      if (!approve) {
+        if (byPerson) markDeniedByPerson(context);
+        return false;
+      }
       const offers = await grants.offers(target);
       await grants.decide(
         target.approvalId,
@@ -104,4 +108,11 @@ it("asks for a write even though the package declared the capability, naming the
 it("a refused approval refuses the write", async () => {
   const { ask } = await setup(false);
   await expect(ask()).rejects.toThrow("not-authorized");
+});
+
+it("a person's refusal says so; a refusal for any other reason keeps the bare not-authorized", async () => {
+  const person = await setup(false, true);
+  await expect(person.ask()).rejects.toThrow("denied-by-person");
+  const other = await setup(false);
+  await expect(other.ask()).rejects.toThrow(/^not-authorized$/);
 });

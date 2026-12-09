@@ -189,3 +189,53 @@ it("a description with a backslash path and quote yields valid frontmatter", asy
   const line = /^description: (.*)$/mu.exec(text)?.[1] ?? "";
   expect(JSON.parse(line)).toBe('Build in C:\\path\\x with "quotes"');
 });
+
+it("a refusal that is not the person's no keeps the draft for the next offer", async () => {
+  const state = new Map();
+  const refuseWrites = { value: true, reason: "not-authorized" };
+  const options = {
+    config: { ...on, projectPlaybooks: true },
+    sessions: SESSIONS,
+    background: answer,
+    state,
+    refuseWrites,
+  };
+  const stored = () =>
+    state.get(projectKey("/work/a"))?.value as {
+      declined: string[];
+      playbooks: string[];
+      draft: { name: string } | null;
+    };
+  // The session closed or the turn was cancelled during the approval card.
+  await settle(fakeHost(options), "run", 120_000);
+  expect(stored()).toMatchObject({ declined: [], playbooks: [], draft: { name: "ship-it" } });
+  // Control: asked again, then really refused by the person.
+  refuseWrites.reason = "denied-by-person";
+  const asked = fakeHost(options);
+  await settle(asked, "run", 120_000);
+  expect(writesOf(asked)).toHaveLength(1);
+  expect(stored()).toMatchObject({ declined: ["ship-it"], draft: null });
+});
+
+it("file-changed is recorded as existing only when the host says the file exists", async () => {
+  const state = new Map();
+  const options = {
+    config: { ...on, projectPlaybooks: true },
+    sessions: SESSIONS,
+    background: answer,
+    state,
+    changed: ["ship-it"],
+  };
+  const stored = () =>
+    state.get(projectKey("/work/a"))?.value as {
+      playbooks: string[];
+      draft: { name: string } | null;
+    };
+  // A concurrent write changed the file but none exists: not recorded, offered again.
+  await settle(fakeHost(options), "run", 120_000);
+  expect(stored()).toMatchObject({ playbooks: [], draft: { name: "ship-it" } });
+  // Control: the file exists, so the name is recorded and the draft cleared.
+  const existing = fakeHost({ ...options, changed: undefined, existing: ["ship-it"] });
+  await settle(existing, "run", 120_000);
+  expect(stored()).toMatchObject({ playbooks: ["ship-it"], draft: null });
+});

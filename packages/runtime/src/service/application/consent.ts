@@ -1,4 +1,4 @@
-import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
+import { markDeniedByPerson, type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import { reapStaleSessions, sessionRegistryDirectory } from "../../commands/session-registry.ts";
 import { chosenContextWindow } from "../../providers/_shared/model-controls.ts";
 import { createContextControl } from "../context-control.ts";
@@ -92,7 +92,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     string,
     {
       target: PluginConsentTarget;
-      settle(approved: boolean): void;
+      settle(approved: boolean, byPerson?: boolean): void;
     }
   >();
   ctx.pendingPluginApprovals = pendingPluginApprovals;
@@ -108,7 +108,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   ): Promise<boolean> {
     if (ctx.closing || context.signal.aborted) return false;
     return await new Promise<boolean>((resolveConsent) => {
-      const settle = (approved: boolean) => {
+      const settle = (approved: boolean, byPerson = false) => {
+        if (byPerson && !approved) markDeniedByPerson(context);
         context.signal.removeEventListener("abort", abort);
         pendingPluginApprovals.delete(target.approvalId);
         ctx.updateIdle();
@@ -248,7 +249,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         target["selector"]["family"] === "plugin"
       ) {
         if (pending && isDeepStrictEqual(pending.target.target, structuredClone(target)))
-          pending.settle(decision === "approved");
+          pending.settle(decision === "approved", decision === "denied");
         return Promise.resolve();
       }
       return ctx.commitApproval(approvalId, controlValue(target), decision);

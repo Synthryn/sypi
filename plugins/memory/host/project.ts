@@ -307,11 +307,12 @@ export class ProjectMemory {
       );
     } catch (error) {
       const why = error instanceof Error ? error.message : "";
-      // The person said no: remember the name so it is not drafted again.
-      // A skill of that name already exists: the write can never succeed, so the draft must not block later ones.
-      const list = why.includes("(not-authorized)")
+      // Only a person's "no" is a decline. A closed session, a cancelled turn, a stopped profile or a
+      // changed file leaves the draft pending for the next offer. The host reports a skill file that
+      // already exists as "file-exists": the write can never succeed, so the draft must not block later ones.
+      const list = why.includes("(denied-by-person)")
         ? state.declined
-        : why.includes("(file-changed)")
+        : why.includes("(file-exists)")
           ? state.playbooks
           : undefined;
       if (list === undefined) throw error;
