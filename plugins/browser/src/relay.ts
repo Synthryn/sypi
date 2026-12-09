@@ -35,6 +35,35 @@ export function pair(dir: string): string {
   });
   return token;
 }
+const pairingJson = (dir: string): Json => {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(dir, PAIRING_FILE), "utf8"));
+    return typeof parsed === "object" && parsed !== null ? (parsed as Json) : {};
+  } catch {
+    return {};
+  }
+};
+/** Where the paired extension's id is kept: the pairing file, or memory when there is no state folder. */
+export interface ExtensionPin {
+  get(): string | undefined;
+  set(id: string): void;
+}
+export const memoryPin = (): ExtensionPin => {
+  let id: string | undefined;
+  return { get: () => id, set: (next) => void (id = next) };
+};
+/** The extension id is pinned on the first connection after pairing; `pair` clears it. */
+export const filePin = (dir: string): ExtensionPin => ({
+  get() {
+    const id = pairingJson(dir)["extension"];
+    return typeof id === "string" ? id : undefined;
+  },
+  set(id) {
+    writeFileSync(join(dir, PAIRING_FILE), JSON.stringify({ ...pairingJson(dir), extension: id }), {
+      mode: 0o600,
+    });
+  },
+});
 export function pairedHash(dir: string): string | undefined {
   try {
     const hash: unknown = (JSON.parse(readFileSync(join(dir, PAIRING_FILE), "utf8")) as Json)[
@@ -146,9 +175,9 @@ export function loopbackHost(host: string | undefined, port: number): boolean {
   const given = at > host.lastIndexOf("]") ? host.slice(at + 1) : "";
   return LOOPBACK.includes(name) && given === String(port);
 }
-/** A web page always sends its own Origin; only an extension (or a client with none) may connect. */
-export const extensionOrigin = (origin: string | undefined): boolean =>
-  origin === undefined || /^chrome-extension:\/\/[a-p]{32}$/u.test(origin);
+/** A web page always sends its own Origin; only an extension may connect. Returns its id. */
+export const extensionId = (origin: string | undefined): string | undefined =>
+  /^chrome-extension:\/\/([a-p]{32})$/u.exec(origin ?? "")?.[1];
 
 type Listener = (event: Json) => void;
 
@@ -165,6 +194,8 @@ export class Relay {
   constructor(
     /** SHA-256 of the pairing token; absent means unpaired, which refuses everyone. */
     private readonly paired: () => string | undefined,
+    /** The one extension id that may connect: pinned by the first valid connection after pairing. */
+    private readonly pin: ExtensionPin,
   ) {}
   get listening(): boolean {
     return this.server?.listening === true;
@@ -227,7 +258,8 @@ export class Relay {
   private upgrade(req: IncomingMessage, socket: Duplex): void {
     socket.on("error", () => undefined);
     if (!loopbackHost(req.headers.host, this.port)) return this.refuse(socket, "403 Forbidden");
-    if (!extensionOrigin(req.headers.origin)) return this.refuse(socket, "403 Forbidden");
+    const id = extensionId(req.headers.origin);
+    if (!id) return this.refuse(socket, "403 Forbidden");
     const key = req.headers["sec-websocket-key"];
     if (
       req.headers.upgrade?.toLowerCase() !== "websocket" ||
@@ -242,6 +274,9 @@ export class Relay {
     if (!hash || !offered.includes(PROTOCOL)) return this.refuse(socket, "401 Unauthorized");
     if (!offered.some((item) => item !== PROTOCOL && checkToken(item, hash)))
       return this.refuse(socket, "401 Unauthorized");
+    const pinned = this.pin.get();
+    if (pinned !== undefined && pinned !== id) return this.refuse(socket, "403 Forbidden");
+    if (pinned === undefined) this.pin.set(id);
     this.drop();
     const accept = createHash("sha1")
       .update(key + GUID)

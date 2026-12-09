@@ -17,7 +17,7 @@ import {
   type Request,
 } from "./consumer.ts";
 import { COMMAND, declarations, SETTLED, STATUS } from "./declarations.ts";
-import { Relay, pairedHash } from "./relay.ts";
+import { Relay, filePin, memoryPin, pairedHash } from "./relay.ts";
 import { RelayLink } from "./relay-link.ts";
 import { StatusLine, statusText } from "./status.ts";
 const FEATURES = [
@@ -29,7 +29,12 @@ const FEATURES = [
 ] as const;
 const session = new BrowserSession(30000);
 const stateDir = process.env["SYPI_PLUGIN_STATE_DIR"];
-const link = new RelayLink(new Relay(() => (stateDir ? pairedHash(stateDir) : undefined)));
+const link = new RelayLink(
+  new Relay(
+    () => (stateDir ? pairedHash(stateDir) : undefined),
+    stateDir ? filePin(stateDir) : memoryPin(),
+  ),
+);
 let statusLine: StatusLine | undefined;
 const pending = new Map<
   string,

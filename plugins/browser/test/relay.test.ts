@@ -11,6 +11,8 @@ import {
   Relay,
   checkToken,
   encodeFrame,
+  filePin,
+  memoryPin,
   hashToken,
   pair,
   pairedHash,
@@ -27,7 +29,7 @@ async function started() {
   const dir = mkdtempSync(join(tmpdir(), "sypi-relay-"));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const token = pair(dir);
-  const relay = new Relay(() => pairedHash(dir));
+  const relay = new Relay(() => pairedHash(dir), filePin(dir));
   cleanup.push(() => relay.close());
   const port = await relay.listen(0);
   return { dir, token, relay, port };
@@ -95,9 +97,9 @@ it("pairs once, keeps only the hash, and verifies a token against it", () => {
 
 it("refuses a missing or wrong token and accepts the paired one", async () => {
   const { relay, token, port } = await started();
-  expect((await connect(port, [PROTOCOL])).status).toBe(401);
-  expect((await connect(port, [PROTOCOL, "0".repeat(64)])).status).toBe(401);
-  expect((await connect(port, [token])).status).toBe(401);
+  expect((await connect(port, [PROTOCOL], { Origin: EXT })).status).toBe(401);
+  expect((await connect(port, [PROTOCOL, "0".repeat(64)], { Origin: EXT })).status).toBe(401);
+  expect((await connect(port, [token], { Origin: EXT })).status).toBe(401);
   expect(relay.connected).toBe(false);
   const ok = await connect(port, [PROTOCOL, token], { Origin: EXT });
   expect(ok.status).toBe(101);
@@ -105,10 +107,10 @@ it("refuses a missing or wrong token and accepts the paired one", async () => {
 });
 
 it("refuses an unpaired relay even with a well-formed token", async () => {
-  const relay = new Relay(() => undefined);
+  const relay = new Relay(() => undefined, memoryPin());
   cleanup.push(() => relay.close());
   const port = await relay.listen(0);
-  expect((await connect(port, [PROTOCOL, "a".repeat(64)])).status).toBe(401);
+  expect((await connect(port, [PROTOCOL, "a".repeat(64)], { Origin: EXT })).status).toBe(401);
 });
 
 it("refuses a non-loopback Host or a web page Origin and accepts loopback and an extension", async () => {
@@ -121,13 +123,27 @@ it("refuses a non-loopback Host or a web page Origin and accepts loopback and an
   expect((await connect(port, proto, { Host: `localhost:${port}`, Origin: EXT })).status).toBe(101);
 });
 
+it("pins the first extension id after pairing, refuses others and a missing Origin, and re-pairing resets", async () => {
+  const { dir, token, port } = await started();
+  const other = `chrome-extension://${"b".repeat(32)}`;
+  expect((await connect(port, [PROTOCOL, token])).status).toBe(403);
+  expect((await connect(port, [PROTOCOL, token], { Origin: EXT })).status).toBe(101);
+  expect((await connect(port, [PROTOCOL, token], { Origin: other })).status).toBe(403);
+  // Control: the paired id still connects.
+  expect((await connect(port, [PROTOCOL, token], { Origin: EXT })).status).toBe(101);
+  // A new pairing forgets the id, so the next extension to present the new token is pinned.
+  const next = pair(dir);
+  expect((await connect(port, [PROTOCOL, next], { Origin: other })).status).toBe(101);
+  expect((await connect(port, [PROTOCOL, next], { Origin: EXT })).status).toBe(403);
+});
+
 it("round-trips requests with a fake extension and a newer connection replaces the older", async () => {
   const { relay, token, port } = await started();
-  const first = await connect(port, [PROTOCOL, token]);
+  const first = await connect(port, [PROTOCOL, token], { Origin: EXT });
   const seen = fakeExtension(first.socket as Socket);
   expect(await relay.request("tabs")).toEqual({});
   expect(seen[0]).toMatchObject({ op: "tabs" });
-  const second = await connect(port, [PROTOCOL, token]);
+  const second = await connect(port, [PROTOCOL, token], { Origin: EXT });
   fakeExtension(second.socket as Socket);
   expect(await relay.request("tabs")).toEqual({});
   expect(seen.length).toBe(1);
@@ -155,7 +171,9 @@ it("frames: masked, fragmented, split across chunks, large, and refuses unmasked
 
 it("grants a Chrome tab only for an allowlisted origin; others are refused without a prompt", async () => {
   const { relay, token, port } = await started();
-  const ext = fakeExtension((await connect(port, [PROTOCOL, token])).socket as Socket);
+  const ext = fakeExtension(
+    (await connect(port, [PROTOCOL, token], { Origin: EXT })).socket as Socket,
+  );
   const link = new RelayLink(relay);
   const consumer = (allowed: string[]) =>
     new BrowserConsumer(

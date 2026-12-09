@@ -1,4 +1,6 @@
 // MV3 service worker: carries DevTools commands between SyPi (loopback WebSocket) and tabs you approved.
+import { createGuard } from "./origin-guard.js";
+
 const PROTOCOL = "sypi-relay.v1";
 let socket;
 const attached = new Set(); // tabs this extension holds the debugger on
@@ -24,7 +26,10 @@ async function connect() {
   socket.addEventListener("message", (event) => void handle(JSON.parse(event.data)));
   socket.addEventListener("close", () => {
     // The plugin is the one that asked for control; when it is gone nothing stays attached.
-    for (const id of attached) chrome.debugger.detach({ tabId: id }).catch(() => {});
+    for (const id of attached) {
+      chrome.debugger.detach({ tabId: id }).catch(() => {});
+      guard.forget(id);
+    }
     attached.clear();
     created.clear();
   });
@@ -36,15 +41,21 @@ chrome.runtime.onInstalled.addListener(connect);
 void connect();
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
-  if (attached.has(source.tabId)) send({ event: "cdp", tabId: source.tabId, method, params });
+  if (attached.has(source.tabId) && guard.open(source.tabId))
+    send({ event: "cdp", tabId: source.tabId, method, params });
 });
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (!attached.delete(source.tabId)) return;
+  guard.forget(source.tabId);
   send({ event: "detached", tabId: source.tabId, reason });
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   created.delete(tabId);
+  guard.forget(tabId);
   if (attached.delete(tabId)) send({ event: "detached", tabId, reason: "tab closed" });
+});
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.url !== undefined) guard.moved(tabId, change.url);
 });
 
 async function askPerson(tab, origin) {
@@ -66,6 +77,20 @@ async function askPerson(tab, origin) {
   return allowed;
 }
 
+async function detachTab(tabId) {
+  const had = attached.delete(tabId);
+  guard.forget(tabId);
+  if (!had) return;
+  await chrome.debugger.detach({ tabId }).catch(() => {});
+  send({ event: "detached", tabId, reason: "origin declined" });
+}
+// Asked whenever an attached tab reaches an origin the person has not approved for it.
+const guard = createGuard({
+  originOf,
+  ask: async (tabId, origin) => askPerson(await chrome.tabs.get(tabId), origin),
+  detach: detachTab,
+});
+
 const ops = {
   async tabs() {
     const tabs = await chrome.tabs.query({});
@@ -84,6 +109,8 @@ const ops = {
     created.add(t.id);
     await chrome.debugger.attach({ tabId: t.id }, "1.3");
     attached.add(t.id);
+    // A tab SyPi made starts on no origin; the first one it goes to is asked about.
+    guard.track(t.id, "", "");
     return { tabId: t.id };
   },
   async attach({ tabId, origin }) {
@@ -95,23 +122,31 @@ const ops = {
       if (!actual || actual !== origin) throw "The tab is no longer on the approved origin";
       if (!(await askPerson(t, actual))) throw "You declined";
     }
+    const t = await chrome.tabs.get(tabId);
     await chrome.debugger.attach({ tabId }, "1.3");
     attached.add(tabId);
+    guard.track(tabId, created.has(tabId) ? "" : originOf(t.url), t.url);
     return {};
   },
   async detach({ tabId }) {
+    guard.forget(tabId);
     if (attached.delete(tabId)) await chrome.debugger.detach({ tabId });
     return {};
   },
   async close({ tabId }) {
     if (!created.has(tabId)) throw "Not a tab SyPi created";
     attached.delete(tabId);
+    guard.forget(tabId);
     created.delete(tabId);
     await chrome.tabs.remove(tabId);
     return {};
   },
   async cdp({ tabId, method, params }) {
     if (!attached.has(tabId)) throw "Tab is not attached";
+    // Only while the tab is on an approved origin; a navigation SyPi asks for is asked about first.
+    const tab = await chrome.tabs.get(tabId);
+    await guard.ensure(tabId, tab.url ?? "");
+    if (method === "Page.navigate") await guard.ensure(tabId, String(params?.url ?? ""));
     return (await chrome.debugger.sendCommand({ tabId }, method, params)) ?? {};
   },
 };
