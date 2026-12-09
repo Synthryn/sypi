@@ -57,6 +57,7 @@ function host(root: string, directories: string[]) {
     }),
   };
 }
+const DEMO_FILES = expect.stringMatching(/^bundle-[0-9a-f]{12}-files$/u);
 const where = (root: string) => ({ workspace: root, sandbox: "off" as const });
 
 it("lists a bundle disabled, runs nothing before consent and offers everything after it", async () => {
@@ -85,7 +86,7 @@ it("lists a bundle disabled, runs nothing before consent and offers everything a
   expect(bundles.list().bundles[0]?.state).toBe("enabled");
   expect(bundles.skillRoots()).toEqual([join(realpathSync(dir), "skills")]);
   expect(bundles.promptDirectories()).toHaveLength(2);
-  expect(saved).toEqual(["bundle-demo-files"]);
+  expect(saved).toEqual([DEMO_FILES]);
   expect((await bundles.run("SessionStart", { x: 1 }, where(root)))[0]?.ok).toBe(true);
   expect(existsSync(marker)).toBe(true);
 
@@ -183,11 +184,11 @@ it("keeps a bundle's server only while its folder is loaded and unchanged", asyn
 
   const first = launch([dir]);
   await first.enable("demo", first.list().bundles[0]?.bundle.fingerprint ?? "");
-  expect(saved).toEqual(["bundle-demo-files"]);
+  expect(saved).toEqual([DEMO_FILES]);
 
   // Same folder, same contents: kept.
   await launch([dir]).reconcile();
-  expect(saved).toEqual(["bundle-demo-files"]);
+  expect(saved).toEqual([DEMO_FILES]);
 
   // Changed server arguments: back to needing consent, server gone.
   put(join(dir, ".mcp.json"), { mcpServers: { files: { command: "server-bin", args: ["--y"] } } });
@@ -196,13 +197,43 @@ it("keeps a bundle's server only while its folder is loaded and unchanged", asyn
   expect(saved).toEqual([]);
   expect(changed.list().bundles[0]).toMatchObject({ state: "disabled", changed: true });
 
-  // Re-agreed, then the next launch has no such folder: gone.
+  // Re-agreed, then a run that loads no such folder (another --plugin-dir): its consent stands, server kept.
   await changed.enable("demo", changed.list().bundles[0]?.bundle.fingerprint ?? "");
-  expect(saved).toEqual(["bundle-demo-files"]);
-  // A server the user added under a similar name is never the bundle's to remove.
+  expect(saved).toEqual([DEMO_FILES]);
   saved.push("bundle-mine");
   await launch([]).reconcile();
+  expect(saved).toEqual([DEMO_FILES, "bundle-mine"]);
+
+  // A user's own server is never the bundle's to remove, even when the bundle goes.
+  put(join(dir, ".mcp.json"), { mcpServers: { files: { command: "server-bin", args: ["--z"] } } });
+  await launch([dir]).reconcile();
   expect(saved).toEqual(["bundle-mine"]);
+});
+
+it("gives bundles named x@m and x-m distinct server ids", async () => {
+  const root = temp();
+  const a = fixture(root, "x-m").dir;
+  const market = join(root, "market");
+  put(join(market, ".claude-plugin", "marketplace.json"), {
+    name: "m",
+    plugins: [{ name: "x", source: "./plugins/x" }],
+  });
+  put(join(market, "plugins", "x", ".mcp.json"), {
+    mcpServers: { files: { command: "server-bin" } },
+  });
+  put(join(market, "plugins", "x", "commands", "go.md"), "Go");
+  const { host: bundles, saved } = host(root, [a, market]);
+  for (const { bundle } of bundles.list().bundles)
+    await bundles.enable(bundle.id, bundle.fingerprint);
+  expect(
+    bundles
+      .list()
+      .bundles.map((v) => v.bundle.id)
+      .toSorted(),
+  ).toEqual(["x-m", "x@m"]);
+  expect(new Set(saved).size).toBe(2);
+  await bundles.disable("x@m");
+  expect(saved).toHaveLength(1);
 });
 
 it("refuses a bundle whose link leaves its folder and loads an ordinary one", () => {

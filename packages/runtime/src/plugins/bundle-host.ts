@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import type { SandboxMode } from "../commands/sandbox.ts";
 import { onPath } from "../mcp/project-file.ts";
@@ -66,8 +67,11 @@ export interface BundleHost {
   ): Promise<BundleHookRun[]>;
 }
 
-const serverId = (bundle: Bundle, name: string): string =>
-  `bundle-${bundle.id.replace("@", "-")}-${name}`;
+// Server ids allow only the characters a bundle name has, so no separator is free: a fixed-width digest
+// of the bundle id keeps `x@m` and `x-m` (and their servers) apart.
+const prefixOf = (id: string): string =>
+  `bundle-${createHash("sha256").update(id).digest("hex").slice(0, 12)}-`;
+const serverId = (bundle: Bundle, name: string): string => `${prefixOf(bundle.id)}${name}`;
 
 export function createBundleHost(deps: {
   readonly directories: () => readonly string[];
@@ -159,14 +163,17 @@ export function createBundleHost(deps: {
       return { ok: true };
     },
     async reconcile() {
-      // A server lives only while its bundle is in a folder loaded now and agreed to as it is now;
-      // the ones left behind by an earlier run's folder or an older version of the bundle go.
+      // A scanned bundle's servers live only while it is agreed to as it is now. A bundle not scanned
+      // this run (another --plugin-dir, an unreadable folder) is left alone: its consent still stands.
       if (deps.mcp === undefined) return;
-      // Only servers of bundles that were ever agreed to qualify, so a user's own server is never touched.
-      const owned = Object.keys(deps.consent.read()).map((id) => `bundle-${id.replace("@", "-")}-`);
-      const keep = new Set(enabled().flatMap((b) => b.mcpServers.map((s) => serverId(b, s.name))));
+      const keep = new Set<string>();
+      const prefixes = views().bundles.map((v) => {
+        if (v.state === "enabled")
+          for (const s of v.bundle.mcpServers) keep.add(serverId(v.bundle, s.name));
+        return prefixOf(v.bundle.id);
+      });
       for (const id of await deps.mcp.list())
-        if (owned.some((prefix) => id.startsWith(prefix)) && !keep.has(id))
+        if (prefixes.some((prefix) => id.startsWith(prefix)) && !keep.has(id))
           await deps.mcp.remove(id);
     },
     skillRoots: () => enabled().flatMap((b) => b.skillDirectories),
