@@ -24,6 +24,8 @@ const MAX_NEW = 3;
 const MIN_GAP_MS = 5 * 60_000;
 /** Time one model call may need (the runtime's 20 s default cap) with margin. */
 const STEP_MS = 22_000;
+/** Approval time a playbook write needs; the host caps the effect at the occurrence deadline. */
+const APPROVAL_MS = 60_000;
 const NOTHING = "NONE";
 const SKILL_ROOT = ".agents/skills";
 const encoder = new TextEncoder();
@@ -43,12 +45,20 @@ const PLAYBOOK_PROMPT =
   "NAME: <kebab-case name, at most 40 characters>\nDESCRIPTION: <one line, when to use it>\n" +
   `STEPS:\n<numbered steps>\nOtherwise answer exactly ${NOTHING}.`;
 
+interface Draft {
+  name: string;
+  description: string;
+  steps: string;
+}
+
 /** What one project keeps: its consolidated summary, the per-session facts behind it and what was already handled. */
 export interface ProjectState {
   summary: string;
   facts: string[];
   sessions: string[];
   playbooks: string[];
+  /** A drafted playbook not yet approved; offered again until a write succeeds. */
+  draft: Draft | null;
   /** Facts were added after the summary was written. */
   stale: boolean;
 }
@@ -57,8 +67,18 @@ const empty = (): ProjectState => ({
   facts: [],
   sessions: [],
   playbooks: [],
+  draft: null,
   stale: false,
 });
+
+const draftOf = (value: unknown): Draft | null => {
+  const d = value as Partial<Draft> | null | undefined;
+  return typeof d?.name === "string" &&
+    typeof d.description === "string" &&
+    typeof d.steps === "string"
+    ? { name: d.name, description: d.description, steps: d.steps }
+    : null;
+};
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
@@ -119,6 +139,7 @@ export class ProjectMemory {
           facts: strings(value.facts),
           sessions: strings(value.sessions),
           playbooks: strings(value.playbooks),
+          draft: draftOf(value.draft),
           stale: value.stale === true,
         }
       : empty();
@@ -230,8 +251,12 @@ export class ProjectMemory {
           await this.save(occurrenceId, state);
         }
       }
-      if (config.projectPlaybooks && state.facts.length >= 2 && left() > STEP_MS + 2000)
-        await this.playbook(occurrenceId, state, ask);
+      if (
+        config.projectPlaybooks &&
+        (state.draft || state.facts.length >= 2) &&
+        left() > STEP_MS + 2000
+      )
+        await this.playbook(occurrenceId, state, ask, left);
     } catch {
       // No retry storm: a missing capability, model or room ends the pass until the debounce lapses.
     } finally {
@@ -239,34 +264,43 @@ export class ProjectMemory {
     }
   }
 
-  /** Proposes one playbook skill: the file is written through the host's approval dock and is not selected anywhere, so it loads only after the person selects it. */
+  /** Proposes one playbook skill: the file is written through the host's approval dock and is not selected anywhere, so it loads only after the person selects it. A drafted proposal is kept in state until a write is approved, and is offered only where the occurrence leaves time to approve it. */
   private async playbook(
     occurrenceId: string,
     state: ProjectState,
     ask: (prompt: string, maxOutputTokens: number) => Promise<string>,
+    left: () => number,
   ) {
-    const answer = await ask(
-      `${PLAYBOOK_PROMPT}\n\nNotes, oldest first:\n${state.facts.map((f) => `- ${f}`).join("\n")}`,
-      500,
-    );
-    const name = slug(/^NAME:[ \t]*(.+)$/mu.exec(answer)?.[1] ?? "");
-    const description = (/^DESCRIPTION:[ \t]*(.+)$/mu.exec(answer)?.[1] ?? "")
-      .replace(/["\r\n]+/gu, " ")
-      .trim()
-      .slice(0, 300);
-    const steps = /^STEPS:[ \t]*\n?([\s\S]+)$/mu.exec(answer)?.[1]?.trim() ?? "";
-    if (!name || !description || !steps || state.playbooks.includes(name)) return;
-    state.playbooks.push(name);
-    await this.save(occurrenceId, state);
+    if (!state.draft) {
+      const answer = await ask(
+        `${PLAYBOOK_PROMPT}\n\nNotes, oldest first:\n${state.facts.map((f) => `- ${f}`).join("\n")}`,
+        500,
+      );
+      const name = slug(/^NAME:[ \t]*(.+)$/mu.exec(answer)?.[1] ?? "");
+      const description = (/^DESCRIPTION:[ \t]*(.+)$/mu.exec(answer)?.[1] ?? "")
+        .replace(/[\r\n]+/gu, " ")
+        .trim()
+        .slice(0, 300);
+      const steps = /^STEPS:[ \t]*\n?([\s\S]+)$/mu.exec(answer)?.[1]?.trim() ?? "";
+      if (!name || !description || !steps || state.playbooks.includes(name)) return;
+      state.draft = { name, description, steps: steps.slice(0, 4000) };
+      await this.save(occurrenceId, state);
+    }
+    if (left() < APPROVAL_MS) return;
+    const { name, description, steps } = state.draft;
     await this.port.effect(
       occurrenceId,
       {
         kind: "workspace.write",
         path: `${SKILL_ROOT}/${name}/SKILL.md`,
         expectedDigest: null,
-        newText: `---\nname: ${name}\ndescription: "${description}"\n---\n\n# ${name}\n\nGenerated by the memory package from repeated procedures in earlier sessions. Review before selecting.\n\n${steps.slice(0, 4000)}\n`,
+        // A JSON string is a valid YAML double-quoted scalar: backslashes and quotes are escaped.
+        newText: `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n# ${name}\n\nGenerated by the memory package from repeated procedures in earlier sessions. Review before selecting.\n\n${steps}\n`,
       },
-      120_000,
+      Math.min(120_000, left() - 1000),
     );
+    state.playbooks.push(name);
+    state.draft = null;
+    await this.save(occurrenceId, state);
   }
 }

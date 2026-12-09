@@ -41,6 +41,8 @@ export interface Options {
   workspace?: string;
   /** Managed state to start from, to model a process that restarts over existing memories. */
   state?: Map<string, { revision: string; value: unknown }>;
+  /** While `value` is true the approval dock refuses workspace writes. */
+  refuseWrites?: { value: boolean };
 }
 
 const instance = {
@@ -158,6 +160,7 @@ export function fakeHost(options: Options = {}): FakeHost {
         };
       }
       case "workspace.write":
+        if (options.refuseWrites?.value) throw new Error("approval-refused");
         return { status: "written" };
       case "model.background":
         background.push(effect.text);
