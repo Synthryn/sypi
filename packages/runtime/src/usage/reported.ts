@@ -51,7 +51,19 @@ export type ClientTurnUsageCall = (
   readonly costUsd?: number | null;
   /** Wall-clock finish of the provider call, epoch ms; absent on receipts saved before it was recorded. */
   readonly finishedAtMs?: number;
+  /** When the request was sent, epoch ms; absent where the caller did not time it. */
+  readonly startedAtMs?: number;
+  /** When the first answer text arrived, epoch ms; absent when none streamed in. */
+  readonly firstTokenAtMs?: number;
 };
+
+/** The clock readings of one provider call, recorded beside its usage. */
+export interface RequestTiming {
+  readonly startedAtMs: number;
+  readonly firstTokenAtMs?: number;
+}
+
+const TIMING_KEYS = ["finishedAtMs", "startedAtMs", "firstTokenAtMs"] as const;
 
 type UsageSource = {
   readonly provider?: unknown;
@@ -262,7 +274,10 @@ export function reportedUsage(
 export function hasReportedCounts(call: ClientTurnUsageCall): boolean {
   return Object.entries(call).some(
     ([key, value]) =>
-      key !== "request" && key !== "provider" && key !== "finishedAtMs" && value !== null,
+      key !== "request" &&
+      key !== "provider" &&
+      !(TIMING_KEYS as readonly string[]).includes(key) &&
+      value !== null,
   );
 }
 export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefined {
@@ -286,7 +301,7 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
   if (provider === "chat-completions" && Object.hasOwn(value, "cacheWritePromptTokens"))
     keys.push("cacheWritePromptTokens");
   if (Object.hasOwn(value, "costUsd")) keys.push("costUsd");
-  if (Object.hasOwn(value, "finishedAtMs")) keys.push("finishedAtMs");
+  for (const key of TIMING_KEYS) if (Object.hasOwn(value, key)) keys.push(key);
   if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key)))
     return undefined;
   if (
@@ -294,7 +309,7 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
       (key) =>
         key !== "request" &&
         key !== "provider" &&
-        (key === "finishedAtMs"
+        ((TIMING_KEYS as readonly string[]).includes(key)
           ? reportedCount(value[key]) === null
           : value[key] !== null &&
             (key === "costUsd"
@@ -312,6 +327,7 @@ export async function settleProviderUsage(input: {
   readonly outcome: EffectOutcome;
   readonly call: ClientTurnUsageCall | (() => ClientTurnUsageCall);
   readonly recordUsage?: RecordUsage;
+  readonly timing?: RequestTiming;
 }) {
   const receipt = await input.journal.recordResult(input.scope, input.effectId, input.outcome);
   if (receipt.created && input.recordUsage) {
@@ -322,6 +338,7 @@ export async function settleProviderUsage(input: {
         resultSequence: receipt.sequence,
         call: Object.freeze({
           ...(typeof input.call === "function" ? input.call() : input.call),
+          ...input.timing,
           finishedAtMs: Date.now(),
         }),
       });

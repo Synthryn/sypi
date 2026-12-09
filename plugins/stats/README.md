@@ -5,3 +5,14 @@ The `/stats` page: tokens, cost, models, cache use, sessions, messages and tools
 This package runs no program and asks for no permission. It adds one full-screen page to the client (`clientSurfaces` in its manifest), the palette entry **Stats** and the slash command `/stats`. Turn it off and the page, its entry and its ledger updates are gone at once; turn it on and they return without a restart. Esc returns to the conversation.
 
 Every choice on the page (ranges, default metric, chart height, currency, labels, UTC days, retention) stays a client setting under **Settings > Stats**.
+
+## Speed, Cache, Errors and Traces
+
+Press `t` (or use the tab buttons) to move from Overview to four more tabs, all for the profile that is open and the chosen range; one profile's figures never show under another.
+
+- **Speed**: time to first token and output tokens per second (p50, p90, per model), from the request's own recorded send, first-text and finish times. Only finished answers that streamed count; failed, cancelled and untimed ones do not.
+- **Cache**: cached input and its share per model, and what the cache reads saved. Savings price a cache read at `stats.cacheReadPercent` of the model's input price (default 10); a model with no listed price shows n/a.
+- **Errors**: failed and cancelled requests by kind, provider and model, plus the latest few.
+- **Traces**: the most recent requests; Up/Down move, Enter opens one's details.
+
+Rollups and traces live in `stats.sqlite` in the client's state folder. `stats.traceLimit` (default 200) bounds the kept requests per profile and `stats.retainDays` the days kept. The tabs use narrower columns on a phone-width window.

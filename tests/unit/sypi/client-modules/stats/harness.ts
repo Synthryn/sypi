@@ -50,6 +50,8 @@ export const callOf = (
   sequence: null,
   costUsd,
   finishedAt,
+  startedAt: null,
+  firstTokenAt: null,
   counts: Object.entries(counts).map(([field, value]) => ({ field, value })),
   reviewer: undefined,
 });

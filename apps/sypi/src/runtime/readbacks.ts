@@ -4,6 +4,7 @@ import { instructionPreviewControl } from "./instructions.ts";
 import { originalsControl } from "./originals.ts";
 import { savedRequestsControl } from "./saved-requests.ts";
 import { contextControls, usageControl } from "./catalog.ts";
+import { peerModels } from "./models-peer.ts";
 import { statsSource } from "./stats-source.ts";
 import { historyControl } from "./history.ts";
 import type { RuntimeControl } from "./control.ts";
@@ -37,16 +38,20 @@ export function readbackControls(
         ? undefined
         : { profileId: current.profile.id, identity: current.projection.identity };
     }),
-    stats: statsSource(peer, () => {
-      const current = snapshot();
-      return current === undefined
-        ? undefined
-        : {
-            id: current.profile.id,
-            identity: current.projection.identity,
-            sequence: "0",
-          };
-    }),
+    stats: statsSource(
+      peer,
+      () => {
+        const current = snapshot();
+        return current === undefined
+          ? undefined
+          : {
+              id: current.profile.id,
+              identity: current.projection.identity,
+              sequence: "0",
+            };
+      },
+      () => peerModels(peer, () => snapshot()?.profile.id).models(),
+    ),
     originals: originalsControl(peer),
     instructionPreview: instructionPreviewControl(peer, () => snapshot()?.profile.id),
   };

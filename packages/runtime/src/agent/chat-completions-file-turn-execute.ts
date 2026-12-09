@@ -17,6 +17,7 @@ import {
   type RequestContributor,
 } from "../usage/contributors.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
+import { timeRequest } from "../usage/request-timing.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
   requestChatCompletions,
@@ -531,6 +532,7 @@ async function requestRound(input: {
     return { status: "reconcile", reason: "provider-intent" };
   }
 
+  const timer = timeRequest(input.onProgress);
   let response: ChatCompletionsResult;
   try {
     const request = {
@@ -549,7 +551,7 @@ async function requestRound(input: {
       ...(input.options.service === "coreweave" ? { coreweave: input.options.coreweave } : {}),
       ...(input.options.service === "novita" ? { novita: input.options.novita } : {}),
       ...(input.options.service === "moonshot" ? { moonshot: input.options.moonshot } : {}),
-      ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      onProgress: timer.onProgress,
       ...(input.onReasoning === undefined ? {} : { onReasoning: input.onReasoning }),
       ...(input.onToolInput === undefined ? {} : { onToolInput: input.onToolInput }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
@@ -642,6 +644,7 @@ async function requestRound(input: {
             : Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
           response,
         ),
+      timing: timer.timing(),
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
     });
     if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };

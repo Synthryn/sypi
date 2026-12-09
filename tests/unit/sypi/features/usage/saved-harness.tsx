@@ -45,6 +45,8 @@ export const call = (effectId: string, change: Partial<ReceiptCall> = {}): Recei
   sequence: "2",
   costUsd: null,
   finishedAt: null,
+  startedAt: null,
+  firstTokenAt: null,
   counts: [
     { field: "inputTokens", value: 120 },
     { field: "reasoningOutputTokens", value: null },

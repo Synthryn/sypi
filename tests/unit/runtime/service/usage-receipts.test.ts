@@ -434,9 +434,15 @@ it("trusted usage readback binds all native request receipts without replay", as
       expect(live.calls.every((entry) => typeof entry.call["finishedAtMs"] === "number")).toBe(
         true,
       );
-      expect(live.calls.map(({ call: { finishedAtMs: _finished, ...call } }) => call)).toEqual(
-        transient["calls"],
-      );
+      expect(
+        live.calls.map(
+          ({
+            call: { finishedAtMs: _finished, startedAtMs: _sent, firstTokenAtMs: _first, ...call },
+          }) => call,
+        ),
+      ).toEqual(transient["calls"]);
+      // Every call was timed from its send, so the read-back can tell a slow start from a slow answer.
+      expect(live.calls.every((entry) => typeof entry.call["startedAtMs"] === "number")).toBe(true);
       expect(live.status).toBe(providerKind === "messages" ? "unknown" : "available");
       expect(live.calls).toHaveLength(2);
       expect(required(live.calls[0], "first native usage call").outcome).toBe("completed");

@@ -34,6 +34,9 @@ export interface ReceiptCall {
   readonly costUsd: number | null;
   /** When the call finished, epoch ms; `null` for receipts saved before the runtime recorded it. */
   readonly finishedAt: number | null;
+  /** When the request was sent and when its first answer text arrived, epoch ms; `null` when not timed. */
+  readonly startedAt: number | null;
+  readonly firstTokenAt: number | null;
   readonly counts: readonly ReceiptCount[];
   /** Set for a call made by the command reviewer; the model is `null` when it was not captured. */
   readonly reviewer:
@@ -126,6 +129,8 @@ export function receiptOf(readback: UsageReadback): Receipt {
         sequence: entry.resultSequence,
         costUsd: entry.call.costUsd ?? null,
         finishedAt: entry.call.finishedAtMs ?? null,
+        startedAt: entry.call.startedAtMs ?? null,
+        firstTokenAt: entry.call.firstTokenAtMs ?? null,
         counts: COUNT_FIELDS.filter((field) => field in raw).map((field) => ({
           field,
           value: typeof raw[field] === "number" ? raw[field] : null,

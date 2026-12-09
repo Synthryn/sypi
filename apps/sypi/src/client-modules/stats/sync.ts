@@ -1,5 +1,6 @@
 import type { ReceiptCall } from "../../runtime/saved-requests.ts";
 import type { StatsSession, StatsSource } from "../../runtime/stats-source.ts";
+import type { CallRecord, RollupStore } from "../../features/ledger/rollups.ts";
 import type { StatsBook } from "../../features/ledger/book.ts";
 import { addRequest, dayKey, UNDATED, type RequestRow } from "../../features/ledger/ledger.ts";
 
@@ -34,7 +35,54 @@ export function rowOf(call: ReceiptCall, model: string | null): RequestRow {
   };
 }
 
+/** What the speed, cache, error and trace tabs are fed from: one profile's rows of one store. */
+export interface RollupSink {
+  readonly store: RollupStore;
+  readonly profile: string;
+  readonly traceLimit: number;
+  /** USD per million input tokens of `model`; `null` without a price. */
+  readonly price: (model: string | null) => number | null;
+  /** What a cache read costs as a share (0 to 1) of the input price. */
+  readonly cacheReadShare: number;
+}
+
+/** One dated call as the rollups keep it; `undefined` for a receipt with no finish time. */
+export function callRecord(
+  call: ReceiptCall,
+  model: string | null,
+  sessionId: string,
+  utc: boolean,
+  sink: Pick<RollupSink, "price" | "cacheReadShare">,
+): CallRecord | undefined {
+  if (call.finishedAt === null) return undefined;
+  const row = rowOf(call, model);
+  const price = sink.price(row.model);
+  const timed = call.startedAt !== null;
+  const streamed = timed && call.firstTokenAt !== null;
+  return {
+    key: `${sessionId}:${call.effectId}`,
+    day: dayKey(call.finishedAt, utc),
+    finishedAt: call.finishedAt,
+    model: row.model,
+    provider: call.provider,
+    outcome: call.outcome ?? "unknown",
+    durationMs: timed ? Math.max(0, call.finishedAt - (call.startedAt ?? 0)) : null,
+    ttftMs: streamed ? Math.max(0, (call.firstTokenAt ?? 0) - (call.startedAt ?? 0)) : null,
+    genMs: streamed ? Math.max(0, call.finishedAt - (call.firstTokenAt ?? 0)) : null,
+    input: row.input,
+    output: row.output,
+    cached: row.cached,
+    cost: row.cost,
+    saved:
+      price === null || row.cached === null
+        ? null
+        : (row.cached * price * (1 - sink.cacheReadShare)) / 1_000_000,
+  };
+}
+
 export interface SyncOptions {
+  /** Where to also record each dated call for the speed, cache, error and trace tabs. */
+  readonly rollups?: RollupSink;
   readonly source: StatsSource;
   readonly book: StatsBook;
   /** Receipts to read for requests older than anything read before. */
@@ -101,6 +149,15 @@ async function syncSession(pass: Pass, session: StatsSession): Promise<void> {
         // A receipt saved before the runtime recorded finish times has no date to give.
         const day = call.finishedAt === null ? UNDATED : dayKey(call.finishedAt, utc);
         addRequest(ledger, day, session.id, rowOf(call, model));
+        const record = pass.options.rollups
+          ? callRecord(call, model, session.id, utc, pass.options.rollups)
+          : undefined;
+        if (record !== undefined && pass.options.rollups !== undefined)
+          pass.options.rollups.store.record(
+            pass.options.rollups.profile,
+            record,
+            pass.options.rollups.traceLimit,
+          );
       }
       high = high === undefined || seq > high ? seq : high;
       low = low === undefined || seq < low ? seq : low;

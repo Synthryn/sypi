@@ -73,6 +73,7 @@ async function mountStats(
     ["transcript", "composer"],
     {
       columns,
+      rows: 40,
       settings,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);

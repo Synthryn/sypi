@@ -9,6 +9,7 @@ import {
   settleProviderUsage,
   type UsageObservation,
 } from "../../../../packages/runtime/src/usage/reported.ts";
+import { timeRequest } from "../../../../packages/runtime/src/usage/request-timing.ts";
 
 it("only a provider contract establishing USD makes reported cost dollar evidence", () => {
   for (const [provider, usage, expected] of [
@@ -86,4 +87,45 @@ it("counts cached prompt tokens inside the input whatever the API's convention",
     costUsd: 0.5,
   });
   expect(responses).toMatchObject({ inputTokens: 100, cachedInputTokens: 70, costUsd: 0.5 });
+});
+
+it("times a request from its send to its first answer text and forwards the progress", () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(1_000);
+    const seen: string[] = [];
+    const timer = timeRequest((text) => void seen.push(text));
+    expect(timer.timing()).toEqual({ startedAtMs: 1_000 });
+    vi.setSystemTime(1_400);
+    timer.onProgress("");
+    expect(timer.timing().firstTokenAtMs).toBeUndefined();
+    timer.onProgress("hel");
+    vi.setSystemTime(2_000);
+    timer.onProgress("lo");
+    expect(timer.timing()).toEqual({ startedAtMs: 1_000, firstTokenAtMs: 1_400 });
+    expect(seen).toEqual(["", "hel", "lo"]);
+    // Without a caller callback it still times.
+    expect(() => timeRequest().onProgress("x")).not.toThrow();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("settles a call with its timings and reads them back, refusing a malformed one", async () => {
+  const seen: UsageObservation[] = [];
+  const journal = { recordResult: () => Promise.resolve({ created: true, sequence: "4" }) };
+  await settleProviderUsage({
+    journal: journal as unknown as Journal,
+    scope,
+    effectId: "e",
+    outcome: "completed",
+    call: reportedUsage("responses", 1, { usage: { input_tokens: 3 } }),
+    timing: { startedAtMs: 10, firstTokenAtMs: 20 },
+    recordUsage: (observation) => void seen.push(observation),
+  });
+  expect(seen[0]?.call).toMatchObject({ startedAtMs: 10, firstTokenAtMs: 20 });
+  expect(parseReportedUsage(seen[0]?.call)).toMatchObject({ startedAtMs: 10, firstTokenAtMs: 20 });
+  const old = reportedUsage("responses", 1, { usage: { input_tokens: 3 } });
+  expect(parseReportedUsage({ ...old, startedAtMs: 1.5 })).toBeUndefined();
+  expect(parseReportedUsage({ ...old, firstTokenAtMs: -1 })).toBeUndefined();
 });

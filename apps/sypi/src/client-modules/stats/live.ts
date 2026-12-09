@@ -6,6 +6,7 @@ import type { Entities, RunEntity } from "../../state/entities.ts";
 import type { Store } from "../../state/create-store.ts";
 import type { StatsBook } from "../../features/ledger/book.ts";
 import { addMessage, addTool, dayKey } from "../../features/ledger/ledger.ts";
+import type { Rollups } from "./rollup-sink.ts";
 import { syncActive } from "./sync.ts";
 
 /** Runs jobs one after another; a failed job does not stop the ones behind it. */
@@ -43,9 +44,10 @@ export function watchRuns(deps: {
   readonly book: StatsBook;
   readonly source: () => StatsSource | undefined;
   readonly queue: Queue;
+  readonly rollups: Rollups;
   readonly now: () => number;
 }): () => void {
-  const { client, app, config, book, source, queue, now } = deps;
+  const { client, app, config, book, source, queue, rollups, now } = deps;
   const counted = new Map<string, Counted>();
   const running = new Set<string>();
   let seen: Entities["runs"] = client.get().entities.runs;
@@ -82,13 +84,16 @@ export function watchRuns(deps: {
     queue.add(async () => {
       const found = source();
       if (found === undefined) return;
+      const sink = await rollups.sink(found);
       await syncActive({
         source: found,
         book,
         budget: ui.readBudget,
         model: app.get().runtime?.model ?? null,
         utc: ui.utc,
+        ...(sink === undefined ? {} : { rollups: sink }),
       });
+      rollups.changed();
     });
   };
 
@@ -106,13 +111,16 @@ export function watchRuns(deps: {
       return;
     }
     queue.add(async () => {
+      const sink = await rollups.sink(found);
       await syncActive({
         source: found,
         book,
         budget: ui.readBudget,
         model: null,
         utc: ui.utc,
+        ...(sink === undefined ? {} : { rollups: sink }),
       });
+      rollups.changed();
     });
   };
 

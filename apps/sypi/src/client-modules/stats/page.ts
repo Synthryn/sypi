@@ -1,7 +1,15 @@
 import type { StatsMetric, StatsRange } from "../../config/domains/stats.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 
+export type StatsTab = "overview" | "speed" | "cache" | "errors" | "traces";
+export const TABS: readonly StatsTab[] = ["overview", "speed", "cache", "errors", "traces"];
+
 export interface StatsState {
+  readonly tab: StatsTab;
+  /** The trace row the cursor is on, newest first. */
+  readonly trace: number;
+  /** The Traces tab shows the details of that row. */
+  readonly detail: boolean;
   readonly range: StatsRange;
   readonly metric: StatsMetric;
   /** History is being read. */
@@ -17,6 +25,9 @@ export interface StatsState {
 
 export const createStatsPage = (): Store<StatsState> =>
   createStore<StatsState>({
+    tab: "overview",
+    trace: 0,
+    detail: false,
     range: "medium",
     metric: "tokens",
     reading: false,

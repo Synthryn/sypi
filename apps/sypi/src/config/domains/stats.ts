@@ -84,9 +84,69 @@ const STATS_TEXT = textTable("stats", VIEW, {
   keyLong: ["3", "Third range key", "Selects the third time range."],
   keyMetric: ["m", "Metric key", "Switches the chart between tokens, cost, sessions and messages."],
   keySync: ["r", "Read key", "Reads more saved history."],
+  keyTab: ["t", "Tab key", "Switches between Overview, Speed, Cache, Errors and Traces."],
+  tabOverview: ["Overview", "Overview tab", "Name of the first tab."],
+  tabSpeed: ["Speed", "Speed tab", "Name of the speed tab."],
+  tabCache: ["Cache", "Cache tab", "Name of the cache tab."],
+  tabErrors: ["Errors", "Errors tab", "Name of the errors tab."],
+  tabTraces: ["Traces", "Traces tab", "Name of the traces tab."],
+  speedHeading: [
+    "Time to first token",
+    "Speed heading",
+    "Heading over the time to first token table.",
+  ],
+  tpsHeading: [
+    "Output tokens per second",
+    "Tokens per second heading",
+    "Heading over the tokens per second table.",
+  ],
+  cacheHeading: ["Cache savings by model", "Cache heading", "Heading over the cache table."],
+  errorsHeading: ["Errors by kind", "Errors heading", "Heading over the error counts."],
+  latestHeading: [
+    "Latest failed requests",
+    "Latest errors heading",
+    "Heading over the latest failed requests.",
+  ],
+  tracesHeading: ["Recent requests", "Traces heading", "Heading over the recent requests."],
+  detailHeading: ["Request details", "Details heading", "Heading over the opened request."],
+  columnP50: ["p50", "Median column", "Heading of the median column."],
+  columnP90: ["p90", "90th percentile column", "Heading of the 90th percentile column."],
+  columnSamples: ["n", "Samples column", "Heading of the sample count column."],
+  columnInput: ["In", "Input column", "Heading of the input token column."],
+  columnCached: ["Cached", "Cached column", "Heading of the cached token column."],
+  columnShare: ["Hit", "Hit share column", "Heading of the cache share column."],
+  columnSaved: ["Saved", "Saved column", "Heading of the cache savings column."],
+  columnKind: ["Kind", "Kind column", "Heading of the error kind column."],
+  columnCount: ["Count", "Count column", "Heading of the count column."],
+  columnOutcome: ["Outcome", "Outcome column", "Heading of the outcome column."],
+  columnTime: ["Time", "Time column", "Heading of the duration column."],
+  columnTtft: ["TTFT", "TTFT column", "Heading of the time to first token column."],
+  columnOut: ["Out", "Output column", "Heading of the output token column."],
+  columnWhen: ["When", "When column", "Heading of the time of day column."],
+  allModels: ["All models", "All models", "Row for every model together."],
+  noSpeed: ["No timed requests in this range", "No speed", "Shown when no request has a timing."],
+  noCache: ["No requests in this range", "No cache", "Shown over an empty cache table."],
+  noErrors: ["No failed requests in this range", "No errors", "Shown when nothing failed."],
+  noTraces: ["No requests recorded yet", "No traces", "Shown over an empty trace list."],
+  meanSpeed: [
+    "Mean speed: {value} tokens/s",
+    "Mean speed",
+    "Mean output tokens per second; {value}.",
+  ],
+  savedNote: [
+    "Reads priced at {share}% of input; n/a: no price",
+    "Savings note",
+    "Estimate note; {share}.",
+  ],
+  detailLine: [
+    "{model} via {provider}: {outcome}, {duration}, first {ttft}, {tokens} out",
+    "Detail line",
+    "One request.",
+  ],
+  noRollups: ["Could not be stored: {reason}", "Storage failure", "Store error; {reason}."],
   close: ["Close", "Close button", "Label of the button that closes the stats page."],
   hints: [
-    "1/2/3 range  m metric  r read history  Esc close",
+    "1/2/3 range  t tab  m metric  r read history  Esc close",
     "Hints",
     "Key hints at the bottom of the stats page.",
   ],
@@ -195,8 +255,25 @@ const retainDays = intSetting({
   default: 400,
   min: 7,
   max: 3650,
-  description: "Days of daily totals kept on disk.",
+  description: "Days of daily totals and per-model rollups kept on disk.",
   ui: { ...VIEW, label: "Days kept" },
+});
+const traceLimit = intSetting({
+  id: "stats.traceLimit",
+  default: 200,
+  min: 10,
+  max: 5000,
+  description: "Recent requests kept for the Speed, Errors and Traces tabs; older ones drop out.",
+  ui: { ...VIEW, label: "Requests kept" },
+});
+const cacheReadPercent = intSetting({
+  id: "stats.cacheReadPercent",
+  default: 10,
+  min: 0,
+  max: 100,
+  description:
+    "What a cache read costs as a share of the model's input price; the rest of the price is counted as saved.",
+  ui: { ...VIEW, label: "Cache read price (% of input)" },
 });
 const dayBoundary = choiceSetting({
   id: "stats.dayBoundary",
@@ -259,6 +336,8 @@ export const STATS_SETTINGS: readonly SettingDefinition[] = [
   readBudget,
   trackLive,
   retainDays,
+  traceLimit,
+  cacheReadPercent,
   dayBoundary,
   currencySymbol,
   symbolPosition,
@@ -283,6 +362,8 @@ export interface StatsConfig extends Readonly<Record<keyof typeof STATS_TEXT, st
   readonly readBudget: number;
   readonly trackLive: boolean;
   readonly retainDays: number;
+  readonly traceLimit: number;
+  readonly cacheReadPercent: number;
   readonly utc: boolean;
   readonly currencySymbol: string;
   readonly symbolPosition: "before" | "after";
@@ -306,6 +387,8 @@ export function statsConfig(get: <T>(definition: SettingDefinition<T>) => T): St
     readBudget: get(readBudget),
     trackLive: get(trackLive),
     retainDays: get(retainDays),
+    traceLimit: get(traceLimit),
+    cacheReadPercent: get(cacheReadPercent),
     utc: get(dayBoundary) === "utc",
     currencySymbol: get(currencySymbol),
     symbolPosition: get(symbolPosition),

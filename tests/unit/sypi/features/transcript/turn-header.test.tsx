@@ -33,6 +33,8 @@ const receipt = (counts: Record<string, number>): Receipt => ({
       sequence: null,
       costUsd: null,
       finishedAt: null,
+      startedAt: null,
+      firstTokenAt: null,
       counts: Object.entries(counts).map(([field, value]) => ({ field, value })),
       reviewer: undefined,
     },

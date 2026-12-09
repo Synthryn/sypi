@@ -22,6 +22,7 @@ import {
   type RequestContributor,
 } from "../usage/contributors.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
+import { timeRequest } from "../usage/request-timing.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import {
@@ -935,6 +936,7 @@ async function requestRound(input: {
     return { status: "reconcile", reason: "provider-intent" };
   }
 
+  const timer = timeRequest(input.onProgress);
   let response: GenerateContentResult;
   try {
     if (
@@ -953,7 +955,7 @@ async function requestRound(input: {
       {
         selection: input.selection,
         body: input.body,
-        ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+        onProgress: timer.onProgress,
         ...(input.onReasoning === undefined ? {} : { onReasoning: input.onReasoning }),
         ...(input.onToolInput === undefined ? {} : { onToolInput: input.onToolInput }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
@@ -986,6 +988,7 @@ async function requestRound(input: {
             : Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
           response,
         ),
+      timing: timer.timing(),
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
     });
     if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };

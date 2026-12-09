@@ -14,14 +14,38 @@ import { aggregate, type DayFigures, type StatsReport } from "./aggregate.ts";
 import type { StatsBook } from "../../features/ledger/book.ts";
 import { formatCost, formatShare, formatTokens } from "../../features/ledger/format.ts";
 import { Grid, type GridColumn } from "./grid.tsx";
-import { METRICS, type StatsState } from "./page.ts";
+import { METRICS, TABS, type StatsState, type StatsTab } from "./page.ts";
+import { dayKey } from "../../features/ledger/ledger.ts";
+import { floorDay, type RollupStore } from "../../features/ledger/rollups.ts";
+import { CacheTab, ErrorsTab, SpeedTab, TRACE_ROWS, TracesTab, type TabData } from "./tabs.tsx";
 import { fill } from "../../text/template.ts";
+
+/** Where the Speed, Cache, Errors and Traces tabs read from: the store, and the profile that is open. */
+export interface TabSource {
+  readonly store: RollupStore | undefined;
+  readonly profile: () => string | undefined;
+  /** Bumped whenever the store may have changed. */
+  readonly revision: Store<number>;
+  /** Why there is no store. */
+  readonly failure: string | undefined;
+}
 
 export interface StatsActions {
   readonly close: () => void;
   /** Reads more saved history. */
   readonly read: () => void;
 }
+
+const tabLabel = (ui: StatsConfig, tab: StatsTab): string =>
+  tab === "overview"
+    ? ui.tabOverview
+    : tab === "speed"
+      ? ui.tabSpeed
+      : tab === "cache"
+        ? ui.tabCache
+        : tab === "errors"
+          ? ui.tabErrors
+          : ui.tabTraces;
 
 const RANGES: readonly StatsRange[] = ["short", "medium", "long"];
 
@@ -210,9 +234,11 @@ export function StatsView({
   book,
   actions,
   now,
+  tabs,
 }: {
   readonly page: Store<StatsState>;
   readonly book: StatsBook;
+  readonly tabs: TabSource;
   readonly actions: StatsActions;
   readonly now: () => number;
 }): ReactElement {
@@ -230,6 +256,21 @@ export function StatsView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `revision` is the invalidation trigger for the in-place mutated `book.ledger`
     [book, revision, days, ui.utc, now],
   );
+  const stored = useStore(tabs.revision, (value) => value);
+  const profile = tabs.profile();
+  const data = useMemo((): TabData | undefined => {
+    if (tabs.store === undefined || profile === undefined) return undefined;
+    const since = floorDay(dayKey(now(), ui.utc), days);
+    return {
+      speed: tabs.store.speed(profile, since),
+      cache: tabs.store.cache(profile, since),
+      errors: tabs.store.errors(profile, since),
+      failed: tabs.store.traces(profile, 5, true),
+      traces: tabs.store.traces(profile, TRACE_ROWS),
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `stored` is the invalidation trigger for the store's rows
+  }, [tabs, profile, stored, days, ui.utc, now]);
+  const rows = data?.traces.length ?? 0;
   const onKey = (event: PageKey): boolean => {
     const is = (chord: string): boolean => chord !== "" && matchesChord(event, chord);
     if (event.modifiers.length === 0 && event.key === "Escape") actions.close();
@@ -242,6 +283,18 @@ export function StatsView({
         metric: METRICS[(METRICS.indexOf(s.metric) + 1) % METRICS.length] ?? s.metric,
       }));
     } else if (is(ui.keySync)) actions.read();
+    else if (is(ui.keyTab)) {
+      page.set((s) => ({
+        ...s,
+        tab: TABS[(TABS.indexOf(s.tab) + 1) % TABS.length] ?? s.tab,
+        detail: false,
+      }));
+    } else if (state.tab === "traces" && event.modifiers.length === 0 && event.key === "ArrowDown")
+      page.set((s) => ({ ...s, trace: Math.min(Math.max(0, rows - 1), s.trace + 1) }));
+    else if (state.tab === "traces" && event.modifiers.length === 0 && event.key === "ArrowUp")
+      page.set((s) => ({ ...s, trace: Math.max(0, s.trace - 1) }));
+    else if (state.tab === "traces" && event.modifiers.length === 0 && event.key === "Enter")
+      page.set((s) => ({ ...s, detail: !s.detail }));
     else return false;
     return true;
   };
@@ -275,14 +328,41 @@ export function StatsView({
             }))}
           />
         </div>
-        <Summary report={report} ui={ui} />
+        <div className="flex flex-row">
+          <Segmented
+            label={ui.title}
+            testId="stats-tab"
+            value={state.tab}
+            onChange={(tab) => page.set((s) => ({ ...s, tab: tab as StatsTab, detail: false }))}
+            segments={TABS.map((tab) => ({ id: tab, label: tabLabel(ui, tab) }))}
+          />
+        </div>
         {status !== undefined && (
           <span className={state.failure === undefined ? "text-subtle" : "text-danger"}>
             {status}
           </span>
         )}
-        <Plot report={report} ui={ui} metric={state.metric} />
-        <Tables report={report} ui={ui} />
+        {state.tab === "overview" ? (
+          <>
+            <Summary report={report} ui={ui} />
+            <Plot report={report} ui={ui} metric={state.metric} />
+            <Tables report={report} ui={ui} />
+          </>
+        ) : data === undefined ? (
+          <span className="text-subtle">
+            {tabs.failure === undefined
+              ? ui.noTraces
+              : fill(ui.noRollups, { reason: tabs.failure })}
+          </span>
+        ) : state.tab === "speed" ? (
+          <SpeedTab data={data} ui={ui} />
+        ) : state.tab === "cache" ? (
+          <CacheTab data={data} ui={ui} />
+        ) : state.tab === "errors" ? (
+          <ErrorsTab data={data} ui={ui} />
+        ) : (
+          <TracesTab data={data} ui={ui} selected={state.trace} detail={state.detail} />
+        )}
       </div>
     </PageShell>
   );

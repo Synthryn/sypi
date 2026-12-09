@@ -1,6 +1,7 @@
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
+import type { ModelListing } from "./models.ts";
 import { receiptOf, type Receipt, type SavedRequestPage } from "./saved-requests.ts";
 
 /** One session of the catalogue, addressed so its saved requests can be read. */
@@ -27,6 +28,8 @@ export interface StatsSource {
   sessions(cursor?: string): Promise<StatsSessionPage>;
   requests(session: StatsSession, cursor?: string): Promise<SavedRequestPage>;
   receipt(session: StatsSession, submissionId: string): Promise<Receipt>;
+  /** USD per million input tokens by model id; empty where the runtime lists no prices. */
+  prices?(): Promise<ReadonlyMap<string, number>>;
 }
 
 type Peer = Pick<
@@ -44,12 +47,25 @@ const newestFirst = (a: string, b: string): number => {
 export function statsSource(
   peer: Peer,
   active: () => StatsSession | undefined,
+  models?: () => Promise<ModelListing>,
 ): StatsSource | undefined {
   const pageCatalog = peer.pageSessionCatalog?.bind(peer);
   const pageRequests = peer.pageSavedSessionRequests?.bind(peer);
   if (pageCatalog === undefined || pageRequests === undefined) return undefined;
   return {
     active,
+    ...(models === undefined
+      ? {}
+      : {
+          async prices() {
+            const listing = await models();
+            const prices = new Map<string, number>();
+            if (listing.ok)
+              for (const entry of listing.models)
+                if (entry.pricing !== null) prices.set(entry.model, entry.pricing.input);
+            return prices;
+          },
+        }),
     async sessions(cursor) {
       const page = await pageCatalog({ ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" }, cursor);
       return {
