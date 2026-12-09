@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/201865e4c48f521c7aee151807768af538b1af2c/plugins/memory",
-      "manifestSha256": "sha256:1e0a22a4bdb716d9514d26ac93bf871269938f2f47fb66ff9fd2e3f612d6a976",
-      "artifactSha256": "sha256:c404f88d961fe40a5cc5fa6b8db4fb197ab0b6289688411dcdd54d215bc04c0f"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7cba7159c08062bffad3da86322f851088fd6af8/plugins/memory",
+      "manifestSha256": "sha256:37d3a4908b5d80a56017dbf752415eb4b0360face9d882ff71ce41be9ddedf50",
+      "artifactSha256": "sha256:75022ec07c0ed0a9152f79b7e1b9bdc12541b153294eac6e9ee022c8e34a33ea"
     },
     {
       "id": "plan",
@@ -38,9 +38,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Browserless web search and fetch",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/17a1e831ed5404fdcb8c59216c3eb50f2455cab8/plugins/search-fetch",
-      "manifestSha256": "sha256:93035257aa06c80cf46ec9c02ca2138db561a109cfa9ddbf2973e43a0f8cc979",
-      "artifactSha256": "sha256:dd831930ea047d57fbf36b2a030686f465b354caab54182a02cccfbd0f5252a5"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/8c8ec7d3e094b5141d2a6cba3db1b0259a432587/plugins/search-fetch",
+      "manifestSha256": "sha256:99d155f870f1c59750f223b0eca1e23ffa28e0a85433cd5bdd0351edd13cc685",
+      "artifactSha256": "sha256:9cb07d13aafd16edd6790362bbae99488555472146c850e891ae6b825c01fcf4"
     },
     {
       "id": "notifications",
@@ -58,9 +58,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e00f747a9538f244d6778e445e33f275d367d5bb/plugins/code-intelligence",
-      "manifestSha256": "sha256:7d7d19dbfd991c12342e52ccb3d42ad114d29e8da0d1dbfc49cca1aca412d39c",
-      "artifactSha256": "sha256:c5f919f36e53f9ec55c30946cacaf006e147bbd8a48ffa320f5a41d4b75aa080"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/a523af5130b8fae6ce875de50851c80e44864173/plugins/code-intelligence",
+      "manifestSha256": "sha256:0ef767797826cc563b61debb0545cac1360cda26b57131d879fea52d179d8c53",
+      "artifactSha256": "sha256:d7fbb647db79f06241ad92dbc331d52904f4b9c597922cb5f801e823c891496f"
     },
     {
       "id": "subagents",
@@ -68,9 +68,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d92b920d0e97e006bc6385a79f7d34666853ce87/plugins/subagents",
-      "manifestSha256": "sha256:776ece183dbb4ebbdf66b469128045bc442d94cbf6eca9bf89e9d8a243d605b3",
-      "artifactSha256": "sha256:18a954b29394668eae29a24c9519b0382076be1089661670ccccec256915e7e4"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1dcdb33da6862025de70d82537b5f350452c1ce0/plugins/subagents",
+      "manifestSha256": "sha256:f19552b35c5762853f820575bdcb2411681ca43b3088c1bee33a370dbabf6915",
+      "artifactSha256": "sha256:8fef9c59f88ac8ac7357f3b885cfcffb4764d958f7a3c30519777fb54fa6baaf"
     },
     {
       "id": "reducer",
@@ -648,9 +648,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Suggest your next message as dimmed text in the empty box; Tab accepts it; off until you turn it on",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/a6cf7fb9058a926ec43f9de97460341bea8fd818/plugins/prompt-suggest",
-      "manifestSha256": "sha256:d281a26f3415c0b8b5664da4b2edd8b1d7fcf5915f9101e518725249823c25cf",
-      "artifactSha256": "sha256:c0dec23aa06164e63f888323d463d4ede61f5585085c32daa993a63159616712"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/820ec0c6550abcbe1f0e08c4879802e83bb612b2/plugins/prompt-suggest",
+      "manifestSha256": "sha256:f2f10cdacb87b448dbe0fd50b9b68967d7a32f7249e7d22eae282f139a819f8d",
+      "artifactSha256": "sha256:559a2f0f1720eb2a7f3e0dc524ed3f9033ff591eae858581982a85ab60044918"
     },
     {
       "id": "otel",
@@ -678,9 +678,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "The /stats page: tokens, cost, models, cache use, sessions, messages and tools by day (a client page; runs no program)",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/stats",
-      "manifestSha256": "sha256:4179a2c7a7b12d2bf0588b7ef5ff0ffce231a189fa318c34d834bc143bd1bf17",
-      "artifactSha256": "sha256:527041f2b5bc190ac137ea17d784da6c1a33b91ad879437aef4df80f9a7f371c"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9c5c6116a1a5ea4e01b89246f62535450c4a13e5/plugins/stats",
+      "manifestSha256": "sha256:02f67bbf94e8348e2b968219bcbe5518b22c2e3d382d41ba32d1e85c78ca3af5",
+      "artifactSha256": "sha256:3c7223b52a7d15634cd97141c47fcaa15a70b7bdaa39a7610f028fc21162a885"
     },
     {
       "id": "panes",
@@ -688,9 +688,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "lazygit and Neovim panes on the client terminal surface, and split view; the programs are your settings",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/panes",
-      "manifestSha256": "sha256:fef97b8e1117ca5b1eba4bc499455044f6bdb289b437462d13f5bb44b624774d",
-      "artifactSha256": "sha256:1bc62fab9fd672f9e2b7729dfeb770a55b569d2a8e944612614af5aa233edc0b"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9c5c6116a1a5ea4e01b89246f62535450c4a13e5/plugins/panes",
+      "manifestSha256": "sha256:02e1db05db5e23c99b9dc20d984cb6897a43c6f1945d0000e7b187e47fac7dde",
+      "artifactSha256": "sha256:4e770c748385e3ed8e862c994dd244e933b8295dd19c45896cde6e2187f0bcaa"
     },
     {
       "id": "vault",
