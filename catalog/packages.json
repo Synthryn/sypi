@@ -108,9 +108,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Git tools for the model (status, diff, log, show, blame, branch) and /commit with a reviewed message",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b51d518c3cb0c8631513938847afe635fbb53d18/plugins/git",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/27d4a45c48b34eb92c2ff8afe30c00f9f3758cd8/plugins/git",
       "manifestSha256": "sha256:60ce7bca3d08a1d122445022f4d972b5c3010095fdc94f69f7fcd593f4f9135a",
-      "artifactSha256": "sha256:5099237198591918b731782055239236ff28f3fbc394938546040a4cbe459aa0"
+      "artifactSha256": "sha256:6125ba4035e7f47a39e1849c86c60fbb0dbf4e588ef0f3e9cff34735501b677d"
     },
     {
       "id": "reader-formats",
@@ -198,9 +198,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Rewind, undo and redo the agent's file edits per turn, never overwriting files you changed since",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/checkpoints",
-      "manifestSha256": "sha256:2ad55aaf139241729c1aa053eb7338ea4c6cf91b1b5d203d4233824fa67859d7",
-      "artifactSha256": "sha256:122dfa350a5c400d1d5cac338a55cdf7a4a2cd98cf4ba04c7249642f993bd772"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/23c7fb14274572b0728c0fa3ec413537a19e9b93/plugins/checkpoints",
+      "manifestSha256": "sha256:e8a700200ecc1719b28ce8e25fb638db626b9957c3253726da79b63d93abae32",
+      "artifactSha256": "sha256:ba079912b5492c1c1a0c5087444ea76c984f8ac4f81ad3636c803d20589e9799"
     },
     {
       "id": "shell-hooks",
@@ -628,9 +628,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run a prompt again and again until a check passes, the model reports done, or a run or time limit is hit",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/928be8d677e5454f4a070d19f3c09232cf14bb7d/plugins/loop",
-      "manifestSha256": "sha256:e3a3762d058d19e8aa9a36aafb15dc5b17cfbb5ad7cf763188a736648cfc74f2",
-      "artifactSha256": "sha256:98d4b88521994b360575036b5a3f10ce2f38f10a0881217877bc9232ce2b7dfc"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e14e347526c8fc7b1c3aacbf08e894666397596d/plugins/loop",
+      "manifestSha256": "sha256:2bcac52993c3d27af2555ebd44c29e4d98b80c7eced9a306f627f0ffc1cda8c3",
+      "artifactSha256": "sha256:e95b89953894fa3a0025d322fd70428450aa486bef80624d124215fd5c4ff9fb"
     },
     {
       "id": "keep-awake",
@@ -701,6 +701,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/vault",
       "manifestSha256": "sha256:80e6c88bbac3cb79237f1b7344340e06413d4428606dd8ead03af4c5ed9e4796",
       "artifactSha256": "sha256:822a42aaf4886fe7866594dbf30cab48331463ca083d34bc2cc3f85f046ec1c7"
+    },
+    {
+      "id": "spelling",
+      "origin": "local:sypi-spelling",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Typo notes on sent messages and spelt-word completion from the system spell checker",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/745bb25a9e1fd40806b8cdffe518b8e5a9c2a3ca/plugins/spelling",
+      "manifestSha256": "sha256:9ad186a7c6c25289c2282231a2adde9fd0d72ac164d460a447808ab50575040a",
+      "artifactSha256": "sha256:8010d91cdad26646a898d9d0a13e45f0c3c849dfa8ba0d7e625611956f56980c"
     }
   ]
 }
