@@ -269,16 +269,20 @@ export class Consumer {
       );
     }
     if (tool === "tasks.run") {
-      const args = argumentsOf(input, ["name", "args", "background"]);
+      const args = argumentsOf(input, ["name", "args", "background", "readyLog", "readyPort"]);
       const task = this.find(config, parse.name(args));
+      const probe = parse.ready(args);
       const job = this.jobs.start(task, argvOf(task, parse.args(args)), config, scope.sessionId);
       await this.show(occurrenceId, job, config, scope.sessionId);
+      let ready: boolean | undefined;
       if (!parse.background(args)) {
-        await this.jobs.wait(job.id, Math.min(config.waitSeconds * 1000, budget), signal);
+        const ms = Math.min(config.waitSeconds * 1000, budget);
+        if (probe === null) await this.jobs.wait(job.id, ms, signal);
+        else ready = await this.jobs.waitReady(job.id, probe, ms, signal);
         // A cancelled call stops what it started; a task left running after the wait is the model's to follow.
         if (signal?.aborted) this.jobs.stop(job.id);
       }
-      return this.report(occurrenceId, scope, config, job);
+      return this.report(occurrenceId, scope, config, job, ready);
     }
     if (tool === "tasks.services") {
       argumentsOf(input, []);
@@ -357,11 +361,12 @@ export class Consumer {
     scope: PluginHostScope,
     config: Configuration,
     job: Job,
+    ready?: boolean,
   ) {
     // The caller is told how it ended by this very result.
     if (job.status !== "running") job.announced = true;
     await this.refreshPanel(occurrenceId, scope, config);
-    return jobResult(job, this.clock());
+    return jobResult(job, this.clock(), ready);
   }
 
   /** `model.before_request`: tells the model about tasks that ended while it was busy elsewhere. */

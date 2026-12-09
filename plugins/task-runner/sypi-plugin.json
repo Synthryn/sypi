@@ -119,14 +119,14 @@
     {
       "kind": "tool",
       "contributionId": "tasks.run",
-      "description": "Run one of the project's tasks (an id or unique name from tasks.list) with optional extra arguments. No shell is involved: args are passed as separate arguments. The call waits for the task up to the configured wait; if it is still running it returns status running with the output so far and keeps going in the background (read it with tasks.output, stop it with tasks.stop). background:true returns at once. Returns the exit code, stdout, stderr and duration. If refused is true nothing ran; stderr says why.",
+      "description": "Run one of the project's tasks (an id or unique name from tasks.list) with optional extra arguments. No shell is involved: args are passed as separate arguments. The call waits for the task up to the configured wait; if it is still running it returns status running with the output so far and keeps going in the background (read it with tasks.output, stop it with tasks.stop). background:true returns at once. For a server, readyLog (a regular expression matched against its output) or readyPort (a local TCP port) makes the call return as soon as it is up, with ready true, or ready false when the wait ends first. Returns the exit code, stdout, stderr and duration. If refused is true nothing ran; stderr says why.",
       "handler": {
         "id": "tasks.run",
-        "inputContract": "json-v1",
-        "outputContract": "json-v1"
+        "inputContract": "json-v2",
+        "outputContract": "json-v2"
       },
-      "inputSchemaRevision": "json-v1",
-      "outputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
+      "outputSchemaRevision": "json-v2",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -145,6 +145,16 @@
           },
           "background": {
             "type": "boolean"
+          },
+          "readyLog": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "readyPort": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
           }
         },
         "required": ["name"],
@@ -196,6 +206,9 @@
             "maximum": 86400000
           },
           "refused": {
+            "type": "boolean"
+          },
+          "ready": {
             "type": "boolean"
           }
         },

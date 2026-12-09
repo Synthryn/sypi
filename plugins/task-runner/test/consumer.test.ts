@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { once } from "node:events";
+import { createServer, type AddressInfo } from "node:net";
 import { cleanup, project, until, app } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -77,6 +79,37 @@ describe("tasks.run", () => {
       status: "exited",
       exitCode: 0,
     });
+  });
+  it("readyLog and readyPort return as soon as a server is up, and say when it never came up", async () => {
+    const run = start(project(), { waitSeconds: 30 });
+    const before = Date.now();
+    expect(await run.call("tasks.run", { name: "slow", readyLog: "^start" })).toMatchObject({
+      status: "running",
+      ready: true,
+    });
+    const server = createServer().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const port = (server.address() as AddressInfo).port;
+    expect(await run.call("tasks.run", { name: "slow", readyPort: port })).toMatchObject({
+      status: "running",
+      ready: true,
+    });
+    server.close();
+    expect(Date.now() - before).toBeLessThan(5000);
+    const quick = start(project(), { waitSeconds: 1 });
+    expect(await quick.call("tasks.run", { name: "slow", readyLog: "never" })).toMatchObject({
+      status: "running",
+      ready: false,
+    });
+    expect(await quick.call("tasks.run", { name: "ok", readyLog: "never" })).toMatchObject({
+      status: "exited",
+      ready: false,
+    });
+    expect(await quick.call("tasks.run", { name: "ok", readyLog: "(" })).toMatchObject({
+      refused: true,
+      stderr: "readyLog is not a valid regular expression",
+    });
+    expect(await quick.call("tasks.run", { name: "ok" })).not.toHaveProperty("ready");
   });
   it("waitSeconds changes how long a call waits", async () => {
     const run = start(project(), { waitSeconds: 1 });

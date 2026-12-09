@@ -1,7 +1,7 @@
 import type { PluginHostJson } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { argvOf, type Task } from "./discover.ts";
-import { Refusal, textOf, type Job } from "./jobs.ts";
+import { Refusal, textOf, type Job, type ReadyProbe } from "./jobs.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };
 
@@ -30,6 +30,18 @@ export const parse = {
   name: (args: Args) => string(args["name"], "name", 120),
   job: (args: Args) => string(args["job"], "job", 32),
   waitSeconds: (args: Args) => whole(args["waitSeconds"], "waitSeconds", 0, 300),
+  ready: (args: Args): ReadyProbe | null => {
+    const log = args["readyLog"];
+    const port = whole(args["readyPort"], "readyPort", 1, 65535) ?? null;
+    if (log === undefined) return port === null ? null : { log: null, port };
+    let pattern: RegExp;
+    try {
+      pattern = new RegExp(string(log, "readyLog", 200), "mu");
+    } catch {
+      throw new Refusal("readyLog is not a valid regular expression");
+    }
+    return { log: pattern, port };
+  },
   background: (args: Args) => {
     const value = args["background"];
     if (value !== undefined && typeof value !== "boolean")
@@ -70,8 +82,9 @@ export function span(ms: number): string {
 export const durationOf = (job: Job, now: number): number => (job.endedAt ?? now) - job.startedAt;
 
 /** The command-output result: one job's state and the end of its output. */
-export function jobResult(job: Job, now: number): PluginHostJson {
+export function jobResult(job: Job, now: number, ready?: boolean): PluginHostJson {
   return {
+    ...(ready === undefined ? {} : { ready }),
     job: job.id,
     task: job.taskId,
     command: job.command,

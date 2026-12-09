@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { connect } from "node:net";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -7,6 +8,26 @@ import type { Task } from "./discover.ts";
 
 /** A refusal before anything started. */
 export class Refusal extends Error {}
+
+/** What says a started service is up: a line of its output, or a local port accepting connections. */
+export interface ReadyProbe {
+  readonly log: RegExp | null;
+  readonly port: number | null;
+}
+
+/** Whether something accepts connections on a local port. */
+function listening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    const done = (up: boolean) => {
+      socket.destroy();
+      resolve(up);
+    };
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+    socket.setTimeout(500, () => done(false));
+  });
+}
 
 export type Status = "running" | "exited" | "stopped" | "timed_out" | "failed";
 
@@ -329,6 +350,28 @@ export class Jobs {
     set.add(finish);
     this.waiters.set(id, set);
     return promise;
+  }
+
+  /**
+   * Waits until the probe holds, checking every 200 ms; false when the task ends, the time is up or
+   * the signal fires first.
+   */
+  async waitReady(
+    id: string,
+    probe: ReadyProbe,
+    ms: number,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    const deadline = this.clock() + ms;
+    for (;;) {
+      const job = this.jobs.get(id);
+      if (!job) return false;
+      if (probe.log?.test(textOf(Buffer.concat([job.stdout, job.stderr])))) return true;
+      if (probe.port !== null && (await listening(probe.port))) return true;
+      const left = deadline - this.clock();
+      if (job.status !== "running" || left <= 0 || signal?.aborted) return false;
+      await this.wait(id, Math.min(200, left), signal);
+    }
   }
 
   /** Stops everything still running; the plugin is going away. */
