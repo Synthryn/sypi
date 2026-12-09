@@ -159,3 +159,90 @@ it("reduces only the chosen programs, and never an excepted one", () => {
   expect(run(undefined, { only: ["git"] })).toBe(false);
   expect(run("git", { only: ["git"], except: ["git"] })).toBe(false);
 });
+
+const body = (count: number, pad: string) =>
+  Array.from({ length: count }, (_, n) => `${pad}step${n}();`);
+const printed = (stdout: string, program = "cat", level?: "default" | "aggressive") =>
+  reduce(
+    {
+      ...input("command", {
+        status: "completed",
+        operation: "command",
+        exitCode: 0,
+        stdout,
+        stderr: "",
+      }),
+      program,
+    },
+    level ? { sourceOutlineLevel: level } : {},
+  ).text;
+const tsSource = [
+  'import { a } from "./a";',
+  "/** Long note",
+  " * about load.",
+  " * more words.",
+  " */",
+  "export function load(path: string): string {",
+  ...body(14, "  "),
+  "}",
+  "export function tiny(): number {",
+  "  return 1;",
+  "}",
+  "export class Box {",
+  "  size(): number {",
+  ...body(12, "    "),
+  "  }",
+  "}",
+  ...Array.from({ length: 10 }, (_, n) => `const v${n} = ${n};`),
+].join("\n");
+const pySource = [
+  "import os",
+  "class Box:",
+  "    def size(self, x):",
+  ...body(14, "        "),
+  "    def tiny(self):",
+  "        return 1",
+  "def load(path):",
+  ...body(14, "    "),
+  "VALUE = 1",
+  ...Array.from({ length: 10 }, (_, n) => `const v${n} = ${n};`),
+].join("\n");
+
+it("outlines a printed TypeScript file, keeping signatures with their line numbers", () => {
+  const text = printed(tsSource);
+  expect(text).toContain("1: import { a }");
+  expect(text).toContain("6: export function load(path: string): string {");
+  expect(text).toContain("… lines 7-20 elided");
+  expect(text).toContain("23:   return 1;");
+  expect(text).toContain("26:   size(): number {");
+  expect(text).toContain("… lines 27-38 elided");
+  expect(text).not.toContain("step3()");
+  expect(text).toContain("about load.");
+});
+
+it("outlines a printed Python file by indentation", () => {
+  const text = printed(pySource);
+  expect(text).toContain("3:     def size(self, x):");
+  expect(text).toContain("… lines 4-17 elided");
+  expect(text).toContain("19:         return 1");
+  expect(text).toContain("20: def load(path):");
+  expect(text).toContain("… lines 21-34 elided");
+  expect(text).not.toContain("step3()");
+});
+
+it("elides more at the aggressive level", () => {
+  const normal = printed(tsSource, "cat", "default");
+  const aggressive = printed(tsSource, "cat", "aggressive");
+  expect(aggressive).toContain("22: ");
+  expect(aggressive).not.toContain("return 1;");
+  expect(aggressive).not.toContain("about load.");
+  expect(aggressive).toContain("… lines 3-5 elided");
+  expect(aggressive.length).toBeLessThan(normal.length);
+});
+
+it("leaves short files, other programs and non-source output alone", () => {
+  const short = tsSource.split("\n").slice(0, 12).join("\n");
+  expect(printed(short)).not.toContain("elided");
+  expect(printed(tsSource, "grep")).not.toContain("elided");
+  expect(printed("plain text line\n".repeat(80))).not.toContain("elided");
+});

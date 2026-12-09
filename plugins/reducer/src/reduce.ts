@@ -1,3 +1,4 @@
+import { outline, PRINTERS, type OutlineLevel } from "./outline.ts";
 import { shapeOf } from "./shapes.ts";
 import type { ResultProjectionInput, ResultProjectionOutput } from "sypi/sdk/hooks";
 
@@ -32,6 +33,8 @@ export function reduce(
     readonly except?: readonly string[];
     /** When not empty, only these programs are reduced. */
     readonly only?: readonly string[];
+    /** How far a printed source file is outlined; defaults to `default`. */
+    readonly sourceOutlineLevel?: OutlineLevel;
   } = {},
 ): ResultProjectionOutput {
   if (
@@ -66,10 +69,16 @@ export function reduce(
     typeof value["stdout"] === "string" &&
     typeof value["stderr"] === "string"
   ) {
-    const shape = options.shapes === false ? undefined : shapeOf(value["stdout"], value["stderr"]);
+    const outlined =
+      PRINTERS.includes(input.program) && value["stderr"] === ""
+        ? outline(value["stdout"], options.sourceOutlineLevel ?? "default")
+        : undefined;
+    const shape =
+      options.shapes === false || outlined ? undefined : shapeOf(value["stdout"], value["stderr"]);
     const stderr = lines(value["stderr"]);
     const stdout = lines(value["stdout"]);
-    if (shape) {
+    if (outlined) text = prefix(`source outline:\n${outlined.join("\n")}`, body);
+    else if (shape) {
       // The shape leads; diagnostics it already names are not repeated.
       const named = new Set(shape.lines.map((line) => line.trim()));
       const fresh = (rows: readonly string[]) =>

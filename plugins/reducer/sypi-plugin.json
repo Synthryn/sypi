@@ -147,6 +147,14 @@
       "help": "Comma-separated program names. When set, other programs' output is not reduced.",
       "default": "",
       "maxLength": 1024
+    },
+    {
+      "id": "sourceOutlineLevel",
+      "kind": "choice",
+      "label": "Source file outline",
+      "help": "How much of a source file printed by cat, head, sed or bat is outlined: default keeps signatures and short bodies, aggressive elides every body and long comment blocks. Elided lines are named so they can be paged from the full output.",
+      "choices": ["default", "aggressive"],
+      "default": "default"
     }
   ]
 }

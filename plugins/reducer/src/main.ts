@@ -13,6 +13,7 @@ import type { ContributionMode } from "sypi/sdk/contributions";
 import { isResultProjectionInput } from "sypi/sdk/hooks";
 import { declarations } from "./declarations.ts";
 import { reduce } from "./reduce.ts";
+import type { OutlineLevel } from "./outline.ts";
 
 const names = (value: unknown) =>
   typeof value === "string"
@@ -21,7 +22,7 @@ const names = (value: unknown) =>
         .map((name) => name.trim())
         .filter(Boolean)
     : [];
-/** Package settings: `shapes` (on unless false) and the `except`/`only` program lists. */
+/** Package settings: `shapes` (on unless false), `sourceOutlineLevel` and the `except`/`only` program lists. */
 const options = (() => {
   let settings: Record<string, unknown> = {};
   try {
@@ -30,10 +31,13 @@ const options = (() => {
   } catch {
     // Unreadable settings keep the defaults.
   }
+  const sourceOutlineLevel: OutlineLevel =
+    settings["sourceOutlineLevel"] === "aggressive" ? "aggressive" : "default";
   return {
     shapes: settings["shapes"] !== false,
     except: names(settings["except"]),
     only: names(settings["only"]),
+    sourceOutlineLevel,
   };
 })();
 let serial = 0;
