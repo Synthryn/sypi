@@ -8,7 +8,10 @@ import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { actionLabel } from "../../../../../apps/sypi/src/features/tour/model.ts";
 import { folder, mount, PROBE, script } from "./harness.tsx";
-import { createPaneHost } from "../../../../../apps/sypi/src/features/panes/model.ts";
+import {
+  createPaneHost,
+  type PaneOwner,
+} from "../../../../../apps/sypi/src/features/panes/model.ts";
 
 let seq = 0;
 /** A session with one user and one assistant message, as the runtime would stream them. */
@@ -99,11 +102,13 @@ describe("package chords", () => {
   });
 });
 
+const OFFICIAL: PaneOwner = { id: "panes", builtin: true };
+
 describe("pane ownership", () => {
   it("ends only the turned-off package's terminals, even when another declares the same kind", async () => {
     const panes = host(true);
-    await panes.open("lazygit");
-    await panes.open("lazygit", undefined, undefined, "other");
+    await panes.open("lazygit", undefined, undefined, OFFICIAL);
+    await panes.open("lazygit", undefined, undefined, { id: "other", builtin: false });
     expect(ids(panes)).toEqual(["lazygit", "other/lazygit"]);
     panes.closeOwner("other");
     expect(ids(panes)).toEqual(["lazygit"]);
@@ -113,9 +118,12 @@ describe("pane ownership", () => {
 
   it("gives the built-in lazygit program to the official package only", async () => {
     const panes = host();
-    const refused = await panes.open("lazygit", undefined, undefined, "other");
+    const refused = await panes.open("lazygit", undefined, undefined, {
+      id: "other",
+      builtin: false,
+    });
     expect(refused).toMatchObject({ ok: false, reason: expect.stringContaining("panes.programs") });
     expect(ids(panes)).toEqual([]);
-    expect(await panes.open("lazygit")).toEqual({ ok: true });
+    expect(await panes.open("lazygit", undefined, undefined, OFFICIAL)).toEqual({ ok: true });
   });
 });

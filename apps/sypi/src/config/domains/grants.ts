@@ -196,8 +196,8 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   ],
   unattendedDefaultPackages: [
     "Default packages",
-    "local:sypi-scheduler/scheduler, local:sypi-heartbeat/heartbeat",
-    "Comma-separated origin/id of the packages preselected when you switch to pre-approved.",
+    "",
+    "Comma-separated origin/id of the packages preselected when you switch to pre-approved, e.g. local:sypi-example/tool.",
   ],
   unattendedPackageAllow: [
     "Allow package button",

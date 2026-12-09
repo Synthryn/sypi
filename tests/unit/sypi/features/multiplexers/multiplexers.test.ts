@@ -10,7 +10,10 @@ import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts"
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
-import { createPaneHost } from "../../../../../apps/sypi/src/features/panes/model.ts";
+import {
+  createPaneHost,
+  type PaneOwner,
+} from "../../../../../apps/sypi/src/features/panes/model.ts";
 import type { Env } from "../../../../../apps/sypi/src/features/multiplexers/drivers.ts";
 import {
   multiplexersFeature,
@@ -148,6 +151,8 @@ describe("routing by setting", () => {
   });
 });
 
+const OFFICIAL: PaneOwner = { id: "panes", builtin: true };
+
 describe("lazygit and Neovim in the pane host", () => {
   function host(values: Values, fail: readonly string[] = []) {
     const f = fakes(["tmux"], { "split-window": "%9\n" }, fail);
@@ -165,24 +170,27 @@ describe("lazygit and Neovim in the pane host", () => {
 
   it("auto opens it as a tmux pane and keeps the embedded area empty", async () => {
     const { panes, calls } = host({});
-    expect(await panes.open("lazygit")).toEqual({ ok: true });
+    expect(await panes.open("lazygit", undefined, undefined, OFFICIAL)).toEqual({ ok: true });
     expect(calls()[0]).toContain("tmux|split-window|-h");
     expect(panes.store.get().panes).toEqual([]);
   });
 
   it("off keeps the embedded pane", async () => {
     const { panes, calls } = host({ multiplexers: { panes: "off" } });
-    await panes.open("lazygit");
+    await panes.open("lazygit", undefined, undefined, OFFICIAL);
     expect(calls()).toEqual([]);
     expect(panes.store.get().panes.map((pane) => pane.id)).toEqual(["lazygit"]);
   });
 
   it("auto falls back to the embedded pane when the multiplexer fails, on reports the failure", async () => {
     const auto = host({}, ["tmux"]);
-    expect(await auto.panes.open("lazygit")).toEqual({ ok: true });
+    expect(await auto.panes.open("lazygit", undefined, undefined, OFFICIAL)).toEqual({ ok: true });
     expect(auto.panes.store.get().panes).toHaveLength(1);
     const forced = host({ multiplexers: { panes: "on" } }, ["tmux"]);
-    expect(await forced.panes.open("lazygit")).toEqual({ ok: false, reason: "boom" });
+    expect(await forced.panes.open("lazygit", undefined, undefined, OFFICIAL)).toEqual({
+      ok: false,
+      reason: "boom",
+    });
     expect(forced.panes.store.get().panes).toEqual([]);
   });
 });

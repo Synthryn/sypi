@@ -29,4 +29,20 @@ describe("composer.doubleEscape", () => {
       await view.unmount();
     }
   });
+
+  it("runs the rewind command of whichever package provides one", async () => {
+    const { view, actions } = await mount({ composer: { doubleEscape: "rewind" } });
+    const opened: string[] = [];
+    actions.provide({
+      id: "plugin.command.some-package.rewind",
+      title: "Rewind",
+      run: () => void opened.push("rewind"),
+    });
+    try {
+      await view.user.keyboard("{Escape}{Escape}");
+      expect(opened).toEqual(["rewind"]);
+    } finally {
+      await view.unmount();
+    }
+  });
 });

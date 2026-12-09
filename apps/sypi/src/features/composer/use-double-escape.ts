@@ -2,7 +2,6 @@ import { useRef } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { SESSION_TREE } from "../fork/index.tsx";
-import { commandActionId } from "../plugin-views/commands.ts";
 
 /**
  * Two Escape presses within `composer.doubleEscapeMs` while `idle` (an empty composer, nothing
@@ -25,8 +24,12 @@ export function useDoubleEscape(
     const twice = now - last.current <= config.doubleEscapeMs;
     last.current = twice ? 0 : now;
     if (!twice) return false;
+    // Whichever package supplies a `rewind` command; none installed means the run is refused.
     const target =
-      config.doubleEscape === "tree" ? SESSION_TREE : commandActionId("checkpoints", "rewind");
+      config.doubleEscape === "tree"
+        ? SESSION_TREE
+        : (actions.list().find(({ id }) => /^plugin\.command\..+\.rewind$/u.test(id))?.id ??
+          "rewind");
     void (async () => {
       const result = await actions.run(target);
       if (!result.ok) refuse(result.reason);

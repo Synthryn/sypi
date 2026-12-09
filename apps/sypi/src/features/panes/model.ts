@@ -25,6 +25,8 @@ export interface PaneInstance {
   readonly kind: string;
   /** The package that opened it: only it may close or restart the pane, and turning it off ends the pane. */
   readonly owner: string;
+  /** Whether the owner got the built-in programs; a restart keeps it. */
+  readonly builtin: boolean;
   /** The file an nvim pane opened. */
   readonly path: string | undefined;
   readonly title: string;
@@ -45,8 +47,11 @@ export interface PaneState {
   readonly focusSeq: number;
 }
 
-/** The package that ships the built-in `lazygit` and `nvim` programs. */
-export const OFFICIAL_PANES = "panes";
+/** The package opening a pane; `builtin` gives it the built-in `lazygit` and `nvim` programs. */
+export interface PaneOwner {
+  readonly id: string;
+  readonly builtin: boolean;
+}
 export const PANES_FULLSCREEN = "panes.fullscreen";
 export const PANES_LAZYGIT = "panes.lazygit.open";
 export const PANES_NVIM = "panes.nvim.open";
@@ -78,13 +83,13 @@ export interface PaneHost {
   readonly store: Store<PaneState>;
   /**
    * `line` puts Neovim's cursor there when it starts on `path`. `owner` is the package opening it;
-   * only the official one gets the built-in programs. A multiplexer pane resolves asynchronously.
+   * only one marked `builtin` gets the built-in programs. A multiplexer pane resolves asynchronously.
    */
   open(
     kind: string,
-    path?: string,
-    line?: number,
-    owner?: string,
+    path: string | undefined,
+    line: number | undefined,
+    owner: PaneOwner,
   ): ActionResult | Promise<ActionResult>;
   close(id: string): void;
   /** Runs an exited pane's program again in the same tab. */
@@ -175,7 +180,7 @@ export function createPaneHost(deps: {
 
   const embed = (
     kind: string,
-    owner: string,
+    owner: PaneOwner,
     path: string | undefined,
     id: string,
     launch: Launch,
@@ -191,7 +196,8 @@ export function createPaneHost(deps: {
     const pane: PaneInstance = {
       id,
       kind,
-      owner,
+      owner: owner.id,
+      builtin: owner.builtin,
       path,
       ...launch,
       run,
@@ -211,9 +217,9 @@ export function createPaneHost(deps: {
 
   const host: PaneHost = {
     store,
-    open(kind, path, line, owner = OFFICIAL_PANES) {
+    open(kind, path, line, owner) {
       const { panes, environment } = config.get();
-      const cfg = kindConfig(panes, kind, owner === OFFICIAL_PANES);
+      const cfg = kindConfig(panes, kind, owner.builtin);
       // The program is the person's setting; a kind they never set up runs nothing.
       if (cfg === undefined)
         return { ok: false, reason: `No program is set for "${kind}"; add it to panes.programs.` };
@@ -221,7 +227,7 @@ export function createPaneHost(deps: {
       const launch = launchFrom(cfg, workspace, kind, path, line);
       const { cwd } = launch;
       // Two packages may declare the same kind; each gets its own tab.
-      const tab = owner === OFFICIAL_PANES ? kind : `${owner}/${kind}`;
+      const tab = owner.builtin ? kind : `${owner.id}/${kind}`;
       const id = path === undefined ? tab : `${tab}:${path}`;
       const route = mux?.route(environment.multiplexers.panes);
       const missing = findExecutable(cfg.command, cwd)
@@ -276,7 +282,8 @@ export function createPaneHost(deps: {
     },
     restart(id) {
       const pane = store.get().panes.find((other) => other.id === id);
-      if (pane?.exit !== undefined) void host.open(pane.kind, pane.path, undefined, pane.owner);
+      if (pane?.exit !== undefined)
+        void host.open(pane.kind, pane.path, undefined, { id: pane.owner, builtin: pane.builtin });
     },
     exited(id, run, exit) {
       const current = store.get().panes.find((pane) => pane.id === id);

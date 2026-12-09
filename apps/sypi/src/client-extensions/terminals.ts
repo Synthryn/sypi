@@ -42,6 +42,8 @@ export function createSharedTerminals(): SharedTerminals {
         if (surface === undefined) throw new Error("the terminal surface is closed");
         return surface.host;
       };
+      // Only the bundled terminal-panes module brings the built-in programs.
+      const builtin = declared.module === "terminal-panes";
       const kinds = declared.terminals.map((terminal) => terminal.id);
       const mine = (id: string): boolean =>
         host()
@@ -56,7 +58,7 @@ export function createSharedTerminals(): SharedTerminals {
             if (!kinds.includes(id))
               return { ok: false, reason: `no terminal "${id}" is declared` };
             // The program is the person's own setting for this kind; the package only names it.
-            return host().open(id, target?.path, target?.line, owner);
+            return host().open(id, target?.path, target?.line, { id: owner, builtin });
           },
           active() {
             const active = host().store.get().active;

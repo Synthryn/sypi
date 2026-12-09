@@ -212,7 +212,11 @@ describe("effective grants", () => {
 
   it("scheduled runs stay read only until pre-approved, then follow the grants the person allows", async () => {
     const source = inMemoryGrants({ profile: "main", grants: [FILE, COMMAND] });
-    const m = await mount(source);
+    const m = await mount(source, {
+      grants: {
+        unattendedDefaultPackages: "local:sypi-scheduler/scheduler, local:sypi-heartbeat/heartbeat",
+      },
+    });
     expect(await source.unattended("main")).toEqual({
       ok: true,
       value: { mode: "read-only", grantIds: [] },
@@ -232,7 +236,7 @@ describe("effective grants", () => {
       },
     });
     expect(m.view.frame()).toContain("Stop allowing src/note");
-    // The official scheduler and heartbeat are preselected, and the list is editable.
+    // The packages the setting names are preselected, and the list is editable.
     expect(m.view.frame()).toContain("Stop allowing scheduler");
     await press(m, /Stop allowing heartbeat/u);
     expect(await source.unattended("main")).toMatchObject({
