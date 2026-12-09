@@ -57,13 +57,19 @@ const skillsPreviewLines = intSetting({
 });
 
 /** Skill folders other setups keep: workspace-relative, or under the home folder when they start with `~/`. */
-const SOURCE_FOLDERS = [".claude/skills", "~/.claude/skills", "~/.agents/skills"] as const;
+const SOURCE_FOLDERS = [
+  ".claude/skills",
+  ".codex/skills",
+  ".opencode/skills",
+  "~/.claude/skills",
+  "~/.agents/skills",
+] as const;
 export const skillsSources = switchSetting({
   id: "skills.sources",
   folders: SOURCE_FOLDERS,
   on: false,
   description:
-    "Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots.",
+    "Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots.",
   ui: { tab: "Skills", group: "Skills", label: "Skill sources" },
 });
 

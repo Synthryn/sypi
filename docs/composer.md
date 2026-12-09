@@ -75,8 +75,8 @@ An `@path` to an image attaches the image when the prompt is sent (`images.attac
 
 `$` completes the names of the skills found under `composer.skillRoots` (comma-separated folders,
 each holding one folder per skill with a `SKILL.md`; relative paths start at the workspace; default
-`.agents/skills`). `skills.sources` adds the folders you tick from a fixed list: `.claude/skills`
-(this workspace), `~/.claude/skills` and `~/.agents/skills` (your home folder); all are off until
+`.agents/skills`). `skills.sources` adds the folders you tick from a fixed list: `.claude/skills`,
+`.codex/skills`, `.opencode/skills` (this workspace), `~/.claude/skills` and `~/.agents/skills` (your home folder); all are off until
 chosen, and a chosen folder comes after `composer.skillRoots`. It is one table setting on the
 **Skills** page, edited as `{".claude/skills": true}`; other names are refused. Which skills a session may use is chosen per profile on the **Skills** page of
 the settings, not per prompt.
@@ -139,7 +139,7 @@ in one message of about 1 MiB, so the runtime refuses more than 675 000 bytes in
 extensions that count as images are `images.extensions` (`png jpg jpeg gif webp`). A model that
 does not read images refuses them with a message naming `/model`; when the provider does not say,
 `images.unknownVision` decides (`send` or `refuse`). `images.block` (off) refuses every prompt
-that carries an image. With `images.autoResize` on, an image whose
+that carries an image. With `images.autoResize` on (default), an image whose
 longest side is over `images.resizeMaxDimension` (1568 pixels), or whose file is over
 `images.maxBytes`, is shrunk to a JPEG of `images.resizeQuality` (80) with the machine's own
 `sips`, `magick` or `convert` before it is attached, and images up to 25 MB are read for that; an

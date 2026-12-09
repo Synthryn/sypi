@@ -158,7 +158,7 @@ long an extension's tool call may run unless its package has a longer budget,
 
 A skill is a folder with a `SKILL.md`. The runtime discovers skills in the declared roots (the
 composer's `$` completes them from `composer.skillRoots`, default `.agents/skills`, relative to the
-workspace; `skills.sources` ticks `.claude/skills`, `~/.claude/skills` and `~/.agents/skills` on top) and a profile enables the ones it wants; the **Skills** page (`skills.open`) lists them
+workspace; `skills.sources` ticks `.claude/skills`, `.codex/skills`, `.opencode/skills`, `~/.claude/skills` and `~/.agents/skills` on top) and a profile enables the ones it wants; the **Skills** page (`skills.open`) lists them
 with their path and a preview (`skills.showPath`, `skills.previewLines`). A skill's metadata
 grants no tool authority.
 
