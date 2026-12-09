@@ -24,13 +24,22 @@ const closeSettings = async (app) => {
   await app.clickId("button-close");
   await app.waitId("composer-input");
 };
-/** Searches settings for `query` and moves onto the `nth` hit (0 is the first). */
+/**
+ * Searches settings for `query` and moves onto the `nth` hit (0 is the first), the one labelled
+ * `query`. The page takes a while to filter a few thousand settings per key, so each step waits
+ * for its proof: the field holds the whole query, then the selected row is the hit.
+ */
 const search = async (app, query, nth = 0) => {
   await app.clickId("settings-search");
   for (let i = 0; i < 30; i += 1) await app.press("Backspace");
   await app.type(query);
-  await app.expectStable(undefined, { ms: 400 });
+  await app.waitFor((screen) => screen.text.some((l) => l.includes(`⌕ ${query}`)), {
+    timeoutMs: 15000,
+  });
   for (let i = 0; i < nth; i += 1) await app.press("Down");
+  await app.waitFor((screen) => screen.text.some((l) => l.trim().startsWith(`❯ ${query}`)), {
+    timeoutMs: 15000,
+  });
 };
 
 /** Opens the selected choice row and picks the option `steps` below the current one. */
@@ -57,6 +66,10 @@ export default [
           async () => {
             await openSettings(app);
             await gotoTab(app, "Grants");
+            // The card is blank until the grants load; its title also reads as a value in the Text rows.
+            await app.waitId("segment-scheduled-and-heartbeat-runs-read-only", {
+              timeoutMs: 20000,
+            });
             await scrollTo(app, "Scheduled and heartbeat runs");
             expect(!(await app.text()).includes("Warning: with"), "warning shown at rest");
             await app.tap("Pre-approved");
