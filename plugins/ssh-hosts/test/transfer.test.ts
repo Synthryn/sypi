@@ -184,6 +184,28 @@ describe("transfer rules", () => {
     ).toBeDefined();
   });
 
+  it("kills scp while it keeps writing past the cap and leaves no .part or target", async () => {
+    const dir = { "/tmp": { kind: "dir" as const, size: 0 } };
+    const args = { localPath: "/tmp/b", remotePath: "/srv/b" };
+    const d = deps({ remote: ok("12\n"), local: dir });
+    // A remote that lied about its size: writes 256 KiB every 5 ms, forever unless killed.
+    d.fake.scp = async (argv, stop) => {
+      const temp = argv.at(-1) as string;
+      let size = 0;
+      while (!(stop as AbortSignal).aborted && size < 1024 * 1024 * 1024) {
+        size += 256 * 1024;
+        d.local[temp] = { kind: "file", size };
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      return ok("", stop?.aborted ? null : 0);
+    };
+    const started = Date.now();
+    const outcome = await run("download", args, d, { maxTransferMb: 1 });
+    expect(outcome.refusal).toMatch(/cap of 1048576 bytes/u);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(names(d)).toEqual(["/tmp"]);
+  });
+
   it("replaces an existing local file only when the user confirms, keeping the old one until then", async () => {
     const local = {
       "/tmp": { kind: "dir" as const, size: 0 },

@@ -13,8 +13,8 @@ export type Direction = "upload" | "download";
 export interface TransferDeps {
   /** One remote shell command over ssh. */
   ssh(remote: string): Promise<RunResult>;
-  /** The system scp with exactly these arguments. */
-  scp(argv: string[]): Promise<RunResult>;
+  /** The system scp with exactly these arguments; `stop` kills it. */
+  scp(argv: string[], stop?: AbortSignal): Promise<RunResult>;
   /** What a local path is, with its size; undefined when nothing is there. */
   stat(path: string): { kind: "file" | "dir" | "other"; size: number } | undefined;
   /** Moves a local file over `to`, replacing it in one step. */
@@ -33,6 +33,7 @@ export interface TransferOutcome {
 }
 
 const MIB = 1024 * 1024;
+const WATCH_MS = 50;
 const refuse = (refusal: string): TransferOutcome => ({ refusal, bytes: 0 });
 const hasParent = (path: string) => path.split(/[\\/]/u).includes("..");
 const dirOf = (path: string) => path.slice(0, Math.max(1, path.lastIndexOf("/")));
@@ -132,10 +133,24 @@ export async function transfer(
   if (existing !== undefined && !(await ask("Replace the local file?", `${local} already exists.`)))
     return declined(local);
 
-  // The remote size above can be stale or wrong: the cap is enforced on what actually arrived.
+  // The remote size above can be stale or wrong: the cap is enforced on what actually arrived,
+  // and scp is stopped as soon as its temp file outgrows the cap so a lying remote cannot fill the disk.
   const temp = `${local}.${randomUUID().slice(0, 8)}.part`;
-  const result = await deps.scp(scpArgs(host, settings, direction, temp, remote, home));
+  const stop = new AbortController();
+  const watch = setInterval(() => {
+    if ((deps.stat(temp)?.size ?? 0) > cap) stop.abort();
+  }, WATCH_MS);
+  let result: RunResult;
+  try {
+    result = await deps.scp(scpArgs(host, settings, direction, temp, remote, home), stop.signal);
+  } finally {
+    clearInterval(watch);
+  }
   const got = deps.stat(temp);
+  if (stop.signal.aborted) {
+    if (got !== undefined) deps.remove(temp);
+    return refuse(`Download exceeded the transfer cap of ${cap} bytes (maxTransferMb); stopped.`);
+  }
   if (result.exitCode !== 0 || got?.kind !== "file") {
     if (got !== undefined) deps.remove(temp);
     return { result, bytes: 0 };

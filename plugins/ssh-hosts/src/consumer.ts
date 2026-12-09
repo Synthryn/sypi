@@ -536,13 +536,11 @@ export class SshConsumer {
     const outcome = await transfer(direction, args, host, settings, this.home, {
       ssh: (remote) =>
         runSsh(host, settings, remote, options(64, Math.min(settings.execTimeout, available))),
-      scp: (argv) =>
-        runProgram(
-          settings.scpPath,
-          argv,
-          settings,
-          options(0, Math.min(settings.maxTimeout, available)),
-        ),
+      scp: (argv, stop) =>
+        runProgram(settings.scpPath, argv, settings, {
+          ...options(0, Math.min(settings.maxTimeout, available)),
+          signal: AbortSignal.any([stop, signal].filter((s) => s !== undefined)),
+        }),
       stat: (path) => {
         try {
           const info = statSync(path);

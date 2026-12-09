@@ -72,7 +72,9 @@ model cannot answer it, and declining refuses the transfer. A transfer is refuse
 moves when the remote path has spaces, shell or glob characters or control characters, when the
 local path is not absolute, when the source is missing or not a regular file, or when the file is larger than
 `maxTransferMb`. scp runs in SFTP mode (`-s`, OpenSSH 8.7 or newer; older scp fails). A download goes to a
-temp file beside the target, is size-checked on the bytes received, then renamed into place.
+temp file beside the target, is size-checked on the bytes received (scp is killed and the temp file
+deleted as soon as it outgrows the cap), then renamed into place. An upload checks the local size
+before the file is read, so a file that grows during the transfer is not re-checked.
 
 ## Settings
 
