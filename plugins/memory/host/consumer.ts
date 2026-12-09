@@ -22,9 +22,9 @@ import { Publisher, textNode } from "./panel.ts";
 import { AutoMemory } from "./auto-memory.ts";
 import { AutoLearn } from "./auto-learn.ts";
 import { AutoSummarize } from "./auto-summarize.ts";
-import { ProjectMemory } from "./project.ts";
+import { ProjectMemory, projectKey } from "./project.ts";
 import { AutoRecall, type Outcome } from "./auto-recall.ts";
-import { Recall, type Fits, type Output, type Port } from "./recall.ts";
+import { inScope, Recall, type Fits, type Output, type Port } from "./recall.ts";
 import { AUTO_PHASES } from "./declarations.ts";
 import { Reflection } from "./reflect.ts";
 import { settings, type Settings } from "./settings.ts";
@@ -58,6 +58,7 @@ export class MemoryConsumer implements Port {
   private readonly autoSummarize: AutoSummarize;
   private readonly project: ProjectMemory;
   private readonly reflection: Reflection;
+  readonly projectId: string;
   constructor(
     readonly instance: PluginHostInstance,
     private readonly request: Request,
@@ -74,6 +75,7 @@ export class MemoryConsumer implements Port {
     this.autoLearn = new AutoLearn(this);
     this.autoSummarize = new AutoSummarize(this);
     this.project = new ProjectMemory(this, workspace);
+    this.projectId = projectKey(workspace);
     this.reflection = new Reflection(this, this.recall);
   }
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
@@ -116,12 +118,14 @@ export class MemoryConsumer implements Port {
       id?: string;
       text?: string;
       source?: string;
+      global?: boolean;
       query?: string;
       limit?: number;
       arguments?: { text?: string; after?: string } | null;
     };
     let action: MemoryAction;
     let kept: MemoryRecord["writtenBy"] | undefined;
+    let project: string | undefined;
     if (handlerId === "memory-list") {
       const after = args?.arguments?.after ?? null;
       if (after !== null && !snapshot.records.some((record) => record.id === after))
@@ -132,7 +136,9 @@ export class MemoryConsumer implements Port {
         afterId: after,
         limit: LIST_PAGE,
       };
-    } else if (handlerId === "memory.write")
+    } else if (handlerId === "memory.write") {
+      if (args?.global !== true && (await this.settings(occurrenceId, scope)).scope === "project")
+        project = this.projectId;
       action = {
         kind: "write",
         expectedRevision: snapshot.revision,
@@ -142,7 +148,7 @@ export class MemoryConsumer implements Port {
           source: { kind: "artifact", label: args?.source as string, reference: scope.operationId },
         },
       };
-    else if (handlerId === "memory.read") action = { kind: "read", id: args?.id as string };
+    } else if (handlerId === "memory.read") action = { kind: "read", id: args?.id as string };
     else if (handlerId === "memory.search")
       action = { kind: "retrieve", query: args?.query as string, limit: args?.limit as number };
     else if (handlerId === "memory-update") {
@@ -181,6 +187,7 @@ export class MemoryConsumer implements Port {
             generation: this.instance.generation,
             writtenAt: Date.now(),
             sessionId: scope.sessionId,
+            ...(project === undefined ? {} : { project }),
           },
         });
       records.sort((a, b) => compareMemoryIds(a.id, b.id));
@@ -240,14 +247,28 @@ export class MemoryConsumer implements Port {
           ? { kind: "written", id: action.record.id }
           : { kind: "deleted", id: action.id, existed: records.length !== snapshot.records.length };
     } else {
+      // Search, like recall, leaves out other projects' memories; read by id and listing do not.
+      const shown =
+        action.kind === "retrieve"
+          ? {
+              ...snapshot,
+              records: [
+                ...inScope(
+                  snapshot.records,
+                  await this.settings(occurrenceId, scope),
+                  this.projectId,
+                ),
+              ],
+            }
+          : snapshot;
       if (action.kind === "retrieve")
-        action.limit = Math.min(action.limit, Math.max(1, snapshot.records.length));
-      result = selectMemoryObservation(snapshot, { requestId: occurrenceId, action }, policy);
+        action.limit = Math.min(action.limit, Math.max(1, shown.records.length));
+      result = selectMemoryObservation(shown, { requestId: occurrenceId, action }, policy);
       // Bound the serialized string AND its actual plugin.invoke response envelope.
       if (action.kind === "retrieve") {
         while (!fitsOutput({ result: JSON.stringify(result) }) && action.limit > 1) {
           action.limit--;
-          result = selectMemoryObservation(snapshot, { requestId: occurrenceId, action }, policy);
+          result = selectMemoryObservation(shown, { requestId: occurrenceId, action }, policy);
         }
       }
     }

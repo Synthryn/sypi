@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rank, tokenize } from "../host/rank.ts";
-import { fakeHost, type Parsed } from "./fake-host.ts";
+import { fakeHost, type FakeHost, type Parsed } from "./fake-host.ts";
 
 const DAY = 86_400_000;
 const START = Date.parse("2026-01-01T00:00:00Z");
@@ -19,6 +19,8 @@ interface Hit {
 /** The recall tool's result list; the tests assert each field they read. */
 const hits = (recalled: Parsed) => recalled["results"] as Hit[];
 const ids = (recalled: Parsed) => hits(recalled).map(({ id }) => id);
+const searched = async (host: FakeHost) =>
+  JSON.stringify(await host.call("memory.search", { query: "database port", limit: 8 }));
 const age = (days: number) => vi.setSystemTime(START + days * DAY);
 
 it("tokenizes words, folds plurals and drops filler", () => {
@@ -133,4 +135,29 @@ it("rank is pure: an empty query or store ranks nothing", () => {
   const settings = { recencyWeight: 0.5, recencyHalfLifeDays: 30, pinBoost: 0.5 };
   expect(rank([], "anything", settings, new Set(), START)).toEqual([]);
   expect(rank([], "the of", settings, new Set(), START)).toEqual([]);
+});
+
+it("project scope keeps a memory to the workspace it was saved in unless it is global; profile scope shows all", async () => {
+  const state = new Map<string, { revision: string; value: unknown }>();
+  const here = fakeHost({ state, workspace: "/work/a" });
+  await here.save("port-a", "The database port here is 5432");
+  await here.call("memory.write", {
+    id: "port-all",
+    text: "Every database port is firewalled",
+    source: "chat",
+    global: true,
+  });
+  const recalled = async (host: FakeHost) =>
+    ids(await host.call("memory.recall", { query: "database port" })).toSorted();
+  expect(await recalled(here)).toEqual(["port-a", "port-all"]);
+  const elsewhere = fakeHost({ state, workspace: "/work/b" });
+  expect(await recalled(elsewhere)).toEqual(["port-all"]);
+  expect(await searched(elsewhere)).not.toContain('"id":"port-a"');
+  // Reading by id still works anywhere.
+  expect(await elsewhere.call("memory.read", { id: "port-a" })).toMatchObject({
+    value: { kind: "read" },
+  });
+  const everywhere = fakeHost({ state, workspace: "/work/b", config: { scope: "profile" } });
+  expect(await recalled(everywhere)).toEqual(["port-a", "port-all"]);
+  expect(await searched(everywhere)).toContain('"id":"port-a"');
 });

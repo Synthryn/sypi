@@ -4,6 +4,8 @@ import type { RankSettings } from "./rank.ts";
 export interface Settings extends RankSettings {
   /** Inject the best-matching memories into each request. */
   readonly autoRecall: boolean;
+  /** `project`: memories saved in one project are recalled only there; `profile`: everywhere. */
+  readonly scope: "project" | "profile";
   /** Most memories auto-recall injects. */
   readonly recallTopK: number;
   /** Estimated tokens (4 bytes each) the injected memories may take together. */
@@ -18,6 +20,8 @@ export interface Settings extends RankSettings {
   readonly autoLearn: boolean;
   /** After each finished turn, save a short note of it (ids starting `auto-`). */
   readonly autoRetain: boolean;
+  /** Finished turns one automatic note covers; 1 saves a note after every turn. */
+  readonly autoRetainEvery: number;
   /** Most automatic notes kept; the oldest are removed first, never a note saved on purpose. */
   readonly autoRetainMax: number;
   /** At the first finished run after a start, summarize recent past sessions into memories. */
@@ -38,6 +42,7 @@ export interface Settings extends RankSettings {
 
 export const DEFAULTS: Settings = {
   autoRecall: false,
+  scope: "project",
   recallTopK: 3,
   recallTokenBudget: 300,
   recallContextMessages: 1,
@@ -48,6 +53,7 @@ export const DEFAULTS: Settings = {
   pinBoost: 0.5,
   autoLearn: false,
   autoRetain: false,
+  autoRetainEvery: 1,
   autoRetainMax: 20,
   autoSummarize: false,
   autoSummarizeMax: 3,
@@ -82,6 +88,9 @@ export function settings(value: unknown): Settings {
     autoRecall: pick("autoRecall", (v) =>
       typeof v === "boolean" ? v : bad("autoRecall must be true or false"),
     ),
+    scope: pick("scope", (v) =>
+      v === "project" || v === "profile" ? v : bad('scope must be "project" or "profile"'),
+    ),
     recallTopK: pick("recallTopK", (v) => range(v, "recallTopK", 1, 8, true)),
     recallTokenBudget: pick("recallTokenBudget", (v) =>
       range(v, "recallTokenBudget", 50, 1800, true),
@@ -104,6 +113,7 @@ export function settings(value: unknown): Settings {
     autoRetain: pick("autoRetain", (v) =>
       typeof v === "boolean" ? v : bad("autoRetain must be true or false"),
     ),
+    autoRetainEvery: pick("autoRetainEvery", (v) => range(v, "autoRetainEvery", 1, 20, true)),
     autoRetainMax: pick("autoRetainMax", (v) => range(v, "autoRetainMax", 1, 64, true)),
     autoSummarize: pick("autoSummarize", (v) =>
       typeof v === "boolean" ? v : bad("autoSummarize must be true or false"),

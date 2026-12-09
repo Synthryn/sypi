@@ -81,13 +81,13 @@
     {
       "kind": "tool",
       "contributionId": "memory.write",
-      "description": "Store or replace profile memory with source provenance",
+      "description": "Store or replace profile memory with source provenance. Save durable facts (decisions, preferences, project conventions), not task progress or secrets. Memories stay with this project unless global is true",
       "handler": {
         "id": "memory.write",
-        "inputContract": "memory.write.input.v1",
+        "inputContract": "memory.write.input.v2",
         "outputContract": "memory.result.v1"
       },
-      "inputSchemaRevision": "memory.write.input.v1",
+      "inputSchemaRevision": "memory.write.input.v2",
       "outputSchemaRevision": "memory.result.v1",
       "inputSchema": {
         "type": "object",
@@ -104,6 +104,9 @@
           "source": {
             "type": "string",
             "maxLength": 1024
+          },
+          "global": {
+            "type": "boolean"
           }
         },
         "required": ["id", "text", "source"],
@@ -210,7 +213,7 @@
     {
       "kind": "tool",
       "contributionId": "memory.recall",
-      "description": "Rank this profile's memories against a natural-language query (word relevance, recency and pins) and return the best matches with scores and provenance",
+      "description": "Rank this profile's memories against a natural-language query (word relevance, recency and pins) and return the best matches with scores and provenance. Use it before answering about past sessions or the user's preferences",
       "handler": {
         "id": "memory.recall",
         "inputContract": "memory.recall.input.v1",
@@ -507,6 +510,14 @@
   ],
   "settings": [
     {
+      "id": "scope",
+      "kind": "choice",
+      "label": "Memory scope",
+      "help": "project: memories saved in a workspace are recalled and searched only there (memories saved as global, and older ones, show everywhere). profile: every memory shows in every project.",
+      "choices": ["project", "profile"],
+      "default": "project"
+    },
+    {
       "id": "autoLearn",
       "kind": "boolean",
       "label": "Save lessons when a run ends",
@@ -519,6 +530,15 @@
       "label": "Save a note after each turn",
       "help": "After each finished turn, saves a short note of what was asked and done as a memory (id starting auto-). The text of that turn is stored in this profile's memory.",
       "default": false
+    },
+    {
+      "id": "autoRetainEvery",
+      "kind": "integer",
+      "label": "Turns per automatic note",
+      "help": "How many finished turns one automatic note covers. 1 saves a note after every turn; higher values save fewer notes, each naming the asks since the last one.",
+      "min": 1,
+      "max": 20,
+      "default": 1
     },
     {
       "id": "autoRetainMax",

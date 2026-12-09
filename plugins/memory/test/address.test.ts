@@ -50,7 +50,7 @@ it("changes nothing in the store", async () => {
 it("pages a memory list larger than one host string and rebuilds it from the continuations", async () => {
   const host = fakeHost();
   for (let i = 0; i < 128; i++)
-    await host.save(`memory-${i}`, `fact ${i} é ${"x".repeat(150)}`, "notes");
+    await host.save(`memory-${i}`, `fact ${i} é ${"x".repeat(110)}`, "notes");
   let rebuilt = "";
   let query = "";
   let pages = 0;

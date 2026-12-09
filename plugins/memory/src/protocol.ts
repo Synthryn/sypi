@@ -14,6 +14,8 @@ export type MemoryRecord = {
     /** When it was written (ms since the epoch) and in which session; absent on older records. */
     writtenAt?: number;
     sessionId?: Id;
+    /** The project (hashed workspace) it was saved in; absent means it is shown in every project. */
+    project?: Id;
   };
 };
 export type ReadAction = { kind: "read"; id: Id };
@@ -141,6 +143,7 @@ function recordInput(value: unknown, complete: boolean) {
       "packageDigest",
       "generation",
       ...(stamped ? ["writtenAt", "sessionId"] : []),
+      ...(Object.hasOwn(written as object, "project") ? ["project"] : []),
     ]);
     const { writtenAt, ...ids } = provenance;
     Object.values(ids).forEach(validateId);

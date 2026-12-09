@@ -5,7 +5,7 @@ import {
   type PluginHostScope,
 } from "sypi/sdk/host";
 import { rank } from "./rank.ts";
-import { refused, type Fits, type Output, type Port, type Recall } from "./recall.ts";
+import { inScope, refused, type Fits, type Output, type Port, type Recall } from "./recall.ts";
 
 const KEY = "reflect-proposal";
 const MAX_SUMMARY = 2000;
@@ -97,7 +97,11 @@ export class Reflection {
     ask: Ask,
   ): Promise<Output> {
     const config = await this.port.settings(occurrenceId, scope);
-    const { records } = await this.port.load(occurrenceId);
+    const records = inScope(
+      (await this.port.load(occurrenceId)).records,
+      config,
+      this.port.projectId,
+    );
     const newest = records
       .toSorted((a, b) => (b.writtenBy.writtenAt ?? 0) - (a.writtenBy.writtenAt ?? 0))
       .at(0);

@@ -1,4 +1,5 @@
 import type { PluginHostJson, PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { MemoryRecord } from "../src/protocol.ts";
 import type { MemorySnapshot } from "./state-model.ts";
 import type { Effect, Publisher } from "./panel.ts";
 import { rank } from "./rank.ts";
@@ -7,6 +8,8 @@ import type { Settings } from "./settings.ts";
 /** What recall, reflect and auto-recall need from the consumer: its state, settings and write path. */
 export interface Port {
   readonly instance: PluginHostInstance;
+  /** This workspace's project id, stamped on memories saved here. */
+  readonly projectId: string;
   readonly publisher: Publisher;
   readonly effect: Effect;
   load(occurrenceId: string): Promise<MemorySnapshot>;
@@ -23,6 +26,18 @@ export type Output = { result: string };
 export type Fits = (output: Output) => boolean;
 
 const PINS = "pins";
+
+/** The memories recall may show here: with `project` scope, other projects' memories are left out. */
+export const inScope = (
+  records: readonly MemoryRecord[],
+  config: { readonly scope: "project" | "profile" },
+  projectId: string,
+): readonly MemoryRecord[] =>
+  config.scope === "profile"
+    ? records
+    : records.filter(
+        ({ writtenBy: { project } }) => project === undefined || project === projectId,
+      );
 const round = (value: number) => Math.round(value * 1000) / 1000;
 export const refused = (reason: string): Output => ({
   result: JSON.stringify({ kind: "refused", reason }),
@@ -83,7 +98,11 @@ export class Recall {
     fits: Fits,
   ): Promise<Output> {
     const config = await this.port.settings(occurrenceId, scope);
-    const { records } = await this.port.load(occurrenceId);
+    const records = inScope(
+      (await this.port.load(occurrenceId)).records,
+      config,
+      this.port.projectId,
+    );
     const ranked = rank(records, input.query, config, await this.pins(occurrenceId), Date.now());
     let shown = ranked.slice(0, input.limit ?? config.recallTopK);
     const body = () => ({

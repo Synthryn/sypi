@@ -45,12 +45,15 @@ const addressTool = {
 const memoryTools = [
   {
     name: "write",
-    description: "Store or replace profile memory with source provenance",
+    description:
+      "Store or replace profile memory with source provenance. Save durable facts (decisions, preferences, project conventions), not task progress or secrets. Memories stay with this project unless global is true",
+    revision: 2,
     inputSchema: object(
       {
         id,
         text: { type: "string", maxLength: 8192 },
         source: { type: "string", maxLength: 1024 },
+        global: { type: "boolean" },
       },
       ["id", "text", "source"],
     ),
@@ -71,7 +74,7 @@ const memoryTools = [
   {
     name: "recall",
     description:
-      "Rank this profile's memories against a natural-language query (word relevance, recency and pins) and return the best matches with scores and provenance",
+      "Rank this profile's memories against a natural-language query (word relevance, recency and pins) and return the best matches with scores and provenance. Use it before answering about past sessions or the user's preferences",
     inputSchema: object({ query, limit: { type: "integer", minimum: 1, maximum: 32 } }, ["query"]),
   },
   {
@@ -90,16 +93,16 @@ const memoryTools = [
     description: "Delete one memory in this profile",
     inputSchema: object({ id }, ["id"]),
   },
-].map(({ name, description, inputSchema }) => ({
+].map(({ name, description, inputSchema, revision = 1 }) => ({
   kind: "tool" as const,
   contributionId: `memory.${name}`,
   description,
   handler: {
     id: `memory.${name}`,
-    inputContract: `memory.${name}.input.v1`,
+    inputContract: `memory.${name}.input.v${revision}`,
     outputContract: "memory.result.v1",
   },
-  inputSchemaRevision: `memory.${name}.input.v1`,
+  inputSchemaRevision: `memory.${name}.input.v${revision}`,
   outputSchemaRevision: "memory.result.v1",
   inputSchema,
   outputSchema,

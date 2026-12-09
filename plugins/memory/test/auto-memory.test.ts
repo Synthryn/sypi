@@ -192,3 +192,15 @@ it("auto-retain makes room in a full store by removing an automatic note", async
   expect(kept.map((r) => r.text).join()).toContain("second task");
   expect(kept.map((r) => r.text).join()).not.toContain("first task");
 });
+
+it("auto-retain with autoRetainEvery saves one note per N finished turns naming each ask", async () => {
+  const host = fakeHost({ config: { autoRetain: true, autoRetainEvery: 2 } });
+  await turn(host, "run-a", "add the flag", "Added.");
+  expect(ids(host)).toEqual([]);
+  await turn(host, "run-b", "document it", "Documented.");
+  expect(records(host).map((r) => r.text)).toEqual([
+    "Asked: add the flag; document it Done: Documented.",
+  ]);
+  await turn(host, "run-c", "ship it", "Shipped.");
+  expect(records(host)).toHaveLength(1);
+});

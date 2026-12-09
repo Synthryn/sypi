@@ -24,7 +24,8 @@ const isNothing = (answer: string) =>
   );
 const PROMPT =
   "Below is the text of one coding run between a user and an assistant. If it taught a durable " +
-  "lesson worth keeping for future sessions (a project convention, a gotcha, a user preference), " +
+  "fact worth keeping for future sessions (a project convention, a gotcha, a user preference; " +
+  "not a step-by-step procedure), " +
   "write exactly one short lesson (under 400 characters, plain prose). Leave out one-off task " +
   `details and anything secret. If there is none, answer exactly ${NOTHING}.\n\n## Run`;
 
