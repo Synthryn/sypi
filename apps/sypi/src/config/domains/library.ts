@@ -241,6 +241,15 @@ const libraryAutoTitleLength = intSetting({
     "Longest automatic session title, in characters; a longer first message is cut with an ellipsis.",
   ui: { ...UI, label: "Automatic title length" },
 });
+const libraryTitleRefreshAfterPrompts = intSetting({
+  id: "library.titleRefreshAfterPrompts",
+  default: 0,
+  min: 0,
+  max: 100,
+  description:
+    "After this many further prompts in a session the model named, the fast role is asked whether the title still fits the recent exchange (one small extra request, sending the last message and reply to that provider); the title is replaced only when it has drifted. 0 never asks. A name you set or cleared is never touched. Needs Name sessions on model.",
+  ui: { ...UI, label: "Recheck title after prompts" },
+});
 const libraryPreview = boolSetting({
   id: "library.preview",
   default: true,
@@ -297,6 +306,7 @@ export const LIBRARY_SETTINGS = [
   libraryScope,
   libraryTitles,
   libraryAutoTitleLength,
+  libraryTitleRefreshAfterPrompts,
   libraryPreview,
   libraryPreviewWidth,
   libraryPreviewMessages,
@@ -312,6 +322,7 @@ export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> &
     readonly scope: (typeof LIBRARY_SCOPES)[number];
     readonly titles: (typeof LIBRARY_TITLES)[number];
     readonly autoTitleLength: number;
+    readonly titleRefreshAfterPrompts: number;
     readonly preview: boolean;
     readonly previewWidth: number;
     readonly previewMessages: number;
@@ -329,6 +340,7 @@ export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     scope: get(libraryScope),
     titles: get(libraryTitles),
     autoTitleLength: get(libraryAutoTitleLength),
+    titleRefreshAfterPrompts: get(libraryTitleRefreshAfterPrompts),
     preview: get(libraryPreview),
     previewWidth: get(libraryPreviewWidth),
     previewMessages: get(libraryPreviewMessages),

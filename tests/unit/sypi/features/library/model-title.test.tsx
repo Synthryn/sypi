@@ -12,7 +12,7 @@ afterEach(async () => {
 const fresh = () => fixture(1).map((s) => ({ ...s, id: "live", title: null, revision: "0" }));
 
 /** A model that answers `answer` (or never, until cancelled) and records each request. */
-function fakeModel(answer: string) {
+function fakeModel(answers: string | string[]) {
   const asks: { askId: string; material: string; role: string; instructions: string }[] = [];
   const cancelled: string[] = [];
   let release: ((outcome: SideOutcome) => void) | undefined;
@@ -25,6 +25,8 @@ function fakeModel(answer: string) {
         request: { material: string; role: string; instructions: string },
       ) => {
         asks.push({ askId, ...request });
+        const list = [answers].flat();
+        const answer = list[Math.min(asks.length, list.length) - 1] as string;
         if (answer === "fail") return Promise.reject(new Error("offline"));
         if (answer !== "hang")
           return Promise.resolve<SideOutcome>({ status: "answered", text: answer });
@@ -41,14 +43,19 @@ function fakeModel(answer: string) {
   };
 }
 
-async function mount(model: ReturnType<typeof fakeModel>, titles: string, library: FakeLibrary) {
+async function mount(
+  model: ReturnType<typeof fakeModel>,
+  titles: string,
+  library: FakeLibrary,
+  titleRefreshAfterPrompts = 0,
+) {
   const control = {
     library,
     handoff: model.handoff,
     side: model.side,
   } as unknown as RuntimeControl;
   const m = await mountFeature({ id: "none", install: () => () => undefined }, [], {
-    settings: { library: { titles } },
+    settings: { library: { titles, titleRefreshAfterPrompts } },
   });
   unmounts.push(() => m.view.unmount());
   const stop = watchTitles({
@@ -87,7 +94,21 @@ async function mount(model: ReturnType<typeof fakeModel>, titles: string, librar
     m.client.flush();
     return new Promise((resolve) => setTimeout(resolve, 120));
   };
-  return { m, finish, stop };
+  let runs = 1;
+  /** Finishes `count` further prompts, one run each, then waits for any request to settle. */
+  const prompts = async (count: number) => {
+    for (let i = 0; i < count; i++) {
+      runs += 1;
+      const runId = `r${runs}`;
+      m.emit(
+        { type: "run.started", sessionId: "live", seq: 100 + 2 * runs, runId },
+        { type: "run.finished", sessionId: "live", seq: 101 + 2 * runs, runId, status: "done" },
+      );
+      m.client.flush();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  };
+  return { m, finish, stop, prompts };
 }
 
 describe("model session titles", () => {
@@ -150,5 +171,52 @@ describe("model session titles", () => {
     expect(model.asks).toEqual([]);
     expect(named.updates).toEqual([]);
     t.stop();
+  });
+
+  describe("refresh after prompts", () => {
+    const titledSession = async (answers: string[], every: number) => {
+      const model = fakeModel(answers);
+      const library = new FakeLibrary(fresh());
+      const t = await mount(model, "model", library, every);
+      await t.finish();
+      return { model, library, t };
+    };
+
+    it("asks nothing when the setting is 0", async () => {
+      const { model, library, t } = await titledSession(["Rebase onto main"], 0);
+      await t.prompts(5);
+      expect(model.asks).toHaveLength(1);
+      expect(library.sessions[0]?.title).toBe("Rebase onto main");
+      t.stop();
+    });
+
+    it("replaces the title on drift, and keeps it when it still fits", async () => {
+      const { model, library, t } = await titledSession(
+        ["Rebase onto main", "Squash commits", "SAME"],
+        2,
+      );
+      await t.prompts(1);
+      expect(model.asks).toHaveLength(1);
+      await t.prompts(1);
+      expect(model.asks).toHaveLength(2);
+      expect(model.asks[1]).toMatchObject({ role: "fast" });
+      expect(model.asks[1]?.material).toContain("Title: Rebase onto main");
+      expect(library.sessions[0]?.title).toBe("Squash commits");
+      await t.prompts(2);
+      expect(model.asks).toHaveLength(3);
+      expect(library.sessions[0]?.title).toBe("Squash commits");
+      t.stop();
+    });
+
+    it("never touches a title the user set or cleared after the model named it", async () => {
+      for (const title of ["Mine", null]) {
+        const { model, library, t } = await titledSession(["Rebase onto main", "Drifted"], 1);
+        library.sessions = library.sessions.map((s) => ({ ...s, title, revision: "9" }));
+        await t.prompts(3);
+        expect(model.asks).toHaveLength(1);
+        expect(library.sessions[0]?.title).toBe(title);
+        t.stop();
+      }
+    });
   });
 });
