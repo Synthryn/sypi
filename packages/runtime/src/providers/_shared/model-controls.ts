@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import {
@@ -139,6 +140,8 @@ function applyModelControls(
         throw new Error("Thinking budget must be smaller than max output tokens");
       thinking = { type: "enabled", budget_tokens: budget };
     }
+    if (thinking && family === "messages" && thinking["type"] !== "disabled" && omitting.getStore())
+      thinking = { ...thinking, display: "omitted" };
     if (thinking) {
       if (family === "bedrock-converse")
         body["additionalModelRequestFields"] = {
@@ -254,11 +257,16 @@ export function withRequestTuning(
         (edit) => edit !== undefined,
       )
     : [];
-  if (edits.length === 0 && !beta && !fastBeta) return provider;
+  const omit = tuning?.omitThinking === true && omitsThinking(provider);
+  if (edits.length === 0 && !beta && !fastBeta && !omit) return provider;
+  // The thinking block is written by the model controls beneath this wrapper, so they read the flag from here.
+  const send: typeof provider.fetcher = omit
+    ? (input, init) => omitting.run(true, () => provider.fetcher(input, init))
+    : provider.fetcher;
   return {
     ...provider,
     fetcher: sharingUploadScope(provider.fetcher, (input, init) => {
-      if (typeof init?.body !== "string") return provider.fetcher(input, init);
+      if (typeof init?.body !== "string") return send(input, init);
       const body = parseJsonObject(init.body, "Request tuning inference request");
       for (const edit of edits) edit(body);
       const headers = new Headers(init.headers);
@@ -276,16 +284,24 @@ export function withRequestTuning(
       const sink = warmSink.getStore();
       if (sink && cacheEdit(provider, tuning?.cacheRetention) !== undefined)
         sink({
-          fetcher: provider.fetcher,
+          fetcher: send,
           input,
           init: sent,
           ttlMs: tuning?.cacheRetention === "long" ? 3_600_000 : 300_000,
           window: window ?? STANDARD_CONTEXT_WINDOW,
         });
-      return provider.fetcher(input, sent);
+      return send(input, sent);
     }),
   };
 }
+
+/** Set while a request is sent for a person who hides thinking, so the controls beneath ask Anthropic to omit it. */
+const omitting = new AsyncLocalStorage<true>();
+/** Only Anthropic's own account is known to take `thinking.display`; the first Claude generations have no such field. */
+const omitsThinking = (provider: PrivateRuntimeProvider): boolean =>
+  provider.kind === "messages" &&
+  uploadScopes.has(provider.fetcher) &&
+  !/^claude-(?:3|instant|2)/u.test(provider.selection.model);
 
 const LONG_CONTEXT_BETA = "context-1m-2025-08-07";
 const FAST_BETA = "fast-mode-2026-02-01";

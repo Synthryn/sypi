@@ -59,6 +59,8 @@ export type RequestTuning = {
    * `cacheRetention`; ignored without it.
    */
   readonly cacheWarming?: CacheWarming;
+  /** Present while the person hides thinking: Anthropic's own account is asked to leave the thinking text out of its reply (the signature still comes back). */
+  readonly omitThinking?: true;
   /** The context window in tokens the person chose per model id; a model not named keeps the provider's own. */
   readonly contextWindows?: Readonly<Record<string, number>>;
 };
@@ -195,6 +197,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     modelTiers: perModel,
     cacheRetention,
     cacheWarming,
+    omitThinking,
     contextWindows,
     ...extra
   } = value;
@@ -209,6 +212,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
       !(isRecord(perModel) && Object.values(perModel).every((tier) => oneOf(ALL_TIERS, tier)))) ||
     (cacheRetention !== undefined && !oneOf(["short", "long"], cacheRetention)) ||
     (cacheWarming !== undefined && !isCacheWarming(cacheWarming)) ||
+    (omitThinking !== undefined && omitThinking !== true) ||
     (contextWindows !== undefined &&
       !(
         isRecord(contextWindows) &&

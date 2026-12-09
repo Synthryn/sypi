@@ -5,6 +5,7 @@ import {
 import { cacheWarmingSettings, cacheWarmingTuning } from "./cache-warming.ts";
 import { isRecord } from "../files.ts";
 import {
+  boolSetting,
   choiceSetting,
   intSetting,
   objectSetting,
@@ -271,6 +272,14 @@ export const TIER_CONTROLS: readonly TierControl[] = [
   },
 ];
 
+const omitThinking = boolSetting({
+  id: "models.omitThinking",
+  default: false,
+  description:
+    "Ask Anthropic's own account not to send thinking text at all (thinking.display omitted), so replies start sooner when you never read it. Only applies while a thinking setting is sent for the model; other providers have no such switch and are unchanged. Pair with Hide thinking. Off by default.",
+  ui: { tab: "Models", group: "Reasoning effort", label: "Skip thinking text" },
+});
+
 export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   effortDefault,
   effortAutoCeiling,
@@ -291,6 +300,7 @@ export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   modelTiers,
   cacheRetention,
   ...cacheWarmingSettings,
+  omitThinking,
   contextWindows,
 ] as readonly SettingDefinition[];
 
@@ -346,6 +356,7 @@ export function modelTuningConfig(
       ...(Object.keys(perModel).length === 0 ? {} : { modelTiers: perModel }),
       ...(cache === "off" ? {} : { cacheRetention: cache }),
       ...(cache === "off" ? {} : cacheWarmingTuning(get)),
+      ...(get(omitThinking) ? { omitThinking: true as const } : {}),
       ...(Object.keys(windows).length === 0 ? {} : { contextWindows: windows }),
     },
   };
