@@ -1636,13 +1636,14 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
           )
           .map((declaration) => record(declaration)["name"]),
       ).toEqual(firstIntentExpected ? ["read", "edit"] : []);
-      expect(
-        firstProviderIntent === undefined ? undefined : record(firstProviderIntent)["body"],
-      ).toEqual(
+      const persistedBody =
+        firstProviderIntent === undefined ? undefined : record(record(firstProviderIntent)["body"]);
+      expect(persistedBody).toEqual(
         mode === "intent-barrier-disable"
           ? {
               contents: [{ role: "user", parts: [{ text: "Use the selected tool" }] }],
               generationConfig: { candidateCount: 1, maxOutputTokens: 32 },
+              systemInstruction: persistedBody?.["systemInstruction"],
               tools: persistedTools,
             }
           : requests[0],

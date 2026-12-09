@@ -3,6 +3,7 @@ import { addressRunFor } from "../addresses/run.ts";
 import { createSkillFiles } from "../addresses/skill-files.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { loadConfiguredRuleFiles } from "../context/rule-files.ts";
+import { environmentLine } from "../context/system-sections.ts";
 import { workspaceTree } from "../context/workspace-directories.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import { randomUUID } from "node:crypto";
@@ -172,6 +173,8 @@ export function executeAdmission(
         contextValues.workspaceTree === "off"
           ? ""
           : await workspaceTree(workspaceRoot, contextValues.workspaceTree);
+      const environment =
+        contextValues.environmentLine === "on" ? await environmentLine(workspaceRoot) : "";
       const skillSources =
         skillInstructions.status === "ready"
           ? skillInstructions.skills.map((skill) => ({
@@ -255,8 +258,12 @@ export function executeAdmission(
         skillInstructions,
         ruleFiles,
         ...(layout === "" ? {} : { workspaceTree: layout }),
+        ...(environment === "" ? {} : { environment }),
         ...(addressRun && addressServices?.runtime
-          ? { addressInstructions: addressServices.runtime.instructions(addressRun) }
+          ? {
+              addressInstructions: addressServices.runtime.instructions(addressRun),
+              addressKinds: addressServices.runtime.describe(addressRun).map((row) => row.kind),
+            }
           : {}),
         directories: frozen?.directories ?? [],
         ...(frozen?.mcpInstructions ? { mcpInstructions: frozen.mcpInstructions } : {}),

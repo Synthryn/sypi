@@ -21,6 +21,9 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 
+// The request adds the built-in base before, and the environment line inside, what the preview shows.
+const withoutEnvironment = (text: unknown): string =>
+  String(text).replace(/\n\nEnvironment: [^\n]*/u, "");
 function object(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("expected object");
@@ -170,7 +173,9 @@ it("instruction preview uses actual permitted sources without admitting work", a
       await rpc(user, "client.profile.instructions.preview", { profileId: followerId }),
     );
     expect(followed).toMatchObject({ status: "ready" });
-    expect(followed["instructions"]).toMatch(/^Followed guidance\.\n\nMeta addresses name things/u);
+    expect(followed["instructions"]).toMatch(
+      /^Meta addresses name things[\s\S]*\n\nFollowed guidance\.$/u,
+    );
     expect(followed["revisions"]).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ profileId: sourceId, status: "available" }),
@@ -233,7 +238,10 @@ it("instruction preview uses actual permitted sources without admitting work", a
     ).toMatchObject({ status: "admitted" });
     await terminal;
     expect(requests).toBe(1);
-    expect(sentInstructions).toBe(ready["instructions"]);
+    // The preview is the profile-controlled part; the built-in base precedes it in the request.
+    expect(withoutEnvironment(sentInstructions).endsWith(ready["instructions"] as string)).toBe(
+      true,
+    );
     expect(result(await preview())["instructions"]).toContain("Later draft.");
     await rpc(user, "client.profile.instructions.set", { profileId, text: "Profile guidance." });
     await rpc(user, "client.file.grant.revoke", { grantId: "files" });
@@ -243,7 +251,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
     const unselected = result(await preview());
     expect(unselected).toMatchObject({ status: "ready", skillCount: 0 });
     expect(unselected["instructions"]).toMatch(
-      /^Profile guidance\.\n\nMeta addresses name things/u,
+      /^Meta addresses name things[\s\S]*\n\nProfile guidance\.$/u,
     );
     for (const client of clients.splice(0)) await client.close();
     await application.waitForActiveDispatches();
@@ -372,7 +380,9 @@ it("unsaved instruction drafts apply to that client's next admission only", asyn
     expect(sent).toHaveLength(2);
     expect(sent[0]).toContain("Saved guidance.");
     expect(sent[0]).not.toContain("Unsaved guidance.");
-    expect(sent[1]).toBe(editorPreview["instructions"]);
+    expect(withoutEnvironment(sent[1]).endsWith(editorPreview["instructions"] as string)).toBe(
+      true,
+    );
     expect(sent[1]).toContain("Unsaved guidance.");
   } finally {
     for (const client of clients) await client.close();

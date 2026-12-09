@@ -47,6 +47,15 @@ import type {
 } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { runAdmittedChatCompletionsFileLoop } from "../../../../packages/runtime/src/agent/chat-completions-file-turn-loop.ts";
 
+/** The built-in base leads the request as a system message; these tests pin the rest of the history. */
+const withoutBase = (body: Record<string, unknown>): Record<string, unknown> => {
+  const messages = body["messages"];
+  return Array.isArray(messages) &&
+    (messages[0] as { role?: string } | undefined)?.role === "system"
+    ? { ...body, messages: messages.slice(1) }
+    : body;
+};
+
 const identity = { runtimeId: "runtime-chat", historyId: "history-chat" };
 const execution: ExecutionIdentity = {
   profileId: "profile-chat",
@@ -338,7 +347,7 @@ it("local streaming preserves tool authority and changed-mode history", async ()
     const requestBodies: Record<string, unknown>[] = [];
     const fetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string") throw new Error("local request body was not JSON");
-      requestBodies.push(object(JSON.parse(init.body)));
+      requestBodies.push(withoutBase(object(JSON.parse(init.body))));
       if (requestBodies.length === 1) {
         return stream([
           chatChunk(
@@ -504,7 +513,7 @@ it("local streaming preserves tool authority and changed-mode history", async ()
       maxModelRequests: 1,
       fetcher: async (_input, init) => {
         if (typeof init?.body !== "string") throw new Error("local none request body was not JSON");
-        noneBody = object(JSON.parse(init.body));
+        noneBody = withoutBase(object(JSON.parse(init.body)));
         return stream([
           chatChunk(
             {
@@ -606,7 +615,7 @@ it("Novita text-only turns refuse unsolicited effects", async () => {
       commandExecutor,
       fetcher: async (_input, init) => {
         if (typeof init?.body !== "string") throw new Error("Novita request omitted JSON body");
-        requestBodies.push(object(JSON.parse(init.body)) as ControlObject);
+        requestBodies.push(withoutBase(object(JSON.parse(init.body)) as ControlObject));
         return cnCompletion(
           "novita-unsolicited-tool-output",
           { role: "assistant", content: null, tool_calls: calls },
@@ -686,7 +695,7 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
     const fetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string")
         throw new Error("provider request body was not serialized");
-      requests.push(object(JSON.parse(init.body)));
+      requests.push(withoutBase(object(JSON.parse(init.body))));
       if (requests.length === 1) {
         return cnCompletion(
           "cn-tool-response",
@@ -913,7 +922,7 @@ it("Venice tools preserve read-only authority and prompt-bound history", async (
     const requests: ControlObject[] = [];
     const fetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string") throw new Error("provider body was not serialized");
-      requests.push(object(JSON.parse(init.body)) as ControlObject);
+      requests.push(withoutBase(object(JSON.parse(init.body))) as ControlObject);
       if (requests.length === 1) {
         return new Response(
           JSON.stringify({
@@ -1116,7 +1125,7 @@ it("CoreWeave tools preserve authority and project-bound history", async () => {
         url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
         redirect: init.redirect,
         headers: new Headers(init.headers),
-        body: object(JSON.parse(init.body)) as ControlObject,
+        body: withoutBase(object(JSON.parse(init.body))) as ControlObject,
       });
       if (requests.length === 1) {
         return cnCompletion(
@@ -1309,7 +1318,7 @@ it("OpenRouter tools preserve authority and settings-bound history", async () =>
       requests.push({
         url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
         redirect: init.redirect,
-        body: object(JSON.parse(init.body)) as ControlObject,
+        body: withoutBase(object(JSON.parse(init.body))) as ControlObject,
       });
       if (requests.length === 1) {
         return openrouterCompletion(
@@ -1516,7 +1525,7 @@ it("chat completions keeps admitted file and command history", async () => {
     let requestCount = 0;
     const fetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string") throw new Error("provider request body was missing");
-      requestBodies.push(object(JSON.parse(init.body)));
+      requestBodies.push(withoutBase(object(JSON.parse(init.body))));
       requestCount++;
       if (requestCount === 1) {
         return stream([
@@ -1799,7 +1808,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
     const requestBodies: Record<string, unknown>[] = [];
     const fetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string") throw new Error("request body was not serialized");
-      requestBodies.push(object(JSON.parse(init.body)));
+      requestBodies.push(withoutBase(object(JSON.parse(init.body))));
       if (requestBodies.length === 1) {
         return stream([
           chatChunk(
@@ -1966,7 +1975,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
     };
     const capacityFetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string") throw new Error("request body was not serialized");
-      capacityRequests.push(object(JSON.parse(init.body)));
+      capacityRequests.push(withoutBase(object(JSON.parse(init.body))));
       capacityRequestCount++;
       if (capacityRequestCount === 1) {
         return stream([
@@ -2231,7 +2240,7 @@ it("cerebras tool turns retain provider reasoning provenance", async () => {
     const requestBodies: Record<string, unknown>[] = [];
     const fetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string") throw new Error("request body was not serialized");
-      requestBodies.push(object(JSON.parse(init.body)));
+      requestBodies.push(withoutBase(object(JSON.parse(init.body))));
       if (requestBodies.length === 1) {
         return stream([
           chatChunk(
@@ -2472,7 +2481,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
     const requestBodies: Record<string, unknown>[] = [];
     const fetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string") throw new Error("request body was not serialized");
-      requestBodies.push(object(JSON.parse(init.body)));
+      requestBodies.push(withoutBase(object(JSON.parse(init.body))));
       if (requestBodies.length === 1) {
         return stream([
           chatChunk(
@@ -2812,7 +2821,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
     const requestBodies: Record<string, unknown>[] = [];
     const fetcher: typeof fetch = async (_input, init) => {
       if (typeof init?.body !== "string") throw new Error("request body was not serialized");
-      requestBodies.push(object(JSON.parse(init.body)));
+      requestBodies.push(withoutBase(object(JSON.parse(init.body))));
       if (requestBodies.length === 1) {
         return stream([
           chatChunk(
@@ -3206,7 +3215,7 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
       requestCount++;
       const parsedBody = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
       if (!isObject(parsedBody)) throw new Error("provider request body was not an object");
-      requestBodies.push(parsedBody);
+      requestBodies.push(withoutBase(parsedBody));
       requestUrls.push(
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
       );
@@ -3618,7 +3627,7 @@ it("together tool turns preserve permissions and history", async () => {
       requestCount++;
       const parsedBody = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
       if (!isObject(parsedBody)) throw new Error("provider request body was not an object");
-      requestBodies.push(parsedBody);
+      requestBodies.push(withoutBase(parsedBody));
       requestUrls.push(
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
       );
@@ -3849,7 +3858,7 @@ it("mistral tool turns preserve permissions and history", async () => {
       requestCount++;
       const parsedBody = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
       if (!isObject(parsedBody)) throw new Error("provider request body was not an object");
-      requestBodies.push(parsedBody);
+      requestBodies.push(withoutBase(parsedBody));
       requestUrls.push(
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
       );
@@ -4071,7 +4080,7 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
       if (!isObject(parsed)) throw new Error("provider request body was not an object");
       requests.push({
         url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-        body: parsed,
+        body: withoutBase(parsed),
       });
       requestCount++;
       if (requestCount === 1) {
@@ -4301,7 +4310,7 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
       if (!isObject(parsed)) throw new Error("provider request body was not an object");
       requests.push({
         url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-        body: parsed,
+        body: withoutBase(parsed),
       });
       requestCount++;
       if (requestCount === 1) {
@@ -5070,7 +5079,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
           if (typeof init?.body !== "string") throw new Error("provider request body was missing");
           const parsedBody = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
           if (!isObject(parsedBody)) throw new Error("provider request body was not an object");
-          requestBodies.push(parsedBody);
+          requestBodies.push(withoutBase(parsedBody));
           providerCalls++;
           if (intentBarrier || mode === "contributor-disable") {
             return stream([
@@ -6105,7 +6114,7 @@ for (const service of ["novita", "moonshot"] as const) {
           maxModelRequests: 1,
           fetcher: async (_url, init) => {
             if (typeof init?.body !== "string") throw new Error("Missing serialized request");
-            requests.push(object(JSON.parse(init.body)) as ControlObject);
+            requests.push(withoutBase(object(JSON.parse(init.body))) as ControlObject);
             return service === "novita"
               ? cnCompletion("permitted", { role: "assistant", content: "Allowed." }, "stop")
               : new Response(

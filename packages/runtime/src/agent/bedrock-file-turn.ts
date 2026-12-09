@@ -1,3 +1,4 @@
+import { toolNamesOf } from "../context/system-sections.ts";
 import { ADDRESS_HINT } from "../addresses/hint.ts";
 import {
   appendAdmittedUserMessage,
@@ -493,7 +494,7 @@ async function executeFileLoop(
         admitted,
         requestId,
         provider: "bedrock-converse",
-        addressKinds: true,
+        tools: toolNamesOf(builtinDefinitions),
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         model: selection.model,

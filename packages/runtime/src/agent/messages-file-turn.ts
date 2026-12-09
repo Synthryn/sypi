@@ -1,3 +1,4 @@
+import { toolNamesOf } from "../context/system-sections.ts";
 import { ADDRESS_HINT } from "../addresses/hint.ts";
 import {
   appendAdmittedUserMessage,
@@ -493,7 +494,7 @@ async function executeMessagesFileLoop(
         admitted,
         requestId,
         provider: "messages",
-        addressKinds: true,
+        tools: toolNamesOf(toolDefinitions),
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         ...(fetcher === undefined ? {} : { fetcher }),

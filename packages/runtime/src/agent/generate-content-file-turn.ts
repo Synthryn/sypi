@@ -1,3 +1,4 @@
+import { toolNamesOf } from "../context/system-sections.ts";
 import { ADDRESS_HINT } from "../addresses/hint.ts";
 import {
   appendAdmittedUserMessage,
@@ -505,6 +506,7 @@ async function executeGenerateContentFileLoop(
     let contributors: readonly RequestContributor[];
     let advertisedMcpTools: readonly SelectedModelTool[];
     try {
+      const capturedTools = captureToolDefinitions();
       const context = await captureProviderRequestContext({
         planning: true,
         ...(signal === undefined ? {} : { signal: signal }),
@@ -512,11 +514,10 @@ async function executeGenerateContentFileLoop(
         admitted,
         requestId,
         provider: "generate-content",
-        addressKinds: true,
+        tools: toolNamesOf(capturedTools.toolDefinitions),
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
-      const capturedTools = captureToolDefinitions();
       const toolDefinitions = capturedTools.toolDefinitions;
       advertisedMcpTools = capturedTools.advertisedMcpTools;
       body = freezeFileTurnValue({

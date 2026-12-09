@@ -1,3 +1,4 @@
+import { toolNamesOf } from "../context/system-sections.ts";
 import {
   appendAssistantMessage,
   appendToolResults,
@@ -160,7 +161,7 @@ export async function executeTurn(
         admitted,
         requestId,
         provider: nativeProvider,
-        addressKinds: true,
+        tools: toolNamesOf(builtinDefinitions),
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         ...(responsesService === undefined ? {} : { responsesService }),

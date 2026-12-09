@@ -29,6 +29,15 @@ import { openJournal, type OpenJournal } from "../../../../packages/runtime/src/
 import type { ManagedFileOwnerPort } from "../../../../packages/runtime/src/tools/managed-files/types.ts";
 import { runAdmittedChatCompletionsFileLoop } from "../../../../packages/runtime/src/agent/chat-completions-file-turn-loop.ts";
 
+/** The built-in base leads the request as a system message; these tests pin the rest of the history. */
+const withoutBase = (body: Record<string, unknown>): Record<string, unknown> => {
+  const messages = body["messages"];
+  return Array.isArray(messages) &&
+    (messages[0] as { role?: string } | undefined)?.role === "system"
+    ? { ...body, messages: messages.slice(1) }
+    : body;
+};
+
 const identity = { runtimeId: "runtime-chat", historyId: "history-chat" };
 const execution: ExecutionIdentity = {
   profileId: "profile-chat",
@@ -195,7 +204,7 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
       ).toBe("https://api.stepfun.ai/v1/chat/completions");
       if (typeof init?.body !== "string")
         throw new Error("provider request body was not serialized");
-      requests.push(object(JSON.parse(init.body)));
+      requests.push(withoutBase(object(JSON.parse(init.body))));
       if (requests.length === 1) {
         return stream([
           chatChunk(

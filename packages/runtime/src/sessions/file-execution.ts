@@ -70,6 +70,10 @@ export type RuntimeFileExecutionResult =
       readonly workspaceTree?: string;
       /** The kinds of meta address this run can use, as the model's instructions list them. */
       readonly addressInstructions?: string;
+      /** Names of the address kinds this run can use. */
+      readonly addressKinds?: readonly string[];
+      /** The date, working folder, platform and branch line, when the profile keeps it on. */
+      readonly environment?: string;
       /** Added workspace roots this run was admitted with; the instructions name them. */
       readonly directories?: readonly string[];
       /** What the profile's connected MCP servers said about using them, when the user allows it. */

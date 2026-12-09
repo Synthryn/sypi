@@ -557,7 +557,13 @@ it("plain native assistant history crosses configured provider bindings without 
       expect(requests).toHaveLength(1);
       const request = requests[0];
       if (!request) throw new Error("plaintext continuation did not reach the destination");
-      expect(request.body[historyField(scenario.target)]).toEqual([
+      const sentHistory = request.body[historyField(scenario.target)];
+      // Chat completions carry the built-in instructions as a leading system message.
+      expect(
+        Array.isArray(sentHistory)
+          ? sentHistory.filter((item) => (item as { role?: string }).role !== "system")
+          : sentHistory,
+      ).toEqual([
         { role: "user", content: priorText },
         scenario.assistant,
         { role: "user", content: nextText },
@@ -728,7 +734,13 @@ it("remaining native plaintext origins preserve canonical history and refuse opa
       expect(requests).toHaveLength(1);
       const request = requests[0];
       if (!request) throw new Error("plaintext continuation did not reach the destination");
-      expect(request.body[historyField(scenario.target)]).toEqual([
+      const sentHistory = request.body[historyField(scenario.target)];
+      // Chat completions carry the built-in instructions as a leading system message.
+      expect(
+        Array.isArray(sentHistory)
+          ? sentHistory.filter((item) => (item as { role?: string }).role !== "system")
+          : sentHistory,
+      ).toEqual([
         ...expectedHistory(scenario.target, priorText),
         scenario.assistant,
         ...expectedHistory(scenario.target, nextText),

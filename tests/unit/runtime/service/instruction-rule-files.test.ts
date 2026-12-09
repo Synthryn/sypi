@@ -17,6 +17,9 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 
+// The request adds the built-in base before, and the environment line inside, what the preview shows.
+const withoutEnvironment = (text: unknown): string =>
+  String(text).replace(/\n\nEnvironment: [^\n]*/u, "");
 function object(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("expected object");
@@ -101,7 +104,7 @@ it("rule files reach the preview and the next request, follow the setting, and a
       updates: { ruleFiles: "" },
     });
     expect((await preview())["instructions"]).toMatch(
-      /^Profile text\.\n\nMeta addresses name things/u,
+      /^Meta addresses name things[\s\S]*\n\nProfile text\.$/u,
     );
     await rpc(connection, "client.profile.context.settings.set", {
       profileId,
@@ -135,7 +138,9 @@ it("rule files reach the preview and the next request, follow the setting, and a
     ).toMatchObject({ status: "admitted" });
     await terminal;
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toBe((await preview())["instructions"]);
+    expect(withoutEnvironment(sent[0]).endsWith((await preview())["instructions"] as string)).toBe(
+      true,
+    );
     expect(sent[0]).toContain("### CLAUDE.md\nClaude rule.");
     expect(sent[0]).not.toContain("Agents rule");
   } finally {

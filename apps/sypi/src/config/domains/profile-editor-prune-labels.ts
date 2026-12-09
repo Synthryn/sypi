@@ -5,6 +5,11 @@ export const profileEditorPruneLabels = labelSettings(
   "Profiles",
   "Profile editor",
   {
+    rowEnvironmentLine: [
+      "Environment line row",
+      "Tell the model the date and folder",
+      "Label of whether the instructions carry a line with the date, working folder, platform and git branch.",
+    ],
     rowAutoPrune: [
       "Auto-prune row",
       "Drop old tool results (off, on)",

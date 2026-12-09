@@ -1,3 +1,4 @@
+import { toolNamesOf } from "../context/system-sections.ts";
 import {
   appendAssistantMessage,
   appendToolResults,
@@ -127,7 +128,9 @@ export async function executeTurn(
         admitted,
         requestId,
         provider: "chat-completions",
-        addressKinds: builtinToolDefinitions !== undefined,
+        ...(builtinToolDefinitions === undefined
+          ? {}
+          : { tools: toolNamesOf(builtinToolDefinitions) }),
         service: options.service,
         model: selection.model,
         chatCompletionsOptions: options,

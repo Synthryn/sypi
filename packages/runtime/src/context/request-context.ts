@@ -1,4 +1,5 @@
 import { withPromptAdditions } from "./prompt-additions.ts";
+import { baseSections, joinSections } from "./system-sections.ts";
 import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../providers/_dialects/chat-completions-body.ts";
 import {
@@ -42,7 +43,6 @@ import {
   type MetaResponsesOptions,
 } from "../providers/_dialects/responses.ts";
 import { withDirectories } from "./added-directories.ts";
-import { withWorkspaceTree } from "./workspace-directories.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import { withAddresses } from "../addresses/hint.ts";
 import { withRuleFiles } from "./rule-files.ts";
@@ -221,7 +221,7 @@ export function hasCurrentSkillAuthority(admitted: AdmittedSubmission): boolean 
 
 async function instructionsOf(
   admitted: AdmittedSubmission,
-  withAddressKinds: boolean,
+  tools: ReadonlySet<string> | undefined,
   model: string | undefined,
 ): Promise<string> {
   const values = admitted.admission.profile.profile.sections.instructions.values;
@@ -249,27 +249,42 @@ async function instructionsOf(
       "Selected Skill instructions are unavailable or their read authority was revoked; this message was not sent.",
     );
   }
-  const core = withAddresses(
-    withWorkspaceTree(
-      withDirectories(withRuleFiles(instructions, admitted.ruleFiles), admitted.directories),
-      admitted.workspaceTree,
+  // Most stable first, so the provider's cached prefix survives: built-in base, address kinds,
+  // the profile text, rule files, directories, then what changes with the day or the workspace.
+  // A request without tools (a summary, a title) gets none of it.
+  const base =
+    tools === undefined
+      ? ""
+      : baseSections({
+          tools,
+          ...(admitted.addressKinds === undefined ? {} : { kinds: admitted.addressKinds }),
+          child: admitted.admission.receipt?.queue?.enqueue.child !== undefined,
+          rules: (admitted.ruleFiles?.text ?? "") !== "",
+          liveTools: admitted.mcpInstructions !== undefined,
+        });
+  const core = joinSections(
+    base,
+    withAddresses(
+      joinSections(
+        withDirectories(withRuleFiles(instructions, admitted.ruleFiles), admitted.directories),
+        tools === undefined ? undefined : admitted.environment,
+        admitted.workspaceTree,
+      ),
+      tools === undefined ? undefined : admitted.addressInstructions,
     ),
-    withAddressKinds ? admitted.addressInstructions : undefined,
   );
   const named =
     model !== undefined &&
     contextSettings(admitted.admission.profile.profile.sections.context.values).includeModel ===
       "on"
-      ? `${core === "" ? "" : `${core}\n\n`}This request goes to the model ${model}.`
+      ? joinSections(core, `This request goes to the model ${model}.`)
       : core;
-  const withMcp =
-    admitted.mcpInstructions === undefined
-      ? named
-      : `${named === "" ? "" : `${named}\n\n`}${admitted.mcpInstructions}`;
-  return composeInstructions(
-    withPromptAdditions(withMcp),
-    selected.skills,
-    admitted.skillResources !== undefined,
+  return withPromptAdditions(
+    composeInstructions(
+      joinSections(named, admitted.mcpInstructions),
+      selected.skills,
+      admitted.skillResources !== undefined,
+    ),
   );
 }
 
@@ -390,8 +405,8 @@ export async function captureProviderRequestContext(input: {
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly projection?: ConversationRequestCut;
   readonly planning?: boolean;
-  /** The request offers the file tools, so the instructions also list the address kinds they take. */
-  readonly addressKinds?: boolean;
+  /** Names of the built-in tools the request offers; set, the instructions also list the address kinds. */
+  readonly tools?: ReadonlySet<string>;
   /** Extension requests apply hooks to their normalized request, not this planning projection. */
   readonly skipRequestTransforms?: boolean;
   /** Stop for the owning turn; it also cancels in-flight request transforms. */
@@ -462,11 +477,7 @@ export async function captureProviderRequestContext(input: {
     input.bedrockRegion,
     input.bedrockMaxOutputTokens,
   );
-  const coreInstructions = await instructionsOf(
-    input.admitted,
-    input.addressKinds === true,
-    input.model,
-  );
+  const coreInstructions = await instructionsOf(input.admitted, input.tools, input.model);
   let instructions = coreInstructions;
   try {
     if (
