@@ -20,7 +20,7 @@ export const modalProvider = defineChatProvider({
   endpoint: PLACEHOLDER,
   options: { service: "modal" },
   requires: ["route.host"],
-  auth: { envKeys: ["MODAL_API_KEY"], key: "required" },
+  auth: { envKeys: ["MODAL_API_KEY", "MODAL_PROXY_TOKEN"], key: "required" },
   models: [builtInModel("Qwen/Qwen3-Coder-30B-A3B-Instruct", { name: "Qwen3 Coder 30B" })],
   quirks: [
     "for an OpenAI-compatible server you deployed on Modal: set route.host to its web endpoint host (for example acme--llm-serve.modal.run)",

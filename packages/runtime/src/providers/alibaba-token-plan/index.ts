@@ -8,7 +8,11 @@ export const alibabaTokenPlanProvider = defineChatProvider({
   modelsUrl: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/models",
   options: { service: "alibaba-token-plan" },
   auth: {
-    envKeys: ["ALIBABA_TOKEN_PLAN_API_KEY", "QWENCLOUD_TOKEN_PLAN_API_KEY"],
+    envKeys: [
+      "ALIBABA_TOKEN_PLAN_API_KEY",
+      "BAILIAN_TOKEN_PLAN_API_KEY",
+      "QWENCLOUD_TOKEN_PLAN_API_KEY",
+    ],
     key: "required",
   },
   models: [

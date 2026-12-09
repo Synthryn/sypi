@@ -28,6 +28,7 @@ import type {
   ChatCompletionsService,
 } from "../providers/_dialects/chat-completions-request.ts";
 import type { ProviderCatalogueEntry } from "../../../protocol/src/provider-auth-contract.ts";
+import { HAND_WRITTEN_ENTRIES } from "./hand-written-providers.ts";
 import { listChatProviderModels } from "../providers/_shared/chat-provider.ts";
 import {
   applyNativeRoute,
@@ -145,17 +146,6 @@ function isKeyless(binding: CredentialBinding): boolean {
   }
 }
 
-/** OpenRouter has its own hand-written service, so it is not a registry descriptor. */
-const OPENROUTER_ENTRY: ProviderCatalogueEntry = {
-  id: "openrouter",
-  label: "OpenRouter",
-  auth: "api-key",
-  envKeys: ["OPENROUTER_API_KEY"],
-  status: "offline-tested",
-  quirks: ["routing options (order, fallbacks, data policy) go in the account options"],
-  routable: true,
-};
-
 /** The built-in models a sign-in can start from, as the catalogue carries them; none leaves the field out. */
 const startingModels = (
   models: readonly ProviderModelInfo[],
@@ -224,7 +214,7 @@ function listCatalogue(notices: readonly string[]): ProviderCatalogueEntry[] {
       login: "agent",
     }),
   );
-  return [...chat, ...native, ...agents, OPENROUTER_ENTRY];
+  return [...chat, ...native, ...agents, ...HAND_WRITTEN_ENTRIES];
 }
 
 interface AccountInput {
@@ -452,7 +442,11 @@ export class ProviderAccounts {
     const key =
       text === "" && descriptor !== undefined
         ? (descriptor.auth.envKeys.map((name) => this.env[name]).find((value) => value) ?? "")
-        : text;
+        : text === ""
+          ? (HAND_WRITTEN_ENTRIES.find((entry) => entry.id === input.provider)
+              ?.envKeys.map((name) => this.env[name])
+              .find((value) => value) ?? "")
+          : text;
     const binding = this.binding(input, key !== "");
     if (descriptor !== undefined && isKeyless(binding) !== (key === ""))
       throw new Error(

@@ -18,7 +18,7 @@ export const llamaCppProvider = defineChatProvider({
       usage: true,
     },
   },
-  auth: { envKeys: ["LLAMA_API_KEY"], key: "optional" },
+  auth: { envKeys: ["LLAMA_API_KEY", "LLAMA_CPP_API_KEY"], key: "optional" },
   models: [builtInModel("default", { name: "Loaded model" })],
   quirks: [
     "loopback only (explicit port and path); a key is optional and sent as a bearer token only when set (llama-server --api-key)",

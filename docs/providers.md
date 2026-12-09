@@ -104,6 +104,14 @@ project file cannot, because the file decides which hosts receive your prompts a
 environment variables are read as keys. Turning the setting off removes the providers and their
 accounts and keeps the file.
 
+A small hosted gateway needs only `{ "preset": "helmcode" }`: the preset fills in the id, label,
+kind, address, key variable and a starting model, and any field you write beside it wins. Presets:
+`abliteration`, `arkanecloud`, `bifrost` (a local gateway on `127.0.0.1:8080`, no key),
+`charm-hyper`, `coralbricks`, `firepass`, `helmcode`, `otari`, `perplexity`, `refuseless`,
+`singularityapi-dev`, `singularityapi-tech` and `yolo-auto`. Anthropic through Azure Foundry or
+another gateway is an `anthropic-compatible` entry with your own `url` and
+`"key": { "env": "ANTHROPIC_FOUNDRY_API_KEY" }`.
+
 ```json
 {
   "providers": [

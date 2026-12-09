@@ -3,6 +3,7 @@ import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { captureLocalEndpoint } from "../_dialects/chat-completions-options.ts";
 import { builtInModel } from "../_shared/chat-provider.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
+import { CUSTOM_PRESETS } from "./presets.ts";
 
 /** The wire kinds a custom endpoint may speak; each maps to a dialect the runtime already has. */
 export const CUSTOM_KINDS = [
@@ -120,8 +121,16 @@ function model(value: unknown, at: number): ProviderModelInfo {
 
 function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEntry {
   if (!isRecord(value)) throw new Error("must be an object");
-  only(value, ["id", "label", "kind", "url", "key", "models"], "entry");
-  const { id, label, kind, url, models } = value;
+  only(value, ["id", "preset", "label", "kind", "url", "key", "models"], "entry");
+  const named = value["preset"];
+  if (named !== undefined && (typeof named !== "string" || !Object.hasOwn(CUSTOM_PRESETS, named)))
+    throw new Error(`"preset" must be one of ${Object.keys(CUSTOM_PRESETS).join(", ")}`);
+  const preset = typeof named === "string" ? CUSTOM_PRESETS[named] : undefined;
+  const id = value["id"] ?? named;
+  const label = value["label"] ?? preset?.label;
+  const kind = value["kind"] ?? preset?.kind;
+  const url = value["url"] ?? preset?.url;
+  const models = value["models"] ?? (preset === undefined ? undefined : [{ id: preset.model }]);
   if (typeof id !== "string" || !ID.test(id))
     throw new Error('"id" must be lowercase letters, digits and dashes, starting with a letter');
   if (reserved.has(id))
@@ -138,7 +147,7 @@ function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEnt
       cause: error,
     });
   }
-  const key = keyRef(value["key"]);
+  const key = keyRef(value["key"]) ?? (preset?.env === undefined ? undefined : { env: preset.env });
   if (kind !== "openai-compatible" && key === undefined)
     throw new Error(`${kind} endpoints need a key reference: ${KEY_HELP}`);
   if (!Array.isArray(models) || models.length === 0 || models.length > MAX_MODELS)
@@ -192,7 +201,8 @@ export function parseCustomProviders(
   const problems: string[] = [];
   const ids = new Set<string>();
   list.forEach((item: unknown, at) => {
-    const name = isRecord(item) && typeof item["id"] === "string" ? ` "${item["id"]}"` : "";
+    const label = isRecord(item) ? (item["id"] ?? item["preset"]) : undefined;
+    const name = typeof label === "string" ? ` "${label}"` : "";
     try {
       const parsed = entry(item, reserved);
       if (ids.has(parsed.id)) throw new Error(`"${parsed.id}" is already used by an earlier entry`);
