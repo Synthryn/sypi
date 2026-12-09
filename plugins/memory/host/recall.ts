@@ -2,7 +2,8 @@ import type { PluginHostJson, PluginHostInstance, PluginHostScope } from "sypi/s
 import type { MemoryRecord } from "../src/protocol.ts";
 import type { MemorySnapshot } from "./state-model.ts";
 import type { Effect, Publisher } from "./panel.ts";
-import { rank } from "./rank.ts";
+import { Embedder } from "./embed.ts";
+import { rank, type Semantic } from "./rank.ts";
 import type { Settings } from "./settings.ts";
 
 /** What recall, reflect and auto-recall need from the consumer: its state, settings and write path. */
@@ -50,7 +51,28 @@ export class Recall {
    */
   snapshot: MemorySnapshot | undefined;
   pinned: ReadonlySet<string> = new Set();
+  readonly embedder = new Embedder();
   constructor(private readonly port: Port) {}
+
+  /** The similarities to blend into a ranking, or why recall falls back to keywords alone. */
+  async blend(
+    config: Settings,
+    records: readonly MemoryRecord[],
+    query: string,
+    background: boolean,
+  ): Promise<{ semantic?: Semantic; notice?: string }> {
+    if (!config.semantic) return {};
+    const found = await this.embedder.similarities(config, records, query, background);
+    return "notice" in found
+      ? { notice: found.notice }
+      : {
+          semantic: {
+            similarity: found.similarity,
+            weight: config.semanticWeight,
+            minSimilarity: config.semanticMinSimilarity,
+          },
+        };
+  }
 
   private async loadPins(occurrenceId: string) {
     const stored = (await this.port.effect(occurrenceId, { kind: "state.read", key: PINS })) as {
@@ -103,25 +125,38 @@ export class Recall {
       config,
       this.port.projectId,
     );
-    const ranked = rank(records, input.query, config, await this.pins(occurrenceId), Date.now());
+    const { semantic, notice } = await this.blend(config, records, input.query, false);
+    const ranked = rank(
+      records,
+      input.query,
+      config,
+      await this.pins(occurrenceId),
+      Date.now(),
+      0,
+      semantic,
+    );
     let shown = ranked.slice(0, input.limit ?? config.recallTopK);
     const body = () => ({
       result: JSON.stringify({
         kind: "recalled",
         considered: records.length,
         more: shown.length < ranked.length,
-        results: shown.map(({ record, score, relevance, recency, pinned, matched }) => ({
-          id: record.id,
-          score: round(score),
-          relevance: round(relevance),
-          recency: round(recency),
-          pinned,
-          matched,
-          text: record.text,
-          source: { kind: record.source.kind, label: record.source.label },
-          writtenAt: record.writtenBy.writtenAt ?? null,
-          sessionId: record.writtenBy.sessionId ?? null,
-        })),
+        ...(notice === undefined ? {} : { notice }),
+        results: shown.map(
+          ({ record, score, relevance, similarity, recency, pinned, matched }) => ({
+            id: record.id,
+            score: round(score),
+            relevance: round(relevance),
+            ...(similarity === undefined ? {} : { similarity: round(similarity) }),
+            recency: round(recency),
+            pinned,
+            matched,
+            text: record.text,
+            source: { kind: record.source.kind, label: record.source.label },
+            writtenAt: record.writtenBy.writtenAt ?? null,
+            sessionId: record.writtenBy.sessionId ?? null,
+          }),
+        ),
       }),
     });
     while (!fits(body()) && shown.length > 1) shown = shown.slice(0, -1);

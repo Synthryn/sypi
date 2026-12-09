@@ -587,6 +587,38 @@
       "label": "Propose playbook skills from repeated procedures",
       "help": "Offers a skill file under .agents/skills for a procedure that worked in several sessions. You approve the write; the skill stays unselected, so it is not loaded until you select it in the skills settings.",
       "default": false
+    },
+    {
+      "id": "semantic",
+      "kind": "boolean",
+      "label": "Semantic recall with a local embedding model",
+      "help": "Blends keyword (BM25) ranking with similarity from an embedding model served on this machine (Ollama, LM Studio). Memory text and your query are sent to that server only; if it is down, recall uses keywords alone and says so. Nothing is downloaded.",
+      "default": false
+    },
+    {
+      "id": "semanticUrl",
+      "kind": "text",
+      "maxLength": 512,
+      "label": "Embeddings endpoint",
+      "sensitive": true,
+      "help": "OpenAI-style embeddings URL. Ollama: http://127.0.0.1:11434/v1/embeddings (default). LM Studio: http://127.0.0.1:1234/v1/embeddings. A host other than this machine is refused unless the next setting is on.",
+      "default": "http://127.0.0.1:11434/v1/embeddings"
+    },
+    {
+      "id": "semanticModel",
+      "kind": "text",
+      "maxLength": 128,
+      "label": "Embedding model",
+      "help": "Model name the server knows, e.g. nomic-embed-text. Pull or load it in the server yourself.",
+      "default": "nomic-embed-text"
+    },
+    {
+      "id": "semanticAllowRemote",
+      "kind": "boolean",
+      "label": "Allow a non-local embeddings host",
+      "sensitive": true,
+      "help": "Off: only loopback addresses (127.x, localhost, ::1) receive memory text. On: the endpoint may be any host, and every memory and query is sent there.",
+      "default": false
     }
   ]
 }

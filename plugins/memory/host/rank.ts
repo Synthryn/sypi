@@ -32,11 +32,22 @@ export interface RankSettings {
   /** Extra factor for pinned memories: score x (1 + pinBoost). */
   readonly pinBoost: number;
 }
+/** Cosine similarities from a local embedding model, blended with the keyword score. */
+export interface Semantic {
+  /** Per memory id, 0 to 1. */
+  readonly similarity: ReadonlyMap<string, number>;
+  /** Share of the blended relevance that comes from similarity (the rest is BM25). */
+  readonly weight: number;
+  /** A memory with no keyword match still ranks when it is at least this similar. */
+  readonly minSimilarity: number;
+}
 export interface Ranked {
   readonly record: MemoryRecord;
   readonly score: number;
-  /** BM25 relevance scaled so the best match is 1. */
+  /** BM25 relevance scaled so the best match is 1; blended with similarity when that is on. */
   readonly relevance: number;
+  /** Cosine similarity to the query; absent when semantic recall is off or unavailable. */
+  readonly similarity?: number;
   /** 1 for a memory written now, halving every half-life; 0 when its age is unknown. */
   readonly recency: number;
   readonly pinned: boolean;
@@ -45,9 +56,10 @@ export interface Ranked {
 }
 
 /**
- * Local BM25 over each memory's id, source label and text, scaled by recency and pins. A memory
- * that shares no word with the query never ranks, however pinned or new; `minCoverage` also drops
- * matches that hold too small a share of the query's words.
+ * Local BM25 over each memory's id, source label and text, scaled by recency and pins. Without
+ * `semantic`, a memory that shares no word with the query never ranks, however pinned or new;
+ * `minCoverage` also drops matches that hold too small a share of the query's words. With it,
+ * relevance blends BM25 and similarity, and a memory with no shared word ranks when similar enough.
  */
 export function rank(
   records: readonly MemoryRecord[],
@@ -56,9 +68,10 @@ export function rank(
   pinned: ReadonlySet<string>,
   now: number,
   minCoverage = 0,
+  semantic?: Semantic,
 ): Ranked[] {
   const terms = [...new Set(tokenize(query))];
-  if (!terms.length || !records.length) return [];
+  if ((!terms.length && !semantic) || !records.length) return [];
   const docs = records.map((record) =>
     tokenize(`${record.id} ${record.source.label} ${record.text}`),
   );
@@ -80,18 +93,36 @@ export function rank(
     return { record: records[index] as MemoryRecord, raw, matched };
   });
   const best = Math.max(...scored.map(({ raw }) => raw));
+  const similarityOf = (id: string) => semantic?.similarity.get(id) ?? 0;
   return scored
-    .filter(({ raw, matched }) => raw > 0 && matched.length / terms.length >= minCoverage)
+    .filter(
+      ({ record, raw, matched }) =>
+        (raw > 0 && matched.length / terms.length >= minCoverage) ||
+        (semantic !== undefined && similarityOf(record.id) >= semantic.minSimilarity),
+    )
     .map(({ record, raw, matched }) => {
       const written = record.writtenBy.writtenAt;
       const age = written === undefined ? Infinity : Math.max(0, now - written);
       const recency =
         written === undefined ? 0 : 0.5 ** (age / (settings.recencyHalfLifeDays * DAY));
       const isPinned = pinned.has(record.id);
-      const relevance = raw / best;
+      const similarity = semantic ? similarityOf(record.id) : undefined;
+      const keyword = best > 0 ? raw / best : 0;
+      const relevance =
+        semantic && similarity !== undefined
+          ? (1 - semantic.weight) * keyword + semantic.weight * similarity
+          : keyword;
       const score =
         relevance * (1 + settings.recencyWeight * recency + (isPinned ? settings.pinBoost : 0));
-      return { record, score, relevance, recency, pinned: isPinned, matched };
+      return {
+        record,
+        score,
+        relevance,
+        ...(similarity === undefined ? {} : { similarity }),
+        recency,
+        pinned: isPinned,
+        matched,
+      };
     })
     .toSorted((a, b) => b.score - a.score || compareMemoryIds(a.record.id, b.record.id));
 }

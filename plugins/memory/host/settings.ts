@@ -38,6 +38,17 @@ export interface Settings extends RankSettings {
   readonly reflectRole: string;
   /** Most related memories one reflection reads. */
   readonly reflectMaxMemories: number;
+  /** Blend the keyword score with similarity from a local embedding model; keywords stay the fallback. */
+  readonly semantic: boolean;
+  /** The embeddings endpoint (OpenAI-style `/v1/embeddings`; Ollama and LM Studio serve it). */
+  readonly semanticUrl: string;
+  readonly semanticModel: string;
+  /** Allow `semanticUrl` to name a host other than this machine; memory text is then sent there. */
+  readonly semanticAllowRemote: boolean;
+  /** Share of the blended relevance that comes from similarity, 0 to 1. */
+  readonly semanticWeight: number;
+  /** A memory with no shared word still ranks when its similarity reaches this. */
+  readonly semanticMinSimilarity: number;
 }
 
 export const DEFAULTS: Settings = {
@@ -62,6 +73,12 @@ export const DEFAULTS: Settings = {
   projectPlaybooks: false,
   reflectRole: "reflect",
   reflectMaxMemories: 12,
+  semantic: false,
+  semanticUrl: "http://127.0.0.1:11434/v1/embeddings",
+  semanticModel: "nomic-embed-text",
+  semanticAllowRemote: false,
+  semanticWeight: 0.5,
+  semanticMinSimilarity: 0.55,
 };
 
 const bad = (what: string): never => {
@@ -135,6 +152,39 @@ export function settings(value: unknown): Settings {
     ),
     reflectMaxMemories: pick("reflectMaxMemories", (v) =>
       range(v, "reflectMaxMemories", 2, 24, true),
+    ),
+    semantic: pick("semantic", (v) =>
+      typeof v === "boolean" ? v : bad("semantic must be true or false"),
+    ),
+    // A cleared text field in the settings form means the default.
+    semanticUrl: pick("semanticUrl", (v) => {
+      if (v === "") return DEFAULTS.semanticUrl;
+      try {
+        const url = typeof v === "string" ? new URL(v) : undefined;
+        if (
+          url &&
+          (url.protocol === "http:" || url.protocol === "https:") &&
+          (v as string).length <= 512
+        )
+          return v as string;
+      } catch {
+        // falls through to the refusal below
+      }
+      return bad("semanticUrl must be an http or https URL");
+    }),
+    semanticModel: pick("semanticModel", (v) =>
+      v === ""
+        ? DEFAULTS.semanticModel
+        : typeof v === "string" && v.trim().length > 0 && v.length <= 128
+          ? v.trim()
+          : bad("semanticModel must name a model"),
+    ),
+    semanticAllowRemote: pick("semanticAllowRemote", (v) =>
+      typeof v === "boolean" ? v : bad("semanticAllowRemote must be true or false"),
+    ),
+    semanticWeight: pick("semanticWeight", (v) => range(v, "semanticWeight", 0, 1)),
+    semanticMinSimilarity: pick("semanticMinSimilarity", (v) =>
+      range(v, "semanticMinSimilarity", 0, 1),
     ),
   };
 }

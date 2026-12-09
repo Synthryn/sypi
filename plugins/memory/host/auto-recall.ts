@@ -115,13 +115,20 @@ export class AutoRecall {
         return UNCHANGED;
       const config = await this.port.settings(occurrenceId, scope);
       if (!config.autoRecall) return UNCHANGED;
+      const records = inScope(snapshot.records, config, this.port.projectId);
+      const query = texts
+        .slice(0, config.recallContextMessages)
+        .join("\n")
+        .slice(0, config.recallQueryChars);
+      const { semantic } = await this.recall.blend(config, records, query, true);
       const ranked = rank(
-        inScope(snapshot.records, config, this.port.projectId),
-        texts.slice(0, config.recallContextMessages).join("\n").slice(0, config.recallQueryChars),
+        records,
+        query,
         config,
         this.recall.pinned,
         Date.now(),
         config.recallMinCoverage,
+        semantic,
       );
       const { block, ids, tokens } = inject(ranked, config);
       if (!ids.length) return UNCHANGED;
