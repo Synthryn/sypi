@@ -131,6 +131,22 @@
       "label": "Summarise tool output by kind",
       "help": "Shorten test runner, build, package install and git output to counts, failures and changed files before the line excerpts. The full output stays readable through original-read.",
       "default": true
+    },
+    {
+      "id": "except",
+      "kind": "text",
+      "label": "Never reduce these programs",
+      "help": "Comma-separated program names, e.g. git, make. Their output reaches the agent as the host's plain excerpt. Wins over the only list.",
+      "default": "",
+      "maxLength": 1024
+    },
+    {
+      "id": "only",
+      "kind": "text",
+      "label": "Reduce only these programs",
+      "help": "Comma-separated program names. When set, other programs' output is not reduced.",
+      "default": "",
+      "maxLength": 1024
     }
   ]
 }

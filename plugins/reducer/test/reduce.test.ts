@@ -142,3 +142,20 @@ it("marks reduced output with a notice, only when supported and within budget", 
   expect(reduce({ ...input("command", noisy), maxBytes: 20 }).text).not.toContain("[reduced;");
   expect(reduce(input("read", { status: "completed", operation: "unknown" })).text).toBe("");
 });
+it("reduces only the chosen programs, and never an excepted one", () => {
+  const result = {
+    status: "completed",
+    operation: "command",
+    exitCode: 0,
+    stdout: "ok\n".repeat(3000),
+    stderr: "",
+  };
+  const run = (program: string | undefined, options: { except?: string[]; only?: string[] }) =>
+    reduce({ ...input("command", result), ...(program ? { program } : {}) }, options).supported;
+  expect(run("git", {})).toBe(true);
+  expect(run("git", { except: ["git"] })).toBe(false);
+  expect(run("git", { only: ["git", "make"] })).toBe(true);
+  expect(run("npm", { only: ["git"] })).toBe(false);
+  expect(run(undefined, { only: ["git"] })).toBe(false);
+  expect(run("git", { only: ["git"], except: ["git"] })).toBe(false);
+});

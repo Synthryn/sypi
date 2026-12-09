@@ -14,16 +14,27 @@ import { isResultProjectionInput } from "sypi/sdk/hooks";
 import { declarations } from "./declarations.ts";
 import { reduce } from "./reduce.ts";
 
-/** The `shapes` package setting: tool-specific summaries of command output, on unless set to false. */
-const shapes = (() => {
+const names = (value: unknown) =>
+  typeof value === "string"
+    ? value
+        .split(",")
+        .map((name) => name.trim())
+        .filter(Boolean)
+    : [];
+/** Package settings: `shapes` (on unless false) and the `except`/`only` program lists. */
+const options = (() => {
+  let settings: Record<string, unknown> = {};
   try {
-    return (
-      (JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "{}") as { shapes?: unknown }).shapes !==
-      false
-    );
+    const parsed: unknown = JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "{}");
+    if (isRecord(parsed)) settings = parsed;
   } catch {
-    return true;
+    // Unreadable settings keep the defaults.
   }
+  return {
+    shapes: settings["shapes"] !== false,
+    except: names(settings["except"]),
+    only: names(settings["only"]),
+  };
 })();
 let serial = 0;
 let instanceId = "";
@@ -74,7 +85,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     let output: PluginHostJson;
     if (p.handler.id === "reduce") {
       if (!isResultProjectionInput(p.input)) throw new TypeError("invalid projection input");
-      output = toHostJson(reduce(p.input, { shapes }));
+      output = toHostJson(reduce(p.input, options));
     } else if (p.handler.id === "original-read") {
       const args = p.input as {
         submissionId: string;

@@ -26,7 +26,13 @@ function lines(text: string): { diagnostics: string[]; ordinary: string[] } {
 }
 export function reduce(
   input: ResultProjectionInput,
-  options: { readonly shapes?: boolean } = {},
+  options: {
+    readonly shapes?: boolean;
+    /** Programs never reduced; wins over `only`. */
+    readonly except?: readonly string[];
+    /** When not empty, only these programs are reduced. */
+    readonly only?: readonly string[];
+  } = {},
 ): ResultProjectionOutput {
   if (
     input.phase !== "tool.after_result" ||
@@ -35,6 +41,15 @@ export function reduce(
     input.maxBytes > 4096
   )
     throw new TypeError("invalid projection budget");
+  if (input.producer === "command") {
+    const { except = [], only = [] } = options;
+    const program = input.program;
+    if (
+      (program !== undefined && except.includes(program)) ||
+      (only.length > 0 && (program === undefined || !only.includes(program)))
+    )
+      return { supported: false, text: "", transform: "selectors-v2" };
+  }
   const raw: unknown = JSON.parse(input.result.join(""));
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return { supported: false, text: "", transform: "selectors-v2" };
