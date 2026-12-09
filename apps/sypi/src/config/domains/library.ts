@@ -229,7 +229,7 @@ const libraryTitles = choiceSetting({
   default: "model",
   options: LIBRARY_TITLES,
   description:
-    "How a session you did not name gets its name. model: after its first reply the session's own model and account is asked for a short title (one small extra request per session; it sends your first message and the start of the reply to that provider). local: cut from your first message on this computer, nothing is sent. off: leave it untitled. A name you set always wins, and a failed or slow model request falls back to local.",
+    "How a session you did not name gets its name. model: after its first reply the fast model role (the profile's own model and account unless you bound that role) is asked for a short title (one small extra request per session; it sends your first message and the start of the reply to that provider). local: cut from your first message on this computer, nothing is sent. off: leave it untitled. A name you set always wins, and a failed or slow model request falls back to local.",
   ui: { ...UI, label: "Name sessions" },
 });
 const libraryAutoTitleLength = intSetting({

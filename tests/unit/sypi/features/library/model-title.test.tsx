@@ -91,13 +91,13 @@ async function mount(model: ReturnType<typeof fakeModel>, titles: string, librar
 }
 
 describe("model session titles", () => {
-  it("asks the session's own default model once after the first reply and stores a clean title", async () => {
+  it("asks the fast model role once after the first reply and stores a clean title", async () => {
     const model = fakeModel('"Rebase onto main."');
     const library = new FakeLibrary(fresh());
     const t = await mount(model, "model", library);
     await t.finish();
     expect(model.asks).toHaveLength(1);
-    expect(model.asks[0]?.role).toBe("default");
+    expect(model.asks[0]?.role).toBe("fast");
     expect(model.asks[0]?.material).toBe(
       "User: How do I\nrebase this branch onto main?\n\nAssistant: Run git rebase main.",
     );

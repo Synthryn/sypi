@@ -379,7 +379,7 @@ reading before editing and generated-file handling are the `edits.*` settings in
 when its own errors or is rate limited, see [agents and work](agent-work.md#subagents-and-fallback-chains).
 
 Model roles (`modelRoles.*`, bound in Settings → Models → Roles or with `/model`) name a model for a
-kind of work: `fast` (quick jobs such as side questions and handoff summaries), `slow`, `plan`,
+kind of work: `fast` (quick jobs such as side questions, session titles and handoff summaries), `slow`, `plan`,
 `vision`, `task` (sub-agents), `memory` and `commit`. A role with no binding uses the model of
 the session, except that `memory` and `commit` first use `fast` when it is bound, which is what
 those helpers used before they had roles of their own. `memory` is the model the memory

@@ -20,7 +20,7 @@ export const UNBOUND: RoleBinding = { credential: "", model: "", label: "", effo
 const WHAT: Record<ModelRole, { label: string; says: string }> = {
   fast: {
     label: "Fast",
-    says: "quick jobs: side questions; also memory and commit work until they have a model of their own",
+    says: "quick jobs: side questions and session titles; also memory and commit work until they have a model of their own",
   },
   slow: { label: "Deep", says: "hard tasks" },
   plan: { label: "Plan", says: "plans" },
