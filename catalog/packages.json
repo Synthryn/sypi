@@ -638,9 +638,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Try code changes on a side branch against a benchmark, keep the ones that improve a metric, and report the best commit",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/25116e5e0f27856651525d2161908e305a7c2fe6/plugins/autoresearch",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e6eb27b42dfa8396fd23141326c91b20b14dd846/plugins/autoresearch",
       "manifestSha256": "sha256:be0c6b24048dbfc926bdb4d8daa8c15964b06b9bd6f65ab3b5f52f2f919d2b38",
-      "artifactSha256": "sha256:daf7136f8e2ffe1012129c71efbe71bb30e0c8118963fcbf66f9df267f249a0a"
+      "artifactSha256": "sha256:860d60e451cb98f91e0737a867692c8c49f0a5013fe4533aeafccbd87b080d0c"
     },
     {
       "id": "keep-awake",
