@@ -6,6 +6,7 @@ import { themeVariables } from "../../theme/css.ts";
 import type { ColorRole, Theme } from "../../theme/tokens.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button } from "../../ui/button.tsx";
+import { Capped, Rounded } from "../../ui/rounded.tsx";
 
 const noop = (): void => undefined;
 
@@ -45,16 +46,28 @@ function Sample({
   const { icons } = theme;
   return (
     <div className="flex flex-col gap-1 p-2 bg-canvas text-ink">
-      <div className={`flex flex-row gap-2 px-2 bg-raised rounded-control`}>
+      <Capped
+        fill="bg-raised"
+        radius="rounded-control"
+        pad="px-2"
+        capPad="px-1"
+        className="flex flex-row gap-2"
+      >
         <span className="text-accent">{icons.user}</span>
         <span className="flex-1 min-w-0 break-words">{text.previewUser}</span>
-      </div>
+      </Capped>
       <div className="flex flex-row gap-2 px-2">
         <span className="text-accent">{icons.assistant}</span>
         <span className="flex-1 min-w-0 break-words">{text.previewAssistant}</span>
       </div>
       <span className="px-2 text-subtle">{text.previewThinking}</span>
-      <div className={`flex flex-col px-2 bg-surface rounded-card`}>
+      <Rounded
+        fill="bg-surface"
+        radius="rounded-card"
+        pad="px-2"
+        cellPad="px-1"
+        className="flex flex-col"
+      >
         <div className="flex flex-row gap-2">
           <span className="text-accent">{icons.tool}</span>
           <span className="flex-1 min-w-0">{text.previewTool}</span>
@@ -62,7 +75,7 @@ function Sample({
         </div>
         <span className="text-warning">{`${icons.warning} ${text.previewWarning}`}</span>
         <span className="text-danger">{`${icons.danger} ${text.previewDanger}`}</span>
-      </div>
+      </Rounded>
       <DiffBody diff={text.previewDiff} bare mode="unified" context={1} />
       <CodeBlock code={text.previewCode} language="ts" showLanguage={false} />
       <div className="flex flex-row flex-wrap gap-1">

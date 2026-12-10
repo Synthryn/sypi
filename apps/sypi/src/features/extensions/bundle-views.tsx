@@ -224,9 +224,13 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
         </div>
       )}
       {review.reviews.map((item) => (
-        <div
+        <Rounded
           key={item.token}
-          className={`flex flex-col gap-1 px-2 py-row-1 bg-raised rounded-card`}
+          fill="bg-raised"
+          radius="rounded-card"
+          pad="px-2 py-row-1"
+          cellPad="px-1"
+          className="flex flex-col gap-1"
         >
           <Row>
             <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>
@@ -236,7 +240,7 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
             />
           </Row>
           <ReviewBody details={item.details} review={item} />
-        </div>
+        </Rounded>
       ))}
     </div>
   );

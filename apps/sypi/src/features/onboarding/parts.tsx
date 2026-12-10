@@ -4,6 +4,7 @@ import { Button, type ButtonProps } from "../../ui/button.tsx";
 import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Refocus } from "../../ui/page-focus.ts";
+import { Rounded } from "../../ui/rounded.tsx";
 
 /** A regular button of the flow; pressing it runs `onPress`, then gives the focus back to the key field. */
 export function Btn(props: ButtonProps): ReactElement {
@@ -103,11 +104,17 @@ export function Panel({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div className={`flex flex-col shrink-0 px-2 py-row-1 bg-surface rounded-card`}>
+    <Rounded
+      fill="bg-surface"
+      radius="rounded-card"
+      pad="px-2 py-row-1"
+      cellPad="px-1"
+      className="flex flex-col shrink-0"
+    >
       {heading !== undefined && (
         <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
       )}
       {children}
-    </div>
+    </Rounded>
   );
 }
