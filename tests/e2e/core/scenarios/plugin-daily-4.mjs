@@ -2,12 +2,11 @@
 import { expect } from "../lib/expect.mjs";
 import { scriptsFor, slash, tool, walk } from "./daily-kit.js";
 
-// session.mjs turns "Ctrl+Shift+P" into plain Ctrl+P; this is the real chord in the kitty keyboard protocol.
-const CTRL_SHIFT_P = "\x1b[112;6u";
+const CTRL_K = "\x0b"; // the palette chord
 
 /** Opens a terminal pane from the palette, checks its frame has the app's rounded corners, and closes it with its ✕. */
 const pane = (entry, name) => async (app) => {
-  await app.type(CTRL_SHIFT_P);
+  await app.type(CTRL_K);
   await app.waitFor("Command palette");
   await app.type(entry);
   await app.expectStable(undefined, { ms: 400 });

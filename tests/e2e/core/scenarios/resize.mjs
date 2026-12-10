@@ -64,7 +64,7 @@ export default [
           expectInside(await app.locate("Fake model reply."), { cols, rows: 60 }, "reply");
         });
         await t.step(`${cols} cols: the palette fits`, async () => {
-          await app.type("\x10");
+          await app.type("\x0b");
           await app.waitFor("Command palette");
           expectInside(await app.locate("Command palette"), { cols, rows: 60 }, "palette title");
           expectInside(await app.locate("Type a command"), { cols, rows: 60 }, "palette search");
@@ -119,7 +119,7 @@ export default [
     async run(t) {
       const app = t.launch({ cols: 150, rows: 44 });
       await app.waitFor("Message SyPi", { timeoutMs: 30000 });
-      await app.type("\x10");
+      await app.type("\x0b");
       await app.waitFor("Command palette");
       for (const [cols, rows] of [
         [45, 60],

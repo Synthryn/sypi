@@ -84,8 +84,7 @@ export default [
     title: "Ctrl+C with a modal open (palette, settings) exits within 2 s",
     async run(t) {
       for (const [open, shows] of [
-        ["\x10", "Command palette"],
-        ["\x1b[112;6u", "Command palette"],
+        ["\x0b", "Command palette"],
         ["/settings", "Search settings"],
       ]) {
         const app = await ready(t);

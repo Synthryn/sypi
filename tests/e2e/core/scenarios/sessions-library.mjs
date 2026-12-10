@@ -100,8 +100,8 @@ export default [
         const row = await app.waitId("library-row-0");
         expect(preview.bounds.col >= row.bounds.col + row.bounds.width / 2, "not beside the list");
       });
-      await t.step("Ctrl+P hides it and the button brings it back", async () => {
-        await app.press("Ctrl+P");
+      await t.step("Alt+P hides it and the button brings it back", async () => {
+        await app.press("Alt+p");
         await app.waitIdGone("library-preview", { timeoutMs: 5000 });
         await app.clickId("library-preview-toggle");
         await app.waitId("library-preview", { timeoutMs: 5000 });
@@ -111,7 +111,7 @@ export default [
   {
     id: "sessions.preview-narrow",
     area: "sessions",
-    title: "At 45x60 the preview is off until Ctrl+P or its button shows it below the list",
+    title: "At 45x60 the preview is off until Alt+P or its button shows it below the list",
     async run(t) {
       const app = await ready(t, { cols: 45, rows: 60 });
       await sendAndWait(app, FIRST);
@@ -124,8 +124,8 @@ export default [
         expect((await app.find("library-preview")).length === 0, "preview shown");
         await app.waitIdGone("library-preview", { timeoutMs: 2000 });
       });
-      await t.step("Ctrl+P shows it below the list, inside the screen", async () => {
-        await app.press("Ctrl+P");
+      await t.step("Alt+P shows it below the list, inside the screen", async () => {
+        await app.press("Alt+p");
         const preview = await app.waitId("library-preview", { timeoutMs: 5000 });
         await app.waitFor(REPLY, { timeoutMs: 15000 });
         const row = await app.waitId("library-row-0");

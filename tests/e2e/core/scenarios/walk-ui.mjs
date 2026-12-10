@@ -164,7 +164,7 @@ export default [
         await app.expectFocused("composer-input");
       });
       await t.step("the palette lists Next theme with Alt+J", async () => {
-        await app.type("\x10");
+        await app.type("\x0b");
         await app.waitFor("Type a command, session or setting");
         await app.expectFocused("palette-search"); // keys typed before the field has focus act on a row
         await app.type("Next theme");
@@ -172,11 +172,11 @@ export default [
           timeoutMs: 8000,
         }); // a phone row has no room for the chord
         await app.press("Esc");
-        // Ctrl+P sent before the focus is back on the composer is dropped, with no palette flash.
+        // Ctrl+K sent before the focus is back on the composer is dropped, with no palette flash.
         await app.expectFocused("composer-input");
       });
       await t.step("keyboard only: palette to /keys and back to the composer", async () => {
-        await app.type("\x10");
+        await app.type("\x0b");
         await app.waitFor("Type a command, session or setting");
         await app.expectFocused("palette-search"); // keys typed before the field has focus act on a row
         await app.type("Keyboard shortcuts");
@@ -187,8 +187,8 @@ export default [
         await app.waitGone("Keyboard shortcuts");
         await app.expectFocused("composer-input");
       });
-      await t.step("a fast typist: Ctrl+P and typing at once reach the search field", async () => {
-        await app.type("\x10");
+      await t.step("a fast typist: Ctrl+K and typing at once reach the search field", async () => {
+        await app.type("\x0b");
         await app.type("keyboard shortcuts"); // no wait for focus: no key may run a row or be lost
         await app.waitFor("keyboard shortcuts", { timeoutMs: 8000 }); // the query, not the row
         await app.expectStable(undefined, { ms: 600 }); // Enter runs the top row once the list has narrowed
@@ -211,7 +211,7 @@ export default [
         await app.waitFor("Saved", { timeoutMs: 8000 });
         await app.press("Esc");
         await app.expectFocused("composer-input");
-        await app.type("\x10");
+        await app.type("\x0b");
         await app.expectFocused("palette-search");
         await app.type("Next theme");
         await app.waitFor(app.size.cols >= 80 ? /Next theme.*Ctrl\+T/u : "Next theme", {

@@ -10,7 +10,7 @@ const SIZES = [
   [150, 44],
   [45, 60],
 ];
-const CTRL_SHIFT_P = "\x1b[112;6u"; // the kitty-protocol chord the palette scenarios use
+const CTRL_K = "\x0b"; // the palette chord
 
 const api = createServer((_, res) => {
   res.setHeader("content-type", "application/json");
@@ -67,7 +67,7 @@ const httpConnect = {
     await t.step("the palette action connects the loopback API at 45x60", async () => {
       await app.resize(45, 60);
       await app.expectStable(undefined, { ms: 400 });
-      await app.type(CTRL_SHIFT_P);
+      await app.type(CTRL_K);
       await app.waitFor("Type a command, session or setting");
       await app.type("Connect an HTTP API");
       await app.expectStable(undefined, { ms: 400 });

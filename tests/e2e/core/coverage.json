@@ -851,7 +851,7 @@
       "id": "palette.open",
       "area": "palette",
       "kind": "core",
-      "title": "Command palette: Ctrl+P / Ctrl+Shift+P, filter, arrows, Enter, Esc",
+      "title": "Command palette: Ctrl+K, filter, arrows, Enter, Esc",
       "source": "apps/sypi/src/features/palette",
       "scenarios": [
         "palette.open-keys",

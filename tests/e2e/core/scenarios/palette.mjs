@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { expect, highlightedRows } from "../lib/expect.mjs";
 
 const TITLE = "Command palette";
-// session.mjs turns "Ctrl+Shift+P" into plain Ctrl+P; this is the real chord in the kitty keyboard protocol.
-const CTRL_SHIFT_P = "\x1b[112;6u";
+// The palette's only chord is Ctrl+K; Ctrl+P and Ctrl+Shift+P are left to the terminal.
+const CTRL_K = "\x0b";
 // The Kitty form of Escape, for keys sent right behind it: a legacy lone ESC followed at once by more
 // bytes (a starved client reads both together) is Alt+<key>, which no terminal can tell from the user's.
 const ESC = "\x1b[27u";
@@ -25,7 +25,7 @@ async function slash(app, command) {
 }
 
 async function openPalette(app) {
-  await app.type(CTRL_SHIFT_P);
+  await app.type(CTRL_K);
   await app.waitFor(TITLE);
   await app.waitFor("Type a command, session or setting");
   await app.expectFocused("palette-search"); // arrows typed before the field has focus act on a row
@@ -55,39 +55,44 @@ export default [
   {
     id: "palette.open-keys",
     area: "palette",
-    title: "Ctrl+Shift+P and Ctrl+P open the palette; Esc closes it and the composer is back",
+    title:
+      "Ctrl+K opens the palette, Ctrl+P and Ctrl+Shift+P do not; Esc closes it and the composer is back",
     async run(t) {
       const app = await ready(t);
-      for (const [chord, bytes] of [
-        ["Ctrl+Shift+P", CTRL_SHIFT_P],
-        ["Ctrl+P", "\x10"],
-      ]) {
-        await t.step(`${chord} opens it`, async () => {
-          await app.type(bytes);
-          await app.waitFor(TITLE);
-          await app.waitFor("Type a command, session or setting");
-          await app.waitFor("Quit");
-        });
-        await t.step("Esc closes it", async () => {
-          await app.press("Esc");
-          await app.waitGone(TITLE);
-          await app.waitFor("Message SyPi");
-          await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
-        });
-      }
+      await t.step("Ctrl+P and Ctrl+Shift+P open nothing", async () => {
+        await app.type(CTRL_K);
+        await app.type("\x1b[112;6u");
+        await app.expectStable(undefined, { ms: 500 });
+        expect(
+          !(await app.screen()).text.join("\n").includes(TITLE),
+          "an unbound chord opened the palette",
+        );
+      });
+      await t.step("Ctrl+K opens it", async () => {
+        await app.type(CTRL_K);
+        await app.waitFor(TITLE);
+        await app.waitFor("Type a command, session or setting");
+        await app.waitFor("Quit");
+      });
+      await t.step("Esc closes it", async () => {
+        await app.press("Esc");
+        await app.waitGone(TITLE);
+        await app.waitFor("Message SyPi");
+        await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
+      });
       // No wait for focus: a key typed right after the sheet closes belongs to the composer.
-      await t.step("Ctrl+P sent right after Esc opens the palette again", async () => {
-        await app.type("\x10");
+      await t.step("Ctrl+K sent right after Esc opens the palette again", async () => {
+        await app.type(CTRL_K);
         await app.waitFor(TITLE);
         await app.type(ESC);
-        await app.type("\x10");
+        await app.type(CTRL_K);
         await app.waitFor("Type a command, session or setting");
         await app.waitFor("Quit");
         await app.press("Esc");
         await app.waitGone(TITLE);
       });
       await t.step("text sent right after Esc reaches the composer", async () => {
-        await app.type("\x10");
+        await app.type(CTRL_K);
         await app.waitFor("Type a command, session or setting");
         await app.type(ESC);
         await app.type("hello");

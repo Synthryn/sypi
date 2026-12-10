@@ -14,8 +14,7 @@ import {
   useTool,
 } from "./daily-kit.js";
 
-// session.mjs turns "Ctrl+Shift+P" into plain Ctrl+P; this is the real chord in the kitty keyboard protocol.
-const CTRL_SHIFT_P = "\x1b[112;6u";
+const CTRL_K = "\x0b"; // the palette chord
 const KICKOFF = "Work on the goal now.";
 const flat = (screen) => screen.text.join(" ").replace(/\s+/gu, " ");
 
@@ -132,7 +131,7 @@ export default [
     steps: [
       tool("memory.write", /Save memory/u, { once: true }),
       async (app) => {
-        await app.type(CTRL_SHIFT_P);
+        await app.type(CTRL_K);
         await app.waitFor("Command palette");
         await app.type("Memory");
         await app.expectStable(undefined, { ms: 400 });
