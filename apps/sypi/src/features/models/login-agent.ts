@@ -2,7 +2,7 @@ import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ModelsSource, ProviderEntry } from "../../runtime/models.ts";
 import type { Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
-import type { LoginState } from "./login.ts";
+import type { LoginState } from "./login-state.ts";
 
 /** Update and removal of a provider's own agent program from the sign-in sheet. */
 export function createAgentMaintenance(input: {

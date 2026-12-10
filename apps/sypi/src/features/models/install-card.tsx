@@ -17,12 +17,15 @@ export function InstallCard({
   busy,
   approve,
   decline,
+  error,
 }: {
   readonly provider: ProviderEntry;
   readonly disclosure: AgentDisclosure;
   readonly busy: boolean;
   readonly approve: () => void;
   readonly decline: () => void;
+  /** Why the runtime refused the last approval, shown beside the choice. */
+  readonly error?: string | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.models;
@@ -43,17 +46,20 @@ export function InstallCard({
     [text.installLicense, disclosure.license],
   ];
   return (
-    <div className={`flex flex-col ${gap}`}>
+    // The release details scroll inside a fixed sheet; the warning and the choice stay in view.
+    <div className={`flex flex-col h-full min-h-0 ${gap}`}>
       <span className={`${theme.typography.strong} text-ink`}>
         {fill(text.installTitle, { provider: provider.label })}
       </span>
       <span className="text-warning">{text.installBody}</span>
-      {rows.map(([label, value]) => (
-        <div key={label} className="flex flex-col">
-          <span className="text-subtle">{label}</span>
-          <span className={`text-ink break-words ${theme.typography.mono}`}>{value}</span>
-        </div>
-      ))}
+      <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gap}`}>
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex flex-col">
+            <span className="text-subtle">{label}</span>
+            <span className={`text-ink break-words ${theme.typography.mono}`}>{value}</span>
+          </div>
+        ))}
+      </div>
       <span className="text-warning">{disclosure.executes}</span>
       <div className={`flex flex-row ${gap}`}>
         <Button
@@ -72,6 +78,7 @@ export function InstallCard({
         />
       </div>
       {busy && <span className="text-subtle">{text.working}</span>}
+      {error !== undefined && <span className="text-danger">{error}</span>}
     </div>
   );
 }

@@ -151,7 +151,6 @@ const MODELS_TEXT = textTable(
       "Paste label",
       "Label of the field for the pasted browser code.",
     ],
-    accountLabel: ["Account name", "Account label", "Label of the account name field."],
     modelLabel: ["Model", "Model label", "Label of the model id field."],
     keyLabel: ["API key", "Key label", "Label of the masked key field."],
     cloudLabel: [

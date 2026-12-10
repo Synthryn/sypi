@@ -354,12 +354,20 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
     },
     cancel: (loginId) => done({ action: "cancel", loginId }),
     async apiKey(provider, account, apiKey) {
-      const stored = await done({
-        action: "api-key",
-        account: { provider: provider.id, ...account },
-        apiKey,
-      });
-      return adoptingModel(stored, provider.id, account.accountId);
+      const request = { provider: provider.id, ...account };
+      let answer: ProviderAuthResult;
+      try {
+        answer = await auth({ action: "api-key", account: request, apiKey });
+      } catch (error) {
+        return refused(error);
+      }
+      const saved = answer.accounts.findLast(
+        (entry) => entry.provider === provider.id && entry.accountId === account.accountId,
+      );
+      const models =
+        saved && answer.models?.map((model) => entryOf(saved, model, answer.catalogue ?? []));
+      const adopted = await adoptingModel({ ok: true }, provider.id, account.accountId);
+      return models?.length ? { ...adopted, models } : adopted;
     },
     signOut: (credentialId) => done({ action: "logout", credentialId }),
   };

@@ -31,7 +31,7 @@ describe("onboarding starter and grants", () => {
     await forward(m, 1);
     expect(m.frame()).toContain("Created General");
     expect(m.admin.grants.profile()).toBe("General");
-    await forward(m, 3);
+    await forward(m, 2);
     const frame = m.frame();
     expect(frame).toContain("Starter General");
     // Plain groups first; the exact rules wait until asked for.
@@ -60,7 +60,7 @@ describe("onboarding starter and grants", () => {
 
   it("choosing no starter makes no profile and offers no grants", async () => {
     const m = await mountOnboarding(freshRoot());
-    await forward(m, 5);
+    await forward(m, 4);
     expect(m.frame()).toContain("No starter grants requested");
     expect(m.frame()).toContain("Effective local grants: none until you confirm.");
     expect(m.frame()).not.toContain("Allow these");
@@ -92,7 +92,7 @@ describe("onboarding starter and grants", () => {
     await m.keys("{ArrowDown}");
     await forward(m, 1);
     expect(m.frame()).toContain("Created Review desk");
-    await forward(m, 3);
+    await forward(m, 2);
     expect(m.frame()).toContain("What may happen");
     expect(m.frame()).toContain("Allow these");
   });

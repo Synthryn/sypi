@@ -3,7 +3,7 @@ import type { ExtensionsSource } from "../../../../../apps/sypi/src/runtime/exte
 import { bundleSource, freshRoot, mountOnboarding, type Mounted } from "./harness.tsx";
 
 const press = (m: Mounted, text: RegExp) => m.view.user.press(m.view.getByText(text));
-const toBundles = (m: Mounted) => m.keys("{ArrowRight}".repeat(6));
+const toBundles = (m: Mounted) => m.keys("{ArrowRight}".repeat(5));
 const installedIds = async (source: ExtensionsSource): Promise<string[]> => {
   const listing = await source.list();
   return listing.ok

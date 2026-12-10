@@ -153,7 +153,7 @@ export interface ProviderAuthResult {
   accounts: ProviderAccountStatus[];
   providers: readonly string[];
   catalogue?: ProviderCatalogueEntry[];
-  /** Answer to `models`. */
+  /** Answer to `models`, and to an `api-key` whose key the provider just accepted. */
   models?: ProviderModelSummary[];
   /** Answer to `use-model`: the references `selectProviderBinding` takes. */
   selected?: { credentialReference: string; modelReference: string };

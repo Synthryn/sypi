@@ -15,7 +15,7 @@ const ui = (group: string, label: string) => ({
   group,
   label,
 });
-const STEP_IDS = "welcome|starter|import|provider|model|grants|bundles|theme|keys|done";
+const STEP_IDS = "welcome|starter|import|provider|grants|bundles|theme|keys|done";
 const IDS = new RegExp(`^(\\s*(${STEP_IDS})\\s*(,\\s*(${STEP_IDS})\\s*)*)?$`, "u");
 const ACTIONS = /^(\s*[a-z][A-Za-z0-9.-]*\s*(,\s*[a-z][A-Za-z0-9.-]*\s*)*)?$/u;
 
@@ -29,7 +29,7 @@ export const onboardingDone = boolSetting({
 });
 const onboardingSteps = textSetting({
   id: "onboarding.steps",
-  default: "welcome,starter,import,provider,model,grants,bundles,theme,keys,done",
+  default: "welcome,starter,import,provider,grants,bundles,theme,keys,done",
   empty: true,
   pattern: IDS,
   expect: `a comma-separated list of steps: ${STEP_IDS.replaceAll("|", ", ")}`,
@@ -111,41 +111,11 @@ const onboardingProviderButton = text(
   "Provider button",
   "Label of the sign-in button.",
 );
-const onboardingModelTitle = text(
-  "modelTitle",
-  "Pick a model",
-  "Model title",
-  "Heading of the model step.",
-);
-const onboardingModelBody = text(
-  "modelBody",
-  "Choose the model new sessions start with.",
-  "Model text",
-  "Body of the model step.",
-);
-const onboardingModelAction = text(
-  "modelAction",
-  "model.pick",
-  "Model action",
-  "Action id the model button runs.",
-);
-const onboardingModelButton = text(
-  "modelButton",
-  "Choose model",
-  "Model button",
-  "Label of the model button.",
-);
 const onboardingModelChosenTitle = text(
   "modelChosenTitle",
   "Using {model}",
   "Chosen-model title",
-  "Heading of the model step once a model was chosen; {model} is its name.",
-);
-const onboardingModelChangeButton = text(
-  "modelChangeButton",
-  "Change model",
-  "Change-model button",
-  "Label of the model button once a model was chosen.",
+  "Shown on the provider step once the sign-in started a model; {model} is its name.",
 );
 const onboardingThemeTitle = text(
   "themeTitle",
@@ -249,12 +219,7 @@ const TEXTS = [
   onboardingProviderBody,
   onboardingProviderAction,
   onboardingProviderButton,
-  onboardingModelTitle,
-  onboardingModelBody,
-  onboardingModelAction,
-  onboardingModelButton,
   onboardingModelChosenTitle,
-  onboardingModelChangeButton,
   onboardingThemeTitle,
   onboardingThemeBody,
   onboardingThemeDarkHeading,

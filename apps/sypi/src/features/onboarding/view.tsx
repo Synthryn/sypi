@@ -25,10 +25,6 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-const ACTION_STEPS = {
-  provider: "providerAction",
-  model: "modelAction",
-} as const;
 /** Rows around the step's list besides its body text: card padding, progress row, title and footer; gaps add two. */
 const CHROME_ROWS = 9;
 /** Cells the Back, Skip and Next buttons take from the footer row. */
@@ -61,7 +57,7 @@ export function OnboardingView({
   readonly current: string;
   /** The confirmation of a sign-in made from this flow, shown on the provider step. */
   readonly signedIn?: string | undefined;
-  /** The name of the model chosen from this flow's model step, once there is one. */
+  /** The name of the model the sign-in started on, once there is one. */
   readonly modelChosen?: string | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -73,8 +69,7 @@ export function OnboardingView({
   const field = useRef<DirectHandle>(null);
   const body = useRef<DirectHandle>(null);
   useLayoutEffect(() => field.current?.focus(), [step]);
-  const actionKey = id === "provider" || id === "model" ? ACTION_STEPS[id] : undefined;
-  const action = actionKey === undefined ? undefined : text[actionKey];
+  const action = id === "provider" ? text["providerAction"] : undefined;
 
   const move = (delta: number): void => {
     if (id === "theme") page.moveTheme(delta);
@@ -249,25 +244,19 @@ export function OnboardingView({
           ) : (
             <div className="flex flex-col items-center">
               <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-                {id === "model" && modelChosen !== undefined
-                  ? fill(text["modelChosenTitle"] ?? "", { model: modelChosen })
-                  : (text[`${id}Title`] ?? id)}
+                {text[`${id}Title`] ?? id}
               </span>
               <span className="text-subtle text-center break-words">{text[`${id}Body`] ?? ""}</span>
             </div>
           )}
           <Reveal.Provider value={(target) => revealIn(body.current, target)}>
             <div ref={body} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${space}`}>
-              {action !== undefined && actionKey !== undefined && (
+              {action !== undefined && (
                 <div className="flex flex-row items-center justify-center gap-2">
                   <Btn
                     testId="onboarding-action"
                     variant="primary"
-                    label={
-                      (id === "model" && modelChosen !== undefined
-                        ? text["modelChangeButton"]
-                        : text[id === "provider" ? "providerButton" : "modelButton"]) ?? ""
-                    }
+                    label={text["providerButton"] ?? ""}
                     shortcut={phone ? undefined : "A"}
                     onPress={() => void page.act(action)}
                   />
@@ -275,6 +264,11 @@ export function OnboardingView({
               )}
               {id === "provider" && signedIn !== undefined && (
                 <span className="text-success text-center">{signedIn}</span>
+              )}
+              {id === "provider" && modelChosen !== undefined && (
+                <span className="text-subtle text-center">
+                  {fill(text["modelChosenTitle"] ?? "", { model: modelChosen })}
+                </span>
               )}
               {id === "theme" && <ThemeColumns page={page} current={current} />}
               {id === "keys" && (

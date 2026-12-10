@@ -56,7 +56,8 @@ export const modelsSignInAccounts = sensitive(
 export const modelsDefaultAccount = textSetting({
   id: "models.defaultAccount",
   default: "default",
-  description: "Account name the sign-in form starts with.",
+  description:
+    "Account name `sypi --login` gives an account when no --account is named; the sign-in sheet names an account after its provider.",
   ui: { tab: "Behaviour", group: "Models", label: "Starting account name" },
 });
 export const modelsKeyMask = textSetting({

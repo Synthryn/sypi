@@ -16,6 +16,20 @@ model; a session runs under its profile.
 | Cloud         | Cloud credentials of the machine: Google Vertex AI, Amazon Bedrock                          |
 | None          | Local servers that need no key: Ollama, LM Studio (vLLM and LiteLLM take one optionally)    |
 
+### Key check
+
+A pasted key is checked with the provider before it is stored: OpenRouter through
+`GET https://openrouter.ai/api/v1/key`, Anthropic through `GET /v1/models` with `x-api-key`, and
+OpenAI-compatible providers (custom endpoints included) through `GET {base}/models` with the key as a
+bearer token. A refused key shows the provider and HTTP status (`OpenRouter rejected the key (HTTP
+401)`), an unreachable host says it could not be reached; neither stores the key. `sypi --login
+<provider>` runs the same check and exits 1 on a refusal. Keyless local servers and cloud credentials
+are not checked.
+
+The sign-in sheet names the new account after the provider (rename it in Settings; the CLI keeps
+`--account <name>`). Once the key is accepted the sheet lists the models it can reach, so you pick
+the model in the same sheet; with none picked the account starts on the first listed model.
+
 ## The catalogue
 
 The runtime registry (`packages/runtime/src/providers/registry.ts`) defines these providers; the
@@ -90,7 +104,7 @@ signInAccounts = "custom-endpoint=work"
 signInModels = "custom-endpoint=my-model"
 ```
 
-The sheet opens with that address, account name and model filled in. A remote origin set this way
+The sheet opens with that address and model filled in, and names the account `work`. A remote origin set this way
 is not trusted: the file cannot confirm it, so Allow in the sheet is still required before the
 account exists or the host is used.
 

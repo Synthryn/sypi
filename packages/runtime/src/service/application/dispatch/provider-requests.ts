@@ -90,8 +90,23 @@ export async function handleProviderRequest(
             request.account.provider === "openai-codex"
           )
             return rpcError(call, -32602, "Select the separate API-billed provider");
-          accounts.saveCredential(request.account, request.apiKey);
+          const first = await accounts.verifyKey(request.account, request.apiKey);
+          // An account with no model yet starts on the first the key lists; sign-in offers the rest.
+          const model = request.account.model || first;
+          if (model === undefined) throw new LoginFailure("Name the model this account should use");
+          const saved = accounts.saveCredential({ ...request.account, model }, request.apiKey);
           updateAccountBindings();
+          // A key that just worked lists its models in the same answer, so sign-in can pick one.
+          models = await accounts.models(saved.id).then(
+            (listed) =>
+              listed.map((entry) =>
+                modelSummary(entry, ctx.requestTuning?.contextWindows, {
+                  provider: tierProviderOf(saved.binding.provider),
+                  tuning: ctx.requestTuning,
+                }),
+              ),
+            () => undefined,
+          );
         } else if (request.action === "finish") {
           const signIns = accounts.agentSignInsOf(request.loginId);
           if (signIns === undefined)

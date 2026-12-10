@@ -123,7 +123,12 @@ export function seededSource(
       },
       models: [GROQ_LARGE, GROQ_SMALL, ALPHA_ONE],
       providers: [
-        provider("groq", "Groq", "api-key", [account("groq", "groq-large")]),
+        provider("groq", "Groq", "api-key", [account("groq", "groq-large")], {
+          models: [
+            { id: "groq-large", name: "Groq Large" },
+            { id: "groq-small", name: "Groq Small" },
+          ],
+        }),
         provider("alpha", "Alpha", "api-key", [account("alpha", "alpha-one")]),
         provider("beta", "Beta", "api-key"),
         provider("custom", "Custom endpoint", "api-key", [], {

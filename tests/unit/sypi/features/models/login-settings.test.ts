@@ -56,7 +56,7 @@ describe("account settings in the sign-in form", () => {
     expect(saved).toEqual([
       {
         account: {
-          accountId: "default",
+          accountId: "scoped",
           model: "some-model",
           optionsJson: '{"route":{"account":"0123456789abcdef0123456789abcdef"}}',
         },

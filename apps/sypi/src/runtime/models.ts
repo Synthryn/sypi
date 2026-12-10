@@ -159,6 +159,8 @@ export type BeginResult =
   | { readonly ok: true; readonly challenge: LoginChallenge }
   | { readonly ok: false; readonly reason: string };
 
+export type KeyResult = ControlResult & { readonly models?: readonly ModelEntry[] };
+
 /** What the model picker and the sign-in sheet ask of the runtime. */
 export interface ModelsSource {
   /** The id of the model the session uses, without listing any provider; `undefined` when none is selected. */
@@ -208,8 +210,12 @@ export interface ModelsSource {
    */
   finish(loginId: string, code: string): Promise<ControlResult>;
   cancel(loginId: string): Promise<ControlResult>;
-  /** Store a pasted key, or a keyed local server's empty one, through the runtime's account store. */
-  apiKey(provider: ProviderEntry, account: SignInAccount, key: string): Promise<ControlResult>;
+  /**
+   * Store a pasted key, or a keyed local server's empty one, through the runtime's account store.
+   * The runtime asks the provider first: a refused or unreachable key is not stored. A stored key
+   * answers with the models the provider lists for it, when it lists any.
+   */
+  apiKey(provider: ProviderEntry, account: SignInAccount, key: string): Promise<KeyResult>;
   signOut(credentialId: string): Promise<ControlResult>;
 }
 

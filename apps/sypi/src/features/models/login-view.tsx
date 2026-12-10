@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import type { DirectHandle } from "sytui";
+import { useRenderContext, type DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Icon } from "../../ui/icon.tsx";
+import { Capped } from "../../ui/rounded.tsx";
 import { ReadOnlyBox, TextBox } from "../../ui/text-box.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { signInId } from "./model.ts";
 import { InstallCard } from "./install-card.tsx";
+import { LoginDone } from "./login-done.tsx";
 import { providerSources } from "./login-sources.ts";
 import { routeSettingsOf } from "./login-route.ts";
 import type { Login } from "./login.ts";
@@ -68,6 +69,10 @@ function Field({
   );
 }
 
+/** The body's fixed height, so the sheet never resizes between steps; the window less 8 rows of chrome. */
+const BODY_ROWS = 28;
+const SHEET_CHROME = 8;
+
 /** The sign-in sheet: the provider list, then the form, the waiting screen or the result. */
 export function LoginView({ login }: { readonly login: Login }): ReactElement | null {
   const { config, theme } = useEnvironment();
@@ -80,6 +85,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   const { provider, challenge } = state;
   const named = routeSettingsOf(provider);
   const inSheet = useRef(false);
+  const { rows } = useRenderContext().viewport;
   if (state.stage === "closed") return null;
   if (state.stage === "providers") {
     return (
@@ -88,7 +94,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
         onClose={() => login.close()}
         title={text.loginTitle}
         placeholder={text.loginPlaceholder}
-        emptyLabel={text.emptyLabel}
+        emptyLabel={state.loading ? text.providersLoading : text.emptyLabel}
         width={text.pickerWidth}
         sources={providerSources(state.providers, text, customFile)}
         onAction={(item, source) => {
@@ -156,14 +162,21 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
     button(testId, label, () => (copy(value), setCopied(true)));
   const flow = provider?.flow;
   const takesKey = flow === "api-key" || flow === "cloud";
+  // A key or local host lists its models once it answers; one of them is chosen after, not before.
+  const listsAfter = (takesKey || flow === "keyless") && (provider?.models?.length ?? 0) > 0;
+  // An address still to fill in comes first; the key is next.
+  const emptySetting = named?.find((name) => name !== "confirm" && !state.settings[name]);
   const saveText = named ? text.signInButton : text.saveButton;
   const title =
     provider === undefined ? text.loginTitle : fill(text.sheetTitle, { provider: provider.label });
   return (
     <ModalSheet label={title} title={title} onClose={() => login.close()} width={70}>
-      <div className="flex flex-col">
+      <div
+        className="flex flex-col overflow-y-auto"
+        style={{ height: `${Math.max(6, Math.min(BODY_ROWS, rows - SHEET_CHROME))}rem` }}
+      >
         {state.stage === "form" && provider !== undefined && state.confirm !== undefined && (
-          <div className={`flex flex-col ${gap}`}>
+          <div className={`flex flex-col shrink-0 ${gap}`}>
             <span className={`${theme.typography.strong} text-ink`}>
               {fill(text.confirmTitle, { origin: state.confirm })}
             </span>
@@ -181,23 +194,16 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             busy={state.busy}
             approve={() => void login.approveInstall()}
             decline={() => login.declineInstall()}
+            error={state.error}
           />
         )}
         {state.stage === "form" &&
           provider !== undefined &&
           state.confirm === undefined &&
           state.install === undefined && (
-            <div className={`flex flex-col ${gap}`}>
-              <Field
-                inSheet={inSheet}
-                autoFocus={!takesKey}
-                testId="login-field-account"
-                label={text.accountLabel}
-                value={state.accountId}
-                onChange={(value) => login.setField("accountId", value)}
-                onSubmit={() => void login.submit()}
-              />
+            <div className={`flex flex-col shrink-0 ${gap}`}>
               {flow !== "agent" &&
+                !listsAfter &&
                 (provider.models !== undefined && provider.models.length > 0 ? (
                   <div className="flex flex-col">
                     <span className={theme.typography.footnote}>{text.modelLabel}</span>
@@ -222,6 +228,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                   <Field
                     inSheet={inSheet}
                     testId="login-field-model"
+                    autoFocus={!takesKey}
                     label={text.modelLabel}
                     value={state.model}
                     onChange={(value) => login.setField("model", value)}
@@ -235,6 +242,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                       <Field
                         key={name}
                         inSheet={inSheet}
+                        autoFocus={name === emptySetting}
                         testId={`login-field-${name}`}
                         label={name === "url" ? text.urlLabel : fill(text.settingLabel, { name })}
                         value={state.settings[name] ?? ""}
@@ -255,7 +263,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
               {takesKey && (
                 <Field
                   inSheet={inSheet}
-                  autoFocus
+                  autoFocus={emptySetting === undefined}
                   testId="login-field-key"
                   label={flow === "cloud" ? text.cloudLabel : text.keyLabel}
                   value={config.models.keyMask.repeat(state.secretLength)}
@@ -264,6 +272,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                   onSubmit={() => void login.submit()}
                 />
               )}
+              {state.error !== undefined && <span className="text-danger">{state.error}</span>}
               {provider.secretOptional && takesKey && (
                 <span className="text-subtle">{text.keyOptionalHint}</span>
               )}
@@ -304,7 +313,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             </div>
           )}
         {state.stage === "challenge" && challenge !== undefined && (
-          <div className={`flex flex-col ${gap}`}>
+          <div className={`flex flex-col shrink-0 ${gap}`}>
             <span className="text-ink">
               {flow === "agent"
                 ? config.models.agentInstruction
@@ -333,12 +342,17 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             {challenge.userCode !== undefined && (
               <>
                 <span className="text-subtle">{text.codeLabel}</span>
-                <span
+                <Capped
                   data-testid="login-user-code"
-                  className={`${theme.typography.title} ${theme.typography.strong} text-accent bg-raised px-2 rounded-card`}
+                  fill="bg-raised"
+                  radius="rounded-card"
+                  pad="px-2"
+                  capPad="px-1"
+                  frame="self-start"
+                  className={`${theme.typography.title} ${theme.typography.strong} text-accent`}
                 >
                   {challenge.userCode}
-                </span>
+                </Capped>
                 {copyButton("login-copy-code", text.copyCode, challenge.userCode)}
               </>
             )}
@@ -368,32 +382,18 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
           </div>
         )}
         {state.stage === "done" && state.message !== undefined && (
-          <div className={`flex flex-col items-center ${gap}`}>
-            <div
-              className={`flex flex-row items-center justify-center w-[10ch] bg-success-soft rounded-card`}
-              style={{ height: "3rem" }}
-            >
-              <Icon name="success" className={`text-success ${theme.typography.title}`} />
-            </div>
-            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-              {state.message}
-            </span>
-            <div className={`flex flex-row ${gap}`}>
-              {button(
-                "login-continue",
-                text.continueButton,
-                () => void login.proceed(),
-                true,
-                true,
-              )}
-              {button("login-close", text.closeButton, () => login.close())}
-            </div>
-          </div>
+          <LoginDone login={login} message={state.message} />
         )}
         {state.busy && flow !== "device-code" && flow !== "agent" && (
-          <span className="text-subtle">{text.working}</span>
+          <span className="text-subtle">
+            {state.stage === "form" && takesKey
+              ? fill(text.checkingKey, { provider: provider?.label ?? "" })
+              : text.working}
+          </span>
         )}
-        {state.error !== undefined && <span className="text-danger">{state.error}</span>}
+        {state.error !== undefined && state.stage !== "form" && (
+          <span className="text-danger">{state.error}</span>
+        )}
       </div>
     </ModalSheet>
   );

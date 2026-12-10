@@ -127,7 +127,7 @@ describe("/cd between two real runtimes", () => {
         { accountId: "groq-second", model: GROQ_MODEL, optionsJson: "" },
         "sk-second-0123456789",
       ),
-    ).toEqual({ ok: true });
+    ).toMatchObject({ ok: true, models: [{ model: GROQ_MODEL }] });
 
     const switched = withWorkspaceSwitch({
       initial: first.session,

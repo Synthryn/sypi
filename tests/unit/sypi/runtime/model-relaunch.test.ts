@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
@@ -12,6 +12,7 @@ import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/r
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const step of cleanup.splice(0).toReversed()) await step();
+  vi.unstubAllGlobals();
 });
 
 const stateRoot = () => {
@@ -74,6 +75,11 @@ it.each([
 ])(
   "the model saved as the profile default is named after the relaunch (package installed first: %s, account %i)",
   async (installed, which) => {
+    // Groq is asked whether each key works before it is stored; this one says yes.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json({ data: GROQ_MODELS.map(({ id }) => ({ id })) }))),
+    );
     const root = stateRoot();
     const first = await launch(root);
     const providers = await first.models.providers();
@@ -87,7 +93,7 @@ it.each([
           { accountId, model: GROQ_MODELS[at]?.id ?? "", optionsJson: "" },
           `sk-${accountId}-0123456789`,
         ),
-      ).toEqual({ ok: true });
+      ).toMatchObject({ ok: true });
     const after = await first.models.providers();
     if (!after.ok) throw new Error(after.reason);
     const accounts = after.providers.find((p) => p.id === "groq" && p.flow === "api-key")?.accounts;

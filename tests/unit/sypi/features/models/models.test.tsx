@@ -262,7 +262,7 @@ describe("model picker", () => {
   it("choosing a signed-out provider opens its sign-in", async () => {
     const m = await open(seededSource());
     await m.keys("Sign in to Beta{Enter}");
-    expect(m.frame()).toContain("Account name");
+    expect(m.frame()).toContain("API key");
     expect(m.frame()).toContain("Sign in to Beta");
   });
 });

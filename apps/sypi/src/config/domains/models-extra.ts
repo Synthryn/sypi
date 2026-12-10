@@ -41,12 +41,22 @@ const EXTRA_TEXT = textTable(
       "Paste placeholder",
       "Shown in the empty field for the pasted browser code.",
     ],
-    continueButton: [
-      "Continue",
-      "Continue button",
-      "Leaves a finished sign-in for the provider list, to sign in to another.",
+    continueButton: ["Continue", "Continue button", "Leaves a finished sign-in."],
+    providersLoading: [
+      "Loading providers...",
+      "Providers loading text",
+      "Shown in the sign-in list while the providers are read.",
     ],
-    closeButton: ["Close", "Close button", "Closes the sign-in sheet."],
+    checkingKey: [
+      "Checking the key with {provider}...",
+      "Key check text",
+      "Shown while the provider is asked whether a pasted key works; {provider} is its name.",
+    ],
+    startModelLabel: [
+      "Start on a model",
+      "Starting model heading",
+      "Heading of the models a provider listed after accepting a key; the one chosen is used from now on.",
+    ],
     modelListTitle: [
       "Choose a model",
       "Sign-in model list title",

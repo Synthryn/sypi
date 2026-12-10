@@ -16,8 +16,6 @@ describe("onboarding", () => {
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Sign in to a provider");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Pick a model");
-    await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Permissions");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Quick-start bundles");
@@ -48,7 +46,7 @@ describe("onboarding", () => {
   it("skips a step without keeping its choice, and Escape skips everything", async () => {
     const root = freshRoot();
     const m = await mountOnboarding(root);
-    await m.keys("{ArrowRight}".repeat(7));
+    await m.keys("{ArrowRight}".repeat(6));
     await m.keys("{ArrowDown}{ArrowDown}");
     expect(m.app.get().themeId).toBe("midnight");
     await m.keys("s");
@@ -90,7 +88,7 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("no network");
   });
 
-  it("the provider step opens the sign-in and the model step opens the picker", async () => {
+  it("the provider step opens the sign-in, and the model picked there shows on the step", async () => {
     const m = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
       columns: 120,
       rows: 60,
@@ -99,13 +97,16 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Sign in to a provider");
     await m.keys("a");
     expect(m.frame()).toContain("Search providers");
-    expect(m.frame()).toContain("Beta");
     expect(m.frame()).not.toContain("Not available yet");
+    await m.keys("Groq{Enter}");
+    await m.keys("sk-groq-2{Enter}");
+    await m.view.user.press(m.view.getByText(/Groq Small/u));
+    await m.settle();
     await m.keys("{Escape}");
+    expect(m.frame()).toContain("Using Groq Small");
+    // The model was chosen in the sign-in: the next step is permissions, not a model step.
     await m.keys("{ArrowRight}");
-    await m.keys("a");
-    expect(m.frame()).toContain("Search models and providers");
-    expect(m.frame()).toContain("Groq Large");
+    expect(m.frame()).toContain("Permissions");
   });
 
   it("confirms a finished sign-in on the provider step once the sheet is closed", async () => {
@@ -122,17 +123,6 @@ describe("onboarding", () => {
     await m.keys("{Escape}");
     expect(m.frame()).toContain("Sign in to a provider");
     expect(m.frame()).toContain("Signed in to Beta.");
-  });
-
-  it("shows the runtime's reason when the model step cannot list models", async () => {
-    const source = {
-      ...seededSource(),
-      models: () => Promise.resolve({ ok: false as const, reason: "the runtime is not reachable" }),
-    };
-    const m = await mountOnboarding(freshRoot(), source);
-    await m.keys("{ArrowRight}".repeat(4));
-    await m.keys("a");
-    expect(m.frame()).toContain("the runtime is not reachable");
   });
 
   it("runs again from the palette after it was done", async () => {

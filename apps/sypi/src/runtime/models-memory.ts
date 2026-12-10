@@ -150,7 +150,12 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
         key,
       });
       signIn(provider, account.accountId, account.model);
-      return Promise.resolve({ ok: true });
+      // As the runtime does, the answer lists the models the provider offers the new key.
+      const credentialId = `credential-${provider.id}-${account.accountId}`;
+      const models = options.models
+        .filter((model) => model.provider === provider.id)
+        .map((model) => ({ ...model, credentialId, key: `${credentialId}/${model.model}` }));
+      return Promise.resolve(models.length === 0 ? { ok: true } : { ok: true, models });
     },
     signOut(credentialId) {
       const refusal = refused("signOut");

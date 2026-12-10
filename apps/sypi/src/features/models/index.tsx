@@ -69,6 +69,10 @@ export function modelsFeature(deps: {
         source: deps.source,
         config: settings,
         signedIn: (message) => app.set((state) => ({ ...state, signedIn: message })),
+        switched: (entry) => {
+          setModel(entry.model);
+          app.set((state) => ({ ...state, modelChosen: entry.name }));
+        },
       });
       const picker = createPicker({
         source: deps.source,

@@ -46,7 +46,7 @@ describe("onboarding card", () => {
 
   it("a theme row previews that theme live", async () => {
     const m = await mountOnboarding(freshRoot());
-    await toStep(m, 7);
+    await toStep(m, 6);
     expect(m.frame()).toContain("Choose a theme");
     await press(m, /Midnight/u);
     expect(m.app.get().themeId).toBe("midnight");
@@ -60,7 +60,7 @@ describe("onboarding card", () => {
         columns,
         rows: 40,
       });
-      await toStep(m, 7);
+      await toStep(m, 6);
       const rows = m.frame().split("\n");
       const side = (left: string, right: string): void => {
         const line = rows.find((row) => row.includes(left)) ?? "";
@@ -75,7 +75,7 @@ describe("onboarding card", () => {
 
   it("up and down move within a column, left and right cross to the other on the same row", async () => {
     const m = await mountOnboarding(freshRoot());
-    await toStep(m, 7);
+    await toStep(m, 6);
     m.app.set((s) => ({ ...s, themeId: "synthryn" }));
     await m.settle();
     await m.keys("{ArrowDown}");
@@ -114,7 +114,7 @@ describe("onboarding card", () => {
       undefined,
       { columns: 100, rows: 40 },
     );
-    await toStep(wide, 7);
+    await toStep(wide, 6);
     expect(wide.frame()).toContain("\u2191\u2193 choose \u00b7 \u2190\u2192 dark or light");
     const narrow = await mountOnboarding(
       freshRoot("[onboarding]\ncardWidth = 50\n"),
@@ -123,7 +123,7 @@ describe("onboarding card", () => {
       undefined,
       { columns: 100, rows: 40 },
     );
-    await toStep(narrow, 7);
+    await toStep(narrow, 6);
     expect(narrow.frame()).toContain("\u2191\u2193 choose");
     expect(narrow.frame()).not.toContain("dark or light");
   });

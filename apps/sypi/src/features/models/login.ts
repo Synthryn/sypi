@@ -1,8 +1,8 @@
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ControlResult } from "../../runtime/control.ts";
 import type {
-  AgentDisclosure,
   LoginChallenge,
+  ModelEntry,
   ModelsSource,
   ProviderEntry,
   SignInAccount,
@@ -12,60 +12,7 @@ import { fill } from "../../text/template.ts";
 import { createAgentMaintenance } from "./login-agent.ts";
 import { createCustomFile, type CustomFile } from "./login-custom-file.ts";
 import { freeLabel, remoteOrigin, routeSettingsOf } from "./login-route.ts";
-
-export interface LoginState {
-  readonly stage: "closed" | "providers" | "form" | "challenge" | "done";
-  readonly providers: readonly ProviderEntry[];
-  readonly storageWarning: string | undefined;
-  readonly provider: ProviderEntry | undefined;
-  readonly accountId: string;
-  readonly model: string;
-  /** Whether the list the model is chosen from is showing. */
-  readonly choosingModel: boolean;
-  readonly options: string;
-  /** Values of the `route.*` settings the provider asks for, by setting name. */
-  readonly settings: Readonly<Record<string, string>>;
-  /** The remote origin the person is being asked to allow; the form waits behind the card. */
-  readonly confirm: string | undefined;
-  /** The remote origin the person allowed for this form. */
-  readonly confirmed: string;
-  /** How many characters the key has so far; the key itself never enters this state. */
-  readonly secretLength: number;
-  /** What was pasted back from a browser sign-in. */
-  readonly code: string;
-  readonly challenge: LoginChallenge | undefined;
-  /** The release of a provider's agent program waiting for the person's approval to be installed. */
-  readonly install: AgentDisclosure | undefined;
-  /** Whether approving the shown release is an update of an agent already installed. */
-  readonly updating: boolean;
-  readonly busy: boolean;
-  readonly error: string | undefined;
-  readonly message: string | undefined;
-}
-
-const CLOSED: LoginState = {
-  stage: "closed",
-  providers: [],
-  storageWarning: undefined,
-  provider: undefined,
-  accountId: "",
-  model: "",
-  choosingModel: false,
-  options: "",
-  settings: {},
-  confirm: undefined,
-  confirmed: "",
-  secretLength: 0,
-  code: "",
-  challenge: undefined,
-  install: undefined,
-  updating: false,
-  busy: false,
-  error: undefined,
-  message: undefined,
-};
-
-export type LoginField = "accountId" | "model" | "options" | "code";
+import { CLOSED, type LoginField, type LoginState } from "./login-state.ts";
 
 export interface Login {
   readonly state: Store<LoginState>;
@@ -89,8 +36,10 @@ export interface Login {
   chooseModel(open: boolean): void;
   /** Take `model` from that list and return to the form. */
   pickModel(model: string): void;
-  /** Leave the finished sign-in: for the caller's own next step, or the provider list to sign in to another. */
-  proceed(): Promise<void>;
+  /** Start on one of the models the provider listed for the new key; new sessions start on it too. */
+  useListed(key: string): Promise<void>;
+  /** Leave the finished sign-in, for the caller's own next step when it has one. */
+  proceed(): void;
   /** One of the provider's named `route.*` settings. */
   setSetting(name: string, value: string): void;
   /** The text of the masked key field after an edit; the new key is worked out from the masks. */
@@ -124,6 +73,8 @@ export function createLogin(deps: {
   readonly config: () => ModelsConfig;
   /** A sign-in finished: the confirmation, for screens other than the sheet to show too. */
   readonly signedIn?: (message: string) => void;
+  /** The session now uses `entry`, chosen from the models a new key listed. */
+  readonly switched?: (entry: ModelEntry) => void;
 }): Login {
   const state = createStore<LoginState>(CLOSED);
   const patch = (next: Partial<LoginState>): void => state.set((s) => ({ ...s, ...next }));
@@ -155,10 +106,14 @@ export function createLogin(deps: {
             }),
     };
   };
-  const finished = (message: string, signedIn = false): void => {
+  const finished = (
+    message: string,
+    signedIn = false,
+    listed: readonly ModelEntry[] = [],
+  ): void => {
     forget();
     if (signedIn) deps.signedIn?.(message);
-    state.set({ ...CLOSED, stage: "done", message });
+    state.set({ ...CLOSED, stage: "done", message, listed });
   };
   /** True while the sign-in this call belongs to is still the one on screen. */
   const current = (loginId: string): boolean => state.get().challenge?.loginId === loginId;
@@ -185,8 +140,14 @@ export function createLogin(deps: {
     state,
     async open(options = {}) {
       afterDone = options.done;
+      // The sheet shows on the frame of the key that opened it; the list fills in when read.
+      state.set({ ...CLOSED, stage: "providers", loading: true });
       const listing = await deps.source.providers();
-      if (!listing.ok) return { ok: false, reason: listing.reason };
+      if (state.get().stage !== "providers" || !state.get().loading) return { ok: true };
+      if (!listing.ok) {
+        state.set(CLOSED);
+        return { ok: false, reason: listing.reason };
+      }
       state.set({
         ...CLOSED,
         stage: "providers",
@@ -226,7 +187,8 @@ export function createLogin(deps: {
       patch({
         stage: "form",
         provider,
-        accountId: freeLabel(config.signInAccounts[provider.id] ?? config.defaultAccount, provider),
+        // The account is named after its provider; a second one of the same provider is numbered.
+        accountId: freeLabel(config.signInAccounts[provider.id] ?? provider.id, provider),
         model: config.signInModels[provider.id] ?? provider.models?.[0]?.id ?? "",
         choosingModel: false,
         options: "",
@@ -247,17 +209,21 @@ export function createLogin(deps: {
     },
     chooseModel: (open) => patch({ choosingModel: open }),
     pickModel: (model) => patch({ model, choosingModel: false, error: undefined }),
-    async proceed() {
+    async useListed(key) {
+      const { listed, busy } = state.get();
+      const entry = listed.find((model) => model.key === key);
+      if (entry === undefined || busy) return;
+      patch({ picked: key, busy: true, error: undefined });
+      const result = await deps.source.select(entry, undefined, true);
+      if (state.get().stage !== "done") return;
+      if (result.ok) deps.switched?.(entry);
+      patch(result.ok ? { busy: false } : { busy: false, picked: undefined, error: result.reason });
+    },
+    proceed() {
       const next = afterDone;
       afterDone = undefined;
-      if (next === undefined) {
-        // No caller waits: back to the providers, to sign in to another one.
-        const opened = await login.open();
-        if (!opened.ok) patch({ error: opened.reason });
-        return;
-      }
       state.set(CLOSED);
-      next();
+      next?.();
     },
     setField: (field, value) => patch({ [field]: value.replaceAll("\n", ""), error: undefined }),
     setSetting: (name, value) =>
@@ -285,11 +251,12 @@ export function createLogin(deps: {
       const config = deps.config();
       if (provider === undefined || busy) return;
       const agent = provider.flow === "agent";
-      if (model === "" && !agent) {
+      const takesKey = provider.flow === "api-key" || provider.flow === "cloud";
+      // A pasted key may leave the model open: the runtime starts on the first one the key lists.
+      if (model === "" && !agent && !takesKey) {
         patch({ error: config.modelRequired });
         return;
       }
-      const takesKey = provider.flow === "api-key" || provider.flow === "cloud";
       if (takesKey && secret === "" && !provider.secretOptional) {
         patch({ error: config.keyRequired });
         return;
@@ -328,7 +295,7 @@ export function createLogin(deps: {
         const result = await deps.source.apiKey(provider, account(), key);
         if (result.ok) {
           const done = takesKey ? config.keySavedDone : config.signedInDone;
-          finished(fill(done, { provider: provider.label }), true);
+          finished(fill(done, { provider: provider.label }), true, result.models);
         } else patch({ busy: false, secretLength: 0, error: result.reason });
         return;
       }

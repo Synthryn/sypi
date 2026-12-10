@@ -67,6 +67,25 @@ describe("sypi --login", () => {
     expect(optional.calls.apiKey).toHaveBeenCalled();
   });
 
+  it("prints why the provider refused a key, and fails", async () => {
+    const { models, calls } = source([
+      provider({ label: "OpenRouter", models: [{ id: "m", name: "M" }] }),
+    ]);
+    calls.apiKey.mockResolvedValueOnce({
+      ok: false,
+      reason: "OpenRouter rejected the key (HTTP 401)",
+    } as never);
+    const io = harness({ source: models, answers: ["sk-wrong"] });
+    expect(await run(["p", "--account", "work"], io)).toBe(1);
+    expect(calls.apiKey).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ accountId: "work" }),
+      "sk-wrong",
+    );
+    expect(io.stderr.join("")).toContain("sypi: OpenRouter rejected the key (HTTP 401)");
+    expect(io.text()).not.toContain("Signed in");
+  });
+
   it("finishes a browser sign-in with the pasted code", async () => {
     const { models, calls } = source([
       provider({ flow: "oauth", models: [{ id: "m", name: "M" }] }),

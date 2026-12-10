@@ -34,6 +34,7 @@ import type {
 import type { ProviderCatalogueEntry } from "../../../protocol/src/provider-auth-contract.ts";
 import { HAND_WRITTEN_ENTRIES } from "./hand-written-providers.ts";
 import { listChatProviderModels } from "../providers/_shared/chat-provider.ts";
+import { checkProviderKey, isKeyless } from "./provider-key-check.ts";
 import {
   applyNativeRoute,
   captureRouteSettings,
@@ -129,23 +130,6 @@ function remoteLocalEndpoint(optionsJson: string | undefined): boolean {
     const local = isRecord(dialect) ? dialect["local"] : undefined;
     return isRecord(local) && String(local["endpoint"]).startsWith("https://");
   } catch {
-    return false;
-  }
-}
-
-/** A keyless account sends no credential; its stored secret is an unused placeholder. */
-function isKeyless(binding: CredentialBinding): boolean {
-  const descriptor = chatProvider(binding.provider);
-  if (descriptor === undefined || descriptor.auth.key === "required") return false;
-  if (descriptor.auth.key === "none") return true;
-  try {
-    const parsed: unknown = JSON.parse(binding.optionsJson ?? "{}");
-    if (!isRecord(parsed)) return false;
-    const dialect = parsed["chat-completions"];
-    const local = isRecord(dialect) ? dialect["local"] : undefined;
-    return !(isRecord(local) && local["keyed"] === true);
-  } catch {
-    // Unreadable options never relax the credential requirement.
     return false;
   }
 }
@@ -465,6 +449,11 @@ export class ProviderAccounts {
       throw new Error(`${descriptor.label} needs a cloud credential, not an API key`);
     assertCloudBinding(binding, secret, splitCloudOptions(binding.optionsJson).vertex);
     return this.auth.store.save(binding, secret);
+  }
+  /** Checks a pasted key with its provider before storing; an unchosen model takes any name. */
+  verifyKey(input: AccountInput, text: string, signal?: AbortSignal) {
+    const binding = this.binding({ ...input, model: input.model || "unchosen" }, true);
+    return checkProviderKey(this.fetcher, binding, text, signal);
   }
   /** Called with each changed limits record; the runtime pauses on `blockedUntil` and resumes after. */
   onLimits(listener: (event: ProviderLimitsEvent) => void): () => void {
