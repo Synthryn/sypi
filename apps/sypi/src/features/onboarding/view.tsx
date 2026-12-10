@@ -176,9 +176,15 @@ export function OnboardingView({
       return rows + starterGap * (starters.length - 1) <= listRows;
     }) ?? "titles";
   const importing = id === "import";
-  // The hint names the arrows and the skip key: it says nothing on a step with no list to move in, where the buttons say the rest.
+  // The hint names the step's keys and Esc, which skips the rest; the welcome, keys and done steps
+  // have nothing to move in, and their buttons say the rest.
   const hinted =
-    id === "starter" || id === "theme" || id === "bundles" || id === "grants" || importing;
+    id === "starter" ||
+    id === "provider" ||
+    id === "theme" ||
+    id === "bundles" ||
+    id === "grants" ||
+    importing;
   const space = gapY(tight ? 0 : 1);
   // One read-only field for every step so key presses never fall between two elements.
   const keyField = (
@@ -278,7 +284,7 @@ export function OnboardingView({
                   <Btn
                     testId="onboarding-action"
                     variant={signInFirst ? "primary" : "secondary"}
-                    label={text["providerButton"] ?? ""}
+                    label={text[phone ? "providerButton" : "providerButtonKeyed"] ?? ""}
                     onPress={() => void page.act(action)}
                   />
                 </div>

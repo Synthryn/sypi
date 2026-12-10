@@ -112,6 +112,26 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("no network");
   });
 
+  it("on a keyboard Sign in names its key, the hint names Esc, and a opens the sign-in", async () => {
+    const m = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
+      columns: 120,
+      rows: 60,
+    });
+    await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
+    expect(m.frame()).toContain("Sign in (a)");
+    expect(m.frame()).toContain("Esc skip all");
+    await m.keys("a");
+    expect(m.frame()).toContain("Search providers");
+    const phone = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
+      columns: 45,
+      rows: 60,
+    });
+    await phone.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
+    expect(phone.frame()).toContain("Sign in to a provider");
+    expect(phone.frame()).not.toContain("(a)");
+    expect(phone.frame()).not.toContain("Esc");
+  });
+
   it("Enter on the provider step signs in first, shows the model picked there, then moves on", async () => {
     const m = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
       columns: 120,

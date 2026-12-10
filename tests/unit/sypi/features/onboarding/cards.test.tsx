@@ -125,7 +125,9 @@ describe("onboarding card", () => {
       { columns: 100, rows: 40 },
     );
     await toStep(wide, 6);
-    expect(wide.frame()).toContain("\u2191\u2193 choose \u00b7 \u2190\u2192 dark or light");
+    expect(wide.frame()).toContain(
+      "\u2191\u2193 choose \u00b7 \u2190\u2192 dark or light \u00b7 Esc skip all",
+    );
     const narrow = await mountOnboarding(
       freshRoot("[onboarding]\ncardWidth = 50\n"),
       undefined,
@@ -134,7 +136,8 @@ describe("onboarding card", () => {
       { columns: 100, rows: 40 },
     );
     await toStep(narrow, 6);
-    expect(narrow.frame()).toContain("\u2191\u2193 choose");
+    // Esc is the last hint to go.
+    expect(narrow.frame()).toContain("Esc skip all");
     expect(narrow.frame()).not.toContain("dark or light");
   });
 
@@ -160,7 +163,7 @@ describe("onboarding card", () => {
       .filter((row) => row.includes("Back"));
     expect(footer).toHaveLength(1);
     expect(footer[0]).toMatch(/Back.*\u2191\u2193 choose.*Skip \(s\).*Next/u);
-    expect(m.frame().match(/skip/giu)).toHaveLength(1);
+    expect(m.frame().match(/skip(?! all)/giu)).toHaveLength(1);
     await m.keys("s");
     expect(m.frame()).not.toContain("Choose a starter");
   });

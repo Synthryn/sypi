@@ -113,6 +113,12 @@ const onboardingProviderButton = text(
   "Provider button",
   "Label of the sign-in button.",
 );
+const onboardingProviderButtonKeyed = text(
+  "providerButtonKeyed",
+  "Sign in (a)",
+  "Provider button with its key",
+  "The sign-in button on a keyboard, naming the key that presses it.",
+);
 const onboardingModelChosenTitle = text(
   "modelChosenTitle",
   "Using {model}",
@@ -218,10 +224,21 @@ const onboardingRunTitle = text(
   "Palette entry",
   "Palette title of the action that starts the flow again.",
 );
-const onboardingHints = text("hints", "\u2191\u2193 choose", "Key hints", "Hint line of the flow.");
+const onboardingHints = text(
+  "hints",
+  "\u2191\u2193 choose  Esc skip all",
+  "Key hints",
+  "Hint line of the flow.",
+);
+const onboardingProviderHints = text(
+  "providerHints",
+  "Esc skip all",
+  "Provider key hints",
+  "Hint line of the provider step, whose sign-in button names its own key.",
+);
 const onboardingThemeHints = text(
   "themeHints",
-  "\u2191\u2193 choose  \u2190\u2192 dark or light",
+  "\u2191\u2193 choose  \u2190\u2192 dark or light  Esc skip all",
   "Theme key hints",
   "Hint line of the theme step, whose arrows also cross between the dark and light columns.",
 );
@@ -233,12 +250,14 @@ const TEXTS = [
   onboardingProviderBody,
   onboardingProviderAction,
   onboardingProviderButton,
+  onboardingProviderButtonKeyed,
   onboardingModelChosenTitle,
   onboardingThemeTitle,
   onboardingThemeBody,
   onboardingThemeDarkHeading,
   onboardingThemeLightHeading,
   onboardingThemeHints,
+  onboardingProviderHints,
   onboardingKeysTitle,
   onboardingKeysBody,
   onboardingKeyGroups,
