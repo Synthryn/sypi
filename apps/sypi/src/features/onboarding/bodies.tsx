@@ -1,22 +1,20 @@
-import type { ReactElement } from "react";
+import { useContext, useEffect, useRef, type ReactElement } from "react";
+import type { DirectHandle } from "sytui";
+import { Reveal } from "../../ui/page-focus.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useStore } from "../../state/store.ts";
 import { describeSelector } from "../grants/describe.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import type { Flow } from "./flow.ts";
 import type { OnboardingPage } from "./page.ts";
-import { Btn, Panel } from "./parts.tsx";
+import { Btn, Panel, RISK_TONE } from "./parts.tsx";
+import { permissionLines } from "./permission-lines.ts";
 import { fill } from "../../text/template.ts";
 
-type Selector = NonNullable<Flow["created"]>["offer"]["selectors"][number];
-type Group = "files" | "commands" | "tools";
-
-const groupOf = (selector: Selector): Group =>
-  selector.family === "file" ? "files" : selector.family === "command" ? "commands" : "tools";
-/** Reads change nothing; everything else is a permission to act without asking. */
-const changes = (selector: Selector): boolean =>
-  selector.family !== "file" || selector.operations.some((op) => op !== "read");
-
-/** What the starter asks for in plain groups, what is granted now, and the buttons that confirm it. */
+/**
+ * The permissions step: the presets and "Customize" as rows, then three plain lines saying what runs
+ * without asking, what asks first and what never runs. The exact rules wait behind "Show details".
+ */
 export function GrantsBody({
   page,
   flow,
@@ -24,103 +22,139 @@ export function GrantsBody({
   readonly page: OnboardingPage;
   readonly flow: Flow;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
+  const { on } = useStore(page.tools.state, (s) => s);
+  const rows = page.permRows();
+  const reveal = useContext(Reveal);
+  const details = useRef<DirectHandle>(null);
+  // Opened details sit below the fold in a short window: scroll them into view.
+  useEffect(() => {
+    if (flow.details && details.current !== null) reveal(details.current);
+  }, [flow.details, reveal]);
   const granted = flow.grants ?? [];
-  const selectors = flow.created?.offer.selectors ?? [];
-  const groups = (["files", "commands", "tools"] as const).flatMap((group) => {
-    const inGroup = selectors.filter((selector) => groupOf(selector) === group);
-    if (inGroup.length === 0) return [];
-    const careful = inGroup.some(changes);
-    const sentence =
-      group === "files"
-        ? careful
-          ? text["grantsGroupFilesWrite"]
-          : text["grantsGroupFilesRead"]
-        : group === "commands"
-          ? text["grantsGroupCommandsText"]
-          : text["grantsGroupToolsText"];
-    const heading =
-      group === "files"
-        ? text["grantsGroupFiles"]
-        : group === "commands"
-          ? text["grantsGroupCommands"]
-          : text["grantsGroupTools"];
-    return [
-      {
-        group,
-        careful,
-        sentence: sentence ?? "",
-        heading: heading ?? "",
-        count: inGroup.length,
-      },
-    ];
+  // Once allowed, the lines say what is in effect; before, what the chosen preset would allow.
+  const selectors =
+    flow.confirmed || flow.created === undefined
+      ? granted.map((grant) => grant.selector)
+      : flow.created.offer.selectors;
+  const lines = permissionLines(selectors, on, {
+    inPath: text["grantsInPath"] ?? "",
+    elsewhere: text["grantsElsewhere"] ?? "",
+    otherCommands: text["grantsOtherCommands"] ?? "",
   });
+  const list = (items: readonly string[]): string =>
+    items.length === 0 ? (text["grantsNothing"] ?? "") : items.join(", ");
+  const row = (at: number, label: string, chip?: ReactElement): ReactElement => (
+    <div
+      key={at}
+      data-testid={`onboarding-perm-${at}`}
+      className={`flex flex-row items-center gap-2 px-2 ${at === flow.permCursor ? "bg-selected" : ""} rounded-card`}
+      onClick={() => void page.choosePerm(at)}
+    >
+      <span className={`${theme.typography.strong} flex-1 min-w-0 text-ink`}>{label}</span>
+      {chip}
+    </div>
+  );
   return (
     <>
-      {flow.created === undefined ? (
-        <span className="text-ink">{text["grantsNoStarter"]}</span>
-      ) : (
-        <Panel
-          heading={fill(text["grantsStarter"] ?? "", {
-            starter: flow.created.offer.starter,
-          })}
-        >
-          {groups.map(({ group, careful, sentence, heading }) => (
-            <div key={group} data-testid={`onboarding-grants-${group}`} className="flex flex-col">
-              <div className="flex flex-row items-center gap-2">
-                <span className="text-ink">{heading}</span>
+      {flow.created === undefined && (
+        <span className="text-subtle break-words">{text["grantsNoStarter"]}</span>
+      )}
+      <div className="flex flex-col">
+        {rows.flatMap((r, at) => {
+          if (r.kind === "preset") {
+            const using = flow.created?.offer.starter === r.starter;
+            return [
+              row(
+                at,
+                `${(using ? text["optionOn"] : text["optionOff"]) ?? ""} ${text[`starter${r.starter}Label`] ?? r.starter}`,
                 <Chip
-                  text={(careful ? text["grantsCareChip"] : text["grantsSafeChip"]) ?? ""}
-                  tone={careful ? "warning" : "success"}
-                />
-              </div>
-              <span className="text-subtle break-words">{sentence}</span>
-            </div>
-          ))}
+                  text={text[`starter${r.starter}Risk`] ?? ""}
+                  tone={RISK_TONE[r.starter] ?? "neutral"}
+                />,
+              ),
+            ];
+          }
+          return r.kind === "customize"
+            ? [row(at, `${flow.customize ? "▾" : "▸"} ${text["grantsCustomize"] ?? ""}`)]
+            : [];
+        })}
+        {flow.customize && (
+          // The tools wrap in a few rows, so the lines below stay in view while switching.
+          <div className="flex flex-row flex-wrap gap-x-2 pl-4">
+            {rows.flatMap((r, at) => {
+              if (r.kind !== "tool") return [];
+              const switched = on.includes(r.tool);
+              return [
+                <span
+                  key={r.tool}
+                  data-testid={`onboarding-perm-${at}`}
+                  className={`${switched ? "text-success" : "text-subtle"} ${at === flow.permCursor ? "bg-selected" : ""}`}
+                  onClick={() => void page.choosePerm(at)}
+                >
+                  {`${(switched ? text["optionOn"] : text["optionOff"]) ?? ""} ${r.tool}`}
+                </span>,
+              ];
+            })}
+          </div>
+        )}
+      </div>
+      {flow.customize && (
+        <span className="text-subtle break-words">{text["grantsCustomizeText"]}</span>
+      )}
+      <Panel>
+        <span className="text-success break-words">
+          {fill(text["grantsFree"] ?? "", { list: list(lines.free) })}
+        </span>
+        <span className="text-ink break-words">
+          {fill(text["grantsAsks"] ?? "", { list: list(lines.asks) })}
+        </span>
+        <span className="text-subtle break-words">
+          {fill(text["grantsNever"] ?? "", { list: list(lines.never) })}
+        </span>
+        {flow.created !== undefined && !flow.confirmed && (
           <span className="text-warning break-words">
             {fill(text["grantsRisk"] ?? "", { risk: flow.created.offer.risk })}
           </span>
-          <span className="text-success break-words">{text["grantsSafeNote"]}</span>
-          {flow.details && (
-            <>
-              <span className="text-subtle">{text["grantsRequested"]}</span>
-              {selectors.map((selector) => (
-                <span key={JSON.stringify(selector)} className="text-ink break-words">
-                  {describeSelector(selector, config.grants)}
-                </span>
-              ))}
-            </>
+        )}
+        {flow.confirmed && flow.created !== undefined && (
+          <span className="text-success break-words">
+            {fill(text["grantsConfirmed"] ?? "", { starter: flow.created.offer.starter })}
+          </span>
+        )}
+        <div className="flex flex-row gap-2">
+          {flow.created !== undefined && !flow.confirmed && (
+            <Btn
+              testId="onboarding-grants-confirm"
+              size="compact"
+              variant="primary"
+              label={text["grantsConfirm"] ?? ""}
+              onPress={() => void page.confirmStarter()}
+            />
           )}
-          <div className="flex flex-row gap-2">
-            {!flow.confirmed && (
-              <Btn
-                testId="onboarding-grants-confirm"
-                variant="primary"
-                label={text["grantsConfirm"] ?? ""}
-                onPress={() => void page.confirmStarter()}
-              />
-            )}
+          {selectors.length > 0 && (
             <Btn
               testId="onboarding-grants-details"
+              size="compact"
               variant="quiet"
               label={(flow.details ? text["grantsHideDetails"] : text["grantsShowDetails"]) ?? ""}
               onPress={() => page.toggleDetails()}
             />
-          </div>
-        </Panel>
-      )}
-      {flow.details || granted.length > 0 ? (
-        <Panel heading={text["grantsEffective"]}>
-          {granted.length === 0 && <span className="text-ink">{text["grantsNone"]}</span>}
-          {granted.map((grant) => (
-            <span key={grant.id} className="text-ink break-words">
-              {describeSelector(grant.selector, config.grants)}
-            </span>
-          ))}
-        </Panel>
-      ) : (
-        <span className="text-subtle">{text["grantsNone"]}</span>
+          )}
+        </div>
+      </Panel>
+      {flow.details && (
+        <div ref={details} className="flex flex-col shrink-0">
+          <Panel heading={flow.confirmed ? text["grantsEffective"] : text["grantsRequested"]}>
+            {selectors.length === 0 && <span className="text-ink">{text["grantsNothing"]}</span>}
+            {selectors.map((selector) => (
+              <span key={JSON.stringify(selector)} className="text-ink break-words">
+                {describeSelector(selector, config.grants)}
+              </span>
+            ))}
+          </Panel>
+        </div>
       )}
     </>
   );

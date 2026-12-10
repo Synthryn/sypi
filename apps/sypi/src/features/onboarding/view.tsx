@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, type ReactElement } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
 import { fill } from "../../text/template.ts";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Card, Chip, type Tone } from "../../ui/surfaces.tsx";
+import { Card, Chip } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
 import { revealIn } from "../extensions/reveal.ts";
 import { HintLine } from "../hint-line.tsx";
@@ -16,7 +16,7 @@ import { ImportTree } from "./import-step.tsx";
 import { useIntro, WelcomeArt } from "./intro.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
-import { Btn, OptionCard, Panel, StepDots } from "./parts.tsx";
+import { Btn, OptionCard, Panel, RISK_TONE, StepDots } from "./parts.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -38,12 +38,6 @@ const startKey = (starter: string, firstRun: boolean): string =>
   starter === "none" ? (firstRun ? "Import" : "None") : starter;
 
 /** How much each starter asks for, as the badge's colour. */
-const RISK_TONE: Readonly<Record<string, Tone>> = {
-  none: "success",
-  General: "warning",
-  Review: "success",
-  Planning: "info",
-};
 
 /** The first-run flow: one step at a time on a centred card, every step skippable. */
 export function OnboardingView({
@@ -67,7 +61,10 @@ export function OnboardingView({
   const id = steps[step] ?? "";
   const last = step === steps.length - 1;
   const field = useRef<DirectHandle>(null);
+  const keyBox = useRef<DirectHandle>(null);
   const body = useRef<DirectHandle>(null);
+  const card = useRef<DirectHandle>(null);
+  const cardFocus = useFocusManagerRef(card);
   useLayoutEffect(() => field.current?.focus(), [step]);
   const action = id === "provider" ? text["providerAction"] : undefined;
 
@@ -75,6 +72,11 @@ export function OnboardingView({
     if (id === "theme") page.moveTheme(delta);
     else if (id === "starter") page.moveStarter(delta);
     else if (id === "bundles") page.bundles.move(delta);
+    else if (id === "grants") page.movePerm(delta);
+  };
+  const pressSpace = (): void => {
+    if (id === "bundles") page.bundles.toggleCursor();
+    else if (id === "grants") void page.choosePerm();
   };
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
@@ -117,8 +119,8 @@ export function OnboardingView({
           a: () => (action === undefined ? undefined : void page.act(action)),
           c: () => (id === "grants" ? void page.confirmStarter() : undefined),
           d: () => (id === "grants" ? page.toggleDetails() : undefined),
-          " ": () => (id === "bundles" ? page.bundles.toggleCursor() : undefined),
-          Space: () => (id === "bundles" ? page.bundles.toggleCursor() : undefined),
+          " ": pressSpace,
+          Space: pressSpace,
           ArrowDown: () => move(1),
           ArrowUp: () => move(-1),
         };
@@ -183,11 +185,13 @@ export function OnboardingView({
   );
   const importing = id === "import";
   // The hint names the arrows and the skip key: it says nothing on a step with no list to move in, where the buttons say the rest.
-  const hinted = id === "starter" || id === "theme" || id === "bundles" || importing;
+  const hinted =
+    id === "starter" || id === "theme" || id === "bundles" || id === "grants" || importing;
   const space = gapY(tight ? 0 : 1);
   // One read-only field for every step so key presses never fall between two elements.
   const keyField = (
     <div
+      ref={keyBox}
       data-testid="onboarding-keys"
       className="absolute"
       style={{ width: "1rem", height: "1rem" }}
@@ -203,12 +207,34 @@ export function OnboardingView({
       />
     </div>
   );
+  // Keys from a focused button: Tab and Shift+Tab go round the card's buttons and never leave it for
+  // the shell behind, and Escape does what it does on the key field.
+  const onCardKeyDown = (event: KeyEvent): void => {
+    // Terminals send Shift+Tab as backtab, which arrives as the key "Previous".
+    const back =
+      (event.key === "Previous" && event.modifiers.length === 0) ||
+      (event.key === "Tab" && event.modifiers.length === 1 && event.modifiers[0] === "shift");
+    if (back || (event.key === "Tab" && event.modifiers.length === 0)) {
+      // Tab skips the key field and its clickable box; the card's only text input is that field.
+      const accept = (handle: DirectHandle): boolean =>
+        handle.kind !== "input" && handle !== keyBox.current;
+      if (back) cardFocus.focusPrevious({ wrap: true, accept });
+      else cardFocus.focusNext({ wrap: true, accept });
+    } else if (event.key === "Escape" && event.modifiers.length === 0) {
+      onKeyDown(event);
+      return;
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   // Once something is picked, Next previews it: the import is one step, not a second button.
   const previewing = importing && flow.preview === undefined && flow.picked.length > 0;
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
+        ref={card}
         className={`flex flex-col flex-1 min-h-0 items-center justify-center px-1 bg-canvas text-ink ${theme.typography.body}`}
+        onKeyDown={onCardKeyDown}
       >
         <Card
           className={`min-h-0 w-[${config.onboarding.cardWidth}ch] h-[${cardRows}rem] max-w-full ${space}`}

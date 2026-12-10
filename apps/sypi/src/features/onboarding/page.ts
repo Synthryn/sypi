@@ -10,6 +10,8 @@ import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import { createBundles, type Bundles } from "../extensions/bundles.ts";
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
+import { createToolSwitches, type ToolSwitches } from "../grants/tool-switches.ts";
+import { permRows, type PermRow } from "./permission-lines.ts";
 
 /** A theme the theme step offers; the step lists dark and light ones in two columns. */
 export interface ThemeChoice {
@@ -36,6 +38,8 @@ export interface OnboardingPage {
   readonly state: Store<PageState>;
   /** The bundles step: the cards, the combined review and the install. */
   readonly bundles: Bundles;
+  /** The tools offered to the agent, switched under "Customize" on the permissions step. */
+  readonly tools: ToolSwitches;
   open(): void;
   /** Keep this step's choice and go on; the starter step makes its profile first and stays if that fails. */
   next(): Promise<void>;
@@ -75,6 +79,11 @@ export interface OnboardingPage {
   loadMore(at: number): void;
   /** Show or hide the exact rules on the permissions step. */
   toggleDetails(): void;
+  /** The permissions step's rows: the presets, "Customize", then the tools while customizing. */
+  permRows(): readonly PermRow[];
+  movePerm(delta: number): void;
+  /** Space or a click on row `at` (or the highlighted one): use that preset, open "Customize", switch that tool. */
+  choosePerm(at?: number): Promise<void>;
   previewImport(): Promise<void>;
   confirmImport(): Promise<void>;
   cancelImport(): void;
@@ -151,6 +160,11 @@ export function createOnboardingPage(deps: {
         ...(notice === undefined ? {} : { notice: notice ?? undefined }),
       })),
   });
+  const tools = createToolSwitches(settings);
+  const rowsOfPerms = (): readonly PermRow[] => {
+    const { created, confirmed, customize } = state.get().flow;
+    return permRows(starters(), created !== undefined && !confirmed, customize);
+  };
   const bundles = createBundles(deps.extensions, {
     confirmRemove: () => false,
   });
@@ -179,7 +193,12 @@ export function createOnboardingPage(deps: {
     const { steps } = state.get();
     if (to >= steps.length) return close(true);
     patch({ step: Math.max(0, to), notice: undefined });
-    if (steps[to] === "grants") void flow.readGrants();
+    if (steps[to] === "grants") {
+      const starter = state.get().flow.created?.offer.starter;
+      const at = rowsOfPerms().findIndex((row) => row.kind === "preset" && row.starter === starter);
+      patch({ flow: { ...state.get().flow, permCursor: Math.max(0, at) } });
+      void flow.readGrants();
+    }
     if (steps[to] === "import") void flow.scan();
     if (steps[to] === "bundles") void bundles.load();
   };
@@ -206,6 +225,7 @@ export function createOnboardingPage(deps: {
   return {
     state,
     bundles,
+    tools,
     themeColumns,
     open() {
       const steps = deps.config().onboarding.steps;
@@ -278,6 +298,17 @@ export function createOnboardingPage(deps: {
     moveFound: (delta) => flow.moveCursor(delta),
     togglePick: (at) => flow.togglePick(at),
     toggleDetails: () => flow.toggleDetails(),
+    permRows: rowsOfPerms,
+    movePerm: (delta) => flow.movePerm(delta, rowsOfPerms().length),
+    async choosePerm(at = state.get().flow.permCursor) {
+      const row = rowsOfPerms()[at];
+      if (row === undefined) return;
+      flow.movePerm(at - state.get().flow.permCursor, rowsOfPerms().length);
+      if (row.kind === "customize") return flow.toggleCustomize(at);
+      if (row.kind === "tool") return tools.toggle(row.tool);
+      const used = await flow.useStarter(row.starter);
+      if (used.ok) await flow.readGrants();
+    },
     previewImport: () => flow.preview(),
     confirmImport: () => flow.confirmImport(),
     cancelImport: () => flow.cancelImport(),

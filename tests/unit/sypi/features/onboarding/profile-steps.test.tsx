@@ -3,6 +3,9 @@ import { freshRoot, mountOnboarding, onboardingAdmin } from "./harness.tsx";
 
 type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
 
+/** The frame's text with the card's edges and line wraps folded into single spaces. */
+const flat = (frame: string): string => frame.replace(/[▐▌\s]+/gu, " ");
+
 const forward = async (m: Mounted, times: number): Promise<void> => {
   for (let i = 0; i < times; i += 1) await m.keys("{ArrowRight}");
 };
@@ -14,7 +17,7 @@ const until = (m: Mounted, text: string): Promise<void> =>
   });
 
 describe("onboarding starter and permissions", () => {
-  it("shows a starter's requested permissions and risk, allows nothing until confirmed, then lists them", async () => {
+  it("says in plain lines what runs without asking, allows nothing until confirmed, then lists it", async () => {
     const m = await mountOnboarding(freshRoot());
     await forward(m, 1);
     expect(m.frame()).toContain("Choose a starter");
@@ -25,15 +28,17 @@ describe("onboarding starter and permissions", () => {
     expect(m.frame()).toContain("Created General");
     expect(m.admin.grants.profile()).toBe("General");
     await forward(m, 2);
-    const frame = m.frame();
-    expect(frame).toContain("Starter General");
-    // Plain groups first; the exact rules wait until asked for.
-    expect(frame).toContain("Files in your workspace");
-    expect(frame).toContain("Changes things");
-    expect(frame).toContain("Safe by default");
+    const frame = flat(m.frame());
+    // The offer reads src/** and edits it, and runs git: free inside src/, asking elsewhere.
+    expect(frame).toContain(
+      "Runs without asking: read, search, workspace_search, glob in src/, edit, write in src/, /usr/bin/git, todo, wait",
+    );
+    expect(frame).toContain(
+      "Asks first: read, search, workspace_search, glob elsewhere, edit, write elsewhere, other commands",
+    );
+    expect(frame).toContain("Never runs: nothing");
     expect(frame).not.toContain("glob src/**");
     expect(frame).toContain("Risk: can change files and run git with any arguments");
-    expect(frame).toContain("Allowed now: nothing until you confirm.");
     expect(frame.toLowerCase()).not.toContain("grant");
     expect(frame).toContain("Allow these");
     await m.keys("d");
@@ -45,18 +50,78 @@ describe("onboarding starter and permissions", () => {
     expect(before.ok && before.view.grants).toEqual([]);
 
     await m.keys("c");
-    expect(m.frame()).toContain("Permissions allowed.");
-    expect(m.frame()).not.toContain("Allowed now: nothing");
+    expect(m.frame()).toContain("General allowed.");
     expect(m.frame()).not.toContain("Allow these");
     const after = await m.admin.grants.list("General");
     expect(after.ok && after.view.grants.map((g) => g.source)).toEqual(["starter", "starter"]);
   });
 
+  it("another preset replaces the unallowed starter profile, so the step offers what was chosen last", async () => {
+    const m = await mountOnboarding(freshRoot());
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 1);
+    expect(m.admin.grants.profile()).toBe("General");
+    // Back on the starter step, a different starter replaces the General profile.
+    await m.keys("{ArrowLeft}");
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}");
+    await forward(m, 1);
+    expect(m.admin.grants.profile()).toBe("Planning");
+    expect(m.admin.grants.discarded).toEqual(["General"]);
+    await forward(m, 2);
+    expect(m.frame()).toContain("● Planning");
+    // On the permissions step the highlight starts on the preset in use; Space on another one swaps.
+    await m.keys("{ArrowUp}");
+    await m.keys(" ");
+    expect(m.admin.grants.profile()).toBe("Review");
+    expect(m.admin.grants.discarded).toEqual(["General", "Planning"]);
+    expect(m.frame()).toContain("● Review");
+    await m.keys("c");
+    // Allowed: choosing a preset again keeps it, and nothing more is deleted.
+    await m.keys("{ArrowUp} ");
+    expect(m.admin.grants.discarded).toEqual(["General", "Planning"]);
+  });
+
+  it("Customize switches a tool off, and the step then says it never runs", async () => {
+    const m = await mountOnboarding(freshRoot());
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 3);
+    expect(m.frame()).toContain("Never runs: nothing");
+    // Presets General, Review, Planning; then Customize, then the tools from read down.
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown} ");
+    expect(m.frame()).toContain("Switch single tools on or off");
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ");
+    expect(flat(m.frame())).toContain("Never runs: write");
+    expect(flat(m.frame())).toContain(
+      "Runs without asking: read, search, workspace_search, glob in src/, edit in src/,",
+    );
+  });
+
+  it("Tab goes round the card's buttons without leaving it, and Escape from a button skips setup", async () => {
+    const m = await mountOnboarding(freshRoot());
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 3);
+    // From the key field Shift+Tab reaches the last body button, Show details.
+    await m.keys("{Shift+Tab}{Enter}");
+    expect(m.frame()).toContain("Hide details");
+    const n = await mountOnboarding(freshRoot());
+    await forward(n, 1);
+    await n.keys("{ArrowDown}");
+    await forward(n, 3);
+    // Tab order: Back, Skip, Next, then the close icon, first in the card; Shift+Tab from it wraps to Next.
+    await n.keys("{Tab}{Tab}{Tab}{Tab}{Shift>}{Tab}{/Shift}{Enter}");
+    expect(n.frame()).toContain("Quick-start bundles");
+    await n.keys("{Tab}{Escape}");
+    expect(n.frame()).toContain("TRANSCRIPT");
+    expect(n.frame()).not.toContain("Quick-start bundles");
+  });
+
   it("choosing no starter makes no profile and offers no permissions", async () => {
     const m = await mountOnboarding(freshRoot());
     await forward(m, 4);
-    expect(m.frame()).toContain("This starter asks for no permissions.");
-    expect(m.frame()).toContain("Allowed now: nothing until you confirm.");
+    expect(m.frame()).toContain("No starter was chosen, so nothing is allowed.");
     expect(m.frame()).not.toContain("Allow these");
     const listing = await m.admin.editor.list();
     expect(listing.ok && listing.profiles.map((p) => p.id)).toEqual(["default"]);

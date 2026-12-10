@@ -31,6 +31,14 @@ export function StepDots({
   );
 }
 
+/** How much each starter lets run without asking, as a chip tone. */
+export const RISK_TONE: Readonly<Record<string, Tone>> = {
+  none: "success",
+  General: "warning",
+  Review: "success",
+  Planning: "info",
+};
+
 /** A choice drawn as a card: marker, title and description, ringed in the accent when chosen. */
 export function OptionCard({
   chosen,

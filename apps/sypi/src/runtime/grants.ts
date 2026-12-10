@@ -42,6 +42,10 @@ export interface GrantsSource {
    */
   start(name: string, starter: Starter): Promise<StarterStart>;
   confirm(offer: StarterOffer): Promise<GrantsListing>;
+  /** Delete a profile `start` made whose offer was never confirmed, once another one took its place. */
+  discard(
+    profileId: string,
+  ): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }>;
   /** What scheduled and heartbeat runs may do with nobody there; read from the profile's draft. */
   unattended(profileId: string): Promise<UnattendedListing>;
   /** Save the setting with the profile; runs admitted later follow it, runs already admitted keep theirs. */
@@ -60,6 +64,7 @@ export function unavailableGrants(): GrantsSource {
     revoke: refused,
     start: refused,
     confirm: refused,
+    discard: refused,
     unattended: refused,
     setUnattended: refused,
   };
@@ -101,6 +106,14 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
       }
     },
     confirm: (offer) => listing(() => peer.confirmStarter(offer)),
+    async discard(profileId) {
+      try {
+        await peer.deleteProfile(profileId);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, reason: reasonOf(error) };
+      }
+    },
     unattended: async (profileId) => {
       try {
         await reread(() => peer.openDraft(profileId));
@@ -128,6 +141,8 @@ export interface InMemoryGrants extends GrantsSource {
   failNext(message: string): void;
   /** Grants the person revoked, by id, in order. */
   readonly revoked: readonly string[];
+  /** Profiles `discard` deleted, in order. */
+  readonly discarded: readonly string[];
 }
 
 export function inMemoryGrants(options: {
@@ -149,9 +164,11 @@ export function inMemoryGrants(options: {
   let failure: string | undefined;
   let unattended: UnattendedRuns = READ_ONLY_RUNS;
   const revoked: string[] = [];
+  const discarded: string[] = [];
   const ok = (): GrantsListing => ({ ok: true, view });
   return {
     revoked,
+    discarded,
     failNext: (message) => (failure = message),
     profile: () => current,
     profileName: (profileId) => profileId,
@@ -187,6 +204,10 @@ export function inMemoryGrants(options: {
       current = name;
       view = { ...view, profileId: name, grants: [] };
       return Promise.resolve({ ok: true, profileId: name, offer: options.offer(name, starter) });
+    },
+    discard(profileId) {
+      discarded.push(profileId);
+      return Promise.resolve({ ok: true });
     },
     confirm(offer) {
       view = {

@@ -300,6 +300,9 @@ it("starter setup requires exact confirmation and creates only workspace starter
   try {
     for (const starter of ["General", "Review", "Planning"] as const) {
       const offer = await service.starterOffer(starter, starter);
+      // Each starter states its own risk; only General's offer edits files.
+      expect(offer.risk.includes("edits create")).toBe(starter === "General");
+      expect(offer.risk.toLowerCase()).not.toContain("grant");
       expect((await service.read(starter)).grants).toEqual([]);
       await expect(service.confirmStarter({ ...offer, workspaceId: "other" })).rejects.toThrow(
         "stale or forged starter offer",

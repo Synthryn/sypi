@@ -16,6 +16,13 @@ import {
 import { approvalDisplayAction, type CommandAction } from "../commands/command-review.ts";
 
 export type Starter = "General" | "Review" | "Planning";
+/** What each starter's selectors put at risk, in the words the consent screen shows. */
+const STARTER_RISK: Record<Starter, string> = {
+  General:
+    "Reads disclose workspace data; edits create, replace and change files in src/. No command, network, MCP or plugin permissions.",
+  Review: "Reads disclose workspace data. No edit, command, network, MCP or plugin permissions.",
+  Planning: "None: every read, edit and command asks first.",
+};
 export interface StarterOffer {
   id: string;
   profileId: string;
@@ -350,7 +357,7 @@ export function createGrantService(options: {
         incarnation: authority.incarnation,
         epoch: authority.epoch,
         selectors,
-        risk: "Reads disclose workspace data; General also creates, replaces and edits files in src/. No command, network, MCP or plugin grants.",
+        risk: STARTER_RISK[starter],
       };
       starters.set(offer.id, structuredClone(offer));
       return offer;

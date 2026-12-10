@@ -26,6 +26,10 @@ export interface Flow {
   readonly more: Readonly<Record<string, number>>;
   /** The permissions step lists the exact rules, not just the plain sentences. */
   readonly details: boolean;
+  /** The highlighted row of the permissions step: a preset, "Customize", then the tools under it. */
+  readonly permCursor: number;
+  /** The permissions step shows the tool switches under "Customize". */
+  readonly customize: boolean;
 }
 
 export const START_FLOW: Flow = {
@@ -40,6 +44,8 @@ export const START_FLOW: Flow = {
   open: [],
   more: {},
   details: false,
+  permCursor: 0,
+  customize: false,
 };
 
 /** The import tree's rows as the flow shows them, `page` children of a folder at a time. */
@@ -82,7 +88,19 @@ export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
      */
     async start(): Promise<{ readonly ok: boolean; readonly notice?: string }> {
       const starter = starters()[get().choice];
-      if (starter === undefined || starter === "none" || get().created !== undefined)
+      if (starter === undefined || starter === "none") return { ok: true };
+      return this.useStarter(starter);
+    },
+    /**
+     * Make `starter`'s profile unless it is the one already made. A different starter chosen before
+     * the first was allowed replaces it: the unallowed profile is deleted, so the permissions step
+     * always offers what was chosen last. An allowed one stays; nothing replaces it.
+     */
+    async useStarter(
+      starter: Starter,
+    ): Promise<{ readonly ok: boolean; readonly notice?: string }> {
+      const { created, confirmed } = get();
+      if (created !== undefined && (confirmed || created.offer.starter === starter))
         return { ok: true };
       const name = fill(t("starterName"), { starter });
       const made = await admin.grants.start(name, starter);
@@ -92,7 +110,19 @@ export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
         confirmed: false,
         grants: undefined,
       });
+      if (created !== undefined) {
+        const gone = await admin.grants.discard(created.profileId);
+        if (!gone.ok) refused(gone.reason);
+      }
       return { ok: true, notice: fill(t("starterCreated"), { name }) };
+    },
+    /** The permissions step's highlight moves `by` rows among `rows`, stopping at either end. */
+    movePerm(by: number, count: number) {
+      set({ permCursor: Math.max(0, Math.min(count - 1, get().permCursor + by)) });
+    },
+    /** Show or hide the tool switches; hiding them puts the highlight back on "Customize". */
+    toggleCustomize(at: number) {
+      set({ customize: !get().customize, permCursor: at });
     },
     /** Read the grants in effect for the profile in use. */
     async readGrants() {
@@ -115,7 +145,7 @@ export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
           confirmed: true,
           grants: listing.view.grants.filter((grant) => grant.status === "active"),
         },
-        t("grantsConfirmed"),
+        fill(t("grantsConfirmed"), { starter: created.offer.starter }),
       );
     },
     /** Read what other tools left here, once; a failed read just leaves the list empty. */
