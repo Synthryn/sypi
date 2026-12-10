@@ -25,28 +25,6 @@ async function slash(app, command) {
   await app.press("Enter");
 }
 
-/** Relative luminance of a `rrggbb` colour, or undefined for names and the default colour. */
-function luminance(colour) {
-  if (!/^[0-9a-f]{6}$/iu.test(colour)) return undefined;
-  const [r, g, b] = [0, 2, 4].map((i) => {
-    const c = Number.parseInt(colour.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** Fails when the text of `hit` cannot be read against its own background. */
-async function expectReadable(app, target, what) {
-  const [cell] = await app.cellsOf(target);
-  expect(cell.fg !== cell.bg, `${what}: text and background are the same colour (${cell.fg})`);
-  const [a, b] = [luminance(cell.fg), luminance(cell.bg)];
-  if (a !== undefined && b !== undefined)
-    expect(
-      (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 3,
-      `${what}: contrast ${cell.fg} on ${cell.bg} is below 3:1`,
-    );
-}
-
 /** Everything a main screen must satisfy at any size. */
 async function expectMainScreen(app, size, { composer = true } = {}) {
   await app.expectStable(undefined, { ms: 500 });
@@ -362,25 +340,27 @@ export default [
   {
     id: "layout.tooltips",
     area: "layout",
-    title: "Hovering a header or composer button shows a readable tooltip inside the screen",
+    title: "A hovered button shows no tooltip; the keyboard focus tints it",
     async run(t) {
       const app = await ready(t);
-      await t.step("header menu button tooltip", async () => {
-        await app.hoverId("button-menu");
-        await app.waitFor("Menu");
-        const tip = await app.locate("Menu");
-        expectInside(tip, app.size, "tooltip");
-        await expectReadable(app, "Menu", "header tooltip");
-      });
-      await t.step("composer model button tooltip", async () => {
-        await app.hoverId("composer-model");
-        await app.waitFor("Model");
-        expectInside(await app.locate("Model"), app.size, "tooltip");
-        await expectReadable(app, "Model", "composer tooltip");
-      });
-      await t.step("moving away hides the tooltip", async () => {
-        await app.hover(/Enter to send|Message SyPi/u); // a narrow window has no hint line
-        await app.waitGone("Model", { timeoutMs: 5000 });
+      await app.expectStable(undefined, { ms: 500 });
+      for (const [id, name] of [
+        ["button-menu", "header menu button"],
+        ["composer-model", "composer model button"],
+      ])
+        await t.step(`hovering the ${name} adds nothing to the screen`, async () => {
+          const before = await app.text();
+          await app.hoverId(id);
+          await app.expectStable(undefined, { ms: 700 });
+          expect((await app.text()) === before, `a tooltip appeared over the ${name}`);
+          await app.hover(/Enter to send|Message SyPi/u);
+        });
+      await t.step("F6 enters the header and tints the focused menu button", async () => {
+        const rest = (await app.styleOf("\u2630")).bg;
+        await app.press("F6");
+        await app.expectStable(undefined, { ms: 300 });
+        const focused = (await app.styleOf("\u2630")).bg;
+        expect(focused !== rest, `the focused menu button keeps its resting fill ${rest}`);
       });
     },
   },

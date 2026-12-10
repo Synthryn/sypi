@@ -47,7 +47,7 @@ export default [
         await app.waitId("code-block-1");
         const screen = await textOf(app);
         expect(
-          /\d\d:\d\d/u.test(screen) && screen.includes("fake-model"),
+          /\d{1,2}:\d\d [AP]M/u.test(screen) && screen.includes("fake-model"),
           "the reply has no time and model",
         );
       });

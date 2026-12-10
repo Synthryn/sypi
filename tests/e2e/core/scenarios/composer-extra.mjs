@@ -441,7 +441,6 @@ export default [
       });
       await t.step("correcting and sending resends the fixed text", async () => {
         await app.press("Ctrl+A");
-        await app.press("Ctrl+K");
         await app.type("fixed message");
         await app.press("Enter");
         await app.waitFor("fixed message");

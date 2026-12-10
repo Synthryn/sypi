@@ -1400,7 +1400,7 @@
       "id": "layout.tooltips",
       "area": "layout",
       "kind": "core",
-      "title": "Tooltips readable, positioned",
+      "title": "Buttons show no tooltip; keyboard focus tints them",
       "source": "apps/sypi/src/ui",
       "scenarios": ["layout.tooltips", "layout.toasts"]
     },
