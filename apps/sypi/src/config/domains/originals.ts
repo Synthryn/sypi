@@ -105,7 +105,11 @@ const ORIGINALS_TEXT = textTable("originals", UI, {
     "Formatted button",
     "Button that shows the stored output as cards.",
   ],
-  detailsLabel: ["Details", "Details button", "Button that shows the runtime's ids and grants."],
+  detailsLabel: [
+    "Show details",
+    "Show details button",
+    "Button that shows the runtime's ids and grants.",
+  ],
   hideDetailsLabel: ["Hide details", "Hide details button", "Button that hides them again."],
   operationLabel: ["Request", "Request heading", "Heading of what the call asked for."],
   resultLabel: ["Result", "Result heading", "Heading of what the call returned."],

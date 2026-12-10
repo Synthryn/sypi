@@ -76,12 +76,12 @@ describe("a stored original drawn as a page", () => {
     expect(frame).not.toContain('"operation"');
     // The runtime's ids stay out of the way.
     expect(frame).not.toContain("grant-77");
-    expect(frame).toContain("Details");
+    expect(frame).toContain("Show details");
   });
 
   it("keeps ids behind Details and brings them back on a click and on its key", async () => {
     const { m } = await open(EDIT);
-    await m.view.user.press(m.view.getByRole("button", { name: "Details" }));
+    await m.view.user.press(m.view.getByRole("button", { name: "Show details" }));
     await m.settle();
     expect(m.frame()).toContain("grant-77");
     expect(m.frame()).toContain("Hide details");

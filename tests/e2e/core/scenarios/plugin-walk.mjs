@@ -135,7 +135,7 @@ for (const [id, heading, hint, typed] of FORMS) {
           await app.resize(cols, rows);
           await app.expectStable(undefined, { ms: 400 });
           await command(app, "/extensions");
-          await app.waitFor("More info", { timeoutMs: 20000 });
+          await app.waitFor("Show details", { timeoutMs: 20000 });
           await app.waitFor(/Memory \d/u, { timeoutMs: 30000 }); // the card's memory and CPU figures arrive and move the buttons
           await app.expectStable(undefined, { ms: 1500 });
           await app.clickId(await app.waitIdPrefix("extension-info-"));

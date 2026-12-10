@@ -10,7 +10,7 @@ const SIZES = [
 /** The page is open with both packages listed and sampled (the resources row pushes the buttons down). */
 async function openPage(app) {
   await command(app, "/extensions");
-  await app.waitFor("More info", { timeoutMs: 20000 });
+  await app.waitFor("Show details", { timeoutMs: 20000 });
   await app.waitFor(/Memory \d+ MB\s+CPU \d+%/u, { timeoutMs: 30000 });
   await app.expectStable(undefined, { ms: 1500 });
 }
@@ -20,7 +20,7 @@ export default [
     id: "walk.extensions-page",
     area: "walk",
     title:
-      "19.1-19.3 Extensions: compact cards with Memory and CPU and no permission text, More info lists trust, permissions and commands, Disable and Enable need no restart, Remove asks first and takes the card away",
+      "19.1-19.3 Extensions: compact cards with Memory and CPU and no permission text, Show details lists trust, permissions and commands, Disable and Enable need no restart, Remove asks first and takes the card away",
     timeoutMs: 170000,
     fixture: { plugins: ["init", "scheduler"], calm: true },
     async run(t) {
@@ -36,7 +36,7 @@ export default [
           expect(!/Trust|Permissions|state\.read/u.test(flat), "permission text on the list");
         });
         await t.step(
-          `${cols}x${rows}: More info shows trust, permissions and commands`,
+          `${cols}x${rows}: Show details shows trust, permissions and commands`,
           async () => {
             await app.clickId("extension-info-scheduler");
             await app.waitFor("Commands");

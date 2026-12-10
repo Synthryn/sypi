@@ -93,7 +93,7 @@ export default [
       const app = await ready(t);
       const listed = async () => {
         await command(app, "/extensions");
-        await app.waitFor("More info", { timeoutMs: 20000 });
+        await app.waitFor("Show details", { timeoutMs: 20000 });
         await app.expectStable(undefined, { ms: 800 });
       };
       await t.step("the plugin is on in Default", async () => {

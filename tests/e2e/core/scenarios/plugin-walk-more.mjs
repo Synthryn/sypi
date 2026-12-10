@@ -75,7 +75,7 @@ const details = [
         await app.resize(cols, rows);
         await app.expectStable(undefined, { ms: 400 });
         await command(app, "/extensions");
-        await app.waitFor("More info", { timeoutMs: 20000 });
+        await app.waitFor("Show details", { timeoutMs: 20000 });
         // the card's reading (memory and CPU, or "not running" for a package with no program) moves the buttons when it arrives
         await app.waitFor(/Memory \d|not running/u, { timeoutMs: 30000 });
         await app.expectStable(undefined, { ms: 1500 });
@@ -159,9 +159,9 @@ const phone = {
     });
     await t.step("30.3 Extensions fits", async () => {
       await command(app, "/extensions");
-      await app.waitFor("More info", { timeoutMs: 20000 });
+      await app.waitFor("Show details", { timeoutMs: 20000 });
       await app.expectStable(undefined, { ms: 1500 });
-      await fits("Extensions", "More info", "✕");
+      await fits("Extensions", "Show details", "✕");
       await app.press("Esc");
       await app.expectStable(undefined, { ms: 400 });
     });
