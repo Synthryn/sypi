@@ -7,6 +7,7 @@ import { Capped } from "../../ui/rounded.tsx";
 import { ReadOnlyBox, TextBox } from "../../ui/text-box.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
+import { LoginNotes } from "./login-notes.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { signInId } from "./model.ts";
 import { InstallCard } from "./install-card.tsx";
@@ -201,94 +202,87 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
           provider !== undefined &&
           state.confirm === undefined &&
           state.install === undefined && (
-            <div className={`flex flex-col shrink-0 ${gap}`}>
-              {flow !== "agent" &&
-                !listsAfter &&
-                (provider.models !== undefined && provider.models.length > 0 ? (
-                  <div className="flex flex-col">
-                    <span className={theme.typography.footnote}>{text.modelLabel}</span>
-                    <div className="flex flex-row">
-                      <Button
-                        testId="login-model"
-                        label={
-                          provider.models.find((model) => model.id === state.model)?.name ??
-                          (state.model === "" ? text.modelListTitle : state.model)
-                        }
-                        icon="chevronDown"
-                        variant="secondary"
-                        iconOnly={false}
-                        onPress={() => login.chooseModel(true)}
-                        onFocus={() => {
-                          inSheet.current = true;
-                        }}
-                      />
+            <div className={`flex flex-col flex-1 min-h-0 ${gap}`}>
+              <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gap}`}>
+                {flow !== "agent" &&
+                  !listsAfter &&
+                  (provider.models !== undefined && provider.models.length > 0 ? (
+                    <div className="flex flex-col">
+                      <span className={theme.typography.footnote}>{text.modelLabel}</span>
+                      <div className="flex flex-row">
+                        <Button
+                          testId="login-model"
+                          label={
+                            provider.models.find((model) => model.id === state.model)?.name ??
+                            (state.model === "" ? text.modelListTitle : state.model)
+                          }
+                          icon="chevronDown"
+                          variant="secondary"
+                          iconOnly={false}
+                          onPress={() => login.chooseModel(true)}
+                          onFocus={() => {
+                            inSheet.current = true;
+                          }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <Field
-                    inSheet={inSheet}
-                    testId="login-field-model"
-                    autoFocus={!takesKey}
-                    label={text.modelLabel}
-                    value={state.model}
-                    onChange={(value) => login.setField("model", value)}
-                    onSubmit={() => void login.submit()}
-                  />
-                ))}
-              {named !== null
-                ? named
-                    .filter((name) => name !== "confirm")
-                    .map((name) => (
-                      <Field
-                        key={name}
-                        inSheet={inSheet}
-                        autoFocus={name === emptySetting}
-                        testId={`login-field-${name}`}
-                        label={name === "url" ? text.urlLabel : fill(text.settingLabel, { name })}
-                        value={state.settings[name] ?? ""}
-                        onChange={(value) => login.setSetting(name, value)}
-                        onSubmit={() => void login.submit()}
-                      />
-                    ))
-                : provider.requires.length > 0 && (
+                  ) : (
                     <Field
                       inSheet={inSheet}
-                      testId="login-field-options"
-                      label={fill(text.optionsLabel, { requires: provider.requires.join(", ") })}
-                      value={state.options}
-                      onChange={(value) => login.setField("options", value)}
+                      testId="login-field-model"
+                      autoFocus={!takesKey}
+                      label={text.modelLabel}
+                      value={state.model}
+                      onChange={(value) => login.setField("model", value)}
                       onSubmit={() => void login.submit()}
                     />
-                  )}
-              {takesKey && (
-                <Field
-                  inSheet={inSheet}
-                  autoFocus={emptySetting === undefined}
-                  testId="login-field-key"
-                  label={flow === "cloud" ? text.cloudLabel : text.keyLabel}
-                  value={config.models.keyMask.repeat(state.secretLength)}
-                  remount={state.secretLength}
-                  onChange={(value) => login.editSecret(value)}
-                  onSubmit={() => void login.submit()}
+                  ))}
+                {named !== null
+                  ? named
+                      .filter((name) => name !== "confirm")
+                      .map((name) => (
+                        <Field
+                          key={name}
+                          inSheet={inSheet}
+                          autoFocus={name === emptySetting}
+                          testId={`login-field-${name}`}
+                          label={name === "url" ? text.urlLabel : fill(text.settingLabel, { name })}
+                          value={state.settings[name] ?? ""}
+                          onChange={(value) => login.setSetting(name, value)}
+                          onSubmit={() => void login.submit()}
+                        />
+                      ))
+                  : provider.requires.length > 0 && (
+                      <Field
+                        inSheet={inSheet}
+                        testId="login-field-options"
+                        label={fill(text.optionsLabel, { requires: provider.requires.join(", ") })}
+                        value={state.options}
+                        onChange={(value) => login.setField("options", value)}
+                        onSubmit={() => void login.submit()}
+                      />
+                    )}
+                {takesKey && (
+                  <Field
+                    inSheet={inSheet}
+                    autoFocus={emptySetting === undefined}
+                    testId="login-field-key"
+                    label={flow === "cloud" ? text.cloudLabel : text.keyLabel}
+                    value={config.models.keyMask.repeat(state.secretLength)}
+                    remount={state.secretLength}
+                    onChange={(value) => login.editSecret(value)}
+                    onSubmit={() => void login.submit()}
+                  />
+                )}
+                {state.error !== undefined && <span className="text-danger">{state.error}</span>}
+                {provider.secretOptional && takesKey && (
+                  <span className="text-subtle">{text.keyOptionalHint}</span>
+                )}
+                <LoginNotes
+                  notes={provider.notes ?? []}
+                  storageWarning={takesKey ? state.storageWarning : undefined}
                 />
-              )}
-              {state.error !== undefined && <span className="text-danger">{state.error}</span>}
-              {provider.secretOptional && takesKey && (
-                <span className="text-subtle">{text.keyOptionalHint}</span>
-              )}
-              {takesKey && state.storageWarning !== undefined && (
-                <span className="text-warning">
-                  {fill(text.storageWarning, { warning: state.storageWarning })}
-                </span>
-              )}
-              {(provider.notes ?? []).map((note) => (
-                <span
-                  key={note}
-                  className={note.startsWith("WARNING:") ? "text-warning" : "text-subtle"}
-                >
-                  {note}
-                </span>
-              ))}
+              </div>
               <div className={`flex flex-row flex-wrap ${gap}`}>
                 {button(
                   takesKey || flow === "keyless" ? "login-save" : "login-start",
