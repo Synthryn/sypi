@@ -35,14 +35,14 @@ const gcRetentionDays = intSetting({
 });
 
 const packFiles = boolSetting({
-  id: "sessions.pack.includeFiles",
+  id: "sessions.packIncludeFiles",
   default: true,
   description:
     "A session pack also holds the files the session read or edited, as they are now. Credential files are never packed, whatever this says.",
   ui: ui("Pack referenced files"),
 });
 const packMegabytes = intSetting({
-  id: "sessions.pack.maxMegabytes",
+  id: "sessions.packMaxMegabytes",
   default: 50,
   min: 1,
   max: 4096,

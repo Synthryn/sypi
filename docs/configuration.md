@@ -441,5 +441,5 @@ idleCompactMinutes = 15   # compact a conversation left idle at the profile's co
 
 ## Session packs
 
-`sessions.pack.includeFiles` (default on) and `sessions.pack.maxMegabytes` (default 50), in Settings,
+`sessions.packIncludeFiles` (default on) and `sessions.packMaxMegabytes` (default 50), in Settings,
 Behaviour, Storage, steer `sypi --pack` and `sypi --unpack`; see [command line](cli.md#session-packs).

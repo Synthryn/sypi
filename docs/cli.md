@@ -276,13 +276,13 @@ empty or private session, or for a scripted run. Settings (Behaviour, Quit):
 ## Session packs
 
 `sypi --pack <session-id> <file>` writes a session to a tar file (never over an existing one): its
-messages and, unless `sessions.pack.includeFiles` is off, the workspace files it read or edited, as
+messages and, unless `sessions.packIncludeFiles` is off, the workspace files it read or edited, as
 they are now. A library view key (`ctrl+k`) packs the selected session into the current folder.
 Credential files (`.env*`, `*.env`, SyPi's own state), anything outside the workspace and anything
 that looks like a secret are left out or masked, and provider-private state and accounts never
 travel. A pack is a plain tar of `manifest.json`, `session.json` and `files/`. Tool calls and their
 results are kept as plain assistant text, so an imported session continues on any provider. A
-relative `<file>` is taken from the folder you run `sypi` in; `sessions.pack.maxMegabytes` limits
+relative `<file>` is taken from the folder you run `sypi` in; `sessions.packMaxMegabytes` limits
 the size of the file itself, for packing and unpacking alike.
 
 `sypi --unpack <file>` prints what the pack holds and asks `Import it? [y/N]`; anything but yes
