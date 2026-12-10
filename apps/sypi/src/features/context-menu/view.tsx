@@ -67,7 +67,7 @@ export function ContextMenuView({
       placement="bottom start"
       crossOffset={rect === null ? 0 : open.column - rect.column}
       offset={rect === null ? 0 : open.row + 1 - (rect.row + rect.height)}
-      className={`flex flex-col rounded-card ${theme.elevation.popover}`}
+      className="flex flex-col rounded-card"
       style={{ width: `${ui.width}ch`, maxWidth: "100%" }}
       aria-label={ui.ariaLabel}
     >
