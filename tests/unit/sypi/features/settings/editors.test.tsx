@@ -241,6 +241,25 @@ describe("themes and appearance editor", () => {
     expect(m.app.get().themeId).toBe(themes[0]?.id);
   });
 
+  it("lets Tab, Shift+Tab and Up from the first theme leave the editor", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("t"));
+    expect(m.frame()).toContain("Ctrl+S save");
+    await m.keys("{Tab}");
+    expect(m.frame()).not.toContain("Dark (37)");
+    await m.keys(ALT("t"));
+    await m.keys("{Shift>}{Tab}{/Shift}");
+    expect(m.frame()).not.toContain("Dark (37)");
+    await m.keys(ALT("t"));
+    await m.keys("{ArrowDown}{ArrowUp}");
+    expect(m.frame()).toContain("Dark (37)");
+    // Up from the first row leaves rather than wrapping to the last theme.
+    await m.keys("{ArrowUp}".repeat(themes.length));
+    expect(m.frame()).not.toContain("Dark (37)");
+    expect(m.frame()).toContain("Ctrl+S save");
+  });
+
   it("groups the themes as Dark and Light and previews one from the Light group", async () => {
     const m = await mountEditors();
     await m.open();

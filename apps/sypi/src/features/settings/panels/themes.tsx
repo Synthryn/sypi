@@ -245,7 +245,10 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
       if (event.modifiers.length > 0) return false;
       const move = MOVES[event.key];
       if (move !== undefined) {
-        moveTo(cursor.get() + move);
+        const at = cursor.get();
+        // Up from the first row leaves the editor for its tab's settings; the list does not wrap.
+        if (move < 0 && at === 0) page.openPanel(undefined);
+        else moveTo(Math.min(at + move, total() - 1));
         return true;
       }
       const step = STEPS[event.key];

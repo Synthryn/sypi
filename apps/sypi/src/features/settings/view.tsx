@@ -22,6 +22,7 @@ import { SettingCard, SettingDetail } from "./row.tsx";
 import { PageActions, Sidebar, TabStepper } from "./tabs.tsx";
 import { chordOf, pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
+import { withSave } from "./panels/frame.tsx";
 import type { SettingsPage } from "./state.ts";
 
 interface KeyEvent {
@@ -118,6 +119,15 @@ export function SettingsView({
       event.stopPropagation();
     };
     const plain = event.modifiers.length === 0;
+    // A terminal sends Shift+Tab as its own key, Previous.
+    const tab =
+      event.key === "Previous"
+        ? -1
+        : event.key === "Tab"
+          ? event.modifiers.includes("shift")
+            ? -1
+            : 1
+          : 0;
     if (state.capturing) {
       // The next key is the answer, whatever it is; a bare modifier waits for its key.
       consume();
@@ -150,8 +160,13 @@ export function SettingsView({
       chord[1]();
     } else if (shownPanel !== undefined) {
       // A panel with a search keeps the typing for the field.
-      if (!panelSearch || event.key === "Escape" || event.key === "Tab") consume();
+      if (!panelSearch || event.key === "Escape" || tab !== 0) consume();
       if (event.key === "Escape" && plain) page.openPanel(undefined);
+      else if (tab !== 0) {
+        // Tab leaves an editor for the next tab, as it moves between tabs everywhere else.
+        page.openPanel(undefined);
+        page.nextTab(tab);
+      }
     } else if (event.key === "Escape" && plain) {
       consume();
       if (editing) page.cancelEdit();
@@ -161,9 +176,9 @@ export function SettingsView({
       consume();
       if (editing) page.commitEdit();
       else page.activate();
-    } else if (!editing && event.key === "Tab") {
+    } else if (!editing && tab !== 0) {
       consume();
-      page.nextTab(event.modifiers.includes("shift") ? -1 : 1);
+      page.nextTab(tab);
     } else if (!editing && plain && (event.key === "PageDown" || event.key === "PageUp")) {
       consume();
       const rows = Math.max(1, (body.current?.getRect()?.height ?? 2) - 1);
@@ -363,7 +378,7 @@ export function SettingsView({
             ) : (
               shownPanel === undefined && (
                 <HintLine
-                  hints={ui.hints}
+                  hints={withSave(ui.hints, config)}
                   align="text-left"
                   {...(narrow ? {} : { width: columns - 4 - (short ? 36 : ACTIONS_WIDE) })}
                 />

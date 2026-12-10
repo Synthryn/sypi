@@ -72,7 +72,7 @@ describe("the settings page on a narrow window", () => {
     await m.open();
     const lines = m.frame().split("\n");
     const footer = lines.findIndex((l) => l.includes("Reset"));
-    expect(lines[footer]).toMatch(/Up\/Down.*Reset[\s│▐]+Revert[\s│▐▌]+Save/u);
+    expect(lines[footer]).toMatch(/Ctrl\+S save.*Reset[\s│▐]+Revert[\s│▐▌]+Save/u);
     expect(lines.slice(footer + 1).join("")).not.toMatch(/Revert|Save/u);
     expect(lines.slice(0, footer).join("\n")).not.toContain("Reset");
   });
@@ -82,7 +82,7 @@ describe("the settings page on a narrow window", () => {
     await m.open();
     const lines = m.frame().split("\n");
     const footer = lines.findIndex((l) => l.includes("Reset"));
-    expect(lines[footer]).toMatch(/Up\/Down.*Reset[\s│▐]+Revert[\s│▐▌]+Save/u);
+    expect(lines[footer]).toMatch(/Ctrl\+S save.*Reset[\s│▐]+Revert[\s│▐▌]+Save/u);
   });
 
   it("keeps the open tab in the list of a window too short for every tab", async () => {

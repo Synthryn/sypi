@@ -1,11 +1,20 @@
 import { testIdKey } from "../../../ui/test-id.ts";
 import type { ReactElement, ReactNode } from "react";
+import type { SypiConfig } from "../../../config/schema.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
+import { formatChord } from "../../../ui/shortcut.ts";
 import { Button } from "../../../ui/button.tsx";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { px } from "../../../ui/space.ts";
 import { Capped } from "../../../ui/rounded.tsx";
 import { HintLine } from "../../hint-line.tsx";
+
+/** `hints` led by the save chord, so every page that stages changes says how to keep them. */
+export function withSave(hints: string, config: SypiConfig): string {
+  const { keySave, save } = config.settingsUi;
+  if (hints === "" || keySave === "") return hints;
+  return `${formatChord(keySave)} ${save.toLowerCase()}  ${hints}`;
+}
 
 /** Title, body and key hints shared by the editor panels. */
 export function PanelFrame({
@@ -17,7 +26,7 @@ export function PanelFrame({
   readonly hint: string;
   readonly children: ReactNode;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const { page } = useMetrics();
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -25,7 +34,7 @@ export function PanelFrame({
       <div className={`flex flex-col flex-1 min-h-0 ${px(page)}`}>{children}</div>
       {hint !== "" && (
         <div className={`flex flex-col ${px(page)}`}>
-          <HintLine hints={hint} align="text-left" />
+          <HintLine hints={withSave(hint, config)} align="text-left" />
         </div>
       )}
     </div>
