@@ -53,6 +53,12 @@ export type ModelListing =
       readonly current: string | undefined;
       /** Accounts whose models could not be listed, with the runtime's reason. */
       readonly failures: readonly { readonly provider: string; readonly reason: string }[];
+      /** Accounts that may use fewer models than their provider serves: why, and the model ids left out. */
+      readonly narrowed?: readonly {
+        readonly provider: string;
+        readonly notice: string;
+        readonly models: readonly string[];
+      }[];
     }
   | { readonly ok: false; readonly reason: string };
 

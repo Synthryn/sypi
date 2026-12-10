@@ -155,6 +155,8 @@ export interface ProviderAuthResult {
   catalogue?: ProviderCatalogueEntry[];
   /** Answer to `models`, and to an `api-key` whose key the provider just accepted. */
   models?: ProviderModelSummary[];
+  /** With `models`, when the account may use fewer models than its provider serves: why, and the ids left out. */
+  narrowed?: { notice: string; models: string[] };
   /** Answer to `use-model`: the references `selectProviderBinding` takes. */
   selected?: { credentialReference: string; modelReference: string };
   /** `userCode` is set for a device login: the person types it at `url`, then finishes the login. */
@@ -326,6 +328,18 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
   )
     throw new Error("Invalid providers file status");
   if (result.models !== undefined) parseModels(result.models);
+  if (
+    result.narrowed !== undefined &&
+    (!result.narrowed ||
+      typeof result.narrowed.notice !== "string" ||
+      result.narrowed.notice.length > 512 ||
+      !Array.isArray(result.narrowed.models) ||
+      result.narrowed.models.length > 8192 ||
+      !result.narrowed.models.every(
+        (id) => typeof id === "string" && id.length > 0 && id.length <= 256,
+      ))
+  )
+    throw new Error("Invalid model narrowing");
   if (
     result.selected !== undefined &&
     (typeof result.selected.credentialReference !== "string" ||

@@ -159,19 +159,25 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         const results = await Promise.allSettled(
           listed.accounts.map(async (account) => ({
             account,
-            models: (await auth({ action: "models", credentialId: account.id })).models ?? [],
+            ...(await auth({ action: "models", credentialId: account.id })),
           })),
         );
         const models: ModelEntry[] = [];
         const failures: { provider: string; reason: string }[] = [];
+        const narrowed: { provider: string; notice: string; models: string[] }[] = [];
         results.forEach((result, at) => {
           const account = listed.accounts[at];
           if (account === undefined) return;
           if (result.status === "fulfilled") {
-            for (const model of result.value.models)
-              models.push(entryOf(account, model, catalogue));
+            const listedModels = result.value.models ?? [];
+            for (const model of listedModels) models.push(entryOf(account, model, catalogue));
+            if (result.value.narrowed !== undefined)
+              narrowed.push({
+                provider: providerLabel(catalogue, account.provider, account.billing),
+                ...result.value.narrowed,
+              });
             // A host lists what it serves by default; the model this account is bound to may not be there.
-            if (!result.value.models.some((model) => model.id === account.model))
+            if (!listedModels.some((model) => model.id === account.model))
               models.push(entryOf(account, boundModel(account.model), catalogue));
           } else {
             failures.push({
@@ -180,7 +186,8 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
             });
           }
         });
-        return { ok: true, models, current: await currentKey(), failures };
+        const current = await currentKey();
+        return { ok: true, models, current, failures, ...(narrowed.length > 0 && { narrowed }) };
       } catch (error) {
         return refused(error);
       }

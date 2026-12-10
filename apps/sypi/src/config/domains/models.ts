@@ -62,6 +62,11 @@ const MODELS_TEXT = textTable(
       "Unavailable group",
       "Group of accounts whose models could not be listed.",
     ],
+    groupNarrowed: [
+      "Limited by account",
+      "Account-limited group",
+      "Group of accounts that may use fewer models than their provider serves, with why.",
+    ],
     signInItem: [
       "Sign in to {provider}",
       "Sign-in entry",

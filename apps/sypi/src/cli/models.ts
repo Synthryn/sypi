@@ -31,6 +31,8 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       io.out(`${entry.key}  ${entry.name}${context}${efforts}\n`);
     }
     for (const failure of listing.failures) io.err(`${failure.provider}: ${failure.reason}\n`);
+    for (const account of listing.narrowed ?? [])
+      io.err(`${account.provider}: ${account.notice}\n`);
     return 0;
   } finally {
     await connection.close();

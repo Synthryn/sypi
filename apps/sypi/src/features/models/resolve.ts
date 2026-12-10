@@ -5,7 +5,7 @@ import {
 } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { RoleBinding } from "../../config/domains/model-roles.ts";
 import type { EffortLevel } from "../../config/domains/model-tuning.ts";
-import type { ModelEntry, ModelsSource } from "../../runtime/models.ts";
+import type { ModelEntry, ModelListing, ModelsSource } from "../../runtime/models.ts";
 import { controlsFor, withLevel } from "../effort/model.ts";
 import { searchItems } from "./search.ts";
 
@@ -20,6 +20,15 @@ const describe = (entries: readonly ModelEntry[]): string =>
     .slice(0, CANDIDATES)
     .map((entry) => `${entry.providerLabel}: ${entry.name} [${entry.key}]`)
     .join("; ")}${entries.length > CANDIDATES ? `; and ${entries.length - CANDIDATES} more` : ""}`;
+
+/** Why `id` is not listed when an account's own settings leave it out; `undefined` otherwise. */
+export function withheld(listing: ModelListing, id: string): string | undefined {
+  if (!listing.ok) return undefined;
+  const account = listing.narrowed?.find((narrowed) => narrowed.models.includes(id));
+  return account === undefined
+    ? undefined
+    : `"${id}" is not allowed by your ${account.provider} account. ${account.notice}`;
+}
 
 /**
  * The model a person means by `query`: an exact key or id, then an exact name, then a role
@@ -48,6 +57,9 @@ export async function resolveModel(
           `"${query}" ${what} ${found.length} models: ${describe(found)}; give the key in brackets`,
         );
   if (exact !== undefined) return named(exact, "is the id or name of");
+  // An id the account leaves out would otherwise only match its neighbours by words.
+  const left = withheld(listing, query);
+  if (left !== undefined) return fail(left);
   const role = MODEL_ROLES.find((candidate) => candidate === query);
   if (role !== undefined) {
     const binding = roles[role];

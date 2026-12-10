@@ -8,6 +8,7 @@ import type { TierControl } from "../../config/domains/model-tuning.ts";
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { IconId } from "../../theme/tokens.ts";
 import { fill } from "../../text/template.ts";
+import { notes } from "./notes.ts";
 
 /** The glyphs of the active icon pack that stand for what a model can do. */
 export type CapabilityIcons = Readonly<Record<Extract<IconId, "bolt" | "eye">, string>>;
@@ -236,18 +237,8 @@ export function pickerSources(input: {
         item(entry, config.groupByProvider ? entry.providerLabel : undefined),
       ),
     },
-    {
-      id: "unavailable",
-      rowPrefix: "model-unavailable",
-      title: config.groupUnavailable,
-      items: listing.failures.map((failure, at) => ({
-        id: String(at),
-        label: failure.provider,
-        icon: "warning",
-        description: failure.reason,
-        isDisabled: true,
-      })),
-    },
+    notes("unavailable", config.groupUnavailable, "warning", listing.failures),
+    notes("narrowed", config.groupNarrowed, "info", listing.narrowed ?? []),
     {
       id: "signin",
       rowPrefix: "provider-row",

@@ -1,4 +1,5 @@
-const LIMIT = 200;
+/** A saved view keeps at most 400 characters of detail; a router's explanation can take most of that. */
+const LIMIT = 400;
 /** Masks stored secrets and known token shapes: the runtime redactor. */
 export type Redact = (text: string) => string;
 
@@ -39,6 +40,12 @@ export async function describeRejection(
     // A body that is not JSON (or not readable) leaves just the status.
   }
   return clean(`HTTP ${reply.status} ${detail}`, secrets, redact);
+}
+
+/** The provider's own words for a model it would not serve (HTTP 404), from a `describeRejection` detail. */
+export function unservedModel(detail: string | undefined): string | undefined {
+  const message = /^HTTP 404 (.+)$/u.exec(detail ?? "")?.[1];
+  return message === undefined ? undefined : `${message} (HTTP 404)`;
 }
 
 /** A request that never got an answer: the error's name, code and message, redacted. */

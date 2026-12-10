@@ -1,23 +1,33 @@
 import { finiteNumber, record } from "../_shared/limit-windows.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
-import { ProviderProbeError } from "../_shared/probe.ts";
+import { ProviderProbeError, probeJson } from "../_shared/probe.ts";
 import { OPENROUTER_EFFORTS } from "../../../../protocol/src/model-controls.ts";
 
+/** Every model the router serves; needs no key. */
 const MODELS_URL = "https://openrouter.ai/api/v1/models";
+/** The models the account's provider settings allow. */
+const USER_MODELS_URL = "https://openrouter.ai/api/v1/models/user";
 
 /** The full listing runs near a megabyte and grows with every model the router adds. */
 const MODELS_MAX_BYTES = 16 * 1024 * 1024;
 
+/** The models this account may use. */
 export function openrouterModelsRequest(apiKey: string): {
   url: string;
   headers: Record<string, string>;
   maxBytes: number;
 } {
   return {
-    url: MODELS_URL,
+    url: USER_MODELS_URL,
     headers: { accept: "application/json", authorization: `Bearer ${apiKey}` },
     maxBytes: MODELS_MAX_BYTES,
   };
+}
+
+/** Why an account lists fewer models than the router serves, and the ones it leaves out. */
+export interface OpenRouterNarrowing {
+  readonly notice: string;
+  readonly models: readonly string[];
 }
 
 const builtIn = (id: string, name: string): ProviderModelInfo => ({
@@ -54,25 +64,79 @@ const SURFACED_FAILURES: readonly string[] = [
   "payment",
 ];
 
-/** The router's last listing per account: a megabyte is not refetched each time a picker opens. */
+/** The router's last listings: a megabyte is not refetched each time a picker opens. */
 export class OpenRouterListings {
   private readonly listings = new Map<string, { at: number; models: ProviderModelInfo[] }>();
+  private everything: { at: number; ids: ReadonlySet<string> } | undefined;
+  private readonly narrowings = new Map<string, OpenRouterNarrowing>();
 
+  private readonly fetcher: typeof fetch;
+
+  constructor(fetcher: typeof fetch) {
+    this.fetcher = fetcher;
+  }
+
+  /** The models `accountId` may use; `load` answers the account's listing document. */
   async models(
     accountId: string,
-    load: () => Promise<ProviderModelInfo[]>,
+    signal: AbortSignal | undefined,
+    load: () => Promise<unknown>,
   ): Promise<ProviderModelInfo[]> {
     const cached = this.listings.get(accountId);
     if (cached !== undefined && Date.now() - cached.at < LISTING_TTL_MS) return [...cached.models];
-    try {
-      const models = await load();
-      this.listings.set(accountId, { at: Date.now(), models: [...models] });
-      return models;
-    } catch (error) {
+    const [listed, everything] = await Promise.allSettled([
+      load().then(
+        (json) =>
+          parseOpenRouterModels(json) ?? Promise.reject(new ProviderProbeError("malformed")),
+      ),
+      this.allIds(signal),
+    ]);
+    if (listed.status === "rejected") {
+      const error: unknown = listed.reason;
       if (!(error instanceof ProviderProbeError) || SURFACED_FAILURES.includes(error.kind))
         throw error;
       return [...(cached?.models ?? OPENROUTER_BUILT_IN_MODELS)];
     }
+    const models = listed.value;
+    this.listings.set(accountId, { at: Date.now(), models: [...models] });
+    if (everything.status === "fulfilled" && everything.value !== undefined) {
+      const allowed = new Set(models.map((model) => model.id));
+      const withheld = [...everything.value].filter((id) => !allowed.has(id));
+      if (withheld.length === 0) this.narrowings.delete(accountId);
+      else
+        this.narrowings.set(accountId, {
+          notice: `Showing the ${models.length} models your OpenRouter account allows. Change providers at openrouter.ai/settings/privacy`,
+          models: withheld,
+        });
+    }
+    return models;
+  }
+
+  /** What the account's last listing left out of the router's, when it left anything out. */
+  narrowing(accountId: string): OpenRouterNarrowing | undefined {
+    return this.narrowings.get(accountId);
+  }
+
+  /**
+   * The router's full listing, asked without a key so no account setting narrows it. It is the
+   * same for every account; a failed fetch keeps the last one.
+   */
+  private async allIds(signal: AbortSignal | undefined): Promise<ReadonlySet<string> | undefined> {
+    if (this.everything !== undefined && Date.now() - this.everything.at < LISTING_TTL_MS)
+      return this.everything.ids;
+    try {
+      const { json } = await probeJson(this.fetcher, MODELS_URL, {
+        headers: { accept: "application/json" },
+        maxBytes: MODELS_MAX_BYTES,
+        signal,
+      });
+      const models = parseOpenRouterModels(json);
+      if (models !== undefined)
+        this.everything = { at: Date.now(), ids: new Set(models.map((model) => model.id)) };
+    } catch {
+      // Without the full listing nothing is said about narrowing; the account's own list still shows.
+    }
+    return this.everything?.ids;
   }
 }
 

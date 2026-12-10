@@ -62,6 +62,8 @@ export interface FakeOpenRouter {
   readonly requests: Record<string, unknown>[];
   /** Authorization headers seen on any request. */
   readonly authorizations: string[];
+  /** Lists only these models at /api/v1/models/user, as an account whose provider settings narrow it. */
+  allow(...ids: string[]): void;
   /** Queue the model's next answers; a request with nothing queued answers "pong". */
   script(...turns: Turn[]): void;
   /** Absolute path of a Node preload that sends openrouter.ai requests to this server. */
@@ -203,13 +205,18 @@ export async function startFakeOpenRouter(
   const requests: Record<string, unknown>[] = [];
   const authorizations: string[] = [];
   const queue: Turn[] = [];
+  let allowed: ReadonlySet<string> | undefined;
   const server: Server = createServer((req, res) => {
     const auth = req.headers.authorization;
     if (auth !== undefined) authorizations.push(auth);
     const url = req.url ?? "";
     if (req.method === "GET" && url.startsWith("/api/v1/models")) {
       res.setHeader("content-type", "application/json");
-      return void res.end(JSON.stringify({ data: models }));
+      const listed =
+        url.startsWith("/api/v1/models/user") && allowed !== undefined
+          ? models.filter((model) => allowed?.has(model.id))
+          : models;
+      return void res.end(JSON.stringify({ data: listed }));
     }
     if (req.method === "GET" && url.startsWith("/api/v1/key")) {
       res.setHeader("content-type", "application/json");
@@ -247,6 +254,7 @@ export async function startFakeOpenRouter(
     origin,
     requests,
     authorizations,
+    allow: (...ids) => void (allowed = new Set(ids)),
     script: (...turns) => void queue.push(...turns),
     preload: () => {
       if (preloadPath === undefined) {

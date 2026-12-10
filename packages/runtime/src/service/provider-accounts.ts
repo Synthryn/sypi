@@ -16,11 +16,7 @@ import {
 import { codexUsageRequest, parseCodexUsage } from "../providers/openai/usage.ts";
 import { codexModelsRequest, parseCodexModels } from "../providers/openai/models.ts";
 import { openrouterKeyRequest, parseOpenRouterKey } from "../providers/openrouter/usage.ts";
-import {
-  OpenRouterListings,
-  openrouterModelsRequest,
-  parseOpenRouterModels,
-} from "../providers/openrouter/models.ts";
+import { OpenRouterListings, openrouterModelsRequest } from "../providers/openrouter/models.ts";
 import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -239,6 +235,7 @@ export class ProviderAccounts {
     this.stateDirectory = stateDirectory;
     this.workspaceDirectory = workspaceDirectory;
     this.fetcher = fetcher;
+    this.routerListings = new OpenRouterListings(fetcher);
     this.cloud = cloud;
     this.auth = new ProviderAuth(new CredentialStore(stateDirectory, workspaceDirectory), fetcher);
     this.customFile = new CustomProviderFile(this, env, new Set(BUILT_IN_PROVIDERS));
@@ -532,7 +529,7 @@ export class ProviderAccounts {
   /** Largest context window each listed model reported, by model id. */
   private readonly windows = new Map<string, number>();
   private readonly imageModels = new Set<string>();
-  private readonly routerListings = new OpenRouterListings();
+  readonly routerListings: OpenRouterListings;
   /** The credential ids whose provider is turned off. */
   disabledCredentials(): ReadonlySet<string> {
     return this.disabledProviders.size === 0
@@ -590,11 +587,10 @@ export class ProviderAccounts {
         parseCodexModels,
       );
     if (provider === "openrouter")
-      return this.routerListings.models(id, async () =>
-        requireModels(
-          (await this.probe(id, signal, (_, key) => openrouterModelsRequest(key))).json,
-          parseOpenRouterModels,
-        ),
+      return this.routerListings.models(
+        id,
+        signal,
+        async () => (await this.probe(id, signal, (_, key) => openrouterModelsRequest(key))).json,
       );
     if (agentProvider(provider) !== undefined) {
       const listed = await this.agent(provider).runtime.models(this.workspaceDirectory, signal);

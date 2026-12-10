@@ -24,6 +24,7 @@ export async function handleProviderRequest(
         const request = parseProviderAuthRequest(call.params);
         let challenge;
         let models;
+        let narrowed: { notice: string; models: string[] } | undefined;
         let selected;
         let agent;
         if (request.action === "agent") {
@@ -138,6 +139,8 @@ export async function handleProviderRequest(
               tuning: ctx.requestTuning,
             }),
           );
+          const left = accounts.routerListings.narrowing(request.credentialId);
+          if (left !== undefined) narrowed = { notice: left.notice, models: [...left.models] };
         } else if (request.action === "use-model") {
           selected = accounts.useModel(request.credentialId, request.model);
           updateAccountBindings();
@@ -154,6 +157,7 @@ export async function handleProviderRequest(
           },
           ...(challenge ? { challenge } : {}),
           ...(models ? { models } : {}),
+          ...(narrowed ? { narrowed } : {}),
           ...(selected ? { selected } : {}),
           ...(agent ? { agent } : {}),
           customFile: accounts.customFile.status(),

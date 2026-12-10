@@ -175,6 +175,24 @@ describe("a failed provider turn", () => {
     );
   });
 
+  it("shows the router's own words when it will not serve the model", async () => {
+    const words =
+      "No allowed providers are available for the selected model. Your account's allowed-providers setting permits only: deepinfra";
+    await launch(
+      directories(),
+      async () =>
+        new Response(JSON.stringify({ error: { code: 404, message: words } }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        }),
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        expect(await say()).toBe(`${words} (HTTP 404)`);
+      },
+    );
+  });
+
   it.each(failures)("lets the next message through after %s", async (_name, failure) => {
     const replies = [failure, answer];
     await launch(
@@ -240,7 +258,7 @@ describe("a failed provider turn", () => {
     const long = new Response(JSON.stringify({ error: { message: "x".repeat(900) } }), {
       status: 400,
     });
-    expect((await describeRejection(long, [], plainRedact)).length).toBeLessThanOrEqual(200);
+    expect((await describeRejection(long, [], plainRedact)).length).toBeLessThanOrEqual(400);
     const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
     expect(describeTransportFailure(reset, [], plainRedact)).toBe(
       "Error ECONNRESET read ECONNRESET",

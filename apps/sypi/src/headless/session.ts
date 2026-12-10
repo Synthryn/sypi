@@ -2,7 +2,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ControlResult } from "../runtime/control.ts";
 import type { ModelControls } from "../../../../packages/protocol/src/model-controls.ts";
-import { applyLaunchModel } from "../features/models/resolve.ts";
+import { applyLaunchModel, withheld } from "../features/models/resolve.ts";
 import type { HeadlessOptions } from "./args.ts";
 
 export interface Prepared {
@@ -82,6 +82,7 @@ export async function selectModel(
   const entry = listing.models.find(
     (candidate) => candidate.key === name || candidate.model === name || candidate.name === name,
   );
-  if (entry === undefined) return { ok: false, reason: `no model "${name}" is available` };
+  if (entry === undefined)
+    return { ok: false, reason: withheld(listing, name) ?? `no model "${name}" is available` };
   return session.models.select(entry, controls, false);
 }

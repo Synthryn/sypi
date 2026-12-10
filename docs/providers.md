@@ -441,9 +441,11 @@ control beside a model of the provider that has one; Enter steps to the next val
 OpenRouter ids that name none; these change cost or routing, so the assistant cannot change them.
 These apply to the main session and side questions, not to subagents.
 
-OpenRouter lists every model it routes, Claude and GPT included; the list is kept for ten
+OpenRouter lists every model the account may use, Claude and GPT included; the list is kept for ten
 minutes, and when it cannot be fetched the picker offers the last list it had or a short
-built-in one. A model whose listing names `reasoning` takes the effort levels `minimal`, `low`,
+built-in one. When the account's provider settings (openrouter.ai/settings/privacy) leave models
+out, the picker and `sypi models` say how many the account allows, and asking for a left-out
+model by id names that setting. A model the router will not serve shows the router's own reason. A model whose listing names `reasoning` takes the effort levels `minimal`, `low`,
 `medium` and `high`; the reasoning summary the router returns shows with the reply.
 
 ### Service tier per model

@@ -100,4 +100,29 @@ describe("launching on a model and effort", () => {
     expect(failure).toBe("Swift Two has no effort control");
     expect(selected).toEqual([]);
   });
+
+  it("names the account setting for an id the account leaves out, instead of guessing a neighbour", async () => {
+    const notice =
+      "Showing the 3 models your OpenRouter account allows. Change providers at openrouter.ai/settings/privacy";
+    const src = {
+      models: () =>
+        Promise.resolve({
+          ok: true as const,
+          models,
+          current: "k1",
+          failures: [],
+          narrowed: [{ provider: "OpenRouter", notice, models: ["swift/three"] }],
+        }),
+    } as unknown as ModelsSource;
+    const found = await resolveModel("swift/three", src, roles);
+    expect(found).toEqual({
+      ok: false,
+      reason: `"swift/three" is not allowed by your OpenRouter account. ${notice}`,
+    });
+    // Ids the account does list still resolve.
+    expect(await resolveModel("id-k2", src, roles)).toMatchObject({
+      ok: true,
+      entry: { key: "k2" },
+    });
+  });
 });

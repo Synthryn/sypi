@@ -129,7 +129,7 @@ describe("openrouter routing defaults", () => {
 describe("openrouter catalog", () => {
   it("lists models with tools, vision, reasoning, context, and per-million prices", async () => {
     const { accounts, seen } = chatRoute((req) =>
-      req.url.endsWith("/models")
+      /\/models(\/user)?$/u.test(req.url)
         ? json({
             data: [
               {
@@ -156,7 +156,12 @@ describe("openrouter catalog", () => {
     );
     const id = accounts.auth.store.records()[0]?.id ?? "";
     const models = await accounts.models(id);
-    expect(seen[0]?.url).toBe("https://openrouter.ai/api/v1/models");
+    // The account's own list, asked with its key; the router's full list goes without one.
+    const account = seen.find((req) => req.url === "https://openrouter.ai/api/v1/models/user");
+    expect(account?.headers.get("authorization")).toBe("Bearer or-key-synthetic-1");
+    const everything = seen.find((req) => req.url === "https://openrouter.ai/api/v1/models");
+    expect(everything?.headers.get("authorization")).toBeNull();
+    expect(accounts.routerListings.narrowing(id)).toBeUndefined();
     expect(models).toEqual([
       {
         id: "anthropic/claude-test",
@@ -212,7 +217,39 @@ describe("openrouter catalog", () => {
     expect(first).toHaveLength(701);
     expect(first.some((model) => model.id === "anthropic/claude-big")).toBe(true);
     expect(await accounts.models(id)).toEqual(first);
+    expect(seen.filter((req) => req.url.endsWith("/models/user"))).toHaveLength(1);
     expect(seen.filter((req) => req.url.endsWith("/models"))).toHaveLength(1);
+  });
+
+  it("says how many models the account allows when its provider settings leave some out", async () => {
+    const all = ["anthropic/claude-test", "z-ai/glm-test", "deepseek/deepseek-test"];
+    const { accounts } = chatRoute((req) =>
+      json({
+        data: (req.url.endsWith("/models/user") ? all.slice(2) : all).map((id) => ({ id })),
+      }),
+    );
+    const id = accounts.auth.store.records()[0]?.id ?? "";
+    expect((await accounts.models(id)).map((model) => model.id)).toEqual([
+      "deepseek/deepseek-test",
+    ]);
+    expect(accounts.routerListings.narrowing(id)).toEqual({
+      notice:
+        "Showing the 1 models your OpenRouter account allows. Change providers at openrouter.ai/settings/privacy",
+      models: ["anthropic/claude-test", "z-ai/glm-test"],
+    });
+  });
+
+  it("lists the account's models without a note when the router's full list cannot be read", async () => {
+    const { accounts } = chatRoute((req) =>
+      req.url.endsWith("/models/user")
+        ? json({ data: [{ id: "deepseek/deepseek-test" }] })
+        : new Response("upstream down", { status: 503 }),
+    );
+    const id = accounts.auth.store.records()[0]?.id ?? "";
+    expect((await accounts.models(id)).map((model) => model.id)).toEqual([
+      "deepseek/deepseek-test",
+    ]);
+    expect(accounts.routerListings.narrowing(id)).toBeUndefined();
   });
 
   it("falls back to bundled Claude and GPT models when the listing cannot be read", async () => {
