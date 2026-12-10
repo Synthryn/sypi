@@ -103,6 +103,9 @@ interface Saved {
 const saved = (m: Mounted): Saved =>
   JSON.parse(m.editor.saved("main")?.packages[0]?.value ?? "null") as Saved;
 
+// A row's text without the half-block edges the cell route draws around the card and each button.
+const label = (row: string): string => row.replace(/[▐▌▄▀]/gu, "").trim();
+
 describe("guided HTTP API setup", () => {
   it("creates a destination per method at the folder, lists them in the settings and stores the token", async () => {
     const m = await mount();
@@ -329,7 +332,7 @@ describe("guided HTTP API setup", () => {
     const m = await mount({}, undefined, [], { columns: 45, rows: 60 });
     const frame = m.view.frame().split("\n");
     const start = (text: string) =>
-      frame.find((row) => row.trim().startsWith(text) && row.trim().length < 30)?.indexOf(text) ??
+      frame.find((row) => label(row).startsWith(text) && label(row).length < 30)?.indexOf(text) ??
       -1;
     // A centred label of a button that fills the card starts well inside it; a shrunk button's starts at its edge.
     expect(start("Token sent as")).toBeGreaterThan(6);

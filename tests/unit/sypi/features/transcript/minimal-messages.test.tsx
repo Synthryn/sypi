@@ -46,7 +46,8 @@ async function rows(mode: UiMode, settings: Values = {}, question = "hello there
 const at = (frame: readonly string[], text: string) => frame.findIndex((r) => r.includes(text));
 const indent = (frame: readonly string[], text: string) =>
   (frame[at(frame, text)] ?? "").search(/\S/u);
-const CLOCK = /\d\d:\d\d/u;
+// A 12-hour clock writes 9:05 AM with a one-digit hour.
+const CLOCK = /\b\d{1,2}:\d\d\b/u;
 const noClock = (frame: readonly string[]) => frame.join("\n").replace(/\d\d:\d\d/gu, "hh:mm");
 const widest = (frame: readonly string[]) =>
   Math.max(...frame.filter((r) => r.includes("word")).map((r) => r.trim().length));
@@ -135,7 +136,7 @@ describe("minimal messages follow the message-look settings", () => {
     const hover = await rows("minimal", { transcript: on, chat: { timestampWhen: "hover" } });
     expect(hover.join("\n")).not.toMatch(CLOCK);
     const dated = await rows("minimal", { transcript: on, chat: { timestampFormat: "date-time" } });
-    expect(dated.join("\n")).toMatch(/[A-Z][a-z]{2} \d+ \d\d:\d\d/u);
+    expect(dated.join("\n")).toMatch(/[A-Z][a-z]{2} \d+ \d{1,2}:\d\d\b/u);
   });
 
   it("keeps the edges clear by the shared gutter when asked to inherit it", async () => {
