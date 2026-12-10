@@ -67,9 +67,11 @@ export function watchRun(
   client.flush();
   const before = client.get().entities;
   const sessionId = client.get().activeSessionId;
-  const written = new Map(
-    Object.values(before.blocks).map((block) => [block.id, block.text.length]),
-  );
+  // The text of each block already reported, to tell growth from a block that was emptied or replaced.
+  const written = new Map(Object.values(before.blocks).map((block) => [block.id, block.text]));
+  // Reported text of live replies that a recorded round took over (see `spentReply`): that round's row
+  // repeats it, so it is not reported twice.
+  const spent: string[] = [];
   const shown = new Map(
     Object.values(before.toolCalls).map((call) => [call.id, call.output.length]),
   );
@@ -93,16 +95,33 @@ export function watchRun(
       (run) => !knownRuns.has(run.id) && run.sessionId === sessionId,
     );
     for (const run of runs) ownRuns.add(run.id);
-    for (const messageId of session.messageIds) {
+    const replies = session.messageIds.flatMap((messageId) => {
       const message = entities.messages[messageId];
-      if (message === undefined || message.role !== "assistant") continue;
+      return message === undefined || message.role !== "assistant" ? [] : [message];
+    });
+    // Emptied or replaced blocks first, so a round row arriving in the same update finds its text spent.
+    for (const message of replies)
+      for (const blockId of message.blockIds) {
+        const done = written.get(blockId);
+        const text = entities.blocks[blockId]?.text;
+        if (done === undefined || text === undefined || text.startsWith(done)) continue;
+        if (done !== "") spent.push(done);
+        written.set(blockId, "");
+      }
+    for (const message of replies) {
       for (const blockId of message.blockIds) {
         const block = entities.blocks[blockId];
         if (block === undefined) continue;
-        const done = written.get(blockId) ?? 0;
-        if (block.text.length > done) {
-          written.set(blockId, block.text.length);
-          emit({ type: block.kind, blockId, text: block.text.slice(done) });
+        let done = written.get(blockId);
+        if (done === undefined) {
+          const repeat = spent.findIndex((text) => text.endsWith(block.text));
+          done = repeat === -1 || block.text === "" ? "" : block.text;
+          if (repeat !== -1 && block.text !== "") spent.splice(repeat, 1);
+          written.set(blockId, done);
+        }
+        if (block.text.length > done.length) {
+          written.set(blockId, block.text);
+          emit({ type: block.kind, blockId, text: block.text.slice(done.length) });
         }
       }
       for (const callId of message.toolCallIds) {

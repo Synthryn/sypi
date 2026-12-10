@@ -274,11 +274,14 @@ describe("openrouter completions as the router sends them", () => {
     expect(result.reasoningContent).toBe("The user wants pong.");
   });
 
-  it("assembles tool calls that carry their index", async () => {
+  it("assembles tool calls that carry their index, keeping reasoning out of the reply", async () => {
+    const said = "I'll look up the weather.";
     const { provider } = chatRoute(() =>
       routed(
         {
-          content: "",
+          // DeepSeek through the router repeats its short reply as reasoning.
+          content: said,
+          reasoning: said,
           tool_calls: [
             {
               index: 0,
@@ -297,6 +300,8 @@ describe("openrouter completions as the router sends them", () => {
     expect(result.toolCalls.map((call) => [call.callId, call.name, call.arguments])).toEqual([
       ["call-9", "lookup_weather", '{"city":"Oslo"}'],
     ]);
+    expect(result.text).toBe(said);
+    expect(result.reasoningContent).toBe(said);
   });
 
   it("refuses a tool call whose index disagrees with its position", async () => {

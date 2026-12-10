@@ -50,6 +50,9 @@ export type Turn =
   | { readonly text: string; readonly reasoning?: string; readonly details?: boolean }
   | {
       readonly tool: { readonly name: string; readonly arguments: Record<string, unknown> };
+      /** Prose and reasoning the model sends beside the call, as DeepSeek does through the router. */
+      readonly text?: string;
+      readonly reasoning?: string;
     }
   | { readonly status: number; readonly body: unknown };
 
@@ -139,8 +142,9 @@ function completion(turn: Exclude<Turn, { status: number }>): Record<string, unk
     "tool" in turn
       ? {
           role: "assistant",
-          content: null,
+          content: turn.text ?? null,
           refusal: null,
+          ...(turn.reasoning === undefined ? {} : { reasoning: turn.reasoning }),
           tool_calls: [
             {
               index: 0,

@@ -106,3 +106,38 @@ describe("watchRun runs", () => {
     expect(events).toEqual([{ type: "done", ok: true, awaitingAsyncWork: false, runs: 1 }]);
   });
 });
+
+describe("watchRun text", () => {
+  it("reports a tool turn's text once and the reply after it in full", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    let seq = 0;
+    const push = (event: Record<string, unknown>) =>
+      client.push({ sessionId: "s", seq: ++seq, ...event } as never);
+    push({ type: "session.opened", title: "S" });
+    client.switchSession("s");
+    const events: HeadlessEvent[] = [];
+    watchRun(client, (event) => events.push(event));
+    const live = { messageId: "assistant-sub", blockId: "assistant-sub:text", kind: "text" };
+    const round = (n: number, text: string) => {
+      const messageId = `segment-sub-${n}`;
+      push({ type: "message.started", messageId, role: "assistant" });
+      push({ type: "block.delta", messageId, blockId: `${messageId}:text`, kind: "text", text });
+      // The recorded round takes over from the live reply that streamed it.
+      push({ type: "block.delta", ...live, text: "", replace: true });
+      client.flush();
+    };
+    push({ type: "run.started", runId: "sub" });
+    push({ type: "message.started", messageId: "assistant-sub", role: "assistant" });
+    push({ type: "block.delta", ...live, text: "I'll read the package.json file." });
+    client.flush();
+    round(0, "I'll read the package.json file.");
+    // The next round streams into the emptied live reply: shorter than the text it held before.
+    push({ type: "block.delta", ...live, text: "The name is demo." });
+    client.flush();
+    round(1, "The name is demo.");
+    push({ type: "run.finished", runId: "sub", status: "done" });
+    client.flush();
+    const text = events.flatMap((event) => (event.type === "text" ? [event.text] : []));
+    expect(text.join("")).toBe("I'll read the package.json file.The name is demo.");
+  });
+});
