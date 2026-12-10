@@ -8,6 +8,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { regionRef } from "../features/tour/regions.ts";
 import { shellKeys } from "./shell-keys.ts";
+import { useArrival } from "./arrival.ts";
 
 /**
  * The Minimal presentation: the conversation, the cards that stand in for the composer, the
@@ -28,6 +29,8 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
   const panelHome = useStore(app, (state) => state.panelHome === true);
   // A panel the keyboard is in fills the screen; asks and approvals still show, as they need an answer.
   const sheet = panelOpen && panelFocused && !covered;
+  // Only the footer fades: turns written into the scrollback keep the colours they were written in.
+  const arrival = useArrival(app, "minimal");
   return (
     <div
       {...shellKeys(actions, panelOpen && !covered)}
@@ -74,10 +77,18 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
         >
           <Slot id="approval" />
         </div>
-        <div {...regionProps("composer")} className={sheet ? "hidden" : "flex flex-col"}>
+        <div
+          {...regionProps("composer")}
+          className={sheet ? "hidden" : "flex flex-col"}
+          style={arrival}
+        >
           <Slot id="composer" />
         </div>
-        <div ref={regionRef("statusline")} className={sheet ? "hidden" : "flex flex-col shrink-0"}>
+        <div
+          ref={regionRef("statusline")}
+          className={sheet ? "hidden" : "flex flex-col shrink-0"}
+          style={arrival}
+        >
           <Slot id="statusline" />
         </div>
       </div>

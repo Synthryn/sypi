@@ -17,6 +17,7 @@ import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
 import { shellKeys } from "./shell-keys.ts";
+import { useArrival } from "./arrival.ts";
 
 /** The shell's own surface: the header. Features declare the rest. */
 export function declareShellDefaults(slots: SlotRegistry, app: AppStore): void {
@@ -130,6 +131,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const place = placement(config.statusline, columns);
   // A narrow window gives a page the header's rows: the page's own title row has its close button.
   const paged = usePageOpen() && columns < config.responsive.narrowColumns;
+  const arrival = useArrival(app, "full");
   const bar = (!zen || config.zen.statusline) && (
     <div ref={regionRef("statusline")} className="flex flex-col shrink-0">
       <Slot id="statusline" />
@@ -139,6 +141,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     <div
       {...shellKeys(actions, crowded && !covered)}
       className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
+      style={arrival}
     >
       {show.header && !paged && (
         <HeaderRegion>
