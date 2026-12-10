@@ -112,7 +112,15 @@ export function SettingsView({
   };
   const revealNow = useRef(reveal);
   revealNow.current = reveal;
-  const onPlaced = useCallback(() => revealNow.current(), []);
+  // A row that grew (its field opened, an error line came) is revealed again: the effect that asked
+  // for it read the rect before the new lines were laid out. A scroll moves the row without growing it.
+  const placedHeight = useRef(0);
+  const onPlaced = useCallback(() => {
+    const height = selectedRow.current?.getRect()?.height ?? 0;
+    if (height > placedHeight.current) pending.current = true;
+    placedHeight.current = height;
+    revealNow.current();
+  }, []);
   useEffect(reveal);
 
   const onKeyDown = (event: KeyEvent): void => {

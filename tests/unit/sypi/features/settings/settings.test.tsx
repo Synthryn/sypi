@@ -234,6 +234,23 @@ describe("settings page", () => {
     expect(m.frame()).toContain("0 / ");
   });
 
+  it("keeps a row at the bottom of the list in view when its field opens under it", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 40, still: true });
+    await m.open();
+    // Walk down from the top, so the row arrives at the list's bottom edge.
+    for (let step = 0; step < 60 && !/❯ Tap target rows\s/u.test(m.frame()); step += 1) {
+      await m.keys("{ArrowDown}");
+    }
+    await m.keys("{Enter}");
+    const lines = m.frame().split("\n");
+    const field = lines.findIndex((l) => /▐ ❯ 3\s/u.test(l));
+    const detail = lines.findIndex((l) => l.includes("ui.minTargetRows  |"));
+    expect(field).toBeGreaterThan(0);
+    // The field and the description under it sit in the list, above the selected setting's detail line.
+    expect(lines[field + 2]).toContain("Rows a tap target keeps");
+    expect(field + 2).toBeLessThan(detail);
+  });
+
   it("resets a value to its default and drops staged changes on Revert", async () => {
     const m = await mountSettings({ other: "[palette]\nmaxResults = 7\n" });
     await m.open("palette.maxResults");
