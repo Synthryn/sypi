@@ -113,6 +113,10 @@ const openTab = (name) => ({
   },
 });
 
+/** The range message of Resume jitter; a narrow screen wraps it over lines. */
+const refused = (screen) =>
+  /whole number from 0 to 600/u.test(screen.text.map((l) => l.trim()).join(" "));
+
 export default [
   {
     id: "settings.tabs-open",
@@ -211,17 +215,22 @@ export default [
         await app.press("Enter");
         await app.expectStable(); // the editor takes focus a frame after it opens
         await app.type("9999");
-        await app.waitFor(/whole number from 0 to 600/u, { timeoutMs: 5000 });
+        await app.waitFor(refused, { timeoutMs: 5000 });
         await app.press("Enter");
-        // the error line shrinks the list a frame later, and the list scrolls the row back into view
+        // the editor stays open on the refused value and keeps showing its range
+        await app.expectStable();
+        await app.waitFor(refused, { timeoutMs: 5000 });
+        // Esc closes the editor: the row is back, still on its default, so nothing was staged
+        await app.press("Esc");
         await app.expectStable();
         const screen = (await app.screen()).text;
         const row = (await app.find("Resume jitter"))[0]?.row;
         expect(
-          row !== undefined && /\b15\b/u.test(screen[row] ?? ""),
+          row !== undefined &&
+            /\b15\b/u.test(screen[row] ?? "") &&
+            !/\b159999\b/u.test(screen.join("\n")),
           "the invalid number was accepted",
         );
-        await app.press("Esc");
       });
       await t.step("list: malformed input is refused with a reason", async () => {
         await settled(app, "Down", "Enter");

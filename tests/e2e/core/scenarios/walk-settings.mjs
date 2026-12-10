@@ -259,6 +259,11 @@ export default [
           async () => {
             await app.resize(cols, rows);
             await app.expectStable(undefined, { ms: 500 });
+            // A resize keeps the selected setting in view, which can scroll the secrets above the window: page back up to them.
+            for (let i = 0; i < 20 && !/stored/u.test(await app.text()); i += 1) {
+              await app.press("PageUp");
+              await app.expectStable();
+            }
             await app.waitFor(/stored/u);
             expect(!(await app.text()).includes("hunter2"), "the secret is shown after saving");
           },
