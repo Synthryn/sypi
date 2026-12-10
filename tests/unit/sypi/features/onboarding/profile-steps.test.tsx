@@ -151,6 +151,24 @@ describe("onboarding starter and permissions", () => {
     expect(n.frame()).not.toContain("Quick-start bundles");
   });
 
+  it("Escape on the rows skips setup, and Shift+Tab from Allow these comes round to Back", async () => {
+    const m = await mountOnboarding(freshRoot());
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 3);
+    await m.keys("{ArrowDown}{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+    expect(m.frame()).not.toContain("Permissions");
+    const n = await mountOnboarding(freshRoot());
+    await forward(n, 1);
+    await n.keys("{ArrowDown}");
+    await forward(n, 3);
+    // Up from the key field: Show details, Allow these, the four rows, the close icon, Next, Skip, Back.
+    await n.keys(`${"{Shift>}{Tab}{/Shift}".repeat(10)}{Enter}`);
+    expect(n.frame()).toContain("Sign in to a provider");
+    expect(n.frame()).not.toContain("TRANSCRIPT");
+  });
+
   it("choosing no starter makes no profile and offers no permissions", async () => {
     const m = await mountOnboarding(freshRoot());
     await forward(m, 4);
