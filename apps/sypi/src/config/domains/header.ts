@@ -37,7 +37,7 @@ const headerShowSettings = boolSetting({
 const headerSettingsLabel = textSetting({
   id: "header.settingsLabel",
   default: "Settings",
-  description: "The settings icon button's accessible name and tooltip.",
+  description: "The settings icon button's accessible name.",
   ui: ui("Settings button label"),
 });
 

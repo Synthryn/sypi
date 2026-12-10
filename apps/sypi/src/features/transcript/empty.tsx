@@ -11,6 +11,7 @@ import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf } from "../../ui/space.ts";
 import { KeyHints } from "../key-hints.tsx";
+import { actionLabel, fillActions } from "../tour/model.ts";
 import { fill } from "../../text/template.ts";
 
 export interface HomeProps {
@@ -136,7 +137,10 @@ export function WelcomeCard({ client, app, actions, landing }: HomeProps): React
         <ModelButton app={app} actions={actions} />
         <Suggestions client={client} actions={actions} />
         <Slot id="empty.tip" />
-        <KeyHints hints={text.hints} align="justify-center" />
+        <KeyHints
+          hints={fillActions(text.hints, (id) => actionLabel(config, actions, id))}
+          align="justify-center"
+        />
       </div>
     </div>
   );

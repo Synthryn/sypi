@@ -72,6 +72,20 @@ describe("empty transcript", () => {
     expect(focused).toEqual(["x"]);
   });
 
+  it("the key hints name the keys bound to the header and sidebar actions, rebinds included", async () => {
+    const t = await open();
+    const shipped = t.view.frame();
+    expect(shipped).toContain("ctrl+,  settings");
+    expect(shipped).toContain("ctrl+b  sidebar");
+    t.config.set({
+      ...t.config.get(),
+      actions: { keymap: { "settings.open": { keys: ["alt+s"] } }, commands: {} },
+    });
+    await t.settle();
+    expect(t.view.frame()).toContain("alt+s  settings");
+    expect(t.view.frame()).not.toContain("{settings.open}");
+  });
+
   it("the words, suggestions and hints are settings", async () => {
     const t = await open({
       emptyState: {

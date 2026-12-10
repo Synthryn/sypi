@@ -103,13 +103,13 @@ const hintSeparator = textSetting({
 const attachLabel = textSetting({
   id: "ui.attachLabel",
   default: "Attach",
-  description: "The composer's attach icon button: accessible name and tooltip.",
+  description: "The composer's attach icon button: accessible name.",
   ui: ui("Attach button label"),
 });
 const modelLabel = textSetting({
   id: "ui.modelLabel",
   default: "Model",
-  description: "The composer's model icon button: accessible name and tooltip.",
+  description: "The composer's model icon button: accessible name.",
   ui: ui("Model button label"),
 });
 const motionScale = intSetting({

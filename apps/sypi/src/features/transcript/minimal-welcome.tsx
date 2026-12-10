@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 import { parseHints } from "../key-hints.tsx";
+import { actionLabel, fillActions } from "../tour/model.ts";
 import { shortPath } from "../projects/row.tsx";
 import type { HomeProps } from "./empty.tsx";
 
@@ -16,8 +17,10 @@ export function MinimalWelcome({ app, actions }: HomeProps): ReactElement {
   // The palette stays on its keys; the welcome does not advertise it.
   const paletteKeys = actions.get("palette.open")?.keys ?? [];
   const hint = parseHints(text.hints)
-    .filter(([key]) => !paletteKeys.includes(key))
-    .map(([key, meaning]) => `${key} ${meaning}`.trim())
+    .filter(([key]) => key !== "{palette.open}" && !paletteKeys.includes(key))
+    .map(([key, meaning]) =>
+      fillActions(`${key} ${meaning}`.trim(), (id) => actionLabel(config, actions, id)),
+    )
     .join(" · ");
   return (
     <div className="flex flex-col items-start w-full">
