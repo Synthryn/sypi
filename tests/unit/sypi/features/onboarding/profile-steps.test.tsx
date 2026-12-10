@@ -186,7 +186,10 @@ describe("onboarding starter and permissions", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const starts = vi.fn<typeof start>(async (...args) => (await held, start(...args)));
+    const starts = vi.fn<typeof start>(async (...args) => {
+      await held;
+      return start(...args);
+    });
     admin.grants.start = starts;
     const m = await mountOnboarding(freshRoot(), undefined, admin);
     await forward(m, 1);
