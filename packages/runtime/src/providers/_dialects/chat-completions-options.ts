@@ -301,7 +301,8 @@ export function captureChatCompletionsOptions(
           key !== "dataCollection" &&
           key !== "allowFallbacks" &&
           key !== "sort" &&
-          key !== "requireParameters",
+          key !== "requireParameters" &&
+          key !== "maxOutputTokens",
       ) ||
       !openRouterKeys.includes("dataCollection") ||
       !openRouterKeys.includes("allowFallbacks")
@@ -360,6 +361,15 @@ export function captureChatCompletionsOptions(
     if (requireParameters !== undefined && typeof requireParameters !== "boolean") {
       throw new TypeError("OpenRouter requireParameters must be a boolean");
     }
+    const maxOutputTokens = rawOpenRouter.maxOutputTokens;
+    if (
+      maxOutputTokens !== undefined &&
+      (typeof maxOutputTokens !== "number" ||
+        !Number.isSafeInteger(maxOutputTokens) ||
+        maxOutputTokens < 1)
+    ) {
+      throw new TypeError("OpenRouter maxOutputTokens must be a positive integer");
+    }
     const selectedModel = model === undefined ? undefined : text(model, "model");
     if (selectedModel?.startsWith("openrouter/")) {
       throw new TypeError("OpenRouter router model aliases are unsupported");
@@ -375,6 +385,7 @@ export function captureChatCompletionsOptions(
         allowFallbacks: rawOpenRouter.allowFallbacks,
         ...(sort === undefined ? {} : { sort }),
         ...(requireParameters === undefined ? {} : { requireParameters }),
+        ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
       }),
     });
   }

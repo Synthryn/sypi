@@ -193,6 +193,26 @@ describe("a failed provider turn", () => {
     );
   });
 
+  it("says to add credit when the provider refuses a reply the key cannot pay for", async () => {
+    const words =
+      "This request requires more credits. You requested up to 32768 tokens, but can only afford 0.";
+    await launch(
+      directories(),
+      async () =>
+        new Response(JSON.stringify({ error: { code: 402, message: words } }), {
+          status: 402,
+          headers: { "content-type": "application/json" },
+        }),
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        const shown = await say();
+        expect(shown).toContain(`${words} (HTTP 402)`);
+        expect(shown).toContain("Add credit or raise the key's credit limit");
+      },
+    );
+  });
+
   it.each(failures)("lets the next message through after %s", async (_name, failure) => {
     const replies = [failure, answer];
     await launch(

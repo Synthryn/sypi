@@ -82,7 +82,15 @@ export interface OpenRouterChatCompletionsSettings {
   readonly sort?: "price" | "throughput" | "latency";
   /** Route only to upstreams that support every parameter sent (tools, response format). */
   readonly requireParameters?: boolean;
+  /** Reply length cap sent as max_tokens; absent sends OPENROUTER_MAX_OUTPUT_TOKENS. */
+  readonly maxOutputTokens?: number;
 }
+
+/**
+ * Without max_tokens the router reserves credit for the model's whole output (often 128k
+ * tokens), refusing keys with a modest credit limit; this is room enough for one agent turn.
+ */
+export const OPENROUTER_MAX_OUTPUT_TOKENS = 32_768;
 
 export interface CoreWeaveChatCompletionsSettings {
   readonly team: string;

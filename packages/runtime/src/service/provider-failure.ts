@@ -42,10 +42,16 @@ export async function describeRejection(
   return clean(`HTTP ${reply.status} ${detail}`, secrets, redact);
 }
 
-/** The provider's own words for a model it would not serve (HTTP 404), from a `describeRejection` detail. */
-export function unservedModel(detail: string | undefined): string | undefined {
-  const message = /^HTTP 404 (.+)$/u.exec(detail ?? "")?.[1];
-  return message === undefined ? undefined : `${message} (HTTP 404)`;
+/**
+ * The provider's own words where they say what to change, from a `describeRejection` detail: a
+ * model it would not serve (HTTP 404), or a request the account's credit does not cover (HTTP 402).
+ */
+export function providerExplanation(detail: string | undefined): string | undefined {
+  const [, status, message] = /^HTTP (40[24]) (.+)$/u.exec(detail ?? "") ?? [];
+  if (message === undefined) return undefined;
+  return status === "402"
+    ? `${message} (HTTP 402). Add credit or raise the key's credit limit with the provider.`
+    : `${message} (HTTP 404)`;
 }
 
 /** A request that never got an answer: the error's name, code and message, redacted. */

@@ -3,7 +3,7 @@ import {
   type ConversationScope,
   type JournalDiscoveryBatch,
 } from "../../storage/journal.ts";
-import { unservedModel } from "../provider-failure.ts";
+import { providerExplanation } from "../provider-failure.ts";
 import {
   BLOCKED_SESSION_TITLE,
   OUTCOME_UNKNOWN_TITLE,
@@ -116,9 +116,9 @@ export function visibleTranscriptEntries(
                 0,
                 MAX_HISTORY_TEXT,
               ) ??
-              // A model the provider would not serve: its own explanation says what to change.
+              // An unserved model or an unaffordable reply: the provider's words say what to change.
               (view.status === "provider-failed" && view.failure === undefined
-                ? unservedModel(view.detail)
+                ? providerExplanation(view.detail)
                 : undefined) ??
               withReason(
                 (view.failure === "request-refused" ? view.detail : undefined) ??

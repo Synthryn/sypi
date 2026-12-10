@@ -269,6 +269,18 @@ describe("openrouter catalog", () => {
   });
 });
 
+/** The router refusing a reply longer than the key's credit covers. */
+const refusal = () =>
+  new Response(
+    JSON.stringify({
+      error: {
+        code: 402,
+        message:
+          "This request requires more credits, or fewer max_tokens. You requested up to 32768 tokens, but can only afford 12509. To increase, visit https://openrouter.ai/settings/keys",
+      },
+    }),
+    { status: 402, headers: { "content-type": "application/json" } },
+  );
 const routed = (message: Record<string, unknown>, finish = "stop") =>
   json({
     id: "gen-2",
@@ -438,6 +450,23 @@ describe("openrouter limits and errors", () => {
         now: NOW,
       }),
     ).toBeUndefined();
+  });
+
+  it("asks for a bounded reply, and for what the credit covers when the router refuses more", async () => {
+    const { provider, seen } = chatRoute((_seen, index) =>
+      index === 0 ? refusal() : routed({ content: "pong" }),
+    );
+    const result = await requestChatCompletions(request(provider), provider.fetcher);
+    expect(result).toMatchObject({ status: "completed", text: "pong" });
+    const asked = seen.map((entry) => JSON.parse(entry.body ?? "{}").max_tokens);
+    expect(asked).toEqual([32_768, 12_509]);
+
+    // Asked once more only: a second refusal is the turn's answer.
+    const broke = chatRoute(() => refusal());
+    expect(
+      await requestChatCompletions(request(broke.provider), broke.provider.fetcher),
+    ).toMatchObject({ status: "rejected", error: { kind: "http", status: 402 } });
+    expect(broke.seen).toHaveLength(2);
   });
 
   it("cancels before send", async () => {

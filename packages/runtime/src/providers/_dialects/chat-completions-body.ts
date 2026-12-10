@@ -7,6 +7,7 @@ import { isAlibabaService, isSimpleChatService } from "./simple-services.ts";
 import {
   type CapturedChatCompletionsOptions,
   MAX_TOOL_CALLS,
+  OPENROUTER_MAX_OUTPUT_TOKENS,
   reasoningFieldsFor,
 } from "./chat-completions-request.ts";
 import { boundedJson, isObject, object, text } from "./chat-completions-options.ts";
@@ -209,6 +210,9 @@ export function serializeChatCompletionsRequestBody(
         }
       : {}),
     ...(options.service === "novita" ? { max_tokens: options.novita.maxOutputTokens } : {}),
+    ...(options.service === "openrouter"
+      ? { max_tokens: options.openrouter.maxOutputTokens ?? OPENROUTER_MAX_OUTPUT_TOKENS }
+      : {}),
     ...(isAlibabaService(options.service) && "thinking" in options && options.thinking
       ? { enable_thinking: options.thinking.enabled }
       : {}),

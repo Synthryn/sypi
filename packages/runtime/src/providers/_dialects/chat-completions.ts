@@ -315,7 +315,17 @@ export async function requestChatCompletions(
     options.service === "local" && options.local.keyed === true,
   );
   validateChatCompletionsOptionsForModel(selection.model, options);
-  const body = requestBody(request.body, selection, options);
+  let body = requestBody(request.body, selection, options);
+  // The router refuses (HTTP 402) a reply longer than the key's credit covers and names the length it
+  // does cover; the request is sent once more asking for no more than that.
+  const withinCredit =
+    options.service === "openrouter"
+      ? (affordable: number) =>
+          requestBody(request.body, selection, {
+            ...options,
+            openrouter: { ...options.openrouter, maxOutputTokens: affordable },
+          })
+      : undefined;
   const signal = request.signal;
   const state: StreamState = {
     selection,
@@ -343,82 +353,91 @@ export async function requestChatCompletions(
   }
 
   let response: Response;
-  try {
-    const endpoint =
-      options.service === "stepfun"
-        ? STEPFUN_ENDPOINT
-        : options.service === "gmi-cloud"
-          ? GMI_CLOUD_ENDPOINT
-          : options.service === "siliconflow-cn"
-            ? SILICONFLOW_CN_ENDPOINT
-            : options.service === "deepseek"
-              ? DEEPSEEK_ENDPOINT
-              : options.service === "mistral"
-                ? MISTRAL_ENDPOINT
-                : options.service === "nvidia"
-                  ? NVIDIA_ENDPOINT
-                  : options.service === "deepinfra"
-                    ? DEEPINFRA_ENDPOINT
-                    : options.service === "together"
-                      ? TOGETHER_ENDPOINT
-                      : options.service === "cerebras"
-                        ? CEREBRAS_ENDPOINT
-                        : options.service === "groq"
-                          ? GROQ_ENDPOINT
-                          : options.service === "fireworks"
-                            ? FIREWORKS_ENDPOINT
-                            : options.service === "openrouter"
-                              ? OPENROUTER_ENDPOINT
-                              : options.service === "venice"
-                                ? VENICE_ENDPOINT
-                                : options.service === "coreweave"
-                                  ? COREWEAVE_ENDPOINT
-                                  : options.service === "novita"
-                                    ? NOVITA_ENDPOINT
-                                    : options.service === "moonshot"
-                                      ? MOONSHOT_ENDPOINT
-                                      : options.service === "local"
-                                        ? options.local.endpoint
-                                        : isSimpleChatService(options.service)
-                                          ? SIMPLE_CHAT_SERVICES[options.service].endpoint
-                                          : OPENAI_ENDPOINT;
-    response = await fetcher(endpoint, {
-      method: "POST",
-      headers: {
-        ...(options.service === "local" && selection.apiKey === ""
-          ? {}
-          : { authorization: `Bearer ${selection.apiKey}` }),
-        accept:
-          options.service === "moonshot"
-            ? options.moonshot.responseMode === "json"
-              ? "application/json"
-              : "text/event-stream"
-            : options.service === "local"
-              ? options.local.responseMode === "json"
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const endpoint =
+        options.service === "stepfun"
+          ? STEPFUN_ENDPOINT
+          : options.service === "gmi-cloud"
+            ? GMI_CLOUD_ENDPOINT
+            : options.service === "siliconflow-cn"
+              ? SILICONFLOW_CN_ENDPOINT
+              : options.service === "deepseek"
+                ? DEEPSEEK_ENDPOINT
+                : options.service === "mistral"
+                  ? MISTRAL_ENDPOINT
+                  : options.service === "nvidia"
+                    ? NVIDIA_ENDPOINT
+                    : options.service === "deepinfra"
+                      ? DEEPINFRA_ENDPOINT
+                      : options.service === "together"
+                        ? TOGETHER_ENDPOINT
+                        : options.service === "cerebras"
+                          ? CEREBRAS_ENDPOINT
+                          : options.service === "groq"
+                            ? GROQ_ENDPOINT
+                            : options.service === "fireworks"
+                              ? FIREWORKS_ENDPOINT
+                              : options.service === "openrouter"
+                                ? OPENROUTER_ENDPOINT
+                                : options.service === "venice"
+                                  ? VENICE_ENDPOINT
+                                  : options.service === "coreweave"
+                                    ? COREWEAVE_ENDPOINT
+                                    : options.service === "novita"
+                                      ? NOVITA_ENDPOINT
+                                      : options.service === "moonshot"
+                                        ? MOONSHOT_ENDPOINT
+                                        : options.service === "local"
+                                          ? options.local.endpoint
+                                          : isSimpleChatService(options.service)
+                                            ? SIMPLE_CHAT_SERVICES[options.service].endpoint
+                                            : OPENAI_ENDPOINT;
+      response = await fetcher(endpoint, {
+        method: "POST",
+        headers: {
+          ...(options.service === "local" && selection.apiKey === ""
+            ? {}
+            : { authorization: `Bearer ${selection.apiKey}` }),
+          accept:
+            options.service === "moonshot"
+              ? options.moonshot.responseMode === "json"
                 ? "application/json"
                 : "text/event-stream"
-              : options.service === "siliconflow-cn" ||
-                  options.service === "openrouter" ||
-                  options.service === "venice" ||
-                  options.service === "coreweave" ||
-                  options.service === "novita"
-                ? "application/json"
-                : "text/event-stream",
-        "content-type": "application/json",
-        ...(options.service === "coreweave"
-          ? { "OpenAI-Project": `${options.coreweave.team}/${options.coreweave.project}` }
-          : {}),
-      },
-      body,
-      redirect: "manual",
-      ...(options.service === "local" ? { credentials: "omit" as const } : {}),
-      ...(signal === undefined ? {} : { signal }),
-    });
-  } catch {
-    return failureBase(selection, state, "unknown", {
-      kind: signal?.aborted ? "cancelled" : "transport",
-      phase: "request",
-    });
+              : options.service === "local"
+                ? options.local.responseMode === "json"
+                  ? "application/json"
+                  : "text/event-stream"
+                : options.service === "siliconflow-cn" ||
+                    options.service === "openrouter" ||
+                    options.service === "venice" ||
+                    options.service === "coreweave" ||
+                    options.service === "novita"
+                  ? "application/json"
+                  : "text/event-stream",
+          "content-type": "application/json",
+          ...(options.service === "coreweave"
+            ? { "OpenAI-Project": `${options.coreweave.team}/${options.coreweave.project}` }
+            : {}),
+        },
+        body,
+        redirect: "manual",
+        ...(options.service === "local" ? { credentials: "omit" as const } : {}),
+        ...(signal === undefined ? {} : { signal }),
+      });
+    } catch {
+      return failureBase(selection, state, "unknown", {
+        kind: signal?.aborted ? "cancelled" : "transport",
+        phase: "request",
+      });
+    }
+    const affordable =
+      attempt === 0 && withinCredit !== undefined && response.status === 402
+        ? await affordableOutput(response)
+        : undefined;
+    if (affordable === undefined || withinCredit === undefined) break;
+    await cancelBody(response);
+    body = withinCredit(affordable);
   }
 
   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
@@ -505,4 +524,14 @@ export async function requestChatCompletions(
     if (!ended) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
+}
+
+/** The reply length a refusal for want of credit says the key can pay for, when it says one. */
+async function affordableOutput(response: Response): Promise<number | undefined> {
+  const said = await response
+    .clone()
+    .text()
+    .catch(() => "");
+  const tokens = Number(/can only afford (\d+)/u.exec(said)?.[1]);
+  return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined;
 }

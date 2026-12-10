@@ -445,7 +445,7 @@ OpenRouter lists every model the account may use, Claude and GPT included; the l
 minutes, and when it cannot be fetched the picker offers the last list it had or a short
 built-in one. When the account's provider settings (openrouter.ai/settings/privacy) leave models
 out, the picker and `sypi models` say how many the account allows, and asking for a left-out
-model by id names that setting. A model the router will not serve shows the router's own reason. A model whose listing names `reasoning` takes the effort levels `minimal`, `low`,
+model by id names that setting. A model the router will not serve shows the router's own reason. A reply is capped at 32768 tokens (`maxOutputTokens` in the account's routing options changes it); when the key's credit covers less, the request is sent once more asking for what it covers, and a key that covers nothing says to add credit. A model whose listing names `reasoning` takes the effort levels `minimal`, `low`,
 `medium` and `high`; the reasoning summary the router returns shows with the reply.
 
 ### Service tier per model
