@@ -1,6 +1,6 @@
 // First-run onboarding, step by step, in a launched app. First-run seed: empty home, onboarding from step 1.
 // "signed-in" seed (model step): signed in to the fake model, onboarding still to do (its settings.toml is emptied).
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, expectInside, rowBackground } from "../lib/expect.mjs";
 import { textOf } from "./signin.mjs";
@@ -239,6 +239,26 @@ export default [
         await app.clickId("onboarding-next");
         await app.waitFor("Confirm import", { timeoutMs: 8000 });
       });
+      // The profile the import made, as the runtime stored it under this run's home.
+      const imported = () =>
+        readdirSync(join(t.fixture.state, "profiles"))
+          .map((file) => JSON.parse(readFileSync(join(t.fixture.state, "profiles", file), "utf8")))
+          .find((profile) => profile.definition?.displayName === "Imported");
+      await t.step("the preview wrote nothing", () => {
+        expect(imported() === undefined, "a profile was made before Confirm import");
+      });
+      await t.step(
+        "Enter confirms: the new profile on disk holds the picked file's text",
+        async () => {
+          await app.press("Enter");
+          await app.waitFor("Imported Imported", { timeoutMs: 8000 });
+          const text = imported()?.definition.sections?.instructions?.local?.text;
+          expect(
+            text === "# Mine\nBe kind.\n",
+            `imported instructions on disk: ${JSON.stringify(text)}`,
+          );
+        },
+      );
     },
   },
   {
