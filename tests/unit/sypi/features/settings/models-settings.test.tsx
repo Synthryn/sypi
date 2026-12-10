@@ -22,7 +22,7 @@ const rowOf = async (id: string, columns: number) => {
 describe("the model settings at 45 columns", () => {
   it.each([
     ["models.contextWindows", "Context windows", "claude-x 1M"],
-    ["models.fallbackChains", "Role fallbacks", "memory 2"],
+    ["models.fallbackChains", "Role and model fallbacks", "memory 2"],
     ["models.disabledProviders", "Disabled providers", "openai, groq"],
     ["models.cacheRetention", "Prompt cache", "Long"],
   ])("%s shows its whole label and a value a person can read", async (id, label, value) => {
@@ -44,7 +44,7 @@ describe("the model settings at 45 columns", () => {
   it("says none, not an empty brace, for a table with nothing in it", async () => {
     const m = await mountSettings({}, [], { columns: 45, rows: 40 });
     await m.open("models.fallbackChains");
-    expect(m.frame()).toMatch(/Role fallbacks\s+none/u);
+    expect(m.frame()).toMatch(/Role and model fallbacks\s+none/u);
   });
 
   it("lists the memory and commit roles with the others", async () => {
