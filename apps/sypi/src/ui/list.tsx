@@ -49,6 +49,7 @@ export function ListRow({
   disabled = false,
   testId,
   onPress,
+  onHover,
 }: {
   readonly title: string;
   readonly subtitle?: string;
@@ -68,6 +69,8 @@ export function ListRow({
   /** The `data-testid`; defaults to `row-<title>`. */
   readonly testId?: string;
   readonly onPress: () => void;
+  /** Called when the pointer starts hovering the row, so a list can move its highlight with the mouse. */
+  readonly onHover?: () => void;
 }): ReactElement {
   const { theme } = useEnvironment();
   const metrics = useMetrics();
@@ -104,6 +107,7 @@ export function ListRow({
       isDisabled={disabled}
       excludeFromTabOrder={!tabStop}
       onPress={onPress}
+      {...(onHover === undefined ? {} : { onHoverStart: onHover })}
       className={({ defaultClassName = "", ...state }) => {
         // Rows sit on cards and menus as often as on the canvas: hover takes the selection tint (a step on
         // every ground) rather than the kit's `secondary`, which is darker than a menu and read as a black bar.

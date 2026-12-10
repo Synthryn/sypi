@@ -218,6 +218,22 @@ describe("surfaces", () => {
     }
   });
 
+  it("tell a list when the pointer starts hovering one of its rows", async () => {
+    const hovered: string[] = [];
+    const t = await mountKit(
+      <div className="flex flex-col">
+        <ListRow title="Alpha" onPress={() => undefined} onHover={() => hovered.push("Alpha")} />
+        <ListRow title="Beta" onPress={() => undefined} onHover={() => hovered.push("Beta")} />
+      </div>,
+    );
+    try {
+      await t.view.user.hover(t.view.getByText("Beta"));
+      expect(hovered).toEqual(["Beta"]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("frame a sheet with its title and a close icon that closes it", async () => {
     let closed = 0;
     const t = await mountKit(
