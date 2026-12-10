@@ -14,6 +14,8 @@ const pane = (entry, name) => async (app) => {
   await app.waitFor(new RegExp(`${name}\\s+✕`, "u"), { timeoutMs: 15000 });
   await app.expectStable(undefined, { ms: 1500 });
   const text = (await app.screen()).text.join("\n");
+  // A missing program shows a dismissible notice with its own ✕ instead of a pane.
+  expect(!text.includes("is not installed"), `the ${name} pane did not open:\n${text}`);
   expect(!/┌|└/u.test(text), `the ${name} pane has square corners:\n${text}`);
   await app.tap(/✕/u);
   await app.expectStable(undefined, { ms: 600 });
@@ -35,6 +37,8 @@ export default [
     title:
       "23.2 the palette opens the lazygit and Neovim panes, with rounded corners, and ✕ closes them",
     plugins: ["panes"],
+    // lazygit and Neovim are not on the e2e PATH; any program that waits on its terminal gives a live pane.
+    settings: '[panes]\nlazygitCommand = "/bin/cat"\nnvimCommand = "/bin/cat"\n',
     steps: [pane("Open lazygit", "lazygit"), pane("Open Neovim", "(nvim|Neovim)")],
   }),
   walk({

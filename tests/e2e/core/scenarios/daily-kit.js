@@ -24,6 +24,26 @@ export async function closePanels(app, count = 2) {
 
 const failures = (text) => text.split("Request failed").length;
 
+/**
+ * The fake model's calls that offer tools: a tool turn is two (the prompt, then the tool's result). Until the
+ * result reaches the model, the newest asked line on screen may still be the previous turn's.
+ */
+export const toolRequests = (t) =>
+  (t.fixture.model.log().match(/^REQ .* tools: \S/gmu) ?? []).length;
+
+const flat = (value) => value.replace(/\s+/gu, "");
+
+/**
+ * Whether the screen shows `answer` below the newest `asked` line: the previous size's turn leaves the
+ * same closing text on screen (its question may have scrolled away), and it says nothing about the
+ * turn just asked for. Whitespace is ignored: a narrow screen wraps the asked line.
+ */
+export function answeredAfter(text, asked, answer) {
+  const all = flat(text);
+  // A tool's panel can cover the asked line; callers then rely on toolRequests to know the turn ran.
+  return all.lastIndexOf(flat(answer)) > all.lastIndexOf(flat(asked));
+}
+
 /** The screen without elapsed-time counters: a running turn's timer changes every frame, so it says nothing about layout. */
 const untimed = (screen) => screen.text.join("\n").replace(/\d+(\.\d+)?s\b/gu, "");
 
@@ -83,14 +103,14 @@ export async function useTool(app, t, tool, { approve = true, failOk = false, ch
   // The fake model logs one request per model call, and only the call's last message: a tool's result is
   // not always that message (the runtime may append derived context after it), so count the calls.
   // A tool turn is two calls that offer tools (the prompt, then the result); the screen cannot count (older lines scroll away).
-  const results = () => (t.fixture.model.log().match(/^REQ .* tools: \S/gmu) ?? []).length;
+  const results = () => toolRequests(t);
   const before = results() + 1;
   const failedBefore = failures(await screenText(app));
   await send(app, prompt(tool));
   const end = Date.now() + 90000;
   for (;;) {
     const text = await screenText(app);
-    if (text.includes(`Done ${tool}.`) && (failOk || results() > before)) break;
+    if (answeredAfter(text, prompt(tool), `Done ${tool}.`) && results() > before) break;
     if (failOk && failures(text) > failedBefore) break;
     // A tool that waits on the person's decision in its panel: choose = { when, tap }.
     if (choose?.when.test(text)) {
@@ -135,6 +155,7 @@ export function walk({
   plugins,
   scripts = {},
   pluginSettings,
+  settings,
   setup,
   steps,
   timeoutMs = 100000,
@@ -144,7 +165,7 @@ export function walk({
     area: "plugin-daily",
     title,
     timeoutMs,
-    fixture: { plugins, calm: true, scripts, pluginSettings },
+    fixture: { plugins, calm: true, scripts, pluginSettings, settings },
     async run(t) {
       seedPluginWorkspace(t.fixture.workspace);
       setup?.(t.fixture.workspace);

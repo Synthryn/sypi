@@ -103,7 +103,8 @@ export default [
         ["/config", "Search settings"],
         ["/cost", "Input tokens"],
         ["/signin", "Search providers"],
-        ["/hotkeys", "Hotkeys"],
+        // The slash menu names the command "Hotkeys" too, so wait for the sheet's own search field.
+        ["/hotkeys", "Search shortcuts"],
       ]) {
         await t.step(`${alias} opens ${shows}`, async () => {
           await slash(app, alias);

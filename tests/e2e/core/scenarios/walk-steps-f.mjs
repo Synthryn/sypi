@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
+import { answeredAfter, toolRequests } from "./daily-kit.js";
 import { command, ready, send } from "./kit.js";
 import { pluginsTab, scrollTo } from "./plugin-walk.mjs";
 
@@ -61,14 +62,17 @@ async function fetchSettings(_root, { peer }, listOnly = false) {
 
 /** Asks for a tool call, allows each approval card once, returns the screen once the answer arrived with its card open. */
 /** `shows`: what the opened card must hold, matched with whitespace removed (a narrow screen wraps long lines). */
-async function askTool(app, key, done, shows) {
+async function askTool(t, app, key, done, shows) {
+  const before = toolRequests(t) + 1;
+  const answered = (text) => answeredAfter(text, key, done) && toolRequests(t) > before;
   await send(app, key);
   for (;;) {
     await app.waitFor(
-      (screen) => screen.text.some((row) => row.includes(done) || row.includes("Allow once")),
+      (screen) =>
+        answered(screen.text.join("\n")) || screen.text.some((row) => row.includes("Allow once")),
       { timeoutMs: 40000 },
     );
-    if ((await app.find(done)).length > 0) break;
+    if (answered((await app.screen()).text.join("\n"))) break;
     // The answer goes to the runtime; until it lands the dock still shows the button, so a click may find it gone.
     await app.clickIdIfShown("approval-once");
     await app.expectStable(undefined, { ms: 300 });
@@ -121,7 +125,7 @@ const configured = {
       await t.step(`${String(cols)}x${String(rows)}`, async () => {
         await app.resize(cols, rows);
         await app.expectStable(undefined, { ms: 400 });
-        const fetched = await askTool(app, "call fetch", "Fetched.", /Trimthewick/u);
+        const fetched = await askTool(t, app, "call fetch", "Fetched.", /Trimthewick/u);
         expect(
           /Lantern Notes/u.test(fetched) && /Trim the wick/u.test(fetched),
           `web.fetch card lacks the page as Markdown:\n${fetched}`,
@@ -129,6 +133,7 @@ const configured = {
         expect(!/not configured/iu.test(fetched), `fetch says it is unconfigured:\n${fetched}`);
         expect(!BAD.test(fetched), `web.fetch card shows ${String(BAD.exec(fetched))}`);
         const searched = await askTool(
+          t,
           app,
           "call search",
           "Searched.",
@@ -177,7 +182,7 @@ const form = {
         } else await scrollTo(app, /❯ web-pages/u); // the saved name shows at the narrow size too
         await app.clickId("button-close");
         await app.expectStable(undefined, { ms: 400 });
-        const fetched = await askTool(app, "call fetch", "Fetched.", /LanternNotes/u);
+        const fetched = await askTool(t, app, "call fetch", "Fetched.", /LanternNotes/u);
         expect(/Lantern Notes/u.test(fetched), `web.fetch card lacks the page:\n${fetched}`);
         expect(!BAD.test(fetched), `web.fetch card shows ${String(BAD.exec(fetched))}`);
       });
@@ -200,9 +205,9 @@ const unconfigured = {
   },
   async run(t) {
     const app = await ready(t, { cols: 150, rows: 44 });
-    const fetched = await askTool(app, "call fetch", "Fetched.", /destinationnotconfigured/iu);
+    const fetched = await askTool(t, app, "call fetch", "Fetched.", /destinationnotconfigured/iu);
     expect(/destination not configured/iu.test(fetched), `fetch card:\n${fetched}`);
-    const searched = await askTool(app, "call search", "Searched.", /enginesnotconfigured/iu);
+    const searched = await askTool(t, app, "call search", "Searched.", /enginesnotconfigured/iu);
     expect(/engines not configured/iu.test(searched), `search card:\n${searched}`);
   },
 };
