@@ -48,6 +48,8 @@ export default [
         await t.step(`${cols}x${rows}: Disable and Enable`, async () => {
           await app.clickId("extension-toggle-scheduler");
           await app.waitFor(/scheduler\s+v0\.1\.0\s+disabled/u, { timeoutMs: 20000 });
+          // The card can show the new state before the switch returns; the button stays busy until it does.
+          await app.waitGone("Working…", { timeoutMs: 20000 });
           await app.expectStable(undefined, { ms: 800 });
           await app.clickId("extension-toggle-scheduler");
           await app.waitFor(/scheduler\s+v0\.1\.0\s+enabled/u, { timeoutMs: 20000 });

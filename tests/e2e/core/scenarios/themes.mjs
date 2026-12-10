@@ -86,6 +86,8 @@ export default [
         const screen = await app.screen({ cells: true });
         const bg = dominantBackground(screen);
         expect(bg !== undefined, "no explicit app background");
+        // The status line fills in its folder after the composer shows.
+        await app.waitFor(t.fixture.workspace);
         const hit = (await app.find(t.fixture.workspace))[0];
         const fg = (await app.cellsOf({ text: hit.text }))[0].fg;
         expect(hex(fg) !== undefined, `foreground ${fg} is not a colour`);
