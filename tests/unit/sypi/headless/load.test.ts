@@ -59,6 +59,8 @@ describe("headless arguments", () => {
       "write",
       "--model",
       "m",
+      "--effort",
+      "low",
       "--state-directory",
       "/s",
       "--json",
@@ -68,6 +70,7 @@ describe("headless arguments", () => {
       prompt: "do it",
       allow: ["command", "write"],
       model: "m",
+      effort: "low",
       json: true,
       runtime: { stateDirectory: "/s" },
     });

@@ -69,7 +69,9 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "choices",
       "usage",
       "system_fingerprint",
-      ...(state.options.service === "openrouter" ? ["openrouter_metadata", "service_tier"] : []),
+      ...(state.options.service === "openrouter"
+        ? ["openrouter_metadata", "service_tier", "provider"]
+        : []),
       ...(state.options.service === "venice"
         ? ["cost", "prompt_logprobs", "venice_parameters"]
         : []),
@@ -100,8 +102,6 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
     ) {
       protocolError("malformed-system-fingerprint");
     }
-  } else if (state.options.service === "openrouter") {
-    protocolError("missing-system-fingerprint");
   }
   if (Object.hasOwn(payload, "openrouter_metadata")) {
     if (state.options.service !== "openrouter" || !isObject(payload["openrouter_metadata"])) {
@@ -136,6 +136,7 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "message",
       "finish_reason",
       "logprobs",
+      ...(state.options.service === "openrouter" ? ["native_finish_reason"] : []),
       ...(state.options.service === "venice" ? ["stop_reason"] : []),
     ]) ||
     choice["index"] !== 0
@@ -162,7 +163,9 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "tool_calls",
       ...(state.options.service === "moonshot" ? ["reasoning_content"] : []),
       ...(state.options.service === "venice" ? ["reasoning_content"] : []),
-      ...(state.options.service === "openrouter" ? ["reasoning_details"] : []),
+      ...(state.options.service === "openrouter"
+        ? ["reasoning_details", "reasoning", "refusal", "annotations"]
+        : []),
     ]) ||
     message["role"] !== "assistant" ||
     !Object.hasOwn(message, "content") ||
@@ -204,6 +207,14 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       protocolError("unsupported-reasoning-details");
     }
     state.reasoningDetails = freezeTree(message["reasoning_details"]);
+  }
+  const reasoningText = message["reasoning"];
+  if (
+    (reasoningText !== undefined && reasoningText !== null && typeof reasoningText !== "string") ||
+    (message["refusal"] !== undefined && message["refusal"] !== null) ||
+    (message["annotations"] !== undefined && !Array.isArray(message["annotations"]))
+  ) {
+    protocolError("unsupported-completion-message");
   }
   if (toolCalls !== undefined) {
     if (!Array.isArray(toolCalls) || toolCalls.length > MAX_TOOL_CALLS) {

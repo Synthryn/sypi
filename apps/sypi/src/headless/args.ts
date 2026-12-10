@@ -9,6 +9,8 @@ export interface HeadlessOptions {
   readonly json: boolean;
   readonly color: boolean;
   readonly model: string | undefined;
+  /** Reasoning effort for the session's model (or `--model`); refused when the model has no such level. */
+  readonly effort: string | undefined;
   readonly profile: string | undefined;
   readonly continue: string | undefined;
   /** Tools whose approvals are allowed once, for this run only. */
@@ -34,6 +36,7 @@ const SHARED = new Set([
   "--print",
   "--mode",
   "--model",
+  "--effort",
   "--profile",
   "--continue",
   "--state-directory",
@@ -102,6 +105,7 @@ export function parseHeadless(
     json: has(parsed, "--json"),
     color: has(parsed, "--color"),
     model: textOf(parsed, "--model"),
+    effort: textOf(parsed, "--effort"),
     profile:
       textOf(parsed, "--profile") ??
       (continued === undefined ? env["SYPI_PROFILE"] || undefined : undefined),

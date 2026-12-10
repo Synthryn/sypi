@@ -304,6 +304,7 @@ export async function runAcp(
           continue: undefined,
           profile: options.profile,
           model: options.model,
+          effort: undefined,
         }).catch((error: unknown) => {
           throw new RpcError(
             INTERNAL_ERROR,

@@ -2,6 +2,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ControlResult } from "../runtime/control.ts";
 import type { ModelControls } from "../../../../packages/protocol/src/model-controls.ts";
+import { applyLaunchModel } from "../features/models/resolve.ts";
 import type { HeadlessOptions } from "./args.ts";
 
 export interface Prepared {
@@ -16,7 +17,7 @@ export interface Prepared {
 export async function prepareSession(
   session: RuntimeSession,
   client: ClientStore,
-  options: Pick<HeadlessOptions, "continue" | "profile" | "model">,
+  options: Pick<HeadlessOptions, "continue" | "profile" | "model" | "effort">,
 ): Promise<Prepared> {
   const { control } = session;
   if (options.continue !== undefined) {
@@ -55,7 +56,15 @@ export async function prepareSession(
   const sessionId = session.sessionId;
   if (sessionId === undefined) throw new Error("the runtime opened no session");
   client.switchSession(sessionId);
-  if (options.model !== undefined) {
+  if (options.effort !== undefined) {
+    // shortcut: no settings are loaded here, so role names and effort budgets are not resolved; load them if --model should take roles.
+    const failure = await applyLaunchModel(
+      session.models,
+      { roles: {}, effortBudgets: {} },
+      { model: options.model, effort: options.effort },
+    );
+    if (failure !== undefined) throw new Error(failure);
+  } else if (options.model !== undefined) {
     const picked = await selectModel(session, options.model, undefined);
     if (!picked.ok) throw new Error(picked.reason);
   }
