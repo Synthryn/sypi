@@ -35,7 +35,7 @@ describe("the review on a phone", () => {
         .split("\n")
         .find((line) => line.includes("Apply 3 of 3"));
       expect(row).toContain("Deny");
-      // The words of the third answer would be cut by the edge: its icon stands for them, named by the tooltip.
+      // The words of the third answer would be cut by the edge: its icon stands for them, named by its label.
       expect(row).not.toContain("Review as");
       expect(t.view.getByRole("button", { name: "Review as a whole" })).toBeTruthy();
     } finally {

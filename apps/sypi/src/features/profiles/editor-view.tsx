@@ -231,7 +231,6 @@ export function RuntimeProfilesView({
       variant="quiet"
       size="compact"
       tabStop={false}
-      shortcut="Esc"
       label={text.closeLabel}
       onPress={() => page.close()}
     />

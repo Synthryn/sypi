@@ -6,7 +6,6 @@ import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "../ui/button.tsx";
 import { useMetrics } from "../ui/metrics.ts";
-import { useShortcut } from "../ui/shortcut.ts";
 import { gap } from "../ui/space.ts";
 import { Chip } from "../ui/surfaces.tsx";
 import { GemMark } from "./gem-mark.tsx";
@@ -22,8 +21,6 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
   const runtime = useStore(app, (state) => state.runtime);
   const { columns } = useRenderContext().viewport;
   const metrics = useMetrics();
-  const menuKey = useShortcut("palette.open");
-  const settingsKey = useShortcut("settings.open");
   const narrow = columns < config.responsive.narrowColumns;
   const model = config.header.showModel
     ? modelParts(runtime, config.modelRoles.effortFormat)
@@ -65,7 +62,6 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
           size={size}
           tabStop={false}
           label={menuLabel}
-          shortcut={menuKey}
           onPress={() => void actions.run("palette.open")}
         />
       )}
@@ -76,7 +72,6 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
           size={size}
           tabStop={false}
           label={config.header.settingsLabel}
-          shortcut={settingsKey}
           onPress={() => void actions.run("settings.open")}
         />
       )}

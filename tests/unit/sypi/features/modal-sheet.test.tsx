@@ -140,12 +140,12 @@ function IconSheetPage() {
 }
 
 describe("modal sheet escape", () => {
-  it("one Escape closes a sheet while an icon button's tooltip is open", async () => {
+  it("shows no tooltip over a hovered icon button, and one Escape closes the sheet", async () => {
     const t = await mountKit(<IconSheetPage />, settings, { columns: 120, rows: 30 });
     try {
       await t.view.user.hover(t.view.getByRole("button", { name: "Refresh" }));
       await new Promise((resolve) => setTimeout(resolve, 700));
-      expect(t.view.frame()).toContain("Refresh");
+      expect(t.view.frame()).not.toContain("Refresh");
       await t.view.user.keyboard("{Escape}");
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(t.view.frame()).toContain("closed");

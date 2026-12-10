@@ -35,7 +35,6 @@ export function SelectionButtons({
         variant="quiet"
         tabStop={false}
         label={allPinned ? ui.unpinLabel : ui.pinLabel}
-        shortcut={ui.keyPin}
         onPress={() => {
           void library.togglePin();
           refocus();
@@ -48,7 +47,6 @@ export function SelectionButtons({
           variant="quiet"
           tabStop={false}
           label={ui.deleteLabel}
-          shortcut={ui.keyDelete}
           onPress={() => {
             void library.requestDelete();
             refocus();
@@ -61,7 +59,6 @@ export function SelectionButtons({
           variant="quiet"
           tabStop={false}
           label={ui.deleteAllLabel}
-          shortcut={ui.keyDeleteAll}
           onPress={() => {
             library.requestDeleteAll();
             refocus();

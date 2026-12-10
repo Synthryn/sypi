@@ -1,31 +1,20 @@
 import {
   createContext,
   useContext,
-  useState,
   type ComponentProps,
   type ReactElement,
   type RefCallback,
 } from "react";
-import {
-  Button as Pressable,
-  Tooltip,
-  TooltipTrigger,
-  useRenderContext,
-  type DirectHandle,
-  type DirectLayoutEvent,
-} from "sytui";
+import { Button as Pressable, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
-import { BoundsContext, tipSide as sideFor } from "./bounds.ts";
 import { useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { Refocus, Reveal } from "./page-focus.ts";
 import { Capped, fillOf, LESS_ONE_CELL, Rounded, useCellCorners } from "./rounded.tsx";
 import { px } from "./space.ts";
-import { useStore } from "../state/store.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
-import { tooltipsReady } from "./tooltips.ts";
 
 /**
  * `cancel` is the soft red of a Cancel/Deny; `close` is a quiet round control that turns red on hover
@@ -71,8 +60,22 @@ function recolor(classes: string, variant: ButtonVariant): string {
   return classes;
 }
 
+/**
+ * The fill of a focused button, on top of its variant's. SyTUI's focus ring draws only on pixels, so
+ * the focus shows as a tint on both routes: a deeper shade of a solid button, the selection tint
+ * under a quiet or neutral one (text colours stay readable on it), red for a Cancel.
+ */
+const FOCUS: Readonly<Record<ButtonVariant, string>> = {
+  primary: "data-[focus-visible]:bg-primary/70",
+  secondary: "data-[focus-visible]:bg-selected",
+  destructive: "data-[focus-visible]:bg-destructive/70",
+  quiet: "data-[focus-visible]:bg-selected",
+  cancel: "data-[focus-visible]:bg-danger data-[focus-visible]:text-on-accent",
+  close: "data-[focus-visible]:bg-selected",
+};
+
 export interface ButtonProps {
-  /** The words of the button; with no visible words it is still the accessible name and the tooltip. */
+  /** The words of the button; with no visible words it is still the accessible name. */
   readonly label: string;
   readonly onPress: () => void;
   readonly icon?: IconId;
@@ -83,8 +86,6 @@ export interface ButtonProps {
   readonly size?: "regular" | "compact" | undefined;
   /** Draw the icon alone. By default `ui.labels` decides which buttons carry words. */
   readonly iconOnly?: boolean;
-  /** The key that does the same, shown in the tooltip. */
-  readonly shortcut?: string | undefined;
   readonly disabled?: boolean;
   readonly pending?: boolean;
   readonly autoFocus?: boolean;
@@ -122,29 +123,22 @@ const fill = (classes: string, sunk: boolean): string =>
 
 /** A button state's own utilities are kept off a cell-route button: its fill box draws them. */
 const FILL_TOKEN =
-  /^(?:data-\[(?:hovered|pressed|disabled|pending)\]:)?bg-|^rounded-button$|^py-button-y$/u;
+  /^(?:data-\[(?:hovered|pressed|focus-visible|disabled|pending)\]:)?bg-|^rounded-button$|^py-button-y$/u;
 
 /**
  * The kit's button: an icon and/or words on a filled or quiet surface, three rows tall by default
  * (never under the minimum tap target on a phone), with hover, pressed, focus and disabled states.
- * Without visible words the label is the accessible name and a tooltip names the action.
+ * Without visible words the label is the accessible name; there is no tooltip (a hover shows nothing
+ * a click would not), so a key worth knowing belongs in a visible label or the page's key hints.
  */
 export function Button(props: ButtonProps): ReactElement {
   const { config, theme } = useEnvironment();
   const metrics = useMetrics();
-  const tooltips = useStore(tooltipsReady, (ready) => ready);
-  const { label, icon, shortcut, className = "" } = props;
+  const { label, icon, className = "" } = props;
   const sunk = useOnCard();
   const focusHeld = useContext(FocusHeld);
   const reveal = useContext(Reveal);
   const refocus = useContext(Refocus);
-  const { columns } = useRenderContext().viewport;
-  // A tooltip grows inward from its button's side of the window, so it stays inside a modal as well as the window.
-  const [tipSide, setTipSide] = useState<"top start" | "top end">("top start");
-  const bounds = useContext(BoundsContext) ?? { left: 0, right: columns };
-  // The tooltip is its words, the shortcut after two spaces, and a cell of padding each side.
-  const wide = label.length + (shortcut === undefined ? 0 : shortcut.length + 2) + 2;
-  const place = ({ rect }: DirectLayoutEvent): void => setTipSide(sideFor(rect, wide, bounds));
   const variant = props.variant ?? "secondary";
   const words = config.ui.labels;
   // A `lead` mark with `iconOnly` is a glyph button whose glyph is a setting (the toast dismiss).
@@ -167,23 +161,20 @@ export function Button(props: ButtonProps): ReactElement {
   const cells = useCellCorners();
   const classes = (defaultClassName: string | undefined): string =>
     fill(
-      rounded(recolor(squeeze(defaultClassName ?? ""), variant)),
+      rounded(`${recolor(squeeze(defaultClassName ?? ""), variant)} ${FOCUS[variant]}`),
       sunk && variant === "secondary",
     );
   // SyTUI resolves `className` before `children` with the same state: the class pass records the
   // state's fill for the fill box to draw.
   let stateFillNow = "";
   const content = (
-    <div
-      className="flex flex-row items-center justify-center gap-2 min-w-0"
-      {...(iconOnly && tooltips ? { onLayoutChange: place } : {})}
-    >
+    <div className="flex flex-row items-center justify-center gap-2 min-w-0">
       {icon === undefined ? null : <Icon name={icon} />}
       {props.lead === undefined ? null : <span>{props.lead}</span>}
       {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
     </div>
   );
-  const body = (
+  return (
     <Pressable
       aria-label={label}
       data-testid={props.testId ?? `button-${testIdKey(label)}`}
@@ -203,14 +194,6 @@ export function Button(props: ButtonProps): ReactElement {
         props.onFocus?.(event);
       }}
       {...(props.onBlur === undefined ? {} : { onBlur: props.onBlur })}
-      {...(iconOnly
-        ? {
-            // A tooltip opened by focus must not swallow Escape: it closes with the sheet or panel.
-            onKeyDown: (event: { key: string; continuePropagation: () => void }) => {
-              if (event.key.toLowerCase() === "escape") event.continuePropagation();
-            },
-          }
-        : {})}
       className={({ defaultClassName, ...state }) => {
         let own = classes(defaultClassName);
         if (cells) {
@@ -248,21 +231,9 @@ export function Button(props: ButtonProps): ReactElement {
         : content}
     </Pressable>
   );
-  if (!iconOnly || !tooltips) return body;
-  return (
-    <TooltipTrigger>
-      {body}
-      <Tooltip
-        placement={tipSide}
-        className={`bg-ink text-canvas px-chip-x rounded-tooltip ${theme.typography.chrome} ${theme.elevation.popover}`}
-      >
-        {shortcut === undefined ? label : `${label}  ${shortcut}`}
-      </Tooltip>
-    </TooltipTrigger>
-  );
 }
 
-/** A button that is only its icon; the label names it for assistive tools and the tooltip. */
+/** A button that is only its icon; the label names it for assistive tools. */
 export function IconButton(props: Omit<ButtonProps, "iconOnly" | "icon"> & { icon: IconId }) {
   return <Button {...props} iconOnly />;
 }

@@ -119,6 +119,34 @@ describe("Button", () => {
     }
   });
 
+  it("shows the keyboard focus as a fill on a quiet button, on cells too", async () => {
+    // A quiet button has no fill at rest, so its round ends appear only when the focus tints it.
+    const caps = /[\u2590\u258c\ue0b6\ue0b4]/u;
+    const t = await mountKit(
+      <div className="flex flex-col">
+        <Button label="Later" variant="quiet" size="compact" onPress={() => undefined} />
+        <Button label="Go" variant="primary" size="compact" onPress={() => undefined} />
+      </div>,
+      { ui: { labels: "all" } },
+    );
+    try {
+      const later = (): string =>
+        t.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("Later")) ?? "";
+      expect(later()).not.toMatch(caps);
+      // The first Tab enters the window; the button takes the focus within a few presses.
+      for (let tab = 0; tab < 3 && !caps.test(later()); tab += 1) {
+        await t.view.user.keyboard("{Tab}");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(later()).toMatch(caps);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("draws the glyph of the chosen icon pack", async () => {
     const t = await mountKit(<IconButton icon="send" label="Send" onPress={() => undefined} />, {
       appearance: { icons: "ascii" },

@@ -68,7 +68,7 @@ export function ViewButton({
   const glyph = iconOf(icon);
   const asks = tone === "danger" && config.pluginViews.confirmDestructive;
   // A secondary or danger button with an icon names itself where there is room (Discard, Remove);
-  // on a phone the icon stands for it, with the label as its accessible name and tooltip, unless it
+  // on a phone the icon stands for it, with the label as its accessible name, unless it
   // shares its row with one other button at most (Post and Discard of an approval keep their words).
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const words =

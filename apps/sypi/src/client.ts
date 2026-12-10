@@ -31,7 +31,6 @@ import { openLaunchSession } from "./features/session-commands/launch.ts";
 import { exitResumeHint } from "./features/quit/resume-hint.ts";
 import { privateSessions } from "./features/private/session.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
-import { enableTooltips, tooltipsReady } from "./ui/tooltips.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
 import { selectApprovalQueue } from "./features/approvals/model.ts";
@@ -332,10 +331,8 @@ async function main(): Promise<void> {
       handle.exit();
     });
     diagnostics.hold();
-    tooltipsReady.set(false);
     handle = mount();
     closeOnSignals(() => handle.exit());
-    void drawn.finally(enableTooltips);
     // The stand-in session is replaced once the runtime attached; its failure ends the run as before.
     let attachFailure: { readonly error: unknown } | undefined;
     const followAttach = async (pending: Promise<RuntimeSession>): Promise<void> => {

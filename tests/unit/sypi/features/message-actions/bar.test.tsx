@@ -133,7 +133,7 @@ describe("message action bar", () => {
     expect(await row(true)).toBe((await row(false)) + 1);
   });
 
-  it("names every icon button and tells the tooltip the same", async () => {
+  it("names every icon button", async () => {
     const m = await mountMenu();
     await conversation(m);
     await hover(m, "a monad is a burrito");

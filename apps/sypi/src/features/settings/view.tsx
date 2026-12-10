@@ -314,7 +314,6 @@ export function SettingsView({
       variant="quiet"
       tabStop={false}
       label={ui.close}
-      shortcut="Esc"
       onPress={() => page.close()}
     />
   );

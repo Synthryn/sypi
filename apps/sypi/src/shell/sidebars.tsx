@@ -8,7 +8,6 @@ import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "../ui/button.tsx";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
-import { useShortcut } from "../ui/shortcut.ts";
 import { regionsFor } from "./regions.ts";
 
 export type Side = "left" | "right";
@@ -86,10 +85,6 @@ export function PanelsButton({
 }): ReactElement | null {
   const { config, actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
-  const keys = {
-    left: useShortcut(SIDEBAR_TOGGLE.left),
-    right: useShortcut(SIDEBAR_TOGGLE.right),
-  };
   const prefs = useStore(app, (state) => state.sidebars);
   const rightDrawn = useDrawn("sidebar.right");
   const leftDrawn = useDrawn("sidebar.left");
@@ -104,7 +99,6 @@ export function PanelsButton({
       tabStop={false}
       variant={show.drawer === undefined ? "quiet" : "secondary"}
       label={config.responsive.panelsLabel}
-      shortcut={keys[side]}
       onPress={() => void actions.run(SIDEBAR_TOGGLE[side])}
     />
   );

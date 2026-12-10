@@ -11,7 +11,6 @@ import {
 import { SheetFrame } from "../ui/sheet.tsx";
 import type { Modal as ModalWidths } from "../theme/tokens.ts";
 import { useEnvironment } from "../theme/context.tsx";
-import { BoundsContext } from "../ui/bounds.ts";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useUiMode } from "../slots/slot.tsx";
 import { useStore } from "../state/store.ts";
@@ -35,14 +34,6 @@ const STANDARD = [
 /** The class of the smallest standard modal (`modal.sm` to `modal.xl`) that holds `wanted` columns; none when the ask is wider. */
 export function standardModal(wanted: number, modal: ModalWidths): string | undefined {
   return STANDARD.find(([size]) => Number.parseFloat(modal[size]) >= wanted)?.[1];
-}
-
-/** The columns of the smallest standard modal that holds `wanted`; undefined when the ask is wider (or the token is not in `ch`). */
-function standardWidth(wanted: number, modal: ModalWidths): number | undefined {
-  const found = STANDARD.map(([size]) => modal[size]).find(
-    (value) => value.endsWith("ch") && Number.parseFloat(value) >= wanted,
-  );
-  return found === undefined ? undefined : Number.parseFloat(found);
 }
 
 /**
@@ -127,44 +118,37 @@ export function ModalSheet({
       {frame}
     </div>
   );
-  // The columns the dialog draws in, for what floats inside it (a tooltip stays within the sheet).
-  const drawn = Math.min(standardWidth(width, theme.modal) ?? width, columns - 2);
-  const bounds = fullscreen
-    ? undefined
-    : { left: Math.floor((columns - drawn) / 2), right: Math.ceil((columns + drawn) / 2) };
   return (
-    <BoundsContext.Provider value={bounds}>
-      <ModalOverlay
-        isOpen
-        ref={root}
-        isDismissable={!covered}
-        onOpenChange={(next) => !next && !covered && onClose()}
-        className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-row-1"}`}
-      >
-        <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
-          <Dialog
-            aria-label={label}
-            data-testid={`modal-${testIdKey(label)}`}
-            className={`flex flex-col ${fullscreen ? `w-modal-full h-full ${minimal ? "border border-border" : ""}` : `max-h-full ${standard ?? ""}`}`}
-            {...(fullscreen
-              ? {}
-              : {
-                  style:
-                    standard === undefined
-                      ? { width: `${Math.min(width, columns - 2)}ch` }
-                      : { maxWidth: `${columns - 2}ch` },
-                })}
-          >
-            {/* No rise-in: a dialog must already be where it stays, or a click or a measure just after it opens lands a row off. */}
-            {fullscreen ? (
-              keyed
-            ) : (
-              <div className="flex flex-col min-h-0 shrink max-h-full">{keyed}</div>
-            )}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
-    </BoundsContext.Provider>
+    <ModalOverlay
+      isOpen
+      ref={root}
+      isDismissable={!covered}
+      onOpenChange={(next) => !next && !covered && onClose()}
+      className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-row-1"}`}
+    >
+      <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
+        <Dialog
+          aria-label={label}
+          data-testid={`modal-${testIdKey(label)}`}
+          className={`flex flex-col ${fullscreen ? `w-modal-full h-full ${minimal ? "border border-border" : ""}` : `max-h-full ${standard ?? ""}`}`}
+          {...(fullscreen
+            ? {}
+            : {
+                style:
+                  standard === undefined
+                    ? { width: `${Math.min(width, columns - 2)}ch` }
+                    : { maxWidth: `${columns - 2}ch` },
+              })}
+        >
+          {/* No rise-in: a dialog must already be where it stays, or a click or a measure just after it opens lands a row off. */}
+          {fullscreen ? (
+            keyed
+          ) : (
+            <div className="flex flex-col min-h-0 shrink max-h-full">{keyed}</div>
+          )}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }
 

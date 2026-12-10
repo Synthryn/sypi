@@ -290,7 +290,6 @@ export function LibraryView({
             variant="quiet"
             tabStop={false}
             label={ui.previewLabel}
-            shortcut={ui.keyPreview}
             onPress={() => {
               library.togglePreview(previewShown);
               refocus();
@@ -304,7 +303,6 @@ export function LibraryView({
           variant="quiet"
           tabStop={false}
           label={ui.close}
-          shortcut="Esc"
           onPress={() => library.close()}
         />
       </div>

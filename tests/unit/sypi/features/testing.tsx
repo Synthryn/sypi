@@ -12,7 +12,6 @@ import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { useStore } from "../../../../apps/sypi/src/state/store.ts";
 import { createStore, type Store } from "../../../../apps/sypi/src/state/create-store.ts";
-import { preloadTooltips } from "../../../../apps/sypi/src/ui/tooltips.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { EnvironmentProvider } from "../../../../apps/sypi/src/theme/context.tsx";
 import { tailwindThemeCss, themeVariables } from "../../../../apps/sypi/src/theme/css.ts";
@@ -89,8 +88,6 @@ export async function mountFeature(
       </ThemeProvider>
     );
   }
-  // The app loads the tooltip machinery before its first screen is used; a timed page open must not pay for it.
-  preloadTooltips();
   const view = await render(<Harness />, {
     columns: options.columns ?? 100,
     rows: options.rows ?? 24,

@@ -127,7 +127,6 @@ export function PageShell(props: PageShellProps): ReactElement {
               size="compact"
               tabStop={false}
               label={props.close.label}
-              shortcut="Esc"
               onPress={props.close.run}
             />
           )}

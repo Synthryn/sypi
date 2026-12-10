@@ -226,7 +226,6 @@ export function OnboardingView({
                 variant="quiet"
                 size="compact"
                 label={text["skipAll"] ?? ""}
-                shortcut="Esc"
                 onPress={() => page.skipAll()}
               />
             </div>
@@ -257,7 +256,6 @@ export function OnboardingView({
                     testId="onboarding-action"
                     variant="primary"
                     label={text["providerButton"] ?? ""}
-                    shortcut={phone ? undefined : "A"}
                     onPress={() => void page.act(action)}
                   />
                 </div>

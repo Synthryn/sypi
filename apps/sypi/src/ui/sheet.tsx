@@ -98,7 +98,6 @@ export function SheetFrame({
             icon="close"
             variant="close"
             label={config.responsive.closeLabel}
-            shortcut="Esc"
             testId={closeTestId}
             tabStop={false}
             onPress={onClose}

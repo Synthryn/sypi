@@ -166,7 +166,6 @@ export function ProjectsCard({
               variant="quiet"
               size="compact"
               label={ui.text.all}
-              shortcut="alt+p"
               onPress={openSheet}
             />
           }

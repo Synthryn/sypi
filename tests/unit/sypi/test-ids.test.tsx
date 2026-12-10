@@ -23,14 +23,18 @@ type RealRuntime = typeof JsxRuntime;
 
 const seen = vi.hoisted(() => ({ ids: [] as string[] }));
 
-// Every `data-testid` an element is created with; a render pass lists the frame's elements.
+// Every `data-testid` a drawn element is created with; a render pass lists the frame's elements. An
+// id counts where it reaches the screen, on a host element or a SyTUI primitive: an app component
+// (a Capped tab) that hands its id on to its box would otherwise count the one element twice.
 vi.mock("sytui/jsx-dev-runtime", async (original) => {
   const real = await original<RealRuntime>();
+  const primitives = new Set<unknown>(Object.values(await import("sytui")));
   return {
     ...real,
     jsxDEV: (type: unknown, props: Record<string, unknown>, ...rest: unknown[]) => {
       const id = props["data-testid"];
-      if (typeof id === "string") seen.ids.push(id);
+      if (typeof id === "string" && (typeof type === "string" || primitives.has(type)))
+        seen.ids.push(id);
       return (real.jsxDEV as (...args: unknown[]) => unknown)(type, props, ...rest);
     },
   };
@@ -116,7 +120,6 @@ describe("data-testid", () => {
   it("is unique per frame on an approval card and in its more menu", async () => {
     const m = await mountApprovals();
     cleanups.push(() => m.view.unmount());
-    // The first pass places the icon buttons' tooltips (a layout-driven re-render of those buttons); count a settled pass.
     await m.ask("a1", COMMAND);
     const ids = await frameIds(() => m.ask("a1", COMMAND));
     expect(ids).toEqual(
