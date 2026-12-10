@@ -566,9 +566,9 @@ export function createSession(options) {
       const gone = await poll(() => nodeOf(inspectTail.latest(), id) === undefined, { timeoutMs });
       if (!gone) await failWith(idMissing(id, `did not go away (${timeoutMs} ms)`));
     },
-    /** Clicks the centre of the id's real bounds, once they have held still for a moment. */
+    /** Clicks the centre of the id's real bounds, once they have held still and the pointer is seen over it. */
     async clickId(id, opts = {}) {
-      return pointer(await settledHit(id, opts), opts.button ?? 0, opts);
+      return pointer(await aimedHit(id, opts), opts.button ?? 0, { ...opts, motion: false });
     },
     /** Taps the id like a touch screen: a press and release at its centre with no motion before them. */
     async tapId(id, opts = {}) {
@@ -707,6 +707,42 @@ export function createSession(options) {
       if (stable) break;
     }
     return hitOf(node);
+  }
+
+  /**
+   * Moves the pointer onto the id and returns its hit once a newer frame shows the id hovered where it was
+   * aimed. The inspect frame trails the screen, which the press is hit-tested against: bounds that held
+   * still can be a frame old. Hover comes from the screen's own hit test, so the pointer first steps off the
+   * aim (a hover left over from an earlier press proves nothing) and the id must then be hovered, at the
+   * aim, in a frame that came after the step off. Not so: aim again at fresh bounds. A target nothing can
+   * hover (one under a scrim) is clicked where it last settled.
+   */
+  async function aimedHit(id, opts) {
+    let hit;
+    for (let aim = 0; aim < 5; aim += 1) {
+      hit = await settledHit(id, opts);
+      const aside = {
+        col: hit.col > 0 ? hit.col - 1 : hit.col + hit.width,
+        row: hit.row,
+        width: 1,
+      };
+      await pointer(aside, 0, { press: false });
+      const off = requireInspect().latest()?.seq ?? -1;
+      await pointer(hit, 0, { press: false });
+      const aimed = JSON.stringify(hit);
+      const over = () => {
+        const frame = requireInspect().latest();
+        const node = nodeOf(frame, id);
+        return (
+          frame.seq > off &&
+          node?.state?.hovered === true &&
+          node.bounds !== null &&
+          JSON.stringify(hitOf(node)) === aimed
+        );
+      };
+      if (await poll(over, { timeoutMs: 1000 })) return hit;
+    }
+    return hit;
   }
 
   async function mouseRequired() {

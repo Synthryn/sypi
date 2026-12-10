@@ -22,12 +22,9 @@ async function pickRow(app, query, id) {
   for (let i = 0; i < 40; i += 1) await app.press("Backspace");
   await app.type(query);
   await app.waitId(`settings-row-${id}`, { timeoutMs: 8000 });
-  await app.expectStable(undefined, { ms: 400 });
+  // Choose the row itself: Down presses judged against a footer that has not caught up step past it.
+  await app.clickId(`settings-row-${id}`);
   const selected = flat(new RegExp(`${id.replace(".", "\\.")} \\|`, "u"));
-  for (let i = 0; i < 8 && !selected(await app.screen()); i += 1) {
-    await app.press("Down");
-    await app.expectStable(undefined, { ms: 250 });
-  }
   await app.waitFor(selected, { timeoutMs: 8000 });
 }
 

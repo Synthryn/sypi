@@ -104,14 +104,20 @@ export async function pluginsTab(app, cols) {
 const fieldRow = (value) =>
   new RegExp(`❯ ${value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?!\\d)`, "u");
 
-/** Pages up, then down, until `target` is on screen (the tab opens where it was left). */
+/**
+ * Pages up, then down, until `target` is on screen (the tab opens where it was left). A section
+ * the runtime fills in (package forms after a restart) can appear behind a finished sweep, so
+ * a second sweep looks again.
+ */
 export async function scrollTo(app, target) {
-  for (const key of ["PageUp", "PageDown"])
-    for (let i = 0; i < 40 && (await app.find(target)).length === 0; i += 1) {
-      await app.press(key);
-      await app.expectStable(undefined, { ms: 200 });
-    }
-  await app.waitFor(target, { timeoutMs: 5000 });
+  for (let sweep = 0; sweep < 2; sweep += 1)
+    for (const key of ["PageUp", "PageDown"])
+      for (let i = 0; i < 40; i += 1) {
+        if ((await app.find(target)).length > 0) return;
+        await app.press(key);
+        await app.expectStable(undefined, { ms: 200 });
+      }
+  await app.waitFor(target, { timeoutMs: 1000 });
 }
 
 for (const [id, heading, hint, typed] of FORMS) {

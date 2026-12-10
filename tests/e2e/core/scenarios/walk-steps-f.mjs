@@ -60,7 +60,8 @@ async function fetchSettings(_root, { peer }, listOnly = false) {
 }
 
 /** Asks for a tool call, allows each approval card once, returns the screen once the answer arrived with its card open. */
-async function askTool(app, key, done) {
+/** `shows`: what the opened card must hold, matched with whitespace removed (a narrow screen wraps long lines). */
+async function askTool(app, key, done, shows) {
   await send(app, key);
   for (;;) {
     await app.waitFor(
@@ -68,7 +69,8 @@ async function askTool(app, key, done) {
       { timeoutMs: 40000 },
     );
     if ((await app.find(done)).length > 0) break;
-    await app.click("Allow once");
+    // The answer goes to the runtime; until it lands the dock still shows the button, so a click may find it gone.
+    await app.clickIdIfShown("approval-once");
     await app.expectStable(undefined, { ms: 300 });
   }
   await app.expectStable(undefined, { ms: 600 });
@@ -78,7 +80,12 @@ async function askTool(app, key, done) {
     await app.hover(card);
     await app.expectStable(undefined, { ms: 600 });
     await app.click(card);
-    await app.expectStable(undefined, { ms: 600 });
+    // A quiet screen is no proof: the card opens with an animation, and under load its last frame can trail
+    // a stretch of quiet longer than any settle window.
+    await app.waitFor((screen) => shows.test(screen.text.join("").replace(/\s+/gu, "")), {
+      timeoutMs: 8000,
+    });
+    await app.expectStable(undefined, { ms: 300 });
   }
   return (await app.screen()).text.join("\n");
 }
@@ -114,14 +121,19 @@ const configured = {
       await t.step(`${String(cols)}x${String(rows)}`, async () => {
         await app.resize(cols, rows);
         await app.expectStable(undefined, { ms: 400 });
-        const fetched = await askTool(app, "call fetch", "Fetched.");
+        const fetched = await askTool(app, "call fetch", "Fetched.", /Trimthewick/u);
         expect(
           /Lantern Notes/u.test(fetched) && /Trim the wick/u.test(fetched),
           `web.fetch card lacks the page as Markdown:\n${fetched}`,
         );
         expect(!/not configured/iu.test(fetched), `fetch says it is unconfigured:\n${fetched}`);
         expect(!BAD.test(fetched), `web.fetch card shows ${String(BAD.exec(fetched))}`);
-        const searched = await askTool(app, "call search", "Searched.");
+        const searched = await askTool(
+          app,
+          "call search",
+          "Searched.",
+          /lantern\.example\/handbook/u,
+        );
         const squashed = searched.replace(/\s+/gu, ""); // a narrow screen wraps a long URL
         expect(
           /Lanternhandbook/u.test(squashed) && /lantern\.example\/handbook/u.test(squashed),
@@ -165,7 +177,7 @@ const form = {
         } else await scrollTo(app, /❯ web-pages/u); // the saved name shows at the narrow size too
         await app.clickId("button-close");
         await app.expectStable(undefined, { ms: 400 });
-        const fetched = await askTool(app, "call fetch", "Fetched.");
+        const fetched = await askTool(app, "call fetch", "Fetched.", /LanternNotes/u);
         expect(/Lantern Notes/u.test(fetched), `web.fetch card lacks the page:\n${fetched}`);
         expect(!BAD.test(fetched), `web.fetch card shows ${String(BAD.exec(fetched))}`);
       });
@@ -188,9 +200,9 @@ const unconfigured = {
   },
   async run(t) {
     const app = await ready(t, { cols: 150, rows: 44 });
-    const fetched = await askTool(app, "call fetch", "Fetched.");
+    const fetched = await askTool(app, "call fetch", "Fetched.", /destinationnotconfigured/iu);
     expect(/destination not configured/iu.test(fetched), `fetch card:\n${fetched}`);
-    const searched = await askTool(app, "call search", "Searched.");
+    const searched = await askTool(app, "call search", "Searched.", /enginesnotconfigured/iu);
     expect(/engines not configured/iu.test(searched), `search card:\n${searched}`);
   },
 };
