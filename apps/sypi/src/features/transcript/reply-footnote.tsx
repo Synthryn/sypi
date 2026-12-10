@@ -7,9 +7,14 @@ import { formatElapsed } from "../intent/model.ts";
 import { tokenText } from "./turn-header.tsx";
 import type { TurnMeta, TurnMetas } from "./turn-meta.ts";
 
-/** What the footnote says of a finished reply: its time, its tokens, and a cache miss when the provider read none of the input from cache. */
+/**
+ * What the footnote says of a finished reply: that it was stopped, then (with
+ * `transcript.replyFootnote` on) its time, its tokens, and a cache miss when the provider read none
+ * of the input from cache. A stopped reply always says so, whatever the setting.
+ */
 export function footnoteParts(meta: TurnMeta, config: SypiConfig): string[] {
-  const parts: string[] = [];
+  const parts: string[] = meta.stopped === true ? [config.runControl.stopped] : [];
+  if (!config.turns.replyFootnote) return parts;
   if (meta.startedAt === undefined || meta.endedAt === undefined) return parts;
   parts.push(formatElapsed(Math.max(0, meta.endedAt - meta.startedAt), config.intent));
   if (meta.tokens !== undefined) parts.push(tokenText(meta.tokens, config.turns));
@@ -32,7 +37,7 @@ function Line({
   );
 }
 
-/** The line under a reply (`transcript.replyFootnote`); nothing while the reply streams. */
+/** The line under a reply; nothing while the reply streams. */
 export function ReplyFootnote({
   turn,
   role,
@@ -42,8 +47,7 @@ export function ReplyFootnote({
   readonly role: string;
   readonly continued: boolean | undefined;
 }): ReactElement | null {
-  const { config } = useEnvironment();
-  return config.turns.replyFootnote && role === "assistant" && continued !== true && turn ? (
+  return role === "assistant" && continued !== true && turn ? (
     <Line metas={turn.metas} id={turn.id} />
   ) : null;
 }

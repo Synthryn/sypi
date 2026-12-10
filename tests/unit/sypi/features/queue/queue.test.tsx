@@ -125,8 +125,11 @@ describe("the message queue", () => {
     expect(behind.view.frame()).toContain("Queue");
   });
 
-  it("keeps a paused queue visible even when it is empty, so the way out stays", async () => {
+  it("shows no pause after a stop with nothing queued, and the pause once a message waits", async () => {
     const t = await mount(queueOf([], 1, ["work"]));
+    expect(t.view.frame()).not.toContain("Queue paused");
+    expect(t.view.frame()).not.toContain("Resume queue");
+    await t.publish({ rows: [queuedRow(0)] });
     expect(t.view.frame()).toContain("Queue paused");
     expect(t.view.frame()).toContain("Resume queue");
   });
@@ -199,8 +202,8 @@ describe("the queue across sessions", () => {
     expect(t.view.frame()).toContain("Draft 1");
   });
 
-  it("a pause with nothing queued stays on the session whose turn failed, not on a new one", async () => {
-    const t = await mount(queueOf([]));
+  it("a pause stays on the session whose turn failed, not on a new one", async () => {
+    const t = await mount(queueOf([queuedRow(0)]));
     t.client.switchSession("work");
     await t.publish({ pausedSessions: queueOf([], 1, ["work"]).pausedSessions });
     expect(t.view.frame()).toContain("Queue paused");

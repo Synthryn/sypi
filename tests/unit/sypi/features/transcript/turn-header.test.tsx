@@ -4,6 +4,7 @@ import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { createTranscriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { cacheOf, tokensOf } from "../../../../../apps/sypi/src/features/transcript/turn-meta.ts";
+import { timeText } from "../../../../../apps/sypi/src/features/transcript/turn-header.tsx";
 
 const S = "s1";
 let seq = 0;
@@ -78,20 +79,31 @@ afterEach(async () => {
   mounted = undefined;
 });
 
+const at = (h: number, m: number) => new Date(2026, 10, 28, h, m).getTime();
+
 describe("turn headers", () => {
+  it("reads 12-hour AM/PM by default and 24-hour when chosen", () => {
+    const turns = configWith({}).turns;
+    expect(timeText(at(14, 5), at(14, 5), turns)).toBe("2:05 PM");
+    expect(timeText(at(0, 7), at(0, 7), turns)).toBe("12:07 AM");
+    expect(timeText(at(12, 0), at(12, 0), turns)).toBe("12:00 PM");
+    const h24 = configWith({ turns: { clock: "24h" } }).turns;
+    expect(timeText(at(14, 5), at(14, 5), h24)).toBe("14:05");
+  });
+
   it("shows the clock time and the model beside the names, and settings change them", async () => {
     const { view, emit, config, settle } = await mount();
     emit(...turn(1));
     await settle();
-    expect(view.frame()).toMatch(/09:05/u);
-    expect(view.frame()).toMatch(/09:05\s+·\s+gpt-test/u);
-    config.set(configWith({ turns: { clock: "12h", model: false } }));
+    expect(view.frame()).toMatch(/(?<!0)9:05 AM\s+·\s+gpt-test/u);
+    config.set(configWith({ turns: { clock: "24h", model: false } }));
     await settle();
-    expect(view.frame()).toContain("9:05 am");
+    expect(view.frame()).toContain("09:05");
+    expect(view.frame()).not.toContain("AM");
     expect(view.frame()).not.toContain("gpt-test");
     config.set(configWith({ turns: { timestamps: "off" } }));
     await settle();
-    expect(view.frame()).not.toContain("09:05");
+    expect(view.frame()).not.toContain("9:05");
   });
 
   it("times a turn that was already running when the session was first seen, but not its saved history", async () => {
@@ -108,8 +120,7 @@ describe("turn headers", () => {
     mounted.client.setHistory(S, [{ id: "old", role: "user", text: "saved question" }]);
     await mounted.settle();
     const frame = mounted.view.frame();
-    expect(frame).toContain("09:05");
-    expect(frame.match(/09:05/gu)).toHaveLength(2);
+    expect(frame.match(/9:05 AM/gu)).toHaveLength(2);
   });
 
   it("counts how long ago in relative mode", async () => {
@@ -129,7 +140,7 @@ describe("turn headers", () => {
     emit(...[1, 2, 3, 4, 5].flatMap((n) => turn(n)));
     await settle();
     expect(view.frame()).toContain("question 5");
-    expect(view.frame()).not.toContain("09:05");
+    expect(view.frame()).not.toContain("9:05");
   });
 
   it("shows how long a reply took and the tokens its receipt reports once the run ends", async () => {
@@ -194,6 +205,33 @@ describe("reply footnote", () => {
       await off.settle();
       expect(off.view.frame()).toMatch(/7\.0s\s+·\s+900 tokens\s+·\s+cache miss/u);
     });
+  });
+
+  it("says Stopped under a stopped reply, with the footnote setting off or on", async () => {
+    for (const replyFootnote of [false, true]) {
+      seq = 0;
+      vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 0));
+      const t = await mount({ transcript: { replyFootnote } }, { totalTokens: 900 });
+      t.emit({ sessionId: S, seq: ++seq, type: "run.started", runId: "r1" }, ...turn(1));
+      await t.settle();
+      vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 7));
+      t.emit({ sessionId: S, seq: ++seq, type: "run.finished", runId: "r1", status: "cancelled" });
+      await vi.waitFor(async () => {
+        await t.settle();
+        expect(t.view.frame()).toMatch(replyFootnote ? /Stopped\s+·\s+7\.0s/u : /Stopped/u);
+      });
+      await t.view.unmount();
+      mounted = undefined;
+    }
+  });
+
+  it("says nothing of a stop under a reply that finished", async () => {
+    const t = await finished({}, { totalTokens: 900 });
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(t.view.frame()).toContain("900 tokens");
+    });
+    expect(t.view.frame()).not.toContain("Stopped");
   });
 
   it("leaves the marker out when the provider read from its cache", async () => {

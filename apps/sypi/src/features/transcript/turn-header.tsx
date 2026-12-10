@@ -33,7 +33,7 @@ export function timeText(
     return `${day}${String(date.getHours()).padStart(2, "0")}:${minute}`;
   }
   const hour = date.getHours() % 12 === 0 ? 12 : date.getHours() % 12;
-  return `${day}${hour}:${minute} ${date.getHours() < 12 ? "am" : "pm"}`;
+  return `${day}${hour}:${minute} ${date.getHours() < 12 ? "AM" : "PM"}`;
 }
 
 export const tokenText = (tokens: number, config: SypiConfig["turns"]): string =>

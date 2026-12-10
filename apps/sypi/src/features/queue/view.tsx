@@ -50,17 +50,6 @@ export function QueuePanel({
       {resume}
     </div>
   );
-  // A held queue with nothing in it is only the way out: one pill, no card.
-  if (view.paused && view.rows.length === 0) {
-    return (
-      <div className="flex flex-col">
-        {pill}
-        {ui.failure !== undefined && (
-          <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
-        )}
-      </div>
-    );
-  }
   return (
     <div className={`flex flex-col bg-raised rounded-card ${padCard} ${theme.typography.chrome}`}>
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>

@@ -16,6 +16,8 @@ export interface TurnMeta {
   /** Input tokens, and those the provider read from its cache; absent where the provider reports no cache reads. */
   readonly input?: number;
   readonly cacheRead?: number;
+  /** The run behind this reply was stopped before it finished. */
+  readonly stopped?: boolean;
 }
 
 export type TurnMetas = Readonly<Record<string, TurnMeta>>;
@@ -134,11 +136,11 @@ export function createTurnMeta(deps: {
     if (Object.keys(added).length > 0) store.set((current) => ({ ...current, ...added }));
   };
 
-  const finish = (state: ClientState, sessionId: string, runId: string): void => {
+  const finish = (state: ClientState, sessionId: string, runId: string, stopped: boolean): void => {
     const leader = newestLeader(state, sessionId);
     const meta = leader === undefined ? undefined : store.get()[leader];
     if (leader === undefined || meta === undefined || meta.endedAt !== undefined) return;
-    patch(leader, { endedAt: now() });
+    patch(leader, { endedAt: now(), ...(stopped ? { stopped } : {}) });
     const read = deps.receipt();
     if (read === undefined) return;
     void read(runId)
@@ -189,7 +191,8 @@ export function createTurnMeta(deps: {
         const before = runs.get(runId);
         if (status === undefined) continue;
         runs.set(runId, status);
-        if (before === "running" && status !== "running") finish(state, session.id, runId);
+        if (before === "running" && status !== "running")
+          finish(state, session.id, runId, status === "cancelled");
       }
     }
   };

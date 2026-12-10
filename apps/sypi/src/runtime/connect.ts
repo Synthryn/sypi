@@ -232,7 +232,6 @@ export async function connectRuntime(
             () => session.snapshot?.profile.id,
           );
     const activeTarget = () => activeRunTarget(session.snapshot?.projection);
-    const activeSessionId = () => session.snapshot?.projection.identity.sessionId ?? "";
     const adopt = async (arrival: RemoteWorkspaceSnapshot): Promise<void> => {
       apply(arrival, await commandWaiting(peer));
       await plugins?.follow(
@@ -250,8 +249,9 @@ export async function connectRuntime(
         connection,
         peer,
         profileId: () => session.snapshot?.profile.id,
-        admitted: (submissionId, text) =>
-          adapter.live({ sessionId: activeSessionId(), submissionId, user: text }),
+        sessionId: () => session.snapshot?.projection.identity.sessionId ?? "",
+        live: (turn) => adapter.live(turn),
+        client,
       }),
       async stop(): Promise<ControlResult> {
         try {

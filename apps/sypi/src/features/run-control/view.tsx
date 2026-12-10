@@ -33,9 +33,8 @@ export function StopLine({
     running: view.confirming ? labels.confirmStop : labels.stop,
     stopping: labels.stopping,
     stopFailed: `${labels.stopFailed}: ${view.reason ?? ""}`,
-    stopped: view.continueOffered
-      ? `${labels.stopped}  \u00b7  ${labels.continue}`
-      : labels.stopped,
+    // "Stopped" itself is the reply's footnote; this line only offers the way on.
+    stopped: view.continueOffered ? labels.continue : "",
   }[view.phase];
   // The working line carries the hint while it is shown: one row for both.
   if (view.phase === "idle" || text === "" || (view.phase === "running" && intentRow)) return null;

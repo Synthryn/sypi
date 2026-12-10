@@ -9,6 +9,25 @@ export interface HistoryMessage {
 
 const blockIdOf = (id: string): string => `${id}:text`;
 
+/** `entities` without the session's message `messageId` and its text; `entities` itself when it has none. */
+export function withoutMessage(entities: Entities, sessionId: string, messageId: string): Entities {
+  const session = entities.sessions[sessionId];
+  const message = entities.messages[messageId];
+  if (session === undefined || message?.sessionId !== sessionId) return entities;
+  const { [messageId]: _message, ...messages } = entities.messages;
+  const gone = new Set(message.blockIds);
+  const blocks = Object.fromEntries(
+    Object.entries(entities.blocks).filter(([id]) => !gone.has(id)),
+  );
+  const messageIds = session.messageIds.filter((id) => id !== messageId);
+  return {
+    ...entities,
+    messages,
+    blocks,
+    sessions: { ...entities.sessions, [sessionId]: { ...session, messageIds } },
+  };
+}
+
 /**
  * `entities` with `messages` as the session's saved history: they lead its message list, and the
  * history it held before is replaced. A message that stays keeps its object (nothing redraws for

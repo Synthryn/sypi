@@ -96,7 +96,9 @@ async function world() {
     connection,
     peer,
     profileId: () => profileId,
-    admitted: () => undefined,
+    sessionId: () => "",
+    live: () => undefined,
+    client: { withdraw: () => undefined },
   });
   /** A message sent as the composer sends it; resolves once the reply landed. */
   const send = async () => {

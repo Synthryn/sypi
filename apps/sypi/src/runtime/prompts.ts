@@ -7,6 +7,8 @@ import {
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ModelRole } from "../../../../packages/protocol/src/model-controls.ts";
 import { failure, type ControlResult, type RuntimeControl } from "./control.ts";
+import type { ClientStore } from "../state/client-store.ts";
+import type { LiveTurn } from "./adapter.ts";
 import { record } from "./connect-shared.ts";
 
 /** What sending a prompt and running the user's own shell command need from the connection. */
@@ -15,13 +17,22 @@ export interface PromptDeps {
   readonly peer: RemoteProfilePeer;
   /** The profile of the session served now; `undefined` before the first snapshot. */
   readonly profileId: () => string | undefined;
-  /** The runtime took a message: its text can be shown before the saved view has it. */
-  readonly admitted: (submissionId: string, text: string) => void;
+  /** The session messages go to: a sent message shows in it before the runtime has answered. */
+  readonly sessionId: () => string;
+  /** Shows a running turn's text (the adapter's `live`). */
+  readonly live: (turn: LiveTurn) => void;
+  /** Takes back a message the runtime then did not take. */
+  readonly client: Pick<ClientStore, "withdraw">;
 }
 
 /** Sends to whichever session the runtime serves at the moment of the call. */
 export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "shell"> {
   const { connection, peer } = deps;
+  const sending = (submissionId: string, user: string): (() => void) => {
+    const sessionId = deps.sessionId();
+    deps.live({ sessionId, submissionId, user });
+    return () => deps.client.withdraw(sessionId, `user-${submissionId}`);
+  };
   /** One submission under a selection token; resolves to the runtime's status word. */
   const submit = async (
     text: string,
@@ -29,8 +40,8 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
     images: Parameters<RuntimeControl["send"]>[2],
     selectionRevision: string,
     role: ModelRole | undefined,
+    sequenceId: string,
   ): Promise<unknown> => {
-    const sequenceId = randomUUID();
     const reply = parseRpcEnvelope(
       await connection.sendFrame(
         encodeRpcRequest("client.session.submit", `sypi-${randomUUID()}`, {
@@ -51,9 +62,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
     );
     if (reply.kind !== "response") throw new Error("no reply from the runtime");
     if ("error" in reply) throw new Error(reply.error.message);
-    const status = record(reply.result)?.["status"];
-    if (status === "admitted") deps.admitted(sequenceId, text);
-    return status;
+    return record(reply.result)?.["status"];
   };
   return {
     async send(text, attachments, images, role): Promise<ControlResult> {
@@ -72,8 +81,12 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
           reason: "no model is selected for this session; choose one with /model",
         };
       }
+      // The bubble paints on the frame of the key press, not after the runtime's round trip; a
+      // message the runtime then does not take is withdrawn again.
+      let shown = randomUUID();
+      let unsend = sending(shown, text);
       try {
-        let status = await submit(text, attachments, images, selectionRevision, role);
+        let status = await submit(text, attachments, images, selectionRevision, role, shown);
         if (status === "conflict") {
           // The runtime's selection moved since the last read (a package was installed or removed, a
           // setting changed elsewhere). Read it again; the same model means the same message may go.
@@ -84,14 +97,22 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
             fresh !== undefined &&
             fresh !== selectionRevision &&
             JSON.stringify(peer.getNextDestination(profileId) ?? null) === destination
-          )
-            status = await submit(text, attachments, images, fresh, role);
+          ) {
+            // A new submission ID: the bubble moves over to it in the same frame.
+            const retry = randomUUID();
+            unsend();
+            unsend = sending(retry, text);
+            shown = retry;
+            status = await submit(text, attachments, images, fresh, role, shown);
+          }
         }
         if (status !== "admitted") {
+          unsend();
           return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
         }
         return { ok: true };
       } catch (error) {
+        unsend();
         return failure(error);
       }
     },

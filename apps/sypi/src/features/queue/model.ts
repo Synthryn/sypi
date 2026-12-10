@@ -42,11 +42,14 @@ export const buttonLabel = (template: string, index: number): string =>
   fill(template, { index: String(index + 1) });
 
 /**
- * The panel shows while a message waits behind another or the queue is held back (the way out must
- * stay visible). A lone message about to be served is a turn, not a queue: it must not flash "queued".
+ * The panel shows while a message waits behind another or is held back by a pause. A pause with
+ * nothing queued (a plain stop) shows nothing: the next message would run anyway, and a message that
+ * a blocked pause holds brings the panel and its Resume back. A lone message about to be served is
+ * a turn, not a queue: it must not flash "queued".
  */
 export const shown = (config: QueueConfig, view: SessionQueueView): boolean =>
   config.enabled &&
+  view.rows.length > 0 &&
   (view.paused ||
     view.rows.some(
       (row, index) =>

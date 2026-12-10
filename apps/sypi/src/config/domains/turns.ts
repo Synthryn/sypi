@@ -20,9 +20,9 @@ const timestamps = choiceSetting({
 });
 const clock = choiceSetting({
   id: "turns.clock",
-  default: "24h",
-  options: ["24h", "12h"] as const,
-  description: "Clock used for absolute timestamps.",
+  default: "12h",
+  options: ["12h", "24h"] as const,
+  description: "Clock used for absolute timestamps: 12-hour (2:05 PM) or 24-hour (14:05).",
   ui: ui("Clock"),
 });
 const model = boolSetting({

@@ -1,7 +1,7 @@
 import { EMPTY_ENTITIES, type Entities } from "./entities.ts";
 import { applyEvents, type UiEvent } from "./events.ts";
 import { onFrame } from "./frame.ts";
-import { withHistory, type HistoryMessage } from "./history.ts";
+import { withHistory, withoutMessage, type HistoryMessage } from "./history.ts";
 import { createStore, type Store } from "./create-store.ts";
 
 export interface ScrollAnchor {
@@ -67,6 +67,8 @@ export interface ClientStore extends Store<ClientState> {
    * replacing whatever history it held. Live messages and their order are untouched.
    */
   setHistory(sessionId: string, messages: readonly HistoryMessage[]): void;
+  /** Takes a message out of the session again, e.g. one shown before the runtime refused it. */
+  withdraw(sessionId: string, messageId: string): void;
   setDraft(sessionId: string, draft: string): void;
   setScrollAnchor(sessionId: string, anchor: ScrollAnchor | undefined): void;
   toggleExpanded(sessionId: string, id: string): void;
@@ -159,6 +161,13 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
         const entities = withHistory(state.entities, sessionId, messages);
         return entities === state.entities ? state : { ...state, entities };
       }),
+    withdraw(sessionId, messageId) {
+      flush();
+      store.set((state) => {
+        const entities = withoutMessage(state.entities, sessionId, messageId);
+        return entities === state.entities ? state : { ...state, entities };
+      });
+    },
     setDraft: (sessionId, draft) =>
       patchUi(sessionId, (ui) => (ui.draft === draft ? ui : { ...ui, draft })),
     setScrollAnchor: (sessionId, scrollAnchor) =>

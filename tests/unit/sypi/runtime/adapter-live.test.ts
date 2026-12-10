@@ -28,10 +28,23 @@ function setup() {
     adapter.live({ sessionId: "s", submissionId: "sub", ...turn });
     client.flush();
   };
-  return { client, textOf, saved, live };
+  return { client, adapter, textOf, saved, live };
 }
 
 describe("a running turn's own text", () => {
+  it("takes back a sent message the runtime refused, and only that one", () => {
+    const { client, adapter, textOf, live } = setup();
+    adapter.live({ sessionId: "s", submissionId: "kept", user: "first" });
+    live({ user: "second" });
+    client.withdraw("s", "user-sub");
+    expect(client.get().entities.sessions["s"]?.messageIds).toEqual(["user-kept"]);
+    expect(textOf("user-sub")).toBeUndefined();
+    expect(textOf("user-kept")).toBe("first");
+    // The same ID sent again shows again.
+    live({ user: "second" });
+    expect(textOf("user-sub")).toBe("second");
+  });
+
   it("shows the sent message and the reply as it grows, in that order", () => {
     const { client, textOf, live } = setup();
     live({ user: "fix the bug" });

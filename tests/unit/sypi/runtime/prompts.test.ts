@@ -116,10 +116,25 @@ it("a session with its own model sends after its profile's default model went aw
     connection: second.connection,
     peer: second.peer,
     profileId: () => profileId,
-    admitted: () => undefined,
+    sessionId: () => "s",
+    live: (turn) => shown.push(`+${turn.submissionId}:${turn.user}`),
+    client: { withdraw: (_session, id) => shown.push(`-${id.replace(/^user-/u, "")}`) },
   });
+  const shown: string[] = [];
   const done = notification(second.connection, "runtime.session.terminal");
-  expect(await control.send("Reply with exactly the word pong.")).toEqual({ ok: true });
+  const sent = control.send("Reply with exactly the word pong.");
+  // On screen before the runtime has answered.
+  expect(shown).toEqual([expect.stringMatching(/^\+.+:Reply with exactly the word pong\.$/u)]);
+  expect(await sent).toEqual({ ok: true });
   await done;
   expect(requests).toEqual(["kept"]);
+  expect(shown).toHaveLength(1);
+
+  // A message the runtime does not take leaves again.
+  shown.length = 0;
+  await second.connection.close();
+  const refused = await control.send("lost");
+  expect(refused.ok).toBe(false);
+  const id = shown[0]?.slice(1).split(":")[0];
+  expect(shown).toEqual([`+${id}:lost`, `-${id}`]);
 }, 60000);

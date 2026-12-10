@@ -294,7 +294,9 @@ describe("stop slot", () => {
       expect(view.frame()).not.toContain("Stopped");
       finish(harness.push, "cancelled");
       await view.user.advanceTime(50);
-      expect(view.frame()).toContain("Stopped");
+      // "Stopped" is the reply's footnote now; this line goes quiet until a continue is offered.
+      expect(view.frame()).not.toContain("Winding down");
+      expect(view.frame()).not.toContain("Stopped");
     } finally {
       await view.unmount();
     }
