@@ -67,6 +67,9 @@ export function OnboardingView({
   const cardFocus = useFocusManagerRef(card);
   useLayoutEffect(() => field.current?.focus(), [step]);
   const action = id === "provider" ? text["providerAction"] : undefined;
+  // Until a provider is signed in, Sign in is the step's default: Enter runs it and it is the one
+  // primary button. Afterwards Next is the default again.
+  const signInFirst = action !== undefined && signedIn === undefined;
 
   const move = (delta: number): void => {
     if (id === "theme") page.moveTheme(delta);
@@ -113,7 +116,7 @@ export function OnboardingView({
       : {
           Escape: () => page.skipAll(),
           ArrowRight: () => void page.next(),
-          Enter: () => void page.next(),
+          Enter: () => void (signInFirst ? page.act(action) : page.next()),
           ArrowLeft: () => page.back(),
           s: () => page.skipStep(),
           a: () => (action === undefined ? undefined : void page.act(action)),
@@ -285,7 +288,7 @@ export function OnboardingView({
                 <div className="flex flex-row items-center justify-center gap-2">
                   <Btn
                     testId="onboarding-action"
-                    variant="primary"
+                    variant={signInFirst ? "primary" : "secondary"}
                     label={text["providerButton"] ?? ""}
                     onPress={() => void page.act(action)}
                   />
@@ -380,7 +383,7 @@ export function OnboardingView({
             />
             <Btn
               testId="onboarding-next"
-              variant="primary"
+              variant={signInFirst ? "secondary" : "primary"}
               label={
                 (previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ?? ""
               }

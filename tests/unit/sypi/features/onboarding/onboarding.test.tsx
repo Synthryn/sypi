@@ -88,14 +88,14 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("no network");
   });
 
-  it("the provider step opens the sign-in, and the model picked there shows on the step", async () => {
+  it("Enter on the provider step signs in first, shows the model picked there, then moves on", async () => {
     const m = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
       columns: 120,
       rows: 60,
     });
     await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
     expect(m.frame()).toContain("Sign in to a provider");
-    await m.keys("a");
+    await m.keys("{Enter}");
     expect(m.frame()).toContain("Search providers");
     expect(m.frame()).not.toContain("Not available yet");
     await m.keys("Groq{Enter}");
@@ -104,8 +104,9 @@ describe("onboarding", () => {
     await m.settle();
     await m.keys("{Escape}");
     expect(m.frame()).toContain("Using Groq Small");
-    // The model was chosen in the sign-in: the next step is permissions, not a model step.
-    await m.keys("{ArrowRight}");
+    // Signed in, Enter is Next again; the model was chosen in the sign-in, so the next step is
+    // permissions, not a model step.
+    await m.keys("{Enter}");
     expect(m.frame()).toContain("Permissions");
   });
 
