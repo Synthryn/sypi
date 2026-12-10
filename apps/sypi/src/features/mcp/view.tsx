@@ -1,4 +1,4 @@
-import { useEffect, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import type { McpConfig } from "../../config/domains/mcp.ts";
 import { offeredTools, type McpServerView } from "../../runtime/mcp.ts";
 import { graphemes } from "../../text/graphemes.ts";
@@ -182,8 +182,9 @@ function Server({
   const { config, theme } = useEnvironment();
   const labels = config.mcp;
   const { transport } = server;
-  const shown = server.tools.slice(0, labels.maxTools);
-  const more = server.tools.length - shown.length;
+  const [expanded, setExpanded] = useState(false);
+  // A running test or a pending removal answers inside the details, so they stay open for it.
+  const open = expanded || testing || confirming;
   return (
     <Card>
       <Row>
@@ -196,13 +197,59 @@ function Server({
           <Chip text={fill(labels.envCount, { count: (transport.env ?? []).length })} />
         )}
       </Row>
-      <span className="text-subtle break-words">
+      <span className={`text-subtle ${open ? "break-words" : "truncate"}`}>
         {transport.kind === "stdio"
           ? `${transport.command} ${joinArgs(transport.argv)}`.trim()
           : transport.url}
       </span>
-      <Extras server={server} />
+      <Row>
+        <Btn
+          testId={`mcp-toggle-${server.id}`}
+          label={server.enabled ? labels.disableLabel : labels.enableLabel}
+          onClick={() => void mcp.setEnabled(server.id, !server.enabled)}
+        />
+        <Btn
+          testId={`mcp-details-${server.id}`}
+          label={open ? labels.hideDetailsLabel : labels.detailsLabel}
+          onClick={() => setExpanded(!open)}
+        />
+        <SignInButtons mcp={mcp} server={server} />
+      </Row>
       <SignInPanel mcp={mcp} server={server} />
+      {open && (
+        <Details
+          mcp={mcp}
+          server={server}
+          confirming={confirming}
+          testing={testing}
+          onBrowse={onBrowse}
+        />
+      )}
+    </Card>
+  );
+}
+
+/** What a server card opens to: its variables, sign-in, tools, and the actions that change it. */
+function Details({
+  mcp,
+  server,
+  confirming,
+  testing,
+  onBrowse,
+}: {
+  readonly mcp: Mcp;
+  readonly server: McpServerView;
+  readonly confirming: boolean;
+  readonly testing: boolean;
+  readonly onBrowse: (() => void) | undefined;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const labels = config.mcp;
+  const shown = server.tools.slice(0, labels.maxTools);
+  const more = server.tools.length - shown.length;
+  return (
+    <>
+      <Extras server={server} />
       {testing ? (
         <span className="text-subtle">{labels.testing}</span>
       ) : shown.length === 0 ? (
@@ -245,11 +292,6 @@ function Server({
             />
           )}
           <Btn
-            testId={`mcp-toggle-${server.id}`}
-            label={server.enabled ? labels.disableLabel : labels.enableLabel}
-            onClick={() => void mcp.setEnabled(server.id, !server.enabled)}
-          />
-          <Btn
             testId={`mcp-edit-${server.id}`}
             label={labels.editLabel}
             onClick={() => mcp.startEdit(server.id)}
@@ -259,10 +301,9 @@ function Server({
             label={labels.removeLabel}
             onClick={() => void mcp.remove(server.id)}
           />
-          <SignInButtons mcp={mcp} server={server} />
         </Row>
       )}
-    </Card>
+    </>
   );
 }
 
