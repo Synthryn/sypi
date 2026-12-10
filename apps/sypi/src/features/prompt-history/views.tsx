@@ -8,6 +8,7 @@ import { Button, IconButton } from "../../ui/button.tsx";
 import { MESSAGE_EDIT, MESSAGE_EDIT_CANCEL } from "./ids.ts";
 import { keyName } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 /** The line above the composer while a past message is being edited, with a Cancel button. */
 export function EditBanner({ client }: { readonly client: ClientStore }): ReactElement | null {
@@ -20,7 +21,13 @@ export function EditBanner({ client }: { readonly client: ClientStore }): ReactE
     (a) => a.id === "session.send",
   )?.keys[0];
   return (
-    <div className={`flex flex-row items-center gap-2 px-2 bg-surface text-subtle rounded-control`}>
+    <Capped
+      fill="bg-surface"
+      radius="rounded-control"
+      pad="px-2"
+      capPad={LESS_ONE_CELL["px-2"] ?? "px-0"}
+      className="flex flex-row items-center gap-2 text-subtle"
+    >
       <span className="flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
         {fill(ui.editBanner, {
           n: editing.number,
@@ -36,7 +43,7 @@ export function EditBanner({ client }: { readonly client: ClientStore }): ReactE
         testId="message-edit-cancel"
         onPress={() => void actions.run(MESSAGE_EDIT_CANCEL)}
       />
-    </div>
+    </Capped>
   );
 }
 

@@ -108,8 +108,15 @@ describe("the composer card", () => {
   });
 
   it("outlines the card for the border setting", async () => {
-    const plain = await mount({ composer: { border: "none" } }, { columns: 120 });
-    const line = await mount({ composer: { border: "line" } }, { columns: 120 });
+    // On cells the outline only recolours the half-block edges, which a text frame cannot show; the square route draws it.
+    const plain = await mount(
+      { composer: { border: "none" }, appearance: { ascii: true } },
+      { columns: 120 },
+    );
+    const line = await mount(
+      { composer: { border: "line" }, appearance: { ascii: true } },
+      { columns: 120 },
+    );
     try {
       expect(outline(line.view.frame())).toBeGreaterThan(outline(plain.view.frame()));
     } finally {

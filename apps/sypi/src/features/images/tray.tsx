@@ -6,6 +6,7 @@ import { type ImageAttachment, type ImageIntake } from "./intake.ts";
 import { ImageView, undrawable } from "./view.tsx";
 import { Button } from "../../ui/button.tsx";
 import { fill } from "../../text/template.ts";
+import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 const NONE: readonly ImageAttachment[] = [];
 
@@ -21,7 +22,13 @@ function Chip({
   const { gap } = theme.spacing[config.density];
   const thumbnail = graphics && t.enabled && undrawable(image, t) === undefined;
   return (
-    <div className={`flex flex-row items-center ${gap} bg-surface px-1 rounded-control`}>
+    <Capped
+      fill="bg-surface"
+      radius="rounded-control"
+      pad="px-1"
+      capPad={LESS_ONE_CELL["px-1"] ?? "px-0"}
+      className={`flex flex-row items-center ${gap}`}
+    >
       {thumbnail && (
         <div className="shrink-0">
           <ImageView image={image} columns={t.chipColumns} rows={t.chipRows} />
@@ -42,7 +49,7 @@ function Chip({
         className="text-accent"
         onPress={onRemove}
       />
-    </div>
+    </Capped>
   );
 }
 

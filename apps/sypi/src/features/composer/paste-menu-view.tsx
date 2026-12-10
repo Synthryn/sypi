@@ -3,6 +3,7 @@ import { ListRow } from "../../ui/list.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PASTE_OPTIONS, type PasteChoice } from "./paste-menu.ts";
+import { Rounded } from "../../ui/rounded.tsx";
 
 /** The menu offered over a large paste: one row per choice, the Alt chord as its footnote; tap or press to pick. */
 export function PasteMenu({
@@ -16,10 +17,15 @@ export function PasteMenu({
   // A phone keyboard has no Alt: the chords are for a desktop.
   const narrow = useNarrow();
   return (
-    <div
+    <Rounded
       data-testid="composer-paste-menu"
       style={{ width: `${config.composer.pasteMenuWidth}ch` }}
-      className={`flex flex-col self-start max-w-full mb-1 py-1 bg-overlay rounded-card ${theme.elevation.popover}`}
+      fill="bg-overlay"
+      radius="rounded-card"
+      pad="py-1"
+      cellPad=""
+      frame="self-start max-w-full mb-1"
+      className="flex flex-col"
     >
       {PASTE_OPTIONS.map((option, index) => (
         <ListRow
@@ -35,6 +41,6 @@ export function PasteMenu({
           onPress={() => onPick(option.id)}
         />
       ))}
-    </div>
+    </Rounded>
   );
 }

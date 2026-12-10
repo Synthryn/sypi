@@ -23,6 +23,7 @@ import { aboveSheets, modalsOpen } from "../../ui/modals-open.ts";
 import { AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
@@ -337,28 +338,38 @@ export function ApprovalDock({
               />
               <Popover
                 placement="top end"
-                className={`flex flex-col bg-raised rounded-card ${theme.elevation.popover} px-1`}
+                className="flex flex-col rounded-card"
+                style={{ maxWidth: "100%" }}
               >
-                <Menu
-                  aria-label={settings.moreLabel}
+                <Rounded
+                  fill="bg-raised"
+                  radius="rounded-card"
+                  pad="px-1"
+                  cellPad=""
+                  frame="w-full"
                   className="flex flex-col"
-                  onAction={(key) => more.find((item) => item.id === key)?.run()}
                 >
-                  {more.map((item) => (
-                    <MenuItem
-                      key={item.id}
-                      id={item.id}
-                      data-testid={`approval-more-${item.testKey ?? item.id}`}
-                      textValue={item.text}
-                      className={`flex flex-col px-2 rounded-row text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
-                    >
-                      <span>{item.text}</span>
-                      {item.note === undefined ? null : (
-                        <span className={theme.typography.footnote}>{item.note}</span>
-                      )}
-                    </MenuItem>
-                  ))}
-                </Menu>
+                  <Menu
+                    aria-label={settings.moreLabel}
+                    className="flex flex-col"
+                    onAction={(key) => more.find((item) => item.id === key)?.run()}
+                  >
+                    {more.map((item) => (
+                      <MenuItem
+                        key={item.id}
+                        id={item.id}
+                        data-testid={`approval-more-${item.testKey ?? item.id}`}
+                        textValue={item.text}
+                        className={`flex flex-col px-2 rounded-row text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
+                      >
+                        <span>{item.text}</span>
+                        {item.note === undefined ? null : (
+                          <span className={theme.typography.footnote}>{item.note}</span>
+                        )}
+                      </MenuItem>
+                    ))}
+                  </Menu>
+                </Rounded>
               </Popover>
             </MenuTrigger>
           )}

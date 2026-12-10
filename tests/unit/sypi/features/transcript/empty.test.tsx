@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mountFeature } from "../testing.tsx";
+import { textOf } from "../../../../helpers/edge-text.ts";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 
 const FOUR =
@@ -48,7 +49,7 @@ describe("empty transcript", () => {
           run: () => void picked.push("x"),
         }),
     });
-    await t.view.user.press(t.view.getByText("Choose a model"));
+    await t.view.user.press(t.view.getByText(textOf("Choose a model")));
     expect(picked).toEqual(["x"]);
   });
 

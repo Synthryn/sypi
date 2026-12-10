@@ -189,7 +189,7 @@ describe("revert", () => {
     expect(m.file("src/app.ts")).toBe(
       "keep one\nold alpha\nkeep two\nmid\ntail\nadded beta\nend\n",
     );
-    expect(m.flat()).toContain("Change 1 of 2 Reverted");
+    expect(m.flat()).toMatch(/Change 1 of 2 ▐Reverted▌/u);
   });
 
   it("reverting the last remaining change restores the file as it was", async () => {
@@ -200,7 +200,7 @@ describe("revert", () => {
     await m.keys("r");
     await m.keys("r");
     expect(m.file("src/app.ts")).toBe("keep one\nold alpha\nkeep two\nmid\ntail\nend\n");
-    expect(m.flat()).toContain("Change 2 of 2 Reverted");
+    expect(m.flat()).toMatch(/Change 2 of 2 ▐Reverted▌/u);
   });
 
   it("refuses, writing nothing, when the file changed since the edit", async () => {

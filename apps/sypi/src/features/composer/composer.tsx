@@ -318,7 +318,12 @@ export function Composer(props: ComposerProps): ReactElement {
             }}
           />
         ) : attach.open !== undefined ? (
-          <AttachMenu options={attach.options} selected={attach.open} onPick={attach.pick} />
+          <AttachMenu
+            options={attach.options}
+            selected={attach.open}
+            onPick={attach.pick}
+            onHover={attach.hover}
+          />
         ) : open ? (
           <CompletionList
             matches={matches}

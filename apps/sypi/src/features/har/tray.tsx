@@ -5,6 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { HarAttachment, HarIntake } from "./intake.ts";
 import { Button } from "../../ui/button.tsx";
 import { fill } from "../../text/template.ts";
+import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 const NONE: readonly HarAttachment[] = [];
 
@@ -24,9 +25,13 @@ export function HarTray({
   return (
     <div className={`flex flex-row flex-wrap ${gap}`}>
       {hars.map((har) => (
-        <div
+        <Capped
           key={har.id}
-          className={`flex flex-row items-center ${gap} bg-surface px-1 rounded-control`}
+          fill="bg-surface"
+          radius="rounded-control"
+          pad="px-1"
+          capPad={LESS_ONE_CELL["px-1"] ?? "px-0"}
+          className={`flex flex-row items-center ${gap}`}
         >
           <span className="text-subtle">
             {fill(config.har.chip, { name: har.name, path: har.path })}
@@ -39,7 +44,7 @@ export function HarTray({
             className="text-accent"
             onPress={() => intake.remove(sessionId, har.id)}
           />
-        </div>
+        </Capped>
       ))}
     </div>
   );

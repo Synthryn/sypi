@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { ListRow } from "../../ui/list.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
+import { Rounded } from "../../ui/rounded.tsx";
 
 /** What the + button offers: a mention of a workspace file, or an image by its path. */
 export type AttachChoice = "file" | "image";
@@ -23,14 +24,24 @@ export function AttachMenu({
   options,
   selected,
   onPick,
+  onHover,
 }: {
   readonly options: readonly AttachOption[];
   readonly selected: number;
   readonly onPick: (choice: AttachChoice) => void;
+  /** The pointer moved onto a row: it becomes the selected one, so arrows and pointer share one highlight. */
+  readonly onHover: (index: number) => void;
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div className="flex flex-col mb-1 bg-overlay rounded-card">
+    <Rounded
+      fill="bg-overlay"
+      radius="rounded-card"
+      pad=""
+      cellPad=""
+      frame="mb-1"
+      className="flex flex-col"
+    >
       {options.map((option, index) => (
         <ListRow
           key={option.id}
@@ -40,9 +51,10 @@ export function AttachMenu({
           title={option.title}
           accessory={<span className={theme.typography.footnote}>{option.detail}</span>}
           selected={index === selected}
+          onHover={() => onHover(index)}
           onPress={() => onPick(option.id)}
         />
       ))}
-    </div>
+    </Rounded>
   );
 }

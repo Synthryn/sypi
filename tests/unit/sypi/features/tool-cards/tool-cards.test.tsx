@@ -69,7 +69,7 @@ describe("tool cards", () => {
     const custom = await mount([tool], {
       tools: { closedGlyph: "OPEN-ME", iconRead: "R" },
     });
-    expect(rowWith(custom.view.frame(), "src/app.ts")).toMatch(/OPEN-ME\s+R\s+read/u);
+    expect(rowWith(custom.view.frame(), "src/app.ts")).toMatch(/OPEN-ME\s+▐R▌\s+read/u);
   });
 
   it("shows a read's line window from title-only input too", async () => {

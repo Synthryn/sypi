@@ -348,7 +348,8 @@ describe("composer slash completion", () => {
       await view.user.keyboard("{Backspace}{Backspace}{ArrowDown}{Tab}");
       const frame = view.frame();
       expect(frame).not.toContain("Choose model");
-      expect(frame).toMatch(/^\s+\/[a-z]+$/mu);
+      // The draft row holds only the command, between the card's half-block edges.
+      expect(frame).toMatch(/^\s*▐\s+\/[a-z]+\s+▌$/mu);
     } finally {
       await view.unmount();
     }

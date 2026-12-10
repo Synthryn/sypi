@@ -44,7 +44,8 @@ describe("the agents list", () => {
     }
     t.subagents.open("run-1", true);
     await t.settle();
-    expect(t.frame()).toContain("12,300 in \u00b7 1,200 out \u00b7 $0.04\n");
+    // The line ends with the cost, inside the card's right edge.
+    expect(t.frame()).toMatch(/12,300 in \u00b7 1,200 out \u00b7 \$0\.04\s*▌\n/u);
   });
 
   it("opens one agent's transcript and returns to the list on close", async () => {

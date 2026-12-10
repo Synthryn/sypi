@@ -59,7 +59,15 @@ describe("the agents list as a hub", () => {
     await t.actions.run("agents.open");
     await t.settle();
     expect(t.frame()).toContain("2 unread");
-    expect(t.frame()).toMatch(/\n\s{4,}\S*\s*Reviewer/u);
+    // The helper's row starts right of its lead's.
+    const nameAt = (name: string): number =>
+      t
+        .frame()
+        .split("\n")
+        .find((row) => row.includes(` ${name}`))
+        ?.search(new RegExp(`\\S\\s+${name}`, "u")) ?? -1;
+    expect(nameAt("Lead")).toBeGreaterThan(0);
+    expect(nameAt("Reviewer")).toBeGreaterThan(nameAt("Lead"));
     t.subagents.hideList();
     await t.settle();
     inbox += "[3] from Planner: c\n";

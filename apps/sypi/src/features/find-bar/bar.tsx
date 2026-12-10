@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
+import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
 import { matchesChord } from "../composer/model.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
 import { fill } from "../../text/template.ts";
@@ -127,24 +128,38 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
       onPress={() => finder.close(config.find.restoreOnClose)}
     />
   );
-  const box = `px-2 mx-2 bg-raised rounded-control ${theme.typography.body}`;
+  const body = theme.typography.body;
   // A narrow window gives the field a row of its own: beside seven controls it would shrink to nothing.
   if (narrow) {
     return (
-      <div className={`flex flex-col ${box}`}>
+      <Rounded
+        fill="bg-raised"
+        radius="rounded-control"
+        pad="px-2"
+        cellPad="px-1"
+        frame="mx-2"
+        className={`flex flex-col ${body}`}
+      >
         <div className="flex flex-row items-center gap-1">
           {input}
           {closer}
         </div>
         <div className="flex flex-row items-center gap-1">{options}</div>
-      </div>
+      </Rounded>
     );
   }
   return (
-    <div className={`flex flex-row items-center gap-2 ${box}`}>
+    <Capped
+      fill="bg-raised"
+      radius="rounded-control"
+      pad="px-2"
+      capPad={LESS_ONE_CELL["px-2"] ?? "px-0"}
+      frame="mx-2"
+      className={`flex flex-row items-center gap-2 ${body}`}
+    >
       {input}
       {options}
       {closer}
-    </div>
+    </Capped>
   );
 }

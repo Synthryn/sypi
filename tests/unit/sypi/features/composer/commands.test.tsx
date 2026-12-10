@@ -22,6 +22,22 @@ describe("composer + button", () => {
       await m.view.unmount();
     }
   });
+
+  it("the row under the pointer is the one Enter picks, so pointer and arrows share one highlight", async () => {
+    const m = await mount({}, { images: {} });
+    try {
+      await m.view.user.press(m.view.getByRole("button", { name: "Attach" }));
+      await m.settle();
+      await m.view.user.hover(m.view.getByText("Image"));
+      await m.settle();
+      await m.view.user.keyboard("{Enter}");
+      await m.settle();
+      expect(m.view.frame()).not.toContain("File or folder");
+      expect(selectDraft(m.client.get(), "")).toBe("");
+    } finally {
+      await m.view.unmount();
+    }
+  });
 });
 
 describe("composer chords", () => {

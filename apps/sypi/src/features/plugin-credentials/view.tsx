@@ -10,6 +10,7 @@ import { EmptyState } from "../ui.tsx";
 import type { Credentials, Reference } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
 
 function TokenRow({
   credentials,
@@ -44,7 +45,13 @@ function TokenRow({
       <span className="text-subtle break-words">
         {fill(labels.usedBy, { destinations: row.destinations.join(", ") })}
       </span>
-      <div className={`bg-canvas px-2 rounded-control`} style={{ height: "3rem" }}>
+      <Rounded
+        fill="bg-canvas"
+        radius="rounded-control"
+        pad="px-2"
+        cellPad="px-0"
+        style={{ height: "3rem" }}
+      >
         <TextArea
           data-testid={"plugin-credential"}
           autoFocus={autoFocus}
@@ -53,7 +60,7 @@ function TokenRow({
           value={labels.maskGlyph.repeat(graphemes(draft).length)}
           onChange={(display) => credentials.edit(row.reference, display.replaceAll("\n", ""))}
         />
-      </div>
+      </Rounded>
       <Row>
         <Btn
           accent={primary}

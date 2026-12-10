@@ -20,6 +20,7 @@ import {
   visibleJobs,
   type Jobs,
 } from "./model.ts";
+import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   ink: "text-ink",
@@ -40,9 +41,15 @@ function Chip({ job }: { job: JobEntity }): ReactElement {
   const { config } = useEnvironment();
   const state = stateOf(job);
   return (
-    <span className={`px-chip-x bg-raised rounded-chip ${COLOR_CLASS[config.jobs.colors[state]]}`}>
+    <Capped
+      fill="bg-raised"
+      radius="rounded-chip"
+      pad="px-chip-x"
+      capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+      className={COLOR_CLASS[config.jobs.colors[state]]}
+    >
       {chipText(job, config.jobs)}
-    </span>
+    </Capped>
   );
 }
 

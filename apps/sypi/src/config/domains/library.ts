@@ -70,7 +70,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",
+    "Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  alt+x delete all  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",
     "Hints",
     "Key hints at the bottom of the library.",
   ],

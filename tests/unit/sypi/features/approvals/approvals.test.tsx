@@ -237,7 +237,7 @@ describe("pattern grants", () => {
       // Long texts wrap inside the box: compare what it says, not where the lines break.
       const frame = t.view
         .frame()
-        .replace(/[│╭╮╰╯─]/gu, " ")
+        .replace(/[│╭╮╰╯─▐▌▄▀]/gu, " ")
         .replace(/\s+/gu, " ");
       expect(frame).toContain("git add <src/*>, in the workspace folder");
       expect(frame).toContain("npm with any arguments, in the workspace folder");

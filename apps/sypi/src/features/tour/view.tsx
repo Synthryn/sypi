@@ -13,6 +13,8 @@ import { Refocus } from "../../ui/page-focus.ts";
 import { actionLabel, fillActions, type Tour } from "./model.ts";
 import { regionRect, type TourRegion } from "./regions.ts";
 import { fill } from "../../text/template.ts";
+import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
+import { px } from "../../ui/space.ts";
 
 type StepId = TourConfig["steps"][number];
 type Anchor = "center" | "top" | "bottom" | "left" | "right";
@@ -162,8 +164,12 @@ export function TourView({
   const mark = <span className="text-accent shrink-0">{pointer}</span>;
 
   const card = (
-    <div
-      className={`flex flex-col bg-raised ${theme.elevation.modal} rounded-dialog ${padCard} ${gap}`}
+    <Rounded
+      fill="bg-raised"
+      radius="rounded-dialog"
+      pad={padCard}
+      cellPad={px(1)}
+      className={`flex flex-col ${gap}`}
       style={{ width: `${cardColumns}ch` }}
     >
       <div className="flex flex-row items-center">
@@ -178,7 +184,15 @@ export function TourView({
       {hidden && <span className="text-warning">{text["hidden"]}</span>}
       {key !== "" && (
         <div className="flex flex-row">
-          <span className={`px-chip-x bg-raised text-ink rounded-chip`}>{key}</span>
+          <Capped
+            fill="bg-raised"
+            radius="rounded-chip"
+            pad="px-chip-x"
+            capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+            className="text-ink"
+          >
+            {key}
+          </Capped>
         </div>
       )}
       <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} align="text-left" />
@@ -206,7 +220,7 @@ export function TourView({
           onPress={press(() => tour.next())}
         />
       </div>
-    </div>
+    </Rounded>
   );
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && tour.close()}>

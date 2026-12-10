@@ -14,6 +14,7 @@ import { keyName, loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
 import type { Recall, SearchState } from "./recall.ts";
 import { fill } from "../../text/template.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
 
 /** How long typing pauses before the saved sessions are searched. */
 const SAVED_DELAY_MS = 150;
@@ -243,10 +244,16 @@ export function SearchView({
           )}
         </div>
         {ui.previewRows > 0 && current !== undefined && (
-          <div className={`flex flex-col px-2 bg-raised rounded-control`}>
+          <Rounded
+            fill="bg-raised"
+            radius="rounded-control"
+            pad="px-2"
+            cellPad="px-0"
+            className="flex flex-col"
+          >
             <span className={`${theme.typography.chrome} text-subtle`}>{ui.previewHeading}</span>
             <span className="break-words text-ink">{preview.join("\n")}</span>
-          </div>
+          </Rounded>
         )}
       </div>
     </ModalSheet>

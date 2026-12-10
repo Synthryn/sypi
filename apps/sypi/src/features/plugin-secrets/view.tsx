@@ -10,6 +10,7 @@ import { EmptyState } from "../ui.tsx";
 import { rowKey, type PluginSecrets } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
 
 function SecretCard({
   secrets,
@@ -27,7 +28,6 @@ function SecretCard({
   const value = useStore(secrets.state, (s) => s.values[key] ?? "");
   const name = useStore(secrets.state, (s) => s.names[key] ?? "");
   const stored = row.keyed ? row.names : row.names.length > 0 ? [""] : [];
-  const field = `bg-canvas px-2 rounded-control`;
   return (
     <Card>
       <Row>
@@ -52,7 +52,7 @@ function SecretCard({
           </Row>
         ))}
       {row.keyed && (
-        <div className={field} style={{ height: "3rem" }}>
+        <Rounded {...FIELD} style={{ height: "3rem" }}>
           <TextArea
             data-testid={`plugin-secret-name-${key}`}
             aria-label={labels.namePlaceholder}
@@ -61,9 +61,9 @@ function SecretCard({
             value={name}
             onChange={(text) => secrets.editName(key, text.replaceAll("\n", ""))}
           />
-        </div>
+        </Rounded>
       )}
-      <div className={field} style={{ height: "3rem" }}>
+      <Rounded {...FIELD} style={{ height: "3rem" }}>
         <TextArea
           data-testid={`plugin-secret-value-${key}`}
           aria-label={labels.valuePlaceholder}
@@ -72,7 +72,7 @@ function SecretCard({
           value={labels.maskGlyph.repeat(graphemes(value).length)}
           onChange={(display) => secrets.editValue(key, display.replaceAll(/[\r\n]/gu, ""))}
         />
-      </div>
+      </Rounded>
       <Row>
         <Btn
           accent={primary}
@@ -86,6 +86,14 @@ function SecretCard({
     </Card>
   );
 }
+
+/** A masked field's well: three rows with graphics; on cells its half-block edges take the rows above and below. */
+const FIELD = {
+  fill: "bg-canvas",
+  radius: "rounded-control",
+  pad: "px-2",
+  cellPad: "px-0",
+} as const;
 
 /** The secrets installed packages declare: a card per secret with a masked field; names listed, values never. */
 export function PluginSecretsSection({

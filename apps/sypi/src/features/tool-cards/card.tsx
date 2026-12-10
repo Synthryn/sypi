@@ -17,6 +17,7 @@ import { callHeader } from "./header.ts";
 import { filePathOf, kindOf, parseCall } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
+import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -126,9 +127,16 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         >
           <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />
           {t.icons[kind] !== "" && (
-            <span className={`shrink-0 px-chip-x bg-surface text-accent rounded-chip`}>
+            <Capped
+              fill="bg-surface"
+              radius="rounded-chip"
+              pad="px-chip-x"
+              capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+              frame="shrink-0"
+              className="text-accent"
+            >
               {t.icons[kind]}
-            </span>
+            </Capped>
           )}
           <span
             className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
@@ -143,9 +151,16 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </span>
           )}
           {ranBy !== "" && (
-            <span className={`shrink-0 px-chip-x bg-surface text-subtle rounded-chip`}>
+            <Capped
+              fill="bg-surface"
+              radius="rounded-chip"
+              pad="px-chip-x"
+              capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+              frame="shrink-0"
+              className="text-subtle"
+            >
               {ranBy}
-            </span>
+            </Capped>
           )}
           {t.showElapsed && timing !== undefined && (
             <span className="shrink-0 text-subtle">

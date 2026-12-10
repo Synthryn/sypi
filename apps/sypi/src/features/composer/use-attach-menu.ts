@@ -59,6 +59,8 @@ export function useAttachMenu(view: {
     pick,
     key,
     close: () => setAt(undefined),
+    /** The pointer is over a row of the open menu: steer to it, as the arrows would. */
+    hover: (index: number) => setAt((current) => (current === undefined ? current : index)),
     toggle: () => {
       setAt(at === undefined ? 0 : undefined);
       input.current?.focus();

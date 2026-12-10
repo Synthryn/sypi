@@ -7,6 +7,7 @@ import { providerIconId } from "../statusline/provider-icon.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { Rounded } from "../../ui/rounded.tsx";
 import { gap, px, py } from "../../ui/space.ts";
 import { useHintText } from "./hint.ts";
 
@@ -33,10 +34,11 @@ export interface FrameProps {
   readonly onStop: () => void;
 }
 
-const BORDER = {
-  none: "",
-  line: "border border-border",
-  accent: "border border-accent",
+/** The card's outline colour: the border on pixels, the half-block edges on cells. */
+const OUTLINE = {
+  none: undefined,
+  line: "border-border",
+  accent: "border-accent",
 } as const;
 
 /**
@@ -98,6 +100,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
       onPress={props.onSend}
     />
   );
+  const outline = OUTLINE[composer.border];
   return (
     <div className={`flex flex-col ${px(metrics.page)} ${narrow ? "" : py(0)}`}>
       {/* The popover floats: opening it neither moves nor redraws what is above the composer. */}
@@ -106,8 +109,13 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           <div className="absolute bottom-0 left-0 right-0 flex flex-col">{props.list}</div>
         )}
       </div>
-      <div
-        className={`flex flex-col bg-raised rounded-dialog ${BORDER[composer.border]} ${px(2)} ${py(1)} ${gap(1)}`}
+      <Rounded
+        fill="bg-raised"
+        radius="rounded-dialog"
+        {...(outline === undefined ? {} : { outline })}
+        pad={`${px(2)} ${py(1)}`}
+        cellPad={px(1)}
+        className={`flex flex-col ${gap(1)}`}
       >
         <Slot id="composer.banner" />
         {props.pastes.length === 0 ? null : (
@@ -157,7 +165,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             </div>
           </>
         )}
-      </div>
+      </Rounded>
       {note === undefined &&
       completion === undefined &&
       !(ui.hints && hint !== "" && !narrow) ? null : (

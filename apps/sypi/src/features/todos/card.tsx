@@ -8,6 +8,8 @@ import { ToolCard } from "../tool-cards/card.tsx";
 import { COLOR_CLASS } from "./view.tsx";
 import { changesOf } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
+import { px } from "../../ui/space.ts";
 
 /** `tool.card.todo`: what one todo update changed, as a short list of the tasks it touched. */
 export function TodoUpdateCard({
@@ -41,14 +43,24 @@ export function TodoUpdateCard({
   const { gap, padCard } = theme.spacing[config.density];
   const failed = call.status === "failed";
   return (
-    <div className={`flex flex-col bg-raised rounded-card ${padCard}`}>
+    <Rounded
+      fill="bg-raised"
+      radius="rounded-card"
+      pad={padCard}
+      cellPad={px(1)}
+      className="flex flex-col"
+    >
       <div className={`flex flex-row items-center pb-col-1 ${gap} ${theme.typography.chrome}`}>
         <span className={`${theme.typography.strong} text-ink`}>{todos.title}</span>
-        <span
-          className={`min-w-0 truncate px-chip-x bg-surface text-subtle rounded-chip ${theme.typography.footnote}`}
+        <Capped
+          fill="bg-surface"
+          radius="rounded-chip"
+          pad="px-chip-x"
+          capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+          className={`min-w-0 truncate text-subtle ${theme.typography.footnote}`}
         >
           {todos.card.labels[op]}
-        </span>
+        </Capped>
         <span className="flex-1" />
         {failed && <span className="text-danger">{theme.icons.danger}</span>}
       </div>
@@ -69,6 +81,6 @@ export function TodoUpdateCard({
       {hidden > 0 && todos.card.more !== "" && (
         <span className="text-subtle">{fill(todos.card.more, { count: hidden })}</span>
       )}
-    </div>
+    </Rounded>
   );
 }

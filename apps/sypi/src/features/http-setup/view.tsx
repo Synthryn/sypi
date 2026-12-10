@@ -9,6 +9,7 @@ import { editMasked } from "../mcp/model.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import type { HttpSetup } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Rounded } from "../../ui/rounded.tsx";
 
 /** Columns of the window the sheet, the form and its card take beside a field. */
 const FIELD_RESERVE = 12;
@@ -52,9 +53,9 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
         <span className="text-subtle break-words">{labels.loading}</span>
       )}
       {state.phase.kind === "failed" && (
-        <div className={`bg-danger-soft px-2 rounded-control`}>
+        <Rounded fill="bg-danger-soft" radius="rounded-control" pad="px-2" cellPad="px-0">
           <span className="text-danger break-words">{state.phase.reason}</span>
-        </div>
+        </Rounded>
       )}
       {state.phase.kind === "done" && (
         <span className="text-success break-words">{state.phase.notice}</span>

@@ -15,6 +15,7 @@ import { ADDRESS_VIEW } from "../addresses/model.ts";
 import { ADDRESS_SCHEMES, addressOfLink, linkAddresses, linkClasses } from "./address-links.ts";
 import { DiagramBlock, diagramKind } from "../diagrams/view.tsx";
 import { fill } from "../../text/template.ts";
+import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 /**
  * One fenced block under its header row: the language at the start and, while the pointer is over
@@ -83,11 +84,15 @@ function Fenced({
           className={`flex flex-row items-center w-full px-4 ${graphics ? "pt-1" : ""} ${side} ${theme.spacing[config.density].gap}`}
           aria-label={ui.toolbarLabel}
         >
-          <span
-            className={`px-chip-x rounded-chip ${named ? "bg-raised" : ""} ${theme.typography.footnote} text-subtle`}
+          <Capped
+            fill={named ? "bg-raised" : ""}
+            radius="rounded-chip"
+            pad="px-chip-x"
+            capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+            className={`${theme.typography.footnote} text-subtle`}
           >
             {named ? block.language : " "}
-          </span>
+          </Capped>
           <div className={`flex flex-row ${theme.spacing[config.density].gap}`}>
             {buttons.map(({ item, text }) => (
               <Button

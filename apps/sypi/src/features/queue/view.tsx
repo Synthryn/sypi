@@ -13,6 +13,8 @@ import {
   type QueueControl,
   type SessionQueueView,
 } from "./model.ts";
+import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
+import { px } from "../../ui/space.ts";
 
 /** Above the composer: the messages waiting for the provider, each removable, and the way to go on. */
 export function QueuePanel({
@@ -42,16 +44,27 @@ export function QueuePanel({
     />
   );
   const pill = (
-    <div
-      className={`flex flex-row items-center self-start px-chip-x ${gap} bg-warning-soft rounded-chip ${theme.typography.chrome}`}
+    <Capped
+      fill="bg-warning-soft"
+      radius="rounded-chip"
+      pad="px-chip-x"
+      capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+      frame="self-start"
+      className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}
     >
       <span className="text-warning">{theme.icons.warning}</span>
       <span className="text-ink">{titleLine(settings, view)}</span>
       {resume}
-    </div>
+    </Capped>
   );
   return (
-    <div className={`flex flex-col bg-raised rounded-card ${padCard} ${theme.typography.chrome}`}>
+    <Rounded
+      fill="bg-raised"
+      radius="rounded-card"
+      pad={padCard}
+      cellPad={px(1)}
+      className={`flex flex-col ${theme.typography.chrome}`}
+    >
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
         {view.paused ? (
           pill
@@ -82,11 +95,16 @@ export function QueuePanel({
       {open &&
         view.rows.map((row, index) => (
           <div key={row.id} className={`flex flex-row items-center ${gap}`}>
-            <span
-              className={`px-chip-x shrink-0 rounded-chip ${row.state === "running" ? "bg-info-soft text-info" : "bg-raised text-subtle"}`}
+            <Capped
+              fill={row.state === "running" ? "bg-info-soft" : "bg-raised"}
+              radius="rounded-chip"
+              pad="px-chip-x"
+              capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+              frame="shrink-0"
+              className={row.state === "running" ? "text-info" : "text-subtle"}
             >
               {stateLabel(settings, row, view.paused)}
-            </span>
+            </Capped>
             <span className="text-ink flex-1 min-w-0 truncate">
               {rowLine(settings, row, index, view.paused)}
             </span>
@@ -124,6 +142,6 @@ export function QueuePanel({
       {ui.failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
       )}
-    </div>
+    </Rounded>
   );
 }
