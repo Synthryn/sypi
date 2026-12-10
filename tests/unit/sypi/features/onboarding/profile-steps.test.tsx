@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { freshRoot, mountOnboarding, onboardingAdmin } from "./harness.tsx";
 
 type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
@@ -6,6 +6,12 @@ type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
 const forward = async (m: Mounted, times: number): Promise<void> => {
   for (let i = 0; i < times; i += 1) await m.keys("{ArrowRight}");
 };
+
+const until = (m: Mounted, text: string): Promise<void> =>
+  vi.waitFor(async () => {
+    await m.settle();
+    expect(m.frame()).toContain(text);
+  });
 
 describe("onboarding starter and permissions", () => {
   it("shows a starter's requested permissions and risk, allows nothing until confirmed, then lists them", async () => {
@@ -69,7 +75,7 @@ describe("onboarding starter and permissions", () => {
     const m = await mountOnboarding(freshRoot(), undefined, admin);
     await forward(m, 1);
     await m.keys("{ArrowDown}");
-    await forward(m, 4);
+    await forward(m, 3);
     release();
     await until(m, "Starter General");
     expect(starts).toHaveBeenCalledTimes(1);
