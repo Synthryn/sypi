@@ -232,7 +232,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await t.step("both are set and saved", async () => {
-        expect((await header(app)).includes("◆"), "the unicode header glyph is missing at rest");
+        expect((await header(app)).includes("◇"), "the unicode header glyph is missing at rest");
         await openSettings(app);
         await pickRow(app, "Icon pack", "appearance.icons");
         await app.press("Enter");
@@ -252,12 +252,12 @@ export default [
         expect(/density = "compact"/u.test(file), `density not saved:\n${file}`);
         await app.clickId("button-close");
         await app.waitId("composer-input");
-        await app.waitFor(async () => !(await header(app)).includes("◆"), { timeoutMs: 8000 });
+        await app.waitFor(async () => !(await header(app)).includes("◇"), { timeoutMs: 8000 });
       });
       await t.step("after a restart the choices are still on", async () => {
         await app.close();
         const again = await ready(t);
-        expect(!(await header(again)).includes("◆"), "the icon pack was forgotten");
+        expect(!(await header(again)).includes("◇"), "the icon pack was forgotten");
         await openSettings(again);
         await pickRow(again, "Density", "layout.density");
         await again.waitFor(flat(/Density\s+Compact/u), { timeoutMs: 8000 });

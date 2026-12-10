@@ -451,7 +451,7 @@ export default [
       );
       // The picker covers the header: its own row is the one match for the model.
       await app.waitFor("Choose model");
-      await app.waitFor(/◆ fake-model/u);
+      await app.waitFor(/◇ fake-model/u);
       await app.press("Esc");
       await app.waitFor("Message SyPi");
     },
