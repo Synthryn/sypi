@@ -178,6 +178,24 @@ describe("surfaces", () => {
     }
   });
 
+  it("keep a blank column inside a compact card's side edges on cells", async () => {
+    const t = await mountKit(
+      <Card compact>
+        <span>goal v0.1.0</span>
+      </Card>,
+    );
+    try {
+      const line =
+        t.view
+          .frame()
+          .split("\n")
+          .find((row) => row.includes("goal")) ?? "";
+      expect(line).toMatch(/\u2590 goal v0\.1\.0 *\u258c/u);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("align a list row's icon, title, subtitle, accessory and shortcut", async () => {
     const t = await mountKit(
       <ListRow

@@ -14,7 +14,8 @@ export const ROW_SURFACE = "data-[hovered]:bg-selected data-[focus-visible]:bg-s
 /**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own:
  * on cells half-block edges in the card's fill round it. A compact card has no row of padding to give
- * those edges, so there it grows a row above and below: a box still reads as one.
+ * those edges, so there it grows a row above and below, and a column inside each side edge: text
+ * flush against a half block reads as cut off.
  */
 export function Card({
   children,
@@ -30,7 +31,7 @@ export function Card({
       fill="bg-raised"
       radius="rounded-card"
       pad={compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`}
-      cellPad={compact ? "" : px(1)}
+      cellPad={px(1)}
       className={`flex flex-col ${className}`}
     >
       <OnCardProvider value>{children}</OnCardProvider>
