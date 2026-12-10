@@ -26,8 +26,8 @@ const labels = labelSettings("mcp", "MCP", "MCP servers", {
   editLabel: ["Edit button", "Edit", "Label of the button that edits a server."],
   removeLabel: ["Remove button", "Remove", "Label of the button that removes a server."],
   detailsLabel: [
-    "Details button",
-    "Details",
+    "Show details button",
+    "Show details",
     "Opens a server's tools, variables and the actions that change it.",
   ],
   hideDetailsLabel: ["Hide details button", "Hide details", "Closes a server's details."],

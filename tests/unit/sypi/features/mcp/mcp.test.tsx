@@ -116,27 +116,27 @@ describe("MCP settings", () => {
       expect(frame).toMatch(new RegExp(`[▐\\u{E0B6}] ?${label} ?[▌\\u{E0B4}]`, "u"));
   });
 
-  it("a card shows its state and turns on or off; Details opens its tools and edits, and closes again", async () => {
+  it("a card shows its state and turns on or off; Show details opens its tools and edits, and closes again", async () => {
     const m = await mount(inMemoryMcp([{ ...DOCS, tools: ["search"] }]));
     const button = (name: RegExp) => m.view.queryByRole("button", { name });
     expect(button(/^Disable$/u)).not.toBeNull();
     for (const hidden of [/^Edit$/u, /^Remove$/u, /Test connection/u])
       expect(button(hidden)).toBeNull();
     expect(m.view.frame()).not.toContain("search");
-    await press(m, /^Details$/u);
+    await press(m, /^Show details$/u);
     for (const shown of [/^Edit$/u, /^Remove$/u, /Test connection/u])
       expect(button(shown)).not.toBeNull();
     expect(m.view.frame()).toContain("search");
     await press(m, /^Hide details$/u);
     expect(button(/^Edit$/u)).toBeNull();
-    expect(button(/^Details$/u)).not.toBeNull();
+    expect(button(/^Show details$/u)).not.toBeNull();
   });
 
   it("a test connection lists the server's tools, and a failed one says why", async () => {
     const m = await mount(
       inMemoryMcp([DOCS], () => Promise.resolve({ tools: ["search", "fetch_page"] })),
     );
-    await press(m, /^Details$/u);
+    await press(m, /^Show details$/u);
     await press(m, /Test connection/u);
     expect(m.view.frame()).toContain("Tools (2)");
     expect(m.view.frame()).toContain("search, fetch_page");
@@ -144,7 +144,7 @@ describe("MCP settings", () => {
     const failing = await mount(
       inMemoryMcp([DOCS], () => Promise.resolve({ error: "connection refused" })),
     );
-    await press(failing, /^Details$/u);
+    await press(failing, /^Show details$/u);
     await press(failing, /Test connection/u);
     expect(failing.view.frame()).toContain("connection refused");
     expect(failing.view.frame()).toContain("unavailable");
@@ -172,7 +172,7 @@ describe("MCP settings", () => {
     });
     expect(m.view.frame()).toContain('/opt/notes --root "a b"');
 
-    await press(m, /^Details$/u);
+    await press(m, /^Show details$/u);
 
     await press(m, /^Edit$/u);
     await next(m, 3);
@@ -200,7 +200,7 @@ describe("MCP settings", () => {
 
   it("masks a typed secret and sends it to the source on save", async () => {
     const m = await mount(inMemoryMcp([WEB]));
-    await press(m, /^Details$/u);
+    await press(m, /^Show details$/u);
     await press(m, /^Edit$/u);
     // name, URL choice buttons, URL field, token field
     await next(m, 4);
@@ -213,7 +213,7 @@ describe("MCP settings", () => {
 
   it("forgets a typed secret when the form is cancelled, so reopening never restores or sends it", async () => {
     const m = await mount(inMemoryMcp([{ ...WEB, hasSecret: false }]));
-    await press(m, /^Details$/u);
+    await press(m, /^Show details$/u);
     await press(m, /^Edit$/u);
     await next(m, 4);
     await type(m, "s3cret");

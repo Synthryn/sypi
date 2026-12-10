@@ -65,7 +65,7 @@ const typeArguments = async (m: Mounted, text: string) => {
   await m.settle();
 };
 const browse = async (m: Mounted) => {
-  await press(m, /^Details$/u);
+  await press(m, /^Show details$/u);
   await press(m, /^Browse contexts$/u);
   await press(m, /^Load contexts$/u);
 };

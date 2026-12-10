@@ -76,7 +76,7 @@ describe("MCP environment variables", () => {
 
   it("editing shows a stored value as kept, never its text, and removing the variable drops it", async () => {
     const m = await mount(inMemoryMcp([KEYED]));
-    await press(m, /^Details$/u);
+    await press(m, /^Show details$/u);
     await press(m, /^Edit$/u);
     expect(m.view.frame()).toContain("value stored");
     await press(m, /^Remove variable$/u);
@@ -88,7 +88,7 @@ describe("MCP environment variables", () => {
 
   it("rejects a variable name that is not an identifier", async () => {
     const m = await mount(inMemoryMcp([KEYED]), { mcp: { envAddLabel: "Put" } });
-    await press(m, /^Details$/u);
+    await press(m, /^Show details$/u);
     await press(m, /^Edit$/u);
     await next(m, 7);
     await type(m, "bad name");
