@@ -122,7 +122,7 @@ describe("a field that is partly out of view", () => {
       // The first field, its Apply button, then the second field.
       await m.view.user.keyboard("{Tab}{Tab}");
       await m.settle();
-      expect(m.view.frame()).toMatch(/Second[\s│]*\n.*╭.*\n.*│.*\n.*╰/u);
+      expect(m.view.frame()).toMatch(/Second[\s▐▌]*\n.*▄.*\n.*▐.*\n.*▀/u);
     },
   );
 });

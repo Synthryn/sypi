@@ -13,8 +13,8 @@ export const ROW_SURFACE = "data-[hovered]:bg-raised data-[focus-visible]:bg-sel
 
 /**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own:
- * on cells the corners are a border in the card's fill. A compact card has no row of padding to give
- * that border, so it stays square there.
+ * on cells half-block edges in the card's fill round it. A compact card has no row of padding to give
+ * those edges, so there it grows a row above and below: a box still reads as one.
  */
 export function Card({
   children,
@@ -25,22 +25,15 @@ export function Card({
   readonly compact?: boolean;
   readonly className?: string;
 }): ReactElement {
-  const body = <OnCardProvider value>{children}</OnCardProvider>;
-  if (compact)
-    return (
-      <div className={`flex flex-col bg-raised rounded-card ${px(1)} ${py(0)} ${className}`}>
-        {body}
-      </div>
-    );
   return (
     <Rounded
       fill="bg-raised"
       radius="rounded-card"
-      pad={`${px(2)} ${py(1)}`}
-      cellPad={px(1)}
+      pad={compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`}
+      cellPad={compact ? "" : px(1)}
       className={`flex flex-col ${className}`}
     >
-      {body}
+      <OnCardProvider value>{children}</OnCardProvider>
     </Rounded>
   );
 }

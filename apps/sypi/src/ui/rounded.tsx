@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
+import type { DirectLayoutEvent } from "sytui";
 import type { JSX } from "sytui/jsx-runtime";
 import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
@@ -15,25 +16,25 @@ export function useCellCorners(): boolean {
 
 /**
  * The round ends of a one-row fill on cells: powerline caps (U+E0B6 / U+E0B4) when the nerd-font icon
- * pack says the font has them, else the half discs every common monospace font carries (U+25D6 / U+25D7).
+ * pack says the font has them, else half blocks (U+2590 / U+258C) that meet the fill with no gap; a
+ * font's half discs (U+25D6, U+25D7) are smaller than the cell and leave a seam.
  */
 function useCaps(): readonly [string, string] {
   const { config } = useEnvironment();
-  return config.appearance.icons === "nerd-font" ? ["\ue0b6", "\ue0b4"] : ["\u25d6", "\u25d7"];
+  return config.appearance.icons === "nerd-font" ? ["\ue0b6", "\ue0b4"] : ["\u2590", "\u258c"];
 }
 
 /**
- * The ink and border of a fill's colour (`bg-accent/80 text-on-accent` → `text-accent/80`): a corner
- * drawn in the surface's own tone. Only the background counts; a tone's own ink is the content's.
+ * The ink of a colour class list (`bg-accent/80 text-on-accent` → `text-accent/80`): an edge drawn in
+ * the surface's own tone. Only the `from` colour counts; a tone's own ink is the content's.
  */
-const recolour = (fill: string, to: string): string =>
-  fill
+const recolour = (classes: string, from: "bg-" | "border-"): string =>
+  classes
     .split(/\s+/u)
-    .filter((token) => token.startsWith("bg-"))
-    .map((token) => `${to}${token.slice(3)}`)
+    .filter((token) => token.startsWith(from))
+    .map((token) => `text-${token.slice(from.length)}`)
     .join(" ");
-const ink = (fill: string): string => recolour(fill, "text-");
-const line = (fill: string): string => recolour(fill, "border-");
+const ink = (fill: string): string => recolour(fill, "bg-");
 
 /**
  * One cell less of each side padding a control takes: the cell a cap or a corner takes instead, so
@@ -136,9 +137,10 @@ const EDGE_BORDER: Readonly<Record<Edges, string>> = {
 };
 
 /**
- * A filled box with rounded corners on both routes. With graphics the fill takes `radius`; on cells it
- * is wrapped in a one-cell rounded border of its own colour, which takes the place of one cell of
- * padding (`pad` with graphics, `cellPad` inside the border) so the layout stays the same.
+ * A filled box with rounded corners on both routes. With graphics the fill takes `radius`. On cells
+ * half blocks in the fill's colour draw its edges (▄ ▐ ▌ ▀) and its corner cells stay blank, which
+ * reads as rounding; the edge takes the place of one cell of padding (`pad` with graphics, `cellPad`
+ * inside the edge) so the layout stays the same.
  * `frame` sizes and places the whole box; `className` lays out its content.
  */
 export function Rounded({
@@ -155,7 +157,7 @@ export function Rounded({
 }: Omit<JSX.IntrinsicElements["div"], "className" | "children"> & {
   readonly fill: string;
   readonly radius: string;
-  /** A border colour the box draws on both routes (`border-accent`): on cells it is the corner border. */
+  /** A border colour the box draws on both routes (`border-accent`): on cells it colours the edges. */
   readonly outline?: string;
   readonly frame?: string;
   readonly className?: string;
@@ -168,24 +170,81 @@ export function Rounded({
   readonly children: ReactNode;
 }): ReactElement {
   const cells = useCellCorners();
-  const border = outline === undefined ? "" : `${EDGE_BORDER[edges]} ${outline}`;
+  // The edges draw as many half blocks as the box is wide and tall, known once it is placed.
+  const [size, setSize] = useState({ width: 0, height: 0 });
   // A square box (a full-screen sheet) has no corners to draw; a box with no fill (a quiet control at rest) has none to show.
-  if (!cells || (radius === "" && edges === "all") || fill === "")
-    return (
-      <div {...box} className={`${fill} ${radius} ${border} ${pad} ${frame} ${className}`}>
-        {children}
-      </div>
-    );
+  const edged = cells && !(radius === "" && edges === "all") && fill !== "";
   // Sizing in `className` (`flex-1 min-h-0`, `w-[40ch]`) places the whole box, not its content.
   const tokens = className.split(/\s+/u);
   const sizing = tokens.filter((token) => SIZING.test(token)).join(" ");
   const layout = tokens.filter((token) => !SIZING.test(token)).join(" ");
+  const top = edged && (edges === "all" || edges === "top");
+  const bottom = edged && (edges === "all" || edges === "bottom");
+  // The edges draw in the outline's colour when there is one (a chosen card), else the fill's.
+  const edge = outline === undefined ? ink(fill) : recolour(outline, "border-");
+  const border = outline === undefined ? "" : `${EDGE_BORDER[edges]} ${outline}`;
+  const across = Math.max(0, size.width - 2);
+  const down = Math.max(0, size.height - (top ? 1 : 0) - (bottom ? 1 : 0));
+  const place = (event: DirectLayoutEvent): void => {
+    box.onLayoutChange?.(event);
+    const { width, height } = event.rect;
+    setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+  };
+  // Both routes keep one element tree, so a hover or selection that adds or drops the fill (and the
+  // edges with it) never remounts the content and loses its focus or state.
   return (
     <div
       {...box}
-      className={`flex flex-col ${EDGE_BORDER[edges]} ${outline ?? line(fill)} ${radius} ${frame} ${sizing}`}
+      {...(edged ? { onLayoutChange: place } : {})}
+      className={`flex flex-col ${edged ? "" : `${fill} ${radius} ${border} ${pad}`} ${frame} ${sizing}`}
     >
-      <div className={`flex-auto min-h-0 ${fill} ${cellPad} ${layout}`}>{children}</div>
+      {top ? <EdgeRow ink={edge} glyph="▄" run={across} /> : null}
+      <div className="flex flex-row flex-auto min-h-0">
+        {edged ? <EdgeSide ink={edge} glyph="▐" run={down} /> : null}
+        <div className={`flex-auto min-h-0 min-w-0 ${edged ? `${fill} ${cellPad}` : ""} ${layout}`}>
+          {children}
+        </div>
+        {edged ? <EdgeSide ink={edge} glyph="▌" run={down} /> : null}
+      </div>
+      {bottom ? <EdgeRow ink={edge} glyph="▀" run={across} /> : null}
+    </div>
+  );
+}
+
+/** A top or bottom edge: a half block along the side, blank corner cells that read as the rounding. */
+function EdgeRow({
+  ink: tone,
+  glyph,
+  run,
+}: {
+  readonly ink: string;
+  readonly glyph: string;
+  readonly run: number;
+}): ReactElement {
+  return (
+    <div className={`flex flex-row h-1 shrink-0 ${tone}`}>
+      <span className="shrink-0"> </span>
+      <div className="relative flex-1 min-w-0 h-1 overflow-hidden">
+        <div className="absolute inset-0">{glyph.repeat(run)}</div>
+      </div>
+      <span className="shrink-0"> </span>
+    </div>
+  );
+}
+
+/** A left or right edge: a half block on every row, as tall as the content. */
+function EdgeSide({
+  ink: tone,
+  glyph,
+  run,
+}: {
+  readonly ink: string;
+  readonly glyph: string;
+  readonly run: number;
+}): ReactElement {
+  return (
+    <div className={`relative w-[1ch] shrink-0 self-stretch overflow-hidden ${tone}`}>
+      <div className="absolute inset-0">{glyph.repeat(run)}</div>
     </div>
   );
 }

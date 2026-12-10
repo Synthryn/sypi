@@ -211,7 +211,7 @@ export function ChoiceControl({
       <Rounded
         fill="bg-raised"
         radius="rounded-card"
-        // The border is always there so focusing never moves the list; on cells it is the rounded corner.
+        // The border is always there so focusing never moves the list; on cells the focus ring colours the edges.
         {...(focused && !disabled
           ? { outline: "border-ring" }
           : cells

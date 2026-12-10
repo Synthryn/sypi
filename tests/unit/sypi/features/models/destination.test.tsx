@@ -14,7 +14,7 @@ describe("model switch to another account", () => {
     const { source, m } = await open();
     await m.keys("alpha{Enter}");
     expect(m.frame()).toContain("History goes to another account");
-    const flat = m.frame().replace(/\s+/gu, " ");
+    const flat = m.frame().replace(/[\s▐▌│]+/gu, " ");
     expect(flat).toContain(
       "sent to Alpha / default / Alpha One instead of Groq / default / Groq Large",
     );

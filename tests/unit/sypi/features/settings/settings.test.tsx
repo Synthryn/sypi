@@ -37,7 +37,7 @@ describe("settings page", () => {
     await m.open();
     await m.view.user.press(m.view.getByText("Keys"));
     await m.settle();
-    await m.view.user.press(m.view.getByText(/^◖?ctrl\+q◗?$/u));
+    await m.view.user.press(m.view.getByText(/^▐?ctrl\+q▌?$/u));
     await m.settle();
     await m.keys("{Escape}");
     expect(m.frame()).toContain("TRANSCRIPT");
@@ -82,12 +82,12 @@ describe("settings page", () => {
     await vi.waitFor(
       async () => {
         await m.settle();
-        expect(m.frame()).toMatch(/\bno cap\s*◗?\n/u);
+        expect(m.frame()).toMatch(/\bno cap\s*▌?\n/u);
       },
       { timeout: 10_000 },
     );
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toMatch(/\s1\s*◗?\n/u);
+    expect(m.frame()).toMatch(/\s1\s*▌?\n/u);
     await m.keys("{Escape}");
     await m.keys(CTRL_S);
     expect(m.read("global")).toMatch(/maxInFlightByProvider[^\n]*\n?[^\n]*= 1/u);

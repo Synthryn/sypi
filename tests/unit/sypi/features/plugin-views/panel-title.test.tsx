@@ -39,7 +39,7 @@ describe("a panel header on a phone-width screen", () => {
     // The fold and close buttons share the first row with the title's first words.
     const words = m.view
       .frame()
-      .replace(/[⌄✕│╭╮╰╯─◖◗]/gu, " ")
+      .replace(/[⌄✕│╭╮╰╯─▐▌]/gu, " ")
       .replace(/\s+/gu, " ");
     expect(words).toContain("Weekly dependency update report for every workspace package");
   });
