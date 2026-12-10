@@ -27,6 +27,7 @@ const SCROLL_IDS: ReadonlySet<string> = new Set(Object.values(SCROLL_ACTIONS));
 /** Chords the text field would read as caret moves (Ctrl+B is "left"): these actions are taken before it. */
 const CHORD_IDS: ReadonlySet<string> = new Set([
   ...Object.values(SCROLL_ACTIONS),
+  "palette.open",
   "sidebar.left.toggle",
   "sidebar.right.toggle",
   COMPOSER_INTERRUPT,

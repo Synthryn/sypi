@@ -88,6 +88,10 @@ describe("scroll keys reach the conversation from the composer", () => {
     expect(composerKey(key("PageDown"), view)).toBe("transcript.pageDown");
   });
 
+  it("Ctrl+K opens the palette instead of cutting to the end of the line", () => {
+    expect(composerKey(key("k", "control"), view)).toBe("palette.open");
+  });
+
   it("Alt+Shift+Up scrolls instead of recalling history like Up", () => {
     expect(composerKey(key("ArrowUp", "alt", "shift"), view)).toBe("transcript.lineUp");
     expect(composerKey(key("ArrowDown", "shift", "alt"), view)).toBe("transcript.lineDown");
