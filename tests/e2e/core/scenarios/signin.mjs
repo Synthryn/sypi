@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { expect, highlightedRows } from "../lib/expect.mjs";
+import { startFakeKeyed } from "../lib/fake-keyed.mjs";
 
 /** The `state` the sign-in address carries: the preload makes every random byte 7. */
 export const STATE = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc";
@@ -14,6 +15,16 @@ export async function ready(t, opts) {
   await app.waitFor("Message SyPi", { timeoutMs: 30000 });
   await app.expectStable();
   return app;
+}
+
+/** Launches with the key check answered by a local fake, runs `body` on the app, and stops the fake. */
+export async function withKeyed(t, body) {
+  const fake = await startFakeKeyed();
+  try {
+    return await body(await ready(t, { env: fake.env }));
+  } finally {
+    fake.close();
+  }
 }
 
 /** Types a slash command into the composer and runs it. */
@@ -165,42 +176,62 @@ export default [
     area: "signin",
     title:
       "/login with an API-key provider: visible key box, masked paste, empty-key error, success state with Continue",
-    async run(t) {
-      const app = await ready(t);
-      await command(app, "/login");
-      await t.step("provider list is up with a search box", () => app.waitFor("Search providers"));
-      await typeInto(app, "xai");
-      await app.waitFor("xAI");
-      await app.press("Down", "Enter");
-      await t.step("the form asks for a key in a visible box", async () => {
-        await app.waitFor("API key");
-        await app.waitFor("Save key");
-        const screen = await app.screen();
-        const label = (await app.find("API key"))[0];
-        const box = screen.text.slice(label.row + 1, label.row + 4).join("\n");
-        expect(/[╭│]/u.test(box), `no text-box border under the API key label:\n${box}`);
-      });
-      await t.step("saving an empty key says what is wrong", async () => {
-        await app.clickId("login-save");
-        await app.waitFor(/Enter the key/u);
-      });
-      await t.step("a clicked key field takes a bracketed paste, masked", async () => {
-        const label = (await app.find("API key"))[0];
-        await app.clickId("login-field-key");
-        await app.paste("sk-pasted-secret");
-        await app.waitFor(/\*{6,}/u, { timeoutMs: 5000 });
-        const text = await textOf(app);
-        expect(!text.includes("sk-pasted-secret"), "the key is shown in the clear");
-        expect(label !== undefined, "label vanished");
-      });
-      await t.step("Save key ends on a success state with Continue", async () => {
-        await app.clickId("login-save");
-        await app.waitFor(/Signed in to xAI/u, { timeoutMs: 20000 });
-        await app.waitFor("Continue");
-        await app.waitFor("Close");
-        expect(!(await textOf(app)).includes("sk-pasted-secret"), "key leaked onto the screen");
-      });
-    },
+    run: (t) =>
+      withKeyed(t, async (app) => {
+        await command(app, "/login");
+        await t.step("provider list is up with a search box", () =>
+          app.waitFor("Search providers"),
+        );
+        await typeInto(app, "xai");
+        await app.waitFor("xAI");
+        await app.press("Down", "Enter");
+        await t.step("the form asks for a key in a visible box", async () => {
+          await app.waitFor("API key");
+          await app.waitFor("Save key");
+          const screen = await app.screen();
+          const label = (await app.find("API key"))[0];
+          const box = screen.text.slice(label.row + 1, label.row + 4).join("\n");
+          expect(/[╭│]/u.test(box), `no text-box border under the API key label:\n${box}`);
+        });
+        await t.step("saving an empty key says what is wrong", async () => {
+          await app.clickId("login-save");
+          await app.waitFor(/Enter the key/u);
+        });
+        await t.step("a key the provider refuses is not saved and says why", async () => {
+          await app.clickId("login-field-key");
+          await app.paste("sk-bad");
+          await app.waitFor(/\*{6}/u);
+          await app.clickId("login-save");
+          await app.waitFor(/rejected the key \(HTTP 401\)/u, { timeoutMs: 20000 });
+          expect(!/Signed in to/u.test(await textOf(app)), "a refused key signed in");
+          await app.press(
+            "Backspace",
+            "Backspace",
+            "Backspace",
+            "Backspace",
+            "Backspace",
+            "Backspace",
+          );
+          await app.waitGone(/\*{4}/u);
+        });
+        await t.step("a clicked key field takes a bracketed paste, masked", async () => {
+          const label = (await app.find("API key"))[0];
+          await app.clickId("login-field-key");
+          await app.paste("sk-pasted-secret");
+          await app.waitFor(/\*{6,}/u, { timeoutMs: 5000 });
+          const text = await textOf(app);
+          expect(!text.includes("sk-pasted-secret"), "the key is shown in the clear");
+          expect(label !== undefined, "label vanished");
+        });
+        await t.step("Save key ends on a success state with Continue", async () => {
+          await app.clickId("login-save");
+          await app.waitFor(/Signed in to xAI/u, { timeoutMs: 20000 });
+          await app.waitFor("Continue");
+          await app.waitFor("Start on a model");
+          await app.waitId("login-listed-e2e-model-one");
+          expect(!(await textOf(app)).includes("sk-pasted-secret"), "key leaked onto the screen");
+        });
+      }),
   },
   {
     id: "signin.custom-endpoint",
@@ -306,33 +337,37 @@ export default [
     id: "signin.login-multiple",
     area: "signin",
     title:
-      "Continue after a sign-in returns to the provider list and a second provider can be signed in",
-    async run(t) {
-      const app = await ready(t);
-      await t.step("sign in to xAI", () => signInKey(app, "xAI", "xai"));
-      await t.step("Continue returns to the provider list", async () => {
-        await app.clickId("login-continue");
-        await app.waitFor("Search providers");
-        await app.waitFor(/Sign out of xAI/u);
-      });
-      await t.step("sign in to a second provider in the same pass", async () => {
-        await typeInto(app, "deepseek");
-        await app.waitFor("DeepSeek");
-        await app.press("Down", "Enter");
-        await app.waitFor("Save key");
-        await typeInto(app, "sk-second");
-        await app.waitFor(/\*{4}/u);
-        await app.press("Enter");
-        await app.waitFor(/Signed in to DeepSeek/u, { timeoutMs: 20000 });
-        await app.clickId("login-continue");
-        await app.waitFor("Search providers");
-        const text = await textOf(app);
-        expect(
-          /Sign out of xAI/u.test(text) && /Sign out of DeepSeek/u.test(text),
-          "both accounts should be listed as signed in",
+      "Continue after a sign-in closes the sheet, and /login again signs in a second provider next to the first",
+    run: (t) =>
+      withKeyed(t, async (app) => {
+        await t.step("sign in to xAI", () =>
+          signInKey(app, "xAI", "xai", undefined, "provider-row-xai:api-key"),
         );
-      });
-    },
+        await t.step("Continue closes the sheet and /login lists the account", async () => {
+          await app.clickId("login-continue");
+          await app.waitGone("Signed in to");
+          await app.waitFor("Message SyPi");
+          await command(app, "/login");
+          await app.waitFor("Search providers");
+          await app.waitFor(/Sign out of xAI/u);
+        });
+        await t.step("sign in to a second provider", async () => {
+          await typeInto(app, "deepseek");
+          await app.waitFor("DeepSeek");
+          await app.press("Down", "Enter");
+          await app.waitFor("Save key");
+          await typeInto(app, "sk-second");
+          await app.waitFor(/\*{4}/u);
+          await app.press("Enter");
+          await app.waitFor(/Signed in to DeepSeek/u, { timeoutMs: 20000 });
+          await app.clickId("login-continue");
+          await app.waitFor("Message SyPi");
+          await command(app, "/login");
+          await app.waitFor("Search providers");
+          await app.waitId("provider-signout-xai:api-key:xai");
+          await app.waitId("provider-signout-deepseek:api-key:deepseek");
+        });
+      }),
   },
   {
     id: "signin.provider-list",
@@ -386,68 +421,57 @@ export default [
     id: "signin.logout",
     area: "signin",
     title: "/logout and /signout list signed-in accounts and signing out removes the account",
-    async run(t) {
-      const app = await ready(t);
-      await t.step("sign in to xAI, then close", async () => {
-        await signInKey(app, "xAI", "xai", undefined, "provider-row-xai:api-key");
-        await app.clickId("login-close");
-        await app.waitFor("Message SyPi");
-      });
-      await t.step("/logout lists the account to sign out of", async () => {
-        await command(app, "/logout");
-        await app.waitFor(/Sign out of xAI/u);
-      });
-      await t.step("choosing it signs out", async () => {
-        await app.clickId("provider-signout-xai:api-key:default");
-        await app.waitFor(/Signed out/u, { timeoutMs: 20000 });
-      });
-      await t.step("the alias /signout opens the same list", async () => {
-        await app.clickId("login-close");
-        await app.waitFor("Message SyPi");
-        await command(app, "/signout");
-        await app.waitFor("Search providers");
-        expect(!/Sign out of xAI/u.test(await textOf(app)), "xAI is still signed in");
-      });
-    },
+    run: (t) =>
+      withKeyed(t, async (app) => {
+        await t.step("sign in to xAI, then close", async () => {
+          await signInKey(app, "xAI", "xai", undefined, "provider-row-xai:api-key");
+          await app.clickId("modal-close");
+          await app.waitFor("Message SyPi");
+        });
+        await t.step("/logout lists the account to sign out of", async () => {
+          await command(app, "/logout");
+          await app.waitFor(/Sign out of xAI/u);
+        });
+        await t.step("choosing it signs out", async () => {
+          await app.clickId("provider-signout-xai:api-key:xai");
+          await app.waitFor(/Signed out/u, { timeoutMs: 20000 });
+        });
+        await t.step("the alias /signout opens the same list", async () => {
+          await app.clickId("modal-close");
+          await app.waitFor("Message SyPi");
+          await command(app, "/signout");
+          await app.waitFor("Search providers");
+          expect(!/Sign out of xAI/u.test(await textOf(app)), "xAI is still signed in");
+        });
+      }),
   },
   {
     id: "signin.account-model",
     area: "signin",
-    title:
-      "Form fields: a clicked account box shows what is typed, the model comes from a list, the account name never takes the model",
+    title: "Form fields: the sign-in form has no account-name box, and its model comes from a list",
     async run(t) {
       const fake = await startFakeAnthropic(t);
       try {
         const app = await ready(t, { env: fake.env });
         await openAnthropicForm(app);
-        await t.step("typing into the clicked account box shows the text there", async () => {
-          await app.clickId("login-field-account");
-          await app.type("work");
-          await app.waitFor(/work/u, { timeoutMs: 5000 });
-          const row = (await app.find("work"))[0].row;
-          const label = (await app.find("Account name"))[0].row;
-          expect(
-            row > label && row - label < 5,
-            `typed text (row ${row}) is not under the Account name label (row ${label})`,
-          );
-        });
+        await t.step(
+          "the form names no account: the account takes its provider's name",
+          async () => {
+            await app.waitIdGone("login-field-account");
+            expect(!(await textOf(app)).includes("Account name"), "an Account name box is shown");
+          },
+        );
         await t.step("the model button opens a list, not a free-text box", async () => {
           await app.clickId("login-model");
           await app.waitFor("Choose a model");
           await app.waitFor("Claude Opus 4.6");
         });
-        await t.step(
-          "picking a model returns to the form showing it, account name unchanged",
-          async () => {
-            await app.clickId("login-model-row-claude-opus-4-6");
-            await app.waitFor("Start sign-in");
-            const text = await textOf(app);
-            expect(text.includes("Claude Opus 4.6"), "the form does not show the chosen model");
-            const acct = (await app.find("Account name"))[0].row;
-            const block = (await app.screen()).text.slice(acct, acct + 5).join("\n");
-            expect(/work/u.test(block) && !/Opus/u.test(block), `account name block:\n${block}`);
-          },
-        );
+        await t.step("picking a model returns to the form showing it", async () => {
+          await app.clickId("login-model-row-claude-opus-4-6");
+          await app.waitFor("Start sign-in");
+          const text = await textOf(app);
+          expect(text.includes("Claude Opus 4.6"), "the form does not show the chosen model");
+        });
       } finally {
         fake.close();
       }

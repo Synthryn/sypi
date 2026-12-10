@@ -205,7 +205,7 @@
       "id": "signin.account-model",
       "area": "signin",
       "kind": "core",
-      "title": "Account name and model choice step",
+      "title": "Sign-in form: no account-name box, model chosen from a list",
       "source": "apps/sypi/src/features/models",
       "scenarios": ["signin.account-model"]
     },

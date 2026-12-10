@@ -56,6 +56,22 @@ async function buttonsInside(app, ids) {
   for (const id of ids) expectInside(await app.boundsOf(id), size, id);
 }
 
+/**
+ * The release details scroll inside the install card (the warning and the choice stay in view), so
+ * wheel through them and gather what each stop shows; fails naming the first part never shown.
+ */
+async function scrolledText(app, parts) {
+  const label = /Version|Downloaded from|Size|SHA-256|Verification|Location|Runs|License/u;
+  let seen = await textOf(app);
+  for (let stops = 0; stops < 30 && !parts.every((part) => seen.includes(part)); stops += 1) {
+    await app.scroll(label, "down", 3);
+    await app.expectStable();
+    seen += `\n${await textOf(app)}`;
+  }
+  for (const part of parts) expect(seen.includes(part), `the install card lacks ${part}:\n${seen}`);
+  return seen;
+}
+
 export default [
   {
     id: "walk.onboarding-arrows",
@@ -186,9 +202,7 @@ export default [
         await app.clickId("login-start");
         await app.waitFor("1.2.3", { timeoutMs: 20000 });
         await app.expectStable();
-        const text = await textOf(app);
-        for (const part of ["dl.google.com", "70.0 MiB", "abababab", "--acp"])
-          expect(text.includes(part), `the install card lacks ${part}:\n${text}`);
+        await scrolledText(app, ["dl.google.com", "70.0 MiB", "abababab", "--acp"]);
         await buttonsInside(app, ["login-install-approve", "login-install-cancel"]);
       });
       await t.step("Cancel downloads nothing and returns to the form", async () => {
