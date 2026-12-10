@@ -114,7 +114,7 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
   ],
   grantsHints: [
     "Permissions hints",
-    "↑↓ move  Space choose  c allow  d details",
+    "↑↓ move  Space choose  Esc skip all",
     "Keys line of the permissions step.",
   ],
   grantsCustomize: [
@@ -171,8 +171,23 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
     "Show details",
     "Opens the exact rules behind the permissions.",
   ],
+  grantsShowDetailsKeyed: [
+    "Show details button with its key",
+    "Show details (d)",
+    "Show details on a keyboard, naming the key that presses it.",
+  ],
   grantsHideDetails: ["Hide details button", "Hide details", "Closes the exact rules."],
+  grantsHideDetailsKeyed: [
+    "Hide details button with its key",
+    "Hide details (d)",
+    "Hide details on a keyboard, naming the key that presses it.",
+  ],
   grantsConfirm: ["Allow button", "Allow these", "Allows what the chosen preset lists."],
+  grantsConfirmKeyed: [
+    "Allow button with its key",
+    "Allow these (c)",
+    "Allow these on a keyboard, naming the key that presses it.",
+  ],
   grantsConfirmed: [
     "Allowed text",
     "{starter} allowed. Change or take it back in Profiles.",
@@ -220,7 +235,7 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
   importClosed: ["Closed folder mark", "\u25b8", "Marks a closed folder of the import tree."],
   importHints: [
     "Import key hints",
-    "\u2191\u2193 move  \u2190\u2192 open  Space pick",
+    "\u2191\u2193\u2190\u2192 browse  Space pick  Esc skip all",
     "Hint line of the import step.",
   ],
   importPreviewHints: [

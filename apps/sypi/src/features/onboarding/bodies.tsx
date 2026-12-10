@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, type ReactElement } from "react";
-import type { DirectHandle } from "sytui";
+import { useRenderContext, type DirectHandle } from "sytui";
 import { Reveal } from "../../ui/page-focus.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useStore } from "../../state/store.ts";
@@ -27,6 +27,8 @@ export function GrantsBody({
   const { on } = useStore(page.tools.state, (s) => s);
   const rows = page.permRows();
   const reveal = useContext(Reveal);
+  // A keyboard presses these with c and d, which the labels name; a phone taps them.
+  const keyed = useRenderContext().viewport.columns >= config.responsive.narrowColumns;
   const details = useRef<DirectHandle>(null);
   // Opened details sit below the fold in a short window: scroll them into view.
   useEffect(() => {
@@ -129,7 +131,7 @@ export function GrantsBody({
               testId="onboarding-grants-confirm"
               size="compact"
               variant="primary"
-              label={text["grantsConfirm"] ?? ""}
+              label={text[keyed ? "grantsConfirmKeyed" : "grantsConfirm"] ?? ""}
               onPress={() => void page.confirmStarter()}
             />
           )}
@@ -138,7 +140,9 @@ export function GrantsBody({
               testId="onboarding-grants-details"
               size="compact"
               variant="quiet"
-              label={(flow.details ? text["grantsHideDetails"] : text["grantsShowDetails"]) ?? ""}
+              label={
+                text[`grants${flow.details ? "Hide" : "Show"}Details${keyed ? "Keyed" : ""}`] ?? ""
+              }
               onPress={() => page.toggleDetails()}
             />
           )}

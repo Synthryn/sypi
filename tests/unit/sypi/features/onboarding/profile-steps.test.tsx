@@ -56,6 +56,39 @@ describe("onboarding starter and permissions", () => {
     expect(after.ok && after.view.grants.map((g) => g.source)).toEqual(["starter", "starter"]);
   });
 
+  it("in a 150-column window the import and permissions hints keep every key and Esc, and the buttons name c and d", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 150,
+      rows: 44,
+    });
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 1);
+    await until(m, "Bring your settings");
+    expect(m.frame()).toContain(
+      "\u2191\u2193\u2190\u2192 browse \u00b7 Space pick \u00b7 Esc skip all",
+    );
+    await forward(m, 2);
+    await until(m, "Allow these (c)");
+    expect(m.frame()).toContain("\u2191\u2193 move \u00b7 Space choose \u00b7 Esc skip all");
+    expect(m.frame()).toContain("Show details (d)");
+    await m.keys("d");
+    expect(m.frame()).toContain("Hide details (d)");
+  });
+
+  it("on a phone the permissions buttons drop the key names", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 45,
+      rows: 60,
+    });
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 3);
+    await until(m, "Allow these");
+    expect(m.frame()).not.toContain("(c)");
+    expect(m.frame()).not.toContain("(d)");
+  });
+
   it("another preset replaces the unallowed starter profile, so the step offers what was chosen last", async () => {
     const m = await mountOnboarding(freshRoot());
     await forward(m, 1);
