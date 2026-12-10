@@ -72,6 +72,12 @@ const START: BundlesState = {
   confirming: undefined,
 };
 
+/** What a review shows the person: the archive, anything downloaded, the version replaced and the package. */
+function disclosure(review: ExtensionReview): string {
+  const { fetch, installedVersion, details } = review;
+  return JSON.stringify([fetch?.sha256, fetch?.downloads, installedVersion, details]);
+}
+
 /** How much of a bundle is installed: all, some (`done` of `total`) or none. */
 export function bundleCoverage(
   bundle: ExtensionBundle,
@@ -176,13 +182,22 @@ export function createBundles(
       patch({ busy: true });
       const done: string[] = [];
       const failed: BundleFailure[] = [...review.failures];
-      for (const { token, details } of review.reviews) {
+      // Each install changes the installed set, which voids every review still open, so each
+      // package is read again just before its install and goes in only if it discloses what was shown.
+      for (const shown of review.reviews) {
+        const { id } = shown.details;
         try {
-          const result = await source.install(token);
-          if (result.ok) done.push(details.id);
-          else failed.push({ id: details.id, reason: result.reason ?? "the runtime refused" });
+          const fresh = await source.review(shown.target);
+          if (!fresh.ok) failed.push({ id, reason: fresh.reason });
+          else if (disclosure(fresh.review) !== disclosure(shown))
+            failed.push({ id, reason: "changed since you reviewed it; review it again" });
+          else {
+            const result = await source.install(fresh.review.token);
+            if (result.ok) done.push(id);
+            else failed.push({ id, reason: result.reason ?? "the runtime refused" });
+          }
         } catch (error) {
-          failed.push({ id: details.id, reason: reasonOf(error) });
+          failed.push({ id, reason: reasonOf(error) });
         }
       }
       await settled(

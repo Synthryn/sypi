@@ -83,11 +83,25 @@ async function mount(
   return { ...m, press, tap };
 }
 
+/** The nth place a word is drawn, as a press target: each card has its own Review button. */
+const drawnAt = (frame: string, word: string, nth: number) => {
+  const spots = frame
+    .split("\n")
+    .flatMap((line, row) =>
+      [...line.matchAll(new RegExp(word, "gu"))].map((hit) => ({ row, column: hit.index })),
+    );
+  const spot = spots[nth];
+  if (spot === undefined) throw new Error(`no ${word} #${nth} in\n${frame}`);
+  return { nodeId: null, role: null, name: null, text: word, ...spot };
+};
+
 describe("extension manager bundles tab", () => {
   it("lists the bundles with their plugins, installs several through one review and then marks them installed", async () => {
     const from = source();
     const m = await mount(from);
     expect(m.view.frame()).toContain("First kit");
+    expect(m.view.frame()).not.toContain("b, c");
+    await m.view.user.press(drawnAt(m.view.frame(), "Review", 1));
     expect(m.view.frame()).toContain("b, c");
     await m.tap(/First kit/u);
     await m.tap(/Second kit/u);
@@ -121,6 +135,54 @@ describe("extension manager bundles tab", () => {
     await m.press(/^Install 2 plugins$/u);
     expect(m.view.frame()).toContain("Installed 1 of 2 plugins");
     expect(m.view.frame()).toContain("no space");
+  });
+
+  it("installs every reviewed plugin when each install voids the other open reviews", async () => {
+    const base = source();
+    const open = new Set<string>();
+    // As the runtime does: any install changes the installed set, so no older review stays usable.
+    const strict: ExtensionsSource = {
+      ...base,
+      review: async (target) => {
+        const result = await base.review(target);
+        if (result.ok) open.add(result.review.token);
+        return result;
+      },
+      install: async (token) => {
+        if (!open.has(token)) return { ok: false, reason: "installed graph changed; review again" };
+        open.clear();
+        return base.install(token);
+      },
+    };
+    const bundles = createBundles(strict, { confirmRemove: () => false });
+    await bundles.load();
+    bundles.toggle("one");
+    bundles.toggle("two");
+    await bundles.reviewChosen();
+    await bundles.installReviewed();
+    expect(await ids(strict)).toEqual(["a", "b", "c"]);
+    expect(bundles.state.get().outcome?.failed).toEqual([]);
+  });
+
+  it("does not install a plugin that changed after it was reviewed", async () => {
+    const base = source();
+    let reads = 0;
+    const changing: ExtensionsSource = {
+      ...base,
+      review: async (target) => {
+        const result = await base.review(target);
+        if (!result.ok || result.review.details.id !== "b" || reads++ === 0) return result;
+        const details = { ...result.review.details, version: "2.0.0" };
+        return { ...result, review: { ...result.review, details } };
+      },
+    };
+    const bundles = createBundles(changing, { confirmRemove: () => false });
+    await bundles.load();
+    bundles.toggle("one");
+    await bundles.reviewChosen();
+    await bundles.installReviewed();
+    expect(await ids(changing)).toEqual(["a"]);
+    expect(bundles.state.get().outcome?.failed.map(({ id }) => id)).toEqual(["b"]);
   });
 
   it("removes a bundle only after a yes", async () => {

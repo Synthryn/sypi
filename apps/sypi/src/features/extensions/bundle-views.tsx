@@ -1,12 +1,14 @@
-import { useContext, useEffect, useRef, type ReactElement } from "react";
+import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
 import type { DirectHandle } from "sytui";
 import type { ExtensionBundle } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
 import { bundleCoverage, missingPlugins, type BundleOutcome, type Bundles } from "./bundles.ts";
 import { Button } from "../../ui/button.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
+import { BundleMarker, BundleRemoveRow, IconTile } from "./bundle-card-parts.tsx";
 import { Heading, Row } from "./kit.tsx";
 import { ReviewBody } from "./review.tsx";
 import { fill } from "../../text/template.ts";
@@ -26,7 +28,6 @@ function BundleCard({
   confirming,
   removable,
   compact,
-  slim,
 }: {
   readonly bundle: ExtensionBundle;
   readonly bundles: Bundles;
@@ -36,117 +37,79 @@ function BundleCard({
   readonly confirming: boolean;
   /** The Remove button shows on a bundle that has anything installed. */
   readonly removable: boolean;
-  /** One row inside the card, for a short screen: the description moves under the list. */
+  /** One row inside the card, for a short screen. */
   readonly compact: boolean;
-  /** A narrow card: a slimmer icon column leaves the width to the words. */
-  readonly slim: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     if (focused && node.current !== null) reveal(node.current);
   }, [focused, reveal]);
   const { done, total } = bundleCoverage(bundle, installed);
-  const ring = chosen ? "bg-selected" : "bg-surface";
-  const ringed = focused ? "ring-2 ring-ring" : "";
-  const marker =
-    done === total ? (
-      <Chip tone="success" text={text["bundleInstalled"] ?? ""} />
-    ) : done > 0 ? (
-      <Chip tone="warning" text={fill(text["bundlePartial"] ?? "", { done, total })} />
-    ) : (
-      <span className={chosen ? "text-accent" : "text-subtle"}>
-        {chosen ? text["optionOn"] : text["optionOff"]}
-      </span>
-    );
+  const glyph = bundleGlyph(text, bundle.icon);
+  const count = fill(text["bundleCount"] ?? "", { count: total });
+  const review = (
+    <Button
+      testId={`bundle-plugins-${bundle.id}`}
+      size="compact"
+      variant="secondary"
+      label={(open ? text["bundleHidePlugins"] : text["bundleShowPlugins"]) ?? ""}
+      onPress={() => setOpen((was) => !was)}
+    />
+  );
   const title = (
     <span
-      className={`flex-1 min-w-0 ${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}
+      className={`flex-1 min-w-0 truncate ${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}
     >
       {bundle.title}
     </span>
   );
-  const count = fill(text["bundleCount"] ?? "", { count: total });
   return (
-    <div
+    <Rounded
       ref={node}
       data-testid={`bundle-card-${bundle.id}`}
-      className={`flex flex-col flex-1 min-w-0 px-2 ${compact ? "" : "py-row-1"} ${ring} ${ringed} rounded-card`}
+      fill={chosen ? "bg-selected" : "bg-surface"}
+      outline={focused ? "border-ring" : chosen ? "border-accent" : "border-border"}
+      radius="rounded-card"
+      pad={compact ? "px-2" : "px-2 py-row-1"}
+      cellPad={compact ? "px-1" : "px-1"}
+      className="flex flex-col flex-1 min-w-0 gap-1"
       onClick={() => {
         bundles.toggle(bundle.id);
         refocus();
       }}
     >
-      <div className={`flex flex-row ${compact ? "items-center" : "items-start"} gap-2`}>
-        <div
-          className={`flex flex-col items-center justify-center shrink-0 text-accent`}
-          style={{
-            width: compact ? "4rem" : slim ? "2rem" : "6rem",
-            height: compact ? "1rem" : "3rem",
-          }}
-        >
-          <span className={theme.typography.strong}>{bundleGlyph(text, bundle.icon)}</span>
+      {compact ? (
+        <div className="flex flex-row items-center gap-2">
+          <span className={`w-[2ch] shrink-0 text-accent ${theme.typography.strong}`}>{glyph}</span>
+          {title}
+          <span className="text-subtle shrink-0">{count}</span>
+          {review}
+          <BundleMarker done={done} total={total} chosen={chosen} />
         </div>
-        {compact ? (
-          <>
-            {title}
-            <span className="text-subtle shrink-0">{count}</span>
-            {marker}
-          </>
-        ) : (
+      ) : (
+        <div className="flex flex-row items-center gap-2">
+          <IconTile glyph={glyph} chosen={chosen} />
           <div className="flex flex-col flex-1 min-w-0">
             <div className="flex flex-row items-center gap-2">
               {title}
-              {marker}
+              <BundleMarker done={done} total={total} chosen={chosen} />
             </div>
-            <span className="text-ink">{bundle.description}</span>
-            <span className="text-subtle break-words">
-              {count}
-              {" \u00b7 "}
-              {bundle.plugins.join(", ")}
-            </span>
+            <span className="text-subtle truncate">{bundle.description}</span>
+            <div className="flex flex-row items-center gap-2">
+              <span className="flex-1 min-w-0 text-ink truncate">{count}</span>
+              {review}
+            </div>
           </div>
-        )}
-      </div>
-      {removable && (
-        // The one action row, as on an extension card: its Remove is the same secondary button.
-        <div className="flex flex-col pt-row-1">
-          <Row>
-            {confirming ? (
-              <>
-                <span className="text-warning break-words">
-                  {fill(text["bundleRemoveQuestion"] ?? "", { title: bundle.title })}
-                </span>
-                <Button
-                  size="compact"
-                  variant="destructive"
-                  label={text["bundleRemoveYes"] ?? ""}
-                  onPress={() => void bundles.remove(bundle.id)}
-                />
-                <Button
-                  size="compact"
-                  variant="cancel"
-                  label={text["bundleBack"] ?? ""}
-                  onPress={bundles.cancelRemove}
-                />
-              </>
-            ) : (
-              <Button
-                size="compact"
-                variant="secondary"
-                icon="trash"
-                iconOnly={false}
-                label={text["bundleRemove"] ?? ""}
-                onPress={() => void bundles.remove(bundle.id)}
-              />
-            )}
-          </Row>
         </div>
       )}
-    </div>
+      {open && <span className="text-subtle break-words">{bundle.plugins.join(", ")}</span>}
+      {removable && <BundleRemoveRow bundle={bundle} bundles={bundles} confirming={confirming} />}
+    </Rounded>
   );
 }
 
@@ -194,7 +157,7 @@ export function BundleGrid({
   readonly removable?: boolean;
   readonly compact?: boolean;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const text = config.onboarding.text;
   const state = useStore(bundles.state, (s) => s);
   if (state.bundles.length === 0)
@@ -209,10 +172,9 @@ export function BundleGrid({
   const rows = Array.from({ length: Math.ceil(state.bundles.length / perRow) }, (_, at) =>
     state.bundles.slice(at * perRow, (at + 1) * perRow),
   );
-  const { gap } = theme.spacing[config.density];
+  // No gap: each card's rounded edge leaves half a row, so rows already sit one row apart.
   return (
-    // The extra bottom rows keep the last card whole when a wrapped description is measured short.
-    <div className={`flex flex-col pb-2 ${gap}`}>
+    <div className="flex flex-col">
       {rows.map((row) => (
         <div key={row.map(({ id }) => id).join()} className="flex flex-row">
           {row.map((bundle, at) => (
@@ -229,7 +191,6 @@ export function BundleGrid({
                 confirming={state.confirming === bundle.id}
                 removable={removable && bundleCoverage(bundle, state.installed).done > 0}
                 compact={compact}
-                slim={available < config.onboarding.bundleWideFrom * 0.75}
               />
             </div>
           ))}

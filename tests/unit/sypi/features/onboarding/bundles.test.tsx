@@ -38,19 +38,44 @@ const mount = (source: ExtensionsSource = bundleSource(), config = "[onboarding]
     rows: 120,
   });
 
+/** The nth place a word is drawn, as a press target: each card has its own Review button. */
+const drawnAt = (frame: string, word: string, nth: number) => {
+  const spots = frame
+    .split("\n")
+    .flatMap((line, row) =>
+      [...line.matchAll(new RegExp(word, "gu"))].map((hit) => ({ row, column: hit.index })),
+    );
+  const spot = spots[nth];
+  if (spot === undefined) throw new Error(`no ${word} #${nth} in\n${frame}`);
+  return { nodeId: null, role: null, name: null, text: word, ...spot };
+};
+
 describe("onboarding bundles step", () => {
-  it("offers each bundle as a card with what it installs, and several can be picked", async () => {
+  it("offers each bundle as a card with one line and a plugin count, and several can be picked", async () => {
     const m = await mount();
     await toBundles(m);
     const frame = m.frame();
     expect(frame).toContain("Quick-start bundles");
     expect(frame).toContain("Coding");
-    expect(frame).toContain("alpha, beta");
+    expect(frame).toContain("Everyday software work");
     expect(frame).toContain("Web");
-    expect(frame).toContain("beta, gamma");
+    expect(frame.match(/2 plugins/gu)?.length).toBe(2);
+    expect(frame).not.toContain("alpha, beta");
     await press(m, /Coding/u);
     await press(m, /Web/u);
     expect(m.view.frame().match(/\u25cf/gu)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("lists one bundle's plugins under its Review button without picking it, and hides them again", async () => {
+    const m = await mount();
+    await toBundles(m);
+    // The second card's button: Web.
+    await m.view.user.press(drawnAt(m.view.frame(), "Review", 1));
+    expect(m.frame()).toContain("beta, gamma");
+    expect(m.frame()).not.toContain("alpha, beta");
+    expect(m.frame()).not.toMatch(/Review \d+ plugins/u);
+    await m.view.user.press(drawnAt(m.view.frame(), "Hide", 0));
+    expect(m.frame()).not.toContain("beta, gamma");
   });
 
   it("lists every plugin of every picked bundle once in one review, then installs them all", async () => {

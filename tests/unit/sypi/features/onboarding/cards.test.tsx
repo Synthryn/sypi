@@ -27,7 +27,17 @@ describe("onboarding card", () => {
       const lines = m.frame().split("\n");
       const used = lines.flatMap((line, row) => (line.trim() === "" ? [] : [row]));
       const button = lines.findIndex((line) => /\b(Next|Finish)\b/u.test(line));
-      expect(button, `step ${step + 1}`).toBe(used.at(-1));
+      const last = used.at(-1) ?? -1;
+      // Below the button row only the button's own outline and the card's bottom edge: no empty
+      // card rows. A row is empty when nothing is drawn between the card's two side edges.
+      const below = lines.slice(button + 1, last).map((line) => line.trim().slice(1, -1).trim());
+      expect(button, `step ${step + 1}`).toBeGreaterThan(-1);
+      expect(below.length, `step ${step + 1}`).toBeLessThanOrEqual(1);
+      expect(
+        below.filter((inner) => inner === ""),
+        `step ${step + 1}`,
+      ).toEqual([]);
+      expect(lines[last]?.trim().startsWith("\u2570"), `step ${step + 1}`).toBe(true);
       spans.add(`${used[0]}-${used.at(-1)}`);
       await m.keys("{ArrowRight}");
     }

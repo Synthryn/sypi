@@ -1,7 +1,15 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { c } from "tar";
@@ -10,17 +18,19 @@ import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/man
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 let update = false;
+let stale = false;
 let selected;
 for (let index = 0; index < args.length; index++) {
   const arg = args[index];
-  if (arg === "--update" && !update) update = true;
+  if (arg === "--update" && !update && !stale) update = true;
+  else if (arg === "--stale" && !stale && !update) stale = true;
   else if (
     arg === "--package" &&
     selected === undefined &&
     /^[a-z0-9-]+$/u.test(args[index + 1] ?? "")
   )
     selected = args[++index];
-  else throw new Error("Usage: node scripts/catalog.mjs [--package <id>] [--update]");
+  else throw new Error("Usage: node scripts/catalog.mjs [--package <id>] [--update | --stale]");
 }
 const indexPath = join(root, "catalog/packages.json");
 const catalog = JSON.parse(readFileSync(indexPath, "utf8"));
@@ -40,7 +50,28 @@ const entries =
     : catalog.packages.filter((entry) => entry.id === selected);
 if (selected !== undefined && entries.length === 0)
   throw new Error(`Unknown catalog package: ${selected}`);
+const failed = [];
 for (const entry of entries) {
+  const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
+  // --stale keeps an archive that already matches its pin, so a warm cache costs one hash each.
+  if (stale && existsSync(artifact) && sha256Of(artifact) === entry.artifactSha256) continue;
+  try {
+    pack(entry, artifact);
+  } catch (error) {
+    // A build must not stop on one package (one under edit, say); the install refuses it with the reason.
+    if (!stale) throw error;
+    failed.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+if (failed.length > 0)
+  console.warn(`Not rebuilt (installs refuse these):\n  ${failed.join("\n  ")}`);
+if (update) writeFileSync(indexPath, `${JSON.stringify(catalog, null, 2)}\n`);
+
+function sha256Of(file) {
+  return `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`;
+}
+
+function pack(entry, artifact) {
   const cwd = join(root, "plugins", entry.id);
   const revision = new URL(entry.source).pathname.match(
     /\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u,
@@ -78,7 +109,7 @@ for (const entry of entries) {
   rmSync(join(cwd, "dist"), { recursive: true, force: true });
   const build = spawnSync("pnpm", ["run", "build"], { cwd, stdio: "inherit" });
   if (build.error) throw build.error;
-  if (build.status !== 0) process.exit(build.status ?? 1);
+  if (build.status !== 0) throw new Error(`pnpm run build failed in plugins/${entry.id}`);
   const metadata = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
   const files = [
     ...new Set([
@@ -92,7 +123,6 @@ for (const entry of entries) {
       ),
     ]),
   ].toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-  const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
   // Stable headers and gzip bytes let users reproduce the exact unsigned artifact pin.
   c(
     {
@@ -106,7 +136,7 @@ for (const entry of entries) {
     },
     files,
   );
-  const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
+  const sha256 = sha256Of(artifact);
   if (!update && entry.artifactSha256 !== sha256)
     throw new Error(
       `Archive differs from catalog pin: ${entry.id}; do not install it as the catalog package`,
@@ -114,4 +144,3 @@ for (const entry of entries) {
   entry.artifactSha256 = sha256;
   console.log(`${entry.id}@${entry.version}: ${sha256}`);
 }
-if (update) writeFileSync(indexPath, `${JSON.stringify(catalog, null, 2)}\n`);

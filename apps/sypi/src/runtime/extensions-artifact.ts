@@ -121,7 +121,10 @@ export function archiveOf(target: ExtensionTarget, checkout: Checkout | undefine
   }
   const archive = readArchive(path);
   if (archive.sha256 !== entry.artifactSha256) {
-    throw new Error(`${name} does not match the digest the catalog pins; refusing to review it`);
+    // Usually a cache built before the catalog was repinned; rebuilding it from source fixes that.
+    throw new Error(
+      `${name} does not match the digest the catalog pins (out of date?); rebuild it with node scripts/catalog.mjs --package ${entry.id}`,
+    );
   }
   return { ...archive, entry };
 }

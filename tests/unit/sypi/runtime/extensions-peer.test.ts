@@ -286,11 +286,11 @@ describe("extension catalog", () => {
     );
   }, 30000);
 
-  it("refuses an archive that does not match the digest the catalog pins", async () => {
+  it("refuses an archive that does not match the digest the catalog pins, with how to rebuild it", async () => {
     const { source } = await pinnedCheckout({ built: true, pin: `sha256:${"1".repeat(64)}` });
     expect(await source.review({ kind: "catalog", id: "clock" })).toMatchObject({
       ok: false,
-      reason: expect.stringContaining("pins"),
+      reason: expect.stringMatching(/pins.*node scripts\/catalog\.mjs --package clock/u),
     });
   }, 30000);
 

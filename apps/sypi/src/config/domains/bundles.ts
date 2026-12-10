@@ -3,21 +3,21 @@ import { labelSettings } from "./label-table.ts";
 
 const icon = (label: string, glyph: string) =>
   [label, glyph, "Glyph on the card of a bundle that uses this icon."] as const;
-// Icon names the shipped bundles use; each glyph is also an icon-pack key. None may be a glyph a font
-// draws as a colour emoji (the cloud, U+2601, came out white on a light theme's tile).
+// Icon names the shipped bundles use; each glyph is also an icon-pack key. Each must be in the common
+// monospace fonts (a missing one draws as a box) and none a glyph a font draws as a colour emoji.
 const icons = {
   bundleIconCode: icon("Coding icon", "\u03bb"),
-  bundleIconAgent: icon("Agent icon", "\u2726"),
-  bundleIconWeb: icon("Web icon", "\u25cd"),
-  bundleIconCloud: icon("Cloud icon", "\u2394"),
-  bundleIconData: icon("Data icon", "\u25a4"),
-  bundleIconDocs: icon("Docs icon", "\u270e"),
-  bundleIconGit: icon("Git icon", "\u2387"),
-  bundleIconAssistant: icon("Assistant icon", "\u263e"),
-  bundleIconOncall: icon("On-call icon", "\u260e"),
-  bundleIconTeam: icon("Team icon", "\u263a"),
+  bundleIconAgent: icon("Agent icon", "\u229b"),
+  bundleIconWeb: icon("Web icon", "\u2295"),
+  bundleIconCloud: icon("Cloud icon", "\u229e"),
+  bundleIconData: icon("Data icon", "\u2211"),
+  bundleIconDocs: icon("Docs icon", "\u00b6"),
+  bundleIconGit: icon("Git icon", "\u2325"),
+  bundleIconAssistant: icon("Assistant icon", "\u23fb"),
+  bundleIconOncall: icon("On-call icon", "\u25b2"),
+  bundleIconTeam: icon("Team icon", "\u25c8"),
   bundleIconMinimal: icon("Minimal icon", "\u25c7"),
-  bundleIconDefault: icon("Other bundle icon", "\u25a3"),
+  bundleIconDefault: icon("Other bundle icon", "\u25a1"),
 };
 
 const labels = labelSettings("onboarding", "Interface", "Plugin bundles", {
@@ -68,6 +68,16 @@ const labels = labelSettings("onboarding", "Interface", "Plugin bundles", {
     "Installs every reviewed plugin; {count} is how many.",
   ],
   bundleBack: ["Bundle cancel button", "Back", "Closes the combined review without installing."],
+  bundleShowPlugins: [
+    "Bundle plugins button",
+    "Review",
+    "On a bundle card; lists the plugins the bundle installs.",
+  ],
+  bundleHidePlugins: [
+    "Bundle plugins hide button",
+    "Hide",
+    "On a bundle card whose plugins are listed; hides the list.",
+  ],
   bundleRemove: ["Bundle remove button", "Remove", "Removes the plugins of an installed bundle."],
   bundleRemoveQuestion: [
     "Bundle remove question",

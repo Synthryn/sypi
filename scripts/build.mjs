@@ -123,6 +123,8 @@ try {
     join(DIST, "catalog/bundles.json"),
     readFileSync(join(ROOT, "catalog/bundles.json")),
   );
+  // Installs refuse an archive that no longer matches its pin, so each build refreshes the stale ones.
+  run(process.execPath, ["scripts/catalog.mjs", "--stale"]);
   pack();
   const archive = packPath();
   if (!existsSync(archive)) throw new Error(`pnpm pack did not create ${archive}`);
