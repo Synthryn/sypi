@@ -11,9 +11,10 @@ import { gap, px, type Cols } from "./space.ts";
 /**
  * The frame of a modal: the title at the left, a close icon at the right, scrolling content below
  * and an optional footer of actions. Put it inside the dialog; the close label is a setting.
- * `fullscreen` (phone and narrow windows) fills its parent with square corners and no shadow;
- * otherwise it is a raised dialog card that scrolls its content when the window is shorter. On cells
- * the card's corners are a border in its fill, in place of a cell of its padding.
+ * `fullscreen` (phone and narrow windows) fills its parent with square corners; otherwise it is a
+ * raised dialog card that scrolls its content when the window is shorter. No shadow: on cells it
+ * draws as a black strip under the card. On cells the card's corners are a border in its fill, in
+ * place of a cell of its padding.
  */
 export function SheetFrame({
   title,
@@ -56,7 +57,7 @@ export function SheetFrame({
       <Rounded
         fill="bg-raised"
         radius={fullscreen ? "" : "rounded-dialog"}
-        frame={fullscreen ? "flex-1 w-full" : `max-h-full ${theme.elevation.modal}`}
+        frame={fullscreen ? "flex-1 w-full" : "max-h-full"}
         pad=""
         cellPad=""
         className="flex flex-col min-h-0"
