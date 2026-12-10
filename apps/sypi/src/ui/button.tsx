@@ -66,9 +66,11 @@ function recolor(classes: string, variant: ButtonVariant): string {
  * under a quiet or neutral one (text colours stay readable on it), red for a Cancel.
  */
 const FOCUS: Readonly<Record<ButtonVariant, string>> = {
-  primary: "data-[focus-visible]:bg-primary/70",
+  primary:
+    "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_70%,var(--color-surface))]",
   secondary: "data-[focus-visible]:bg-selected",
-  destructive: "data-[focus-visible]:bg-destructive/70",
+  destructive:
+    "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-destructive)_70%,var(--color-surface))]",
   quiet: "data-[focus-visible]:bg-selected",
   cancel: "data-[focus-visible]:bg-danger data-[focus-visible]:text-on-accent",
   close: "data-[focus-visible]:bg-selected",
