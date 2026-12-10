@@ -315,18 +315,6 @@ function supportedMessage(
   return false;
 }
 
-const OPENROUTER_REASONING_FORMATS = new Set([
-  "unknown",
-  "openai-responses-v1",
-  "azure-openai-responses-v1",
-  "bedrock-openai-responses-v1",
-  "bedrock-xai-responses-v1",
-  "xai-responses-v1",
-  "meta-responses-v1",
-  "anthropic-claude-v1",
-  "google-gemini-v1",
-]);
-
 export function supportedOpenRouterReasoningDetails(
   value: unknown,
 ): value is readonly ControlValue[] {
@@ -346,10 +334,8 @@ export function supportedOpenRouterReasoningDetails(
     if (
       supported.length === 0 ||
       keys.some((key) => typeof key !== "string" || !supported.includes(key)) ||
-      !Object.hasOwn(item, "id") ||
-      (item["id"] !== null && typeof item["id"] !== "string") ||
-      typeof item["format"] !== "string" ||
-      !OPENROUTER_REASONING_FORMATS.has(item["format"]) ||
+      (Object.hasOwn(item, "id") && item["id"] !== null && typeof item["id"] !== "string") ||
+      (Object.hasOwn(item, "format") && typeof item["format"] !== "string") ||
       (Object.hasOwn(item, "index") && item["index"] !== index)
     ) {
       return false;

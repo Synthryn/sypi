@@ -427,6 +427,11 @@ control beside a model of the provider that has one; Enter steps to the next val
 OpenRouter ids that name none; these change cost or routing, so the assistant cannot change them.
 These apply to the main session and side questions, not to subagents.
 
+OpenRouter lists every model it routes, Claude and GPT included; the list is kept for ten
+minutes, and when it cannot be fetched the picker offers the last list it had or a short
+built-in one. A model whose listing names `reasoning` takes the effort levels `minimal`, `low`,
+`medium` and `high`; the reasoning summary the router returns shows with the reply.
+
 ### Service tier per model
 
 `models.modelTiers` maps a model id to a service tier and wins over `models.tierOpenai` /

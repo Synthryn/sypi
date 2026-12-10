@@ -13,6 +13,7 @@ import {
 import type { PrivateRuntimeProvider } from "../../../../../packages/runtime/src/service/application/types.ts";
 import { captureChatCompletionsOptions } from "../../../../../packages/runtime/src/providers/_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../../../../../packages/runtime/src/providers/_dialects/chat-completions-body.ts";
+import { OPENROUTER_ROUTING_DEFAULTS } from "../../../../../packages/runtime/src/providers/openrouter/routing.ts";
 
 const cases: readonly [string, string, ModelControls, string, unknown][] = [
   ["responses", "gpt-5", { effort: "high" }, "reasoning", { effort: "high" }],
@@ -51,10 +52,14 @@ const cases: readonly [string, string, ModelControls, string, unknown][] = [
   ["groq", "openai/gpt-oss-20b", { effort: "medium" }, "reasoning_effort", "medium"],
   ["moonshot", "kimi-k2.6", { thinking: "off" }, "thinking", { type: "disabled", keep: null }],
   ["meta-responses", "Muse-Spark", { effort: "xhigh" }, "reasoning", { effort: "xhigh" }],
+  ["openrouter", "deepseek/deepseek-v4.1-flash", { effort: "low" }, "reasoning", { effort: "low" }],
+  ["openrouter", "z-ai/glm-5.4", { effort: "high" }, "reasoning", { effort: "high" }],
 ];
 function fixture(family: string, model: string, fetcher: typeof fetch): PrivateRuntimeProvider {
   return {
-    kind: ["deepseek", "cerebras", "groq", "moonshot", "fireworks", "local"].includes(family)
+    kind: ["deepseek", "cerebras", "groq", "moonshot", "fireworks", "local", "openrouter"].includes(
+      family,
+    )
       ? "chat-completions"
       : family,
     service: family,
@@ -63,6 +68,7 @@ function fixture(family: string, model: string, fetcher: typeof fetch): PrivateR
     modelReference: "fixture-model",
     label: "Fixture",
     fetcher,
+    ...(family === "openrouter" ? { openrouter: OPENROUTER_ROUTING_DEFAULTS } : {}),
     ...(family === "moonshot"
       ? {
           moonshot: {
@@ -97,6 +103,7 @@ for (const [family, model, controls, field, expected] of cases) {
                 ...(selected.groq ? { groq: selected.groq } : {}),
                 ...(selected.fireworks ? { fireworks: selected.fireworks } : {}),
                 ...(selected.moonshot ? { moonshot: selected.moonshot } : {}),
+                ...(selected.openrouter ? { openrouter: selected.openrouter } : {}),
               },
               model,
             ),

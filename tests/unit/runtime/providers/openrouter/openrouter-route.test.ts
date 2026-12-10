@@ -165,7 +165,7 @@ describe("openrouter catalog", () => {
         maxOutputTokens: 64000,
         tools: true,
         vision: true,
-        reasoning: { efforts: [], thinking: [] },
+        reasoning: { efforts: ["minimal", "low", "medium", "high"], thinking: [] },
         pricing: { input: 3, output: 15 },
         source: "provider-list",
       },
@@ -182,6 +182,142 @@ describe("openrouter catalog", () => {
       },
     ]);
     expect(parseOpenRouterModels({})).toBeUndefined();
+  });
+
+  it("offers effort for models that list only include_reasoning or reasoning_effort", () => {
+    const models = parseOpenRouterModels({
+      data: [
+        { id: "z-ai/glm-test", supported_parameters: ["include_reasoning", "tools"] },
+        { id: "openai/gpt-test", supported_parameters: ["reasoning_effort"] },
+      ],
+    });
+    expect(models?.map((model) => model.reasoning?.efforts)).toEqual([
+      ["minimal", "low", "medium", "high"],
+      ["minimal", "low", "medium", "high"],
+    ]);
+  });
+
+  it("reads a listing larger than a megabyte, then serves it from cache", async () => {
+    const filler = "x".repeat(2000);
+    const data = Array.from({ length: 700 }, (_, index) => ({
+      id: `vendor/model-${index}`,
+      name: `Model ${index}`,
+      description: filler,
+    }));
+    data.push({ id: "anthropic/claude-big", name: "Claude Big", description: "" });
+    const { accounts, seen } = chatRoute(() => json({ data }));
+    const id = accounts.auth.store.records()[0]?.id ?? "";
+    const first = await accounts.models(id);
+    expect(JSON.stringify({ data }).length).toBeGreaterThan(1_048_576);
+    expect(first).toHaveLength(701);
+    expect(first.some((model) => model.id === "anthropic/claude-big")).toBe(true);
+    expect(await accounts.models(id)).toEqual(first);
+    expect(seen.filter((req) => req.url.endsWith("/models"))).toHaveLength(1);
+  });
+
+  it("falls back to bundled Claude and GPT models when the listing cannot be read", async () => {
+    const { accounts } = chatRoute(() => new Response("upstream down", { status: 503 }));
+    const id = accounts.auth.store.records()[0]?.id ?? "";
+    const ids = (await accounts.models(id)).map((model) => model.id);
+    expect(ids.some((model) => model.startsWith("anthropic/claude-"))).toBe(true);
+    expect(ids.some((model) => model.startsWith("openai/gpt-"))).toBe(true);
+  });
+
+  it("still reports a rejected key instead of hiding it behind the bundled list", async () => {
+    const { accounts } = chatRoute(() =>
+      json({ error: { message: "User not found" } }, { status: 401 }),
+    );
+    const id = accounts.auth.store.records()[0]?.id ?? "";
+    await expect(accounts.models(id)).rejects.toThrow(/./u);
+  });
+});
+
+const routed = (message: Record<string, unknown>, finish = "stop") =>
+  json({
+    id: "gen-2",
+    provider: "DeepInfra",
+    model: "deepseek/deepseek-v4.1-flash",
+    object: "chat.completion",
+    created: 1_800_000_000,
+    choices: [
+      {
+        index: 0,
+        logprobs: null,
+        finish_reason: finish,
+        native_finish_reason: finish,
+        message: { role: "assistant", refusal: null, ...message },
+      },
+    ],
+    usage: {
+      prompt_tokens: 9,
+      completion_tokens: 5,
+      total_tokens: 14,
+      cost: 0.00001,
+      is_byok: false,
+    },
+  });
+
+describe("openrouter completions as the router sends them", () => {
+  it("completes a plain reply and shows the router's reasoning text", async () => {
+    const { provider } = chatRoute(() =>
+      routed({
+        content: "pong",
+        reasoning: "The user wants pong.",
+        reasoning_details: [{ type: "reasoning.text", text: "The user wants pong.", index: 0 }],
+        annotations: [],
+      }),
+    );
+    const result = await requestChatCompletions(request(provider), provider.fetcher);
+    expect(result.status).toBe("completed");
+    if (result.status !== "completed") return;
+    expect(result.text).toBe("pong");
+    expect(result.reasoningContent).toBe("The user wants pong.");
+  });
+
+  it("assembles tool calls that carry their index", async () => {
+    const { provider } = chatRoute(() =>
+      routed(
+        {
+          content: "",
+          tool_calls: [
+            {
+              index: 0,
+              id: "call-9",
+              type: "function",
+              function: { name: "lookup_weather", arguments: '{"city":"Oslo"}' },
+            },
+          ],
+        },
+        "tool_calls",
+      ),
+    );
+    const result = await requestChatCompletions(request(provider), provider.fetcher);
+    expect(result.status).toBe("completed");
+    if (result.status !== "completed") return;
+    expect(result.toolCalls.map((call) => [call.callId, call.name, call.arguments])).toEqual([
+      ["call-9", "lookup_weather", '{"city":"Oslo"}'],
+    ]);
+  });
+
+  it("refuses a tool call whose index disagrees with its position", async () => {
+    const { provider } = chatRoute(() =>
+      routed(
+        {
+          content: null,
+          tool_calls: [
+            {
+              index: 3,
+              id: "call-9",
+              type: "function",
+              function: { name: "lookup_weather", arguments: "{}" },
+            },
+          ],
+        },
+        "tool_calls",
+      ),
+    );
+    const result = await requestChatCompletions(request(provider), provider.fetcher);
+    expect(result.status).not.toBe("completed");
   });
 });
 

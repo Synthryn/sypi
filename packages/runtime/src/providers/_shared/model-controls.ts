@@ -158,6 +158,9 @@ function applyModelControls(
     };
   } else if (family === "responses" || family === "meta-responses") {
     if (controls.effort !== undefined) body["reasoning"] = { effort: controls.effort };
+  } else if (family === "openrouter") {
+    if (controls.effort !== undefined)
+      body["reasoning"] = { ...(body["reasoning"] as object), effort: controls.effort };
   } else {
     if (controls.effort !== undefined) body["reasoning_effort"] = controls.effort;
     if (controls.thinking !== undefined)

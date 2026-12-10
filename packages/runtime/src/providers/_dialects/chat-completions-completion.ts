@@ -216,6 +216,17 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
   ) {
     protocolError("unsupported-completion-message");
   }
+  // The router's readable summary of the model's thinking; replay rides on `reasoning_details`.
+  if (
+    state.options.service === "openrouter" &&
+    typeof reasoningText === "string" &&
+    reasoningText !== ""
+  ) {
+    state.reasoningBytes = bytes(reasoningText);
+    if (state.reasoningBytes > MAX_TEXT_BYTES) protocolError("reasoning-content-limit-exceeded");
+    state.reasoningParts.push(reasoningText);
+    state.hasReasoning = true;
+  }
   if (toolCalls !== undefined) {
     if (!Array.isArray(toolCalls) || toolCalls.length > MAX_TOOL_CALLS) {
       protocolError("malformed-tool-calls");
@@ -224,13 +235,19 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       const call = object(rawCall);
       if (
         !call ||
-        Reflect.ownKeys(call).length !== 3 ||
-        hasUnsupportedFields(call, ["id", "type", "function"]) ||
+        !["id", "type", "function"].every((key) => Object.hasOwn(call, key)) ||
+        hasUnsupportedFields(call, [
+          "id",
+          "type",
+          "function",
+          ...(state.options.service === "openrouter" ? ["index"] : []),
+        ]) ||
+        (Object.hasOwn(call, "index") && call["index"] !== index) ||
         call["type"] !== "function"
       ) {
         protocolError("malformed-tool-call");
       }
-      appendToolDelta(state, { index, ...call }, new Set());
+      appendToolDelta(state, { ...call, index }, new Set());
     }
   }
   const reason = choice["finish_reason"];

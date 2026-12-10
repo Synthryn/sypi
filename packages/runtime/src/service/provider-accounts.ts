@@ -16,7 +16,11 @@ import {
 import { codexUsageRequest, parseCodexUsage } from "../providers/openai/usage.ts";
 import { codexModelsRequest, parseCodexModels } from "../providers/openai/models.ts";
 import { openrouterKeyRequest, parseOpenRouterKey } from "../providers/openrouter/usage.ts";
-import { openrouterModelsRequest, parseOpenRouterModels } from "../providers/openrouter/models.ts";
+import {
+  OpenRouterListings,
+  openrouterModelsRequest,
+  parseOpenRouterModels,
+} from "../providers/openrouter/models.ts";
 import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -483,7 +487,7 @@ export class ProviderAccounts {
     build: (
       record: CredentialRecord,
       token: string,
-    ) => { url: string; headers: Record<string, string> },
+    ) => { url: string; headers: Record<string, string>; maxBytes?: number },
   ): Promise<{ json: unknown; record: CredentialRecord }> {
     let record = await this.auth.credential(id);
     for (let attempt = 0; ; attempt++) {
@@ -491,10 +495,7 @@ export class ProviderAccounts {
       if (token === undefined) throw new ProviderProbeError("auth");
       const request = build(record, token);
       try {
-        const { json } = await probeJson(this.fetcher, request.url, {
-          headers: request.headers,
-          signal,
-        });
+        const { json } = await probeJson(this.fetcher, request.url, { ...request, signal });
         return { json, record };
       } catch (error) {
         if (
@@ -542,6 +543,7 @@ export class ProviderAccounts {
   /** Largest context window each listed model reported, by model id. */
   private readonly windows = new Map<string, number>();
   private readonly imageModels = new Set<string>();
+  private readonly routerListings = new OpenRouterListings();
   /** The credential ids whose provider is turned off. */
   disabledCredentials(): ReadonlySet<string> {
     return this.disabledProviders.size === 0
@@ -599,9 +601,11 @@ export class ProviderAccounts {
         parseCodexModels,
       );
     if (provider === "openrouter")
-      return requireModels(
-        (await this.probe(id, signal, (_, key) => openrouterModelsRequest(key))).json,
-        parseOpenRouterModels,
+      return this.routerListings.models(id, async () =>
+        requireModels(
+          (await this.probe(id, signal, (_, key) => openrouterModelsRequest(key))).json,
+          parseOpenRouterModels,
+        ),
       );
     if (agentProvider(provider) !== undefined) {
       const listed = await this.agent(provider).runtime.models(this.workspaceDirectory, signal);

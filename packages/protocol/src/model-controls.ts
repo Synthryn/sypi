@@ -245,6 +245,8 @@ interface ModelCapabilities {
   readonly budget?: { readonly min: number; readonly max: number };
   readonly adaptive?: boolean;
 }
+/** The `reasoning.effort` levels OpenRouter normalises across the models it routes. */
+export const OPENROUTER_EFFORTS: readonly string[] = ["minimal", "low", "medium", "high"];
 type Definition = { readonly model: RegExp; readonly controls: ModelCapabilities };
 // UNVERIFIED-OFFLINE: conservative vendor model contracts, not account entitlement.
 const PROVIDERS: Readonly<Record<string, readonly Definition[]>> = {
@@ -352,6 +354,10 @@ const PROVIDERS: Readonly<Record<string, readonly Definition[]>> = {
   ],
   "meta-responses": [
     { model: /^Muse-Spark$/, controls: { efforts: ["minimal", "low", "medium", "high", "xhigh"] } },
+  ],
+  // Which models reason is in the listing (`supported_parameters`); the router takes the level for any.
+  openrouter: [
+    { model: /^~?[a-z0-9][\w.-]*\/[\x21-\x7e]+$/iu, controls: { efforts: OPENROUTER_EFFORTS } },
   ],
 };
 const UNKNOWN: ModelCapabilities = Object.freeze({});
