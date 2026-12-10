@@ -7,6 +7,8 @@ import { curve, lerpCells, useTransition } from "../../ui/motion.ts";
 
 /** The longest the welcome waits for the terminal to report what it draws. */
 const PROBE_GRACE_MS = 2500;
+/** The progress where the art has finished moving; the curve's tail after it changes nothing on screen. */
+const SETTLED = 0.9;
 
 const span = (p: number, from: number, to: number): number =>
   Math.min(1, Math.max(0, (p - from) / (to - from)));
@@ -47,7 +49,8 @@ export function useIntro(): Intro {
   return {
     p,
     skip() {
-      if (p >= 1 || skipped) return false;
+      // A key once the art looks finished is the user's: swallowing it would show nothing at all.
+      if (p >= SETTLED || skipped) return false;
       setSkipped(true);
       return go; // a key pressed while the first draw is still held is the user's, not the animation's
     },
@@ -70,7 +73,7 @@ export function WelcomeArt({
   const { theme } = useEnvironment();
   const { ink, subtle, accent, raised } = theme.colors;
   const arrived = curve("out", span(p, 0.2, 0.6));
-  const said = curve("out", span(p, 0.5, 0.9));
+  const said = curve("out", span(p, 0.5, SETTLED));
   const rows =
     p >= 1 ? markRows : Math.max(1, lerpCells(1, markRows, curve("spring", span(p, 0, 0.5))));
   return (

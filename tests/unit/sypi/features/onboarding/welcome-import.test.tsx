@@ -15,15 +15,38 @@ const until = (m: Mounted, text: string): Promise<void> =>
     expect(m.frame()).toContain(text);
   });
 
+/** A 5 s welcome, started: this terminal never answers the graphics probe, so the intro waits out its 2.5 s grace first. */
+async function playing(): Promise<Mounted> {
+  const m = await mountOnboarding(freshRoot("[onboarding]\nintroMs = 5000\n", true));
+  await new Promise((done) => setTimeout(done, 2600));
+  await m.settle();
+  return m;
+}
+
 describe("onboarding welcome", () => {
-  it("any key ends the animation without moving on; the next key does", async () => {
-    const m = await mountOnboarding(freshRoot("", true));
+  it("a key while the art is still moving ends the animation without moving on; the next key does", async () => {
+    const m = await playing();
     expect(m.frame()).toContain("Welcome");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Welcome");
     expect(m.frame()).not.toContain("Choose a starter");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Choose a starter");
+  });
+
+  it("a key once the art has finished moving moves on, though the curve's tail still runs", async () => {
+    const real = performance.now.bind(performance);
+    let ahead = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => real() + ahead);
+    try {
+      const m = await playing();
+      ahead = 4000; // 80% of the time: past every span of the art, short of the end
+      await until(m, "\u2501".repeat(24)); // the next frame has drawn the finished rule
+      await m.keys("{ArrowRight}");
+      expect(m.frame()).toContain("Choose a starter");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("reduced motion shows the finished welcome and the first key moves on", async () => {
