@@ -3,7 +3,10 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { pillText } from "./jump.ts";
 
-/** The floating "jump to live" pill: a down-arrow icon, its label and, when messages arrived below, how many. */
+/**
+ * The floating "jump to live" pill: a down-arrow icon, its label and, when messages arrived below, how many.
+ * It is the primary fill alone: a shadow draws as a dark bar under it on the cell route.
+ */
 export function JumpPill({
   unread,
   onPress,
@@ -11,7 +14,7 @@ export function JumpPill({
   readonly unread: number;
   readonly onPress: () => void;
 }): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { config } = useEnvironment();
   return (
     <div className="absolute bottom-4 right-3 z-10 flex flex-row">
       <Button
@@ -20,7 +23,7 @@ export function JumpPill({
         size="compact"
         icon="chevronDown"
         iconOnly={false}
-        className={`shrink-0 ${theme.elevation.popover}`}
+        className="shrink-0"
         label={pillText(config.transcript.jumpLabel, unread)}
         onPress={onPress}
       />
