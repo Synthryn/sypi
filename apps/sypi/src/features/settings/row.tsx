@@ -1,5 +1,13 @@
-import { memo, useContext, type ReactElement, type RefObject } from "react";
+import {
+  createContext,
+  memo,
+  type ComponentProps,
+  useContext,
+  type ReactElement,
+  type RefObject,
+} from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
+import { PageField } from "../page-field.tsx";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -11,6 +19,43 @@ import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
+
+/** The page's key handling and focus target, for the field a row opens to edit its value in place. */
+export const EditField = createContext<{
+  readonly fieldRef: RefObject<DirectHandle | null>;
+  readonly onKeyDown: ComponentProps<typeof PageField>["onKeyDown"];
+}>({ fieldRef: { current: null }, onKeyDown: () => undefined });
+
+/** The selected row's value as text, edited where it is shown; Enter keeps it, Esc drops it. */
+function InlineEdit({
+  page,
+  definition,
+}: {
+  readonly page: SettingsPage;
+  readonly definition: SettingDefinition;
+}): ReactElement {
+  const { fieldRef, onKeyDown } = useContext(EditField);
+  const text = useStore(page.state, (s) => s.editing ?? "");
+  const error = useStore(page.state, (s) => page.editError(s));
+  return (
+    <div className="flex flex-col pl-3">
+      <div className="flex flex-row">
+        <PageField
+          testId="settings-edit"
+          fieldRef={fieldRef}
+          fieldKey="edit"
+          icon="prompt"
+          placeholder=""
+          rows={definition.type === "object" ? 4 : undefined}
+          value={text}
+          onChange={(value) => page.setEditText(value)}
+          onKeyDown={onKeyDown}
+        />
+      </div>
+      {error !== undefined && <span className="text-danger">{error}</span>}
+    </div>
+  );
+}
 
 function ValueChip({
   definition,
@@ -104,6 +149,7 @@ export const SettingRow = memo(function SettingRow({
   // A phone has no width for a label, a value and its badges side by side: they stack.
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const pending = useStore(page.state, (s) => s.pending[definition.id]);
+  const editing = useStore(page.state, (s) => selected && s.editing !== undefined);
   const effective = page.settings.effective(definition);
   const value = shownValue(effective, pending);
   const ignored = page.settings.problems.filter((problem) => problem.key === definition.id);
@@ -126,8 +172,9 @@ export const SettingRow = memo(function SettingRow({
         </span>
         {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
         {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
-        <ValueChip definition={definition} value={value} selected={selected} />
+        {!editing && <ValueChip definition={definition} value={value} selected={selected} />}
       </div>
+      {editing && <InlineEdit page={page} definition={definition} />}
       {narrow && (pending !== undefined || !definition.hot) && (
         <div className="flex flex-row flex-wrap items-center gap-x-2 pl-3">
           {pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}

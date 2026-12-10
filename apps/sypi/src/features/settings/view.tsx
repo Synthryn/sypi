@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
 import {
   useFocusManagerRef,
   useRenderContext,
@@ -18,7 +18,7 @@ import { IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf, gapY, px } from "../../ui/space.ts";
 import { slug } from "./model.ts";
-import { SettingCard, SettingDetail } from "./row.tsx";
+import { EditField, SettingCard, SettingDetail } from "./row.tsx";
 import { PageActions, Sidebar, TabStepper } from "./tabs.tsx";
 import { chordOf, pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
@@ -68,17 +68,19 @@ export function SettingsView({
   const Active = shownPanel?.View;
   const panelSearch = shownPanel?.search !== undefined;
   const field = useRef<DirectHandle>(null);
+  // Editing moves the keys and the focus to the field the selected row opens in place.
+  const search = useRef<DirectHandle>(null);
   // Stable: the rows read it from context and must not redraw on every keystroke.
-  const refocus = useCallback(() => field.current?.focus(), []);
+  const refocus = useCallback(() => (field.current ?? search.current)?.focus(), []);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
-  useEffect(() => field.current?.focus(), [editing]);
+  useEffect(() => refocus(), [editing, refocus]);
   /** The list's box, for the room the selected row must fit in. */
   const body = useRef<DirectHandle>(null);
   const feed = useRef<VirtualFeedHandle>(null);
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);
   const selectedRow = useRef<DirectHandle>(null);
-  // Scroll the selected row into view once per move or when the editor or its error line shrinks the list; an unmounted one is asked for.
+  // Scroll the selected row into view once per move or when its field or error line grows it; an unmounted one is asked for.
   const pending = useRef(true);
   const asked = useRef("");
   const revealKey = `${state.tab}:${state.query}:${state.selected}`;
@@ -292,33 +294,23 @@ export function SettingsView({
       </div>
     );
 
-  const search = (
+  const keys = useRef(onKeyDown);
+  keys.current = onKeyDown;
+  // Stable, like `refocus`: the rows read it from context.
+  const edit = useMemo(
+    () => ({ fieldRef: field, onKeyDown: (event: KeyEvent) => keys.current(event) }),
+    [],
+  );
+  const searchField = (
     <PageField
       testId="settings-search"
-      fieldRef={field}
-      fieldKey={editing ? "edit" : "search"}
-      icon={editing ? "prompt" : "search"}
-      placeholder={
-        editing
-          ? ""
-          : state.capturing
-            ? ui.capture
-            : (shownPanel?.search?.(config) ?? ui.placeholder)
-      }
-      rows={editing ? 4 : undefined}
-      value={
-        panelSearch
-          ? state.query
-          : state.panel !== undefined
-            ? ""
-            : editing
-              ? (state.editing ?? "")
-              : state.query
-      }
+      fieldRef={editing ? search : field}
+      fieldKey="search"
+      placeholder={state.capturing ? ui.capture : (shownPanel?.search?.(config) ?? ui.placeholder)}
+      value={panelSearch || state.panel === undefined ? state.query : ""}
       onChange={(value) => {
         if (state.panel !== undefined && !panelSearch) return;
-        if (editing) page.setEditText(value);
-        else page.setQuery(value);
+        page.setQuery(value);
       }}
       onKeyDown={onKeyDown}
     />
@@ -334,64 +326,67 @@ export function SettingsView({
   );
   return (
     <Refocus.Provider value={refocus}>
-      <div
-        className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${gapY(narrow ? 0 : 1)} ${theme.typography.body}`}
-      >
+      <EditField.Provider value={edit}>
         <div
-          className={`flex flex-row items-center ${gapOf(2)} ${pad} ${tall && !narrow ? "pt-row-1" : ""}`}
+          className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${gapY(narrow ? 0 : 1)} ${theme.typography.body}`}
         >
-          <span
-            className={`${narrow ? "flex-1" : ""} ${theme.typography.body} ${theme.typography.strong} text-ink`}
-          >
-            {ui.title}
-          </span>
-          {narrow ? null : search}
-          {closeButton}
-        </div>
-        {narrow && <div className={`flex flex-row ${pad}`}>{search}</div>}
-        {editing && error !== undefined && <span className={`${pad} text-danger`}>{error}</span>}
-        {searching && (
-          <span className={`${pad} ${theme.typography.footnote}`}>
-            {`${list.length} / ${page.definitions.length}  ${ui.placeholder}`}
-          </span>
-        )}
-        {narrow && !searching && <TabStepper page={page} />}
-        {!narrow && !searching ? (
-          <div className={`flex flex-row flex-1 min-h-0 ${gapOf(2)} ${pad}`}>
-            <Sidebar page={page} />
-            {content}
-          </div>
-        ) : (
-          content
-        )}
-        {shownPanel === undefined && selected !== undefined && (
-          <div className={`flex flex-col ${pad}`}>
-            <SettingDetail page={page} definition={selected} />
-          </div>
-        )}
-        <div className={`flex ${narrow ? "flex-col" : `flex-row items-center ${gapOf(2)}`} ${pad}`}>
-          <div className="flex flex-col flex-1 min-w-0">
-            {state.confirmDiscard ? (
-              <span className="text-warning">{ui.discard}</span>
-            ) : state.notice !== undefined ? (
-              <span className={theme.typography.footnote}>{state.notice}</span>
-            ) : (
-              shownPanel === undefined && (
-                <HintLine
-                  hints={withSave(ui.hints, config)}
-                  align="text-left"
-                  {...(narrow ? {} : { width: columns - 4 - (short ? 36 : ACTIONS_WIDE) })}
-                />
-              )
-            )}
-          </div>
           <div
-            className={`flex flex-row items-center justify-end ${narrow ? "" : "shrink-0"} ${gapOf(1)}`}
+            className={`flex flex-row items-center ${gapOf(2)} ${pad} ${tall && !narrow ? "pt-row-1" : ""}`}
           >
-            <PageActions page={page} size={size} className={fill} />
+            <span
+              className={`${narrow ? "flex-1" : ""} ${theme.typography.body} ${theme.typography.strong} text-ink`}
+            >
+              {ui.title}
+            </span>
+            {narrow ? null : searchField}
+            {closeButton}
+          </div>
+          {narrow && <div className={`flex flex-row ${pad}`}>{searchField}</div>}
+          {searching && (
+            <span className={`${pad} ${theme.typography.footnote}`}>
+              {`${list.length} / ${page.definitions.length}  ${ui.placeholder}`}
+            </span>
+          )}
+          {narrow && !searching && <TabStepper page={page} />}
+          {!narrow && !searching ? (
+            <div className={`flex flex-row flex-1 min-h-0 ${gapOf(2)} ${pad}`}>
+              <Sidebar page={page} />
+              {content}
+            </div>
+          ) : (
+            content
+          )}
+          {shownPanel === undefined && selected !== undefined && (
+            <div className={`flex flex-col ${pad}`}>
+              <SettingDetail page={page} definition={selected} />
+            </div>
+          )}
+          <div
+            className={`flex ${narrow ? "flex-col" : `flex-row items-center ${gapOf(2)}`} ${pad}`}
+          >
+            <div className="flex flex-col flex-1 min-w-0">
+              {state.confirmDiscard ? (
+                <span className="text-warning">{ui.discard}</span>
+              ) : state.notice !== undefined ? (
+                <span className={theme.typography.footnote}>{state.notice}</span>
+              ) : (
+                shownPanel === undefined && (
+                  <HintLine
+                    hints={withSave(ui.hints, config)}
+                    align="text-left"
+                    {...(narrow ? {} : { width: columns - 4 - (short ? 36 : ACTIONS_WIDE) })}
+                  />
+                )
+              )}
+            </div>
+            <div
+              className={`flex flex-row items-center justify-end ${narrow ? "" : "shrink-0"} ${gapOf(1)}`}
+            >
+              <PageActions page={page} size={size} className={fill} />
+            </div>
           </div>
         </div>
-      </div>
+      </EditField.Provider>
     </Refocus.Provider>
   );
 }

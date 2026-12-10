@@ -216,6 +216,24 @@ describe("settings page", () => {
     expect(m.config.get().palette.title).toBe("Command palette!");
   });
 
+  it("edits a value in its own row, under its label, and keeps the search field for searching", async () => {
+    const m = await mountSettings({}, [], { columns: 100, rows: 30 });
+    await m.open("palette.title");
+    await m.keys("{Enter}");
+    await m.keys("!");
+    const lines = m.frame().split("\n");
+    const label = lines.findIndex((l) => /❯ Title\s/u.test(l));
+    const field = lines.findIndex((l) => l.includes("Command palette!"));
+    expect(label).toBeGreaterThan(0);
+    expect(field).toBeGreaterThan(label);
+    expect(field - label).toBeLessThanOrEqual(2);
+    expect(lines.slice(0, label).join("\n")).not.toContain("Command palette");
+    await m.keys("{Escape}");
+    expect(m.frame()).not.toContain("Command palette!");
+    await m.keys("zzz");
+    expect(m.frame()).toContain("0 / ");
+  });
+
   it("resets a value to its default and drops staged changes on Revert", async () => {
     const m = await mountSettings({ other: "[palette]\nmaxResults = 7\n" });
     await m.open("palette.maxResults");
