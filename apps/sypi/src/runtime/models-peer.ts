@@ -168,23 +168,15 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         results.forEach((result, at) => {
           const account = listed.accounts[at];
           if (account === undefined) return;
-          if (result.status === "fulfilled") {
-            const listedModels = result.value.models ?? [];
-            for (const model of listedModels) models.push(entryOf(account, model, catalogue));
-            if (result.value.narrowed !== undefined)
-              narrowed.push({
-                provider: providerLabel(catalogue, account.provider, account.billing),
-                ...result.value.narrowed,
-              });
-            // A host lists what it serves by default; the model this account is bound to may not be there.
-            if (!listedModels.some((model) => model.id === account.model))
-              models.push(entryOf(account, boundModel(account.model), catalogue));
-          } else {
-            failures.push({
-              provider: providerLabel(catalogue, account.provider, account.billing),
-              reason: reasonOf(result.reason),
-            });
-          }
+          const provider = providerLabel(catalogue, account.provider, account.billing);
+          if (result.status === "rejected")
+            return void failures.push({ provider, reason: reasonOf(result.reason) });
+          const { models: listedModels = [], narrowed: limit } = result.value;
+          for (const model of listedModels) models.push(entryOf(account, model, catalogue));
+          if (limit !== undefined) narrowed.push({ provider, ...limit });
+          // A host lists what it serves by default; the model this account is bound to may not be there.
+          if (!listedModels.some((model) => model.id === account.model))
+            models.push(entryOf(account, boundModel(account.model), catalogue));
         });
         const current = await currentKey();
         return { ok: true, models, current, failures, ...(narrowed.length > 0 && { narrowed }) };
