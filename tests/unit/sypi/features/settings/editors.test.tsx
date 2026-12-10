@@ -7,10 +7,16 @@ import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { ALT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "../../../../../apps/sypi/src/features/settings/panels/keymap-model.ts";
+import { HOVER_SETTLE_MS } from "../../../../../apps/sypi/src/features/settings/panels/preview.ts";
 
 const themes = buildCatalog(builtinThemes()).themes;
 const CTRL = (key: string): string => `{Control>}${key}{/Control}`;
 const DOWN = (times: number): string => "{ArrowDown}".repeat(times);
+/** Lets the theme cursor rest long enough for its hover preview to be drawn. */
+const rest = async (m: Mounted): Promise<void> => {
+  await new Promise((resolve) => setTimeout(resolve, HOVER_SETTLE_MS + 30));
+  await m.settle();
+};
 
 type Mounted = Awaited<ReturnType<typeof mountEditors>>;
 
@@ -204,6 +210,7 @@ describe("themes and appearance editor", () => {
     await m.open();
     await m.keys(ALT("t"));
     await m.keys(DOWN(1));
+    await rest(m);
     const previewed = colours(m.frame());
     expect(previewed).not.toEqual(original);
     expect(m.app.get().themeId).not.toBe(themes[0]?.id);
@@ -213,14 +220,36 @@ describe("themes and appearance editor", () => {
     expect(m.frame()).toContain("hello draft");
   });
 
+  it("moves the theme cursor at once and redraws the app only in the theme it rests on", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("t"));
+    const drawn: string[] = [];
+    const stop = m.app.subscribe(() => drawn.push(m.app.get().themeId));
+    await m.keys(DOWN(5));
+    // None of the themes the cursor passed over was drawn; the one it rests on is, once.
+    expect(drawn).toEqual([]);
+    await rest(m);
+    stop();
+    const listed = [
+      ...themes.filter((t) => t.scheme === "dark"),
+      ...themes.filter((t) => t.scheme === "light"),
+    ];
+    const at = listed.findIndex((t) => t.id === themes[0]?.id);
+    expect([...new Set(drawn)]).toEqual([listed[at + 5]?.id]);
+    await m.keys("{Escape}");
+    expect(m.app.get().themeId).toBe(themes[0]?.id);
+  });
+
   it("groups the themes as Dark and Light and previews one from the Light group", async () => {
     const m = await mountEditors();
     await m.open();
     await m.keys(ALT("t"));
-    expect(m.frame()).toContain("Dark (25)");
-    expect(m.frame()).not.toContain("Light (25)");
-    await m.keys(DOWN(26));
-    expect(m.frame()).toContain("Light (25)");
+    expect(m.frame()).toContain("Dark (37)");
+    expect(m.frame()).not.toContain("Light (31)");
+    await m.keys(DOWN(38));
+    expect(m.frame()).toContain("Light (31)");
+    await rest(m);
     const hovered = m.app.get().themeId;
     expect(themes.find((theme) => theme.id === hovered)?.scheme).toBe("light");
     await m.keys("{Escape}");

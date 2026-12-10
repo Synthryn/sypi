@@ -10,12 +10,25 @@ export const CONTRAST = "appearance.highContrast";
 const WATCHED = [THEME, DENSITY, ASCII, CONTRAST];
 
 /**
+ * How long the cursor rests on a theme before the whole app is redrawn in it. Restyling every
+ * surface takes far longer than moving the cursor, so a held arrow key moves at once and only the
+ * theme it stops on is drawn.
+ */
+export const HOVER_SETTLE_MS = 120;
+
+/**
  * Draws the appearance as the page would save it: the theme under the cursor (`hover`), else the
  * staged choices, over the live stores. When nothing is staged or hovered any more (Revert, close,
- * Save) the settings in effect are put back, so a preview never outlives its editor.
+ * Save) the settings in effect are put back, so a preview never outlives its editor. A hover waits
+ * `settle` ms for the cursor to rest; any page change (Enter, Save, close) applies at once.
  */
-export function startPreview(ctx: PanelContext, hover: Store<string | undefined>): () => void {
+export function startPreview(
+  ctx: PanelContext,
+  hover: Store<string | undefined>,
+  settle = HOVER_SETTLE_MS,
+): () => void {
   let drawing = false;
+  let pending: ReturnType<typeof setTimeout> | undefined;
   const sync = (): void => {
     const state = ctx.page.state.get();
     const hovered = state.open ? hover.get() : undefined;
@@ -36,8 +49,18 @@ export function startPreview(ctx: PanelContext, hover: Store<string | undefined>
         : { ...config, density, appearance: { ...config.appearance, ascii, highContrast } },
     );
   };
-  const stops = [ctx.page.state.subscribe(sync), hover.subscribe(sync)];
+  const now = (): void => {
+    clearTimeout(pending);
+    pending = undefined;
+    sync();
+  };
+  const later = (): void => {
+    clearTimeout(pending);
+    pending = setTimeout(now, settle);
+  };
+  const stops = [ctx.page.state.subscribe(now), hover.subscribe(later)];
   return () => {
+    clearTimeout(pending);
     for (const stop of stops) stop();
   };
 }
