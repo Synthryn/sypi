@@ -9,6 +9,10 @@ desktop one. Every threshold is a setting under Appearance > Small screens.
 | `responsive.narrowColumns`                                          | Below this width rows stack, chords leave button labels, panes go under the conversation, the review lists files above the change |
 | `responsive.menuButton`, `menuLabel`                                | A header button that opens the command palette: no key chord needed                                                               |
 | `responsive.panelsButton`, `panelsLabel`, `closeLabel`              | A sidebar without room beside the conversation opens as a drawer from a header button                                             |
+| `responsive.loadMoreLabel`                                          | The row at the end of a long list that shows its next rows                                                                        |
+
+A dialog keeps the size it opened at while you type in it or move through it, and the highlighted row
+of a list always scrolls into view.
 
 `sidebar.left.toggle` and `sidebar.right.toggle` (Ctrl+B, Ctrl+Alt+B, or the palette) hide a
 sidebar that fits and open one that does not as a drawer over the conversation.

@@ -1,9 +1,10 @@
-import { useCallback, type ReactElement, type ReactNode, type Ref } from "react";
-import type { DirectHandle } from "sytui";
+import { useCallback, useState, type ReactElement, type ReactNode, type Ref } from "react";
+import { useRenderContext, type DirectHandle, type DirectLayoutEvent } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
+import { ListScroller } from "./reveal-on-select.ts";
 import { useMetrics } from "./metrics.ts";
 import { Rounded, useCellCorners } from "./rounded.tsx";
 import { gap, px, type Cols } from "./space.ts";
@@ -14,7 +15,9 @@ import { gap, px, type Cols } from "./space.ts";
  * `fullscreen` (phone and narrow windows) fills its parent with square corners; otherwise it is a
  * raised dialog card that scrolls its content when the window is shorter. No shadow: on cells it
  * draws as a black strip under the card. On cells the card's corners are a border in its fill, in
- * place of a cell of its padding.
+ * place of a cell of its padding. A card never shrinks while it is open: typing in its filter,
+ * moving between options or a list that loads less keeps its size; only a window resize lets it
+ * shrink again.
  */
 export function SheetFrame({
   title,
@@ -48,63 +51,78 @@ export function SheetFrame({
     },
     [scroller, scrollRef],
   );
+  // The tallest the content box has been at this window height; it is held as the box's minimum.
+  const { rows } = useRenderContext().viewport;
+  const [held, setHeld] = useState({ rows, height: 0 });
+  const minimum = fullscreen || held.rows !== rows ? 0 : held.height;
+  const track = {
+    ...more.track,
+    onLayoutChange: (event: DirectLayoutEvent): void => {
+      more.track.onLayoutChange(event);
+      const height = event.contentRect.height;
+      if (!fullscreen && (held.rows !== rows || height > held.height)) setHeld({ rows, height });
+    },
+  };
   // The border takes one cell of each padding: a column at the sides, the title's row above, a row below.
   const bordered = useCellCorners() && !fullscreen;
   const side = px(bordered ? (Math.max(0, metrics.page - 1) as Cols) : metrics.page);
   const below = bordered ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
-      <Rounded
-        fill="bg-raised"
-        radius={fullscreen ? "" : "rounded-dialog"}
-        frame={fullscreen ? "flex-1 w-full" : "max-h-full"}
-        pad=""
-        cellPad=""
-        className="flex flex-col min-h-0"
-      >
-        {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
-        <div
-          {...more.track}
-          ref={box}
-          className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
+      <ListScroller.Provider value={more.scroller}>
+        <Rounded
+          fill="bg-raised"
+          radius={fullscreen ? "" : "rounded-dialog"}
+          frame={fullscreen ? "flex-1 w-full" : "max-h-full"}
+          pad=""
+          cellPad=""
+          className="flex flex-col min-h-0"
         >
-          <div className={`flex flex-col shrink-0 ${side} ${below}`}>{children}</div>
-        </div>
-        {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
-            Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
-        {fullscreen && more.below && (
-          <div className="order-2 flex flex-col shrink-0">
-            <MoreBelow scroller={more.scroller} />
-          </div>
-        )}
-        {footer === undefined ? null : (
+          {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
           <div
-            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below}`}
+            {...track}
+            ref={box}
+            className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
+            {...(minimum > 0 ? { style: { minHeight: `${minimum}rem` } } : {})}
           >
-            {footer}
+            <div className={`flex flex-col shrink-0 ${side} ${below}`}>{children}</div>
           </div>
-        )}
-        {/* After the content in focus order, so a modal opens with its own controls focused. */}
-        <div
-          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${bordered ? "" : "pt-1"}`}
-        >
-          <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
-            <span
-              className={`truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
+          {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
+            Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
+          {fullscreen && more.below && (
+            <div className="order-2 flex flex-col shrink-0">
+              <MoreBelow scroller={more.scroller} />
+            </div>
+          )}
+          {footer === undefined ? null : (
+            <div
+              className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below}`}
             >
-              {title}
-            </span>
+              {footer}
+            </div>
+          )}
+          {/* After the content in focus order, so a modal opens with its own controls focused. */}
+          <div
+            className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${bordered ? "" : "pt-1"}`}
+          >
+            <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
+              <span
+                className={`truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
+              >
+                {title}
+              </span>
+            </div>
+            <IconButton
+              icon="close"
+              variant="close"
+              label={config.responsive.closeLabel}
+              testId={closeTestId}
+              tabStop={false}
+              onPress={onClose}
+            />
           </div>
-          <IconButton
-            icon="close"
-            variant="close"
-            label={config.responsive.closeLabel}
-            testId={closeTestId}
-            tabStop={false}
-            onPress={onClose}
-          />
-        </div>
-      </Rounded>
+        </Rounded>
+      </ListScroller.Provider>
     </OnCardProvider>
   );
 }

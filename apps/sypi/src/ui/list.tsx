@@ -11,12 +11,14 @@ import {
 } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
-import { Icon } from "./icon.tsx";
+import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
 import { useMetrics } from "./metrics.ts";
 import { graphemes } from "../text/graphemes.ts";
 import { gap, gapY, px } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
+import { useRevealSelf } from "./reveal-on-select.ts";
+import { fill } from "../text/template.ts";
 import {
   Capped,
   fillOf,
@@ -71,13 +73,12 @@ export function ListRow({
   // draws the corners (round caps on a one-row row, a border on a taller one) in place of a cell of padding.
   const cells = useCellCorners();
   let fillNow = "";
+  const self = useRevealSelf(selected);
   const content = (
     <div className={`flex flex-row items-center w-full min-w-0 ${gap(2)}`}>
-      <div
-        className={`flex flex-row min-w-[2ch] shrink-0 justify-center text-subtle ${subtitle === undefined ? "" : "self-start"}`}
-      >
+      <IconSlot top={subtitle !== undefined}>
         {leading ?? (icon === undefined ? null : <Icon name={icon} />)}
-      </div>
+      </IconSlot>
       <div className="flex flex-col flex-1 min-w-0">
         <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
         {subtitle === undefined ? null : (
@@ -92,6 +93,7 @@ export function ListRow({
   );
   return (
     <Pressable
+      ref={self}
       aria-label={title}
       data-testid={testId ?? `row-${testIdKey(title)}`}
       variant="quiet"
@@ -140,6 +142,31 @@ export function ListRow({
             )
         : content}
     </Pressable>
+  );
+}
+
+/**
+ * The last row of a long list, in place of "type to see more": it shows the next rows. `left` is
+ * how many rows are still hidden; nothing is drawn when none are.
+ */
+export function LoadMore({
+  left,
+  testId,
+  onPress,
+}: {
+  readonly left: number;
+  readonly testId?: string;
+  readonly onPress: () => void;
+}): ReactElement | null {
+  const { config } = useEnvironment();
+  if (left <= 0) return null;
+  return (
+    <ListRow
+      title={fill(config.responsive.loadMoreLabel, { count: left })}
+      icon="more"
+      testId={testId ?? "load-more"}
+      onPress={onPress}
+    />
   );
 }
 

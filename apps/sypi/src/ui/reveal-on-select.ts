@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
 import type { DirectHandle } from "sytui";
 
 /**
@@ -25,4 +25,19 @@ export function useRevealOnSelect(
     const delta = top < 0 || row.height > box.height ? top : Math.max(0, overflow);
     if (delta !== 0) body.current?.scrollTo(Math.max(0, scrolled.offset.row + delta));
   });
+}
+
+/** The scrolling box a list's rows sit in (a sheet's content), for rows that keep themselves in view. */
+export const ListScroller = createContext<RefObject<DirectHandle | null> | null>(null);
+
+/**
+ * A row's handle that scrolls the enclosing `ListScroller` to the row each time it becomes the
+ * `selected` one, so arrow keys steering a list from its search box never move the highlight off
+ * screen.
+ */
+export function useRevealSelf(selected: boolean): RefObject<DirectHandle | null> {
+  const self = useRef<DirectHandle>(null);
+  const none = useRef<DirectHandle>(null);
+  useRevealOnSelect(useContext(ListScroller) ?? none, self, selected ? "selected" : undefined);
+  return self;
 }

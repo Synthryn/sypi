@@ -40,7 +40,8 @@ const profileEditorRevealLimit = intSetting({
   default: 12,
   min: 1,
   max: 200,
-  description: 'Most items of a list (skills, warnings, mapped settings) shown before "and more".',
+  description:
+    "Most items of a list (skills, warnings, mapped settings) shown at once; Load more shows as many again.",
   ui: { tab: "Profiles", group: "Profile editor", label: "List length" },
 });
 

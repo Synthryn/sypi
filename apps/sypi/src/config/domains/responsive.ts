@@ -75,6 +75,14 @@ const closeLabel = textSetting({
   ui: ui("Drawer close label"),
 });
 
+const loadMoreLabel = textSetting({
+  id: "responsive.loadMoreLabel",
+  default: "Load more ({count})",
+  description:
+    "The button at the end of a long list that shows its next rows; {count} is how many are left.",
+  ui: ui("Load more label"),
+});
+
 export const RESPONSIVE_SETTINGS: readonly SettingDefinition[] = [
   autoCompact,
   compactBelowColumns,
@@ -85,6 +93,7 @@ export const RESPONSIVE_SETTINGS: readonly SettingDefinition[] = [
   panelsButton,
   panelsLabel,
   closeLabel,
+  loadMoreLabel,
 ];
 
 export interface ResponsiveConfig {
@@ -97,6 +106,7 @@ export interface ResponsiveConfig {
   readonly panelsButton: boolean;
   readonly panelsLabel: string;
   readonly closeLabel: string;
+  readonly loadMoreLabel: string;
 }
 
 export function responsiveConfig(
@@ -112,5 +122,6 @@ export function responsiveConfig(
     panelsButton: get(panelsButton),
     panelsLabel: get(panelsLabel),
     closeLabel: get(closeLabel),
+    loadMoreLabel: get(loadMoreLabel),
   };
 }

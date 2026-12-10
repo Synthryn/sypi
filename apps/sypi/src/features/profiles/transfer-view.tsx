@@ -1,11 +1,11 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import type { ProfileTransferWarning } from "../../runtime/profile-transfer.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { LoadMore } from "../../ui/list.tsx";
 import type { EditorPage } from "./editor-page.ts";
 import type { Preview } from "./editor-model.ts";
-import { fill } from "../../text/template.ts";
 
 const WARNING_TEXT: Readonly<Record<ProfileTransferWarning, keyof ProfileEditorConfig>> = {
   "missing-follow-source": "warnMissingFollow",
@@ -30,7 +30,7 @@ export function List({
   readonly tone: string;
 }): ReactElement | null {
   const { config } = useEnvironment();
-  const limit = config.profileEditor.listLimit;
+  const [limit, setLimit] = useState(config.profileEditor.listLimit);
   if (items.length === 0) return null;
   return (
     <div className="flex flex-col">
@@ -40,11 +40,10 @@ export function List({
           {item}
         </span>
       ))}
-      {items.length > limit && (
-        <span className="text-subtle">
-          {fill(config.grants.moreLabel, { count: items.length - limit })}
-        </span>
-      )}
+      <LoadMore
+        left={items.length - limit}
+        onPress={() => setLimit(limit + config.profileEditor.listLimit)}
+      />
     </div>
   );
 }

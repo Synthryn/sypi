@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { Button, IconButton } from "../../../../apps/sypi/src/ui/button.tsx";
+import { ListRow } from "../../../../apps/sypi/src/ui/list.tsx";
 import { mountKit } from "../ui/testing.tsx";
 import { ModalSheet, standardModal } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
 
@@ -149,6 +150,75 @@ describe("modal sheet escape", () => {
       await t.view.user.keyboard("{Escape}");
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(t.view.frame()).toContain("closed");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+/** A filtering dialog: the button narrows its list from eight rows to one, as typing in a search does. */
+function FilterSheet() {
+  const [count, setCount] = useState(8);
+  return (
+    <ModalSheet
+      label="Filter"
+      title="Filter list"
+      width={50}
+      onClose={() => undefined}
+      footer={<Button variant="primary" label="Done" onPress={() => undefined} />}
+    >
+      <Button label="Narrow" onPress={() => setCount(1)} />
+      {Array.from({ length: count }, (_, at) => (
+        <span key={at}>{`item ${at}`}</span>
+      ))}
+    </ModalSheet>
+  );
+}
+
+describe("modal sheet size", () => {
+  it("keeps its size while its content narrows", async () => {
+    const t = await mountKit(<FilterSheet />, settings, { columns: 120, rows: 30 });
+    try {
+      const before = extent(t.view.frame(), ["Filter list", "Done", "item 7"]).rows;
+      expect(before[2]).toBeGreaterThan(0);
+      // The dialog opens with its first control, the button, focused.
+      await t.view.user.keyboard("{Enter}");
+      const frame = t.view.frame();
+      expect(frame).not.toContain("item 7");
+      expect(extent(frame, ["Filter list", "Done"]).rows).toEqual(before.slice(0, 2));
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+/** A list steered from outside its rows, as a search box steers one: the button highlights the last row. */
+function SteeredSheet() {
+  const [at, setAt] = useState(0);
+  return (
+    <ModalSheet label="Steer" title="Steer list" width={50} onClose={() => undefined}>
+      <Button label="Last" onPress={() => setAt(29)} />
+      {Array.from({ length: 30 }, (_, row) => (
+        <ListRow
+          key={row}
+          title={`row ${row}`}
+          selected={row === at}
+          tabStop={false}
+          onPress={() => undefined}
+        />
+      ))}
+    </ModalSheet>
+  );
+}
+
+describe("modal sheet list", () => {
+  it("scrolls the highlighted row into view", async () => {
+    const t = await mountKit(<SteeredSheet />, settings, { columns: 120, rows: 20 });
+    try {
+      expect(t.view.frame()).not.toContain("row 29");
+      await t.view.user.keyboard("{Enter}");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(t.view.frame()).toContain("row 29");
     } finally {
       await t.view.unmount();
     }

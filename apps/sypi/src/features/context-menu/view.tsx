@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { Header, Menu, MenuItem, MenuSection, Popover } from "sytui";
-import { Icon } from "../../ui/icon.tsx";
+import { Icon, IconSlot } from "../../ui/icon.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Rounded, useCappedRow } from "../../ui/rounded.tsx";
@@ -111,9 +111,9 @@ export function ContextMenuView({
                         state,
                         <>
                           {icons && (
-                            <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
+                            <IconSlot>
                               {item.icon === undefined ? null : <Icon name={item.icon} />}
-                            </div>
+                            </IconSlot>
                           )}
                           <span className="truncate">{item.label}</span>
                         </>,
