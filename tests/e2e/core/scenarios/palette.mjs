@@ -60,7 +60,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await t.step("Ctrl+P and Ctrl+Shift+P open nothing", async () => {
-        await app.type(CTRL_K);
+        await app.type("\x10");
         await app.type("\x1b[112;6u");
         await app.expectStable(undefined, { ms: 500 });
         expect(
