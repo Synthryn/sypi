@@ -57,6 +57,24 @@ describe("onboarding starter and permissions", () => {
     expect(m.admin.grants.profile()).toBe("default");
   });
 
+  it("arrows pressed while the starter profile is being made each move one step on, making one profile", async () => {
+    const admin = onboardingAdmin();
+    const start = admin.grants.start.bind(admin.grants);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const starts = vi.fn<typeof start>(async (...args) => (await held, start(...args)));
+    admin.grants.start = starts;
+    const m = await mountOnboarding(freshRoot(), undefined, admin);
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 4);
+    release();
+    await until(m, "Starter General");
+    expect(starts).toHaveBeenCalledTimes(1);
+  });
+
   it("stays on the starter step and says why when the runtime refuses it", async () => {
     const admin = onboardingAdmin();
     admin.grants.start = () => Promise.resolve({ ok: false, reason: "profile limit reached" });

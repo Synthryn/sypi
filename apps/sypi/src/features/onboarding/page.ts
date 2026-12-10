@@ -184,6 +184,25 @@ export function createOnboardingPage(deps: {
     if (steps[to] === "bundles") void bundles.load();
   };
 
+  const advance = async (): Promise<void> => {
+    const s = state.get();
+    if (!s.open) return;
+    const id = s.steps[s.step];
+    if (id === "bundles") {
+      const settled = await bundlesNext();
+      if (settled.stay) return;
+      bundles.clear();
+      go(s.step + 1);
+      if (settled.notice !== undefined) patch({ notice: settled.notice });
+      return;
+    }
+    const started = id === "starter" ? await flow.start() : { ok: true };
+    if (!started.ok) return;
+    go(s.step + 1);
+    if ("notice" in started) patch({ notice: started.notice });
+  };
+  let queued: Promise<unknown> = Promise.resolve();
+
   return {
     state,
     bundles,
@@ -206,21 +225,11 @@ export function createOnboardingPage(deps: {
         return rest;
       });
     },
-    async next() {
-      const s = state.get();
-      const id = s.steps[s.step];
-      if (id === "bundles") {
-        const settled = await bundlesNext();
-        if (settled.stay) return;
-        bundles.clear();
-        go(s.step + 1);
-        if (settled.notice !== undefined) patch({ notice: settled.notice });
-        return;
-      }
-      const started = id === "starter" ? await flow.start() : { ok: true };
-      if (!started.ok) return;
-      go(s.step + 1);
-      if ("notice" in started) patch({ notice: started.notice });
+    next() {
+      // Typed-ahead Nexts go one after another: each starts from the step the one before reached.
+      const run = queued.then(advance);
+      queued = run.catch(() => undefined);
+      return run;
     },
     back() {
       const s = state.get();
