@@ -69,9 +69,9 @@ export function watchRun(
   const sessionId = client.get().activeSessionId;
   // The text of each block already reported, to tell growth from a block that was emptied or replaced.
   const written = new Map(Object.values(before.blocks).map((block) => [block.id, block.text]));
-  // Reported text of live replies that a recorded round took over (see `spentReply`): that round's row
-  // repeats it, so it is not reported twice.
-  const spent: string[] = [];
+  // Reported text of each turn's live reply that a recorded round took over (see `spentReply`), by turn:
+  // that round's `segment-<turn>-<n>` row repeats it, so it is not reported twice.
+  const spent = new Map<string, string[]>();
   const shown = new Map(
     Object.values(before.toolCalls).map((call) => [call.id, call.output.length]),
   );
@@ -99,24 +99,33 @@ export function watchRun(
       const message = entities.messages[messageId];
       return message === undefined || message.role !== "assistant" ? [] : [message];
     });
-    // Emptied or replaced blocks first, so a round row arriving in the same update finds its text spent.
-    for (const message of replies)
+    // Emptied live replies first, so a round row arriving in the same update finds its text spent.
+    for (const message of replies) {
+      const turn = /^assistant-(.+)$/u.exec(message.id)?.[1];
       for (const blockId of message.blockIds) {
         const done = written.get(blockId);
         const text = entities.blocks[blockId]?.text;
         if (done === undefined || text === undefined || text.startsWith(done)) continue;
-        if (done !== "") spent.push(done);
+        if (turn !== undefined && done !== "" && blockId === `${message.id}:text`)
+          spent.set(turn, [...(spent.get(turn) ?? []), done]);
         written.set(blockId, "");
       }
+    }
     for (const message of replies) {
+      // The same pairing `spentReply` makes: the turn's round row, whose text ends the spent reply.
+      const turn = /^segment-(.+)-\d+$/u.exec(message.id)?.[1];
       for (const blockId of message.blockIds) {
         const block = entities.blocks[blockId];
         if (block === undefined) continue;
         let done = written.get(blockId);
         if (done === undefined) {
-          const repeat = spent.findIndex((text) => text.endsWith(block.text));
-          done = repeat === -1 || block.text === "" ? "" : block.text;
-          if (repeat !== -1 && block.text !== "") spent.splice(repeat, 1);
+          const pending = turn === undefined ? undefined : spent.get(turn);
+          const repeat =
+            pending === undefined || block.text === "" || blockId !== `${message.id}:text`
+              ? -1
+              : pending.findIndex((text) => text.endsWith(block.text));
+          done = repeat === -1 ? "" : block.text;
+          if (repeat !== -1) pending?.splice(repeat, 1);
           written.set(blockId, done);
         }
         if (block.text.length > done.length) {

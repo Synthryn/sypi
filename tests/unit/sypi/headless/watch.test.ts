@@ -140,4 +140,34 @@ describe("watchRun text", () => {
     const text = events.flatMap((event) => (event.type === "text" ? [event.text] : []));
     expect(text.join("")).toBe("I'll read the package.json file.The name is demo.");
   });
+
+  it("reports a new live reply in full while a spent reply's round row is still pending", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    let seq = 0;
+    const push = (event: Record<string, unknown>) =>
+      client.push({ sessionId: "s", seq: ++seq, ...event } as never);
+    push({ type: "session.opened", title: "S" });
+    client.switchSession("s");
+    const events: HeadlessEvent[] = [];
+    watchRun(client, (event) => events.push(event));
+    const live = { messageId: "assistant-sub", blockId: "assistant-sub:text", kind: "text" };
+    push({ type: "run.started", runId: "sub" });
+    push({ type: "message.started", messageId: "assistant-sub", role: "assistant" });
+    push({ type: "block.delta", ...live, text: "I'll read the file." });
+    client.flush();
+    // The live reply is emptied before its round row shows up.
+    push({ type: "block.delta", ...live, text: "", replace: true });
+    client.flush();
+    // Another turn's reply starts with a chunk that ends the spent text.
+    const other = { messageId: "assistant-next", blockId: "assistant-next:text", kind: "text" };
+    push({ type: "message.started", messageId: "assistant-next", role: "assistant" });
+    push({ type: "block.delta", ...other, text: "." });
+    client.flush();
+    push({ type: "block.delta", ...other, text: "Done." });
+    client.flush();
+    push({ type: "run.finished", runId: "sub", status: "done" });
+    client.flush();
+    const text = events.flatMap((event) => (event.type === "text" ? [event.text] : []));
+    expect(text.join("")).toBe("I'll read the file..Done.");
+  });
 });
