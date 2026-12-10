@@ -3,6 +3,7 @@ import { useRenderContext } from "sytui";
 import type { ExternalItem, ExternalSource } from "../../runtime/profile-transfer.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { Capped } from "../../ui/rounded.tsx";
 import type { EditorPage } from "./editor-page.ts";
 import type { Sheet } from "./sources-model.ts";
 import { List } from "./transfer-view.tsx";
@@ -62,10 +63,14 @@ export function SourcesSheet({
               ? t.checkedMark
               : t.uncheckedMark;
         return (
-          <div
+          <Capped
             key={item.id}
             data-testid={`profile-source-${item.id}`}
-            className={`flex flex-row gap-2 px-1 ${index === sheet.cursor ? "bg-selected" : ""} rounded-row`}
+            fill={index === sheet.cursor ? "bg-selected" : ""}
+            radius="rounded-row"
+            pad="px-1"
+            capPad="px-0"
+            className="flex flex-row gap-2"
             onClick={() => page.toggleItem(index)}
           >
             <span className={item.blocked === undefined ? "text-accent" : "text-subtle"}>
@@ -74,7 +79,7 @@ export function SourcesSheet({
             <span className="text-ink">{item.label}</span>
             <span className="text-subtle">{kindText[item.kind]}</span>
             <span className="text-subtle flex-1 break-words">{item.path}</span>
-          </div>
+          </Capped>
         );
       })}
       {current?.blocked !== undefined && (

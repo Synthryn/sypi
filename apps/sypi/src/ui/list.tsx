@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode } from "react";
 import {
   Button as Pressable,
   Group,
@@ -17,6 +17,17 @@ import { useMetrics } from "./metrics.ts";
 import { graphemes } from "../text/graphemes.ts";
 import { gap, gapY, px } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
+import {
+  Capped,
+  fillOf,
+  LESS_ONE_CELL,
+  Rounded,
+  useCappedRow,
+  useCellCorners,
+} from "./rounded.tsx";
+
+/** A row's fill, radius and padding, which its fill box draws on cells. */
+const ROW_FILL = /^(?:data-\[[a-z-]+\]:)?bg-|^rounded(?:-[a-z-]+)?$|^p[xy]-/u;
 
 /**
  * One row of a list or menu: an icon in a column of its own (so titles align), a title with an
@@ -55,36 +66,73 @@ export function ListRow({
 }): ReactElement {
   const { theme } = useEnvironment();
   const metrics = useMetrics();
+  const size = dense && !metrics.touch ? "sm" : metrics.button;
+  // On cells SyTUI fills a box square: as on a button, the row's fill moves onto a box inside it that
+  // draws the corners (round caps on a one-row row, a border on a taller one) in place of a cell of padding.
+  const cells = useCellCorners();
+  let fillNow = "";
+  const content = (
+    <div className={`flex flex-row items-center w-full min-w-0 ${gap(2)}`}>
+      <div
+        className={`flex flex-row min-w-[2ch] shrink-0 justify-center text-subtle ${subtitle === undefined ? "" : "self-start"}`}
+      >
+        {leading ?? (icon === undefined ? null : <Icon name={icon} />)}
+      </div>
+      <div className="flex flex-col flex-1 min-w-0">
+        <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
+        {subtitle === undefined ? null : (
+          <span className={`truncate ${theme.typography.footnote}`}>{subtitle}</span>
+        )}
+      </div>
+      {accessory}
+      {shortcut === undefined ? null : (
+        <span className={`shrink-0 ${theme.typography.footnote}`}>{shortcut}</span>
+      )}
+    </div>
+  );
   return (
     <Pressable
       aria-label={title}
       data-testid={testId ?? `row-${testIdKey(title)}`}
       variant="quiet"
-      size={dense && !metrics.touch ? "sm" : metrics.button}
+      size={size}
       isDisabled={disabled}
       excludeFromTabOrder={!tabStop}
       onPress={onPress}
-      className={({ defaultClassName }) =>
-        `${defaultClassName} w-full ${selected ? "bg-selected" : ""} ${px(2)}`
-      }
+      className={({ defaultClassName = "", ...state }) => {
+        const own = `${selected ? "bg-selected" : ""} ${defaultClassName} w-full`;
+        if (!cells) return `${own} ${px(2)}`;
+        const tokens = own.split(/\s+/u);
+        fillNow = fillOf(tokens, state);
+        return tokens.filter((token) => !ROW_FILL.test(token)).join(" ");
+      }}
     >
-      <div className={`flex flex-row items-center w-full min-w-0 ${gap(2)}`}>
-        <div
-          className={`flex flex-row min-w-[2ch] shrink-0 justify-center text-subtle ${subtitle === undefined ? "" : "self-start"}`}
-        >
-          {leading ?? (icon === undefined ? null : <Icon name={icon} />)}
-        </div>
-        <div className="flex flex-col flex-1 min-w-0">
-          <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
-          {subtitle === undefined ? null : (
-            <span className={`truncate ${theme.typography.footnote}`}>{subtitle}</span>
-          )}
-        </div>
-        {accessory}
-        {shortcut === undefined ? null : (
-          <span className={`shrink-0 ${theme.typography.footnote}`}>{shortcut}</span>
-        )}
-      </div>
+      {cells
+        ? () =>
+            size === "sm" ? (
+              <Capped
+                fill={fillNow}
+                radius=""
+                pad={px(2)}
+                capPad={LESS_ONE_CELL[px(2)] ?? px(2)}
+                frame="flex-1"
+                className="flex flex-row items-center"
+              >
+                {content}
+              </Capped>
+            ) : (
+              <Rounded
+                fill={fillNow}
+                radius="rounded-row"
+                pad={`${px(2)} py-button-y`}
+                cellPad={LESS_ONE_CELL[px(2)] ?? px(2)}
+                frame="flex-1"
+                className="flex flex-row items-center"
+              >
+                {content}
+              </Rounded>
+            )
+        : content}
     </Pressable>
   );
 }
@@ -197,35 +245,64 @@ export function Segmented({
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
   const rows = lines(segments, columns - 2 * metrics.page, metrics.minColumns);
+  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-row-1" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
+  // A one-row segment takes round caps on cells; a three-row one keeps its square fill (a cap is one cell tall).
+  const capped = useCappedRow(segmentClass, px(2));
+  const one = metrics.buttonRows === 1;
+  const cells = useCellCorners();
+  const track = sunk ? "bg-canvas" : "bg-surface";
   return (
     <div className={`flex flex-col ${gapY(0)}`}>
-      {rows.map((line) => (
-        <ToggleButtonGroup
-          key={line.map((segment) => segment.id).join()}
-          aria-label={label}
-          selectionMode="single"
-          disallowEmptySelection={rows.length === 1}
-          selectedKeys={line.some((segment) => segment.id === value) ? [value] : []}
-          onSelectionChange={(keys) => {
-            const next = [...keys][0];
-            if (next !== undefined) onChange(next);
-          }}
-          className={`flex flex-row shrink-0 self-start ${sunk ? "bg-canvas" : "bg-surface"} rounded-control`}
-        >
-          {line.map((segment) => (
-            <ToggleButton
-              key={segment.id}
-              id={segment.id}
-              aria-label={segment.label}
-              data-testid={`${testId ?? `segment-${testIdKey(label)}`}-${testIdKey(segment.id)}`}
-              className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-row-1" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
-            >
-              {segment.icon === undefined ? null : <Icon name={segment.icon} />}
-              <span>{segment.label}</span>
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-      ))}
+      {rows.map((line) => {
+        const group = (
+          <ToggleButtonGroup
+            aria-label={label}
+            selectionMode="single"
+            disallowEmptySelection={rows.length === 1}
+            selectedKeys={line.some((segment) => segment.id === value) ? [value] : []}
+            onSelectionChange={(keys) => {
+              const next = [...keys][0];
+              if (next !== undefined) onChange(next);
+            }}
+            className={`flex flex-row shrink-0 self-start ${one && cells ? "" : `${track} rounded-control`}`}
+          >
+            {line.map((segment) => (
+              <ToggleButton
+                key={segment.id}
+                id={segment.id}
+                aria-label={segment.label}
+                data-testid={`${testId ?? `segment-${testIdKey(label)}`}-${testIdKey(segment.id)}`}
+                className={one ? capped.className : segmentClass}
+              >
+                {(state) => {
+                  const content = (
+                    <>
+                      {segment.icon === undefined ? null : <Icon name={segment.icon} />}
+                      <span>{segment.label}</span>
+                    </>
+                  );
+                  return one
+                    ? capped.children(
+                        state,
+                        content,
+                        `flex flex-row items-center justify-center ${gap(1)}`,
+                      )
+                    : content;
+                }}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        );
+        const id = line.map((segment) => segment.id).join();
+        // On cells the track takes round caps around its segments; the segments cap their own fills.
+        return one && cells ? (
+          <Capped key={id} fill={track} radius="" pad="" capPad="" frame="shrink-0 self-start">
+            {group}
+          </Capped>
+        ) : (
+          <Fragment key={id}>{group}</Fragment>
+        );
+      })}
     </div>
   );
 }

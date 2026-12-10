@@ -12,6 +12,7 @@ import { Appear } from "../../ui/appear.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Button as KitButton } from "../../ui/button.tsx";
 import { ROW_SURFACE } from "../../ui/surfaces.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { modalsOpen } from "../../ui/modals-open.ts";
@@ -84,55 +85,64 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
         maxWidth: "100%",
         ...(edge === 0 || slide >= 1 ? {} : { left: `${edge * lerpCells(12, 0, slide)}ch` }),
       }}
-      className={`relative flex flex-row items-start px-4 ${clear} ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} ${metrics.touch ? "py-0" : "py-row-1"} ${gap} ${TONE[tone].look} rounded-card ${theme.elevation.popover} ${theme.typography.body}`}
+      className={`relative flex flex-row items-start ${clear} ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} rounded-card ${theme.elevation.popover} ${theme.typography.body}`}
     >
-      <Appear size="micro" rise={1} className="w-full">
-        <div
-          className="flex flex-row items-start gap-2 w-full"
-          onHoverStart={() => setHeld(true)}
-          onHoverEnd={() => setHeld(false)}
-          {...within}
-        >
-          <div className={`flex flex-col flex-1 min-w-0 ${metrics.touch ? "py-row-1" : ""}`}>
-            {request.actionId === undefined ? (
-              <div className={`flex flex-row min-w-0 ${gap}`}>{body}</div>
-            ) : (
-              <button
-                data-testid={"toast-action"}
-                className={`flex flex-row min-w-0 text-left ${gap} rounded-row ${ROW_SURFACE}`}
-                onClick={act}
-              >
-                {body}
-              </button>
-            )}
-            {request.buttons !== undefined && request.buttons.length > 0 && (
-              <div className={`flex flex-row flex-wrap ${gap}`}>
-                {request.buttons.map((item) => (
-                  <KitButton
-                    key={`${item.actionId}:${item.label}`}
-                    testId={`toast-action-${item.actionId}${item.argument === undefined ? "" : `-${testIdKey(item.argument)}`}`}
-                    label={item.label}
-                    variant="secondary"
-                    size="compact"
-                    iconOnly={false}
-                    onPress={() => press(item)}
-                  />
-                ))}
-              </div>
-            )}
-            {timed && <span className={TONE[tone].text}>{"\u2581".repeat(lit)}</span>}
+      <Rounded
+        fill={TONE[tone].look}
+        radius="rounded-card"
+        pad={`px-4 ${metrics.touch ? "py-0" : "py-row-1"}`}
+        cellPad="px-2"
+        frame="w-full"
+        className={`flex flex-row items-start ${gap}`}
+      >
+        <Appear size="micro" rise={1} className="w-full">
+          <div
+            className="flex flex-row items-start gap-2 w-full"
+            onHoverStart={() => setHeld(true)}
+            onHoverEnd={() => setHeld(false)}
+            {...within}
+          >
+            <div className={`flex flex-col flex-1 min-w-0 ${metrics.touch ? "py-row-1" : ""}`}>
+              {request.actionId === undefined ? (
+                <div className={`flex flex-row min-w-0 ${gap}`}>{body}</div>
+              ) : (
+                <button
+                  data-testid={"toast-action"}
+                  className={`flex flex-row min-w-0 text-left ${gap} rounded-row ${ROW_SURFACE}`}
+                  onClick={act}
+                >
+                  {body}
+                </button>
+              )}
+              {request.buttons !== undefined && request.buttons.length > 0 && (
+                <div className={`flex flex-row flex-wrap ${gap}`}>
+                  {request.buttons.map((item) => (
+                    <KitButton
+                      key={`${item.actionId}:${item.label}`}
+                      testId={`toast-action-${item.actionId}${item.argument === undefined ? "" : `-${testIdKey(item.argument)}`}`}
+                      label={item.label}
+                      variant="secondary"
+                      size="compact"
+                      iconOnly={false}
+                      onPress={() => press(item)}
+                    />
+                  ))}
+                </div>
+              )}
+              {timed && <span className={TONE[tone].text}>{"\u2581".repeat(lit)}</span>}
+            </div>
+            <KitButton
+              label={config.toasts.dismiss}
+              lead={config.toasts.closeGlyph}
+              variant="close"
+              size="compact"
+              iconOnly
+              testId="toast-dismiss"
+              onPress={() => state?.close(toast.key)}
+            />
           </div>
-          <KitButton
-            label={config.toasts.dismiss}
-            lead={config.toasts.closeGlyph}
-            variant="close"
-            size="compact"
-            iconOnly
-            testId="toast-dismiss"
-            onPress={() => state?.close(toast.key)}
-          />
-        </div>
-      </Appear>
+        </Appear>
+      </Rounded>
     </Toast>
   );
 }

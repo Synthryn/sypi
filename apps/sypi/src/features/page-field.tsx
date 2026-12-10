@@ -4,6 +4,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { useMetrics } from "../ui/metrics.ts";
 import { gap, px } from "../ui/space.ts";
+import { Capped, Rounded } from "../ui/rounded.tsx";
 import { fieldInk } from "../ui/text-box.tsx";
 
 /**
@@ -42,11 +43,8 @@ export function PageField({
   const { theme } = useEnvironment();
   const { buttonRows } = useMetrics();
   const height = rows ?? buttonRows;
-  return (
-    <div
-      className={`flex flex-row flex-1 min-w-0 items-center ${gap(1)} ${px(2)} bg-surface rounded-control`}
-      style={{ height: `${height}rem` }}
-    >
+  const content = (
+    <>
       <span className="shrink-0 text-subtle">{theme.icons[icon]}</span>
       <TextArea
         data-testid={testId}
@@ -58,6 +56,24 @@ export function PageField({
         onChange={onChange}
         onKeyDown={onKeyDown}
       />
-    </div>
+    </>
+  );
+  const box = {
+    fill: "bg-surface",
+    radius: "rounded-control",
+    pad: px(2),
+    frame: "flex-1 min-w-0",
+    className: `flex flex-row items-center ${gap(1)}`,
+    style: { height: `${height}rem` },
+  };
+  // One row takes round caps on cells; a taller field takes the rounded border in place of its padding rows.
+  return height > 1 ? (
+    <Rounded {...box} cellPad={px(1)}>
+      {content}
+    </Rounded>
+  ) : (
+    <Capped {...box} capPad={px(1)}>
+      {content}
+    </Capped>
   );
 }

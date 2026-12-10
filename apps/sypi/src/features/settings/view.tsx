@@ -17,10 +17,8 @@ import { Refocus } from "../../ui/page-focus.ts";
 import { IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf, gapY, px } from "../../ui/space.ts";
-import { OnCardProvider } from "../../ui/ground.ts";
-import { SectionHeader } from "../../ui/surfaces.tsx";
 import { slug } from "./model.ts";
-import { SettingDetail, SettingRow } from "./row.tsx";
+import { SettingCard, SettingDetail } from "./row.tsx";
 import { PageActions, Sidebar, TabStepper } from "./tabs.tsx";
 import { chordOf, pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
@@ -257,39 +255,22 @@ export function SettingsView({
                   <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
                 </div>
               );
-            const definition = item.rows[0];
-            if (definition === undefined) return null;
-            const space = gapY(roomy ? 1 : 0);
             return (
-              <div
-                className={`flex flex-col bg-raised ${px(2)} ${space} ${
-                  item.first ? `rounded-t-card pt-row-1` : ""
-                } ${item.last ? `rounded-b-card pb-row-1 mb-row-1` : roomy ? "pb-row-1" : ""}`}
-              >
-                <OnCardProvider value>
-                  {item.first && (
-                    <SectionHeader
-                      title={
-                        state.query === ""
-                          ? definition.ui.group
-                          : `${definition.ui.tab} / ${definition.ui.group}`
-                      }
-                    />
-                  )}
-                  <div className={`flex flex-col ${space}`}>
-                    {item.rows.map((row) => (
-                      <SettingRow
-                        key={row.id}
-                        page={page}
-                        definition={row}
-                        selected={row === selected}
-                        rowRef={selectedRow}
-                        onPlaced={onPlaced}
-                      />
-                    ))}
-                  </div>
-                </OnCardProvider>
-              </div>
+              <SettingCard
+                page={page}
+                rows={item.rows}
+                first={item.first}
+                last={item.last}
+                roomy={roomy}
+                title={(definition) =>
+                  state.query === ""
+                    ? definition.ui.group
+                    : `${definition.ui.tab} / ${definition.ui.group}`
+                }
+                selected={selected}
+                rowRef={selectedRow}
+                onPlaced={onPlaced}
+              />
             );
           }}
         />

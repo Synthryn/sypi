@@ -4,7 +4,10 @@ import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Chip, SectionHeader } from "../../ui/surfaces.tsx";
+import { OnCardProvider } from "../../ui/ground.ts";
+import { gapY, px } from "../../ui/space.ts";
+import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
@@ -26,9 +29,16 @@ function ValueChip({
         ? "bg-accent text-on-accent"
         : "bg-overlay text-ink";
   return (
-    <span className={`min-w-0 max-w-1/2 truncate px-chip-x rounded-chip ${tone}`}>
+    <Capped
+      fill={tone}
+      radius="rounded-chip"
+      pad="px-chip-x"
+      capPad={LESS_ONE_CELL["px-chip-x"] ?? ""}
+      frame="max-w-1/2"
+      className="min-w-0 truncate"
+    >
       {bindingName(value, config.modelRoles.unbound) ?? shownText(definition, value)}
-    </span>
+    </Capped>
   );
 }
 
@@ -97,6 +107,8 @@ export const SettingRow = memo(function SettingRow({
   const effective = page.settings.effective(definition);
   const value = shownValue(effective, pending);
   const ignored = page.settings.problems.filter((problem) => problem.key === definition.id);
+  // On cells the selected fill stays square: a row of several lines has no row of padding to give a
+  // corner border, and round caps reach only its first line.
   return (
     <div
       className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} rounded-row`}
@@ -136,3 +148,61 @@ export const SettingRow = memo(function SettingRow({
     </div>
   );
 });
+
+/**
+ * One slice of a group's card: the slices of a group stack into one card, the first with the
+ * group's name. Cells draw its corners on the first and last slices.
+ */
+export function SettingCard({
+  page,
+  rows,
+  first,
+  last,
+  roomy,
+  title,
+  selected,
+  rowRef,
+  onPlaced,
+}: {
+  readonly page: SettingsPage;
+  readonly rows: readonly SettingDefinition[];
+  readonly first: boolean;
+  readonly last: boolean;
+  /** Blank rows between settings. */
+  readonly roomy: boolean;
+  readonly title: (definition: SettingDefinition) => string;
+  readonly selected: SettingDefinition | undefined;
+  readonly rowRef: RefObject<DirectHandle | null>;
+  readonly onPlaced: () => void;
+}): ReactElement | null {
+  const definition = rows[0];
+  if (definition === undefined) return null;
+  const space = gapY(roomy ? 1 : 0);
+  return (
+    <Rounded
+      fill="bg-raised"
+      edges={first ? (last ? "all" : "top") : last ? "bottom" : "middle"}
+      radius={first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""}
+      frame={last ? "mb-row-1" : ""}
+      className={`flex flex-col ${space}`}
+      pad={`${px(2)} ${first ? "pt-row-1" : ""} ${last || roomy ? "pb-row-1" : ""}`}
+      cellPad={`${px(1)} ${!last && roomy ? "pb-row-1" : ""}`}
+    >
+      <OnCardProvider value>
+        {first && <SectionHeader title={title(definition)} />}
+        <div className={`flex flex-col ${space}`}>
+          {rows.map((row) => (
+            <SettingRow
+              key={row.id}
+              page={page}
+              definition={row}
+              selected={row === selected}
+              rowRef={rowRef}
+              onPlaced={onPlaced}
+            />
+          ))}
+        </div>
+      </OnCardProvider>
+    </Rounded>
+  );
+}

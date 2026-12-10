@@ -45,7 +45,7 @@ describe("profile editor opening", () => {
     const lines = m.frame().split("\n");
     const first = lines.findIndex((line) => line.includes("Name"));
     expect(first).toBeGreaterThan(-1);
-    expect(lines[first]).toMatch(/^\s*\S\s+Name/u);
+    expect(lines[first]).toMatch(/^[\s│]*◖?\s*\S\s+Name/u);
     expect(m.frame()).toContain("Compaction");
   });
 
@@ -66,7 +66,7 @@ describe("profile editor opening", () => {
         .frame()
         .split("\n")
         .find((line) => line.includes("Portable copy"));
-      expect(last).toMatch(/^\s*\S\s+Portable copy/u);
+      expect(last).toMatch(/^[\s│]*◖?\s*\S\s+Portable copy/u);
     },
   );
 });

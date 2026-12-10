@@ -5,12 +5,17 @@ import type { IconId } from "../theme/tokens.ts";
 import { OnCardProvider, useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
+import { Capped, LESS_ONE_CELL, Rounded } from "./rounded.tsx";
 import { gap, px, py } from "./space.ts";
 
 /** The states of a row that is itself the click surface (not a button): a lifted fill under the pointer, selected while focused. */
 export const ROW_SURFACE = "data-[hovered]:bg-raised data-[focus-visible]:bg-selected";
 
-/** A raised surface with the card radius and padding; compact is the dense form. No border. */
+/**
+ * A raised surface with the card radius and padding; compact is the dense form. No border of its own:
+ * on cells the corners are a border in the card's fill. A compact card has no row of padding to give
+ * that border, so it stays square there.
+ */
 export function Card({
   children,
   compact = false,
@@ -20,12 +25,23 @@ export function Card({
   readonly compact?: boolean;
   readonly className?: string;
 }): ReactElement {
+  const body = <OnCardProvider value>{children}</OnCardProvider>;
+  if (compact)
+    return (
+      <div className={`flex flex-col bg-raised rounded-card ${px(1)} ${py(0)} ${className}`}>
+        {body}
+      </div>
+    );
   return (
-    <div
-      className={`flex flex-col bg-raised rounded-card ${compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`} ${className}`}
+    <Rounded
+      fill="bg-raised"
+      radius="rounded-card"
+      pad={`${px(2)} ${py(1)}`}
+      cellPad={px(1)}
+      className={`flex flex-col ${className}`}
     >
-      <OnCardProvider value>{children}</OnCardProvider>
-    </div>
+      {body}
+    </Rounded>
   );
 }
 
@@ -82,9 +98,14 @@ export function Chip({
   const { theme } = useEnvironment();
   // On a card the neutral fill is the card's own: it takes the canvas fill so the chip shows.
   const sunk = useOnCard() && tone === "neutral";
+  const [fill, ...inkClasses] = (sunk ? "bg-overlay text-ink" : TONE[tone]).split(" ");
   return (
-    <div
-      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} px-chip-x ${sunk ? "bg-overlay text-ink" : TONE[tone]} rounded-chip ${theme.typography.chrome}`}
+    <Capped
+      fill={fill ?? ""}
+      radius="rounded-chip"
+      pad="px-chip-x"
+      capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${inkClasses.join(" ")} ${theme.typography.chrome}`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       {tail === undefined || tail === "" ? (
@@ -95,7 +116,7 @@ export function Chip({
           <span className="shrink-0">{tail}</span>
         </div>
       )}
-    </div>
+    </Capped>
   );
 }
 

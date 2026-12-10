@@ -1,4 +1,5 @@
 import { testIdKey } from "../../ui/test-id.ts";
+import { Capped } from "../../ui/rounded.tsx";
 import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
@@ -118,10 +119,14 @@ export function ProfilesView({
         )}
         <div className="flex flex-col px-4">
           {page.names().map((name) => (
-            <div
+            <Capped
               key={name}
               data-testid={`profiles-row-${testIdKey(name)}`}
-              className={`flex flex-row gap-2 px-2 rounded-row ${name === state.selected ? "bg-selected" : ""}`}
+              fill={name === state.selected ? "bg-selected" : ""}
+              radius="rounded-row"
+              pad="px-2"
+              capPad="px-0"
+              className="flex flex-row gap-2"
               onClick={() => page.state.set((s) => ({ ...s, selected: name, row: 0 }))}
             >
               <span className="text-accent">
@@ -134,7 +139,7 @@ export function ProfilesView({
               </span>
               <span className="text-subtle flex-1">{name === "" ? "" : chainOf(name)}</span>
               {name === active && <span className="text-success">{text.activeMark}</span>}
-            </div>
+            </Capped>
           ))}
         </div>
         <div className="flex flex-col flex-1 min-h-0 px-4">
@@ -143,9 +148,13 @@ export function ProfilesView({
             const selected = state.focus === "rows" && index === state.row;
             return (
               <div key={row.id} className="flex flex-col">
-                <div
+                <Capped
                   data-testid={`profiles-item-${row.id}`}
-                  className={`flex flex-row gap-2 px-2 rounded-row ${selected ? "bg-selected" : ""}`}
+                  fill={selected ? "bg-selected" : ""}
+                  radius="rounded-row"
+                  pad="px-2"
+                  capPad="px-0"
+                  className="flex flex-row gap-2"
                   onClick={() => page.state.set((s) => ({ ...s, focus: "rows", row: index }))}
                 >
                   <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
@@ -154,7 +163,7 @@ export function ProfilesView({
                   <span className={row.conflict === undefined ? "text-subtle" : "text-warning"}>
                     {text[row.link]}
                   </span>
-                </div>
+                </Capped>
                 {row.conflict !== undefined && (
                   <div className="flex flex-row gap-2 pl-4">
                     <span className="text-warning flex-1">

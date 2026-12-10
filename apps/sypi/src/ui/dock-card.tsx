@@ -6,6 +6,7 @@ import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
 import { px, py } from "./space.ts";
+import { Capped, Rounded } from "./rounded.tsx";
 import { TONE, type Tone } from "./surfaces.tsx";
 
 /** Rows beyond the compact breakpoint a window needs before a docked card pads itself. */
@@ -38,11 +39,16 @@ export function DockCard({
     >
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
-        <div
-          className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${roomy ? py(1) : py(0)} rounded-dialog ${theme.typography.body}`}
+        <Rounded
+          fill="bg-raised"
+          radius={roomy ? "rounded-dialog" : ""}
+          frame="min-h-0 shrink"
+          pad={`${px(2)} ${roomy ? py(1) : py(0)}`}
+          cellPad={px(1)}
+          className={`flex flex-col min-h-0 ${theme.typography.body}`}
         >
           {children}
-        </div>
+        </Rounded>
       </OnCardProvider>
     </div>
   );
@@ -66,9 +72,16 @@ export function DockHeader({
   const { gap } = theme.spacing[config.density];
   return (
     <div className={`flex flex-row items-center shrink-0 ${gap}`}>
-      <div className={`shrink-0 flex flex-row px-1 ${TONE[tone]} rounded-control`}>
+      <Capped
+        fill={TONE[tone]}
+        radius="rounded-control"
+        pad="px-1"
+        capPad="px-0"
+        frame="shrink-0"
+        className="flex flex-row"
+      >
         <Icon name={icon} />
-      </div>
+      </Capped>
       <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>{title}</span>
       {middle ?? <div className="flex-1" />}
       {children}

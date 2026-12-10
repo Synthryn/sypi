@@ -4,6 +4,7 @@ import { useEnvironment } from "../../../theme/context.tsx";
 import { Button } from "../../../ui/button.tsx";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { px } from "../../../ui/space.ts";
+import { Capped } from "../../../ui/rounded.tsx";
 import { HintLine } from "../../hint-line.tsx";
 
 /** Title, body and key hints shared by the editor panels. */
@@ -51,15 +52,19 @@ export function PanelRow({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div
+    <Capped
       data-testid={testId ?? `panel-row-${testIdKey(text)}`}
-      className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} rounded-row`}
+      fill={selected ? "bg-selected" : ""}
+      radius="rounded-row"
+      pad="px-2"
+      capPad="px-0"
+      className="flex flex-row gap-2"
       onClick={onClick}
     >
       {lead}
       <span className="flex-1 truncate text-ink">{text}</span>
       <span className={`shrink-0 ${theme.typography.footnote}`}>{note}</span>
-    </div>
+    </Capped>
   );
 }
 

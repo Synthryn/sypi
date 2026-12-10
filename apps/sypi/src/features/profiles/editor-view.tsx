@@ -4,6 +4,7 @@ import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
+import { Capped } from "../../ui/rounded.tsx";
 import type { EditorPage } from "./editor-page.ts";
 import { useRowWindow } from "./editor-window.ts";
 import { packTools, profileTools } from "./editor-tools.ts";
@@ -88,10 +89,16 @@ function RowLine({
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;
   const { columns } = useRenderContext().viewport;
+  const narrow = columns < config.responsive.narrowColumns;
   return (
-    <div
+    <Capped
       data-testid={`profile-editor-row-${testIdKey(row.id)}`}
-      className={`flex flex-row gap-2 ${columns < config.responsive.narrowColumns ? "" : "px-2"} ${selected ? "bg-selected" : ""} rounded-row`}
+      fill={selected ? "bg-selected" : ""}
+      radius="rounded-row"
+      pad={narrow ? "" : "px-2"}
+      capPad="px-0"
+      square={narrow}
+      className="flex flex-row gap-2"
       // A pointer handler, not `onClick`: a press that is no click target never takes focus off the page's field.
       // The grants row only opens another view, so a tap opens it: a phone has no Enter to follow the tap with.
       onPointerDown={() => {
@@ -110,7 +117,7 @@ function RowLine({
       {row.link !== undefined && row.kind !== "link" && (
         <span className="text-subtle">{linkText(row.link, text)}</span>
       )}
-    </div>
+    </Capped>
   );
 }
 
@@ -273,10 +280,14 @@ export function RuntimeProfilesView({
             const selected = profile.id === state.selected;
             const dirty = state.drafts[profile.id]?.dirty === true;
             return (
-              <div
+              <Capped
                 key={profile.id}
                 data-testid={`profile-row-${testIdKey(profile.name)}`}
-                className={`flex flex-row items-center gap-2 px-2 ${selected ? "bg-selected" : ""} rounded-row`}
+                fill={selected ? "bg-selected" : ""}
+                radius="rounded-row"
+                pad="px-2"
+                capPad="px-0"
+                className="flex flex-row items-center gap-2"
                 onPointerDown={() => void page.select(profile.id)}
               >
                 <span className="text-accent">
@@ -290,7 +301,7 @@ export function RuntimeProfilesView({
                 )}
                 {dirty && <Chip tone="warning" text={text.dirtyMark} />}
                 {profile.id === state.active && <Chip tone="success" text={text.activeMark} />}
-              </div>
+              </Capped>
             );
           })}
         </div>

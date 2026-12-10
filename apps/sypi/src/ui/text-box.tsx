@@ -2,6 +2,7 @@ import { useRef, type ReactElement, type RefObject } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { testIdKey } from "./test-id.ts";
+import { Capped } from "./rounded.tsx";
 
 /** The ink of a field's text: the placeholder colour while it is empty (the hint), the ink of typed text after. */
 export const fieldInk = (value: string): string => (value === "" ? "text-placeholder" : "text-ink");
@@ -83,12 +84,17 @@ export function ReadOnlyBox({
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{label}</span>
       <div className="flex flex-row items-start gap-2">
-        <span
+        <Capped
           {...(testId === undefined ? {} : { "data-testid": testId })}
-          className={`flex-1 min-w-0 bg-canvas px-2 text-accent break-all rounded-control`}
+          fill="bg-canvas"
+          radius="rounded-control"
+          pad="px-2"
+          capPad="px-0"
+          frame="flex-1 min-w-0"
+          className="text-accent break-all"
         >
           {value}
-        </span>
+        </Capped>
         {action}
       </div>
     </div>

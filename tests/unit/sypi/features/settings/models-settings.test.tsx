@@ -52,6 +52,6 @@ describe("the model settings at 45 columns", () => {
     await m.open("modelRoles.commit");
     const frame = m.frame();
     for (const label of ["Fast", "Deep", "Plan", "Vision", "Agents", "Memory", "Commit"])
-      expect(frame).toMatch(new RegExp(`${label}\\s+Same as default`, "u"));
+      expect(frame).toMatch(new RegExp(`${label}\\s+◖?Same as default`, "u"));
   });
 });

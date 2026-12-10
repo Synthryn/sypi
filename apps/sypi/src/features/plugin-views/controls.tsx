@@ -9,6 +9,7 @@ import { Icon } from "../../ui/icon.tsx";
 import { ListRow, Segmented } from "../../ui/list.tsx";
 import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { Reveal } from "../../ui/page-focus.ts";
+import { Rounded, useCellCorners } from "../../ui/rounded.tsx";
 import { FillButtons } from "./button-run.tsx";
 import { moveCursor, nextCursor } from "./tree-keys.ts";
 
@@ -135,6 +136,7 @@ export function ChoiceControl({
   const { columns } = useRenderContext().viewport;
   const [cursor, setCursor] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const cells = useCellCorners();
   const reveal = useContext(Reveal);
   const at = moveCursor(options, cursor ?? selectedId, 0);
   const { gap } = theme.spacing[config.density];
@@ -206,8 +208,18 @@ export function ChoiceControl({
       }}
     >
       {label !== "" && <span className={`${theme.typography.headline} text-ink`}>{label}</span>}
-      <div
-        className={`flex flex-col bg-raised border ${focused && !disabled ? "border-ring" : "border-transparent"} rounded-card`}
+      <Rounded
+        fill="bg-raised"
+        radius="rounded-card"
+        // The border is always there so focusing never moves the list; on cells it is the rounded corner.
+        {...(focused && !disabled
+          ? { outline: "border-ring" }
+          : cells
+            ? {}
+            : { outline: "border-transparent" })}
+        pad=""
+        cellPad=""
+        className="flex flex-col"
       >
         {options.map((option) => {
           const chosen = option.id === selectedId;
@@ -247,7 +259,7 @@ export function ChoiceControl({
             />
           );
         })}
-      </div>
+      </Rounded>
     </div>
   );
 }
@@ -279,9 +291,14 @@ export function InputControl({
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{label}</span>
       <div className={`flex flex-row items-center ${gap}`}>
-        <div
+        <Rounded
           ref={box}
-          className={`flex flex-col justify-center flex-1 min-w-0 bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring rounded-field`}
+          fill="bg-canvas"
+          radius="rounded-field"
+          pad="px-2"
+          cellPad="px-0"
+          frame="flex-1 min-w-0 focus-within:ring-2 focus-within:ring-ring"
+          className="flex flex-col justify-center"
           style={{ height: "3rem" }}
         >
           <TextArea
@@ -297,7 +314,7 @@ export function InputControl({
             value={value}
             onChange={(next) => onChange(next.replaceAll("\n", ""))}
           />
-        </div>
+        </Rounded>
         <ViewButton
           label={apply}
           icon="send"

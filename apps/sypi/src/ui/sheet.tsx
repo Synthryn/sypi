@@ -5,13 +5,15 @@ import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
 import { useMetrics } from "./metrics.ts";
-import { gap, px } from "./space.ts";
+import { Rounded, useCellCorners } from "./rounded.tsx";
+import { gap, px, type Cols } from "./space.ts";
 
 /**
  * The frame of a modal: the title at the left, a close icon at the right, scrolling content below
  * and an optional footer of actions. Put it inside the dialog; the close label is a setting.
  * `fullscreen` (phone and narrow windows) fills its parent with square corners and no shadow;
- * otherwise it is a raised dialog card that scrolls its content when the window is shorter.
+ * otherwise it is a raised dialog card that scrolls its content when the window is shorter. On cells
+ * the card's corners are a border in its fill, in place of a cell of its padding.
  */
 export function SheetFrame({
   title,
@@ -45,17 +47,27 @@ export function SheetFrame({
     },
     [scroller, scrollRef],
   );
-  const card = fullscreen ? "flex-1 w-full" : `max-h-full rounded-dialog ${theme.elevation.modal}`;
+  // The border takes one cell of each padding: a column at the sides, the title's row above, a row below.
+  const bordered = useCellCorners() && !fullscreen;
+  const side = px(bordered ? (Math.max(0, metrics.page - 1) as Cols) : metrics.page);
+  const below = bordered ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
-      <div className={`flex flex-col min-h-0 bg-raised ${card}`}>
+      <Rounded
+        fill="bg-raised"
+        radius={fullscreen ? "" : "rounded-dialog"}
+        frame={fullscreen ? "flex-1 w-full" : `max-h-full ${theme.elevation.modal}`}
+        pad=""
+        cellPad=""
+        className="flex flex-col min-h-0"
+      >
         {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
         <div
           {...more.track}
           ref={box}
           className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
         >
-          <div className={`flex flex-col shrink-0 ${px(metrics.page)} pb-row-1`}>{children}</div>
+          <div className={`flex flex-col shrink-0 ${side} ${below}`}>{children}</div>
         </div>
         {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
             Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
@@ -66,14 +78,14 @@ export function SheetFrame({
         )}
         {footer === undefined ? null : (
           <div
-            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${px(metrics.page)} pb-row-1`}
+            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below}`}
           >
             {footer}
           </div>
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
-          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${px(metrics.page)} pt-1`}
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${bordered ? "" : "pt-1"}`}
         >
           <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
             <span
@@ -92,7 +104,7 @@ export function SheetFrame({
             onPress={onClose}
           />
         </div>
-      </div>
+      </Rounded>
     </OnCardProvider>
   );
 }

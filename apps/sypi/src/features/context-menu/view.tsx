@@ -3,6 +3,7 @@ import { Header, Menu, MenuItem, MenuSection, Popover } from "sytui";
 import { Icon } from "../../ui/icon.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { Rounded, useCappedRow } from "../../ui/rounded.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -40,6 +41,9 @@ export function ContextMenuView({
   const { config, theme } = useEnvironment();
   const copy = useCopy();
   const metrics = useMetrics();
+  // A touch window gets rows as tall as a tap target.
+  const tall = metrics.touch ? "py-row-1" : "";
+  const row = useCappedRow(`${ITEM} ${tall} rounded-control gap-2`, "px-2");
   if (open === undefined) return null;
   const ui = config.contextMenu;
   const items = menus.registry.resolve(open.targets, { config, copy });
@@ -51,8 +55,7 @@ export function ContextMenuView({
     void runItem(client, config, item);
   };
   const rect = open.trigger.getRect();
-  // A touch window gets rows as tall as a tap target; the icon column exists only if an item has an icon.
-  const tall = metrics.touch ? "py-row-1" : "";
+  // The icon column exists only if an item has an icon.
   const icons = items.some((item) => item.icon !== undefined);
   return (
     <Popover
@@ -64,48 +67,65 @@ export function ContextMenuView({
       placement="bottom start"
       crossOffset={rect === null ? 0 : open.column - rect.column}
       offset={rect === null ? 0 : open.row + 1 - (rect.row + rect.height)}
-      className={`flex flex-col bg-raised rounded-card ${theme.elevation.popover} px-1`}
+      className={`flex flex-col rounded-card ${theme.elevation.popover}`}
       style={{ width: `${ui.width}ch`, maxWidth: "100%" }}
       aria-label={ui.ariaLabel}
     >
-      <Appear size="micro" rise={1}>
-        <Menu
-          aria-label={ui.ariaLabel}
-          onAction={choose}
-          className="flex flex-col w-full"
-          renderEmptyState={() => <span className="px-3 text-subtle">{ui.empty}</span>}
-        >
-          {sections(items).map((group, at) => (
-            <MenuSection
-              key={group[0]?.group ?? at}
-              aria-label={group[0]?.heading ?? group[0]?.group ?? ""}
-              className={`flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
-            >
-              {group[0]?.heading === undefined ? null : (
-                <Header className={`px-2 truncate ${theme.typography.footnote}`}>
-                  {group[0].heading}
-                </Header>
-              )}
-              {group.map((item) => (
-                <MenuItem
-                  key={item.key}
-                  id={item.key}
-                  data-testid={`context-menu-item-${item.key}`}
-                  textValue={item.label}
-                  className={`${ITEM} ${tall} rounded-control gap-2`}
-                >
-                  {icons && (
-                    <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
-                      {item.icon === undefined ? null : <Icon name={item.icon} />}
-                    </div>
-                  )}
-                  <span className="truncate">{item.label}</span>
-                </MenuItem>
-              ))}
-            </MenuSection>
-          ))}
-        </Menu>
-      </Appear>
+      <Rounded
+        fill="bg-raised"
+        radius="rounded-card"
+        pad="px-1"
+        cellPad=""
+        frame="w-full"
+        className="flex flex-col"
+      >
+        <Appear size="micro" rise={1}>
+          <Menu
+            aria-label={ui.ariaLabel}
+            onAction={choose}
+            className="flex flex-col w-full"
+            renderEmptyState={() => <span className="px-3 text-subtle">{ui.empty}</span>}
+          >
+            {sections(items).map((group, at) => (
+              <MenuSection
+                key={group[0]?.group ?? at}
+                aria-label={group[0]?.heading ?? group[0]?.group ?? ""}
+                className={`flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
+              >
+                {group[0]?.heading === undefined ? null : (
+                  <Header className={`px-2 truncate ${theme.typography.footnote}`}>
+                    {group[0].heading}
+                  </Header>
+                )}
+                {group.map((item) => (
+                  <MenuItem
+                    key={item.key}
+                    id={item.key}
+                    data-testid={`context-menu-item-${item.key}`}
+                    textValue={item.label}
+                    className={row.className}
+                  >
+                    {(state) =>
+                      row.children(
+                        state,
+                        <>
+                          {icons && (
+                            <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
+                              {item.icon === undefined ? null : <Icon name={item.icon} />}
+                            </div>
+                          )}
+                          <span className="truncate">{item.label}</span>
+                        </>,
+                        "flex flex-row items-center gap-2 min-w-0",
+                      )
+                    }
+                  </MenuItem>
+                ))}
+              </MenuSection>
+            ))}
+          </Menu>
+        </Appear>
+      </Rounded>
     </Popover>
   );
 }

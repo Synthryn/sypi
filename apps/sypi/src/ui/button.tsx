@@ -20,6 +20,7 @@ import { BoundsContext, tipSide as sideFor } from "./bounds.ts";
 import { useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { Refocus, Reveal } from "./page-focus.ts";
+import { Capped, fillOf, LESS_ONE_CELL, Rounded, useCellCorners } from "./rounded.tsx";
 import { px } from "./space.ts";
 import { useStore } from "../state/store.ts";
 import { useMetrics } from "./metrics.ts";
@@ -119,6 +120,10 @@ const padded = (classes: string, side: string): string =>
 const fill = (classes: string, sunk: boolean): string =>
   sunk ? classes.replaceAll("bg-secondary", "bg-overlay") : classes;
 
+/** A button state's own utilities are kept off a cell-route button: its fill box draws them. */
+const FILL_TOKEN =
+  /^(?:data-\[(?:hovered|pressed|disabled|pending)\]:)?bg-|^rounded-button$|^py-button-y$/u;
+
 /**
  * The kit's button: an icon and/or words on a filled or quiet surface, three rows tall by default
  * (never under the minimum tap target on a phone), with hover, pressed, focus and disabled states.
@@ -157,6 +162,27 @@ export function Button(props: ButtonProps): ReactElement {
       ? "px-button-x"
       : "px-button-compact-x";
   const squeeze = (classes: string): string => padded(classes, side);
+  // On cells SyTUI draws a filled box square: the fill moves onto a box inside the button that draws
+  // its corners (a border on a regular button, round caps on a compact one) in place of its padding.
+  const cells = useCellCorners();
+  const classes = (defaultClassName: string | undefined): string =>
+    fill(
+      rounded(recolor(squeeze(defaultClassName ?? ""), variant)),
+      sunk && variant === "secondary",
+    );
+  // SyTUI resolves `className` before `children` with the same state: the class pass records the
+  // state's fill for the fill box to draw.
+  let stateFillNow = "";
+  const content = (
+    <div
+      className="flex flex-row items-center justify-center gap-2 min-w-0"
+      {...(iconOnly && tooltips ? { onLayoutChange: place } : {})}
+    >
+      {icon === undefined ? null : <Icon name={icon} />}
+      {props.lead === undefined ? null : <span>{props.lead}</span>}
+      {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
+    </div>
+  );
   const body = (
     <Pressable
       aria-label={label}
@@ -185,18 +211,41 @@ export function Button(props: ButtonProps): ReactElement {
             },
           }
         : {})}
-      className={({ defaultClassName }) =>
-        `${fill(rounded(recolor(squeeze(defaultClassName ?? ""), variant)), sunk && variant === "secondary")} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`
-      }
+      className={({ defaultClassName, ...state }) => {
+        let own = classes(defaultClassName);
+        if (cells) {
+          const tokens = own.split(/\s+/u);
+          stateFillNow = fillOf(tokens, state);
+          own = tokens.filter((token) => token !== side && !FILL_TOKEN.test(token)).join(" ");
+        }
+        return `${own} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`;
+      }}
     >
-      <div
-        className="flex flex-row items-center justify-center gap-2 min-w-0"
-        {...(iconOnly && tooltips ? { onLayoutChange: place } : {})}
-      >
-        {icon === undefined ? null : <Icon name={icon} />}
-        {props.lead === undefined ? null : <span>{props.lead}</span>}
-        {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
-      </div>
+      {cells
+        ? () =>
+            drawn === "sm" ? (
+              <Capped
+                fill={stateFillNow}
+                radius=""
+                pad={side}
+                capPad={LESS_ONE_CELL[side] ?? side}
+                className="flex flex-row items-center justify-center min-w-0"
+              >
+                {content}
+              </Capped>
+            ) : (
+              <Rounded
+                fill={stateFillNow}
+                radius="rounded-button"
+                pad={`${side} py-button-y`}
+                cellPad={LESS_ONE_CELL[side] ?? side}
+                frame="flex-auto"
+                className="flex flex-row items-center justify-center min-w-0"
+              >
+                {content}
+              </Rounded>
+            )
+        : content}
     </Pressable>
   );
   if (!iconOnly || !tooltips) return body;

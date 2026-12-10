@@ -5,6 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Refocus } from "../../ui/page-focus.ts";
+import { Capped } from "../../ui/rounded.tsx";
 import { gap as gapOf, px } from "../../ui/space.ts";
 import type { SettingsPage } from "./state.ts";
 
@@ -64,17 +65,21 @@ export function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement
   return (
     <div ref={list} className="flex flex-col shrink-0 overflow-y-auto" style={{ width: "22ch" }}>
       {page.tabs.map((name) => (
-        <div
+        <Capped
           key={name}
           data-testid={`settings-tab-${name.toLowerCase()}`}
-          className={`flex flex-row items-center px-4 truncate rounded-row ${name === tab ? "bg-selected text-ink font-semibold" : "text-subtle"}`}
+          fill={name === tab ? "bg-selected" : ""}
+          radius="rounded-row"
+          pad="px-4"
+          capPad="px-2"
+          className={`flex flex-row items-center truncate ${name === tab ? "text-ink font-semibold" : "text-subtle"}`}
           onClick={() => {
             page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab));
             refocus();
           }}
         >
           {name}
-        </div>
+        </Capped>
       ))}
     </div>
   );
