@@ -8,7 +8,7 @@ import {
 import { labelSettings } from "./label-table.ts";
 import { capabilities, type CapabilityLabels } from "./extension-capabilities.ts";
 
-const labels = labelSettings("extensions", "Extensions", "Extension manager", {
+const labels = labelSettings("extensions", "Plugins", "Extension manager", {
   title: ["Title", "Extensions", "Heading of the extension manager."],
   emptyLabel: [
     "Empty text",
@@ -44,7 +44,7 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   ],
   catalogReviewLabel: [
     "Catalog review button",
-    "Details",
+    "Show details",
     "Label of the button that opens the review of a catalog package.",
   ],
   installLabel: [
@@ -227,14 +227,14 @@ const extensionsConfirmRemove = sensitive(
     id: "extensions.confirmRemove",
     default: true,
     description: "Ask before an extension is removed.",
-    ui: { tab: "Extensions", group: "Extension manager", label: "Confirm removal" },
+    ui: { tab: "Plugins", group: "Extension manager", label: "Confirm removal" },
   }),
 );
 const extensionsShowCatalog = boolSetting({
   id: "extensions.showCatalog",
   default: true,
   description: "List the catalog's extensions that are not installed yet.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Show catalog" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Show catalog" },
 });
 const extensionsHeavyMemory = intSetting({
   id: "extensions.heavyMemoryMb",
@@ -242,7 +242,7 @@ const extensionsHeavyMemory = intSetting({
   min: 1,
   max: 65536,
   description: "Resident memory, in MB, above which a running extension is flagged as heavy.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Heavy memory (MB)" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Heavy memory (MB)" },
 });
 const extensionsHeavyCpu = intSetting({
   id: "extensions.heavyCpuPercent",
@@ -251,7 +251,7 @@ const extensionsHeavyCpu = intSetting({
   max: 6400,
   description:
     "Recent CPU use, in percent of one core, above which a running extension is flagged as heavy.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Heavy CPU (%)" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Heavy CPU (%)" },
 });
 const extensionsResourcePoll = intSetting({
   id: "extensions.resourcePollMs",
@@ -260,7 +260,7 @@ const extensionsResourcePoll = intSetting({
   max: 60000,
   description:
     "Milliseconds between readings of each extension's memory and CPU while the manager is open; 0 reads once. Nothing is read while it is closed.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Resource reading interval" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Resource reading interval" },
 });
 const extensionsMaxFiles = intSetting({
   id: "extensions.maxFiles",
@@ -268,7 +268,7 @@ const extensionsMaxFiles = intSetting({
   min: 1,
   max: 500,
   description: "Files of a package listed in its review before 'and N more'.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Files in review" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Files in review" },
 });
 const extensionsFieldMaxLines = intSetting({
   id: "extensions.fieldMaxLines",
@@ -276,7 +276,7 @@ const extensionsFieldMaxLines = intSetting({
   min: 1,
   max: 20,
   description: "Rows a text field here grows to as its value wraps; past them it shows the end.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Field rows" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Field rows" },
 });
 
 const extensionsReviewWidth = intSetting({
@@ -285,7 +285,7 @@ const extensionsReviewWidth = intSetting({
   min: 40,
   max: 300,
   description: "Width of the review sheet, in cells; it never grows past the screen.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Review width" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Review width" },
 });
 
 const extensionsEnableScope = choiceSetting({
@@ -294,7 +294,7 @@ const extensionsEnableScope = choiceSetting({
   options: ["project", "global", "profile"] as const,
   description:
     "Where turning an extension on or off applies: this project, every project, or this profile.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Enable scope" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Enable scope" },
 });
 const extensionsSettleMode = choiceSetting({
   id: "extensions.settleMode",
@@ -302,13 +302,13 @@ const extensionsSettleMode = choiceSetting({
   options: ["drain", "cancel"] as const,
   description:
     "What happens to work still running under an old version or a removed extension: wait for it to finish, or cancel it.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Running work" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Running work" },
 });
 const extensionsPurgeOnRemove = boolSetting({
   id: "extensions.purgeOnRemove",
   default: false,
   description: "Delete the data an extension stored when it is removed.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Delete data on removal" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Delete data on removal" },
 });
 
 export const extensionsUpgradeDone = boolSetting({
@@ -317,7 +317,7 @@ export const extensionsUpgradeDone = boolSetting({
   scopes: ["global", "live"],
   description:
     "The one-time offer to install the stats and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Package offer answered" },
+  ui: { tab: "Plugins", group: "Extension manager", label: "Package offer answered" },
 });
 
 export const EXTENSIONS_SETTINGS = [

@@ -311,7 +311,7 @@ export default [
   {
     id: "commands.extensions",
     area: "commands",
-    title: "/extensions lists the installed (none) and the available extensions with Details",
+    title: "/extensions lists the installed (none) and the available extensions with Show details",
     async run(t) {
       const app = await ready(t);
       await slash(app, "/extensions");
@@ -319,9 +319,9 @@ export default [
         await app.waitFor("Extension folder path");
         await app.waitFor("No extensions installed.");
         await app.waitFor("Available");
-        await app.waitFor("Details");
+        await app.waitFor("Show details");
       });
-      await t.step("the Details button opens the extension's details", async () => {
+      await t.step("the Show details button opens the extension's details", async () => {
         const before = await app.text();
         await app.clickId("extension-review-goal");
         await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });

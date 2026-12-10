@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import { objectSetting, sensitive, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const ui = { tab: "Extensions", group: "Plugin bundles" } as const;
+const ui = { tab: "Plugins", group: "Plugin bundles" } as const;
 
 /** Folders that hold bundles: each subfolder with a `.claude-plugin/plugin.json`, or a `marketplace.json` listing them. */
 export const pluginBundleDirectories = sensitive(
@@ -43,7 +43,7 @@ export const pluginBundleConsent = sensitive(
   }),
 );
 
-const labels = labelSettings("pluginBundles", "Extensions", "Plugin bundles", {
+const labels = labelSettings("pluginBundles", "Plugins", "Plugin bundles", {
   heading: ["Heading", "Plugin bundles", "Heading of the plugin bundles part of the manager."],
   empty: [
     "Empty text",

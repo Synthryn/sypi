@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
 import { command, ready } from "./kit.js";
 import { scrollTo } from "./plugin-walk.mjs";
-import { gotoTab } from "./settings.mjs";
+import { gotoTab, pageTo } from "./settings.mjs";
 
 const SIZES = [
   [150, 44],
@@ -242,6 +242,7 @@ export default [
       const app = await ready(t);
       await openSettings(app);
       await gotoTab(app, "Plugins");
+      await pageTo(app, "Name, such as a connection");
       await t.step("paste, see it masked, save", async () => {
         await app.tap("Name, such as a connection");
         await app.type("app");
@@ -259,19 +260,16 @@ export default [
           async () => {
             await app.resize(cols, rows);
             await app.expectStable(undefined, { ms: 500 });
-            // A resize keeps the selected setting in view, which can scroll the secrets above the window: page back up to them.
-            for (let i = 0; i < 20 && !/stored/u.test(await app.text()); i += 1) {
-              await app.press("PageUp");
-              await app.expectStable();
-            }
-            await app.waitFor(/stored/u);
+            // A resize keeps the selected setting in view, which can scroll the secrets out of the window: page back to them.
+            // "stored" alone also matches a package description ("stored originals").
+            await pageTo(app, /app\s+stored/u);
             expect(!(await app.text()).includes("hunter2"), "the secret is shown after saving");
           },
         );
       }
       await t.step("Clear removes it", async () => {
         await app.tap("Clear app");
-        await app.waitGone(/stored/u, { timeoutMs: 15000 });
+        await app.waitGone(/app\s+stored/u, { timeoutMs: 15000 });
       });
       await t.step("it never reached the settings file", () => {
         const file = readFileSync(join(t.fixture.home, "config", "settings.toml"), "utf8");

@@ -1106,14 +1106,6 @@
       "scenarios": ["settings.tabs-open"]
     },
     {
-      "id": "settings.extensions",
-      "area": "settings",
-      "kind": "core",
-      "title": "Settings tab: Extensions",
-      "source": "apps/sypi/src/features/settings",
-      "scenarios": ["settings.tabs-open"]
-    },
-    {
       "id": "settings.mcp",
       "area": "settings",
       "kind": "core",

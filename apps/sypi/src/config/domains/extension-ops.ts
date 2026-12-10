@@ -1,7 +1,7 @@
 import { intSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("extensionOps", "Extensions", "Extension updates and removal", {
+const labels = labelSettings("extensionOps", "Plugins", "Extension updates and removal", {
   updateProgress: [
     "Update details",
     "Update: {state}; retained runs: {runs}; writers: {writers}",
@@ -32,8 +32,16 @@ const labels = labelSettings("extensionOps", "Extensions", "Extension updates an
     "The update of {name} was not applied",
     "Shown when the runtime refused an update; {name} names the package.",
   ],
-  detailsShow: ["Show details button", "Details", "Button that unfolds the technical details."],
-  detailsHide: ["Hide details button", "Hide details", "Button that folds the technical details."],
+  detailsShow: [
+    "Show details button",
+    "Show update details",
+    "Button that unfolds the technical details.",
+  ],
+  detailsHide: [
+    "Hide details button",
+    "Hide update details",
+    "Button that folds the technical details.",
+  ],
   installedNotice: [
     "Installed text",
     "Installed {name} {version}",
@@ -220,7 +228,7 @@ const extensionOpsPollMs = intSetting({
   description:
     "How often an update in progress is read again, in milliseconds; 0 reads only on demand.",
   ui: {
-    tab: "Extensions",
+    tab: "Plugins",
     group: "Extension updates and removal",
     label: "Update progress interval",
   },

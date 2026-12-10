@@ -16,9 +16,8 @@ const TABS = [
   ["Text", "Empty transcript"],
   ["Keys", "Next theme"],
   ["Interface", "Find bar"],
-  ["Extensions", "No extensions installed"],
+  ["Plugins", "Extension folder path"],
   ["MCP", "MCP servers"],
-  ["Plugins", "Package secrets"],
   ["Skills", "Enable button"],
   ["Models", "Roles"],
   ["Agents", "Show background jobs"],
@@ -40,6 +39,17 @@ async function tabTo(app, name) {
   for (let i = 0; i < at; i += 1) await app.press("Tab");
   await app.waitFor(TABS[at][1]);
   await app.expectStable();
+}
+
+/** Pages a long tab until `text` is on screen: down first (the installed plugins lead the Plugins tab), then back up. */
+export async function pageTo(app, text) {
+  const shown = async () => new RegExp(text).test(await app.text());
+  for (const key of ["PageDown", "PageUp"])
+    for (let i = 0; i < 30 && !(await shown()); i += 1) {
+      await app.press(key);
+      await app.expectStable();
+    }
+  await app.waitFor(text);
 }
 
 /** Presses keys one at a time, letting the screen settle after each (a list moves its selection a beat later). */
@@ -326,6 +336,7 @@ export default [
       });
       await openSettings(app);
       await tabTo(app, "Plugins");
+      await pageTo(app, "default 30");
       await t.step("a value out of range is refused with its range", async () => {
         await app.click("default 30");
         await app.type("3");
@@ -421,8 +432,8 @@ export default [
       await openSettings(app);
       await tabTo(app, "Plugins");
       await t.step("empty state and surfaces", async () => {
-        await app.waitFor("No package asks for a secret");
-        await app.waitFor("Plugin surfaces");
+        await pageTo(app, "No package asks for a secret");
+        await pageTo(app, "Plugin surfaces");
         expect(!/undefined|\[object/u.test(await textOf(app)), "the tab shows placeholder junk");
       });
     },

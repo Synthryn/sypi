@@ -20,6 +20,7 @@ import {
 } from "../../../../../apps/sypi/src/features/extensions/index.tsx";
 import { createPluginProfile } from "../../../../../apps/sypi/src/features/extensions/profile.ts";
 import { inMemoryPluginProfile, framesWhileScrolling } from "./harness.ts";
+import { textOf } from "../../../../helpers/edge-text.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -141,9 +142,9 @@ describe("update progress", () => {
     expect(m.view.frame()).toContain("Installed Clock 1.0.0");
     expect(m.view.frame()).toContain("Clock 1.0.0 is on; the old version is still finishing");
     expect(m.view.frame()).not.toContain("retained runs");
-    await press(m, /^Details$/u);
+    await press(m, /^Show update details$/u);
     expect(m.view.frame()).toContain("Update: draining; retained runs: 2; writers: 1");
-    await press(m, /^Hide details$/u);
+    await press(m, /^Hide update details$/u);
     expect(m.view.frame()).not.toContain("retained runs");
     await press(m, /^Drain old work$/u);
     expect(held.settled).toEqual(["drain"]);
@@ -195,7 +196,7 @@ describe("update progress", () => {
       extensionOps: { drainLabel: "Wait for it", updateProgress: "{state}: {runs}/{writers}" },
     });
     await install(d);
-    await press(d, /^Details$/u);
+    await press(d, /^Show update details$/u);
     expect(d.view.frame()).toContain("draining: 1/0");
     expect(d.view.frame()).toContain("Wait for it");
   });
@@ -258,7 +259,7 @@ describe("command collisions", () => {
     await m.view.user.keyboard("/ext/clock");
     await m.settle();
     await press(m, /^Review$/u);
-    const frame = await framesWhileScrolling(m.view, m.settle, /^Permissions$/u);
+    const frame = await framesWhileScrolling(m.view, m.settle, textOf("Permissions"));
     expect(frame).toContain("Name clash");
     expect(frame).toContain("profile work: /status also offered by fixture/neighbor:status");
     expect((await held.source.list()).ok && (await held.source.list())).toMatchObject({

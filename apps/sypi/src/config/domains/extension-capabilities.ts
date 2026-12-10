@@ -1,7 +1,7 @@
 import { labelSettings } from "./label-table.ts";
 
 /** What a package's permission capabilities and host values mean, in words, on its review card. */
-export const capabilities = labelSettings("extensions", "Extensions", "Extension manager", {
+export const capabilities = labelSettings("extensions", "Plugins", "Extension manager", {
   capabilityToolCatalog: [
     "Tool list permission text",
     "tool.catalog: can read the name, description and input format of every tool this chat offers, other packages' tools included.",

@@ -7,7 +7,7 @@ import {
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const ui = (label: string) => ({ tab: "Extensions", group: "Catalog sources", label });
+const ui = (label: string) => ({ tab: "Plugins", group: "Catalog sources", label });
 
 /** The sources the person added: the https address of each index document, in the order added. */
 export const extensionSourceList = sensitive(
@@ -51,7 +51,7 @@ const shown = intSetting({
   ui: ui("Packages listed"),
 });
 
-const labels = labelSettings("extensionSources", "Extensions", "Catalog sources", {
+const labels = labelSettings("extensionSources", "Plugins", "Catalog sources", {
   heading: ["Heading", "Catalog sources", "Heading of the catalog sources part of the manager."],
   placeholder: [
     "Field hint",

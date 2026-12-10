@@ -174,7 +174,7 @@ export function bundlesFeature(deps: {
         }
       });
       const section = slots.register({
-        slot: "settings.section.extensions",
+        slot: "settings.section.plugins",
         owner: "plugin-bundles",
         op: { kind: "add" },
         render: () => createElement(BundlesPanel, { host: deps.host, state, act }),

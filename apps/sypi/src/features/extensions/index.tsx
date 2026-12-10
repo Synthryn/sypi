@@ -22,7 +22,7 @@ export const EXTENSIONS_OPEN = "extensions.open";
 /**
  * The extension manager: installed extensions as cards, a review of exactly what a package asks
  * for before it is installed, and install, update, enable, disable and remove, all live. It sits
- * in the Extensions tab of Settings (slot `settings.section.extensions`) and in the palette
+ * first in the Plugins tab of Settings (slot `settings.section.plugins`) and in the palette
  * behind `extensions.open`. What installed extensions declare is drawn through the same slots and
  * actions as built-ins and leaves with them. Built per client because the source is the runtime's.
  */
@@ -102,9 +102,10 @@ export function extensionsFeature(deps: {
         setPluginProviders(installed);
       });
       const section = slots.register({
-        slot: "settings.section.extensions",
+        slot: "settings.section.plugins",
         owner: "extensions",
-        op: { kind: "add" },
+        // Installed plugins lead the tab; their settings, secrets and labels follow.
+        op: { kind: "add", placement: "before" },
         render: () => createElement(ExtensionsManager, { extensions, bundles, ...panel }),
       });
       const sheet = slots.register({

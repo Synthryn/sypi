@@ -10,7 +10,7 @@ import {
   type SettingDefinition,
 } from "../registry.ts";
 
-const extensionTools = { tab: "Extensions", group: "Extension tools" } as const;
+const extensionTools = { tab: "Plugins", group: "Extension tools" } as const;
 const requests = { tab: "Runtime", group: "Provider requests" } as const;
 
 const retryMaxAttempts = intSetting({
