@@ -3,7 +3,7 @@ import { TextArea, type DirectHandle, type DirectLayoutEvent } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { FeatureContext } from "../feature.ts";
-import { liveSessionId } from "../../runtime/pending.ts";
+import { shownSession, useSubmit } from "./use-submit.ts";
 import { selectDraft, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -115,7 +115,7 @@ export function Composer(props: ComposerProps): ReactElement {
     setDismissedFor(undefined); // Esc hides the menu for that text only; any edit reopens it
     setNotice(undefined);
     // A key can reach the stand-in render after the attach moved its draft to the real session.
-    client.setDraft(liveSessionId(client, sessionId), value);
+    client.setDraft(shownSession(client, sessionId), value);
   };
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
@@ -136,21 +136,10 @@ export function Composer(props: ComposerProps): ReactElement {
     return sources.shell(line.command, { addToContext: line.addToContext });
   };
 
-  const sending = useRef(false);
-  /** One submit at a time: a command held until the runtime is ready must not run twice on a second Enter. */
-  const submit = async (): Promise<void> => {
-    if (sending.current) return;
-    sending.current = true;
-    try {
-      await submitNow();
-    } finally {
-      sending.current = false;
-    }
-  };
   const submitNow = async (): Promise<void> => {
     // The store, not this render's closure: under load a key or click can run before the render
     // that shows the latest text, and a stale draft would send nothing.
-    const id = liveSessionId(client, sessionId);
+    const id = shownSession(client, sessionId);
     const sent = selectDraft(client.get(), id);
     const typed = expandPastes(sent, remembered.pastes).trimEnd();
     // Images alone are a prompt too: the runtime needs some text to send them with.
@@ -218,7 +207,7 @@ export function Composer(props: ComposerProps): ReactElement {
     remembered.position = undefined;
     remembered.pastes = [];
     // An action that put new text in the composer (a prompt template, say) keeps it there.
-    const replaced = selectDraft(client.get(), liveSessionId(client, sessionId));
+    const replaced = selectDraft(client.get(), shownSession(client, sessionId));
     const unchanged = command === undefined ? sent : "";
     cursor.current = replaced === unchanged ? 0 : replaced.length;
     if (replaced === sent) setDraft("");
@@ -226,6 +215,8 @@ export function Composer(props: ComposerProps): ReactElement {
     // A command's own words about what it did (`/effort` naming the level) outlast its text.
     if (said !== undefined) setNotice(said);
   };
+  /** Enter is acted on once, in order, in the session shown when its turn comes. */
+  const submit = useSubmit(client, sessionId, submitNow);
 
   const pasteMenu = usePasteMenu({
     client,
@@ -381,7 +372,7 @@ export function Composer(props: ComposerProps): ReactElement {
               }
               const inserted = diffEdit(draft, value).inserted;
               // A stale stand-in render pastes into the session that replaced it, and the result lands there too.
-              const pastedInto = liveSessionId(client, sessionId);
+              const pastedInto = shownSession(client, sessionId);
               const dropped =
                 intake?.paste(pastedInto, workspace, inserted, receive) ??
                 hars?.paste(pastedInto, workspace, inserted);
