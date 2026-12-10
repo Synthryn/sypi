@@ -6,6 +6,7 @@ import { Btn, Field, Row } from "../extensions/kit.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Mcp } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Chip } from "../../ui/surfaces.tsx";
 
 /** Who is signed in to a remote server, or that the sign-in lapsed; nothing when there is none. */
 export function SignInStatus({ server }: { readonly server: McpServerView }): ReactElement | null {
@@ -13,13 +14,8 @@ export function SignInStatus({ server }: { readonly server: McpServerView }): Re
   const labels = config.mcp;
   const oauth = server.oauth;
   if (oauth?.state === "signed-in")
-    return (
-      <span className="text-success">
-        {fill(labels.signedInAs, { account: oauth.account ?? "" })}
-      </span>
-    );
-  if (oauth?.state === "expired")
-    return <span className="text-warning">{labels.expiredLabel}</span>;
+    return <Chip tone="success" text={fill(labels.signedInAs, { account: oauth.account ?? "" })} />;
+  if (oauth?.state === "expired") return <Chip tone="warning" text={labels.expiredLabel} />;
   return null;
 }
 

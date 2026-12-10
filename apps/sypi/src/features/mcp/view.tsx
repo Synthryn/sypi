@@ -13,6 +13,7 @@ import { Extras, Headers, Limits } from "./fields-view.tsx";
 import { ProjectFileList } from "./project-file-view.tsx";
 import { SignInButtons, SignInPanel, SignInStatus } from "./oauth-view.tsx";
 import { fill } from "../../text/template.ts";
+import { Chip, type Tone } from "../../ui/surfaces.tsx";
 
 const statusText = (server: McpServerView, labels: McpConfig): string =>
   !server.enabled
@@ -23,6 +24,18 @@ const statusText = (server: McpServerView, labels: McpConfig): string =>
         disconnected: labels.disconnectedLabel,
         unavailable: labels.unavailableLabel,
       }[server.status];
+
+const statusTone = (server: McpServerView): Tone =>
+  !server.enabled
+    ? "neutral"
+    : (
+        {
+          connected: "success",
+          connecting: "info",
+          disconnected: "neutral",
+          unavailable: "danger",
+        } as const
+      )[server.status];
 
 /** The variables a command server starts with: names shown, values only ever as masks. */
 function Env({
@@ -166,7 +179,7 @@ function Server({
   /** Opens the server's resources and prompts; absent without MCP context. */
   readonly onBrowse: (() => void) | undefined;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const labels = config.mcp;
   const { transport } = server;
   const shown = server.tools.slice(0, labels.maxTools);
@@ -174,21 +187,13 @@ function Server({
   return (
     <Card>
       <Row>
-        <span className="text-ink">{server.name}</span>
-        <span
-          className={
-            server.status === "connected" && server.enabled ? "text-success" : "text-subtle"
-          }
-        >
-          {statusText(server, labels)}
-        </span>
-        <span className="text-subtle">{fill(labels.scopeLabel, { scope: server.scope })}</span>
-        {server.hasSecret && <span className="text-subtle">{labels.tokenSet}</span>}
+        <span className={`text-ink ${theme.typography.strong}`}>{server.name}</span>
+        <Chip text={statusText(server, labels)} tone={statusTone(server)} />
+        <Chip text={fill(labels.scopeLabel, { scope: server.scope })} />
+        {server.hasSecret && <Chip text={labels.tokenSet} />}
         <SignInStatus server={server} />
         {transport.kind === "stdio" && (transport.env ?? []).length > 0 && (
-          <span className="text-subtle">
-            {fill(labels.envCount, { count: (transport.env ?? []).length })}
-          </span>
+          <Chip text={fill(labels.envCount, { count: (transport.env ?? []).length })} />
         )}
       </Row>
       <span className="text-subtle break-words">

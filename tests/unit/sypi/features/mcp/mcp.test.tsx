@@ -108,6 +108,14 @@ describe("MCP settings", () => {
     expect(frame).toContain("project");
   });
 
+  it("shows each server's state, scope and token as their own chips, not one run of words", async () => {
+    const m = await mount();
+    const frame = m.view.frame();
+    // On cells a chip is its words between its own rounded ends.
+    for (const label of ["off", "global", "project", "token set"])
+      expect(frame).toMatch(new RegExp(`[▐\\u{E0B6}] ?${label} ?[▌\\u{E0B4}]`, "u"));
+  });
+
   it("a test connection lists the server's tools, and a failed one says why", async () => {
     const m = await mount(
       inMemoryMcp([DOCS], () => Promise.resolve({ tools: ["search", "fetch_page"] })),
