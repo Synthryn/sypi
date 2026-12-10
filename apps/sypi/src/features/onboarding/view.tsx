@@ -83,12 +83,8 @@ export function OnboardingView({
   };
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
-    // Any key ends the welcome animation and does nothing else.
-    if (id === "welcome" && intro.skip()) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
+    // Any key ends the welcome animation and still does what it does on the finished welcome.
+    if (id === "welcome") intro.end();
     const importing = id === "import";
     const listing = importing && flow.preview === undefined;
     const run: Record<string, (() => void) | undefined> = importing

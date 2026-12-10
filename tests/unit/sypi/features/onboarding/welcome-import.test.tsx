@@ -15,6 +15,9 @@ const until = (m: Mounted, text: string): Promise<void> =>
     expect(m.frame()).toContain(text);
   });
 
+const rowOf = (frame: string, text: string): number =>
+  frame.split("\n").findIndex((line) => line.includes(text));
+
 /** A 5 s welcome, started: this terminal never answers the graphics probe, so the intro waits out its 2.5 s grace first. */
 async function playing(): Promise<Mounted> {
   const m = await mountOnboarding(freshRoot("[onboarding]\nintroMs = 5000\n", true));
@@ -24,28 +27,25 @@ async function playing(): Promise<Mounted> {
 }
 
 describe("onboarding welcome", () => {
-  it("a key while the art is still moving ends the animation without moving on; the next key does", async () => {
-    const m = await playing();
-    expect(m.frame()).toContain("Welcome");
-    await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Welcome");
-    expect(m.frame()).not.toContain("Choose a starter");
-    await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Choose a starter");
+  it("a key while the art is still moving ends it and acts at once", async () => {
+    const forward = await playing();
+    await forward.keys("{Enter}");
+    expect(forward.frame()).toContain("Choose a starter");
+    const arrow = await playing();
+    await arrow.keys("{ArrowRight}");
+    expect(arrow.frame()).toContain("Choose a starter");
+    const escape = await playing();
+    await escape.keys("{Escape}");
+    expect(escape.frame()).toContain("TRANSCRIPT");
+    expect(escape.frame()).not.toContain("Welcome");
   });
 
-  it("a key once the art has finished moving moves on, though the curve's tail still runs", async () => {
-    const real = performance.now.bind(performance);
-    let ahead = 0;
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => real() + ahead);
-    try {
-      const m = await playing();
-      ahead = 4000; // 80% of the time: past every span of the art, short of the end
-      await until(m, "\u2501".repeat(24)); // the next frame has drawn the finished rule
-      await m.keys("{ArrowRight}");
-      expect(m.frame()).toContain("Choose a starter");
-    } finally {
-      clock.mockRestore();
+  it("nothing moves while the art plays: the title and words sit on the rows the finished welcome uses", async () => {
+    const moving = (await playing()).frame();
+    const still = (await mountOnboarding(freshRoot())).frame();
+    for (const text of ["Welcome", "Set up SyPi"]) {
+      expect(rowOf(still, text)).toBeGreaterThan(0);
+      expect(rowOf(moving, text)).toBe(rowOf(still, text));
     }
   });
 

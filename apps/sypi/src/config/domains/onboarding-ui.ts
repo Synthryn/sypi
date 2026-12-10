@@ -31,7 +31,7 @@ export const onboardingCardRows = intSetting({
 
 export const onboardingIntroMs = intSetting({
   id: "onboarding.introMs",
-  default: 1400,
+  default: 1000,
   min: 0,
   max: 5000,
   description:
