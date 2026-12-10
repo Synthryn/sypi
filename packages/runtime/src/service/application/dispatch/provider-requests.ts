@@ -103,15 +103,19 @@ export async function handleProviderRequest(
           const saved = accounts.saveCredential({ ...request.account, model }, request.apiKey);
           updateAccountBindings();
           // A key that just worked lists its models in the same answer, so sign-in can pick one.
-          models = await accounts.models(saved.id).then(
-            (listed) =>
-              listed.map((entry) =>
-                modelSummary(entry, ctx.requestTuning?.contextWindows, {
-                  provider: tierProviderOf(saved.binding.provider),
-                  tuning: ctx.requestTuning,
-                }),
-              ),
-            () => undefined,
+          const listed = await accounts.models(saved.id).catch(() => undefined);
+          const reachable = listed?.[0]?.id;
+          // With no model asked for, the account starts on the first the key can reach: an account
+          // whose provider settings narrow the list may not allow the provider's usual default.
+          if (!request.account.model && reachable !== undefined && reachable !== model) {
+            selected = accounts.useModel(saved.id, reachable);
+            updateAccountBindings();
+          }
+          models = listed?.map((entry) =>
+            modelSummary(entry, ctx.requestTuning?.contextWindows, {
+              provider: tierProviderOf(saved.binding.provider),
+              tuning: ctx.requestTuning,
+            }),
           );
           narrowed = narrowingOf(saved.id);
         } else if (request.action === "finish") {

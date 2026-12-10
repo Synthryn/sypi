@@ -48,3 +48,62 @@ describe("a pasted key while the runtime checks it, and after", () => {
     expect(m.frame()).toContain("Signed in to Groq. The key is saved.");
   });
 });
+
+/** Groq's answer stretched to 30 models, the account starting on the fourth. */
+const longList = () => {
+  const source = seededSource();
+  const accepted = source.apiKey.bind(source);
+  Object.assign(source, {
+    apiKey: async (...args: Parameters<typeof accepted>) => {
+      const answer = await accepted(...args);
+      const base = answer.models?.[0];
+      if (base === undefined) throw new Error("Groq lists no model");
+      const models = Array.from({ length: 30 }, (_, i) => ({
+        ...base,
+        model: `groq-m${i + 1}`,
+        name: `Groq Model ${i + 1}`,
+        key: `${base.credentialId}/groq-m${i + 1}`,
+      }));
+      return { ...answer, models, start: models[3]?.key };
+    },
+  });
+  return source;
+};
+const signIn = async (source: ReturnType<typeof longList>) => {
+  const m = await open(source);
+  await m.keys("Groq{Enter}");
+  await m.keys("sk-groq-2{Enter}");
+  await m.settle();
+  return m;
+};
+
+describe("the models an accepted key lists", () => {
+  it("starts on the account's model at once, so Continue leaves a model that sends", async () => {
+    const source = longList();
+    await signIn(source);
+    expect(source.selected.map((pick) => [pick.entry.model, pick.asDefault])).toEqual([
+      ["groq-m4", true],
+    ]);
+  });
+
+  it("starts on the highlighted model when Enter is pressed after the arrows", async () => {
+    const source = longList();
+    const m = await signIn(source);
+    await m.keys("{ArrowDown}{ArrowDown}{Enter}");
+    await m.settle();
+    expect(source.selected.at(-1)?.entry.model).toBe("groq-m6");
+  });
+
+  it("says how many models are not shown yet and loads them, and a search finds any", async () => {
+    const source = longList();
+    const m = await signIn(source);
+    expect(m.frame()).not.toContain("Groq Model 30");
+    expect(m.frame()).toMatch(/Show \d+ more \(\d+ left\)/u);
+    await m.keys("Model 30");
+    await m.settle();
+    expect(m.frame()).toContain("Groq Model 30");
+    await m.keys("{Enter}");
+    await m.settle();
+    expect(source.selected.at(-1)?.entry.model).toBe("groq-m30");
+  });
+});

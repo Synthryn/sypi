@@ -367,7 +367,8 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         saved && answer.models?.map((model) => entryOf(saved, model, answer.catalogue ?? []));
       const adopted = await adoptingModel({ ok: true }, provider.id, account.accountId);
       if (!models?.length) return adopted;
-      return { ...adopted, models, ...(answer.narrowed && { narrowed: answer.narrowed.notice }) };
+      const start = models.find((entry) => entry.model === saved?.model) ?? models[0];
+      return { ...adopted, models, start: start?.key, narrowed: answer.narrowed?.notice };
     },
     signOut: (credentialId) => done({ action: "logout", credentialId }),
   };

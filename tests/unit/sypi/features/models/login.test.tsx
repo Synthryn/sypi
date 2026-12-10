@@ -314,7 +314,7 @@ describe("provider sign-in", () => {
     expect(m.frame()).toContain("Groq Small");
     await m.view.user.press(m.view.getByText(/Groq Small/u));
     await m.settle();
-    expect(source.selected.map(({ entry }) => entry.model)).toEqual(["groq-small"]);
+    expect(source.selected.map(({ entry }) => entry.model)).toEqual(["groq-large", "groq-small"]);
     expect(source.selected[0]?.entry.credentialId).toBe(
       source.keys[0] && `credential-groq-${source.keys[0].accountId}`,
     );

@@ -297,6 +297,8 @@ export function createLogin(deps: {
         if (result.ok) {
           const done = takesKey ? config.keySavedDone : config.signedInDone;
           finished(fill(done, { provider: provider.label }), true, result.models, result.narrowed);
+          // Continue without a choice still leaves a model that can send: the account's, checked.
+          if (result.start !== undefined) void login.useListed(result.start);
         } else patch({ busy: false, secretLength: 0, error: result.reason });
         return;
       }

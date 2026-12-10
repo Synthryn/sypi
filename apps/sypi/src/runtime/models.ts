@@ -168,7 +168,9 @@ export type BeginResult =
 export type KeyResult = ControlResult & {
   readonly models?: readonly ModelEntry[];
   /** Why the account lists fewer models than the provider serves, when it does. */
-  readonly narrowed?: string;
+  readonly narrowed?: string | undefined;
+  /** The key of the listed model the account starts on: one the key can reach. */
+  readonly start?: string | undefined;
 };
 
 /** What the model picker and the sign-in sheet ask of the runtime. */

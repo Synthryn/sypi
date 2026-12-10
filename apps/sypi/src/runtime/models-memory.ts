@@ -155,7 +155,9 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
       const models = options.models
         .filter((model) => model.provider === provider.id)
         .map((model) => ({ ...model, credentialId, key: `${credentialId}/${model.model}` }));
-      return Promise.resolve(models.length === 0 ? { ok: true } : { ok: true, models });
+      return Promise.resolve(
+        models.length === 0 ? { ok: true } : { ok: true, models, start: models[0]?.key },
+      );
     },
     signOut(credentialId) {
       const refusal = refused("signOut");

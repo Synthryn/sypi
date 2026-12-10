@@ -167,9 +167,11 @@ describe("an OpenRouter key whose account allows fewer models than the router se
   it("answers with the allowed models and says why the rest are missing", async () => {
     const router = await routeToFakeRouter();
     router.allow("z-ai/glm-5", "openai/gpt-5.2");
-    const { answer } = await signIn("", KEY, "", "openrouter");
+    const { answer, stored } = await signIn("", KEY, "", "openrouter");
     if (!answer.ok) throw new Error(answer.message);
     expect(answer.value.models?.map((model) => model.id)).toEqual(["z-ai/glm-5", "openai/gpt-5.2"]);
+    // The built-in default is not allowed here, so the account starts on a model the key reaches.
+    expect(stored.map((entry) => entry.model)).toEqual(["z-ai/glm-5"]);
     expect(answer.value.narrowed).toEqual({
       notice:
         "Showing the 2 models your OpenRouter account allows. Change providers at openrouter.ai/settings/privacy",

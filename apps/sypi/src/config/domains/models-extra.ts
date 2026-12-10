@@ -57,6 +57,11 @@ const EXTRA_TEXT = textTable(
       "Starting model heading",
       "Heading of the models a provider listed after accepting a key; the one chosen is used from now on.",
     ],
+    startModelMore: [
+      "Show {n} more ({left} left)",
+      "Load more models row",
+      "Last row of a long starting-model list; loads the next {n}, with {left} not yet shown.",
+    ],
     modelListTitle: [
       "Choose a model",
       "Sign-in model list title",
