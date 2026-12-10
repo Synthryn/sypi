@@ -273,6 +273,10 @@ empty or private session, or for a scripted run. Settings (Behaviour, Quit):
 - `quit.printResume`: print the command on exit (default on).
 - `quit.resumeLabel`: the line above the command.
 
+A closed terminal (SIGHUP) or SIGTERM ends SyPi within a second, restoring the terminal when it
+is still there. The runtime it started stays while any other client is attached or work is
+running, and leaves about 35 seconds after the last client goes.
+
 ## Session packs
 
 `sypi --pack <session-id> <file>` writes a session to a tar file (never over an existing one): its
