@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
+import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
 import { mountSettings } from "./harness.tsx";
 import { tabsOf } from "../../../../../apps/sypi/src/features/settings/model.ts";
 
@@ -102,5 +103,34 @@ describe("the settings page on a narrow window", () => {
         .split("\n")
         .some((l) => l.replace(/^[\s▐]+/u, "").startsWith(last)),
     ).toBe(true);
+  });
+
+  it("opens a tab at its top whatever row the tabs before it left selected", async () => {
+    // A package's form: tall, so the tab's first setting sits below it.
+    const form: Feature = {
+      id: "tall-form",
+      install: ({ slots }) => {
+        const added = slots.register({
+          slot: "settings.section.plugins",
+          owner: "tall-form",
+          op: { kind: "add" },
+          render: () => (
+            <div className="flex flex-col">
+              <span>Package secrets</span>
+              {Array.from({ length: 50 }, (_, i) => (
+                <span key={i}>{`form line ${i}`}</span>
+              ))}
+            </div>
+          ),
+        });
+        return () => {
+          if (added.ok) added.registration.dispose();
+        };
+      },
+    };
+    const m = await mountSettings({}, [form], { columns: 45, rows: 60 });
+    await m.open();
+    await m.keys("{Tab}".repeat(tabsOf(SETTINGS.definitions).indexOf("Plugins")));
+    expect(m.frame()).toContain("Package secrets");
   });
 });

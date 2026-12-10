@@ -112,13 +112,16 @@ export function SettingsView({
   };
   const revealNow = useRef(reveal);
   revealNow.current = reveal;
-  // A row that grew (its field opened, an error line came) is revealed again: the effect that asked
-  // for it read the rect before the new lines were laid out. A scroll moves the row without growing it.
-  const placedHeight = useRef(0);
+  const revealKeyNow = useRef(revealKey);
+  revealKeyNow.current = revealKey;
+  // A row that grew (its field opened, an error line came) is revealed again, as the effect that asked
+  // read its rect before the new lines were laid out; heights compare within one selection only.
+  const placed = useRef({ key: "", height: 0 });
   const onPlaced = useCallback(() => {
     const height = selectedRow.current?.getRect()?.height ?? 0;
-    if (height > placedHeight.current) pending.current = true;
-    placedHeight.current = height;
+    const key = revealKeyNow.current;
+    if (placed.current.key === key && height > placed.current.height) pending.current = true;
+    placed.current = { key, height };
     revealNow.current();
   }, []);
   useEffect(reveal);
@@ -216,20 +219,17 @@ export function SettingsView({
     return all;
   }, []);
   const selected = page.selectedDefinition(state);
-  const metrics = useMetrics();
-  const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const searching = state.query.trim() !== "" && state.panel === undefined;
-  const pad = px(metrics.page);
+  const pad = px(useMetrics().page);
   const { columns, rows } = useRenderContext().viewport;
+  const narrow = columns < config.responsive.narrowColumns;
   const tall = rows >= 30;
   // Compact density drops the blank rows between settings, as a short window does.
   const roomy = tall && config.density !== "compact";
   // A short window has no rows to spare: the hint and the compact buttons share one footer row.
   const short = !tall && !narrow;
-  const size = short ? "compact" : undefined;
   // On a phone the three buttons share the footer's width.
   const fill = narrow ? "flex-1" : "";
-
   const items: Item[] = [
     ...(state.query === "" ? [{ section: true } as const] : []),
     ...groups.flatMap((group) =>
@@ -390,7 +390,7 @@ export function SettingsView({
             <div
               className={`flex flex-row items-center justify-end ${narrow ? "" : "shrink-0"} ${gapOf(1)}`}
             >
-              <PageActions page={page} size={size} className={fill} />
+              <PageActions page={page} size={short ? "compact" : undefined} className={fill} />
             </div>
           </div>
         </div>
