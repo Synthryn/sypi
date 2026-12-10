@@ -568,10 +568,12 @@ export function createSession(options) {
     },
     /** Clicks the centre of the id's real bounds, once they have held still and the pointer is seen over it. */
     async clickId(id, opts = {}) {
+      await usable(id, opts);
       return pointer(await aimedHit(id, opts), opts.button ?? 0, { ...opts, motion: false });
     },
     /** Taps the id like a touch screen: a press and release at its centre with no motion before them. */
     async tapId(id, opts = {}) {
+      await usable(id, opts);
       return pointer(await settledHit(id, opts), opts.button ?? 0, { ...opts, motion: false });
     },
     /**
@@ -697,6 +699,15 @@ export function createSession(options) {
   };
 
   /** The id's hit once its bounds are identical on two reads 200 ms apart (a click into a settling layout is not a user's). */
+  /** A press on a disabled control (a button that reads "Working…") is ignored, so a click waits as a person would. */
+  async function usable(id, { timeoutMs = 15000 } = {}) {
+    await session.waitId(id, { timeoutMs });
+    const ok = await poll(() => nodeOf(requireInspect().latest(), id)?.state?.disabled !== true, {
+      timeoutMs,
+    });
+    if (!ok) await failWith(`test id "${id}" stayed disabled for ${timeoutMs} ms`);
+  }
+
   async function settledHit(id, opts) {
     let node = await session.waitId(id, opts);
     for (let tries = 0; tries < 20; tries += 1) {

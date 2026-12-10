@@ -291,14 +291,23 @@ raw_tail = b""
 out_total = 0  # bytes the client has ever written: a resize is handled once this moves past its reply
 
 
+looks = None  # every cell's colours and attributes in the last snapshot
+
+
 def snapshot():
-    global seq, dirty
+    """A new seq for any visible change: a highlight that moves over unchanged text is a new frame too."""
+    global seq, dirty, looks
     rows_now = snapshot_rows()
+    looks_now = [
+        [(c.fg, c.bg, attrs(c)) for c in (screen.buffer[y][x] for x in range(screen.columns))]
+        for y in range(screen.lines)
+    ]
     dirty = False
-    if not history or history[-1][2] != rows_now:
+    if not history or history[-1][2] != rows_now or looks != looks_now:
         seq += 1
         history.append((seq, now(), rows_now))
         del history[:-400]
+    looks = looks_now
 
 
 def compile_pattern(c):

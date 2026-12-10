@@ -52,7 +52,8 @@ async function typePath(app, dir) {
   // Typed keys land in the focused control: a path typed with the field unfocused (or the sheet gone) would go to the composer.
   await app.expectFocused("extensions-path");
   await app.type(dir);
-  await app.waitFor(dir.slice(0, 12), { timeoutMs: 5000 });
+  // The default wait: under load the path field shows typed text 2-3x later than the composer, past 5 s at times.
+  await app.waitFor(dir.slice(0, 12));
 }
 
 /**
@@ -164,11 +165,8 @@ export default [
         await app.waitFor(/Memory \d+/u, { timeoutMs: 20000 });
         await app.expectStable(undefined, { ms: 600 }); // a click on a button that is still moving is lost
         await app.clickId(await app.waitIdPrefix("extension-remove-"));
-        // A confirmation may ask first: "Yes, remove" keeps the package data, the purge choice asks again.
-        const confirm = await app
-          .waitIdPrefix("extension-remove-yes-", { timeoutMs: 3000 })
-          .catch(() => undefined);
-        if (confirm) await app.clickId(confirm);
+        // extensions.confirmRemove is on by default: "Yes, remove" keeps the package data, the purge choice asks again.
+        await app.clickId(await app.waitIdPrefix("extension-remove-yes-"));
         await app.waitFor("No extensions installed.", { timeoutMs: 20000 });
       });
     },

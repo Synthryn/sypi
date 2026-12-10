@@ -90,6 +90,18 @@ const sizeScenarios = SIZES.map(([cols, rows]) => ({
   },
 }));
 
+/** The one highlighted provider: contiguous rows (an item may be a title plus a subtitle) inside the list. */
+function oneItem(screen) {
+  const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
+  const ok =
+    rows.length >= 1 &&
+    rows.length <= 3 &&
+    rows.at(-1) - rows[0] === rows.length - 1 &&
+    rows[0] >= 4 &&
+    rows[0] < screen.rows - 2;
+  return ok ? rows.map((y) => screen.text[y].trim()).join("\n") : undefined;
+}
+
 export default [
   ...sizeScenarios,
   {
@@ -306,34 +318,39 @@ export default [
       const app = await ready(t);
       await slash(app, "/login");
       await app.waitFor("Search providers");
-      const onScreen = async (what) => {
-        await app.expectStable(undefined, { ms: 300 });
-        const screen = await app.screen({ cells: true });
-        const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
-        // One item: contiguous rows (an item may be a title plus a subtitle).
-        expect(
-          rows.length >= 1 && rows.length <= 3 && rows.at(-1) - rows[0] === rows.length - 1,
-          `${what}: expected one highlighted item, found rows [${rows.join(", ")}]`,
-        );
-        expect(rows[0] >= 4 && rows[0] < screen.rows - 2, `${what}: the highlight left the list`);
-        return rows[0];
-      };
-      await t.step("one row is highlighted to begin with", () => onScreen("start"));
+      // The search field draws before the runtime's provider list arrives.
+      await app.waitGone("Loading providers...");
+      // Each key is checked once its own change is drawn: a quiet spell proves nothing on a busy
+      // machine, where the app can stall mid-way through the keys it was sent.
+      const onScreen = (done) =>
+        app.waitFor((screen) => {
+          const now = oneItem(screen);
+          return now !== undefined && done(now) ? now : undefined;
+        });
+      const first = await t.step("one row is highlighted to begin with", () =>
+        onScreen(() => true),
+      );
       await t.step("40 Downs keep it visible", async () => {
-        for (let i = 0; i < 40; i += 1) await app.press("Down");
-        await onScreen("after Down x40");
+        let at = first;
+        for (let i = 0; i < 40; i += 1) {
+          await app.press("Down");
+          const before = at;
+          at = await onScreen((now) => now !== before);
+        }
       });
+      // Home and End belong to the search field's caret; the list goes back to its first item.
       await t.step("End and Home", async () => {
         await app.press("End");
-        await onScreen("End");
+        await onScreen((now) => now === first);
         await app.press("Home");
-        await onScreen("Home");
+        await app.expectStable(undefined, { ms: 300 });
+        await onScreen((now) => now === first);
       });
       await t.step("PageDown and PageUp", async () => {
         await app.press("PageDown");
-        await onScreen("PageDown");
+        await onScreen((now) => now !== first);
         await app.press("PageUp");
-        await onScreen("PageUp");
+        await onScreen((now) => now === first);
       });
     },
   },
