@@ -11,7 +11,6 @@ const TITLES = [
   "Choose a starter",
   "Bring your settings",
   "Sign in to a provider",
-  "Pick a model",
   "Permissions",
   "Quick-start bundles",
   "Choose a theme",
@@ -62,15 +61,17 @@ export default [
     id: "walk.onboarding-arrows",
     area: "walk",
     title:
-      "2.1 The arrow keys step through all 10 onboarding steps, ← goes back one, and a click on Next still works",
+      "2.1 The arrow keys step through all 9 onboarding steps, ← goes back one, and a click on Next still works",
     fixture: { seed: "first-run" },
     timeoutMs: 150000,
     async run(t) {
       const app = t.launch();
       await app.waitFor("Welcome", { timeoutMs: 30000 });
       await app.expectStable();
-      await t.step("→ walks the ten steps in order", async () => {
-        for (let n = 1; n < 10; n += 1) {
+      await t.step("→ walks the nine steps in order", async () => {
+        for (let n = 1; n < 9; n += 1) {
+          // On the theme step the first Right only crosses from the dark column to the light one.
+          if (TITLES[n - 1] === "Choose a theme") await app.press("Right");
           await app.press("Right");
           await app.waitFor(TITLES[n], { timeoutMs: 8000 });
           await app.expectStable(undefined, { ms: 250 });
@@ -78,15 +79,15 @@ export default [
       });
       await t.step("← goes back one step", async () => {
         await app.press("Left");
-        await app.waitFor(TITLES[8], { timeoutMs: 8000 });
+        await app.waitFor(TITLES[7], { timeoutMs: 8000 });
         await app.expectStable(undefined, { ms: 250 });
         await app.press("Left");
-        await app.waitFor(TITLES[7], { timeoutMs: 8000 });
+        await app.waitFor(TITLES[6], { timeoutMs: 8000 });
       });
       await t.step("the mouse moves on too", async () => {
         await app.expectStable(undefined, { ms: 250 });
         await app.clickId("onboarding-next");
-        await app.waitFor(TITLES[8], { timeoutMs: 8000 });
+        await app.waitFor(TITLES[7], { timeoutMs: 8000 });
       });
     },
   },

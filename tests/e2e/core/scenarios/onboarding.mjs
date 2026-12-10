@@ -11,7 +11,6 @@ const TITLES = [
   "Choose a starter",
   "Bring your settings",
   "Sign in to a provider",
-  "Pick a model",
   "Permissions",
   "Quick-start bundles",
   "Choose a theme",
@@ -34,9 +33,17 @@ async function settled(app, ...keys) {
   }
 }
 
+/** Right moves on one step; on the theme step the first Right only crosses to the light column. */
+async function forward(app, from) {
+  await settled(
+    app,
+    ...(from === TITLES.indexOf("Choose a theme") + 1 ? ["Right", "Right"] : ["Right"]),
+  );
+}
+
 /** Moves to step `n` (1-based) with the arrow key and waits for its title. */
 async function gotoStep(app, n) {
-  for (let i = 1; i < n; i += 1) await settled(app, "Right");
+  for (let i = 1; i < n; i += 1) await forward(app, i);
   await app.waitFor(TITLES[n - 1], { timeoutMs: 8000 });
   await app.expectStable();
 }
@@ -154,31 +161,33 @@ export default [
     id: "onboarding.import",
     area: "onboarding",
     title:
-      "Import: a padded visible path box, typed text shows, a named file is previewed before anything is written",
+      "Import: the project's files are listed as a tree, Space picks one, Next then previews it before anything is written",
     fixture: { seed: "first-run" },
     async run(t) {
       writeFileSync(join(t.fixture.workspace, "AGENTS.md"), "# Rules\nBe brief.\n");
       const app = await begin(t);
       await gotoStep(app, 3);
-      await t.step("the path field is a visible box with room around the text", async () => {
-        const hit = await app.locate("path of the file or folder");
-        const screen = await app.screen();
-        const near = screen.text.slice(hit.row - 1, hit.row + 2).join("\n");
-        expect(/[╭│╰]/u.test(near), `the path field has no box:\n${near}`);
-        const line = screen.text[hit.row];
-        expect(
-          /│\s{1,}\S/u.test(line) || /\s{2,}path of the file/u.test(line),
-          "the text touches the field's left edge",
-        );
-      });
-      await t.step("a click focuses it and typing shows the path", async () => {
-        await app.clickId("onboarding-import-path");
-        await app.type("AGENTS.md");
+      await t.step("the project folder is open with its file and the key hints", async () => {
+        await app.waitFor("This project");
         await app.waitFor("AGENTS.md", { timeoutMs: 5000 });
+        // A phone has no room beside Back and Next, so only the wide card prints the key hints.
+        if (app.size.cols >= 60) await app.waitFor("Space pick");
       });
-      await t.step("Enter previews what would be created", async () => {
-        await app.press("Enter");
+      await t.step("Next with nothing picked moves on, so the step stays optional", async () => {
+        expect(/\bNext\b/u.test(await textOf(app)), "no Next button before picking");
+        expect(!/Preview import/u.test(await textOf(app)), "Preview offered with nothing picked");
+      });
+      await t.step(
+        "Space picks the highlighted folder's files and Next becomes Preview",
+        async () => {
+          await app.press("Space");
+          await app.waitFor("Preview import", { timeoutMs: 5000 });
+        },
+      );
+      await t.step("Next previews what would be created", async () => {
+        await app.clickId("onboarding-next");
         await app.waitFor("Confirm import", { timeoutMs: 8000 });
+        await app.waitFor("Nothing committed");
       });
     },
   },
@@ -206,30 +215,28 @@ export default [
     id: "onboarding.import-pick",
     area: "onboarding",
     title:
-      "Import lists the files found, a typed folder or file narrows the list, a click picks one, the picked files preview together",
+      "Import lists the files found on this computer, a click picks a file, the picked file previews",
     fixture: { seed: "first-run" },
     async run(t) {
       writeFileSync(join(t.fixture.workspace, "AGENTS.md"), "# Rules\nBe brief.\n");
-      // The scenario's own HOME holds a CLAUDE.md: the list must find that one and never the real user's.
+      // The scenario's own HOME holds a CLAUDE.md: the tree must find that one and never the real user's.
       mkdirSync(join(t.fixture.osHome, ".claude"), { recursive: true });
       writeFileSync(join(t.fixture.osHome, ".claude", "CLAUDE.md"), "# Mine\nBe kind.\n");
       const app = await begin(t);
       await gotoStep(app, 3);
-      await t.step("the found files are listed", async () => {
-        await app.waitFor("Found on this computer");
-        await app.waitFor("CLAUDE.md", { timeoutMs: 5000 }); // the scenario's own ~/.claude
+      await t.step("the found folders are listed, the project's and ~/.claude", async () => {
+        await app.waitFor("This project", { timeoutMs: 5000 });
+        await app.waitFor("~/.claude", { timeoutMs: 5000 }); // the scenario's own home
       });
-      await t.step("typing narrows the list to that file", async () => {
-        await app.clickId("onboarding-import-path");
-        await app.type("AGENTS.md");
-        await app.waitFor(/Found in AGENTS\.md/u, { timeoutMs: 5000 });
-      });
-      await t.step("clicking the row picks it and the button counts it", async () => {
-        await app.clickId("onboarding-import-item-0");
-        await app.waitFor("Preview 1 picked", { timeoutMs: 5000 });
+      await t.step("a folder is open to its file", () =>
+        app.waitFor("CLAUDE.md", { timeoutMs: 5000 }),
+      );
+      await t.step("clicking the file picks it and Next becomes Preview", async () => {
+        await app.clickId("onboarding-import-row-2");
+        await app.waitFor("Preview import", { timeoutMs: 5000 });
       });
       await t.step("previewing the picked file shows what it would create", async () => {
-        await app.clickId("onboarding-import-preview");
+        await app.clickId("onboarding-next");
         await app.waitFor("Confirm import", { timeoutMs: 8000 });
       });
     },
@@ -252,7 +259,7 @@ export default [
       await t.step("the arrow key still moves on", async () => {
         await app.expectStable();
         await app.press("Right");
-        await app.waitFor("Pick a model", { timeoutMs: 5000 });
+        await app.waitFor("Permissions", { timeoutMs: 5000 });
       });
     },
   },
@@ -292,32 +299,6 @@ export default [
     },
   },
   {
-    id: "onboarding.model",
-    area: "onboarding",
-    title:
-      "Model: the picker opens at once, Enter chooses with feedback, and the step then names the chosen model",
-    fixture: { seed: "signed-in" },
-    async run(t) {
-      const app = await begin(t, { signedIn: true });
-      await gotoStep(app, 5);
-      await t.step("Choose model opens a list that includes the signed-in model", async () => {
-        await app.clickId("onboarding-action");
-        await app.waitFor("Search models", { timeoutMs: 5000 });
-        await app.waitFor("Llama 3 8B");
-      });
-      await t.step("Enter chooses it and the picker closes", async () => {
-        await app.press("Enter");
-        await app.waitGone("Search models", { timeoutMs: 8000 });
-      });
-      await t.step("the step shows the chosen model instead of 'Pick a model'", async () => {
-        await app.expectStable();
-        const text = await textOf(app);
-        expect(/Llama 3 8B/u.test(text), "the step does not name the chosen model");
-        expect(!/Pick a model/u.test(text), "the step still says 'Pick a model'");
-      });
-    },
-  },
-  {
     id: "onboarding.grants",
     area: "onboarding",
     title:
@@ -328,7 +309,7 @@ export default [
       await gotoStep(app, 2);
       await app.clickId("onboarding-starter-General");
       await app.expectStable();
-      for (let i = 0; i < 4; i += 1) await settled(app, "Right");
+      for (let i = 0; i < 3; i += 1) await settled(app, "Right");
       await app.waitFor("Permissions");
       await t.step("lists what the starter asks for", async () => {
         const text = await textOf(app);
@@ -350,7 +331,7 @@ export default [
     fixture: { seed: "first-run" },
     async run(t) {
       const app = await begin(t);
-      await gotoStep(app, 7);
+      await gotoStep(app, 6);
       const marks = async () => (await textOf(app)).split("").filter((c) => c === "●").length;
       const before = await marks();
       await t.step("clicking Coding selects it", async () => {
@@ -389,7 +370,7 @@ export default [
     fixture: { seed: "first-run" },
     async run(t) {
       const app = await begin(t);
-      await gotoStep(app, 8);
+      await gotoStep(app, 7);
       const bgOf = async () => {
         const screen = await app.screen({ cells: true });
         return rowBackground(screen, 0);
@@ -414,9 +395,9 @@ export default [
     fixture: { seed: "first-run" },
     async run(t) {
       const app = await begin(t);
-      await gotoStep(app, 9);
+      await gotoStep(app, 8);
       for (const [action, chord] of [
-        ["Command palette", /ctrl\+shift\+p/u],
+        ["Command palette", /ctrl\+k/u],
         ["New session", /ctrl\+n/u],
         ["Settings", /ctrl\+,/u],
       ])
@@ -440,7 +421,7 @@ export default [
     fixture: { seed: "first-run" },
     async run(t) {
       const app = await begin(t);
-      await gotoStep(app, 10);
+      await gotoStep(app, 9);
       await t.step("Finish is offered", () => app.waitFor("Finish"));
       await t.step("clicking Finish lands on the composer", async () => {
         await app.clickId("onboarding-next");
@@ -458,24 +439,24 @@ export default [
     id: "onboarding.navigation",
     area: "onboarding",
     title:
-      "Back, Next, Skip, Skip all (Esc), step dots: the modal keeps one size across all ten steps and prints no step counter",
+      "Back, Next, Skip, Skip all (Esc), step dots: the modal keeps one size across all nine steps and prints no step counter",
     fixture: { seed: "first-run" },
     timeoutMs: 150000,
     async run(t) {
       const app = await begin(t);
       const sizes = [];
       const problems = [];
-      await t.step("walk the ten steps with Next and compare the modal's size", async () => {
-        for (let n = 1; n <= 10; n += 1) {
+      await t.step("walk the nine steps with Next and compare the modal's size", async () => {
+        for (let n = 1; n <= 9; n += 1) {
           await app.waitFor(TITLES[n - 1]);
           await app.expectStable();
           const g = await geometry(app);
           const text = g.screen.text.join("\n");
           const dots = (text.match(/[●◉○]/gu) ?? []).length;
-          if (dots < 10) problems.push(`step ${n}: ${dots} progress dots`);
+          if (dots < 9) problems.push(`step ${n}: ${dots} progress dots`);
           if (STEP_OF.test(text)) problems.push(`step ${n} prints a step counter`);
           sizes.push(`${n}:${g.top}-${g.bottom}`);
-          if (n < 10) await app.clickId("onboarding-next");
+          if (n < 9) await app.clickId("onboarding-next");
         }
         const spans = new Set(sizes.map((s) => s.split(":")[1]));
         if (spans.size !== 1)
@@ -485,7 +466,7 @@ export default [
       });
       await t.step("Back returns to the previous step", async () => {
         await app.clickId("onboarding-back");
-        await app.waitFor(TITLES[8]);
+        await app.waitFor(TITLES[7]);
       });
       await t.step("Esc skips everything", async () => {
         await app.press("Esc");
@@ -516,7 +497,7 @@ export default [
         const again = t.launch();
         await again.waitFor("Message SyPi", { timeoutMs: 30000 });
         await again.expectStable();
-        expect(!/Set up SyPi|Step \d+ of 10/u.test(await textOf(again)), "onboarding came back");
+        expect(!/Set up SyPi|Step \d+ of \d+/u.test(await textOf(again)), "onboarding came back");
       });
     },
   },
@@ -530,12 +511,12 @@ export default [
     async run(t) {
       const app = await begin(t, { cols: 45, rows: 60 });
       const problems = [];
-      for (let n = 1; n <= 10; n += 1) {
+      for (let n = 1; n <= 9; n += 1) {
         await t.step(`step ${n}`, async () => {
           await app.waitFor(TITLES[n - 1], { timeoutMs: 8000 });
           await app.expectStable();
           const screen = await app.screen();
-          for (const name of [n === 10 ? "Finish" : "Next", "Skip"]) {
+          for (const name of [n === 9 ? "Finish" : "Next", "Skip"]) {
             const hit = (await app.find(name))[0];
             if (hit === undefined) problems.push(`step ${n}: no ${name} button`);
             else
@@ -546,7 +527,7 @@ export default [
               }
           }
           if (!screen.text.join("").includes("✕")) problems.push(`step ${n}: no close button`);
-          if (n < 10) await settled(app, "Right");
+          if (n < 9) await forward(app, n);
         });
       }
       expect(problems.length === 0, `narrow problems:\n${problems.join("\n")}`);

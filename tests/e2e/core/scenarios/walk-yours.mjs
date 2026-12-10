@@ -31,12 +31,12 @@ export default [
       await command(app, "/theme");
       await t.step("both groups are listed with the current theme marked", async () => {
         await app.waitFor("Search themes");
-        await app.waitFor("Dark (25)");
+        await app.waitFor("Dark (37)");
         await app.waitFor("selected");
         await app.expectStable(undefined, { ms: 500 });
       });
       await t.step("moving down through the Light group previews it live", async () => {
-        for (let i = 0; i < 26; i += 1) await app.press("Down");
+        for (let i = 0; i < 38; i += 1) await app.press("Down");
         await app.waitFor("Synthryn Paper");
         await app.waitFor((screen) => canvasOf(screen) !== before, { timeoutMs: 8000 });
       });
@@ -53,9 +53,9 @@ export default [
         await app.clickId("button-close");
         await app.waitGone("Themes and appearance");
         await command(app, "/theme");
-        await app.waitFor("Dark (25)");
+        await app.waitFor("Dark (37)");
         await app.expectStable(undefined, { ms: 500 });
-        for (let i = 0; i < 26; i += 1) await app.press("Down");
+        for (let i = 0; i < 38; i += 1) await app.press("Down");
         await app.waitFor((screen) => canvasOf(screen) !== before, { timeoutMs: 8000 });
         await app.press("Esc");
         await app.waitFor((screen) => canvasOf(screen) === before, { timeoutMs: 8000 });

@@ -76,7 +76,7 @@ export default [
     id: "walk.extensions-bundles",
     area: "walk",
     title:
-      "19.4 Bundles: each card says how many plugins it adds and which, choosing one offers Review for exactly those, choosing it again withdraws the offer",
+      "19.4 Bundles: each card says how many plugins it adds and its Review button lists which, choosing one offers Review for exactly those, choosing it again withdraws the offer",
     timeoutMs: 120000,
     async run(t) {
       const app = await ready(t);
@@ -89,7 +89,12 @@ export default [
         await t.step(`${cols}x${rows}: the card lists its plugins`, async () => {
           await app.waitId("bundle-card-web");
           const flat = (await app.text()).replace(/\s+/gu, " ");
-          expect(/Web .*6 plugins · search-fetch, browser/u.test(flat), `no preview:\n${flat}`);
+          expect(/Web .*6 plugins/u.test(flat), `no count:\n${flat}`);
+          expect(!/search-fetch/u.test(flat), "the plugins show before Review is tapped");
+          await app.clickId("bundle-plugins-web");
+          await app.waitFor(/search-fetch, browser/u);
+          await app.clickId("bundle-plugins-web");
+          await app.waitGone(/search-fetch, browser/u);
         });
         await t.step(
           `${cols}x${rows}: choosing offers Review, choosing again withdraws it`,

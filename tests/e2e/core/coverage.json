@@ -87,15 +87,7 @@
       "kind": "core",
       "title": "Onboarding step: provider",
       "source": "apps/sypi/src/features/onboarding",
-      "scenarios": ["onboarding.provider"]
-    },
-    {
-      "id": "onboarding.model",
-      "area": "onboarding",
-      "kind": "core",
-      "title": "Onboarding step: model",
-      "source": "apps/sypi/src/features/onboarding",
-      "scenarios": ["onboarding.model", "onboarding.picker-esc"]
+      "scenarios": ["onboarding.provider", "onboarding.picker-esc"]
     },
     {
       "id": "onboarding.grants",
@@ -215,7 +207,7 @@
       "kind": "core",
       "title": "Account name and model choice step",
       "source": "apps/sypi/src/features/models",
-      "scenarios": ["signin.account-model", "onboarding.model"]
+      "scenarios": ["signin.account-model"]
     },
     {
       "id": "models.pick",
