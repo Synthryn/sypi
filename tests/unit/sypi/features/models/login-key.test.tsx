@@ -107,3 +107,30 @@ describe("the models an accepted key lists", () => {
     expect(source.selected.at(-1)?.entry.model).toBe("groq-m30");
   });
 });
+
+/** The sheet's outline: the columns of its top edge and the rows from it to its bottom edge. */
+const outline = (frame: string) => {
+  const lines = frame.split("\n");
+  const top = lines.findIndex((line) => line.includes("▄▄▄▄"));
+  const bottom = lines.findLastIndex((line) => line.includes("▀▀▀▀") && !line.includes("▐"));
+  const edge = lines[top] ?? "";
+  return { left: edge.indexOf("▄"), right: edge.lastIndexOf("▄"), top, bottom };
+};
+
+describe("the sign-in sheet's size", () => {
+  it("keeps one size and place from the provider list through the key form", async () => {
+    for (const [columns, rows] of [
+      [120, 40],
+      [80, 24],
+    ] as const) {
+      const m = await mountModels(seededSource(), {}, { columns, rows });
+      await m.actions.run("provider.login");
+      await m.settle();
+      const list = outline(m.frame());
+      await m.keys("Groq{Enter}");
+      await m.settle();
+      expect(m.frame()).toContain("Save key");
+      expect(outline(m.frame())).toEqual(list);
+    }
+  });
+});

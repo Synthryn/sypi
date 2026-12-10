@@ -70,9 +70,9 @@ function Field({
   );
 }
 
-/** The body's fixed height, so the sheet never resizes between steps; the window less 8 rows of chrome. */
+/** The body's fixed height: every step as tall as the provider list, whose sheet keeps 12 rows of chrome. */
 const BODY_ROWS = 28;
-const SHEET_CHROME = 8;
+const SHEET_CHROME = 12;
 
 /** The sign-in sheet: the provider list, then the form, the waiting screen or the result. */
 export function LoginView({ login }: { readonly login: Login }): ReactElement | null {
@@ -171,7 +171,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   const title =
     provider === undefined ? text.loginTitle : fill(text.sheetTitle, { provider: provider.label });
   return (
-    <ModalSheet label={title} title={title} onClose={() => login.close()} width={70}>
+    <ModalSheet label={title} title={title} onClose={() => login.close()} width={text.pickerWidth}>
       <div
         className="flex flex-col overflow-y-auto"
         style={{ height: `${Math.max(6, Math.min(BODY_ROWS, rows - SHEET_CHROME))}rem` }}
