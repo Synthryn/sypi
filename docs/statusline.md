@@ -33,10 +33,12 @@ interface (`ui.mode = "minimal"`) keeps the conversation, the composer and this 
 | `pr`           | Pull request and checks state, published by the `github` package                                                         |
 | `quota`        | `quota 40% (400/1.0k)` of a daily token limit, published by the `usage-insights` package (`dailyTokenLimit`; 0 hides it) |                                                                                                                                                                    |
 
-A segment that has nothing to say (no host facts, no pause, no changes) takes no room.
+A segment that has nothing to say (no host facts, no pause, no changes) takes no room. One still
+waiting on its first read (the runtime, git, cost, load, battery, tool versions) holds its place
+with the ellipsis, so the bar paints at once and fills in as the reads come back.
 
 Segments are buttons: a press (or Tab to it, then Enter) runs an action. `runtime` and `context`
-open Status, `profile` the profile picker, `workspace` the directory picker, `model` the model
+open Status, `profile` the profile picker, `workspace` the projects picker (else the file tree), `model` the model
 picker, `agents` the agent list, `jobs` the job list and `notifications` the notification center.
 A segment with no action, or whose action is not installed, stays plain text. A segment render may
 return `{ text, tone, action }` to name another action id. Package status segments carry no action

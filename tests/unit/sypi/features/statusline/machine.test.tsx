@@ -110,6 +110,26 @@ describe("git segment", () => {
     expect(t.view.frame()).not.toContain("\u2387");
   });
 
+  it("holds the segment's place while its first read is out, so the bar paints at once", async () => {
+    const fake = machine({ git: { branch: "slow", dirty: 0, ahead: 0, behind: 0 } });
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const git = async (at: string) => {
+      await gate;
+      return fake.sources.git(at);
+    };
+    const slow = { ...fake, sources: { ...fake.sources, git } };
+    const t = await mount(slow, { statusline: { left: "runtime,git", right: "" } });
+    await flush(t);
+    expect(t.view.frame()).toContain("\u2026");
+    expect(t.view.frame()).not.toContain("slow");
+    release?.();
+    await vi.waitFor(() => expect(t.view.frame()).toContain("\u2387 slow"));
+    expect(t.view.frame()).not.toContain("\u2026");
+  });
+
   it("reads again when a run ends or the workspace changes, never on a timer, and not while hidden", async () => {
     const timers = watchMinuteTimers();
     const hidden = machine({ git: { branch: "main", dirty: 0, ahead: 0, behind: 0 } });

@@ -162,11 +162,25 @@ describe("status line press", () => {
   it("a segment with an installed action is a button that runs it; others stay text", async () => {
     const t = await mount({ statusline: { left: "workspace,theme", right: "model" } });
     const ran: string[] = [];
-    t.actions.register({ id: "workspace.cd", title: "cd", run: () => void ran.push("cd") });
+    t.actions.register({ id: "explorer.open", title: "Files", run: () => void ran.push("files") });
     await t.settle();
     await t.view.user.press(t.view.getByRole("button", { name: /work\/project/u }));
-    expect(ran).toEqual(["cd"]);
+    expect(ran).toEqual(["files"]);
     expect(t.view.queryByRole("button", { name: /Synthryn/u })).toBeNull();
+  });
+
+  it("the folder opens the projects picker when it is installed, ahead of the file tree", async () => {
+    const t = await mount({ statusline: { left: "workspace", right: "" } });
+    const ran: string[] = [];
+    t.actions.register({ id: "explorer.open", title: "Files", run: () => void ran.push("files") });
+    t.actions.register({
+      id: "projects.open",
+      title: "Projects",
+      run: () => void ran.push("pick"),
+    });
+    await t.settle();
+    await t.view.user.press(t.view.getByRole("button", { name: /work\/project/u }));
+    expect(ran).toEqual(["pick"]);
   });
 
   it("a render can name its own action", async () => {

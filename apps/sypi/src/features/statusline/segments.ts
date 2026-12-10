@@ -104,14 +104,17 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   host: ({ host, config }) => (host.length === 0 ? null : host.join(config.statusline.hostJoin)),
 };
 
-/** The action a core segment opens when pressed, unless its render names another. */
-export const ACTION_OF: Readonly<Record<string, string>> = {
-  runtime: "status.open",
-  profile: "profile.pick",
-  workspace: "workspace.cd",
-  model: "model.pick",
-  agents: "agents.open",
-  jobs: "jobs.open",
-  notifications: "center.open",
-  context: "status.open",
+/**
+ * The actions a core segment opens when pressed, the first one installed, unless its render names
+ * another. The folder opens the projects switcher to pick a directory, else the file tree.
+ */
+export const ACTION_OF: Readonly<Record<string, readonly string[]>> = {
+  runtime: ["status.open"],
+  profile: ["profile.pick"],
+  workspace: ["projects.open", "explorer.open"],
+  model: ["model.pick"],
+  agents: ["agents.open"],
+  jobs: ["jobs.open"],
+  notifications: ["center.open"],
+  context: ["status.open"],
 };

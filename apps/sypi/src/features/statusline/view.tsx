@@ -41,6 +41,9 @@ const PADDING = {
   spacious: [3, px(3)],
 } as const;
 
+/** Segments that read the runtime's answer: a placeholder until it connects. */
+const WAITS_FOR_RUNTIME: ReadonlySet<string> = new Set(["profile", "workspace", "model"]);
+
 /** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
 export const TEXT: Readonly<Record<SegmentTone, string>> = {
   neutral: "",
@@ -88,6 +91,7 @@ export function StatusLine({
   const run = useStore(client, latestRun);
   useStore(focusEnd, (end) => end);
   const readings = useStore(probes.readings, (all) => all);
+  const answered = useStore(probes.answered, (all) => all);
   const owner = useRef(Symbol("statusline")).current;
   const { viewport } = useRenderContext();
   const { touch } = useMetrics();
@@ -107,7 +111,13 @@ export function StatusLine({
       )
       .filter((part): part is TonedText => typeof part.text === "string" && part.text !== "");
     if (parts.some((part) => part.refresh === "minute")) minute = true;
-    if (parts.length === 0) return undefined;
+    if (parts.length === 0) {
+      // Nothing to show yet only because it is still being read: hold its place so the bar paints at once.
+      const waiting =
+        (appState.runtime === undefined && WAITS_FOR_RUNTIME.has(id)) ||
+        probes.waiting(id, answered);
+      return waiting ? { id, text: sc.ellipsis } : undefined;
+    }
     const asked = parts.find((part) => part.tone !== "neutral")?.tone;
     const picked = sc.segmentTones[id];
     const hex = picked?.startsWith("#") ? picked : undefined;
@@ -117,8 +127,10 @@ export function StatusLine({
         : undefined;
     const fill = sc.segmentFills[id];
     const icon = sc.segmentIcons[id];
-    const named = parts.find((part) => part.action !== undefined)?.action ?? ACTION_OF[id];
-    const action = named !== undefined && actions.get(named) !== undefined ? named : undefined;
+    const named = parts.find((part) => part.action !== undefined)?.action;
+    const action = (named === undefined ? (ACTION_OF[id] ?? []) : [named]).find(
+      (candidate) => actions.get(candidate) !== undefined,
+    );
     return {
       id,
       text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,
