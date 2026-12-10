@@ -22,6 +22,7 @@ import { formatProblem } from "./config/settings.ts";
 import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
 import { parseArguments, runtimeArguments } from "./runtime/launch-args.ts";
 import { openSettings } from "./cli/overrides.ts";
+import { loadStately } from "./ui/stately.ts";
 import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
 import { CONNECTING_SESSION, pendingSession, type PendingSession } from "./runtime/pending.ts";
@@ -288,6 +289,7 @@ async function main(): Promise<void> {
         ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
       }),
     );
+    loadStately(); // the first approval would otherwise load it while a key waits
     const inspect = inspectWriter(process.env);
     const mount = (): SytuiHandle => {
       const current = configStore.get();
