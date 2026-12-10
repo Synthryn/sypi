@@ -35,6 +35,22 @@ const run = (runId: string, status?: "done") =>
 
 const written = (m: Awaited<ReturnType<typeof open>>) => m.view.scrollback().join("\n");
 
+/** A full-screen page (sessions, settings) takes the transcript's place, then closes. */
+async function coverWithPage(m: Awaited<ReturnType<typeof open>>) {
+  const page = m.slots.register({
+    slot: "transcript",
+    owner: "page",
+    op: { kind: "replace" },
+    priority: 1000,
+    render: () => <span>PAGE</span>,
+  });
+  await m.settle();
+  expect(m.view.frame()).toContain("PAGE");
+  if (page.ok) page.registration.dispose();
+  await m.settle();
+  await m.settle();
+}
+
 describe("inline minimal transcript", () => {
   it("writes finished turns above the footer once and keeps the running reply live", async () => {
     const m = await open();
@@ -58,6 +74,34 @@ describe("inline minimal transcript", () => {
     await m.settle();
     expect(written(m).split("first question")).toHaveLength(2);
     expect(written(m)).toContain("second question");
+  });
+
+  it("does not write the turns again after a page covered the transcript", async () => {
+    const m = await open();
+    m.emit(run("r1"), ...message("u1", "user", "first question"));
+    m.emit(...message("a1", "assistant", "the answer"), run("r1", "done"));
+    await m.settle();
+    await m.settle();
+    expect(written(m).split("the answer")).toHaveLength(2);
+    await coverWithPage(m);
+    expect(written(m).split("first question")).toHaveLength(2);
+    expect(written(m).split("the answer")).toHaveLength(2);
+  });
+
+  it("writes a session again when the user comes back to it from another", async () => {
+    const m = await open();
+    m.emit(run("r1"), ...message("u1", "user", "first question"), run("r1", "done"));
+    await m.settle();
+    await m.settle();
+    await coverWithPage(m);
+    m.client.switchSession("s2");
+    await m.settle();
+    await m.settle();
+    m.client.switchSession("s1");
+    await m.settle();
+    await m.settle();
+    expect(m.view.frame()).not.toContain("first question");
+    expect(written(m)).toContain("first question");
   });
 
   it("shrinks the footer to its live content once the turn is written out", async () => {

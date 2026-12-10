@@ -12,6 +12,12 @@ import { MessageItem } from "./message.tsx";
 
 const NO_MESSAGES: readonly string[] = [];
 
+/**
+ * How far each client's scrollback is written. A page that takes the transcript's place unmounts
+ * it; coming back must not write the same turns into the terminal again.
+ */
+const writtenUpTo = new WeakMap<ClientStore, { readonly epoch: string; readonly count: number }>();
+
 /** A piece of the turn that can no longer change: none of its tool calls is still running. */
 function settled(state: ClientState, group: Group): boolean {
   return group.every((id) =>
@@ -67,9 +73,17 @@ export function InlineTranscript({
   // front starts over on a cleared screen, before anything of the new list is written.
   const epoch = `${sessionId ?? ""}\n${groups[0]?.[0] ?? ""}`;
   const [written, setWritten] = useState(epoch);
+  // What an earlier mount already wrote for this list; the `<Scrollback>` starts after it.
+  const [origin, setOrigin] = useState(() => writtenUpTo.get(client) ?? { epoch, count: 0 });
+  const from = origin.epoch === epoch ? origin.count : 0;
+  const upTo = Math.max(from, finished);
+  useEffect(() => {
+    if (written === epoch) writtenUpTo.set(client, { epoch, count: upTo });
+  }, [client, epoch, written, upTo]);
   useEffect(() => {
     if (written === epoch) return undefined;
     let current = true;
+    setOrigin({ epoch: "", count: 0 }); // the screen is cleared: nothing of any list is written
     void terminal
       .clearScrollback()
       .catch(() => undefined) // a plain screen has no scrollback to clear
@@ -90,18 +104,21 @@ export function InlineTranscript({
   return (
     <div className="flex flex-col min-h-0 w-full">
       {written === epoch && (
-        <Scrollback key={epoch} items={groups.slice(0, finished)}>
+        <Scrollback key={epoch} items={groups.slice(from, upTo)}>
           {(group, at) => (
-            <div className="flex flex-col w-full" style={width}>
-              {item(group, at)}
+            // Full width on the theme's background: the rows above the footer read as one surface.
+            <div className="flex flex-col w-full bg-background">
+              <div className="flex flex-col w-full" style={width}>
+                {item(group, from + at)}
+              </div>
             </div>
           )}
         </Scrollback>
       )}
       <div className="flex flex-col justify-end min-h-0 overflow-hidden w-full" style={width}>
-        {groups.slice(finished).map((group, at) => (
+        {groups.slice(upTo).map((group, at) => (
           <div key={group[0] ?? at} className="flex flex-col shrink-0">
-            {item(group, finished + at)}
+            {item(group, upTo + at)}
           </div>
         ))}
       </div>
