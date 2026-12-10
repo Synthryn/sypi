@@ -7,7 +7,7 @@ import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import { hideForPage } from "../page.ts";
-import { createOnboardingPage, type OnboardingPage } from "./page.ts";
+import { createOnboardingPage, type OnboardingPage, type ThemeChoice } from "./page.ts";
 import { OnboardingView } from "./view.tsx";
 
 export const ONBOARDING_RUN = "onboarding.run";
@@ -26,8 +26,8 @@ function Current({ page, app }: { readonly page: OnboardingPage; readonly app: A
  */
 export function onboardingFeature(deps: {
   readonly settings: Settings;
-  /** Every theme id the app offers. */
-  readonly themes: () => readonly string[];
+  /** Every theme the app offers. */
+  readonly themes: () => readonly ThemeChoice[];
   /** The runtime's grants and profile transfer, for the starter, import and grants steps. */
   readonly admin: ProfileAdmin;
   /** What the bundles step reviews and installs through. */

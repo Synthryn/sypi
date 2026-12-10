@@ -1,4 +1,3 @@
-import { testIdKey } from "../../ui/test-id.ts";
 import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { fill } from "../../text/template.ts";
@@ -11,6 +10,7 @@ import { revealIn } from "../extensions/reveal.ts";
 import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { BundlesStep } from "./bundles-step.tsx";
+import { ThemeColumns } from "./theme-step.tsx";
 import { FoundFiles, GrantsBody, ImportPreview } from "./bodies.tsx";
 import { useIntro, WelcomeArt } from "./intro.tsx";
 import type { OnboardingPage } from "./page.ts";
@@ -127,6 +127,15 @@ export function OnboardingView({
           ArrowDown: () => move(1),
           ArrowUp: () => move(-1),
         };
+    // On the theme step left and right cross between the dark and light columns; past the edge they
+    // leave the step as everywhere else.
+    if (id === "theme" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      if (page.crossTheme(event.key === "ArrowRight" ? 1 : -1)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
     const handler = run[event.key];
     if (handler === undefined) return;
     event.preventDefault();
@@ -139,13 +148,13 @@ export function OnboardingView({
   // One size on every step: the body scrolls inside it, the buttons stay on its bottom edge.
   const phone = columns < config.responsive.narrowColumns;
   const cardRows = phone ? screenRows - 2 : Math.min(config.onboarding.cardRows, screenRows - 2);
-  // Chips wrapped on a phone strand the last one alone: the themes stack as a list there.
   const starters = page.starters();
+  const hints = (id === "theme" ? text["themeHints"] : undefined) ?? text["hints"] ?? "";
   // A starter list that does not fit shows only the chosen card's description.
   const chrome =
     CHROME_ROWS +
     wrapRows(text[`${id}Body`] ?? "", cardColumns - 4).length +
-    wrapRows(text["hints"] ?? "", cardColumns - 4).length;
+    wrapRows(hints, cardColumns - 4).length;
   const starterRows = starters.reduce((sum, starter) => {
     const key = startKey(starter, firstRun);
     return (
@@ -163,7 +172,6 @@ export function OnboardingView({
     Math.max(0, ...keys.map((a) => a.title.length)) + 2,
     Math.max(10, cardColumns - 28),
   );
-  const { gap } = theme.spacing[config.density];
   const importing = id === "import";
   // The hint names the arrows and the skip key: it says nothing on a step with no list to move in, where the buttons say the rest.
   const hinted = id === "starter" || id === "theme" || id === "bundles";
@@ -258,21 +266,7 @@ export function OnboardingView({
               {id === "provider" && signedIn !== undefined && (
                 <span className="text-success text-center">{signedIn}</span>
               )}
-              {id === "theme" && (
-                <div
-                  className={phone ? `flex flex-col ${gapY(1)}` : `flex flex-row flex-wrap ${gap}`}
-                >
-                  {page.themes().map((name) => (
-                    <OptionCard
-                      key={name}
-                      testId={`onboarding-theme-${testIdKey(name)}`}
-                      chosen={name === current}
-                      title={name}
-                      onPress={() => page.selectTheme(name)}
-                    />
-                  ))}
-                </div>
-              )}
+              {id === "theme" && <ThemeColumns page={page} current={current} />}
               {id === "keys" && (
                 <Panel>
                   <div className={`flex flex-col ${space}`}>
@@ -360,7 +354,7 @@ export function OnboardingView({
           </Reveal.Provider>
           {notice !== undefined && <span className="text-warning">{notice}</span>}
           {keyField}
-          {hinted && !tight && <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} />}
+          {hinted && !tight && <HintLine hints={hints} width={cardColumns - 4} />}
           <div className="flex flex-row items-center gap-2">
             {step > 0 && (
               <Btn

@@ -11,6 +11,13 @@ import { createBundles, type Bundles } from "../extensions/bundles.ts";
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
 
+/** A theme the theme step offers; the step lists dark and light ones in two columns. */
+export interface ThemeChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly scheme: "dark" | "light";
+}
+
 export interface PageState {
   readonly open: boolean;
   /** Index into the steps taken when the flow opened. */
@@ -36,11 +43,17 @@ export interface OnboardingPage {
   /** Leave this step's choice undone (a previewed theme goes back) and go on. */
   skipStep(): void;
   skipAll(): void;
-  /** Move through the themes, previewing each live. */
+  /** Move up or down the theme's column, previewing each theme live. */
   moveTheme(delta: number): void;
+  /**
+   * Move to the other column's theme on the same row (clamped), previewing it; false when there is
+   * no column that way, so the arrow goes to the step instead.
+   */
+  crossTheme(direction: 1 | -1): boolean;
   /** Preview this theme live (a click on its card). */
   selectTheme(id: string): void;
-  themes(): string[];
+  /** The themes on offer: the dark column, then the light one. */
+  themeColumns(): readonly [readonly ThemeChoice[], readonly ThemeChoice[]];
   /** What the runtime lists changed (it finished attaching): the bundles step reads it again. */
   reloadBundles(): void;
   /** Run the step's button action; its refusal becomes the notice. */
@@ -69,8 +82,8 @@ export function createOnboardingPage(deps: {
   readonly app: AppStore;
   readonly actions: ActionRegistry;
   readonly config: () => SypiConfig;
-  /** Every theme id, for when `onboarding.themes` lists none. */
-  readonly themes: () => readonly string[];
+  /** Every theme, for when `onboarding.themes` lists none. */
+  readonly themes: () => readonly ThemeChoice[];
   readonly admin: ProfileAdmin;
   /** What the bundles step reads, reviews and installs through. */
   readonly extensions: ExtensionsSource;
@@ -86,9 +99,26 @@ export function createOnboardingPage(deps: {
     flow: START_FLOW,
   });
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
-  const themes = (): string[] => {
+  const themeColumns = (): readonly [ThemeChoice[], ThemeChoice[]] => {
+    const all = deps.themes();
     const chosen = deps.config().onboarding.themes;
-    return chosen.length > 0 ? [...chosen] : [...deps.themes()];
+    const offered =
+      chosen.length > 0 ? chosen.flatMap((id) => all.find((theme) => theme.id === id) ?? []) : all;
+    return [
+      offered.filter((theme) => theme.scheme === "dark"),
+      offered.filter((theme) => theme.scheme === "light"),
+    ];
+  };
+  /** The column and row of the theme in use; the first dark theme when it is not on offer. */
+  const themeAt = (
+    columns: readonly [ThemeChoice[], ThemeChoice[]],
+  ): { readonly column: 0 | 1; readonly row: number } => {
+    const id = app.get().themeId;
+    for (const column of [0, 1] as const) {
+      const row = columns[column].findIndex((theme) => theme.id === id);
+      if (row >= 0) return { column, row };
+    }
+    return { column: columns[0].length > 0 ? 0 : 1, row: -1 };
   };
   const showTheme = (id: string): void => void actions.run("theme.set", id);
   const write = <T>(definition: SettingDefinition<T>, value: T): void => {
@@ -151,7 +181,7 @@ export function createOnboardingPage(deps: {
   return {
     state,
     bundles,
-    themes,
+    themeColumns,
     open() {
       const steps = deps.config().onboarding.steps;
       patch({
@@ -206,10 +236,22 @@ export function createOnboardingPage(deps: {
     },
     skipAll: () => close(false),
     moveTheme(delta) {
-      const all = themes();
-      const at = all.indexOf(app.get().themeId);
-      const next = all[Math.max(0, Math.min(all.length - 1, (at < 0 ? 0 : at) + delta))];
-      if (next !== undefined) showTheme(next);
+      const columns = themeColumns();
+      const { column, row } = themeAt(columns);
+      const list = columns[column];
+      const next = list[Math.max(0, Math.min(list.length - 1, (row < 0 ? 0 : row) + delta))];
+      if (next !== undefined) showTheme(next.id);
+    },
+    crossTheme(direction) {
+      const columns = themeColumns();
+      const { column, row } = themeAt(columns);
+      const other = column + direction;
+      if (other !== 0 && other !== 1) return false;
+      const list = columns[other];
+      const next = list[Math.min(list.length - 1, Math.max(0, row))];
+      if (next === undefined) return false;
+      showTheme(next.id);
+      return true;
     },
     starters,
     moveStarter: (delta) => flow.move(delta),

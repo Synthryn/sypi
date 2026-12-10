@@ -24,7 +24,9 @@ describe("onboarding", () => {
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Choose a theme");
     await m.keys("{ArrowDown}");
-    expect(m.app.get().themeId).toBe("paper");
+    expect(m.app.get().themeId).toBe("midnight");
+    await m.keys("{ArrowRight}");
+    expect(m.app.get().themeId).toBe("github-light");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Key basics");
     expect(m.frame()).toContain("Command palette");
@@ -35,8 +37,8 @@ describe("onboarding", () => {
     await m.keys("{Enter}");
     expect(m.frame()).toContain("TRANSCRIPT");
     expect(m.written()).toMatch(/\[onboarding\]\s+done = true/u);
-    expect(m.written()).toMatch(/id = "paper"/u);
-    expect(m.app.get().themeId).toBe("paper");
+    expect(m.written()).toMatch(/id = "github-light"/u);
+    expect(m.app.get().themeId).toBe("github-light");
 
     const restarted = await mountOnboarding(root);
     expect(restarted.frame()).toContain("TRANSCRIPT");
@@ -53,7 +55,7 @@ describe("onboarding", () => {
     expect(m.app.get().themeId).toBe("synthryn");
     expect(m.frame()).toContain("Key basics");
     await m.keys("{ArrowLeft}{ArrowDown}");
-    expect(m.app.get().themeId).toBe("paper");
+    expect(m.app.get().themeId).toBe("midnight");
     await m.keys("{Escape}");
     expect(m.app.get().themeId).toBe("synthryn");
     expect(m.frame()).toContain("TRANSCRIPT");

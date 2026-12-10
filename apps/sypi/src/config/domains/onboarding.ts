@@ -38,12 +38,13 @@ const onboardingSteps = textSetting({
 });
 const onboardingThemes = textSetting({
   id: "onboarding.themes",
-  default: "synthryn,paper,midnight,forest,nord,catppuccin-mocha,tokyo-night,github-light",
+  default:
+    "synthryn,midnight,forest,nord,catppuccin-mocha,tokyo-night,paper,github-light,catppuccin-latte,tokyo-night-day,rose-pine-dawn,solarized-light",
   empty: true,
   pattern: ACTIONS,
   expect: "a comma-separated list of theme ids",
   description:
-    "Themes the theme step offers, in order; empty offers every built-in and user theme (Settings > Appearance lists them grouped, with search).",
+    "Themes the theme step offers, in order within the dark and light columns; empty offers every built-in and user theme (Settings > Appearance lists them grouped, with search).",
   ui: ui("Onboarding", "Themes offered"),
 });
 const onboardingStarters = textSetting({
@@ -154,9 +155,21 @@ const onboardingThemeTitle = text(
 );
 const onboardingThemeBody = text(
   "themeBody",
-  "Move through the list; the whole app previews the theme live.",
+  "Move through the themes; the whole app previews each one live.",
   "Theme text",
   "Body of the theme step.",
+);
+const onboardingThemeDarkHeading = text(
+  "themeDarkHeading",
+  "Dark",
+  "Dark themes heading",
+  "Heading of the theme step's dark column.",
+);
+const onboardingThemeLightHeading = text(
+  "themeLightHeading",
+  "Light",
+  "Light themes heading",
+  "Heading of the theme step's light column.",
 );
 const onboardingKeysTitle = text(
   "keysTitle",
@@ -221,6 +234,12 @@ const onboardingHints = text(
   "Key hints",
   "Hint line of the flow.",
 );
+const onboardingThemeHints = text(
+  "themeHints",
+  "\u2191\u2193 choose  \u2190\u2192 dark or light  s skip step",
+  "Theme key hints",
+  "Hint line of the theme step, whose arrows also cross between the dark and light columns.",
+);
 
 const TEXTS = [
   onboardingWelcomeTitle,
@@ -237,6 +256,9 @@ const TEXTS = [
   onboardingModelChangeButton,
   onboardingThemeTitle,
   onboardingThemeBody,
+  onboardingThemeDarkHeading,
+  onboardingThemeLightHeading,
+  onboardingThemeHints,
   onboardingKeysTitle,
   onboardingKeysBody,
   onboardingNoKey,

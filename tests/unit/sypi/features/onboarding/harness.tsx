@@ -66,7 +66,13 @@ export const bundleSource = (): ExtensionsSource =>
     BUNDLES,
   );
 
-const THEMES = ["synthryn", "paper", "midnight"];
+/** Two dark themes and two light ones: the step lists them in two columns. */
+const THEMES = [
+  { id: "synthryn", name: "Synthryn", scheme: "dark" },
+  { id: "midnight", name: "Midnight", scheme: "dark" },
+  { id: "paper", name: "Paper", scheme: "light" },
+  { id: "github-light", name: "GitHub Light", scheme: "light" },
+] as const;
 
 /** What the General starter asks for: reading and editing files and one command, with the runtime's risk text. */
 export const OFFER = (profileId: string, starter: StarterOffer["starter"]): StarterOffer => ({

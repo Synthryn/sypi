@@ -155,7 +155,7 @@ export function lateFeatures(deps: {
     }),
     onboardingFeature({
       settings,
-      themes: () => catalog.themes.map((t) => t.id),
+      themes: () => catalog.themes,
       admin: session.admin,
       extensions: session.extensions,
       auto: deps.onboard,

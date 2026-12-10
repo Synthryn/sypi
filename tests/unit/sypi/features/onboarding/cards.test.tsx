@@ -44,33 +44,54 @@ describe("onboarding card", () => {
     expect(m.frame()).toContain("Created General");
   });
 
-  it("a theme card previews that theme live", async () => {
+  it("a theme row previews that theme live", async () => {
     const m = await mountOnboarding(freshRoot());
     await toStep(m, 7);
     expect(m.frame()).toContain("Choose a theme");
-    await press(m, /midnight/u);
+    await press(m, /Midnight/u);
     expect(m.app.get().themeId).toBe("midnight");
-    await press(m, /paper/u);
+    await press(m, /Paper/u);
     expect(m.app.get().themeId).toBe("paper");
   });
 
-  it("the theme chips stack as a list on a phone, none stranded alone on a wrapped row", async () => {
-    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
-      columns: 40,
-      rows: 60,
+  for (const columns of [120, 50]) {
+    it(`lists dark themes on the left and light ones on the right at ${columns} columns`, async () => {
+      const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+        columns,
+        rows: 40,
+      });
+      await toStep(m, 7);
+      const rows = m.frame().split("\n");
+      const side = (left: string, right: string): void => {
+        const line = rows.find((row) => row.includes(left)) ?? "";
+        expect(line, left).toContain(right);
+        expect(line.indexOf(left)).toBeLessThan(line.indexOf(right));
+      };
+      side("Dark", "Light");
+      side("Synthryn", "Paper");
+      side("Midnight", "GitHub Light");
     });
+  }
+
+  it("up and down move within a column, left and right cross to the other on the same row", async () => {
+    const m = await mountOnboarding(freshRoot());
     await toStep(m, 7);
-    const themes = ["synthryn", "paper", "midnight", "mono", "forest", "ember", "slate"];
-    const rows = m.frame().split("\n");
-    const shown = themes.filter((theme) => rows.some((row) => row.includes(theme)));
-    expect(shown.length).toBeGreaterThanOrEqual(3);
-    for (const theme of shown) {
-      const line = rows.find((row) => row.includes(theme)) ?? "";
-      expect(
-        themes.filter((other) => line.includes(other)),
-        theme,
-      ).toEqual([theme]);
-    }
+    m.app.set((s) => ({ ...s, themeId: "synthryn" }));
+    await m.settle();
+    await m.keys("{ArrowDown}");
+    expect(m.app.get().themeId).toBe("midnight");
+    await m.keys("{ArrowDown}");
+    expect(m.app.get().themeId).toBe("midnight");
+    await m.keys("{ArrowRight}");
+    expect(m.app.get().themeId).toBe("github-light");
+    await m.keys("{ArrowUp}");
+    expect(m.app.get().themeId).toBe("paper");
+    await m.keys("{ArrowLeft}");
+    expect(m.app.get().themeId).toBe("synthryn");
+    expect(m.frame()).toContain("Choose a theme");
+    // Past the light column the arrow leaves the step as on every other one.
+    await m.keys("{ArrowRight}{ArrowRight}");
+    expect(m.frame()).toContain("Key basics");
   });
 
   it("shows where you are as progress dots, in the markers the settings name", async () => {
