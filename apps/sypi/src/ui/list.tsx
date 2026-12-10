@@ -15,7 +15,7 @@ import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
 import { useMetrics } from "./metrics.ts";
 import { graphemes } from "../text/graphemes.ts";
-import { gap, gapY, px } from "./space.ts";
+import { gap, gapY, px, py } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { fill } from "../text/template.ts";
@@ -44,6 +44,7 @@ export function ListRow({
   shortcut,
   selected = false,
   dense = false,
+  card = false,
   tabStop = true,
   disabled = false,
   testId,
@@ -59,6 +60,8 @@ export function ListRow({
   readonly selected?: boolean;
   /** One row tall where the window allows (a long list in a sidebar); touch windows keep the full target. */
   readonly dense?: boolean;
+  /** A card of its own (raised, card radius) rather than a row on a list's ground: a recent session on the home. */
+  readonly card?: boolean;
   /** Whether Tab stops here; false for rows a list steers with the arrow keys. */
   readonly tabStop?: boolean;
   readonly disabled?: boolean;
@@ -108,8 +111,8 @@ export function ListRow({
           "data-[hovered]:bg-secondary",
           "data-[hovered]:bg-selected",
         );
-        const own = `${selected ? "bg-selected" : ""} ${states} w-full`;
-        if (!cells) return `${own} ${px(2)}`;
+        const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full`;
+        if (!cells) return `${own} ${px(2)} ${card ? `rounded-card ${py(1)}` : ""}`;
         const tokens = own.split(/\s+/u);
         fillNow = fillOf(tokens, state);
         return tokens.filter((token) => !ROW_FILL.test(token)).join(" ");
@@ -131,7 +134,7 @@ export function ListRow({
             ) : (
               <Rounded
                 fill={fillNow}
-                radius="rounded-row"
+                radius={card ? "rounded-card" : "rounded-row"}
                 pad={`${px(2)} py-button-y`}
                 cellPad={LESS_ONE_CELL[px(2)] ?? px(2)}
                 frame="flex-1"

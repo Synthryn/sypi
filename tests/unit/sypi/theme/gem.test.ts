@@ -28,6 +28,29 @@ describe("gem mark", () => {
     );
   });
 
+  it("draws an outline as unfilled facets whose whole stroke stays inside the box", () => {
+    for (const rows of [1, 2, 8]) {
+      const layout = gemLayout(rows, undefined, rows, "#d8dee9");
+      expect(layout.shapes.map((shape) => [shape.fill, shape.stroke])).toEqual(
+        Array.from({ length: 6 }, () => [undefined, "#d8dee9"]),
+      );
+      const half = (layout.shapes[0]?.strokeWidth ?? 0) / 2;
+      expect(half).toBeGreaterThan(0);
+      for (const shape of layout.shapes) {
+        for (const [letter, x = 0, y = 0] of shape.path as readonly (readonly [
+          string,
+          ...number[],
+        ])[]) {
+          if (letter === "Z") continue;
+          expect(x - half).toBeGreaterThanOrEqual(0);
+          expect(x + half).toBeLessThanOrEqual(layout.columns * 8 + 1e-9);
+          expect(y - half).toBeGreaterThanOrEqual(-1e-9);
+          expect(y + half).toBeLessThanOrEqual(rows * 16 + 1e-9);
+        }
+      }
+    }
+  });
+
   it("centres a smaller mark in a taller box to the pixel", () => {
     const layout = gemLayout(2, undefined, 3);
     expect(layout.rows).toBe(3);

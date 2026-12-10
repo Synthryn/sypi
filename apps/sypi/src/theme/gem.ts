@@ -30,29 +30,38 @@ export interface GemLayout {
   readonly shapes: readonly CanvasShape[];
 }
 
+/** The outline's stroke in logical pixels: a hairline at the header's size, never thinner than one pixel. */
+const outlineWidth = (rows: number): number => Math.max(1, rows * 0.6);
+
 /**
  * Canvas shapes for the mark at `rows` terminal rows tall, centred in a canvas `box` rows tall. The seam is stroked in `seam`
- * (default: the brand paper colour) over each facet so adjacent facets read as separate cuts.
+ * (default: the brand paper colour) over each facet so adjacent facets read as separate cuts. With `outline` (a colour) the
+ * facets are not filled: their edges are stroked in that colour, the brand gem as a line drawing.
  */
 export function gemLayout(
   rows: number,
   seam: string = GEM_SEAM_COLOR,
   box: number = rows,
+  outline?: string,
 ): GemLayout {
-  const scale = (rows * PX_PER_ROW) / HEIGHT;
-  const columns = Math.max(1, Math.ceil((WIDTH * scale) / PX_PER_COLUMN));
+  // An outline's stroke straddles the facet edges: the mark shrinks by its width so no half of it is cut off at the box.
+  const width = outline === undefined ? 0 : outlineWidth(rows);
+  const scale = (rows * PX_PER_ROW - width) / HEIGHT;
+  const columns = Math.max(1, Math.ceil((WIDTH * scale + width) / PX_PER_COLUMN));
   // Centre the mark in its columns; the drawn width is at most one column under the box.
   const offsetX = (columns * PX_PER_COLUMN - WIDTH * scale) / 2;
   const at = (x: number, y: number): [number, number] => [
     offsetX + (x - LEFT) * scale,
     // Free rows split in pixels, so an odd number of them still centres the mark.
-    ((box - rows) * PX_PER_ROW) / 2 + (y - TOP) * scale,
+    ((box - rows) * PX_PER_ROW + width) / 2 + (y - TOP) * scale,
   ];
   const shapes = GEM_FACETS.map(({ points, fill }): CanvasShape => {
     const path = points.split(" ").map((pair, index) => {
       const [x = 0, y = 0] = pair.split(",").map(Number);
       return [index === 0 ? "M" : "L", ...at(x, y)] as const;
     });
+    if (outline !== undefined)
+      return { path: [...path, ["Z"]], stroke: outline, strokeWidth: width, join: "round" };
     return {
       path: [...path, ["Z"]],
       fill,

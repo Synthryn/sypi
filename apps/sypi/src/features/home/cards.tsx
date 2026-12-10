@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { HomeConfig } from "../../config/domains/home.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ListRow } from "../../ui/list.tsx";
-import { gapY } from "../../ui/space.ts";
+import { gapY, px, py } from "../../ui/space.ts";
 import { Card as Raised, Chip } from "../../ui/surfaces.tsx";
 import type { SessionRow } from "./data.ts";
 import type { WorkspaceInfo } from "./workspace.ts";
@@ -86,6 +86,7 @@ export function SessionCard({
   return (
     <ListRow
       icon="session"
+      card
       title={row.title ?? words.untitled}
       {...(meta === "" ? {} : { subtitle: meta })}
       onPress={() => open(row.id)}
@@ -112,23 +113,35 @@ export function SessionsCard({
   readonly now: number;
   readonly open: (id: string) => void;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
-  const { gap } = theme.spacing[config.density];
+  const { theme } = useEnvironment();
+  // Each session is a card of its own under the heading, not a row of one large card.
   return (
-    <Card heading={heading}>
-      <div className={`flex flex-col ${gap}`}>
-        {rows === undefined && <Sub>{words.loading}</Sub>}
+    // The heading and the notes keep a card's inset, so they line up with the headings of the cards beside them.
+    <div className={`flex flex-col ${py(1)} ${gapY(1)}`}>
+      <span className={`${px(2)} ${theme.typography.body} ${theme.typography.strong} text-ink`}>
+        {heading}
+      </span>
+      <div className={`flex flex-col ${gapY(1)}`}>
+        {rows === undefined && (
+          <div className={px(2)}>
+            <Sub>{words.loading}</Sub>
+          </div>
+        )}
         {error !== undefined && (
-          <span className="text-danger break-words">
+          <span className={`${px(2)} text-danger break-words`}>
             {fill(words.sessionsFailed, { reason: error })}
           </span>
         )}
-        {rows?.length === 0 && error === undefined && <Sub>{words.noSessions}</Sub>}
+        {rows?.length === 0 && error === undefined && (
+          <div className={px(2)}>
+            <Sub>{words.noSessions}</Sub>
+          </div>
+        )}
         {rows?.map((row) => (
           <SessionCard key={row.id} row={row} now={now} words={words} parts={parts} open={open} />
         ))}
       </div>
-    </Card>
+    </div>
   );
 }
 

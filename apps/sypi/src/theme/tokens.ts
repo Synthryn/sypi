@@ -320,7 +320,7 @@ export const BASE_DESIGN = {
     large: 400,
   },
   icons: {
-    gem: "\u25C6",
+    gem: "\u25C7",
     session: "\u25CB",
     user: "\u203A",
     assistant: "\u25C7",

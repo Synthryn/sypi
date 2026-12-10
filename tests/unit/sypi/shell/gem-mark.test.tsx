@@ -10,8 +10,8 @@ const draw = async (gem: Record<string, unknown>) => {
 };
 
 describe("the brand mark", () => {
-  it("is the theme's gem glyph on the cell route by default", async () => {
-    expect(await draw({})).toContain("\u25c6");
+  it("is the theme's outline gem glyph on the cell route by default", async () => {
+    expect(await draw({})).toContain("\u25c7");
   });
 
   it("is nothing when the mark is none", async () => {
@@ -21,7 +21,7 @@ describe("the brand mark", () => {
   it("is the user's glyph text when the mark is a glyph, and not the gem", async () => {
     const frame = await draw({ mark: "glyph", glyph: "@" });
     expect(frame).toContain("@");
-    expect(frame).not.toContain("\u25c6");
+    expect(frame).not.toContain("\u25c7");
   });
 
   it("falls back to the glyph while the picture of a mark cannot be read", async () => {
