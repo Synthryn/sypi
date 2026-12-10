@@ -5,7 +5,10 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { PaletteSheet } from "../palette/sheet.tsx";
+import { Dialog, Menu, MenuItem, Modal, ModalOverlay, useRenderContext } from "sytui";
+import type { OutlineConfig } from "../../config/domains/outline.ts";
+import { Rounded, useCappedRow } from "../../ui/rounded.tsx";
+import { useModalOpen } from "../../ui/modals-open.ts";
 import { Card } from "../ui.tsx";
 import { sameTurns, selectTurns, toolsText, type Turn } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -13,36 +16,126 @@ import { fill } from "../../text/template.ts";
 interface PickerProps {
   readonly client: ClientStore;
   readonly open: Store<boolean>;
-  readonly reveal: (turn: Turn) => void;
+  readonly reveal: (turn: { readonly id: string }) => void;
 }
 
+/** One row of the popover: a request, or a heading of its reply indented by its level. */
+interface Row {
+  readonly key: string;
+  /** The message a choice scrolls to. */
+  readonly id: string;
+  readonly label: string;
+  /** Heading depth, 0 for the request itself. */
+  readonly level: number;
+  readonly note: string;
+}
+
+function rowsOf(turns: readonly Turn[], ui: OutlineConfig): readonly Row[] {
+  return turns.flatMap((turn, index) => [
+    {
+      key: turn.id,
+      id: turn.id,
+      label: `${index + 1}. ${turn.title}`,
+      level: 0,
+      note: toolsText(turn, ui),
+    },
+    ...turn.headings.map((heading, at) => ({
+      key: `${turn.id}#${at}`,
+      id: heading.id,
+      label: heading.title,
+      level: Math.min(Math.max(heading.level - 1, 1), 3),
+      note: "",
+    })),
+  ]);
+}
+
+// Two cells per level under the request's number; text layout drops leading spaces, so padding.
+const INDENT = ["", "pl-2", "pl-4", "pl-6"] as const;
+
+const ROW =
+  "flex flex-row items-center w-full gap-2 px-2 data-[hovered]:bg-surface data-[focus-visible]:bg-selected";
+
 function Picker({ client, open, reveal }: PickerProps): ReactElement {
-  const { config } = useEnvironment();
-  const turns = useStore(client, (state) => selectTurns(state, config.outline), sameTurns);
+  const { config, theme, actions } = useEnvironment();
+  // A percentage width does not cap a cell-sized dialog, so a narrow terminal is measured.
+  const { columns } = useRenderContext().viewport;
   const ui = config.outline;
-  const items = turns.map((turn, index) => ({
-    id: turn.id,
-    label: `${index + 1}. ${turn.title}`,
-    description: toolsText(turn, ui),
-    keywords: turn.title,
-  }));
+  const turns = useStore(client, (state) => selectTurns(state, ui), sameTurns);
+  useModalOpen(actions);
+  const row = useCappedRow(`${ROW} rounded-control`, "px-2");
+  const rows = rowsOf(turns, ui);
+  const close = (): void => open.set(false);
   return (
-    <PaletteSheet
-      onClose={() => open.set(false)}
-      title={ui.title}
-      placeholder={turns.length === 0 ? ui.empty : ui.placeholder}
-      emptyLabel={ui.empty}
-      width={config.palette.width}
-      sources={[{ id: "outline", title: ui.title, items }]}
-      onAction={(item) => {
-        const turn = turns.find((entry) => entry.id === item.id);
-        if (turn !== undefined) reveal(turn);
-      }}
-    />
+    <ModalOverlay
+      isOpen
+      isDismissable
+      onOpenChange={(next) => !next && close()}
+      className="w-full h-full flex flex-col items-center justify-center px-2 py-row-1"
+    >
+      <Modal className="max-h-full">
+        <Dialog
+          aria-label={ui.placeholder}
+          data-testid="outline-popover"
+          className={`flex flex-col max-h-full rounded-card ${theme.typography.chrome}`}
+          style={{ width: `${Math.min(config.palette.width, columns - 2)}ch` }}
+        >
+          <Rounded
+            fill="bg-raised"
+            radius="rounded-card"
+            pad="px-1"
+            cellPad=""
+            frame="w-full max-h-full"
+            className="flex flex-col min-h-0"
+          >
+            <span className={`px-2 ${theme.typography.strong} text-ink`}>{ui.title}</span>
+            <Menu
+              aria-label={ui.title}
+              autoFocus="first"
+              shouldFocusWrap
+              onAction={(key) => {
+                const chosen = rows.find((entry) => entry.key === key);
+                if (chosen !== undefined) reveal(chosen);
+              }}
+              className="flex flex-col w-full min-h-0 overflow-y-auto"
+              renderEmptyState={() => <span className="px-2 text-subtle">{ui.empty}</span>}
+            >
+              {rows.map((entry) => (
+                <MenuItem
+                  key={entry.key}
+                  id={entry.key}
+                  data-testid={`outline-row-${entry.key}`}
+                  textValue={entry.label}
+                  className={row.className}
+                >
+                  {(state) =>
+                    row.children(
+                      state,
+                      <>
+                        <span
+                          className={`truncate flex-1 ${entry.level === 0 ? `${theme.typography.strong} text-ink` : `${INDENT[entry.level]} text-subtle`}`}
+                        >
+                          {entry.label}
+                        </span>
+                        {entry.note !== "" && (
+                          <span className={`shrink-0 ${theme.typography.footnote}`}>
+                            {entry.note}
+                          </span>
+                        )}
+                      </>,
+                      "flex flex-row items-center gap-2 min-w-0 w-full",
+                    )
+                  }
+                </MenuItem>
+              ))}
+            </Menu>
+          </Rounded>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }
 
-/** `/outline`: search the turns of the conversation and jump to one. Costs nothing while closed. */
+/** `/outline`: a popover of the requests and reply headings; Enter jumps to one. Costs nothing while closed. */
 export function OutlinePicker(props: PickerProps): ReactElement | null {
   return useStore(props.open, (value) => value) ? <Picker {...props} /> : null;
 }

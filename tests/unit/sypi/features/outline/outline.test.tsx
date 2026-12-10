@@ -83,17 +83,62 @@ afterEach(async () => {
 });
 
 describe("outline", () => {
-  it("lists each request's first line with its tool count, and choosing one scrolls to it", async () => {
+  it("lists each request's first line with its tool count; Down and Enter scroll to one", async () => {
     const { view, actions, settle } = await mount();
     expect(view.frame()).not.toContain("question 2");
     await actions.run(OUTLINE_OPEN);
     await settle();
     expect(view.frame()).toContain("2. question 2");
     expect(view.frame()).toContain("1 tool");
-    await view.user.keyboard("question 2{Enter}");
+    await view.user.keyboard("{ArrowDown}{Enter}");
     await settle();
     expect(view.frame()).toContain("answer 2");
     expect(view.frame()).not.toContain("2. question 2");
+  });
+
+  it("lists the reply's headings under their request, outside code, and jumps to the reply", async () => {
+    const { view, actions, emit, settle } = await mount();
+    emit(
+      { sessionId: S, seq: ++seq, type: "message.started", messageId: "u9", role: "user" },
+      {
+        sessionId: S,
+        seq: ++seq,
+        type: "block.delta",
+        messageId: "u9",
+        blockId: "ub9",
+        text: "plan it",
+      },
+      { sessionId: S, seq: ++seq, type: "message.started", messageId: "a9", role: "assistant" },
+      {
+        sessionId: S,
+        seq: ++seq,
+        type: "block.delta",
+        messageId: "a9",
+        blockId: "ab9",
+        text: "## Plan\nfirst\n```sh\n# not a heading\n```\n### Tests ###\nlast",
+      },
+    );
+    await settle();
+    await actions.run(OUTLINE_OPEN);
+    await settle();
+    const frame = view.frame();
+    expect(frame).toMatch(/9\. plan it[^]*Plan[^]*Tests/u);
+    expect(frame).not.toContain("not a heading");
+    expect(frame).not.toContain("Tests ###");
+    await view.user.keyboard("{ArrowUp}{Enter}");
+    await settle();
+    expect(view.frame()).not.toContain("9. plan it");
+    expect(view.frame()).toContain("last");
+  });
+
+  it("Escape closes it without moving the transcript", async () => {
+    const { view, actions, settle } = await mount();
+    await actions.run(OUTLINE_OPEN);
+    await settle();
+    await view.user.keyboard("{Escape}");
+    await settle();
+    expect(view.frame()).not.toContain("2. question 2");
+    expect(view.frame()).toContain("answer 8");
   });
 
   it("shows the sidebar module only when asked, from the configured number of turns", async () => {

@@ -8,9 +8,9 @@ export const OUTLINE_OPEN = "outline.open";
 const OWNER = "outline";
 
 /**
- * The transcript outline: `/outline` searches the turns of the conversation (first line of each
- * request, how many tools it used) and scrolls to the chosen one; the same list can live in the
- * right sidebar. Turned off, the command and the sidebar module are absent.
+ * The transcript outline: `/outline` opens a popover of the conversation's requests (first line,
+ * how many tools each used) and the headings of their replies, and scrolls to the chosen one; the
+ * requests can also live in the right sidebar. Turned off, the command and the sidebar module are absent.
  */
 export const outline: Feature = {
   id: "outline",
