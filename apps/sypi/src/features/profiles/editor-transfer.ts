@@ -4,7 +4,16 @@ import type { ImportView } from "../../runtime/profile-transfer.ts";
 import type { Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import type { EditorState } from "./editor-state.ts";
-import { chosen, toggled } from "./sources-model.ts";
+import type { Sheet } from "./sources-model.ts";
+import {
+  activateTree,
+  loadMoreTree,
+  moveTree,
+  pickedItems,
+  pickTree,
+  sideTree,
+  startTree,
+} from "../onboarding/import-tree.ts";
 
 /** The export, import, sources and starter actions of the runtime Profiles page. */
 export function createTransferActions(deps: {
@@ -12,6 +21,8 @@ export function createTransferActions(deps: {
   readonly state: Store<EditorState>;
   readonly patch: (changes: Partial<EditorState>) => void;
   readonly text: () => ProfileEditorConfig;
+  /** Entries of a folder the sources sheet lists before its "load more" row. */
+  readonly folderRows: () => number;
   readonly refused: (reason: string) => void;
   readonly nameOf: (id: string) => string;
   readonly readList: (prefer?: string) => Promise<boolean>;
@@ -20,7 +31,16 @@ export function createTransferActions(deps: {
   readonly reading: <T>(work: () => Promise<T>) => Promise<T | undefined>;
 }) {
   const { transfer, grants } = deps.admin;
-  const { state, patch, text, refused, nameOf, readList, openDraft, reading } = deps;
+  const { state, patch, text, folderRows, refused, nameOf, readList, openDraft, reading } = deps;
+  /** The sources sheet, if open, with `change` applied to it. */
+  const sheet = (change: (open: Sheet) => Partial<Sheet> | undefined): boolean => {
+    const { preview } = state.get();
+    if (preview?.kind !== "sources") return false;
+    const next = change(preview);
+    if (next === undefined) return false;
+    patch({ preview: { ...preview, ...next } });
+    return true;
+  };
   const startExport = async () => {
     const { selected } = state.get();
     if (selected === "") return;
@@ -69,18 +89,33 @@ export function createTransferActions(deps: {
     if (!found.ok) return refused(found.reason);
     if (found.value.length === 0) return patch({ notice: text().noSources });
     patch({
-      preview: { kind: "sources", found: found.value, checked: [], cursor: 0 },
+      preview: { kind: "sources", ...startTree(found.value) },
       notice: undefined,
     });
   };
-  const toggleItem = (at?: number) => {
-    const { preview } = state.get();
-    if (preview?.kind === "sources") patch({ preview: toggled(preview, at) });
+  /** Space or a click: check or uncheck what the row holds; a blocked item says why. */
+  const toggleItem = (at?: number): void => {
+    let blocked: string | undefined;
+    sheet((open) => {
+      const picked = pickTree(open, folderRows(), at);
+      blocked = picked.blocked;
+      return picked.change;
+    });
+    if (blocked !== undefined) refused(blocked);
+  };
+  /** A folder row opens or closes, "load more" shows the next entries. `false`: not such a row. */
+  const openRow = (at?: number): boolean => sheet((open) => activateTree(open, folderRows(), at));
+  /** Up or Down in the sheet. `false`: no sheet is open. */
+  const moveRow = (delta: number): boolean => sheet((open) => moveTree(open, folderRows(), delta));
+  const sideRow = (direction: 1 | -1): boolean =>
+    sheet((open) => sideTree(open, folderRows(), direction));
+  const loadMore = (at: number): void => {
+    sheet((open) => loadMoreTree(open, folderRows(), at));
   };
   const confirmSources = async () => {
     const { preview } = state.get();
     if (preview?.kind !== "sources") return;
-    const items = chosen(preview);
+    const items = pickedItems(preview);
     if (items.length === 0) return patch({ notice: text().noneChosen });
     const view = await reading(() => transfer.previewItems(items));
     if (view === undefined) return;
@@ -95,6 +130,10 @@ export function createTransferActions(deps: {
     confirmStarter,
     openSources,
     toggleItem,
+    moveRow,
+    openRow,
+    sideRow,
+    loadMore,
     confirmSources,
   };
 }

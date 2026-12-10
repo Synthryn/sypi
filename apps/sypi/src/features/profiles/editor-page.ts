@@ -34,8 +34,14 @@ export interface EditorPage {
   confirmImport(): Promise<void>;
   /** Scan the home and project for other tools' MCP servers, instructions and skills. */
   openSources(): Promise<void>;
-  /** Check or uncheck an item of the sources sheet: the one under the cursor, or `at`. */
+  /** Check or uncheck what a row of the sources sheet holds: the highlighted one, or `at`. */
   toggleItem(at?: number): void;
+  /** Open or close a folder row of the sources sheet, or load more of one. `false`: not such a row. */
+  openRow(at?: number): boolean;
+  /** Right opens or enters a folder of the sources sheet, Left closes it or goes up. */
+  sideRow(direction: 1 | -1): boolean;
+  /** Show the next entries of the folder whose "load more" row is `at`. */
+  loadMore(at: number): void;
   /** Create a profile from the checked items; MCP servers stay disabled and the served profile stays. */
   confirmSources(): Promise<void>;
   closePreview(): void;

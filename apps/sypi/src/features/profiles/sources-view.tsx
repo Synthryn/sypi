@@ -1,25 +1,14 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
-import type { ExternalItem, ExternalSource } from "../../runtime/profile-transfer.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Capped } from "../../ui/rounded.tsx";
+import { TreeList } from "../onboarding/import-step.tsx";
 import type { EditorPage } from "./editor-page.ts";
-import type { Sheet } from "./sources-model.ts";
+import { currentItem, sheetRows, type Sheet } from "./sources-model.ts";
 import { List } from "./transfer-view.tsx";
 import { fill } from "../../text/template.ts";
 
-type Entry = { readonly header: string } | { readonly item: ExternalItem; readonly index: number };
-
-const entriesOf = (found: readonly ExternalSource[]): Entry[] => {
-  let index = 0;
-  return found.flatMap((source) => [
-    { header: source.product },
-    ...source.items.map((item) => ({ item, index: index++ })),
-  ]);
-};
-
-/** What other tools left on this machine, per tool, with a checkbox each and a preview of what a copy would hold. */
+/** What other tools left on this machine as a file tree, with a checkbox each and a preview of what a copy would hold. */
 export function SourcesSheet({
   page,
   sheet,
@@ -29,59 +18,45 @@ export function SourcesSheet({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const t = config.importSheet;
-  const entries = entriesOf(sheet.found);
+  const rows = sheetRows(sheet, t.folderRows);
   // The page's tabs, profiles, notice and buttons, and the sheet's own heading, preview and footer.
   const chrome = 12;
-  const rows = Math.max(
+  const shown = Math.max(
     8,
     Math.min(config.profileEditor.visibleRows, useRenderContext().viewport.rows - chrome),
   );
-  const at = entries.findIndex((entry) => "item" in entry && entry.index === sheet.cursor);
-  const start = Math.max(0, at - rows + 1);
-  const current = entries.flatMap((entry) =>
-    "item" in entry && entry.index === sheet.cursor ? [entry.item] : [],
-  )[0];
-  const kindText = { mcp: t.kindMcp, instructions: t.kindInstructions, skill: t.kindSkill };
+  const start = Math.max(0, sheet.cursor - shown + 1);
+  const current = currentItem(sheet, t.folderRows);
   const lines = (current?.preview ?? "").split("\n");
-  const shown = lines.slice(0, t.previewLines);
+  const previewed = lines.slice(0, t.previewLines);
   return (
     <div className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto">
       <span className={`${theme.typography.strong} text-accent`}>{t.title}</span>
       <span className="text-success break-words">{t.safety}</span>
-      {entries.slice(start, start + rows).map((entry) => {
-        if ("header" in entry)
-          return (
-            <span key={`h:${entry.header}`} className={`${theme.typography.strong} text-ink`}>
-              {entry.header}
-            </span>
-          );
-        const { item, index } = entry;
-        const mark =
-          item.blocked !== undefined
-            ? t.blockedMark
-            : sheet.checked.includes(item.id)
-              ? t.checkedMark
-              : t.uncheckedMark;
-        return (
-          <Capped
-            key={item.id}
-            data-testid={`profile-source-${item.id}`}
-            fill={index === sheet.cursor ? "bg-selected" : ""}
-            radius="rounded-row"
-            pad="px-1"
-            capPad="px-0"
-            className="flex flex-row gap-2"
-            onClick={() => page.toggleItem(index)}
-          >
-            <span className={item.blocked === undefined ? "text-accent" : "text-subtle"}>
-              {mark}
-            </span>
-            <span className="text-ink">{item.label}</span>
-            <span className="text-subtle">{kindText[item.kind]}</span>
-            <span className="text-subtle flex-1 break-words">{item.path}</span>
-          </Capped>
-        );
-      })}
+      <TreeList
+        rows={rows.slice(start, start + shown)}
+        from={start}
+        cursor={sheet.cursor}
+        picked={sheet.picked}
+        text={{
+          picked: t.checkedMark,
+          unpicked: t.uncheckedMark,
+          somePicked: t.somePickedMark,
+          blocked: t.blockedMark,
+          open: t.openMark,
+          closed: t.closedMark,
+          everything: t.everything,
+          project: t.project,
+          loadMore: t.loadMore,
+          kind: { mcp: t.kindMcp, instructions: t.kindInstructions, skill: t.kindSkill },
+        }}
+        actions={{
+          testId: "profile-source",
+          open: (at) => page.openRow(at),
+          pick: (at) => page.toggleItem(at),
+          more: (at) => page.loadMore(at),
+        }}
+      />
       {current?.blocked !== undefined && (
         <>
           <span className="text-accent">{t.blockedHeading}</span>
@@ -91,14 +66,14 @@ export function SourcesSheet({
       {current !== undefined && current.blocked === undefined && (
         <>
           <span className="text-accent">{`${t.previewHeading}: ${current.label}`}</span>
-          {shown.map((line, n) => (
+          {previewed.map((line, n) => (
             <span key={`${n}:${line}`} className="text-success break-words">
               {`${t.addedMark} ${line}`}
             </span>
           ))}
-          {lines.length > shown.length && (
+          {lines.length > previewed.length && (
             <span className="text-subtle">
-              {fill(t.moreLines, { count: lines.length - shown.length })}
+              {fill(t.moreLines, { count: lines.length - previewed.length })}
             </span>
           )}
           <List
@@ -113,7 +88,7 @@ export function SourcesSheet({
           />
         </>
       )}
-      <span className="text-subtle">{fill(t.chosenCount, { count: sheet.checked.length })}</span>
+      <span className="text-subtle">{fill(t.chosenCount, { count: sheet.picked.length })}</span>
       <span className="text-subtle">{t.keys}</span>
       <div className="flex flex-row gap-2">
         <Button

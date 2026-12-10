@@ -15,7 +15,6 @@ import {
   type Target,
 } from "./editor-rows.ts";
 import { fill } from "../../text/template.ts";
-import { moved } from "./sources-model.ts";
 import type { EditorPage } from "./editor-page.ts";
 import { attachedLoad, closedNotice, escaper, previewReads } from "./editor-reads.ts";
 import { createTransferActions } from "./editor-transfer.ts";
@@ -30,6 +29,8 @@ export type { EditorState, Preview } from "./editor-state.ts";
 export function createEditorPage(deps: {
   readonly admin: ProfileAdmin;
   readonly config: () => ProfileEditorConfig;
+  /** Entries of a folder the sources sheet lists before its "load more" row. */
+  readonly folderRows: () => number;
   /** List the grants of a profile. */
   readonly openGrants: (profileId: string) => void;
   /** The starters on offer, as the onboarding setting lists them. */
@@ -245,19 +246,12 @@ export function createEditorPage(deps: {
     bindings: () => editor.bindings(),
     openDraft,
   });
-  const {
-    startExport,
-    reviewExport,
-    confirmImport,
-    confirmStarter,
-    openSources,
-    toggleItem,
-    confirmSources,
-  } = createTransferActions({
+  const transfers = createTransferActions({
     admin: deps.admin,
     state,
     patch,
     text,
+    folderRows: deps.folderRows,
     refused,
     nameOf,
     readList,
@@ -289,7 +283,7 @@ export function createEditorPage(deps: {
     setTab: (tab) => patch({ tab, input: undefined }),
     move(delta) {
       const s = state.get();
-      if (s.preview?.kind === "sources") return patch({ preview: moved(s.preview, delta) });
+      if (transfers.moveRow(delta)) return;
       if (s.focus === "rows") {
         patch({ row: Math.max(0, Math.min(rows().length - 1, s.row + delta)) });
         return;
@@ -305,16 +299,17 @@ export function createEditorPage(deps: {
     async enter() {
       const s = state.get();
       if (s.preview !== undefined) {
-        if (s.preview.kind === "import") return confirmImport();
-        if (s.preview.kind === "sources") return confirmSources();
-        if (s.preview.kind === "starter") return confirmStarter();
-        return s.preview.reviewed ? undefined : reviewExport();
+        if (s.preview.kind === "import") return transfers.confirmImport();
+        if (s.preview.kind === "sources")
+          return transfers.openRow() ? undefined : transfers.confirmSources();
+        if (s.preview.kind === "starter") return transfers.confirmStarter();
+        return s.preview.reviewed ? undefined : transfers.reviewExport();
       }
       if (s.focus === "profiles") return activate();
       const row = rows()[s.row];
       if (row === undefined) return;
       if (row.kind === "grants") return deps.openGrants(s.selected);
-      if (row.kind === "transfer") return startExport();
+      if (row.kind === "transfer") return transfers.startExport();
       if (row.kind === "cycle") return cycle(row);
       if (row.kind === "toggle") return toggleRuleFile(row);
       if (row.edit !== undefined) return startInput(row.edit.target, row.edit.text);
@@ -373,12 +368,7 @@ export function createEditorPage(deps: {
       patch({ notice: fill(text().deleted, { name }), row: 0 });
     },
     use: activate,
-    startExport,
-    reviewExport,
-    confirmImport,
-    openSources,
-    toggleItem,
-    confirmSources,
+    ...transfers,
     escape: escaper(state, patch, close, closePreview),
     closePreview,
     starters: deps.starters,
@@ -395,6 +385,5 @@ export function createEditorPage(deps: {
       const { input } = state.get();
       if (input?.target === "new") state.set((s) => ({ ...s, input: { ...input, starter: at } }));
     },
-    confirmStarter,
   };
 }

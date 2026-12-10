@@ -46,6 +46,11 @@ function scene(files: { home: Record<string, string>; project: Record<string, st
   return { roots, admin: testAdmin({ roots }) };
 }
 
+/** Rows of the FILES sheet, top to bottom: everything, then each folder and what it holds. */
+const ROW = { cursorFolder: 1, files: 2, github: 8, cursorrules: 9, claude: 10 } as const;
+
+const down = (n: number): string => "{ArrowDown}".repeat(n);
+
 async function openSheet(m: Mounted): Promise<void> {
   await m.actions.run("profile.pick");
   await vi.waitFor(
@@ -72,18 +77,27 @@ describe("import sheet from other tools", () => {
     const m = await mountProfiles(admin, { columns: 120 });
     await openSheet(m);
     const listed = m.frame();
-    for (const text of ["Cursor", "files", ".cursorrules", "Gemini CLI", "web", "Codex CLI"])
+    for (const text of [
+      "Everything from .codex and .claude",
+      "~/.cursor/mcp.json",
+      "files",
+      "~/.gemini/settings.json",
+      "web",
+      "~/.codex/config.toml",
+      "This project",
+      ".cursorrules",
+    ])
       expect(listed).toContain(text);
-    expect(listed).toContain("GitHub Copilot");
     expect(listed).toContain("☐");
     expect(listed).not.toContain("☑");
-    expect(listed).toContain("+ command: /usr/bin/example --read-only");
     expect(admin.transfer.imported).toEqual([]);
 
+    await m.keys(down(ROW.files));
+    expect(m.frame()).toContain("+ command: /usr/bin/example --read-only");
     await m.keys(" ");
     expect(m.frame()).toContain("☑");
     expect(m.frame()).toContain("1 chosen");
-    await m.keys("{ArrowDown}");
+    await m.keys(down(ROW.cursorrules - ROW.files));
     await m.keys(" ");
     expect(m.frame()).toContain("+ Always run the formatter.");
     expect(m.frame()).toContain("2 chosen");
@@ -104,7 +118,7 @@ describe("import sheet from other tools", () => {
     const { admin } = scene();
     const m = await mountProfiles(admin, { columns: 120 });
     await openSheet(m);
-    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
+    await m.keys(down(ROW.claude));
     await m.keys(" ");
     expect(m.frame()).toContain("⊘");
     expect(m.frame()).toContain("secret-like content omitted");
@@ -113,6 +127,39 @@ describe("import sheet from other tools", () => {
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Check at least one item");
     expect(admin.transfer.imported).toEqual([]);
+  });
+
+  it("shows the scan as folders: Enter and the arrows open and close them, Space on one checks all it holds", async () => {
+    const { admin } = scene();
+    const m = await mountProfiles(admin, { columns: 120 });
+    await openSheet(m);
+    expect(m.frame()).not.toContain("copilot-instructions.md");
+    expect(m.frame()).toContain("files MCP server");
+    await m.keys(down(ROW.github));
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toContain("copilot-instructions.md");
+    // Right again steps into the folder, Left goes back up to it, and Left again closes it.
+    await m.keys("{ArrowRight}{ArrowLeft}{ArrowLeft}");
+    expect(m.frame()).not.toContain("copilot-instructions.md");
+    expect(m.frame()).toContain("Found in other tools");
+
+    // Enter on a folder closes it rather than importing.
+    await m.keys("{ArrowUp}".repeat(ROW.github - ROW.cursorFolder));
+    await m.keys("{Enter}");
+    expect(m.frame()).not.toContain("files MCP server");
+    expect(m.frame()).toContain("Found in other tools");
+    expect(admin.transfer.imported).toEqual([]);
+    await m.keys(" ");
+    expect(m.frame()).toContain("1 chosen");
+    await m.keys("{ArrowUp}");
+    await m.keys(" ");
+    // Everything: the one .codex server joins the Cursor one already checked.
+    expect(m.frame()).toContain("2 chosen");
+    await m.keys("{Enter}");
+    expect(admin.transfer.imported[0]?.view.servers.map((s) => s.id).toSorted()).toEqual([
+      "files",
+      "search",
+    ]);
   });
 
   it("Esc leaves the sheet and imports nothing", async () => {
@@ -151,6 +198,7 @@ describe("import sheet from other tools", () => {
     const admin = testAdmin({ roots: { ...roots, path: bin } });
     const m = await mountProfiles(admin, { columns: 120 });
     await openSheet(m);
+    await m.keys("{ArrowDown}");
     expect(m.frame()).toContain(`+ command: npx -> ${join(bin, "npx")} -y fetch-server`);
     await m.keys("{ArrowDown}");
     expect(m.frame()).toContain("uvx: not found on PATH");
@@ -167,7 +215,7 @@ describe("import sheet from other tools", () => {
     const { admin } = scene();
     const m = await mountProfiles(admin, { columns: 120 });
     await openSheet(m);
-    await m.keys("{ArrowDown}");
+    await m.keys(down(ROW.cursorrules));
     expect(m.frame()).toContain("+ Keep commits small.");
     m.settings.set(SETTINGS.get("importSheet.previewLines") as never, 1);
     m.settings.set(SETTINGS.get("importSheet.uncheckedMark") as never, "( )");

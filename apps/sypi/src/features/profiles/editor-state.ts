@@ -1,5 +1,6 @@
 import type { Binding, ProfileDraft, ProfileSummary } from "../../runtime/profile-editor.ts";
-import type { ExportView, ExternalSource, ImportView } from "../../runtime/profile-transfer.ts";
+import type { ExportView, ImportView } from "../../runtime/profile-transfer.ts";
+import type { ImportTreeState } from "../onboarding/import-tree.ts";
 import type { StarterOffer } from "../../runtime/grants.ts";
 import type { Target } from "./editor-rows.ts";
 
@@ -15,14 +16,7 @@ export type Preview =
   /** A starter made this profile; nothing is granted until the person confirms its offer. */
   | { readonly kind: "starter"; readonly profileId: string; readonly offer: StarterOffer }
   /** Other tools' files found on this machine: the checked ones become a disabled copy. */
-  | {
-      readonly kind: "sources";
-      readonly found: readonly ExternalSource[];
-      /** Ids of the chosen items; nothing is chosen until the user does. */
-      readonly checked: readonly string[];
-      /** Index into the found items, in the order they are listed. */
-      readonly cursor: number;
-    };
+  | ({ readonly kind: "sources" } & ImportTreeState);
 
 export interface EditorState {
   readonly open: boolean;

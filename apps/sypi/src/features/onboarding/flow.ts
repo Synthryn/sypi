@@ -2,7 +2,18 @@ import type { GrantRecord, Starter, StarterOffer } from "../../runtime/grants.ts
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { ExternalSource, ImportView } from "../../runtime/profile-transfer.ts";
 import { fill } from "../../text/template.ts";
-import { importRows, itemsUnder, openAtFirst, pickAll, type ImportRow } from "./import-tree.ts";
+import {
+  activateTree,
+  importRows,
+  loadMoreTree,
+  moveTree,
+  pickedItems,
+  pickTree,
+  sideTree,
+  startTree,
+  type ImportRow,
+  type ImportTreeState,
+} from "./import-tree.ts";
 
 /** What the starter, import and grants steps hold between steps. */
 export interface Flow {
@@ -72,11 +83,7 @@ interface Deps {
 export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
   const t = (key: string): string => text()[key] ?? "";
   const refused = (reason: string): void => set({}, reason);
-  const rows = (): readonly ImportRow[] => rowsOf(get(), page());
-  const openFolder = (key: string, open: boolean): void => {
-    const others = get().open.filter((k) => k !== key);
-    set({ open: open ? [...others, key] : others });
-  };
+  const tree = (): ImportTreeState => ({ ...get(), found: get().found ?? [] });
   return {
     move(delta: number) {
       const last = starters().length - 1;
@@ -153,71 +160,37 @@ export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
       if (get().found !== undefined) return;
       const read = await admin.transfer.scanSources();
       const found = read.ok ? read.value : [];
-      set({ found, open: openAtFirst(found), cursor: 0 });
+      set(startTree(found));
     },
     /** The row `by` rows away is highlighted, stopping at either end. */
     moveCursor(by: number) {
-      set({ cursor: Math.max(0, Math.min(rows().length - 1, get().cursor + by)) });
+      set(moveTree(tree(), page(), by));
     },
-    /**
-     * Space on a row (or a click): an item is picked or put back, a folder or the "everything" row
-     * picks all it holds, "load more" shows the next page. A blocked item says why.
-     */
-    togglePick(at = get().cursor) {
-      const row = rows()[at];
-      if (row === undefined) return;
-      set({ cursor: at });
-      if (row.kind === "more") return this.loadMore(at);
-      if (row.kind === "item" && row.item.blocked !== undefined) return refused(row.item.blocked);
-      const items =
-        row.kind === "all"
-          ? row.items
-          : row.kind === "folder"
-            ? itemsUnder(row.folder)
-            : [row.item];
-      set({ picked: pickAll(get().found ?? [], get().picked, items) });
+    /** Space on a row (or a click): pick or put back what it holds; a blocked item says why. */
+    togglePick(at?: number) {
+      const { change, blocked } = pickTree(tree(), page(), at);
+      set(change);
+      if (blocked !== undefined) refused(blocked);
     },
     /** Enter or a click on a folder opens or closes it; on "load more" shows the next page. */
-    activate(at = get().cursor): boolean {
-      const row = rows()[at];
-      if (row?.kind === "more") return (this.loadMore(at), true);
-      if (row?.kind !== "folder") return false;
-      set({ cursor: at });
-      openFolder(row.folder.key, !row.open);
-      return true;
+    activate(at?: number): boolean {
+      const change = activateTree(tree(), page(), at);
+      if (change !== undefined) set(change);
+      return change !== undefined;
     },
     loadMore(at: number) {
-      const row = rows()[at];
-      if (row?.kind !== "more") return;
-      const { more } = get();
-      set({ more: { ...more, [row.folder.key]: (more[row.folder.key] ?? 0) + 1 } });
+      set(loadMoreTree(tree(), page(), at));
     },
-    /**
-     * Right opens a closed folder, then steps into it; Left closes an open folder, else goes to the
-     * folder holding the row. `false`: there was nothing to do (the step may use the key).
-     */
+    /** Right opens or enters a folder, Left closes it or goes up. `false`: nothing to do. */
     side(direction: 1 | -1): boolean {
-      const all = rows();
-      const at = get().cursor;
-      const row = all[at];
-      if (row === undefined || row.kind === "all") return false;
-      if (row.kind === "folder" && row.open === (direction === -1))
-        return (openFolder(row.folder.key, direction === 1), true);
-      if (direction === 1) return row.kind === "folder" && (this.moveCursor(1), true);
-      const parent = all.findLastIndex(
-        (other, i) => i < at && other.kind === "folder" && other.depth === row.depth - 1,
-      );
-      if (parent < 0) return false;
-      set({ cursor: parent });
-      return true;
+      const change = sideTree(tree(), page(), direction);
+      if (change !== undefined) set(change);
+      return change !== undefined;
     },
     toggleDetails: () => set({ details: !get().details }),
     /** Preview the picked items together; nothing is created yet. */
     async preview() {
-      const { found, picked } = get();
-      const items = (found ?? [])
-        .flatMap((source) => source.items)
-        .filter((i) => picked.includes(i.id));
+      const items = pickedItems(tree());
       if (items.length === 0) return refused(t("importPickFirst"));
       const read = await admin.transfer.previewItems(items);
       if (read.ok) set({ preview: read.value }, null);

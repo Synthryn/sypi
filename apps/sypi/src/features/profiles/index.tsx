@@ -53,6 +53,7 @@ export function profilesFeature(deps: {
       const editor = createEditorPage({
         admin: deps.admin,
         config: () => config.get().profileEditor,
+        folderRows: () => config.get().importSheet.folderRows,
         openGrants: (profileId) => void actions.run(GRANTS_OPEN, profileId),
         starters: () => startersOf(config.get().onboarding.starters),
       });

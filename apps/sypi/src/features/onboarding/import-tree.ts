@@ -169,3 +169,101 @@ export function pickAll(
   }
   return next;
 }
+
+/** A scan shown as a tree with what is picked and highlighted: the state any page listing a scan keeps. */
+export interface ImportTreeState extends ImportTreeView {
+  readonly found: readonly ExternalSource[];
+  /** Ids of the found items picked for the import. */
+  readonly picked: readonly string[];
+  /** The highlighted row. */
+  readonly cursor: number;
+}
+
+type TreeChange = Partial<ImportTreeState>;
+
+/** A fresh scan: nothing picked, the top folders open, the first row highlighted. */
+export const startTree = (found: readonly ExternalSource[]): ImportTreeState => ({
+  found,
+  picked: [],
+  cursor: 0,
+  open: openAtFirst(found),
+  more: {},
+});
+
+const rowsIn = (tree: ImportTreeState, page: number): readonly ImportRow[] =>
+  importRows(tree.found, tree, page);
+
+/** The picked items, in the scan's order. */
+export const pickedItems = (tree: ImportTreeState): readonly ExternalItem[] =>
+  tree.found.flatMap((source) => source.items).filter((item) => tree.picked.includes(item.id));
+
+const opened = (tree: ImportTreeState, key: string, open: boolean): TreeChange => {
+  const others = tree.open.filter((k) => k !== key);
+  return { open: open ? [...others, key] : others };
+};
+
+/** The row `by` rows away is highlighted, stopping at either end. */
+export const moveTree = (tree: ImportTreeState, page: number, by: number): TreeChange => ({
+  cursor: Math.max(0, Math.min(rowsIn(tree, page).length - 1, tree.cursor + by)),
+});
+
+/** "Load more" at `at` shows the next page of its folder; any other row changes nothing. */
+export function loadMoreTree(tree: ImportTreeState, page: number, at: number): TreeChange {
+  const row = rowsIn(tree, page)[at];
+  if (row?.kind !== "more") return {};
+  return { more: { ...tree.more, [row.folder.key]: (tree.more[row.folder.key] ?? 0) + 1 } };
+}
+
+/**
+ * Space on a row (or a click): an item is picked or put back, a folder or the "everything" row
+ * picks all it holds, "load more" shows the next page. A blocked item takes the highlight and
+ * `blocked` says why.
+ */
+export function pickTree(
+  tree: ImportTreeState,
+  page: number,
+  at = tree.cursor,
+): { readonly change: TreeChange; readonly blocked?: string } {
+  const row = rowsIn(tree, page)[at];
+  if (row === undefined) return { change: {} };
+  if (row.kind === "more") return { change: { cursor: at, ...loadMoreTree(tree, page, at) } };
+  if (row.kind === "item" && row.item.blocked !== undefined)
+    return { change: { cursor: at }, blocked: row.item.blocked };
+  const items =
+    row.kind === "all" ? row.items : row.kind === "folder" ? itemsUnder(row.folder) : [row.item];
+  return { change: { cursor: at, picked: pickAll(tree.found, tree.picked, items) } };
+}
+
+/** Enter or a click on a folder opens or closes it; on "load more" shows the next page. `undefined`: not such a row. */
+export function activateTree(
+  tree: ImportTreeState,
+  page: number,
+  at = tree.cursor,
+): TreeChange | undefined {
+  const row = rowsIn(tree, page)[at];
+  if (row?.kind === "more") return loadMoreTree(tree, page, at);
+  if (row?.kind !== "folder") return undefined;
+  return { cursor: at, ...opened(tree, row.folder.key, !row.open) };
+}
+
+/**
+ * Right opens a closed folder, then steps into it; Left closes an open folder, else goes to the
+ * folder holding the row. `undefined`: there was nothing to do (the page may use the key).
+ */
+export function sideTree(
+  tree: ImportTreeState,
+  page: number,
+  direction: 1 | -1,
+): TreeChange | undefined {
+  const all = rowsIn(tree, page);
+  const at = tree.cursor;
+  const row = all[at];
+  if (row === undefined || row.kind === "all") return undefined;
+  if (row.kind === "folder" && row.open === (direction === -1))
+    return opened(tree, row.folder.key, direction === 1);
+  if (direction === 1) return row.kind === "folder" ? moveTree(tree, page, 1) : undefined;
+  const parent = all.findLastIndex(
+    (other, i) => i < at && other.kind === "folder" && other.depth === row.depth - 1,
+  );
+  return parent < 0 ? undefined : { cursor: parent };
+}

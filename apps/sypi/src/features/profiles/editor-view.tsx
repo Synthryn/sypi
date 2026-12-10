@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Capped } from "../../ui/rounded.tsx";
+import { keyActions } from "./editor-keys.ts";
 import type { EditorPage } from "./editor-page.ts";
 import { useRowWindow } from "./editor-window.ts";
 import { packTools, profileTools } from "./editor-tools.ts";
@@ -51,29 +52,6 @@ const PLACEHOLDER: Readonly<Record<string, keyof ProfileEditorConfig>> = {
 };
 const placeholder = (target: Target, text: ProfileEditorConfig): string =>
   String(text[PLACEHOLDER[target.split(":")[0] ?? ""] ?? "valuePlaceholder"]);
-
-/** The key a handler runs for: with focus on the page and no field open. */
-function keyActions(page: EditorPage, onClient: () => void): Record<string, () => unknown> {
-  return {
-    ArrowDown: () => page.move(1),
-    ArrowUp: () => page.move(-1),
-    Tab: () => page.toggleFocus(),
-    Enter: () => page.enter(),
-    s: () => page.save(),
-    x: () => page.discard(),
-    n: () => page.startInput("new"),
-    c: () => page.startInput("copy"),
-    Delete: () => page.requestDelete(),
-    e: () => page.startExport(),
-    i: () => page.startInput("import"),
-    o: () => page.openSources(),
-    " ": () => page.toggleItem(),
-    f: () => page.link("follow"),
-    z: () => page.link("freeze"),
-    d: () => page.link("detach"),
-    v: onClient,
-  };
-}
 
 function RowLine({
   page,
