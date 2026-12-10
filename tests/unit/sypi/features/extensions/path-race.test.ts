@@ -134,3 +134,46 @@ describe("removing while the profile is still replaying a change", () => {
     expect(extensions.state.get().installed).toEqual([]);
   });
 });
+
+const enabledOf = (extensions: ReturnType<typeof make>) =>
+  extensions.state.get().installed.find((item) => item.id === "clock")?.enabled;
+
+describe("switching while the profile is still replaying a change", () => {
+  const superseded = {
+    ok: false as const,
+    reason: "profile reply superseded; explicit readback required",
+  };
+
+  it("asks again once when the switch was superseded and the package did not change", async () => {
+    let calls = 0;
+    const extensions = make((real) => ({
+      ...real,
+      setEnabled: (id, enabled) =>
+        ++calls === 1 ? Promise.resolve(superseded) : real.setEnabled(id, enabled),
+    }));
+    extensions.setPath("/ext/clock");
+    await extensions.reviewTarget({ kind: "path", path: "/ext/clock" });
+    await extensions.install();
+    await extensions.setEnabled("clock", false);
+    expect(calls).toBe(2);
+    expect(enabledOf(extensions)).toBe(false);
+  });
+
+  it("does not ask again when the superseded switch did take effect", async () => {
+    let calls = 0;
+    const extensions = make((real) => ({
+      ...real,
+      setEnabled: async (id, enabled) => {
+        calls += 1;
+        await real.setEnabled(id, enabled);
+        return superseded;
+      },
+    }));
+    extensions.setPath("/ext/clock");
+    await extensions.reviewTarget({ kind: "path", path: "/ext/clock" });
+    await extensions.install();
+    await extensions.setEnabled("clock", false);
+    expect(calls).toBe(1);
+    expect(enabledOf(extensions)).toBe(false);
+  });
+});

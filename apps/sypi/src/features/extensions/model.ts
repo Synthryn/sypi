@@ -130,16 +130,15 @@ export function createExtensions(
     options: { readonly purge: boolean } | undefined,
     after: () => Partial<ExtensionsState>,
   ): Promise<void> => {
-    await change(source.remove(id, options), after);
-    const { notice, installed } = state.get();
-    if (notice === ops().profileRefreshed && installed.some((item) => item.id === id))
+    const superseded = await change(source.remove(id, options), after);
+    if (superseded && state.get().installed.some((item) => item.id === id))
       await change(source.remove(id, options), after);
   };
   const change = async (
     done: Promise<{ ok: boolean; reason?: string }>,
     /** What a success leaves behind; read once the reply is in, so it sees what was typed meanwhile. */
     after: () => Partial<ExtensionsState> = () => ({}),
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     const result = await done;
     if (result.ok) {
       patch({
@@ -149,7 +148,9 @@ export function createExtensions(
         ...after(),
       });
       await refresh();
-    } else if (result.reason !== undefined && SUPERSEDED.test(result.reason)) {
+      return false;
+    }
+    if (result.reason !== undefined && SUPERSEDED.test(result.reason)) {
       // The profile moved on while the action ran: the list read again is the truth.
       patch({
         confirming: undefined,
@@ -159,7 +160,10 @@ export function createExtensions(
         review: undefined,
       });
       await refresh();
-    } else patch({ error: result.reason ?? "the runtime refused" });
+      return true;
+    }
+    patch({ error: result.reason ?? "the runtime refused" });
+    return false;
   };
   const reviewTarget = async (target: ExtensionTarget): Promise<void> => {
     if (state.get().reviewing) return;
@@ -228,7 +232,12 @@ export function createExtensions(
       if (state.get().switching !== undefined) return;
       patch({ switching: id });
       try {
-        await change(source.setEnabled(id, enabled));
+        // A change made a moment before can still be replaying and supersede this one; the list read
+        // back says whether it took, and a package left as it was is asked for again once.
+        const superseded = await change(source.setEnabled(id, enabled));
+        const now = state.get().installed.find((item) => item.id === id);
+        if (superseded && now !== undefined && now.enabled !== enabled)
+          await change(source.setEnabled(id, enabled));
       } finally {
         patch({ switching: undefined });
       }
