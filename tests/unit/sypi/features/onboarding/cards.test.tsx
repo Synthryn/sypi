@@ -37,7 +37,7 @@ describe("onboarding card", () => {
         below.filter((inner) => inner === ""),
         `step ${step + 1}`,
       ).toEqual([]);
-      expect(lines[last]?.trim().startsWith("\u2570"), `step ${step + 1}`).toBe(true);
+      expect(lines[last]?.trim().startsWith("\u2580"), `step ${step + 1}`).toBe(true);
       spans.add(`${used[0]}-${used.at(-1)}`);
       await m.keys("{ArrowRight}");
     }
@@ -176,7 +176,7 @@ describe("onboarding card", () => {
       });
       await toStep(m, 1);
       await m.keys("{ArrowDown}");
-      const frame = m.frame().replaceAll(/[\s\u2502]+/gu, " ");
+      const frame = m.frame().replaceAll(/[\s\u2502\u2590\u258c]+/gu, " ");
       for (const title of ["Import a profile", "General", "Review", "Planning", "Next"])
         expect(frame).toContain(title);
       expect(frame).toContain("Everyday work: read and edit files in the workspace");
