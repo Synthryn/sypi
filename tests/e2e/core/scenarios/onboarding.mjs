@@ -397,9 +397,9 @@ export default [
       const app = await begin(t);
       await gotoStep(app, 8);
       for (const [action, chord] of [
-        ["Command palette", /ctrl\+k/u],
-        ["New session", /ctrl\+n/u],
-        ["Settings", /ctrl\+,/u],
+        ["Command palette", /Ctrl\+K/u],
+        ["New session", /Ctrl\+N/u],
+        ["Settings", /Ctrl\+,/u],
       ])
         await t.step(`${action} has its chip close by`, async () => {
           const hit = await app.locate(action);
