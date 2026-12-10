@@ -442,10 +442,13 @@ export default [
     async run(t) {
       const app = await ready(t);
       await sendAndWait(app, "history first");
-      const asked = modelRequests(t);
       await command(app, "/model");
       await app.expectStable(undefined, { ms: 800 });
-      expect(modelRequests(t) === asked, "/model was sent to the model as chat text");
+      // The session title is asked for in the background, so count only what carries /model.
+      expect(
+        !/^REQ .*\/model/mu.test(t.fixture.model.log()),
+        "/model was sent to the model as chat text",
+      );
       // The picker covers the header: its own row is the one match for the model.
       await app.waitFor("Choose model");
       await app.waitFor(/◆ fake-model/u);
