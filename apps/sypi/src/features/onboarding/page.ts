@@ -12,6 +12,13 @@ import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
 import { createToolSwitches, type ToolSwitches } from "../grants/tool-switches.ts";
 import { permRows, type PermRow } from "./permission-lines.ts";
+import { buildCatalog, type ResolvedAction } from "../../actions/catalog.ts";
+
+/** A titled group on the key basics step: its actions with their current keys. */
+export interface KeyGroup {
+  readonly title: string;
+  readonly actions: readonly ResolvedAction[];
+}
 
 /** A theme the theme step offers; the step lists dark and light ones in two columns. */
 export interface ThemeChoice {
@@ -58,6 +65,8 @@ export interface OnboardingPage {
   selectTheme(id: string): void;
   /** The themes on offer: the dark column, then the light one. */
   themeColumns(): readonly [readonly ThemeChoice[], readonly ThemeChoice[]];
+  /** The key basics groups, keys read from the live keymap; groups with no known action are left out. */
+  keyGroups(): readonly KeyGroup[];
   /** What the runtime lists changed (it finished attaching): the bundles step reads it again. */
   reloadBundles(): void;
   /** Run the step's button action; its refusal becomes the notice. */
@@ -227,6 +236,17 @@ export function createOnboardingPage(deps: {
     bundles,
     tools,
     themeColumns,
+    keyGroups() {
+      const config = deps.config();
+      const catalog = buildCatalog(actions.list(), config.actions);
+      const titles = (config.onboarding.text["keyGroups"] ?? "").split(";");
+      return config.onboarding.keyActions.flatMap((ids, at) => {
+        const listed = ids.flatMap(
+          (id) => catalog.actions.find((action) => action.id === id) ?? [],
+        );
+        return listed.length === 0 ? [] : [{ title: titles[at]?.trim() ?? "", actions: listed }];
+      });
+    },
     open() {
       const steps = deps.config().onboarding.steps;
       patch({

@@ -28,7 +28,7 @@ describe("onboarding", () => {
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Key basics");
     expect(m.frame()).toContain("Command palette");
-    expect(m.frame()).toContain("ctrl+k");
+    expect(m.frame()).toContain("Ctrl+K");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("You are set");
     expect(m.written()).not.toContain("done");
@@ -59,6 +59,30 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("TRANSCRIPT");
     expect(m.written()).toMatch(/done = true/u);
     expect(m.written()).not.toContain("[theme]");
+  });
+
+  it("key basics lists grouped essentials with the keys the keymap holds now", async () => {
+    const m = await mountOnboarding(
+      freshRoot(
+        [
+          "[onboarding]",
+          'steps = "keys"',
+          'keyActions = "session.send,run.stop;palette.open,no.such;missing.one"',
+          'keyGroups = "Chat;Get around;Gone"',
+          '[actions.keymap."palette.open"]',
+          'keys = ["alt+j"]',
+          "",
+        ].join("\n"),
+      ),
+    );
+    const frame = m.frame();
+    expect(frame).toContain("Key basics");
+    expect(frame).toMatch(/Chat[\s\S]*Send message[\s▐]+Enter[\s\S]*Stop current task[\s▐]+Esc/u);
+    expect(frame).toMatch(/Get around[\s\S]*Command palette[\s▐]+Alt\+J/u);
+    expect(frame).not.toContain("Ctrl+K");
+    // A group whose actions are all unknown is left out, title and all.
+    expect(frame).not.toContain("Gone");
+    expect(frame).toContain("/help, or Settings");
   });
 
   it("is not shown when already done", async () => {
@@ -130,8 +154,8 @@ describe("onboarding", () => {
     const m = await mountOnboarding(freshRoot("[onboarding]\ndone = true\n"));
     await m.actions.run("palette.open");
     await m.settle();
-    expect(m.frame()).toContain("Run onboarding");
     await m.keys("Run onb");
+    expect(m.frame()).toContain("Run onboarding");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Set up SyPi");
     await m.keys("{Escape}");

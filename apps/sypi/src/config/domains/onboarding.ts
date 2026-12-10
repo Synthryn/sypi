@@ -17,7 +17,7 @@ const ui = (group: string, label: string) => ({
 });
 const STEP_IDS = "welcome|starter|import|provider|grants|bundles|theme|keys|done";
 const IDS = new RegExp(`^(\\s*(${STEP_IDS})\\s*(,\\s*(${STEP_IDS})\\s*)*)?$`, "u");
-const ACTIONS = /^(\s*[a-z][A-Za-z0-9.-]*\s*(,\s*[a-z][A-Za-z0-9.-]*\s*)*)?$/u;
+const ACTIONS = /^(\s*[a-z][A-Za-z0-9.-]*\s*([,;]\s*[a-z][A-Za-z0-9.-]*\s*)*)?$/u;
 
 export const onboardingDone = boolSetting({
   id: "onboarding.done",
@@ -58,11 +58,13 @@ const onboardingStarters = textSetting({
 });
 const onboardingKeyActions = textSetting({
   id: "onboarding.keyActions",
-  default: "palette.open,settings.open,session.new,session.switch,sidebar.left.toggle",
+  default:
+    "session.send,composer.newline,run.stop;palette.open,settings.open,cheatsheet.open,session.new",
   empty: true,
   pattern: ACTIONS,
-  expect: "a comma-separated list of action ids",
-  description: "Actions the key basics step lists with their keys.",
+  expect: "comma-separated action ids, groups split by semicolons",
+  description:
+    "Actions the key basics step lists with their current keys, in groups split by semicolons (titled by the key groups text).",
   ui: ui("Onboarding", "Key basics"),
 });
 
@@ -149,9 +151,21 @@ const onboardingKeysTitle = text(
 );
 const onboardingKeysBody = text(
   "keysBody",
-  "These keys get you around; every one can be rebound.",
+  "The keys you will use most. Every one can be rebound.",
   "Keys text",
   "Body of the key basics step.",
+);
+const onboardingKeyGroups = text(
+  "keyGroups",
+  "Chat;Get around",
+  "Key group titles",
+  "Titles of the key basics groups, split by semicolons, in the order of the key basics actions.",
+);
+const onboardingKeysMore = text(
+  "keysMore",
+  "Every other key: /help, or Settings → Keys.",
+  "More keys text",
+  "The line under the key basics groups that points to the full list.",
 );
 const onboardingNoKey = text(
   "noKey",
@@ -227,6 +241,8 @@ const TEXTS = [
   onboardingThemeHints,
   onboardingKeysTitle,
   onboardingKeysBody,
+  onboardingKeyGroups,
+  onboardingKeysMore,
   onboardingNoKey,
   onboardingDoneTitle,
   onboardingDoneBody,
@@ -257,7 +273,8 @@ export interface OnboardingConfig {
   readonly steps: readonly string[];
   readonly themes: readonly string[];
   readonly starters: readonly string[];
-  readonly keyActions: readonly string[];
+  /** The key basics groups: action ids, one list per group. */
+  readonly keyActions: readonly (readonly string[])[];
   readonly cardWidth: number;
   readonly cardRows: number;
   readonly introMs: number;
@@ -281,7 +298,10 @@ export function onboardingConfig(
     steps: list(get(onboardingSteps)),
     themes: list(get(onboardingThemes)),
     starters: list(get(onboardingStarters)),
-    keyActions: list(get(onboardingKeyActions)),
+    keyActions: get(onboardingKeyActions)
+      .split(";")
+      .map(list)
+      .filter((group) => group.length > 0),
     cardWidth: get(onboardingCardWidth),
     cardRows: get(onboardingCardRows),
     introMs: get(onboardingIntroMs),

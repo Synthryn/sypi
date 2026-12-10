@@ -9,6 +9,7 @@ import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { mountFeature } from "../testing.tsx";
 import { paletteFeature } from "../../../../../apps/sypi/src/features/palette/index.tsx";
+import { defaultMeta } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { onboardingFeature } from "../../../../../apps/sypi/src/features/onboarding/index.tsx";
 import type { ModelsSource } from "../../../../../apps/sypi/src/runtime/models.ts";
 import { modelsFeature } from "../../../../../apps/sypi/src/features/models/index.tsx";
@@ -155,7 +156,10 @@ export async function mountOnboarding(
     {
       config,
       ...size,
-      before: ({ slots }) => {
+      before: ({ slots, actions }) => {
+        // The app registers every core action before features install; key basics reads their keys there.
+        for (const meta of defaultMeta(config.get().keys))
+          if (meta.id !== "theme.set") actions.register({ ...meta, run: () => undefined });
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);
       },

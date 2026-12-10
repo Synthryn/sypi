@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
 import { fill } from "../../text/template.ts";
-import { defaultCatalog } from "../../actions/defaults.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Card, Chip } from "../../ui/surfaces.tsx";
@@ -11,12 +10,13 @@ import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { BundlesStep } from "./bundles-step.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
+import { KeyBasics } from "./keys-step.tsx";
 import { GrantsBody, ImportPreview } from "./bodies.tsx";
 import { ImportTree } from "./import-step.tsx";
 import { useIntro, WelcomeArt } from "./intro.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
-import { Btn, OptionCard, Panel, RISK_TONE, StepDots } from "./parts.tsx";
+import { Btn, OptionCard, RISK_TONE, StepDots } from "./parts.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -179,13 +179,6 @@ export function OnboardingView({
       }, 0);
       return rows + starterGap * (starters.length - 1) <= listRows;
     }) ?? "titles";
-  const keys = defaultCatalog(config).actions.filter((a) =>
-    config.onboarding.keyActions.includes(a.id),
-  );
-  const labelWidth = Math.min(
-    Math.max(0, ...keys.map((a) => a.title.length)) + 2,
-    Math.max(10, cardColumns - 28),
-  );
   const importing = id === "import";
   // The hint names the arrows and the skip key: it says nothing on a step with no list to move in, where the buttons say the rest.
   const hinted =
@@ -303,27 +296,7 @@ export function OnboardingView({
                 </span>
               )}
               {id === "theme" && <ThemeColumns page={page} current={current} />}
-              {id === "keys" && (
-                <Panel>
-                  <div className={`flex flex-col ${space}`}>
-                    {keys.map((a) => (
-                      <div
-                        key={a.id}
-                        data-testid={`onboarding-key-${a.id}`}
-                        className="flex flex-row items-center gap-2"
-                      >
-                        <span
-                          className="shrink-0 truncate text-ink"
-                          style={{ width: `${labelWidth}ch` }}
-                        >
-                          {a.title}
-                        </span>
-                        <Chip tone="info" text={a.keys[0] ?? `/${a.slash[0] ?? ""}`} />
-                      </div>
-                    ))}
-                  </div>
-                </Panel>
-              )}
+              {id === "keys" && <KeyBasics page={page} columns={cardColumns} tight={tight} />}
               {id === "starter" && (
                 <div className={`flex flex-col ${gapY(starterGap)}`}>
                   {starters.map((starter, at) => {
