@@ -160,7 +160,7 @@ describe("minimal transcript", () => {
     m.actions.register({
       id: "palette.open",
       title: "Palette",
-      keys: ["ctrl+shift+p"],
+      keys: ["ctrl+k"],
       run: () => undefined,
     });
     m.app.set((s) => ({

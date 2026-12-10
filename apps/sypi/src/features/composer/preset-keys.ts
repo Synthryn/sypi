@@ -22,6 +22,8 @@ export function enterVimStart(app: AppStore, config: SypiConfig): void {
   app.set((state) => (state.vimNormal === true ? state : { ...state, vimNormal: true }));
 }
 
+const SCROLL_IDS: ReadonlySet<string> = new Set(Object.values(SCROLL_ACTIONS));
+
 /** Chords the text field would read as caret moves (Ctrl+B is "left"): these actions are taken before it. */
 const CHORD_IDS: ReadonlySet<string> = new Set([
   ...Object.values(SCROLL_ACTIONS),
@@ -81,6 +83,12 @@ export function composerKey(
     if (bound !== undefined) return bound.id;
     if (event.key.length === 1 && event.modifiers.every((mod) => mod === "shift")) return null;
   }
+  // PageUp and PageDown scroll the conversation unmodified; the text field would move the caret.
+  const scroll = catalog.actions.find(
+    (action) =>
+      SCROLL_IDS.has(action.id) && action.keys.some((chord) => matchesChord(event, chord)),
+  );
+  if (scroll !== undefined) return scroll.id;
   if (event.modifiers.length === 0) return undefined;
   return catalog.actions.find(
     (action) => CHORD_IDS.has(action.id) && action.keys.some((chord) => matchesChord(event, chord)),

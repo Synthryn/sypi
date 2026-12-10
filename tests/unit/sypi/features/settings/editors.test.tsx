@@ -169,15 +169,15 @@ describe("key binding editor", () => {
     await m.keys(ALT("k"));
     await m.keys(DOWN(keymapRow(m, "theme.next")));
     await m.keys("{Enter}");
-    await m.keys(CTRL("k"));
+    await m.keys(CTRL("y"));
     expect(m.frame()).toContain("changed");
     await m.keys(CTRL_S);
     const config = m.config.get();
     const entry = buildKeymap(config).inspection.legend.find(
       (item) => item.commandId === "theme.next",
     );
-    expect(entry?.routes.map((route) => route.signature)).toEqual(["control+k"]);
-    const holder = defaultCatalog(config).byKey("ctrl+k");
+    expect(entry?.routes.map((route) => route.signature)).toEqual(["control+y"]);
+    const holder = defaultCatalog(config).byKey("ctrl+y");
     expect(holder?.id).toBe("theme.next");
     const before = m.app.get().themeId;
     await m.actions.run(holder?.id ?? "");
@@ -191,10 +191,10 @@ describe("key binding editor", () => {
     await m.keys(ALT("k"));
     await m.keys(DOWN(keymapRow(m, "theme.next")));
     await m.keys("{Enter}");
-    await m.keys(CTRL("k"));
-    expect(m.frame()).toContain("ctrl+k");
+    await m.keys(CTRL("y"));
+    expect(m.frame()).toContain("ctrl+y");
     await m.keys(CTRL("r"));
-    expect(m.frame()).not.toContain("ctrl+k");
+    expect(m.frame()).not.toContain("ctrl+y");
     expect(m.frame()).toContain("ctrl+t");
     await m.keys(CTRL_S);
     expect(m.saved()).not.toContain("keymap");

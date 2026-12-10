@@ -20,7 +20,7 @@ describe("tip of the day", () => {
     const t = await mountTour(freshRoot(), { now: () => now });
     await t.set("tour.tips", "First tip {palette.open} | Second tip | Third tip");
     expect(t.frame()).toContain("Tip");
-    expect(t.frame()).toContain("First tip ctrl+shift+p");
+    expect(t.frame()).toContain("First tip ctrl+k");
     expect(t.frame()).not.toContain("Second tip");
     now = DAY;
     await t.settle();

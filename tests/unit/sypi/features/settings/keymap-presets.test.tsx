@@ -29,11 +29,11 @@ describe("key binding editor with a key preset", () => {
     expect(row).toContain("preset");
     expect(row).toContain("ctrl+n");
     await m.keys("{Enter}");
-    await m.keys(CTRL("k"));
+    await m.keys(CTRL("y"));
     const changed = lineWith(m.frame(), "transcript.lineDown");
     expect(changed).toContain("changed");
     expect(changed).not.toContain("preset");
-    expect(changed).toContain("ctrl+k");
+    expect(changed).toContain("ctrl+y");
   });
 
   it("names the preset's action when a chord is taken and stages nothing", async () => {
@@ -52,8 +52,8 @@ describe("key binding editor with a key preset", () => {
     await openKeys(m, "session.new");
     expect(lineWith(m.frame(), "session.new")).toContain("ctrl+alt+n");
     await m.keys("{Enter}");
-    await m.keys(CTRL("k"));
-    expect(lineWith(m.frame(), "session.new")).toContain("ctrl+k");
+    await m.keys(CTRL("y"));
+    expect(lineWith(m.frame(), "session.new")).toContain("ctrl+y");
     await m.keys(CTRL("r"));
     const row = lineWith(m.frame(), "session.new");
     expect(row).toContain("ctrl+alt+n");

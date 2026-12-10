@@ -87,7 +87,7 @@ describe("guided tour", () => {
     expect(t.frame()).toContain("1 of 2");
     expect(t.frame()).toContain("Find anything");
     expect(t.frame()).toContain("Go on");
-    expect(t.frame()).toContain("ctrl+shift+p");
+    expect(t.frame()).toContain("ctrl+k");
   });
 
   it("sits above the composer on a wide window and centres on a narrow one", async () => {

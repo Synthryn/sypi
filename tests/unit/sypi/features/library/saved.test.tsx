@@ -4,6 +4,7 @@ import type {
   SavedMessageHit,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
 import {
+  ALT,
   CTRL,
   FakeLibrary,
   FakeRecorded,
@@ -78,11 +79,11 @@ describe("saved admission browser", () => {
     await m.open();
     await m.keys(CTRL("o"));
     await m.keys("{ArrowDown}");
-    await m.keys(CTRL("p"));
+    await m.keys(ALT("p"));
     expect(m.frame()).toContain("completion: incomplete");
-    await m.keys(CTRL("p"));
+    await m.keys(ALT("p"));
     expect(m.frame()).not.toContain("completion: incomplete");
-    await m.keys(CTRL("p"));
+    await m.keys(ALT("p"));
     expect(m.frame()).toContain("completion: incomplete");
     expect(recorded.previewReads).toEqual(["sub-b"]);
     expect(m.client.get().activeSessionId).toBe("live");
@@ -93,7 +94,7 @@ describe("saved admission browser", () => {
     const m = await mountLibrary(library, { library: { previewUnavailable: "NO META" } });
     await m.open();
     await m.keys(CTRL("o"));
-    await m.keys(CTRL("p"));
+    await m.keys(ALT("p"));
     expect(m.frame()).toContain("NO META");
   });
 

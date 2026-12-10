@@ -75,7 +75,7 @@ A project adds `<workspace>/.sypi/*.toml` for settings that belong to the projec
   inserts a newline. Esc stops the running task; Shift+Esc stops it and continues the queue.
 - `/` opens the command list, `@` mentions a file or folder, `$` mentions a skill, and a prompt
   that starts with `!` runs a shell command yourself. See [the composer](docs/composer.md).
-- Ctrl+P (also Ctrl+Shift+P) opens the command palette over commands, sessions, settings,
+- Ctrl+K opens the command palette over commands, sessions, settings,
   profiles and messages. Ctrl+, opens the settings page.
 - `/model` picks the model, `/login` signs in to a provider, `/profile` switches profile,
   `/new` starts a session, `/sessions` opens the session library.

@@ -16,7 +16,7 @@ its own meaning for the key.
 | Alt+B, Alt+F                         | Move the caret a word back, forward in the message                                        |
 | Esc                                  | Stop the current task                                                                     |
 | Shift+Esc                            | Stop and continue with the queue                                                          |
-| Ctrl+P, Ctrl+Shift+P, Super+Shift+P  | Command palette                                                                           |
+| Ctrl+K                               | Command palette                                                                           |
 | Ctrl+,                               | Settings                                                                                  |
 | Ctrl+N                               | New session                                                                               |
 | Ctrl+O                               | Session library (`/resume`)                                                               |
@@ -34,6 +34,7 @@ its own meaning for the key.
 | Alt+E                                | Edit the draft in `$VISUAL` or `$EDITOR` (`keys.editDraft`)                               |
 | Alt+Shift+E                          | Edit your last message (`/edit`; it was Alt+E before Alt+E opened the draft in an editor) |
 | Ctrl+Home                            | Scroll to the first message (`keys.scrollTop`)                                            |
+| PageUp, PageDown                     | Scroll a page, also while typing (`keys.scrollPageUp`, `keys.scrollPageDown`)             |
 | Alt+Shift+Up, Alt+Shift+Down         | Scroll the conversation a step (`keys.scrollLineUp`, `keys.scrollLineDown`)               |
 | Alt+Shift+PageUp, Alt+Shift+PageDown | Scroll half a page (`keys.scrollHalfPageUp`, `keys.scrollHalfPageDown`)                   |
 | Alt+G                                | Open lazygit (`keys.lazygit`)                                                             |
@@ -98,7 +99,7 @@ keys = ["ctrl+x"]        # replaces every default chord of the action
 keys = []                # an empty list unbinds it
 
 [actions.keymap."palette.open"]
-keys = ["ctrl+k"]
+keys = ["f1"]
 priority = 10            # wins a conflict
 ```
 
@@ -118,6 +119,15 @@ When two actions claim one chord, the higher `priority` wins; on a tie your own 
 default, then a core action beats a package's, then the action id decides. Each conflict is
 reported as one line naming the winner (`key ctrl+x is claimed by a, b; a wins ...`) and the
 loser simply does not get the key. The same rule settles slash names.
+
+### Keys the terminal keeps
+
+No default chord is one that Ghostty or Rex keeps for itself: Ctrl+P and Ctrl+Shift+P (Rex),
+Ctrl+Tab and Ctrl+Shift+Tab (tabs), Ctrl+Shift+Up and Ctrl+Shift+Down (Rex moves tabs),
+Alt+Left and Alt+Right (word jumps) and every Super/Cmd chord. The palette moved from Ctrl+P to
+Ctrl+K, the session library's preview from Ctrl+P to Alt+P, and the emacs preset no longer binds
+Ctrl+P (scroll up stays on Alt+Shift+Up). Shift with an arrow, PageUp, PageDown, Home or End is
+only taken by Ghostty while text is selected with the mouse.
 
 ## Key-less actions
 

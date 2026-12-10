@@ -19,6 +19,7 @@ import {
 } from "../../../../../apps/sypi/src/features/library/index.tsx";
 
 export const CTRL = (key: string): string => `{Control>}${key}{/Control}`;
+export const ALT = (key: string): string => `{Alt>}${key}{/Alt}`;
 const pad = (n: number): string => String(n).padStart(3, "0");
 
 /** A catalogue the test owns: updates apply to `sessions` and bump the revision, like the runtime. */

@@ -70,7 +70,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  ctrl+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",
+    "Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",
     "Hints",
     "Key hints at the bottom of the library.",
   ],
@@ -87,7 +87,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   keySearch: ["ctrl+f", "Message search key", "Searches the saved messages of every session."],
   keyPreview: [
-    "ctrl+p",
+    "alt+p",
     "Preview key",
     "Shows or hides the preview of the selected session; in the saved lists, the metadata of the selected admission.",
   ],

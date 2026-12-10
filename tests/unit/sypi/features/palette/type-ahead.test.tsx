@@ -36,15 +36,15 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
 describe("palette type-ahead", () => {
   it("arms on the chord the palette really opens with", async () => {
     await mount();
-    expect(typeAhead.take(press("p", undefined, ["control"]))).toBe(false);
+    expect(typeAhead.take(press("k", undefined, ["control"]))).toBe(false);
     expect(typeAhead.take(press("a", "a"))).toBe(true);
   });
 
-  it("does not arm on a default chord the key preset gave to another action", async () => {
-    await mount({ keys: { preset: "emacs" } });
-    expect(typeAhead.take(press("p", undefined, ["control"]))).toBe(false);
+  it("does not arm on the default chord once the palette is bound elsewhere", async () => {
+    await mount({ actions: { keymap: { "palette.open": { keys: ["f1"] } } } });
+    expect(typeAhead.take(press("k", undefined, ["control"]))).toBe(false);
     expect(typeAhead.take(press("a", "a"))).toBe(false);
-    expect(typeAhead.take(press("p", undefined, ["control", "shift"]))).toBe(false);
+    expect(typeAhead.take(press("F1"))).toBe(false);
     expect(typeAhead.take(press("a", "a"))).toBe(true);
   });
 

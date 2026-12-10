@@ -3,6 +3,7 @@ import type { ActionMeta, ActionRegistry } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
+import { pressed } from "../settings/panels/chords.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
@@ -143,16 +144,12 @@ export function expandPastes(draft: string, pastes: readonly Paste[]): string {
   return text;
 }
 
-/** Whether a key event matches a chord such as `alt+enter`. */
+/** Whether a key event matches a chord such as `alt+enter`; `ArrowUp` is the chord's `up`. */
 export function matchesChord(
   event: { readonly key: string; readonly modifiers: readonly string[] },
   chord: string,
 ): boolean {
-  const parts = chord.toLowerCase().split("+");
-  const key = parts.pop();
-  if (key === undefined || key === "" || event.key.toLowerCase() !== key) return false;
-  const held = event.modifiers.map((m) => (m === "control" ? "ctrl" : m));
-  return held.length === parts.length && parts.every((m) => held.includes(m));
+  return pressed(event, chord);
 }
 
 /** Where Alt+D stops: past any separators after `at`, then to the end of the word (readline's kill-word). */

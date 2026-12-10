@@ -19,10 +19,10 @@ the manual overrides for terminals and fonts without symbols or with poor contra
 
 ## Keys the terminal keeps
 
-Some terminals bind a chord before SyPi sees it. Ghostty opens its own command palette on
-Cmd+Shift+P, so SyPi's palette also answers Ctrl+P and Ctrl+Shift+P. To give Cmd+Shift+P to SyPi in
-Ghostty, add `keybind = super+shift+p=unbind` to the Ghostty config. Any SyPi key can be rebound in
-Settings -> Keys.
+Some terminals bind a chord before SyPi sees it. Ghostty and Rex open their own command palettes
+on Cmd+Shift+P, and Rex keeps Ctrl+P, so SyPi's palette is Ctrl+K. The full list of chords SyPi
+leaves to the terminal is in [keyboard](keyboard.md#keys-the-terminal-keeps). Any SyPi key can be
+rebound in Settings -> Keys.
 
 ## Notifications
 

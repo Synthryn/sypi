@@ -2,7 +2,7 @@
 
 Everything the client can do is an _action_ with an id, a title, optional keys and optional slash
 names. The same action is reachable by key, by slash command (`/name` in the composer), by the
-command palette (Ctrl+P) and by pointer; the settings page, the key map editor and
+command palette (Ctrl+K) and by pointer; the settings page, the key map editor and
 `actions.commands` all edit this one table.
 
 Package commands (for example `/goal`, `/plan <text>`) and MCP prompts mapped to commands join the
@@ -114,7 +114,7 @@ thresholds (see the [Context keys](configuration.md#context-keys) table). See
 
 ## Actions without a slash command
 
-These have no slash name. Most appear in the palette (Ctrl+P, then type the title) and can be
+These have no slash name. Most appear in the palette (Ctrl+K, then type the title) and can be
 bound to a key; a few only make sense inside the surface that owns them (`session.resume`,
 `transcript.reveal`, `agents.close`, `agents.stop`, `panes.next`, `panes.close`) and are not
 palette entries:

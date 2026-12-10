@@ -61,12 +61,14 @@ describe("key presets in the action catalog", () => {
     const config = preset("emacs");
     const catalog = defaultCatalog(config);
     expect(catalog.byKey("ctrl+n")?.id).toBe("transcript.lineDown");
-    expect(catalog.byKey("ctrl+p")?.id).toBe("transcript.lineUp");
+    // Ctrl+P belongs to the terminal (Rex), so scrolling up keeps its default chord.
+    expect(catalog.byKey("ctrl+p")).toBeUndefined();
+    expect(catalog.byKey("alt+shift+up")?.id).toBe("transcript.lineUp");
     expect(catalog.byKey("ctrl+v")?.id).toBe("transcript.pageDown");
     expect(catalog.byKey("alt+v")?.id).toBe("transcript.pageUp");
     expect(catalog.byKey("ctrl+s")?.id).toBe("find.open");
     expect(catalog.byKey("ctrl+alt+n")?.id).toBe("session.new");
-    expect(catalog.byKey("ctrl+shift+p")?.id).toBe("palette.open");
+    expect(catalog.byKey("ctrl+k")?.id).toBe("palette.open");
     expect(catalog.diagnostics).toEqual([]);
     expect(routes(config).get("transcript.lineDown")).toEqual(["control+n"]);
   });

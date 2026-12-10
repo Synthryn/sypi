@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { deriveTitle } from "../../../../../apps/sypi/src/features/library/auto-title.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import {
+  ALT,
   CTRL,
   FakeLibrary,
   FakeRecorded,
@@ -122,10 +123,10 @@ describe("session preview", () => {
     const m = await mountLibrary(new FakeLibrary(fixture(3), recorded), {}, 45);
     await m.open();
     expect(m.frame()).not.toContain("message number 3");
-    await m.keys(CTRL("p"));
+    await m.keys(ALT("p"));
     expect(m.frame()).toContain("message number 3");
     expect(m.frame()).toContain("Session 003");
-    await m.keys(CTRL("p"));
+    await m.keys(ALT("p"));
     expect(m.frame()).not.toContain("message number 3");
   });
 

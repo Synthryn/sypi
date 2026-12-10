@@ -30,7 +30,7 @@ describe("onboarding", () => {
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Key basics");
     expect(m.frame()).toContain("Command palette");
-    expect(m.frame()).toContain("ctrl+shift+p");
+    expect(m.frame()).toContain("ctrl+k");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("You are set");
     expect(m.written()).not.toContain("done");

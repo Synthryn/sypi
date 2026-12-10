@@ -41,6 +41,8 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "transcript.lineDown": "pointer route is the mouse wheel over the conversation",
   "transcript.halfPageUp": "pointer route is the mouse wheel over the conversation",
   "transcript.halfPageDown": "pointer route is the mouse wheel over the conversation",
+  "transcript.pageUp": "pointer route is the mouse wheel over the conversation",
+  "transcript.pageDown": "pointer route is the mouse wheel over the conversation",
   "plan.fresh":
     "keyboard route is the plan approval question's Start fresh choice; it only applies after a plan is approved",
   "thinking.toggle": "unbound by default; the palette entry is the pointer route",
@@ -166,7 +168,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     {
       id: "palette.open",
       title: "Command palette",
-      keys: ["ctrl+shift+p", "super+shift+p", "ctrl+p"],
+      keys: ["ctrl+k"],
     },
     { id: "sidebar.left.toggle", title: "Toggle left sidebar", keys: ["ctrl+b"] },
     { id: "sidebar.right.toggle", title: "Toggle right sidebar", keys: ["ctrl+alt+b"] },

@@ -20,13 +20,11 @@ const VIM: Table = {
 /** The chords emacs takes from other actions are given a new home in the same table. */
 const EMACS: Table = {
   [SCROLL_ACTIONS.lineDown]: ["ctrl+n"],
-  [SCROLL_ACTIONS.lineUp]: ["ctrl+p"],
   [SCROLL_ACTIONS.pageDown]: ["ctrl+v"],
   [SCROLL_ACTIONS.pageUp]: ["alt+v"],
   "find.open": ["ctrl+s"],
   "session.new": ["ctrl+alt+n"],
   "composer.pasteImage": ["alt+i"],
-  "palette.open": ["ctrl+shift+p", "super+shift+p"],
   "panes.nvim.open": ["alt+shift+v"],
 };
 

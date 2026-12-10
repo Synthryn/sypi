@@ -145,6 +145,22 @@ const ACTION_KEYS = {
     "Scrolling",
     true,
   ),
+  scrollPageUp: key(
+    "scrollPageUp",
+    "pageup",
+    "Scroll the conversation up by a page, also while typing.",
+    "Scroll up a page",
+    "Scrolling",
+    true,
+  ),
+  scrollPageDown: key(
+    "scrollPageDown",
+    "pagedown",
+    "Scroll the conversation down by a page, also while typing.",
+    "Scroll down a page",
+    "Scrolling",
+    true,
+  ),
   scrollHalfPageUp: key(
     "scrollHalfPageUp",
     "alt+shift+pageup",
