@@ -84,4 +84,32 @@ export default [
       });
     },
   },
+  {
+    id: "keys.rebind-ctrl-c",
+    area: "keys",
+    title: "A Ctrl+C typed right after a key rebinding is saved still clears the draft",
+    timeoutMs: 90000,
+    async run(t) {
+      const app = await ready(t);
+      await app.type("precious draft");
+      await app.waitFor("precious draft");
+      await app.type("\x1b[44;5u"); // Ctrl+, has no legacy byte
+      await app.waitFor("Search settings");
+      await gotoTab(app, "Keys");
+      await app.waitFor("Next theme");
+      await app.expectStable();
+      await app.clickId("settings-row-keys.themeNext");
+      await app.press("Enter");
+      await app.press("Alt+j");
+      await app.waitFor("unsaved", { timeoutMs: 5000 });
+      await t.step("Esc and Ctrl+C right after Save reach the running app", async () => {
+        await app.clickId("settings-save");
+        await app.press("Esc");
+        await app.press("Ctrl+C");
+        await app.waitGone("precious draft", { timeoutMs: 8000 });
+        await app.waitFor("Message SyPi", { timeoutMs: 8000 });
+        expect(!app.exited, "Ctrl+C closed the app");
+      });
+    },
+  },
 ];

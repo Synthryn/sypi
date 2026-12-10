@@ -7,7 +7,7 @@ import { hostname } from "node:os";
 import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
 import { redraw } from "./redraw.ts";
 import { CLOSE_GRACE_MS, closeOnSignals, endProcess } from "./close-signals.ts";
-import { bindingsKey, compiles, terminalOptions } from "./bindings-key.ts";
+import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts";
 import { NO_OVERRIDES } from "./actions/catalog.ts";
 import { buildKeymap } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
@@ -108,7 +108,7 @@ async function main(): Promise<void> {
     diagnostics.report(problem);
   }
   // A bad key setting stops the launch with its reason; the first mount reuses this compile.
-  let keymap = { key: bindingsKey(config), compiled: buildKeymap(config) };
+  let keymap = { key: keysKey(config), compiled: buildKeymap(config) };
   const client = createClientStore();
   const configStore = createStore(config);
   const themes = followThemeFolder({
@@ -293,8 +293,6 @@ async function main(): Promise<void> {
     const mount = (): SytuiHandle => {
       const current = configStore.get();
       const theme = catalog.get(store.get().themeId) ?? active;
-      const key = current === config ? keymap.key : bindingsKey(current); // the first mount's config is the one just compiled
-      if (keymap.key !== key) keymap = { key, compiled: buildKeymap(current) };
       return run(
         createElement(
           GraphicsProvider,
@@ -313,23 +311,25 @@ async function main(): Promise<void> {
         },
       );
     };
-    // A changed binding remounts the app on the new keymap (SyTUI compiles it at start); the stores outlive it.
-    let mountedBindings = keymap.key;
+    // A changed binding replaces the running keymap; changed terminal options or presentation remount the app; the stores outlive it.
+    let mounted = mountKey(config);
     let rebinding = false;
-    const remount = (): void => {
-      rebinding = true;
-      handle.exit();
-    };
     actions.provide({ id: "app.redraw", title: "Redraw screen", run: redraw });
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
-      const key = bindingsKey(next);
-      if (key === mountedBindings) return;
-      // The palette and the shortcut sheet read the registry: it follows the key settings.
-      actions.rekey(new Map(shippedCatalog(next, NO_OVERRIDES).actions.map((a) => [a.id, a.keys])));
-      if (!compiles(next)) return; // an invalid chord keeps the working keymap
-      mountedBindings = key;
-      remount();
+      const keys = keysKey(next);
+      if (keys !== keymap.key) {
+        // The palette and the shortcut sheet read the registry: it follows the key settings.
+        const shipped = shippedCatalog(next, NO_OVERRIDES).actions;
+        actions.rekey(new Map(shipped.map((a) => [a.id, a.keys])));
+        if (!compiles(next)) return; // an invalid chord keeps the working keymap
+        keymap = { key: keys, compiled: buildKeymap(next) };
+        handle.setKeymap(keymap.compiled);
+      }
+      if (mountKey(next) === mounted) return;
+      mounted = mountKey(next);
+      rebinding = true;
+      handle.exit();
     });
     diagnostics.hold();
     tooltipsReady.set(false);

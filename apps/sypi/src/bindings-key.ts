@@ -2,9 +2,10 @@ import { buildKeymap } from "./actions/keymap.ts";
 import { keyBindings } from "./actions/defaults.ts";
 import type { SypiConfig } from "./config/schema.ts";
 
-/** What is fixed for one mount: the keymap SyTUI compiles at start, the terminal options and the presentation; a change remounts. */
-export const bindingsKey = (c: SypiConfig): string =>
-  JSON.stringify([keyBindings(c), terminalOptions(c), c.ui.mode]);
+/** What is fixed for one mount: the terminal options and the presentation; a change remounts. */
+export const mountKey = (c: SypiConfig): string => JSON.stringify([terminalOptions(c), c.ui.mode]);
+/** The key settings: a change replaces the running app's keymap. */
+export const keysKey = (c: SypiConfig): string => JSON.stringify(keyBindings(c));
 export const terminalOptions = ({ environment: e, ui }: SypiConfig) => ({
   advanced: {
     // Ctrl+C reaches the keymap (a draft is cleared, not lost); closeOnSignals keeps the process signals closing the app.
