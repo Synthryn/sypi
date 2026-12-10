@@ -8,8 +8,8 @@ import { useMetrics } from "./metrics.ts";
 import { Capped, LESS_ONE_CELL, Rounded } from "./rounded.tsx";
 import { gap, px, py } from "./space.ts";
 
-/** The states of a row that is itself the click surface (not a button): a lifted fill under the pointer, selected while focused. */
-export const ROW_SURFACE = "data-[hovered]:bg-raised data-[focus-visible]:bg-selected";
+/** The states of a row that is itself the click surface (not a button): the selection tint under the pointer and while focused, a step on every ground. */
+export const ROW_SURFACE = "data-[hovered]:bg-selected data-[focus-visible]:bg-selected";
 
 /**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own:

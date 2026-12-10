@@ -100,7 +100,13 @@ export function ListRow({
       excludeFromTabOrder={!tabStop}
       onPress={onPress}
       className={({ defaultClassName = "", ...state }) => {
-        const own = `${selected ? "bg-selected" : ""} ${defaultClassName} w-full`;
+        // Rows sit on cards and menus as often as on the canvas: hover takes the selection tint (a step on
+        // every ground) rather than the kit's `secondary`, which is darker than a menu and read as a black bar.
+        const states = defaultClassName.replace(
+          "data-[hovered]:bg-secondary",
+          "data-[hovered]:bg-selected",
+        );
+        const own = `${selected ? "bg-selected" : ""} ${states} w-full`;
         if (!cells) return `${own} ${px(2)}`;
         const tokens = own.split(/\s+/u);
         fillNow = fillOf(tokens, state);

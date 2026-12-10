@@ -47,6 +47,22 @@ function selectedTint(accent: string, ground: string, texts: readonly string[]):
   return ground;
 }
 
+/**
+ * The selected tint: over `raised` (the most accent the text allows), unless that is no visible step from
+ * a menu's `overlay`; then over the overlay (a lifted overlay is kept only where that tint is a step).
+ */
+function selectedOn(
+  accent: string,
+  raised: string,
+  overlay: string,
+  texts: readonly string[],
+): string {
+  const tint = selectedTint(accent, raised, texts);
+  return contrast(tint, overlay) >= MINIMUM_LAYER_STEP
+    ? tint
+    : selectedTint(accent, overlay, texts);
+}
+
 /** A layer above `surface`: the faintest wash of `ink` that is still a visible step. */
 function layerAbove(ink: string, surface: string): string {
   let layer = mix(ink, surface, 0.05);
@@ -101,14 +117,24 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
   const ink = authored.ink ?? INK[scheme];
   const raised = authored.raised ?? layerAbove(ink, surface);
   // Menus and the palette float above everything: a lighter step in the dark, the top white in the light.
+  // The step holds only while the text, and a selected row a visible step lighter still, fit above it:
+  // otherwise a menu's highlight would vanish into the menu, and menus stay at `raised`.
   const lifted = scheme === "dark" ? layerAbove(ink, raised) : raised;
-  const readable = [ink, authored.subtle ?? ink].every(
+  const groundsUnder = (top: string): string[] =>
+    [canvas, surface, raised, top].map((c) => flatten(c, canvas));
+  const subtleOver = (top: string): string =>
+    authored.subtle ??
+    ensureContrast(mix(ink, surface, 0.62), groundsUnder(top), MINIMUM_TEXT_CONTRAST);
+  const texts = [ink, subtleOver(lifted)];
+  const readable = texts.every(
     (text) => contrast(flatten(text, lifted), lifted) >= MINIMUM_TEXT_CONTRAST,
   );
-  const overlay = authored.overlay ?? (readable ? lifted : raised);
-  const grounds = [canvas, surface, raised, overlay].map((c) => flatten(c, canvas));
-  const subtle =
-    authored.subtle ?? ensureContrast(mix(ink, surface, 0.62), grounds, MINIMUM_TEXT_CONTRAST);
+  const selectable =
+    authored.selected !== undefined ||
+    contrast(selectedTint(accent, lifted, texts), lifted) >= MINIMUM_LAYER_STEP;
+  const overlay = authored.overlay ?? (readable && selectable ? lifted : raised);
+  const grounds = groundsUnder(overlay);
+  const subtle = subtleOver(overlay);
   const colors: Partial<Record<ColorRole, string>> = {
     ...authored,
     ink,
@@ -123,7 +149,8 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
       ensureContrast(mix(subtle, surface, 0.7), grounds, MINIMUM_PLACEHOLDER_CONTRAST),
     focus: authored.focus ?? accent,
     onAccent: authored.onAccent ?? readableOn(accent, "#ffffff", "#111111"),
-    selected: authored.selected ?? selectedTint(accent, raised, [ink, subtle]),
+    selected:
+      authored.selected ?? selectedOn(accent, raised, flatten(overlay, canvas), [ink, subtle]),
   };
   for (const [role, hue] of Object.entries(SEMANTIC_HUES)) {
     const soft = `${role}Soft` as ColorRole;

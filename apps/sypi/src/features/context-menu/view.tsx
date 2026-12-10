@@ -12,8 +12,9 @@ import { runItem } from "./run.ts";
 import type { ContextMenus } from "./controller.ts";
 import type { ResolvedItem } from "./registry.ts";
 
+/** Hover and focus share the selection tint, a step on the menu's ground: the old darker hover read as a black bar. */
 const ITEM =
-  "flex flex-row items-center w-full px-2 text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected";
+  "flex flex-row items-center w-full px-2 text-ink data-[hovered]:bg-selected data-[focus-visible]:bg-selected";
 
 /** Items of one target and group, in drawing order. */
 function sections(items: readonly ResolvedItem[]): readonly (readonly ResolvedItem[])[] {
@@ -72,7 +73,7 @@ export function ContextMenuView({
       aria-label={ui.ariaLabel}
     >
       <Rounded
-        fill="bg-raised"
+        fill="bg-overlay"
         radius="rounded-card"
         pad="px-1"
         cellPad=""
