@@ -215,6 +215,12 @@ const onboardingSkip = text(
   "Skip button",
   "Leaves this step's choice undone and goes on.",
 );
+const onboardingSkipKeyed = text(
+  "skipKeyed",
+  "Skip (s)",
+  "Skip button with its key",
+  "The skip button on a keyboard, naming the key that presses it.",
+);
 const onboardingSkipAll = text(
   "skipAll",
   "Skip all",
@@ -228,15 +234,10 @@ const onboardingRunTitle = text(
   "Palette entry",
   "Palette title of the action that starts the flow again.",
 );
-const onboardingHints = text(
-  "hints",
-  "\u2191\u2193 choose  s skip step",
-  "Key hints",
-  "Hint line of the flow.",
-);
+const onboardingHints = text("hints", "\u2191\u2193 choose", "Key hints", "Hint line of the flow.");
 const onboardingThemeHints = text(
   "themeHints",
-  "\u2191\u2193 choose  \u2190\u2192 dark or light  s skip step",
+  "\u2191\u2193 choose  \u2190\u2192 dark or light",
   "Theme key hints",
   "Hint line of the theme step, whose arrows also cross between the dark and light columns.",
 );
@@ -268,6 +269,7 @@ const TEXTS = [
   onboardingBack,
   onboardingNext,
   onboardingSkip,
+  onboardingSkipKeyed,
   onboardingSkipAll,
   onboardingFinish,
   onboardingRunTitle,

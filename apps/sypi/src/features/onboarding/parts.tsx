@@ -38,10 +38,13 @@ export function OptionCard({
   description,
   detail,
   chip,
+  dense = false,
   testId,
   onPress,
 }: {
   readonly chosen: boolean;
+  /** No padding above and below, for a list that must fit a short window. */
+  readonly dense?: boolean;
   /** `onboarding-<thing>-<key>`; defaults to the title. */
   readonly testId?: string;
   readonly title: string;
@@ -59,7 +62,7 @@ export function OptionCard({
   return (
     <div
       data-testid={testId ?? `onboarding-option-${testIdKey(title)}`}
-      className={`flex flex-row items-start gap-2 px-2 py-row-1 text-left ${look} rounded-card`}
+      className={`flex flex-row items-start gap-2 px-2 ${dense ? "" : "py-row-1"} text-left ${look} rounded-card`}
       onClick={() => {
         onPress();
         refocus();

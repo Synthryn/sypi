@@ -11,7 +11,7 @@ describe("onboarding card", () => {
     expect(m.frame()).toContain("Choose a starter");
     await press(m, /Back/u);
     expect(m.frame()).toContain("Welcome");
-    await press(m, /^Skip$/u);
+    await press(m, /^Skip/u);
     expect(m.frame()).toContain("Choose a starter");
     await m.view.user.press(m.view.getByRole("button", { name: "Skip all" }));
     expect(m.frame()).toContain("TRANSCRIPT");
@@ -112,30 +112,20 @@ describe("onboarding card", () => {
       undefined,
       undefined,
       undefined,
-      {
-        columns: 100,
-        rows: 40,
-      },
+      { columns: 100, rows: 40 },
     );
-    await toStep(wide, 1);
-    const line =
-      wide
-        .frame()
-        .split("\n")
-        .find((row) => row.includes("skip step")) ?? "";
-    expect(line).toContain("\u2191\u2193 choose \u00b7 s skip step");
+    await toStep(wide, 7);
+    expect(wide.frame()).toContain("\u2191\u2193 choose \u00b7 \u2190\u2192 dark or light");
     const narrow = await mountOnboarding(
       freshRoot("[onboarding]\ncardWidth = 50\n"),
       undefined,
       undefined,
       undefined,
-      {
-        columns: 100,
-        rows: 40,
-      },
+      { columns: 100, rows: 40 },
     );
-    await toStep(narrow, 1);
-    expect(narrow.frame()).toContain("s skip step");
+    await toStep(narrow, 7);
+    expect(narrow.frame()).toContain("\u2191\u2193 choose");
+    expect(narrow.frame()).not.toContain("dark or light");
   });
 
   it("the welcome step has no hint line: it has no list to move in and the buttons skip and go on", async () => {
@@ -143,10 +133,45 @@ describe("onboarding card", () => {
       columns: 100,
       rows: 40,
     });
-    expect(m.frame()).not.toContain("skip step");
+    expect(m.frame()).not.toContain("choose");
     await toStep(m, 1);
-    expect(m.frame()).toContain("skip step");
+    expect(m.frame()).toContain("choose");
   });
+
+  it("the footer is one row: Back, the key hint, one Skip naming its key, and Next", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 120,
+      rows: 40,
+    });
+    await toStep(m, 1);
+    const footer = m
+      .frame()
+      .split("\n")
+      .filter((row) => row.includes("Back"));
+    expect(footer).toHaveLength(1);
+    expect(footer[0]).toMatch(/Back.*\u2191\u2193 choose.*Skip \(s\).*Next/u);
+    expect(m.frame().match(/skip/giu)).toHaveLength(1);
+    await m.keys("s");
+    expect(m.frame()).not.toContain("Choose a starter");
+  });
+
+  for (const [columns, rows] of [
+    [120, 40],
+    [50, 30],
+  ] as const) {
+    it(`every starter and the chosen one's whole description fit unscrolled at ${columns}x${rows}`, async () => {
+      const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+        columns,
+        rows,
+      });
+      await toStep(m, 1);
+      await m.keys("{ArrowDown}");
+      const frame = m.frame().replaceAll(/[\s\u2502]+/gu, " ");
+      for (const title of ["Import a profile", "General", "Review", "Planning", "Next"])
+        expect(frame).toContain(title);
+      expect(frame).toContain("Everyday work: read and edit files in the workspace");
+    });
+  }
 
   it("the key hints leave a phone-sized window, where there are no keys to press", async () => {
     const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
@@ -154,7 +179,8 @@ describe("onboarding card", () => {
       rows: 40,
     });
     await toStep(m, 1);
-    expect(m.frame()).not.toContain("skip step");
+    expect(m.frame()).not.toContain("choose");
+    expect(m.frame()).not.toContain("Skip (s)");
     const row =
       m
         .frame()
