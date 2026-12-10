@@ -28,13 +28,13 @@ export const litRegion = createStore<Region | undefined>(undefined);
 /**
  * What the shell puts on a region's element: the ref the tour and F6 measure it by, and the note of
  * where focus is, taken from the focus itself (a click or Tab into the region counts, not only F6).
+ * Only F6 lights a region: a click already shows where it landed, and lighting the header for the
+ * moment a header button holds focus would flash it.
  */
 export const regionProps = (region: TourRegion) => ({
   ref: regionRef(region),
   onFocusWithin: () => {
-    if (!(ORDER as readonly TourRegion[]).includes(region)) return;
-    shell.at = region as Region;
-    litRegion.set(region as Region);
+    if ((ORDER as readonly TourRegion[]).includes(region)) shell.at = region as Region;
   },
   // Only the region that is still marked clears the mark: a move to the next region marked it first.
   onBlurWithin: () => {

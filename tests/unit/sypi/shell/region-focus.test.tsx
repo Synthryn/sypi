@@ -16,6 +16,7 @@ import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts
 import {
   FOCUS_NEXT,
   FOCUS_PREVIOUS,
+  litRegion,
   regionFocusFeature,
 } from "../../../../apps/sypi/src/shell/region-focus.ts";
 
@@ -92,6 +93,21 @@ describe("F6 region focus", () => {
       await m.view.user.press(m.view.getByText("transcript-button"));
       await m.actions.run(FOCUS_NEXT);
       await vi.waitFor(() => expect(m.log.at(-1)).toBe("composer"));
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
+  it("lights a region for F6 but not for a click inside it", async () => {
+    const m = await mount();
+    try {
+      // The mark is module state: clear what earlier tests' F6 left.
+      litRegion.set(undefined);
+      await m.view.user.press(m.view.getByText("transcript-button"));
+      expect(m.log).toContain("transcript-button");
+      expect(litRegion.get()).toBeUndefined();
+      await m.actions.run(FOCUS_NEXT);
+      expect(litRegion.get()).toBe("composer");
     } finally {
       await m.view.unmount();
     }
