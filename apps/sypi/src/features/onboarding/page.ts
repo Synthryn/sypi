@@ -150,10 +150,15 @@ export function createOnboardingPage(deps: {
   const close = (keepTheme: boolean): void => {
     const { original } = state.get();
     const chosen = app.get().themeId;
-    if (keepTheme && chosen !== original) write(themeId, chosen);
-    else if (!keepTheme && chosen !== original) showTheme(original);
-    write(onboardingDone, true);
+    // A skipped preview goes back first, so the page never closes onto a theme that was not kept.
+    if (!keepTheme && chosen !== original) showTheme(original);
     patch({ open: false, notice: undefined });
+    // Each save rewrites the settings file and reloads every layer (tens of milliseconds); held
+    // back a turn, the page closes on the next frame instead of after them.
+    setTimeout(() => {
+      if (keepTheme && chosen !== original) write(themeId, chosen);
+      write(onboardingDone, true);
+    }, 0);
   };
   const starters = (): readonly string[] => startersOf(deps.config().onboarding.starters);
   const flow = profileFlow({
