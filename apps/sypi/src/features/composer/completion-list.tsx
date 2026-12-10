@@ -62,9 +62,7 @@ function FullCompletionList({
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
   return (
-    <div
-      className={`flex flex-col border border-border bg-raised rounded-card ${theme.elevation.popover}`}
-    >
+    <div className="flex flex-col border border-border bg-raised rounded-card">
       {matches.slice(first, first + rows).map((item, offset) => (
         <Pressable
           key={item.key}
@@ -115,11 +113,10 @@ export function CompletionEmpty({ text }: { readonly text: string }): ReactEleme
 }
 
 function FullCompletionEmpty({ text }: { readonly text: string }): ReactElement {
-  const { theme } = useEnvironment();
   return (
     <div
       data-testid="completion-empty"
-      className={`flex flex-col border border-border bg-raised rounded-card px-2 text-subtle ${theme.elevation.popover}`}
+      className="flex flex-col border border-border bg-raised rounded-card px-2 text-subtle"
     >
       {text}
     </div>

@@ -125,8 +125,9 @@ function Field(): ReactElement {
 
 const PARTS = {
   chat: () => <Conversation />,
-  composer: () => (
+  composer: (ctx: PanelContext) => (
     <ComposerFrame
+      app={ctx.app}
       list={null}
       field={<Field />}
       pastes={[]}

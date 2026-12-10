@@ -1,6 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
 import { useRenderContext } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
+import type { AppStore } from "../../state/app-state.ts";
+import { useStore } from "../../state/store.ts";
+import { providerIconId } from "../statusline/provider-icon.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -8,8 +11,10 @@ import { gap, px, py } from "../../ui/space.ts";
 import { useHintText } from "./hint.ts";
 
 export interface FrameProps {
-  /** The completion popover, drawn above the card. */
+  /** The completion popover, floating over what is above the card. */
   readonly list: ReactNode;
+  /** The app state: the model button shows the current model's provider. */
+  readonly app: AppStore;
   /** The text field, in a box whose height follows the text. */
   readonly field: ReactNode;
   /** Collapsed pastes still in the draft, each expandable. */
@@ -49,6 +54,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const note = props.notice;
   const completion = note === undefined ? props.completion : undefined;
   const attach = props.onAttach;
+  const model = useStore(props.app, (s) => s.runtime?.model);
   const tools = (
     <>
       {attach !== undefined && (
@@ -61,8 +67,9 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           onPress={attach}
         />
       )}
+      {attach !== undefined && <span className="self-center text-border">│</span>}
       <IconButton
-        icon="mode"
+        icon={providerIconId(model?.includes("/") ? model.slice(0, model.indexOf("/")) : model)}
         variant="quiet"
         size="compact"
         label={ui.modelLabel}
@@ -93,7 +100,12 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   );
   return (
     <div className={`flex flex-col ${px(metrics.page)} ${narrow ? "" : py(0)}`}>
-      {props.list}
+      {/* The popover floats: opening it neither moves nor redraws what is above the composer. */}
+      <div className="relative h-0 z-20">
+        {props.list === null ? null : (
+          <div className="absolute bottom-0 left-0 right-0 flex flex-col">{props.list}</div>
+        )}
+      </div>
       <div
         className={`flex flex-col bg-raised rounded-dialog ${BORDER[composer.border]} ${px(2)} ${py(1)} ${gap(1)}`}
       >

@@ -18,6 +18,15 @@ export function useRemoteCandidates(
   const [remote, setRemote] = useState<{ kind: ProviderKind; items: Candidate[] } | undefined>(
     undefined,
   );
+  // The first `@` must not wait for a walk of the workspace: list it once the composer is idle.
+  useEffect(() => {
+    const abort = new AbortController();
+    const idle = setTimeout(() => void sources.paths(workspace, abort.signal).catch(() => {}), 250);
+    return () => {
+      clearTimeout(idle);
+      abort.abort();
+    };
+  }, [sources, workspace]);
   const kind = trigger?.kind;
   const query = trigger?.query;
   const argument = trigger?.argument;

@@ -24,13 +24,30 @@ describe("the composer card", () => {
     const narrow = await mount({}, { columns: 50 });
     try {
       const line = wide.view.frame().split("\n")[rowWith(wide.view.frame(), "Message SyPi")] ?? "";
-      expect(line).toContain("\u25d0");
       expect(line).toContain("Send");
       const stacked = narrow.view.frame();
       expect(rowWith(stacked, "Send")).toBeGreaterThan(rowWith(stacked, "Message SyPi"));
     } finally {
       await wide.view.unmount();
       await narrow.view.unmount();
+    }
+  });
+
+  it("draws the model button as the current model's provider, a generic glyph before one is known", async () => {
+    const { view, context, settle } = await mount({}, { columns: 120 });
+    const fieldRow = (): string =>
+      view.frame().split("\n")[rowWith(view.frame(), "Message SyPi")] ?? "";
+    try {
+      expect(fieldRow()).toContain("\u25cf");
+      context.app.set((s) => ({
+        ...s,
+        runtime: { profile: "test", workspace: "/w", model: "openrouter/z-ai/glm-5" },
+      }));
+      await settle();
+      expect(fieldRow()).toContain("\u21c9");
+      expect(fieldRow()).not.toContain("\u25cf");
+    } finally {
+      await view.unmount();
     }
   });
 

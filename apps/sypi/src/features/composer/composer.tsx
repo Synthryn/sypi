@@ -316,6 +316,7 @@ export function Composer(props: ComposerProps): ReactElement {
 
   return (
     <Frame
+      app={context.app}
       list={
         pasteMenu.open ? (
           <PasteMenu

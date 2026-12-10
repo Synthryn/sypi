@@ -123,18 +123,27 @@ export function localSources(
   });
   const hidden = (path: string): boolean =>
     guarded.some((state) => path === state || path.startsWith(`${state}/`));
-  const cache = new Map<string, { at: number; paths: Promise<readonly string[]> }>();
+  const cache = new Map<
+    string,
+    { at: number; paths: Promise<readonly string[]>; done?: readonly string[] }
+  >();
   const listed = (workspace: string, signal: AbortSignal): Promise<readonly string[]> => {
     let cached = cache.get(workspace);
     if (cached === undefined || Date.now() - cached.at >= PATHS_TTL_MS) {
-      cached = {
+      const stale = cached?.done;
+      const fresh: { at: number; paths: Promise<readonly string[]>; done?: readonly string[] } = {
         at: Date.now(),
         paths: (async () =>
           withFolders(
             (useGit() ? await gitFiles(workspace) : undefined) ?? (await walk(workspace)),
           ))(),
       };
-      cache.set(workspace, cached);
+      void fresh.paths.then((paths) => (fresh.done = paths)).catch(() => cache.delete(workspace));
+      cache.set(workspace, fresh);
+      // An older listing answers at once while the new one is made: the first `@` after a while
+      // must not wait for a whole walk of the workspace.
+      if (stale !== undefined) return Promise.resolve(stale);
+      cached = fresh;
     }
     // The listing is shared; a cancelled caller stops waiting without cancelling it for others.
     const aborted = new Promise<never>((_, reject) => {

@@ -30,7 +30,7 @@ export function AttachMenu({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div className={`flex flex-col mb-1 bg-overlay rounded-card ${theme.elevation.popover}`}>
+    <div className="flex flex-col mb-1 bg-overlay rounded-card">
       {options.map((option, index) => (
         <ListRow
           key={option.id}
