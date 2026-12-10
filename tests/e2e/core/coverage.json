@@ -263,7 +263,12 @@
       "kind": "core",
       "title": "Ctrl+C clears a draft, Ctrl+D quits on an empty composer",
       "source": "apps/sypi/src/features/composer/exit-keys.ts",
-      "scenarios": ["composer.ctrl-c-ctrl-d", "composer.redraw-retry", "composer.word-delete"]
+      "scenarios": [
+        "composer.ctrl-c-ctrl-d",
+        "composer.redraw-retry",
+        "composer.word-delete",
+        "keys.rebind-ctrl-c"
+      ]
     },
     {
       "id": "composer.click-send",
@@ -271,7 +276,7 @@
       "kind": "core",
       "title": "Send button click",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": ["composer.click-send"]
+      "scenarios": ["composer.click-send", "composer.tap"]
     },
     {
       "id": "composer.no-queued-flash",
@@ -1274,7 +1279,7 @@
       "kind": "core",
       "title": "Profile editor: rules, files, sources",
       "source": "apps/sypi/src/features/profiles",
-      "scenarios": ["profiles.editor"]
+      "scenarios": ["profiles.editor", "profiles.wheelBurst"]
     },
     {
       "id": "profiles.transfer",
@@ -2059,6 +2064,54 @@
         "walk.steps-extensions-heavy",
         "walk.steps-extensions-reinstall"
       ]
+    },
+    {
+      "id": "minimal.launch",
+      "area": "minimal",
+      "kind": "core",
+      "title": "Minimal interface (ui.mode=minimal): welcome, composer and one status row, no header or sidebars",
+      "source": "apps/sypi/src/shell/minimal.tsx",
+      "scenarios": ["minimal.launch"]
+    },
+    {
+      "id": "minimal.statusline",
+      "area": "minimal",
+      "kind": "core",
+      "title": "Minimal status row follows statusline.minimalSegments and minimalSeparator, narrow windows drop from the right",
+      "source": "apps/sypi/src/features/statusline",
+      "scenarios": ["minimal.segments"]
+    },
+    {
+      "id": "minimal.transcript",
+      "area": "minimal",
+      "kind": "core",
+      "title": "Minimal turns are written once into the scrollback, without message buttons",
+      "source": "apps/sypi/src/features/transcript",
+      "scenarios": ["minimal.turn-once"]
+    },
+    {
+      "id": "minimal.ui-toggle",
+      "area": "minimal",
+      "kind": "core",
+      "title": "/ui switches Full and Minimal and the choice persists across restart",
+      "source": "apps/sypi/src/features/ui-mode",
+      "scenarios": ["minimal.ui-toggle"]
+    },
+    {
+      "id": "minimal.sheets",
+      "area": "minimal",
+      "kind": "core",
+      "title": "Panes, views and the palette open as fullscreen sheets in Minimal and close back to the composer",
+      "source": "apps/sypi/src/features/modal-sheet.tsx",
+      "scenarios": ["minimal.sheet-palette", "minimal.sheet-settings"]
+    },
+    {
+      "id": "minimal.resize",
+      "area": "minimal",
+      "kind": "core",
+      "title": "Resizing in Minimal keeps a coherent footer, draft and sheet width",
+      "source": "apps/sypi/src/shell/minimal.tsx",
+      "scenarios": ["minimal.resize"]
     }
   ]
 }
