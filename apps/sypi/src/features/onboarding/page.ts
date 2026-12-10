@@ -63,11 +63,16 @@ export interface OnboardingPage {
   moveStarter(delta: number): void;
   /** Choose the starter at this index of `starters()` (a click on its card). */
   chooseStarter(at: number): void;
-  setPath(text: string): void;
-  /** Move the highlight through the files found for the import (above the first is the path field). */
+  /** Move the highlight through the import tree. */
   moveFound(delta: number): void;
-  /** Pick the found file at `at`, or the highlighted one, for the preview. */
+  /** Pick the item at `at` (or the highlighted row), or everything a folder or the first row holds. */
   togglePick(at?: number): void;
+  /** Open or close the folder at `at` (or the highlighted one); false when that row is no folder. */
+  openRow(at?: number): boolean;
+  /** Right opens or enters a folder, Left closes it or goes up; false when there was nothing to do. */
+  sideRow(direction: 1 | -1): boolean;
+  /** Show the next page of a long folder; `at` is its "load more" row. */
+  loadMore(at: number): void;
   /** Show or hide the exact rules on the permissions step. */
   toggleDetails(): void;
   previewImport(): Promise<void>;
@@ -137,6 +142,7 @@ export function createOnboardingPage(deps: {
     admin: deps.admin,
     text: () => deps.config().onboarding.text,
     starters: () => startersOf(deps.config().onboarding.starters),
+    page: () => deps.config().onboarding.foundRows,
     get: () => state.get().flow,
     set: (change, notice) =>
       state.set((s) => ({
@@ -257,7 +263,9 @@ export function createOnboardingPage(deps: {
     moveStarter: (delta) => flow.move(delta),
     chooseStarter: (at) => flow.move(at - state.get().flow.choice),
     selectTheme: showTheme,
-    setPath: (text) => flow.setPath(text),
+    openRow: (at) => flow.activate(at),
+    sideRow: (direction) => flow.side(direction),
+    loadMore: (at) => flow.loadMore(at),
     moveFound: (delta) => flow.moveCursor(delta),
     togglePick: (at) => flow.togglePick(at),
     toggleDetails: () => flow.toggleDetails(),

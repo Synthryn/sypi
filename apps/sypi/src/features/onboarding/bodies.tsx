@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { describeSelector } from "../grants/describe.ts";
 import { Chip } from "../../ui/surfaces.tsx";
-import { foundFor, type Flow } from "./flow.ts";
+import type { Flow } from "./flow.ts";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, Panel } from "./parts.tsx";
 import { fill } from "../../text/template.ts";
@@ -123,71 +123,6 @@ export function GrantsBody({
         <span className="text-subtle">{text["grantsNone"]}</span>
       )}
     </>
-  );
-}
-
-/** What other tools left on this machine, a checkbox each; the keys move, pick and preview from the path field. */
-export function FoundFiles({
-  page,
-  flow,
-}: {
-  readonly page: OnboardingPage;
-  readonly flow: Flow;
-}): ReactElement | null {
-  const { config } = useEnvironment();
-  const text = config.onboarding.text;
-  const marks = config.importSheet;
-  if (flow.preview !== undefined || flow.found === undefined) return null;
-  const items = foundFor(flow.found, flow.path);
-  const shown = items.slice(0, config.onboarding.foundRows);
-  const typed = flow.path.trim() !== "";
-  return (
-    <Panel
-      heading={
-        typed ? fill(text["importFoundIn"] ?? "", { path: flow.path.trim() }) : text["importFound"]
-      }
-    >
-      {items.length === 0 && (
-        <span className="text-subtle break-words">{text["importNoneFound"]}</span>
-      )}
-      {shown.map((item, at) => {
-        const on = flow.picked.includes(item.id);
-        const mark =
-          item.blocked !== undefined
-            ? marks.blockedMark
-            : on
-              ? marks.checkedMark
-              : marks.uncheckedMark;
-        return (
-          <div
-            key={item.id}
-            data-testid={`onboarding-import-item-${at}`}
-            className={`flex flex-row gap-2 px-1 ${at === flow.cursor ? "bg-selected" : "hover:bg-raised"} rounded-row`}
-            onClick={() => page.togglePick(at)}
-          >
-            <span className={item.blocked === undefined ? "text-accent" : "text-subtle"}>
-              {mark}
-            </span>
-            <span className="text-ink truncate">{item.label}</span>
-            <span
-              className={`flex-1 truncate ${item.blocked === undefined ? "text-subtle" : "text-warning"}`}
-            >
-              {item.blocked ?? item.path}
-            </span>
-          </div>
-        );
-      })}
-      {items.length > shown.length && (
-        <span className="text-subtle">
-          {fill(text["importMore"] ?? "", {
-            count: items.length - shown.length,
-          })}
-        </span>
-      )}
-      {items.length > 0 && (
-        <span className="text-subtle break-words">{text["importPickHint"]}</span>
-      )}
-    </Panel>
   );
 }
 

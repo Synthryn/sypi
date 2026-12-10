@@ -52,7 +52,7 @@ function transferWhenReady(ready: Promise<RuntimeSession>): TransferSource {
   return {
     exportPreview: when((t, id: string) => t.exportPreview(id)),
     previewImport: when((t, path: string) => t.previewImport(path)),
-    scanSources: when((t) => t.scanSources()),
+    scanSources: when((t, folder?: string) => t.scanSources(folder)),
     previewItems: when((t, items: Parameters<TransferSource["previewItems"]>[0]) =>
       t.previewItems(items),
     ),

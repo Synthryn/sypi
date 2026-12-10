@@ -5,7 +5,7 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
   starterTitle: ["Starter title", "Choose a starter", "Heading of the starter step."],
   starterBody: [
     "Starter text",
-    "A starter profile asks for a small set of permissions. Nothing is granted until you confirm it on the next steps.",
+    "A starter profile asks for a small set of permissions. Nothing is allowed until you confirm it on the next steps.",
     "Body of the starter step.",
   ],
   starterNoneLabel: [
@@ -40,7 +40,7 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
   ],
   starterImportRisk: [
     "Import profile risk",
-    "Nothing granted",
+    "Nothing allowed",
     "Short risk label of the blank choice on a first run.",
   ],
   starterImportDetail: [
@@ -106,32 +106,32 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
     "Created {name}",
     "Shown after a starter made its profile; {name} is it.",
   ],
-  grantsTitle: ["Grants title", "Permissions", "Heading of the grants step."],
+  grantsTitle: ["Permissions title", "Permissions", "Heading of the permissions step."],
   grantsBody: [
-    "Grants text",
+    "Permissions text",
     "What the agent may do without asking, before you use it.",
-    "Body of the grants step.",
+    "Body of the permissions step.",
   ],
   grantsStarter: [
     "Starter line",
     "Starter {starter}",
     "Names the starter being offered; {starter} is its name.",
   ],
-  grantsRequested: ["Requested heading", "Requested", "Heading over what the starter would grant."],
+  grantsRequested: ["Requested heading", "Requested", "Heading over what the starter would allow."],
   grantsRisk: [
     "Risk line",
     "Risk: {risk}",
     "The runtime's risk text for the starter; {risk} is it.",
   ],
   grantsNone: [
-    "No effective grants text",
-    "Effective local grants: none until you confirm.",
-    "Says nothing is granted yet.",
+    "Nothing allowed yet text",
+    "Allowed now: nothing until you confirm.",
+    "Says nothing is allowed yet.",
   ],
-  grantsEffective: ["Effective heading", "Effective grants", "Heading over the grants in effect."],
+  grantsEffective: ["Effective heading", "Allowed now", "Heading over the permissions in effect."],
   grantsNoStarter: [
     "No starter offered text",
-    "No starter grants requested. Review permissions later in Profiles.",
+    "This starter asks for no permissions. Review them later in Profiles.",
     "Shown when no starter was chosen.",
   ],
   grantsSafeNote: [
@@ -182,59 +182,84 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
     "Opens the exact rules behind the permissions.",
   ],
   grantsHideDetails: ["Hide details button", "Hide details", "Closes the exact rules."],
-  grantsConfirm: ["Confirm starter button", "Allow these (c)", "Grants what the starter lists."],
+  grantsConfirm: ["Confirm starter button", "Allow these (c)", "Allows what the starter lists."],
   grantsConfirmed: [
     "Starter confirmed text",
-    "Starter grants confirmed. Review or revoke them in Profiles.",
+    "Permissions allowed. Review or take them back in Profiles.",
     "Shown after confirming a starter.",
   ],
   importTitle: ["Import title", "Bring your settings", "Heading of the import step."],
   importBody: [
     "Import text",
-    "Optional: pick files found on this computer, or type a file or a folder such as ~/.codex/. You see what it would create before anything is written; MCP servers arrive disabled.",
+    "Optional: pick what other tools left on this computer. You see what it would create before anything is written; MCP servers arrive disabled.",
     "Body of the import step.",
   ],
-  importPlaceholder: [
-    "Import path hint",
-    "path of the file or folder, e.g. ~/.codex/",
-    "Hint in the field that names what to import.",
-  ],
-  importFound: [
-    "Found heading",
-    "Found on this computer",
-    "Heading over the files found to import.",
-  ],
-  importFoundIn: [
-    "Found in folder heading",
-    "Found in {path}",
-    "Heading when a folder was typed; {path} is it.",
+  importEverything: [
+    "Import everything row",
+    "Import everything from .codex and .claude",
+    "First row of the import tree; picks every importable item of both folders.",
   ],
   importNoneFound: [
     "Nothing found text",
-    "Nothing to pick here. Type the path of a file or folder above.",
+    "Nothing from other tools on this computer; go on to the next step.",
     "Shown when no importable file was found.",
   ],
-  importMore: [
-    "More found text",
-    "and {count} more: type a folder to narrow the list",
-    "Shown under a long list; {count} is how many are not shown.",
+  importLoadMore: [
+    "Load more button",
+    "Load more ({count})",
+    "Ends a long folder of the import tree; {count} is how many are not shown yet.",
   ],
-  importPreviewPicked: [
-    "Preview picked button",
-    "Preview {count} picked",
-    "Reads the picked files; {count} is how many.",
+  importPickedChip: [
+    "Picked chip",
+    "{count} picked",
+    "Chip beside the import step's title; {count} is how many items are picked.",
+  ],
+  importPicked: [
+    "Picked mark",
+    "\u2713",
+    "Marks a picked item, or a folder whose items are all picked.",
+  ],
+  importUnpicked: ["Not picked mark", "\u25cb", "Marks an item that is not picked."],
+  importSomePicked: [
+    "Partly picked mark",
+    "\u25ea",
+    "Marks a folder with some of its items picked.",
+  ],
+  importBlocked: ["Blocked mark", "\u2298", "Marks an item that cannot be imported."],
+  importOpen: ["Open folder mark", "\u25be", "Marks an open folder of the import tree."],
+  importClosed: ["Closed folder mark", "\u25b8", "Marks a closed folder of the import tree."],
+  importHints: [
+    "Import key hints",
+    "\u2191\u2193 move  \u2190\u2192 open  Space pick",
+    "Hint line of the import step.",
+  ],
+  importPreviewHints: [
+    "Import preview key hints",
+    "Enter confirm  Esc cancel",
+    "Hint line while an import preview waits for confirmation.",
+  ],
+  importProject: [
+    "Project folder",
+    "This project",
+    "Names the project's own folder in the import tree.",
+  ],
+  importKindSkill: ["Skill kind", "skill", "Names a skill in the import tree."],
+  importKindMcp: ["MCP kind", "MCP server", "Names an MCP server in the import tree."],
+  importKindInstructions: [
+    "Instructions kind",
+    "instructions",
+    "Names an instruction file in the import tree.",
   ],
   importPickFirst: [
     "Pick first text",
-    "That is a folder: pick the files to bring over from the list below.",
-    "Shown when a folder was typed and nothing is picked.",
+    "Pick at least one item to bring over: Space picks the highlighted row.",
+    "Shown when Preview is pressed with nothing picked.",
   ],
-  importPickHint: [
-    "Pick hint",
-    "Space picks the highlighted file; \u2191\u2193 moves; Enter previews.",
-    "Hint under the list of files found.",
+  importPreview: [
+    "Preview button",
+    "Preview import",
+    "Next on the import step once something is picked: reads it without creating anything.",
   ],
-  importPreview: ["Preview button", "Preview import", "Reads the file without creating anything."],
   importConfirm: [
     "Import confirm button",
     "Confirm import",

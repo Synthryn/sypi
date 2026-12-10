@@ -44,8 +44,8 @@ export const onboardingFoundRows = intSetting({
   default: 8,
   min: 3,
   max: 40,
-  description: "Most files the import step lists at once; typing a folder narrows the list.",
-  ui: { tab: "Interface", group: "Onboarding look", label: "Files listed" },
+  description: "Most entries a folder of the import tree lists before its Load more button.",
+  ui: { tab: "Interface", group: "Onboarding look", label: "Entries per folder" },
 });
 
 export const ONBOARDING_UI_SETTINGS = [

@@ -83,63 +83,146 @@ describe("onboarding starter choice", () => {
     });
     await m.keys("{ArrowRight}");
     const frame = m.frame();
-    for (const line of ["Edits files", "Read only", "Notes only", "Nothing granted"])
+    for (const line of ["Edits files", "Read only", "Notes only", "Nothing allowed"])
       expect(frame).toContain(line);
     expect(frame).toContain("The safest way to try SyPi");
+    expect(frame.toLowerCase()).not.toContain("grant");
   });
 });
 
-describe("onboarding import: files found on this machine", () => {
-  const machine = () => {
+describe("onboarding import: a tree of what other tools left", () => {
+  const found: { home: string; project: string }[] = [];
+  const machine = (skills = 1) => {
     const root = mkdtempSync(join(tmpdir(), "sypi-found-"));
     scratch.push(root);
     const home = join(root, "home");
     const project = join(root, "project");
     mkdirSync(join(home, ".codex"), { recursive: true });
+    mkdirSync(join(home, ".claude"), { recursive: true });
     mkdirSync(project, { recursive: true });
     writeFileSync(join(home, ".codex", "AGENTS.md"), "Prefer small commits.");
+    writeFileSync(join(home, ".claude", "CLAUDE.md"), "Be kind.");
+    for (let i = 0; i < skills; i += 1) {
+      const name = i === 0 ? "review" : `skill-${i}`;
+      mkdirSync(join(home, ".claude", "skills", name), { recursive: true });
+      writeFileSync(
+        join(home, ".claude", "skills", name, "SKILL.md"),
+        `---\nname: ${name}\ndescription: Helps\n---\nRead it twice.`,
+      );
+    }
     writeFileSync(join(project, "AGENTS.md"), "Run the tests.");
+    found.push({ home, project });
     return { home, project };
   };
-  const mount = async () => {
-    const admin = { ...onboardingAdmin(), transfer: inMemoryTransfer({}, undefined, machine()) };
-    const m = await mountOnboarding(freshRoot(), undefined, admin, undefined, {
+  const mount = async (rows = 50, toml = "", skills = 1) => {
+    const transfer = inMemoryTransfer({}, undefined, machine(skills));
+    const admin = { ...onboardingAdmin(), transfer };
+    const m = await mountOnboarding(freshRoot(toml), undefined, admin, undefined, {
       columns: 100,
-      rows: 50,
+      rows,
     });
     await m.keys("{ArrowRight}{ArrowRight}");
-    await until(m, "Found on this computer");
+    await until(m, "Import everything from .codex and .claude");
     return m;
   };
 
-  it("lists what was found, picks with the keys and previews the picked files together", async () => {
+  it("shows the found files under their folders, with no path field", async () => {
     const m = await mount();
-    expect(m.frame()).toContain("~/.codex/AGENTS.md");
-    await m.keys("{ArrowDown}");
+    const frame = m.frame();
+    for (const shown of ["~/.codex", "~/.claude", "skills", "CLAUDE.md"])
+      expect(frame).toContain(shown);
+    expect(frame).not.toContain("path of the file");
+  });
+
+  it("the first row picks everything from .codex and .claude but not the project's files", async () => {
+    const m = await mount();
     await m.keys(" ");
-    expect(m.frame()).toContain("Preview 1 picked");
+    expect(m.frame()).toContain("3 picked");
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
     expect(m.frame()).toContain("Confirm import");
+    await m.keys("{Escape}");
+    await m.keys(" ");
+    expect(m.frame()).not.toContain("picked");
   });
 
-  it("a typed folder narrows the list, and previewing it unpicked asks for a pick", async () => {
+  it("Left goes up to the folder and closes it, Right opens it; Space on a folder picks what it holds", async () => {
     const m = await mount();
-    await m.view.user.keyboard("~/.codex/");
-    await m.settle();
-    expect(m.frame()).toContain("Found in ~/.codex/");
-    expect(m.frame()).not.toContain("Run the tests");
-    await m.keys("{Enter}");
-    await until(m, "pick the files to bring over");
-    await m.keys("{ArrowDown}");
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}");
+    await m.keys("{ArrowLeft}{ArrowLeft}");
+    expect(m.frame()).toContain("Bring your settings");
+    expect(m.frame()).not.toContain("CLAUDE.md");
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toContain("CLAUDE.md");
     await m.keys(" ");
+    expect(m.frame()).toContain("2 picked");
+  });
+
+  it("a long folder ends in Load more, which shows the next page", async () => {
+    const m = await mount(50, "[onboarding]\nfoundRows = 3\n", 5);
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowRight}");
+    expect(m.frame()).toContain("Load more (2)");
+    expect(m.frame()).not.toContain("skill-3");
+    await m.view.user.press(m.view.getByText(/Load more \(2\)/u));
+    expect(m.frame()).toContain("skill-4");
+    expect(m.frame()).not.toContain("Load more");
+  });
+
+  it("the highlighted row stays on screen in a short terminal", async () => {
+    const m = await mount(24, "[onboarding]\nfoundRows = 40\n", 12);
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowRight}");
+    expect(m.frame()).not.toContain("This project");
+    for (let i = 0; i < 20; i += 1) await m.keys("{ArrowDown}");
+    expect(m.frame()).toContain("This project");
+    expect(m.frame()).toContain("Next");
+  });
+
+  it("previews a picked file, Escape cancels, then confirm makes an independent copy", async () => {
+    const m = await mount();
+    await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
+    expect(m.frame()).toContain("Enter confirm");
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("Import cancelled");
+    expect(m.frame()).toContain("1 picked");
+    expect(m.admin.transfer.imported).toEqual([]);
+    await m.keys("{Enter}");
+    await until(m, "Nothing committed");
+    await m.keys("{Enter}");
+    await until(m, "Imported Imported");
+    expect(m.admin.transfer.imported[0]?.view.document.instructions.text).toBe("Be kind.");
   });
 
-  it("clicking a found file picks it", async () => {
+  it("a refused preview keeps its reason on screen, writes nothing, and keeps the picks", async () => {
     const m = await mount();
-    await m.view.user.press(m.view.getByText(/\.codex\/AGENTS/u));
-    expect(m.frame()).toContain("Preview 1 picked");
+    m.admin.transfer.previewItems = () =>
+      Promise.resolve({ ok: false, reason: "CLAUDE.md: the file is no longer readable" });
+    await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
+    await m.keys("{Enter}");
+    await until(m, "the file is no longer readable");
+    expect(m.frame()).not.toContain("Nothing committed");
+    expect(m.frame()).toContain("1 picked");
+    expect(m.admin.transfer.imported).toEqual([]);
+  });
+
+  it("with nothing picked Enter goes on, and the profile name an import makes is a setting", async () => {
+    const m = await mount(50, '[onboarding]\nimportName = "From elsewhere"\n');
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Sign in to a provider");
+    await m.keys("{ArrowLeft}");
+    await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
+    await m.keys("{Enter}");
+    await until(m, "Nothing committed");
+    await m.keys("{Enter}");
+    await until(m, "Imported From elsewhere");
+    expect(m.admin.transfer.imported[0]?.name).toBe("From elsewhere");
+  });
+
+  it("clicking a found file picks it and Next turns into Preview", async () => {
+    const m = await mount();
+    await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
+    expect(m.frame()).toContain("1 picked");
+    expect(m.frame()).toContain("Preview import");
   });
 });

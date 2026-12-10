@@ -11,12 +11,12 @@ import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { BundlesStep } from "./bundles-step.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
-import { FoundFiles, GrantsBody, ImportPreview } from "./bodies.tsx";
+import { GrantsBody, ImportPreview } from "./bodies.tsx";
+import { ImportTree } from "./import-step.tsx";
 import { useIntro, WelcomeArt } from "./intro.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
 import { Btn, OptionCard, Panel, StepDots } from "./parts.tsx";
-import { fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -85,30 +85,28 @@ export function OnboardingView({
       return;
     }
     const importing = id === "import";
-    const typed = importing && flow.path !== "";
-    const listing = importing && flow.preview === undefined && flow.cursor >= 0;
+    const listing = importing && flow.preview === undefined;
     const run: Record<string, (() => void) | undefined> = importing
       ? {
-          Escape: () => (flow.preview === undefined ? page.skipAll() : page.cancelImport()),
+          Escape: () => (listing ? page.skipAll() : page.cancelImport()),
           Enter: () =>
-            void (flow.preview !== undefined
+            void (!listing
               ? page.confirmImport()
-              : typed || flow.picked.length > 0
-                ? page.previewImport()
-                : page.next()),
-          ...(flow.preview === undefined
+              : page.openRow()
+                ? undefined
+                : flow.picked.length > 0
+                  ? page.previewImport()
+                  : page.next()),
+          ...(listing
             ? {
                 ArrowDown: () => page.moveFound(1),
                 ArrowUp: () => page.moveFound(-1),
+                " ": () => page.togglePick(),
+                Space: () => page.togglePick(),
+                ArrowRight: () => void (page.sideRow(1) || page.next()),
+                ArrowLeft: () => void (page.sideRow(-1) || page.back()),
               }
             : {}),
-          ...(listing ? { " ": () => page.togglePick(), Space: () => page.togglePick() } : {}),
-          ...(typed
-            ? {}
-            : {
-                ArrowRight: () => void page.next(),
-                ArrowLeft: () => page.back(),
-              }),
         }
       : {
           Escape: () => page.skipAll(),
@@ -146,7 +144,11 @@ export function OnboardingView({
   const phone = columns < config.responsive.narrowColumns;
   const cardRows = phone ? screenRows - 2 : Math.min(config.onboarding.cardRows, screenRows - 2);
   const starters = page.starters();
-  const hints = (id === "theme" ? text["themeHints"] : undefined) ?? text["hints"] ?? "";
+  const hints =
+    (id === "import" && flow.preview !== undefined ? text["importPreviewHints"] : undefined) ??
+    text[`${id}Hints`] ??
+    text["hints"] ??
+    "";
   // A short window spends its rows on the step, not on gaps.
   const tight = screenRows < config.onboarding.bundleCompactBelow;
   // The starter list never scrolls: each card drops its second line, then every card but the chosen
@@ -181,33 +183,28 @@ export function OnboardingView({
   );
   const importing = id === "import";
   // The hint names the arrows and the skip key: it says nothing on a step with no list to move in, where the buttons say the rest.
-  const hinted = id === "starter" || id === "theme" || id === "bundles";
+  const hinted = id === "starter" || id === "theme" || id === "bundles" || importing;
   const space = gapY(tight ? 0 : 1);
-  // One field for every step so key presses never fall between two elements: read-only (no cursor)
-  // except on the import step, where it is the path box.
+  // One read-only field for every step so key presses never fall between two elements.
   const keyField = (
     <div
-      data-testid={importing ? "onboarding-import-path" : "onboarding-keys"}
-      className={
-        importing
-          ? `flex flex-col justify-center shrink-0 border border-border focus-within:ring-2 focus-within:ring-ring bg-canvas px-2 py-row-1 rounded-field`
-          : "absolute"
-      }
-      style={importing ? undefined : { width: "1rem", height: "1rem" }}
+      data-testid="onboarding-keys"
+      className="absolute"
+      style={{ width: "1rem", height: "1rem" }}
       onClick={() => field.current?.focus()}
     >
       <TextArea
         ref={field}
-        aria-label={importing ? (text["importPlaceholder"] ?? "") : ""}
-        isReadOnly={!importing}
-        className={`h-[1rem] w-full ${fieldInk(importing ? flow.path : "")}`}
-        placeholder={importing ? (text["importPlaceholder"] ?? "") : ""}
-        value={importing ? flow.path : ""}
-        onChange={(value) => importing && page.setPath(value.replaceAll("\n", ""))}
+        aria-label=""
+        isReadOnly
+        className="h-[1rem] w-full"
+        value=""
         onKeyDown={onKeyDown}
       />
     </div>
   );
+  // Once something is picked, Next previews it: the import is one step, not a second button.
+  const previewing = importing && flow.preview === undefined && flow.picked.length > 0;
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
@@ -242,9 +239,17 @@ export function OnboardingView({
             </div>
           ) : (
             <div className="flex flex-col items-center">
-              <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-                {text[`${id}Title`] ?? id}
-              </span>
+              <div className="flex flex-row items-center gap-2">
+                <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+                  {text[`${id}Title`] ?? id}
+                </span>
+                {importing && flow.picked.length > 0 && (
+                  <Chip
+                    tone="accent"
+                    text={fill(text["importPickedChip"] ?? "", { count: flow.picked.length })}
+                  />
+                )}
+              </div>
               <span className="text-subtle text-center break-words">{text[`${id}Body`] ?? ""}</span>
             </div>
           )}
@@ -322,26 +327,8 @@ export function OnboardingView({
                 <BundlesStep page={page} available={cardColumns - 6} compact={tight} />
               )}
               {id === "grants" && <GrantsBody page={page} flow={flow} />}
-              {importing && <FoundFiles page={page} flow={flow} />}
+              {importing && <ImportTree page={page} flow={flow} />}
               {importing && <ImportPreview page={page} flow={flow} />}
-              {importing &&
-                flow.preview === undefined &&
-                (flow.path !== "" || flow.picked.length > 0) && (
-                  <div className="flex flex-row justify-center">
-                    <Btn
-                      testId="onboarding-import-preview"
-                      variant="primary"
-                      label={
-                        flow.picked.length > 0
-                          ? fill(text["importPreviewPicked"] ?? "", {
-                              count: flow.picked.length,
-                            })
-                          : (text["importPreview"] ?? "")
-                      }
-                      onPress={() => void page.previewImport()}
-                    />
-                  </div>
-                )}
             </div>
           </Reveal.Provider>
           {notice !== undefined && <span className="text-warning">{notice}</span>}
@@ -368,8 +355,10 @@ export function OnboardingView({
             <Btn
               testId="onboarding-next"
               variant="primary"
-              label={(last ? text["finish"] : text["next"]) ?? ""}
-              onPress={() => void page.next()}
+              label={
+                (previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ?? ""
+              }
+              onPress={() => void (previewing ? page.previewImport() : page.next())}
             />
           </div>
         </Card>

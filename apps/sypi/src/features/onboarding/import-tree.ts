@@ -1,0 +1,171 @@
+import type { ExternalItem, ExternalSource } from "../../runtime/profile-transfer.ts";
+
+/**
+ * What other tools left on this machine, as a file tree: a tool's folder (`~/.claude`), a skills
+ * folder inside it, or a settings file holding MCP servers. Pure, so any page that lists a scan
+ * (onboarding, Settings) draws the same tree.
+ */
+export interface ImportFolder {
+  /** The full path; unique in the tree. `.` is the project. */
+  readonly key: string;
+  /** The path below the parent folder, as shown. */
+  readonly label: string;
+  readonly folders: readonly ImportFolder[];
+  readonly items: readonly ExternalItem[];
+}
+
+export type ImportRow =
+  | { readonly kind: "all"; readonly items: readonly ExternalItem[] }
+  | {
+      readonly kind: "folder";
+      readonly folder: ImportFolder;
+      readonly depth: number;
+      readonly open: boolean;
+    }
+  | { readonly kind: "item"; readonly item: ExternalItem; readonly depth: number }
+  | {
+      readonly kind: "more";
+      readonly folder: ImportFolder;
+      readonly depth: number;
+      readonly left: number;
+    };
+
+/** Which folders are open and how many extra pages of each one are shown. */
+export interface ImportTreeView {
+  readonly open: readonly string[];
+  readonly more: Readonly<Record<string, number>>;
+}
+
+export const PROJECT_FOLDER = ".";
+/** The "import everything" row covers these two tools' folders (and `~/.claude.json`). */
+const EVERYTHING = /^~\/\.(?:codex|claude)(?:\/|\.json$)/u;
+
+/** The folder an item sits in: an MCP server's settings file, a skill's skills folder, else the file's folder. */
+function containerOf(item: ExternalItem): string {
+  if (item.kind === "mcp") return item.path;
+  const tail = item.kind === "skill" ? `/${item.label}/SKILL.md` : `/${item.label}`;
+  if (item.path.endsWith(tail)) return item.path.slice(0, -tail.length);
+  return item.path === item.label ? PROJECT_FOLDER : item.path;
+}
+
+/** `~/.claude/skills` is `~/.claude` then `skills`; a project path hangs under the project folder. */
+function segmentsOf(container: string): readonly string[] {
+  if (container === "~" || container === PROJECT_FOLDER) return [container];
+  if (container.startsWith("~/")) {
+    const [first = "", ...rest] = container.slice(2).split("/");
+    return [`~/${first}`, ...rest];
+  }
+  return [PROJECT_FOLDER, ...container.split("/")];
+}
+
+interface Building {
+  readonly key: string;
+  readonly label: string;
+  readonly folders: Map<string, Building>;
+  readonly items: ExternalItem[];
+}
+
+/** A folder holding nothing but one folder shows as one row: `~/Library/…/User/mcp.json`. */
+function frozen(node: Building): ImportFolder {
+  const [only] = node.folders.values();
+  if (node.key !== PROJECT_FOLDER && node.items.length === 0 && node.folders.size === 1 && only)
+    return frozen({ ...only, label: `${node.label}/${only.label}` });
+  return {
+    key: node.key,
+    label: node.label,
+    folders: [...node.folders.values()].map(frozen),
+    items: node.items,
+  };
+}
+
+const trees = new WeakMap<readonly ExternalSource[], readonly ImportFolder[]>();
+
+/** The scan as folders: home folders first in the scan's order, the project last. */
+export function importTree(found: readonly ExternalSource[]): readonly ImportFolder[] {
+  const known = trees.get(found);
+  if (known !== undefined) return known;
+  const roots = new Map<string, Building>();
+  for (const item of found.flatMap((source) => source.items)) {
+    let level = roots;
+    let node: Building | undefined;
+    for (const segment of segmentsOf(containerOf(item))) {
+      const key = node === undefined ? segment : `${node.key}/${segment}`;
+      node = level.get(segment) ?? { key, label: segment, folders: new Map(), items: [] };
+      level.set(segment, node);
+      level = node.folders;
+    }
+    node?.items.push(item);
+  }
+  const tree = [...roots.values()]
+    .toSorted((a, b) => Number(a.key === PROJECT_FOLDER) - Number(b.key === PROJECT_FOLDER))
+    .map(frozen);
+  trees.set(found, tree);
+  return tree;
+}
+
+/** Every item in the folder and the folders inside it. */
+export function itemsUnder(folder: ImportFolder): readonly ExternalItem[] {
+  return [...folder.folders.flatMap(itemsUnder), ...folder.items];
+}
+
+/** The top folders start open, so the first look shows files, not just tool names. */
+export const openAtFirst = (found: readonly ExternalSource[]): readonly string[] =>
+  importTree(found).map((folder) => folder.key);
+
+/**
+ * The rows on screen: the "import everything" row when `.codex` or `.claude` has something to
+ * take, then the open folders' contents, `page` children at a time with a "load more" row after.
+ */
+export function importRows(
+  found: readonly ExternalSource[],
+  view: ImportTreeView,
+  page: number,
+): readonly ImportRow[] {
+  const rows: ImportRow[] = [];
+  const everything = found
+    .flatMap((source) => source.items)
+    .filter((item) => item.blocked === undefined && EVERYTHING.test(item.path));
+  if (everything.length > 0) rows.push({ kind: "all", items: everything });
+  const walk = (folder: ImportFolder, depth: number): void => {
+    const open = view.open.includes(folder.key);
+    rows.push({ kind: "folder", folder, depth, open });
+    if (!open) return;
+    const children = [...folder.folders, ...folder.items];
+    const shown = Math.max(1, page) * (1 + (view.more[folder.key] ?? 0));
+    for (const child of children.slice(0, shown)) {
+      if ("folders" in child) walk(child, depth + 1);
+      else rows.push({ kind: "item", item: child, depth: depth + 1 });
+    }
+    if (children.length > shown)
+      rows.push({ kind: "more", folder, depth: depth + 1, left: children.length - shown });
+  };
+  for (const folder of importTree(found)) walk(folder, 0);
+  return rows;
+}
+
+/**
+ * Pick every importable item of `items`, or put them all back when each is already picked. A server
+ * whose id a picked server already has is left out: one import cannot hold two servers of one id.
+ */
+export function pickAll(
+  found: readonly ExternalSource[],
+  picked: readonly string[],
+  items: readonly ExternalItem[],
+): readonly string[] {
+  const takeable = items.filter((item) => item.blocked === undefined);
+  if (takeable.length > 0 && takeable.every((item) => picked.includes(item.id)))
+    return picked.filter((id) => !takeable.some((item) => item.id === id));
+  const all = found.flatMap((source) => source.items);
+  const servers = new Set(
+    all.filter((item) => picked.includes(item.id)).flatMap((item) => item.server?.id ?? []),
+  );
+  const next = [...picked];
+  for (const item of takeable) {
+    if (next.includes(item.id)) continue;
+    const server = item.server?.id;
+    if (server !== undefined && servers.has(server)) continue;
+    if (server !== undefined) servers.add(server);
+    next.push(item.id);
+  }
+  return next;
+}

@@ -1,8 +1,8 @@
 import type { GrantRecord, Starter, StarterOffer } from "../../runtime/grants.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
-import type { ExternalItem, ExternalSource, ImportView } from "../../runtime/profile-transfer.ts";
+import type { ExternalSource, ImportView } from "../../runtime/profile-transfer.ts";
 import { fill } from "../../text/template.ts";
-import { homedir } from "node:os";
+import { importRows, itemsUnder, openAtFirst, pickAll, type ImportRow } from "./import-tree.ts";
 
 /** What the starter, import and grants steps hold between steps. */
 export interface Flow {
@@ -13,14 +13,17 @@ export interface Flow {
   /** The grants in effect for the profile in use; `undefined` until read. */
   readonly grants: readonly GrantRecord[] | undefined;
   readonly confirmed: boolean;
-  readonly path: string;
   readonly preview: ImportView | undefined;
   /** What other tools left on this machine; `undefined` until the import step read it. */
   readonly found: readonly ExternalSource[] | undefined;
   /** Ids of the found items picked for the preview. */
   readonly picked: readonly string[];
-  /** The highlighted found item of the visible list; -1 while the path field has the keys. */
+  /** The highlighted row of the import tree. */
   readonly cursor: number;
+  /** Keys of the open folders of the import tree. */
+  readonly open: readonly string[];
+  /** Extra pages shown of each long folder ("load more"). */
+  readonly more: Readonly<Record<string, number>>;
   /** The permissions step lists the exact rules, not just the plain sentences. */
   readonly details: boolean;
 }
@@ -30,31 +33,18 @@ export const START_FLOW: Flow = {
   created: undefined,
   grants: undefined,
   confirmed: false,
-  path: "",
   preview: undefined,
   found: undefined,
   picked: [],
-  cursor: -1,
+  cursor: 0,
+  open: [],
+  more: {},
   details: false,
 };
 
-/** `~` and a leading home folder written the way the scan names paths: `~/` for the home. */
-const scanned = (path: string, home: string): string =>
-  path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
-const expanded = (path: string, home: string): string =>
-  path === "~" || path.startsWith("~/") ? `${home}${path.slice(1)}` : path;
-
-/** The found items under what was typed: every one while nothing is typed, else a folder or file prefix. */
-export function foundFor(
-  found: readonly ExternalSource[] | undefined,
-  typed: string,
-  home = homedir(),
-): readonly ExternalItem[] {
-  const prefix = scanned(typed.trim(), home);
-  return (found ?? [])
-    .flatMap((source) => source.items)
-    .filter((item) => item.path.startsWith(prefix));
-}
+/** The import tree's rows as the flow shows them, `page` children of a folder at a time. */
+export const rowsOf = (flow: Flow, page: number): readonly ImportRow[] =>
+  importRows(flow.found ?? [], flow, page);
 
 /** The starters a person may pick: `none` first, then the runtime's names as the setting lists them. */
 export const startersOf = (list: readonly string[]): readonly (Starter | "none")[] => [
@@ -66,14 +56,21 @@ interface Deps {
   readonly admin: ProfileAdmin;
   readonly text: () => Readonly<Record<string, string>>;
   readonly starters: () => readonly (Starter | "none")[];
+  /** Children of a folder shown before its "load more" row. */
+  readonly page: () => number;
   readonly get: () => Flow;
   readonly set: (change: Partial<Flow>, notice?: string | null) => void;
 }
 
 /** The profile steps' operations; every refusal comes back as the notice, in the runtime's words. */
-export function profileFlow({ admin, text, starters, get, set }: Deps) {
+export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
   const t = (key: string): string => text()[key] ?? "";
   const refused = (reason: string): void => set({}, reason);
+  const rows = (): readonly ImportRow[] => rowsOf(get(), page());
+  const openFolder = (key: string, open: boolean): void => {
+    const others = get().open.filter((k) => k !== key);
+    set({ open: open ? [...others, key] : others });
+  };
   return {
     move(delta: number) {
       const last = starters().length - 1;
@@ -121,50 +118,78 @@ export function profileFlow({ admin, text, starters, get, set }: Deps) {
         t("grantsConfirmed"),
       );
     },
-    setPath: (path: string) => set({ path, cursor: -1 }),
     /** Read what other tools left here, once; a failed read just leaves the list empty. */
     async scan() {
       if (get().found !== undefined) return;
       const read = await admin.transfer.scanSources();
-      set({ found: read.ok ? read.value : [] });
+      const found = read.ok ? read.value : [];
+      set({ found, open: openAtFirst(found), cursor: 0 });
     },
-    /** The found item `by` rows away is highlighted; moving above the first goes back to the field. */
+    /** The row `by` rows away is highlighted, stopping at either end. */
     moveCursor(by: number) {
-      const shown = foundFor(get().found, get().path).length;
-      set({ cursor: Math.max(-1, Math.min(shown - 1, get().cursor + by)) });
+      set({ cursor: Math.max(0, Math.min(rows().length - 1, get().cursor + by)) });
     },
-    /** The found item at `at` (or the highlighted one) is picked or put back; a blocked one only takes the cursor. */
+    /**
+     * Space on a row (or a click): an item is picked or put back, a folder or the "everything" row
+     * picks all it holds, "load more" shows the next page. A blocked item says why.
+     */
     togglePick(at = get().cursor) {
-      const item = foundFor(get().found, get().path)[at];
-      if (item === undefined) return;
-      if (item.blocked !== undefined) return (refused(item.blocked), set({ cursor: at }));
-      const { picked } = get();
-      set({
-        cursor: at,
-        picked: picked.includes(item.id)
-          ? picked.filter((id) => id !== item.id)
-          : [...picked, item.id],
-      });
+      const row = rows()[at];
+      if (row === undefined) return;
+      set({ cursor: at });
+      if (row.kind === "more") return this.loadMore(at);
+      if (row.kind === "item" && row.item.blocked !== undefined) return refused(row.item.blocked);
+      const items =
+        row.kind === "all"
+          ? row.items
+          : row.kind === "folder"
+            ? itemsUnder(row.folder)
+            : [row.item];
+      set({ picked: pickAll(get().found ?? [], get().picked, items) });
+    },
+    /** Enter or a click on a folder opens or closes it; on "load more" shows the next page. */
+    activate(at = get().cursor): boolean {
+      const row = rows()[at];
+      if (row?.kind === "more") return (this.loadMore(at), true);
+      if (row?.kind !== "folder") return false;
+      set({ cursor: at });
+      openFolder(row.folder.key, !row.open);
+      return true;
+    },
+    loadMore(at: number) {
+      const row = rows()[at];
+      if (row?.kind !== "more") return;
+      const { more } = get();
+      set({ more: { ...more, [row.folder.key]: (more[row.folder.key] ?? 0) + 1 } });
+    },
+    /**
+     * Right opens a closed folder, then steps into it; Left closes an open folder, else goes to the
+     * folder holding the row. `false`: there was nothing to do (the step may use the key).
+     */
+    side(direction: 1 | -1): boolean {
+      const all = rows();
+      const at = get().cursor;
+      const row = all[at];
+      if (row === undefined || row.kind === "all") return false;
+      if (row.kind === "folder" && row.open === (direction === -1))
+        return (openFolder(row.folder.key, direction === 1), true);
+      if (direction === 1) return row.kind === "folder" && (this.moveCursor(1), true);
+      const parent = all.findLastIndex(
+        (other, i) => i < at && other.kind === "folder" && other.depth === row.depth - 1,
+      );
+      if (parent < 0) return false;
+      set({ cursor: parent });
+      return true;
     },
     toggleDetails: () => set({ details: !get().details }),
-    /** Preview the picked files together, else the typed file or skills folder; a typed folder asks for a pick. */
+    /** Preview the picked items together; nothing is created yet. */
     async preview() {
-      const { found, picked, path } = get();
+      const { found, picked } = get();
       const items = (found ?? [])
         .flatMap((source) => source.items)
         .filter((i) => picked.includes(i.id));
-      if (items.length > 0) {
-        const read = await admin.transfer.previewItems(items);
-        if (read.ok) set({ preview: read.value }, null);
-        else refused(read.reason);
-        return;
-      }
-      const typed = path.trim();
-      if (typed === "") return;
-      const under = foundFor(found, typed);
-      if (under.length > 0 && !under.some((item) => item.path === scanned(typed, homedir())))
-        return refused(t("importPickFirst"));
-      const read = await admin.transfer.previewImport(expanded(typed, homedir()));
+      if (items.length === 0) return refused(t("importPickFirst"));
+      const read = await admin.transfer.previewItems(items);
       if (read.ok) set({ preview: read.value }, null);
       else refused(read.reason);
     },
@@ -176,9 +201,7 @@ export function profileFlow({ admin, text, starters, get, set }: Deps) {
       set(
         {
           preview: undefined,
-          path: "",
           picked: [],
-          cursor: -1,
           created: undefined,
           grants: undefined,
         },

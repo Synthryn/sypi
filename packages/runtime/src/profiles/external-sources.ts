@@ -188,7 +188,14 @@ const FOLDER_LIMIT = 64;
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : "the file could not be read";
 
-const describe = (scope: Scope, path: string): string => (scope === "home" ? `~/${path}` : path);
+/**
+ * The scanned folders; `shown` is how the home folder is written in item paths (`~` by default). One
+ * folder scanned as both writes every path from it, so a file both scopes find is listed once.
+ */
+type Roots = Readonly<Record<Scope, string>> & { readonly shown?: string };
+
+const describe = (roots: Roots, scope: Scope, path: string): string =>
+  scope === "home" || roots.home === roots.project ? `${roots.shown ?? "~"}/${path}` : path;
 
 const exists = async (path: string): Promise<boolean> => {
   try {
@@ -309,14 +316,10 @@ async function serverItem(
   };
 }
 
-async function mcpItems(
-  roots: Record<Scope, string>,
-  file: McpFile,
-  path: string,
-): Promise<ExternalItem[]> {
+async function mcpItems(roots: Roots, file: McpFile, path: string): Promise<ExternalItem[]> {
   const full = join(roots[file.scope], file.path);
   if (!(await exists(full))) return [];
-  const shown = describe(file.scope, file.path);
+  const shown = describe(roots, file.scope, file.path);
   const base = { product: file.product, kind: "mcp" as const, path: shown };
   try {
     const extension = extname(file.path) === ".toml" ? ".toml" : ".jsonc";
@@ -356,12 +359,12 @@ async function mcpItems(
 }
 
 async function textItem(
-  roots: Record<Scope, string>,
+  roots: Roots,
   file: TextFile,
   relativePath: string,
   label: string,
 ): Promise<ExternalItem> {
-  const shown = describe(file.scope, relativePath);
+  const shown = describe(roots, file.scope, relativePath);
   const base = {
     id: `${file.product}|${shown}`,
     product: file.product,
@@ -406,7 +409,7 @@ async function textItem(
   }
 }
 
-async function textItems(roots: Record<Scope, string>, file: TextFile): Promise<ExternalItem[]> {
+async function textItems(roots: Roots, file: TextFile): Promise<ExternalItem[]> {
   const full = join(roots[file.scope], file.path);
   if (!(await exists(full))) return [];
   if (file.folder === undefined)
@@ -437,11 +440,9 @@ async function textItems(roots: Record<Scope, string>, file: TextFile): Promise<
  * Fixed paths under the two roots only; never walks ancestors or unlisted folders. `path` is the
  * launching client's PATH (default: this process's), used to resolve bare MCP commands.
  */
-export async function scanExternalSources(roots: {
-  home: string;
-  project: string;
-  path?: string;
-}): Promise<readonly ExternalSource[]> {
+export async function scanExternalSources(
+  roots: Roots & { readonly path?: string },
+): Promise<readonly ExternalSource[]> {
   const found = new Map<string, ExternalItem[]>();
   const seen = new Set<string>();
   const add = (items: ExternalItem[]): void => {

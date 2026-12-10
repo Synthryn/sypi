@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { resolve } from "node:path";
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { McpServerSetting } from "../../../../packages/runtime/src/mcp/settings.ts";
 import {
@@ -25,10 +26,28 @@ export type { ExternalItem, ExternalSource, PortableCoreProfile, ProfileTransfer
 export interface ScanRoots {
   readonly home: string;
   readonly project: string;
+  /** How the home is written in found paths; `~` when absent. */
+  readonly shown?: string;
   /** The PATH bare MCP commands (`npx`) are resolved on; the client's own when absent. */
   readonly path?: string;
 }
 const defaultRoots = (): ScanRoots => ({ home: homedir(), project: process.cwd() });
+
+/**
+ * The roots that scan one chosen folder instead of this machine: it stands for both the home and the
+ * project, so `<folder>/.claude/skills`, `<folder>/AGENTS.md` and the rest are found, and paths are
+ * written from it (`~/old-setup/.claude/skills/x`).
+ */
+export function folderRoots(folder: string, roots: ScanRoots, home = homedir()): ScanRoots {
+  const full = resolve(roots.project, folder.replace(/^~(?=\/|$)/u, home));
+  const shown = full === home || full.startsWith(`${home}/`) ? `~${full.slice(home.length)}` : full;
+  return {
+    home: full,
+    project: full,
+    shown,
+    ...(roots.path === undefined ? {} : { path: roots.path }),
+  };
+}
 
 export type Reply<T> =
   | { readonly ok: true; readonly value: T }
@@ -63,8 +82,11 @@ export interface TransferSource {
   exportPreview(profileId: string): Promise<Reply<ExportView>>;
   /** Read an instruction file, MCP settings file or skills folder; creates nothing. */
   previewImport(path: string): Promise<Reply<ImportView>>;
-  /** Other tools' MCP servers, instructions and skills found under the home and the project; reads only. */
-  scanSources(): Promise<Reply<readonly ExternalSource[]>>;
+  /**
+   * Other tools' MCP servers, instructions and skills found under the home and the project, or under
+   * `folder` alone (Settings: "import skills from another folder"); reads only.
+   */
+  scanSources(folder?: string): Promise<Reply<readonly ExternalSource[]>>;
   /** What the chosen items would create together; creates nothing. */
   previewItems(items: readonly ExternalItem[]): Promise<Reply<ImportView>>;
   /**
@@ -89,7 +111,8 @@ async function guarded<T>(work: () => Promise<T>): Promise<Reply<T>> {
 export function peerTransfer(peer: Peer, roots: ScanRoots = defaultRoots()): TransferSource {
   return {
     exportPreview: (profileId) => guarded(() => peer.exportProfile(profileId)),
-    scanSources: () => guarded(() => scanExternalSources(roots)),
+    scanSources: (folder) =>
+      guarded(() => scanExternalSources(folder === undefined ? roots : folderRoots(folder, roots))),
     previewItems: (items) =>
       guarded(async () => {
         const read = combineExternalItems(items);
@@ -126,7 +149,8 @@ export function inMemoryTransfer(
   const imported: { view: ImportView; name: string; serve: boolean }[] = [];
   return {
     imported,
-    scanSources: () => guarded(() => scanExternalSources(roots)),
+    scanSources: (folder) =>
+      guarded(() => scanExternalSources(folder === undefined ? roots : folderRoots(folder, roots))),
     previewItems: (items) =>
       guarded(async () => ({
         ...combineExternalItems(items),

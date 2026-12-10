@@ -83,7 +83,7 @@ const onboardingWelcomeTitle = text(
 );
 const onboardingWelcomeBody = text(
   "welcomeBody",
-  "Set up SyPi in a minute: sign in, pick a model and a look. Every step can be skipped, and everything can be changed later in Settings.",
+  "Set up SyPi in a minute: bring over what you already use, connect a provider and pick a look. Skip any step; everything can be changed later in Settings.",
   "Welcome text",
   "Body of the welcome step.",
 );
