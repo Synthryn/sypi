@@ -18,10 +18,12 @@ export const NERD_FONT: IconPack = {
     prompt: "\uf054",
     send: "\uf1d8",
     stop: "\uf04d",
-    menu: "\uf0c9",
+    // Header trio from Material Design: one square grid, where Font Awesome's narrower bars and
+    // xmark sit off-centre and smaller beside its gear.
+    menu: "\u{f035c}",
     panels: "\uf0db",
-    settings: "\uf013",
-    close: "\uf00d",
+    settings: "\u{f0493}",
+    close: "\u{f0156}",
     search: "\uf002",
     attach: "\uf0c6",
     mode: "\uf1de",

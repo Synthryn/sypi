@@ -1,8 +1,8 @@
-import type { ReactElement, ReactNode } from "react";
+import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { useRenderContext } from "sytui";
 import { regionsFor } from "./regions.ts";
 import { cappedClass, panelRows, sidebarClass, transcriptClass } from "./shell-classes.ts";
-import { Slot } from "../slots/slot.tsx";
+import { Slot, useSlots, useUiMode } from "../slots/slot.tsx";
 import type { SlotRegistry } from "../slots/registry.ts";
 import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
@@ -75,6 +75,17 @@ function Capped({
   );
 }
 
+/** Whether a full-screen page (Settings, the library...) stands in for the conversation. */
+function usePageOpen(): boolean {
+  const slots = useSlots();
+  const mode = useUiMode();
+  useSyncExternalStore(
+    (listener) => slots.subscribe(listener),
+    () => slots.generation("transcript"),
+  );
+  return slots.resolve("transcript", mode).some((item) => item.kind === "replace");
+}
+
 /**
  * The Full presentation draws everything the width allows. Zen mode takes the chrome away and
  * holds the conversation and composer to a readable width.
@@ -117,6 +128,8 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const panelHome = useStore(app, (state) => state.panelHome === true);
   const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
   const place = placement(config.statusline, columns);
+  // A narrow window gives a page the header's rows: the page's own title row has its close button.
+  const paged = usePageOpen() && columns < config.responsive.narrowColumns;
   const bar = (!zen || config.zen.statusline) && (
     <div ref={regionRef("statusline")} className="flex flex-col shrink-0">
       <Slot id="statusline" />
@@ -127,7 +140,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       {...shellKeys(actions, crowded && !covered)}
       className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
     >
-      {show.header && (
+      {show.header && !paged && (
         <HeaderRegion>
           <Slot id="header" />
         </HeaderRegion>

@@ -320,9 +320,11 @@ export function SettingsView({
   return (
     <Refocus.Provider value={refocus}>
       <div
-        className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${gapY(1)} ${theme.typography.body}`}
+        className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${gapY(narrow ? 0 : 1)} ${theme.typography.body}`}
       >
-        <div className={`flex flex-row items-center ${gapOf(2)} ${pad} ${tall ? "pt-row-1" : ""}`}>
+        <div
+          className={`flex flex-row items-center ${gapOf(2)} ${pad} ${tall && !narrow ? "pt-row-1" : ""}`}
+        >
           <span
             className={`${narrow ? "flex-1" : ""} ${theme.typography.body} ${theme.typography.strong} text-ink`}
           >
