@@ -17,13 +17,13 @@ const role = (token: string) =>
   token.replace(/-(\w)/gu, (_all, letter: string) => letter.toUpperCase());
 
 describe("theme token derivation", () => {
-  it("resolves all fifty shipped themes without problems: 25 dark, 25 light, distinct ids", () => {
+  it("resolves all shipped themes without problems: 37 dark, 31 light, distinct ids", () => {
     // `problems` covers user themes only; the built-ins are audited here instead of on every start.
     expect(catalog.themes.flatMap((theme) => auditContrast(theme))).toEqual([]);
     const ids = catalog.themes.map((theme) => theme.id);
-    expect(new Set(ids).size).toBe(50);
-    expect(catalog.themes.filter((theme) => theme.scheme === "dark")).toHaveLength(25);
-    expect(catalog.themes.filter((theme) => theme.scheme === "light")).toHaveLength(25);
+    expect(new Set(ids).size).toBe(68);
+    expect(catalog.themes.filter((theme) => theme.scheme === "dark")).toHaveLength(37);
+    expect(catalog.themes.filter((theme) => theme.scheme === "light")).toHaveLength(31);
     expect(ids.slice(0, 7)).toEqual([
       "synthryn",
       "paper",

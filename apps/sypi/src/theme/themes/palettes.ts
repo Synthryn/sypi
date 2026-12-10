@@ -25,6 +25,18 @@ const DARK = [
   "obsidian|Obsidian|0e0e10 212123 2f2f31 ececf1 aeaeb8 ececf11a 7c3aed c4b5fd",
   "plum-dusk|Plum Dusk|17101f 282034 372c46 eadff5 bba9cf eadff51a c084fc e9d5ff",
   "high-contrast-dark|High Contrast Dark|000000 191919 282828 ffffff e0e0e0 8a8a8a ffd33d 00e5ff",
+  "catppuccin-macchiato|Catppuccin Macchiato|1e2030 2d3045 393d54 d3dbf8 b8c0e0 cad3f51a c6a0f6 8aadf4",
+  "catppuccin-frappe|Catppuccin Frappé|292c3c 383b4e 444862 d0d9fa b5bfe2 c6d0f51a ca9ee6 8caaee",
+  "tokyo-night-storm|Tokyo Night Storm|1f2335 2b3048 373d58 dce1f9 afb8dd c0caf51a 7aa2f7 bb9af7",
+  "rose-pine-moon|Rosé Pine Moon|232136 2f2c46 3b3754 e0def4 b6b4c7 e0def41a c4a7e7 9ccfd8",
+  "kanagawa-dragon|Kanagawa Dragon|181616 282727 393836 dcdcd5 b4b4aa c5c9c51a 8ba4b0 a292a3",
+  "github-dark-dimmed|GitHub Dark Dimmed|1c2128 2a3038 363d46 d1dbe5 a8b3be adbac71a 316dca 539bf5",
+  "monokai-pro|Monokai Pro|221f22 2d2a2e 3b373c fcfcfa c1c0c0 fcfcfa1a ffd866 ab9df2",
+  "ayu-dark|Ayu Dark|0b0e14 1a1f29 2a303c e6e1cf b3b1ad bfbdb61a e6b450 59c2ff",
+  "material|Material|1e272c 2b383e 3a4c55 eeffff b0bec5 eeffff1a 80cbc4 82aaff selected=27474d",
+  "night-owl|Night Owl|011627 0b2942 163a59 d6deeb a8b6c8 d6deeb1a 82aaff c792ea",
+  "poimandres|Poimandres|1b1e28 262a37 323746 e4f0fb a6accd a6accd1a 5de4c7 add7ff",
+  "synthwave-84|Synthwave '84|241b2f 2f2840 3b3350 ffffff c8c0d8 ffffff1a ff7edb 36f9f6",
   "colorblind-safe-dark|Colorblind Safe Dark|101418 1f252a 2a323a e8eef4 a5b3c0 e8eef41a 56b4e9 f0e442 success=78b8e7 danger=eb9e7a warning=f0e442 info=dba1c1",
 ];
 
@@ -52,6 +64,12 @@ const LIGHT = [
   "citrus|Citrus|dcd8c6 edebe0 ffffff 2c2a12 4f4c23 2c2a121f a16207 9a6903",
   "high-contrast-cream|High Contrast Cream|ded7a9 ede9d0 fffdf0 000000 262626 4d4d4d 7a0000 0033cc",
   "colorblind-safe-light|Colorblind Safe Light|d5d8dc eaebee ffffff 14202b 404d5b 14202b1f 005a9e bb5300 success=004f7c danger=823300 warning=5c4a00 info=7b3063",
+  "dayfox|Dayfox|d6ccc2 e9e2db faf8f5 3d2b5a 643f61 3d2b5a1f 2848a9 6e33ce",
+  "ayu-light|Ayu Light|d9dadb eceeef ffffff 2f3337 52575c 5c61661f b25f00 1f6fb5",
+  "material-lighter|Material Lighter|dcdcdc eeeeee ffffff 263238 455a64 2632381f 00707a 3e5f9e",
+  "light-owl|Light Owl|d9d9de ececef ffffff 403f53 4b4a5e 403f531f 3b63b8 994cc3",
+  "monokai-pro-light|Monokai Pro Light|ddd3d0 eee6e3 fffaf8 29242a 5b5357 29242a1f c8325f 7058be",
+  "dracula-alucard|Dracula Alucard|d9d0b9 ebe5d0 fffbeb 1f1f1f 4f4a37 1f1f1f1f 644ac9 a3144d",
   "apricot|Apricot|e8d5c6 f5e9de ffffff 2e1d12 624432 2e1d121f c2410c 0e7490",
 ];
 

@@ -70,7 +70,7 @@ export const DEFAULT_THEME_ID = "synthryn";
 
 let all: readonly ThemeSpec[] | undefined;
 
-/** The 25 dark and 25 light built-in themes; the palettes beyond the core parse on first use. */
+/** The 37 dark and 31 light built-in themes; the palettes beyond the core parse on first use. */
 export function builtinThemes(): readonly ThemeSpec[] {
   all ??= [...CORE_THEMES, ...paletteThemes()];
   return all;
