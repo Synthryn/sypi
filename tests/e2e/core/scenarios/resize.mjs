@@ -20,7 +20,23 @@ export default [
       for (const [cols, rows] of SIZES) {
         await t.step(`resize to ${cols}x${rows}`, async () => {
           await app.resize(cols, rows);
-          await app.waitFor("Fake model reply.", { timeoutMs: 20000 });
+          // The old frame's text lingers in the screen model until the client repaints: wait for the
+          // product's frame at the new size and for its composer painted where that frame put it.
+          await app.waitFor(
+            (s) => {
+              const frame = app.inspectFrame();
+              const input = frame?.nodes.find((node) => node.testId === "composer-input");
+              return (
+                !s.live &&
+                frame?.cols === cols &&
+                frame.rows === rows &&
+                input !== undefined &&
+                s.text[input.bounds.row]?.includes("Message SyPi") &&
+                s.text.some((row) => row.includes("Fake model reply."))
+              );
+            },
+            { timeoutMs: 20000 },
+          );
           const screen = await app.screen();
           expect(screen.cols === cols && screen.rows === rows, "driver size mismatch");
           expect(inkOf(screen) > 60, "screen is nearly blank after the resize");
