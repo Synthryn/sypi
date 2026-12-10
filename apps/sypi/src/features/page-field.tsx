@@ -43,6 +43,7 @@ export function PageField({
   const { theme } = useEnvironment();
   const { buttonRows } = useMetrics();
   const height = rows ?? buttonRows;
+  const multiline = rows !== undefined && rows > 1;
   const content = (
     <>
       <span className="shrink-0 text-subtle">{theme.icons[icon]}</span>
@@ -50,7 +51,7 @@ export function PageField({
         data-testid={testId}
         key={fieldKey}
         ref={fieldRef}
-        className={`flex-1 min-w-0 ${rows === undefined || rows <= 1 ? "h-[1rem]" : "h-full"} ${fieldInk(value)}`}
+        className={`flex-1 min-w-0 ${multiline ? "h-full" : "h-[1rem]"} ${fieldInk(value)}`}
         placeholder={placeholder}
         value={value}
         onChange={onChange}
@@ -63,7 +64,8 @@ export function PageField({
     radius: "rounded-control",
     pad: px(2),
     frame: "flex-1 min-w-0",
-    className: `flex flex-row items-center ${gap(1)}`,
+    // A field of several lines keeps its icon on the first, beside the text it leads.
+    className: `flex flex-row ${multiline ? "items-start" : "items-center"} ${gap(1)}`,
     style: { height: `${height}rem` },
   };
   // One row takes round caps on cells; a taller field takes the rounded border in place of its padding rows.
