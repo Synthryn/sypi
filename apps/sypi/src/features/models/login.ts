@@ -110,10 +110,11 @@ export function createLogin(deps: {
     message: string,
     signedIn = false,
     listed: readonly ModelEntry[] = [],
+    narrowed?: string,
   ): void => {
     forget();
     if (signedIn) deps.signedIn?.(message);
-    state.set({ ...CLOSED, stage: "done", message, listed });
+    state.set({ ...CLOSED, stage: "done", message, listed, narrowed });
   };
   /** True while the sign-in this call belongs to is still the one on screen. */
   const current = (loginId: string): boolean => state.get().challenge?.loginId === loginId;
@@ -295,7 +296,7 @@ export function createLogin(deps: {
         const result = await deps.source.apiKey(provider, account(), key);
         if (result.ok) {
           const done = takesKey ? config.keySavedDone : config.signedInDone;
-          finished(fill(done, { provider: provider.label }), true, result.models);
+          finished(fill(done, { provider: provider.label }), true, result.models, result.narrowed);
         } else patch({ busy: false, secretLength: 0, error: result.reason });
         return;
       }

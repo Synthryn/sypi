@@ -25,6 +25,11 @@ export async function handleProviderRequest(
         let challenge;
         let models;
         let narrowed: { notice: string; models: string[] } | undefined;
+        // An account whose router allows fewer models than it serves the public says so.
+        const narrowingOf = (credentialId: string): typeof narrowed => {
+          const left = accounts.routerListings.narrowing(credentialId);
+          return left === undefined ? undefined : { notice: left.notice, models: [...left.models] };
+        };
         let selected;
         let agent;
         if (request.action === "agent") {
@@ -108,6 +113,7 @@ export async function handleProviderRequest(
               ),
             () => undefined,
           );
+          narrowed = narrowingOf(saved.id);
         } else if (request.action === "finish") {
           const signIns = accounts.agentSignInsOf(request.loginId);
           if (signIns === undefined)
@@ -139,8 +145,7 @@ export async function handleProviderRequest(
               tuning: ctx.requestTuning,
             }),
           );
-          const left = accounts.routerListings.narrowing(request.credentialId);
-          if (left !== undefined) narrowed = { notice: left.notice, models: [...left.models] };
+          narrowed = narrowingOf(request.credentialId);
         } else if (request.action === "use-model") {
           selected = accounts.useModel(request.credentialId, request.model);
           updateAccountBindings();

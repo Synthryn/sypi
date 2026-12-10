@@ -152,10 +152,10 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
       variant={accent === "cancel" ? "cancel" : accent ? "primary" : "secondary"}
       iconOnly={false}
       autoFocus={autoFocus}
+      // The sheet's main action waits out the runtime's answer: no second press, a spinner meanwhile.
+      pending={accent === true && state.busy}
       onPress={onClick}
-      onFocus={() => {
-        inSheet.current = true;
-      }}
+      onFocus={() => void (inSheet.current = true)}
     />
   );
   const copyButton = (testId: string, label: string, value: string): ReactElement =>

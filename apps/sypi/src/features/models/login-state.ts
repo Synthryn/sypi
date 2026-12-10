@@ -37,6 +37,8 @@ export interface LoginState {
   readonly message: string | undefined;
   /** The models the provider listed when it accepted the key, to start on one of them. */
   readonly listed: readonly ModelEntry[];
+  /** Why the account lists fewer models than the provider serves, when it does. */
+  readonly narrowed: string | undefined;
   /** The key of the listed model the person started on. */
   readonly picked: string | undefined;
 }
@@ -63,6 +65,7 @@ export const CLOSED: LoginState = {
   error: undefined,
   message: undefined,
   listed: [],
+  narrowed: undefined,
   picked: undefined,
 };
 

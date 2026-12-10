@@ -20,6 +20,7 @@ export function LoginDone({
   const { gap } = theme.spacing[config.density];
   const listed = useStore(login.state, (s) => s.listed);
   const picked = useStore(login.state, (s) => s.picked);
+  const narrowed = useStore(login.state, (s) => s.narrowed);
   return (
     <div className={`flex flex-col flex-1 min-h-0 items-center ${gap}`}>
       <Rounded
@@ -39,6 +40,11 @@ export function LoginDone({
       {listed.length > 0 && (
         <div className="flex flex-col flex-1 min-h-0 self-stretch">
           <span className={theme.typography.footnote}>{text.startModelLabel}</span>
+          {narrowed !== undefined && (
+            <span data-testid="login-narrowed" className={theme.typography.footnote}>
+              {narrowed}
+            </span>
+          )}
           <ListBox
             aria-label={text.startModelLabel}
             data-testid="login-listed"

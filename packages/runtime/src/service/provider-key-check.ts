@@ -5,6 +5,7 @@ import { LoginFailure } from "../providers/_shared/login-failure.ts";
 import { captureRouteSettings, splitRouteOptions } from "../providers/_shared/native-provider.ts";
 import { parseOpenAiCompatibleModels } from "../providers/_shared/openai-models.ts";
 import { ProviderProbeError, probeJson } from "../providers/_shared/probe.ts";
+import { OPENROUTER_BUILT_IN_MODELS } from "../providers/openrouter/models.ts";
 import { openrouterKeyRequest } from "../providers/openrouter/usage.ts";
 import { chatProvider, hostTransport, nativeProvider } from "../providers/registry.ts";
 
@@ -66,9 +67,10 @@ export async function checkProviderKey(
   if (request === undefined) return undefined;
   try {
     const { json } = await probeJson(fetcher, request.url, { headers: request.headers, signal });
-    // OpenRouter's key check lists nothing; its router picks a model per request.
+    // OpenRouter's key check lists nothing, and its router aliases are refused as account models;
+    // the account starts on a built-in model and sign-in offers the ones it lists.
     return binding.provider === "openrouter"
-      ? "openrouter/auto"
+      ? OPENROUTER_BUILT_IN_MODELS[0]?.id
       : parseOpenAiCompatibleModels(json)?.[0]?.id;
   } catch (error) {
     if (!(error instanceof ProviderProbeError) || error.kind === "cancelled") throw error;

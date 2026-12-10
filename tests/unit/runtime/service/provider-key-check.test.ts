@@ -4,11 +4,12 @@ import type { AddressInfo } from "node:net";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
+import { type FakeModel, startFakeOpenRouter } from "../../../helpers/fake-openrouter.ts";
 
 const KEY = "sk-check-0123456789abcdefghij";
 const cleanup: (() => Promise<void> | void)[] = [];
@@ -55,7 +56,12 @@ async function host(): Promise<{ url: string; seen: IncomingMessage[] }> {
   return { url: `http://127.0.0.1:${port}/v1/chat/completions`, seen };
 }
 
-async function signIn(url: string, apiKey: string, model = "alpha-1") {
+async function signIn(
+  url: string,
+  apiKey: string,
+  model = "alpha-1",
+  provider = "custom-endpoint",
+) {
   const { state, workspace } = directories();
   const app = await startPrivateRuntimeApplication({
     stateDirectory: state,
@@ -72,10 +78,11 @@ async function signIn(url: string, apiKey: string, model = "alpha-1") {
   const auth = peer.providerAuth;
   if (auth === undefined) throw new Error("the service peer has no provider sign-in");
   const account = {
-    provider: "custom-endpoint",
-    accountId: "custom-endpoint",
+    provider,
+    accountId: provider,
     model,
-    optionsJson: JSON.stringify({ route: { url, confirm: "" } }),
+    optionsJson:
+      provider === "custom-endpoint" ? JSON.stringify({ route: { url, confirm: "" } }) : "",
   };
   const answer = await auth({ action: "api-key", account, apiKey }).then(
     (value) => ({ ok: true as const, value }),
@@ -123,6 +130,55 @@ describe("a pasted key is checked with the provider before it is stored", () => 
       "Couldn't reach Custom endpoint; the key was not saved",
     );
     expect(stored).toEqual([]);
+  });
+});
+
+/** A fake OpenRouter the runtime reaches in place of openrouter.ai. */
+async function routeToFakeRouter(models?: readonly FakeModel[]) {
+  const router = await startFakeOpenRouter(models);
+  cleanup.push(() => router.close());
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const path = /^https:\/\/openrouter\.ai(\/.*)$/u.exec(url)?.[1];
+    return real(path === undefined ? input : router.origin + path, init);
+  });
+  cleanup.push(() => void vi.unstubAllGlobals());
+  return router;
+}
+
+describe("an OpenRouter key pasted with no model chosen yet", () => {
+  it("is saved when the router lists a full catalogue, and the sign-in answer offers every model", async () => {
+    const catalogue = Array.from({ length: 1200 }, (_, i) => ({
+      id: `vendor-${i % 40}/model-${i}-${"x".repeat(40)}`,
+      name: `Vendor ${i % 40}: Model ${i} with a long marketing name ${"y".repeat(60)}`,
+      supported_parameters: ["tools", "reasoning", "include_reasoning", "max_tokens"],
+      context_length: 200_000,
+    }));
+    await routeToFakeRouter(catalogue);
+    const { answer, stored } = await signIn("", KEY, "", "openrouter");
+    if (!answer.ok) throw new Error(answer.message);
+    expect(stored.map((entry) => entry.provider)).toEqual(["openrouter"]);
+    expect(answer.value.models).toHaveLength(1200);
+  });
+});
+
+describe("an OpenRouter key whose account allows fewer models than the router serves", () => {
+  it("answers with the allowed models and says why the rest are missing", async () => {
+    const router = await routeToFakeRouter();
+    router.allow("z-ai/glm-5", "openai/gpt-5.2");
+    const { answer } = await signIn("", KEY, "", "openrouter");
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.value.models?.map((model) => model.id)).toEqual(["z-ai/glm-5", "openai/gpt-5.2"]);
+    expect(answer.value.narrowed).toEqual({
+      notice:
+        "Showing the 2 models your OpenRouter account allows. Change providers at openrouter.ai/settings/privacy",
+      models: [
+        "deepseek/deepseek-v4.1-flash-1017",
+        "anthropic/claude-sonnet-4.6",
+        "meta-llama/plain",
+      ],
+    });
   });
 });
 

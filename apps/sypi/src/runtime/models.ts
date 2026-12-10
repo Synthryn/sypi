@@ -165,7 +165,11 @@ export type BeginResult =
   | { readonly ok: true; readonly challenge: LoginChallenge }
   | { readonly ok: false; readonly reason: string };
 
-export type KeyResult = ControlResult & { readonly models?: readonly ModelEntry[] };
+export type KeyResult = ControlResult & {
+  readonly models?: readonly ModelEntry[];
+  /** Why the account lists fewer models than the provider serves, when it does. */
+  readonly narrowed?: string;
+};
 
 /** What the model picker and the sign-in sheet ask of the runtime. */
 export interface ModelsSource {
