@@ -38,6 +38,28 @@ describe("the settings page on a narrow window", () => {
     expect(m.frame()).not.toMatch(/1\/\d+/u);
   });
 
+  it("a click on a tab's cap cell opens that tab", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 30 });
+    await m.open();
+    const rows = () =>
+      m
+        .frame()
+        .split("\n")
+        .map((line) => Array.from(line));
+    // The open tab (the first) is drawn ▐ name ▌; its cap's cell is the tab list's first column.
+    const before = rows();
+    const open = before.findIndex((line) => line.join("").includes("Appearance"));
+    const column = before[open]?.indexOf("\u2590") ?? -1;
+    const row = before.findIndex((line) => line.join("").includes("Behaviour"));
+    expect([open, column, row].every((at) => at >= 0)).toBe(true);
+    expect(row).not.toBe(open);
+    await m.view.user.pointer({ column, row });
+    await m.settle();
+    const after = rows();
+    expect(after[row]?.[column]).toBe("\u2590");
+    expect(after[open]?.[column]).not.toBe("\u2590");
+  });
+
   it("names the editors without their chords", async () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 50 });
     await m.open();

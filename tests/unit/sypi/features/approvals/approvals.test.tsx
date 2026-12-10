@@ -46,8 +46,8 @@ describe("approval dock", () => {
     const t = await mount();
     try {
       await t.ask("a1");
-      await t.view.user.press(t.view.getByText(/Allow once/u));
-      await t.view.user.press(t.view.getByText(/Deny/u));
+      await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
+      await t.view.user.press(t.view.getByRole("button", { name: /Deny/u }));
       await pickMore(t, /Always allow/u);
       expect(t.control.answers).toEqual([
         ["a1", "once"],
@@ -171,10 +171,10 @@ describe("session grant", () => {
     try {
       await t.ask("c1", long);
       expect(t.view.frame()).toContain("Show all");
-      await t.view.user.press(t.view.getByText("Show all"));
+      await t.view.user.press(t.view.getByRole("button", { name: "Show all" }));
       expect(t.view.frame()).toContain("Fold");
       expect(t.view.frame()).not.toContain("Show all");
-      await t.view.user.press(t.view.getByText("Fold"));
+      await t.view.user.press(t.view.getByRole("button", { name: "Fold" }));
       expect(t.view.frame()).toContain("Show all");
       // A command that fits needs no button.
       await t.resolve("c1");

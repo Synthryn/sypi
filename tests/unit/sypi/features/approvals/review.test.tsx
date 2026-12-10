@@ -100,7 +100,8 @@ describe("reviewing an edit change by change", () => {
       await t.view.user.keyboard("e");
       await t.view.user.keyboard("mine");
       await t.view.user.keyboard("{Escape}");
-      await t.view.findByText("edited");
+      // The chip shares its row's text run with the change heading.
+      await t.view.findByText(/\bedited\b/u);
       await t.view.user.keyboard("{Enter}");
       const [review] = t.control.reviews;
       expect(review?.accepted).toEqual([0, 1, 2]);
@@ -130,12 +131,12 @@ describe("reviewing an edit change by change", () => {
   it("goes back to the whole diff, where the usual answers send no selection", async () => {
     const t = await reviewing();
     try {
-      await t.view.user.press(t.view.getByText(/Review as a whole/u));
+      await t.view.user.press(t.view.getByRole("button", { name: /Review as a whole/u }));
       await t.view.findByText(/Allow once/u);
       await t.view.user.press(t.view.getByRole("button", { name: "More answers" }));
       expect(t.view.frame()).toContain("Review change by change");
       await t.view.user.keyboard("{Escape}");
-      await t.view.user.press(t.view.getByText(/Allow once/u));
+      await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
       expect(t.control.answers).toEqual([["a1", "once"]]);
       expect(t.control.reviews).toEqual([undefined]);
     } finally {
@@ -146,7 +147,7 @@ describe("reviewing an edit change by change", () => {
   it("denies the whole edit from the review", async () => {
     const t = await reviewing();
     try {
-      await t.view.user.press(t.view.getByText(/Deny/u));
+      await t.view.user.press(t.view.getByRole("button", { name: /Deny/u }));
       expect(t.control.answers).toEqual([["a1", "deny"]]);
       expect(t.control.reviews).toEqual([undefined]);
     } finally {
