@@ -142,7 +142,7 @@ describe("onboarding starter and permissions", () => {
     await m.keys("{ArrowDown}");
     await forward(m, 3);
     release();
-    await until(m, "Starter General");
+    await until(m, "● General");
     expect(starts).toHaveBeenCalledTimes(1);
   });
 

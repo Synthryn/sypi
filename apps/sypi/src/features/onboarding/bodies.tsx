@@ -39,7 +39,7 @@ export function GrantsBody({
       ? granted.map((grant) => grant.selector)
       : flow.created.offer.selectors;
   const lines = permissionLines(selectors, on, {
-    inPath: text["grantsInPath"] ?? "",
+    inPath: text["grantsInFolder"] ?? "",
     elsewhere: text["grantsElsewhere"] ?? "",
     otherCommands: text["grantsOtherCommands"] ?? "",
   });

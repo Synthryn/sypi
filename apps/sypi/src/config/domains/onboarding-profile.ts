@@ -139,7 +139,7 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
   ],
   grantsNever: ["Never runs line", "Never runs: {list}", "Tools switched off; {list} names them."],
   grantsNothing: ["Nothing word", "nothing", "Fills a line that lists nothing."],
-  grantsInPath: [
+  grantsInFolder: [
     "Tools in a folder",
     "{tools} in {path}",
     "Tools allowed in one folder only; {tools} and {path} are filled in.",
