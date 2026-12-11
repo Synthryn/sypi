@@ -44,7 +44,7 @@ describe("the model settings at 45 columns", () => {
   it("says none, not an empty brace, for a table with nothing in it", async () => {
     const m = await mountSettings({}, [], { columns: 45, rows: 40 });
     await m.open("models.fallbackChains");
-    expect(m.frame()).toMatch(/Role and model fallbacks\s+none/u);
+    expect(m.frame()).toMatch(/❯ Role and model fallbacks\s+▐none▌/u);
   });
 
   it("lists the memory and commit roles with the others", async () => {
