@@ -121,6 +121,22 @@ describe("the header", () => {
     }
   });
 
+  it("leaves the app's name out of the header when nothing is set", async () => {
+    const t = await mount();
+    try {
+      t.configStore.set(() => testConfig());
+      await t.settle();
+      const row = t.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Review work"));
+      expect(row).toContain("gpt-6.1-sol");
+      expect(row).not.toContain("SyPi");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("shows the title and the mark only while their settings are on", async () => {
     const t = await mount();
     try {
