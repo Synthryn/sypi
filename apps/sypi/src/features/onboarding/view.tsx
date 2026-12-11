@@ -230,10 +230,13 @@ export function OnboardingView({
   };
   // Once something is picked, Next previews it: the import is one step, not a second button.
   const previewing = importing && flow.preview === undefined && flow.picked.length > 0;
-  const backLabel = step > 0 ? (text["back"] ?? "") : undefined;
-  const skipLabel = text[phone || importing ? "skip" : "skipKeyed"] ?? "";
-  const nextLabel =
-    (previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ?? "";
+  // An open preview asks one question, so its Confirm and Cancel are the only buttons in reach.
+  const deciding = importing && flow.preview !== undefined;
+  const backLabel = step > 0 && !deciding ? (text["back"] ?? "") : undefined;
+  const skipLabel = deciding ? undefined : (text[phone || importing ? "skip" : "skipKeyed"] ?? "");
+  const nextLabel = deciding
+    ? undefined
+    : ((previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ?? "");
   // The hints get what the buttons leave of the row, so they drop a hint rather than cut one.
   const hintRoom =
     cardColumns -
@@ -365,18 +368,22 @@ export function OnboardingView({
             <div className="flex flex-row flex-1 min-w-0 justify-center">
               {hinted && <HintLine hints={hints} width={hintRoom} />}
             </div>
-            <Btn
-              testId="onboarding-skip"
-              variant="quiet"
-              label={skipLabel}
-              onPress={() => page.skipStep()}
-            />
-            <Btn
-              testId="onboarding-next"
-              variant={signInFirst ? "secondary" : "primary"}
-              label={nextLabel}
-              onPress={() => void (previewing ? page.previewImport() : page.next())}
-            />
+            {skipLabel !== undefined && (
+              <Btn
+                testId="onboarding-skip"
+                variant="quiet"
+                label={skipLabel}
+                onPress={() => page.skipStep()}
+              />
+            )}
+            {nextLabel !== undefined && (
+              <Btn
+                testId="onboarding-next"
+                variant={signInFirst ? "secondary" : "primary"}
+                label={nextLabel}
+                onPress={() => void (previewing ? page.previewImport() : page.next())}
+              />
+            )}
           </div>
         </Card>
       </div>

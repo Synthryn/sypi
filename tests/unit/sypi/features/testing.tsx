@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from "react";
-import { ThemeProvider } from "sytui";
+import { type FocusManager, ThemeProvider, useFocusManager } from "sytui";
 import { render } from "sytui/testing";
 import {
   createActionRegistry,
@@ -63,6 +63,12 @@ export async function mountFeature(
   if (base === undefined) throw new Error("theme missing");
   const theme = applyOverrides(base, {});
 
+  let focus: FocusManager | undefined;
+  function FocusProbe(): null {
+    focus = useFocusManager();
+    return null;
+  }
+
   function Harness(): ReactElement {
     const current = useStore(config, (value) => value);
     // Stable like the app's own: a fresh object per render would redraw every consumer of the context.
@@ -81,6 +87,7 @@ export async function mountFeature(
                   <Slot key={id} id={id} />
                 ))}
                 {options.shellRows === true && <span>STATUS</span>}
+                <FocusProbe />
               </div>
             </EnvironmentProvider>
           </UiModeProvider>
@@ -103,7 +110,9 @@ export async function mountFeature(
   };
   /** Resolves once a render that sees every store update made so far has been drawn. */
   const settle = () => view.rerender(<Harness />);
-  return { view, slots, client, app, config, actions, emit, settle };
+  /** The cells of the element holding focus, null when nothing does. */
+  const focused = () => focus?.getFocused()?.getRect() ?? null;
+  return { view, slots, client, app, config, actions, emit, settle, focused };
 }
 
 export const configWith = (values: Values): SypiConfig => testConfig(values);

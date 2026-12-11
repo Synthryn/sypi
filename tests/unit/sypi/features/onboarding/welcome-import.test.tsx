@@ -194,6 +194,29 @@ describe("onboarding import: a tree of what other tools left", () => {
     expect(m.admin.transfer.imported[0]?.view.document.instructions.text).toBe("Be kind.");
   });
 
+  it("an open preview offers only Confirm and Cancel, and Tab stops only on buttons you can see", async () => {
+    const m = await mount();
+    await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
+    await m.keys("{Enter}");
+    await until(m, "Nothing committed");
+    for (const gone of ["Back", "Skip", "Next"]) expect(m.frame()).not.toContain(gone);
+    const stops: string[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      await m.keys("{Tab}");
+      const at = m.focused();
+      const middle = at === null ? "" : (m.frame().split("\n")[at.row + (at.height >> 1)] ?? "");
+      stops.push(
+        at === null
+          ? ""
+          : middle
+              .slice(at.column, at.column + at.width)
+              .replaceAll(/[\u2590\u258c\s]+/gu, " ")
+              .trim(),
+      );
+    }
+    expect(stops).toEqual(["\u2715", "Confirm import", "Cancel import", "\u2715"]);
+  });
+
   it("a refused preview keeps its reason on screen, writes nothing, and keeps the picks", async () => {
     const m = await mount();
     m.admin.transfer.previewItems = () =>
