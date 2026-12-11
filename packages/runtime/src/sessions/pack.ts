@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { isSecretFile } from "../redaction/secret-files.ts";
 import type { Redactor } from "../redaction/redactor.ts";
+import { decodeToolCard } from "../storage/conversation.ts";
 import type { PackedRecord, PackedSubmission } from "../storage/session-pack.ts";
 import { storedAttachments } from "./stored-attachments.ts";
 
@@ -13,7 +14,9 @@ import { storedAttachments } from "./stored-attachments.ts";
  * no credential, account, provider state or id of its source's runtime.
  */
 export const PACK_FORMAT = "sypi-session-pack";
-export const PACK_VERSION = 1;
+export const PACK_VERSION = 2;
+/** Version 1 folded each turn's tool rounds into one assistant message; it still opens. */
+const FOLDED_VERSION = 1;
 
 /** Paths whose content never enters a pack, besides the user's own secret-file globs. */
 export const CREDENTIAL_GLOBS: readonly string[] = [
@@ -255,16 +258,6 @@ const physical = (path: string): string => {
   }
 };
 
-/** What a tool call and its result said, as text any provider can read. */
-function toolResultText(json: unknown): string {
-  // A read image's bytes are not text; the note that it was read stays.
-  const shown =
-    isRecord(json) && json["operation"] === "read-image"
-      ? Object.fromEntries(Object.entries(json).filter(([key]) => key !== "data"))
-      : json;
-  return `[tool result] ${JSON.stringify(shown)}`;
-}
-
 export function buildPack(input: BuildPackInput): BuiltPack {
   const { redactor } = input;
   const attached = referencedPaths(input.submissions);
@@ -278,10 +271,11 @@ export function buildPack(input: BuildPackInput): BuiltPack {
       );
     }),
   );
-  const masked: PackedSubmission[] = input.submissions.map(({ records }) => {
-    // Tool calls and results are provider-specific and cannot be replayed from a pack, so a turn
-    // keeps what they said as one assistant message that continues on any provider.
-    const turn: { record: PackedRecord; texts: string[] }[] = [];
+  const masked: PackedSubmission[] = input.submissions.map(({ records, cards }) => {
+    // Every round is kept, so the copy draws as the source did. A tool result carries the card
+    // its call showed in place of the provider's private call state, which stays with the
+    // account that made it, as do signatures and encrypted reasoning.
+    const kept: PackedRecord[] = [];
     for (const record of records) {
       let json: unknown;
       try {
@@ -299,38 +293,33 @@ export function buildPack(input: BuildPackInput): BuiltPack {
         json = typeof json === "string" ? hidden : { ...(json as object), text: hidden };
       }
       // A tool result that read or wrote a credential file keeps nothing of it.
-      if (
+      const secret =
         record.kind === "tool-result" &&
-        resultPaths(record.contentJson).some((path) => refused.has(path))
-      )
-        json = { omitted: OMITTED };
+        resultPaths(record.contentJson).some((path) => refused.has(path));
+      if (secret) json = { omitted: OMITTED };
       json = maskStrings(redactor, json);
-      if (record.kind === "user-message") {
-        turn.push({
-          record: { ...record, contentJson: JSON.stringify(json), opaqueJson: null },
-          texts: [],
-        });
-        continue;
-      }
-      const last = turn.at(-1);
-      const words =
-        record.kind === "tool-result"
-          ? toolResultText(json)
-          : isRecord(json) && typeof json["text"] === "string"
-            ? json["text"]
-            : "";
-      if (last?.record.kind === "assistant-message") last.texts.push(words);
-      else if (record.kind === "assistant-message")
-        // Provider-private state (signatures, encrypted reasoning) stays with the account that made it.
-        turn.push({ record: { ...record, opaqueJson: null }, texts: [words] });
+      const card =
+        record.kind === "tool-result" && record.effectId !== null
+          ? cards?.get(record.effectId)
+          : undefined;
+      kept.push({
+        ...record,
+        contentJson: JSON.stringify(json),
+        // A card needs a provider beside it to be stored; a result made without one names none.
+        providerId:
+          card === undefined || record.providerId !== null ? record.providerId : "imported",
+        opaqueJson:
+          card === undefined
+            ? null
+            : JSON.stringify(
+                maskStrings(
+                  redactor,
+                  secret ? { status: card.status, tool: card.tool, content: OMITTED } : card,
+                ),
+              ),
+      });
     }
-    return {
-      records: turn.flatMap(({ record, texts }) => {
-        if (record.kind === "user-message") return [record];
-        const text = texts.filter((part) => part !== "").join("\n\n");
-        return text === "" ? [] : [{ ...record, contentJson: JSON.stringify({ text }) }];
-      }),
-    };
+    return { records: kept };
   });
   const session = Buffer.from(JSON.stringify({ submissions: masked }), "utf8");
 
@@ -424,7 +413,7 @@ export interface ReadPack {
   readonly files: ReadonlyMap<string, Buffer>;
 }
 
-const KINDS = new Set(["user-message", "assistant-message"]);
+const KINDS = new Set(["user-message", "assistant-message", "tool-result"]);
 const bounded = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= max;
 
@@ -434,26 +423,50 @@ function safeRelative(path: string): boolean {
   return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
-function parseRecord(value: unknown): PackedRecord {
+function parseRecord(value: unknown, version: number): PackedRecord {
   if (!isRecord(value) || !KINDS.has(String(value["kind"]))) throw new Error("a record is damaged");
   const kind = value["kind"] as PackedRecord["kind"];
-  const { recordId, effectId, contentJson, providerId } = value;
-  if (!bounded(recordId, 256) || typeof contentJson !== "string" || effectId !== null)
+  const { recordId, effectId, contentJson, providerId, opaqueJson } = value;
+  const result = kind === "tool-result";
+  if (
+    !bounded(recordId, 256) ||
+    typeof contentJson !== "string" ||
+    (result ? version === FOLDED_VERSION || !bounded(effectId, 256) : effectId !== null)
+  )
     throw new Error("a record is damaged");
   try {
     JSON.parse(contentJson);
   } catch {
     throw new Error("a record is damaged");
   }
-  if (kind === "assistant-message" ? !bounded(providerId, 256) : providerId !== null)
+  if (
+    kind === "assistant-message"
+      ? !bounded(providerId, 256)
+      : kind === "user-message"
+        ? providerId !== null
+        : providerId !== null && !bounded(providerId, 256)
+  )
     throw new Error("a record is damaged");
+  // Only a tool result carries anything in the provider slot: its card, never provider state.
+  let card: string | null = null;
+  if (result && opaqueJson !== null && opaqueJson !== undefined) {
+    let parsed: unknown;
+    try {
+      parsed = typeof opaqueJson === "string" ? JSON.parse(opaqueJson) : undefined;
+    } catch {
+      parsed = undefined;
+    }
+    if (providerId === null || decodeToolCard(parsed) === undefined)
+      throw new Error("a record is damaged");
+    card = opaqueJson as string;
+  }
   return {
     recordId,
     kind,
-    effectId: null,
+    effectId: result ? (effectId as string) : null,
     contentJson,
     providerId: providerId as string | null,
-    opaqueJson: null,
+    opaqueJson: card,
   };
 }
 
@@ -474,7 +487,8 @@ export function readPack(bytes: Uint8Array, maxBytes: number): ReadPack {
   }
   if (!isRecord(manifest) || manifest["format"] !== PACK_FORMAT)
     throw new Error("this is not a session pack");
-  if (manifest["version"] !== PACK_VERSION)
+  const version = manifest["version"];
+  if (version !== PACK_VERSION && version !== FOLDED_VERSION)
     throw new Error("this pack was made by a newer SyPi; update to open it");
   if (
     !bounded(manifest["sourceSessionId"], 256) ||
@@ -520,7 +534,7 @@ export function readPack(bytes: Uint8Array, maxBytes: number): ReadPack {
   const submissions = (session["submissions"] as unknown[]).map((turn): PackedSubmission => {
     if (!isRecord(turn) || !Array.isArray(turn["records"]) || turn["records"].length === 0)
       throw new Error("a turn is damaged");
-    const records = (turn["records"] as unknown[]).map(parseRecord);
+    const records = (turn["records"] as unknown[]).map((record) => parseRecord(record, version));
     if (new Set(records.map((record) => record.recordId)).size !== records.length)
       throw new Error("a turn repeats a record");
     if (!records.some((record) => record.kind === "user-message"))

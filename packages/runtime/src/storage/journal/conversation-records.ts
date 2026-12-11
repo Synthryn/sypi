@@ -1,6 +1,8 @@
 import {
   decodeAssistantText,
+  decodeToolCard,
   conversationSegmentLimit,
+  IMPORTED_BINDING,
   type ConversationSegment,
   type ConversationScope,
   type ConversationWrite,
@@ -179,7 +181,8 @@ export function readConversationSegments(
   if (!conversationSubmission(database, scope) || !findSubmission(database, scope)) return [];
   const rows = database
     .prepare(
-      `SELECT sequence, kind, effect_id, content_json FROM conversation_records_v1
+      `SELECT sequence, kind, effect_id, content_json, account_binding_id, opaque_json
+     FROM conversation_records_v1
      WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
        AND submission_id = ? AND profile_id = ? AND kind IN ('assistant-message', 'tool-result')
      ORDER BY length(sequence) DESC, sequence DESC LIMIT ?`,
@@ -189,12 +192,23 @@ export function readConversationSegments(
     readonly kind: "assistant-message" | "tool-result";
     readonly effect_id: string | null;
     readonly content_json: string;
+    readonly account_binding_id: string | null;
+    readonly opaque_json: string | null;
   }[];
   const segments: ConversationSegment[] = [];
   for (const row of rows.toReversed()) {
     if (row.kind === "tool-result") {
-      if (row.effect_id !== null)
-        segments.push({ sequence: row.sequence, kind: "tool-result", effectId: row.effect_id });
+      if (row.effect_id === null) continue;
+      const card =
+        row.account_binding_id === IMPORTED_BINDING && row.opaque_json !== null
+          ? decodeToolCard(JSON.parse(row.opaque_json))
+          : undefined;
+      segments.push({
+        sequence: row.sequence,
+        kind: "tool-result",
+        effectId: row.effect_id,
+        ...(card === undefined ? {} : { card }),
+      });
       continue;
     }
     const text = decodeAssistantText(row.content_json);

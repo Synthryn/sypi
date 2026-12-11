@@ -111,6 +111,7 @@ export async function handleSessionCatalogRequest(
         return rpcError(call, -32602, "invalid session pack request");
       const deps: PackDeps = {
         journal: ctx.journal,
+        toolCards: ctx.toolCards,
         views,
         redactor: ctx.redactor,
         stateDirectory,

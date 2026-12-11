@@ -11,6 +11,7 @@ import {
 } from "../../../../protocol/src/event-contract.ts";
 import type { ControlValue } from "../../../../protocol/src/session-contract.ts";
 import type { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
+import type { ToolCard } from "../../storage/conversation.ts";
 import type { ConversationScope, JournalDiscoveryBatch } from "../../storage/journal.ts";
 import type { SessionViewStore } from "../../storage/session-views.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
@@ -36,6 +37,7 @@ import type { RuntimeContext } from "./context.ts";
 
 export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void> {
   ctx.childEntries = childEntries;
+  ctx.toolCards = toolCards;
   ctx.refreshAssistantWindow = refreshAssistantWindow;
   ctx.refreshRunningWindow = refreshRunningWindow;
   ctx.snapshotFor = snapshotFor;
@@ -230,7 +232,49 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         profileId: scope.profileId,
       }),
     ]);
-    return interleaveRounds(scope.submissionId, tools, segments, MAX_HISTORY_TEXT, dropClosing);
+    return interleaveRounds(
+      scope.submissionId,
+      tools,
+      segments,
+      MAX_HISTORY_TEXT,
+      dropClosing,
+      (effectId, card): PrivateRuntimeSnapshot["transcript"][number] => ({
+        id: `tool-${scope.submissionId}-${effectId}`,
+        kind: "tool",
+        status: card.status,
+        title: effectId,
+        content: card.content,
+        ...(card.tool === undefined ? {} : { tool: card.tool }),
+        ...(card.input === undefined ? {} : { input: card.input }),
+        ...(card.exitCode === undefined ? {} : { exitCode: card.exitCode }),
+      }),
+    );
+  }
+  /** The cards a submission's tool calls show, by effect id: what a pack carries in their place. */
+  async function toolCards(scope: ConversationScope): Promise<ReadonlyMap<string, ToolCard>> {
+    const [tools, segments] = await Promise.all([
+      toolEntries(scope),
+      ctx.journal.conversation.readSegments({
+        identity: scope.identity,
+        clientId: scope.clientId,
+        submissionId: scope.submissionId,
+        profileId: scope.profileId,
+      }),
+    ]);
+    const cards = new Map<string, ToolCard>();
+    for (const segment of segments)
+      if (segment.kind === "tool-result" && segment.card !== undefined)
+        cards.set(segment.effectId, segment.card);
+    for (const tool of tools)
+      if (tool.kind === "tool" && tool.original !== undefined)
+        cards.set(tool.original.effectId, {
+          status: tool.status === "running" ? "unknown" : tool.status,
+          content: tool.content,
+          ...(tool.tool === undefined ? {} : { tool: tool.tool }),
+          ...(tool.input === undefined ? {} : { input: tool.input }),
+          ...(tool.exitCode === undefined ? {} : { exitCode: tool.exitCode }),
+        });
+    return cards;
   }
   async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -465,7 +509,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             jobs: jobs.map((job) => ({
               ...job,
               tail: job.tail.slice(-MAX_ACTIVITY_TEXT),
-            })) as unknown as readonly ControlValue[],
+            })),
           }),
       // Saved publications have their own bound and cannot evict the conversation window.
       transcript: [

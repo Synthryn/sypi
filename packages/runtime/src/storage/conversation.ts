@@ -57,10 +57,48 @@ export interface ConversationRequestCut extends ConversationRequestCutInput {
   readonly checkpoint?: CompactionCheckpoint;
 }
 
+/** Stands where an imported record's account binding was: a pack never carries an account. */
+export const IMPORTED_BINDING = "imported-pack";
+
+/**
+ * What a tool call's card showed, kept with an imported tool result (in its provider-state slot,
+ * which no provider reads under {@link IMPORTED_BINDING}) so the copy draws as the source did
+ * without an effect receipt that anything could replay.
+ */
+export interface ToolCard {
+  readonly status: "completed" | "failed" | "cancelled" | "unknown";
+  readonly content: string;
+  readonly tool?: string;
+  readonly input?: string;
+  readonly exitCode?: number;
+}
+
+const CARD_STATUSES = new Set(["completed", "failed", "cancelled", "unknown"]);
+
+/** `value` as a tool card, or undefined when it is not exactly one. */
+export function decodeToolCard(value: unknown): ToolCard | undefined {
+  if (
+    !exactKeys(value, ["status", "content"], ["tool", "input", "exitCode"]) ||
+    !CARD_STATUSES.has(value["status"] as string) ||
+    typeof value["content"] !== "string" ||
+    (value["tool"] !== undefined && typeof value["tool"] !== "string") ||
+    (value["input"] !== undefined && typeof value["input"] !== "string") ||
+    (value["exitCode"] !== undefined && !Number.isSafeInteger(value["exitCode"]))
+  )
+    return undefined;
+  return value as unknown as ToolCard;
+}
+
 /** What a transcript shows of a submission's rounds, in the order they were recorded. */
 export type ConversationSegment =
   | { readonly sequence: string; readonly kind: "assistant-message"; readonly text: string }
-  | { readonly sequence: string; readonly kind: "tool-result"; readonly effectId: string };
+  | {
+      readonly sequence: string;
+      readonly kind: "tool-result";
+      readonly effectId: string;
+      /** An imported call's card: the call itself never ran here. */
+      readonly card?: ToolCard;
+    };
 
 /** The most records one submission's segment read returns (the latest ones), bounding what a transcript carries. */
 export const conversationSegmentLimit = 512;
@@ -367,12 +405,82 @@ export function decodeConversationRecord(record: StoredConversationRecord): Conv
   });
 }
 
+/** What a tool call and its result said, as text any provider can read. */
+export function toolResultText(content: unknown): string {
+  // A read image's bytes are not text; the note that it was read stays.
+  const shown =
+    isPlainObject(content) && content["operation"] === "read-image"
+      ? Object.fromEntries(Object.entries(content).filter(([key]) => key !== "data"))
+      : content;
+  return `[tool result] ${JSON.stringify(shown)}`;
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const imported = (record: ConversationRecord): boolean =>
+  record.kind !== "user-message" && record.provider?.accountBindingId === IMPORTED_BINDING;
+
+/**
+ * An imported turn's tool calls belong to an account this runtime never had, so a request sees
+ * each run of its rounds as one assistant message (the words, then each result as text) that
+ * any provider can continue from. The stored records, and so the transcript, keep every round.
+ */
+function foldImported(records: readonly ConversationRecord[]): readonly ConversationRecord[] {
+  if (!records.some((record) => record.kind === "tool-result" && imported(record))) return records;
+  const folded: ConversationRecord[] = [];
+  let run: ConversationRecord[] = [];
+  const flush = (): void => {
+    const first = run[0];
+    if (first?.provider !== undefined) {
+      const text = run
+        .map((record) =>
+          record.kind === "tool-result"
+            ? toolResultText(record.content)
+            : isPlainObject(record.content) && typeof record.content["text"] === "string"
+              ? record.content["text"]
+              : "",
+        )
+        .filter((part) => part !== "")
+        .join("\n\n");
+      folded.push(
+        freezeTree({
+          identity: first.identity,
+          clientId: first.clientId,
+          submissionId: first.submissionId,
+          profileId: first.profileId,
+          recordId: first.recordId,
+          kind: "assistant-message",
+          sequence: first.sequence,
+          content: { text },
+          provider: {
+            providerId: first.provider.providerId,
+            accountBindingId: IMPORTED_BINDING,
+          },
+        }),
+      );
+    }
+    run = [];
+  };
+  for (const record of records) {
+    if (imported(record) && (run.length === 0 || run[0]?.submissionId === record.submissionId))
+      run.push(record);
+    else {
+      flush();
+      if (imported(record)) run.push(record);
+      else folded.push(record);
+    }
+  }
+  flush();
+  return folded;
+}
+
 export function decodeConversationCut(cut: StoredConversationCut): ConversationRequestCut {
   const limits = conversationCutLimits(cut.requestId);
   if (cut.records.length !== cut.recordSequences.length || cut.records.length > limits.records) {
     throw new Error("stored conversation request cut is incomplete");
   }
-  const records = cut.records.map(decodeConversationRecord);
+  const records = foldImported(cut.records.map(decodeConversationRecord));
   let bytes = 0;
   for (const record of cut.records) {
     bytes += Buffer.byteLength(record.contentJson);

@@ -1,4 +1,5 @@
 import type { UsagePoller } from "../usage-poller.ts";
+import type { ConversationScope, ToolCard } from "../../storage/conversation.ts";
 import type { McpClientPolicy } from "../../mcp/client-policy.ts";
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import type { PluginManifest } from "../../../../protocol/src/schemas/plugin-manifest.ts";
@@ -186,6 +187,7 @@ export interface RuntimeContext {
   consentPrompts: Map<AbortController, EventHistoryIdentity>;
   userShell: UserShellLog;
   childEntries: (childRunId: string) => Promise<PrivateRuntimeSnapshot["transcript"] | undefined>;
+  toolCards: (scope: ConversationScope) => Promise<ReadonlyMap<string, ToolCard>>;
   refreshAssistantWindow: (current: SessionContext) => Promise<void>;
   refreshRunningWindow: (current: SessionContext) => Promise<void>;
   snapshotFor: (

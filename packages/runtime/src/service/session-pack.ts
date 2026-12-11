@@ -5,12 +5,15 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import type { SessionPackResult, SessionUnpackResult } from "../../../protocol/src/session-pack.ts";
 import type { Redactor } from "../redaction/redactor.ts";
 import { buildPack, placeFiles, readPack } from "../sessions/pack.ts";
+import type { ConversationScope, ToolCard } from "../storage/conversation.ts";
 import type { PrivateJournal } from "../storage/journal.ts";
 import type { SessionViewStore } from "../storage/session-views.ts";
 import { finishFork } from "./session-fork.ts";
 
 export interface PackDeps {
   readonly journal: PrivateJournal;
+  /** What a stored turn's tool calls show, so the pack carries them as they were drawn. */
+  readonly toolCards: (scope: ConversationScope) => Promise<ReadonlyMap<string, ToolCard>>;
   readonly views: SessionViewStore;
   readonly redactor: Redactor;
   readonly stateDirectory: string;
@@ -44,7 +47,17 @@ export async function packSession(
     sourceSessionId: identity.sessionId,
     title: metadata?.title ?? null,
     profileName: deps.profileName(source.profileId ?? ""),
-    submissions: source.submissions,
+    submissions: await Promise.all(
+      source.submissions.map(async ({ clientId, submissionId, records }) => ({
+        records,
+        cards: await deps.toolCards({
+          identity,
+          clientId,
+          submissionId,
+          profileId: request.profileId,
+        }),
+      })),
+    ),
     redactor: deps.redactor,
     workspace: deps.workspace,
     privateRoots: [deps.stateDirectory, ...request.privateRoots],

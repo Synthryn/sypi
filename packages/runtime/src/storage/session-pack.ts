@@ -2,14 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
-import { decodeAssistantText } from "./conversation.ts";
+import { decodeAssistantText, IMPORTED_BINDING, type ToolCard } from "./conversation.ts";
 import { recordSessionHome } from "./session-home.ts";
 
 /**
  * Session packs: the stored conversation of one session leaves the journal as plain rows
  * (`readPackSource`) and an imported pack enters it as a new session (`importConversation`).
- * Like a fork, only conversation text is stored: no effect receipts, no stored originals, so
- * nothing the source did is ever replayed.
+ * Every round comes along, each tool result with the card its call showed, but like a fork no
+ * effect receipt or stored original does, so nothing the source did is ever replayed.
  */
 export interface PackedRecord {
   readonly recordId: string;
@@ -24,16 +24,22 @@ export interface PackedRecord {
 /** One completed turn; a pack carries no submission, client or sequence ids of its source. */
 export interface PackedSubmission {
   readonly records: readonly PackedRecord[];
+  /** The cards of the turn's tool calls by effect id, as its transcript drew them; packing only. */
+  readonly cards?: ReadonlyMap<string, ToolCard>;
+}
+
+/** A stored turn, with the ids its tool cards are read under. */
+export interface SourceSubmission extends PackedSubmission {
+  readonly clientId: string;
+  readonly submissionId: string;
 }
 
 export interface PackSource {
   readonly profileId: string | null;
-  readonly submissions: readonly PackedSubmission[];
+  readonly submissions: readonly SourceSubmission[];
 }
 
 const IMPORT_PREFIX = "import:";
-/** Stands where the source's account binding was: a pack never carries an account. */
-const IMPORTED_BINDING = "imported-pack";
 
 interface SubmissionRow {
   readonly client_id: string;
@@ -76,6 +82,8 @@ export function readPackSource(
   return {
     profileId: rows[0]?.profile_id ?? null,
     submissions: rows.map((row) => ({
+      clientId: row.client_id,
+      submissionId: row.submission_id,
       records: (
         records.all(
           runtimeId,
@@ -239,7 +247,8 @@ export function importConversation(
           record.contentJson,
           provider,
           provider === null ? null : IMPORTED_BINDING,
-          record.opaqueJson,
+          // Provider state never crosses accounts; a tool result's slot holds only its card.
+          provider !== null && record.kind === "tool-result" ? record.opaqueJson : null,
         );
     }
     const assistant = submission.records.findLast((record) => record.kind === "assistant-message");

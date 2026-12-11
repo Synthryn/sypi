@@ -148,7 +148,7 @@ const build = (workspace: string, submissions: PackedSubmission[]) =>
     now: new Date(0),
   });
 
-it("keeps a tool turn as plain assistant text that reads back and imports", async () => {
+it("keeps a tool turn's rounds and card, without provider state or secrets, and imports it", async () => {
   const withTool: PackedSubmission = {
     records: [
       ...turn("run it", "").records.slice(0, 1),
@@ -169,17 +169,27 @@ it("keeps a tool turn as plain assistant text that reads back and imports", asyn
         opaqueJson: '{"call":"private"}',
       },
     ],
+    cards: new Map([
+      ["effect-1", { status: "completed", tool: "read", input: "a.ts", content: `key ${KEY}` }],
+    ]),
   };
   const built = build(mkdtempSync(join(tmpdir(), "sypi-pack-")), [withTool]);
+  const text = built.bytes.toString("latin1");
+  expect(text).not.toContain("private");
+  expect(text).not.toContain(KEY);
   const back = readPack(built.bytes, 1_000_000);
   const records = back.submissions[0]?.records ?? [];
-  expect(records.map((record) => record.kind)).toEqual(["user-message", "assistant-message"]);
-  expect(records.every((record) => record.effectId === null && record.opaqueJson === null)).toBe(
-    true,
-  );
-  expect(records[1]?.contentJson).toContain("tool output");
-  expect(records[1]?.contentJson).toContain("calling");
-  expect(built.bytes.toString("latin1")).not.toContain("private");
+  expect(records.map((record) => [record.kind, record.effectId])).toEqual([
+    ["user-message", null],
+    ["assistant-message", null],
+    ["tool-result", "effect-1"],
+  ]);
+  expect(records[1]?.opaqueJson).toBeNull();
+  expect(JSON.parse(records[2]?.opaqueJson ?? "null")).toMatchObject({
+    status: "completed",
+    tool: "read",
+    input: "a.ts",
+  });
   const f = await recordedServiceFixture("pack-tool", "client.session.fork");
   try {
     const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
@@ -208,6 +218,11 @@ const record = (recordId: string, kind: PackedRecord["kind"], text: string): Pac
   opaqueJson: null,
 });
 
+const shape = (submissions: readonly PackedSubmission[]) =>
+  submissions.map((one) =>
+    one.records.map((r) => [r.kind, r.recordId, r.effectId, JSON.parse(r.contentJson)]),
+  );
+
 it("round-trips a session of tool turns: every turn and every word comes back after import", async () => {
   // Shaped like four `chain 1` runs: 16 records, each turn an answer, a tool result and a closing answer.
   const turns: PackedSubmission[] = [1, 2, 3, 4].map((n) => ({
@@ -234,18 +249,8 @@ it("round-trips a session of tool turns: every turn and every word comes back af
       { ...f.identity, sessionId: "round-trip" },
       profileId,
     );
-    // Tool calls cannot be replayed on another provider, so each turn reads back as the question
-    // and one answer holding everything the turn said.
-    expect(stored.submissions.map((one) => one.records.map((r) => r.kind))).toEqual(
-      turns.map(() => ["user-message", "assistant-message"]),
-    );
-    stored.submissions.forEach((one, index) => {
-      const n = index + 1;
-      expect(JSON.parse(one.records[0]?.contentJson ?? "{}")).toEqual({ text: `chain ${n}` });
-      const answer = one.records[1]?.contentJson ?? "";
-      for (const words of [`Step ${n} of 4.`, `found ${n}`, `Chain ${n} finished.`])
-        expect(answer).toContain(words);
-    });
+    // Every round comes back as it was packed, in order.
+    expect(shape(stored.submissions)).toEqual(shape(turns));
   } finally {
     await f.close();
   }
@@ -339,4 +344,49 @@ it("refuses packs whose files escape, collide or are unlisted, and reads a sound
   expect(() => read(["A.txt", "a.txt"], { "files/A.txt": "x", "files/a.txt": "x" })).toThrow(
     /twice/,
   );
+});
+
+it("still imports a pack of the first version, whose tool rounds were folded into the answer", async () => {
+  const base = build(mkdtempSync(join(tmpdir(), "sypi-pack-")), [turn("q", "a")]).bytes;
+  const parts = readTar(base, { entries: 10, bytes: 1_000_000 });
+  const manifest = JSON.parse((parts.get("manifest.json") as Buffer).toString());
+  const folded = (records: PackedRecord[]) => {
+    const session = Buffer.from(JSON.stringify({ submissions: [{ records }] }));
+    const sessionSha256 = createHash("sha256").update(session).digest("hex");
+    return Buffer.concat([
+      ...tarEntry(
+        "manifest.json",
+        Buffer.from(JSON.stringify({ ...manifest, version: 1, sessionSha256 })),
+        0,
+      ),
+      ...tarEntry("session.json", session, 0),
+      tarEnd(),
+    ]);
+  };
+  const answer = record("a", "assistant-message", 'Step 1.\n\n[tool result] {"content":"found"}');
+  const back = readPack(folded([record("u", "user-message", "chain 1"), answer]), 1_000_000);
+  // A first-version pack never held a tool result; one that claims to is damaged.
+  expect(() => readPack(folded([record("r", "tool-result", "x")]), 1_000_000)).toThrow(/damaged/);
+  const f = await recordedServiceFixture("pack-v1", "client.session.fork");
+  try {
+    const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
+    await f.journal.importSessionPack({
+      identity: f.identity,
+      clientId: "private-user",
+      targetProfileId: profileId,
+      targetSessionId: "old-pack",
+      sourceSessionId: "elsewhere",
+      submissions: back.submissions,
+    });
+    const stored = await f.journal.readSessionPack(
+      { ...f.identity, sessionId: "old-pack" },
+      profileId,
+    );
+    expect(stored.submissions[0]?.records.map((r) => [r.kind, r.contentJson])).toEqual([
+      ["user-message", JSON.stringify({ text: "chain 1" })],
+      ["assistant-message", answer.contentJson],
+    ]);
+  } finally {
+    await f.close();
+  }
 });
