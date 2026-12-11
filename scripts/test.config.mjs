@@ -244,6 +244,14 @@ function startNativeToolCollection() {
 
 if (NATIVE_TOOL_ROUTE && !globalThis[STARTUP_KEY]) startNativeToolCollection();
 
+// Code under test may catch a refusal and carry on, so each one is also recorded for the
+// harness, which fails the run on any.
+function refuse(reason, identity) {
+  const refusals = process.env["SYPI_SELECTED_REFUSALS"];
+  if (refusals) appendFileSync(refusals, `${JSON.stringify({ reason, identity })}\n`);
+  throw new Error(`${reason}: ${identity}`);
+}
+
 async function createSelectedConfig() {
   const configPath = process.env["SYPI_SELECTED_CONFIG"];
   const root = process.env["SYPI_SELECTED_ROOT"];
@@ -410,7 +418,7 @@ async function createSelectedConfig() {
         !runnerInput &&
         !preparedInputs.has(identity)
       ) {
-        throw new Error(`external input lacks reviewed prepared closure: ${identity}`);
+        refuse("external input lacks reviewed prepared closure", identity);
       }
     } else if (isBuiltin(id)) {
       identity = id.startsWith("node:") ? id : `node:${id}`;
@@ -447,7 +455,7 @@ async function createSelectedConfig() {
           !isAbsolute(resolved.id) &&
           !resolved.id.startsWith("file:")
         )
-          throw new Error(`external input has no prepared file identity: ${resolved.id}`);
+          refuse("external input has no prepared file identity", resolved.id);
         if (resolved?.id) recordModule(resolved.id, undefined, Boolean(resolved.external));
       }
       return null;

@@ -1183,6 +1183,54 @@ void test("requires reviewed external closure and fingerprints inner CommonJS in
   }
 });
 
+void test("fails the run when tested code catches an input guard refusal", async () => {
+  const dir = fixtureDirectory();
+  const file = join(dir, "caught.test.ts");
+  const packageDir = join(dir, "node_modules", "sypi-caught-input");
+  const entry = join(packageDir, "index.cjs");
+  const manifest = join(packageDir, "package.json");
+  const closure = join(dir, "external-inputs.json");
+  try {
+    await mkdir(packageDir, { recursive: true });
+    writeFileSync(manifest, '{"name":"sypi-caught-input","main":"index.cjs"}\n');
+    writeFileSync(entry, 'module.exports = "loaded";\n');
+    writeFileSync(
+      closure,
+      JSON.stringify(
+        [manifest, entry].map((id) => ({
+          id,
+          sha256: createHash("sha256").update(readFileSync(id)).digest("hex"),
+        })),
+      ),
+    );
+    // The test passes whether or not the import is refused, like product code that degrades.
+    writeFileSync(
+      file,
+      testSource(
+        `it("degrades when the input is unavailable", async () => { try { await import("sypi-caught-input"); } catch {} });`,
+      ),
+    );
+    const missing = await runHelper(["--files", file, "--deadline-ms", "20000"]);
+    assert.notEqual(missing.code, 0, missing.stdout + missing.stderr);
+    assert.match(
+      missing.stderr,
+      /input guard refused 1 external input\(s\).*external input lacks reviewed prepared closure: [^;]*sypi-caught-input[^;]*index\.cjs.*--external-inputs <file>.*SYPI_TEST_EXTERNAL_INPUTS/u,
+    );
+
+    const permitted = await runHelper([
+      "--files",
+      file,
+      "--external-inputs",
+      closure,
+      "--deadline-ms",
+      "20000",
+    ]);
+    assert.equal(permitted.code, 0, permitted.stdout + permitted.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test(
   "timeout refuses detached pipe-holding escape and preserves unrelated sentinel",
   { skip: process.platform === "win32" },

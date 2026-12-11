@@ -1055,6 +1055,7 @@ async function main() {
     const reportFile = join(tempDir, "vitest.json");
     const inputReceiptFile = join(tempDir, "inputs.jsonl");
     const preparedInputsFile = join(tempDir, "external-inputs.json");
+    const refusalsFile = join(tempDir, "refusals.jsonl");
     const nativeToolsFile = join(tempDir, "native-tools.json");
     writeFileSync(nativeToolsFile, JSON.stringify(nativeTools));
     writeFileSync(preparedInputsFile, JSON.stringify([...preparedInputs, ...nativeTools]));
@@ -1115,6 +1116,7 @@ async function main() {
           SYPI_SELECTED_REPORT: reportFile,
           SYPI_SELECTED_INPUTS: inputReceiptFile,
           SYPI_SELECTED_EXTERNAL_INPUTS: preparedInputsFile,
+          SYPI_SELECTED_REFUSALS: refusalsFile,
           SYPI_SELECTED_TEMP: tempDir,
           SYPI_TEST_STATE_DIR: join(tempDir, "state"),
           SYPI_OFFLINE: "1",
@@ -1168,6 +1170,22 @@ async function main() {
     for (const suite of report.testResults ?? []) {
       if (suite.message)
         console.error(`selected-test: collection failure: ${String(suite.message).slice(0, 4096)}`);
+    }
+    if (existsSync(refusalsFile)) {
+      const refused = [
+        ...new Set(
+          readFileSync(refusalsFile, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => {
+              const { reason, identity } = JSON.parse(line);
+              return `${reason}: ${identity}`;
+            }),
+        ),
+      ];
+      fail(
+        `input guard refused ${refused.length} external input(s), so these results are not evidence even where the code under test caught the refusal: ${refused.slice(0, 20).join("; ")}; supply the closure with --external-inputs <file> (check-changed passes SYPI_TEST_EXTERNAL_INPUTS)`,
+      );
     }
     let validationError;
     try {
