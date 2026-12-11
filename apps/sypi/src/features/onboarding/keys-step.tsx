@@ -1,8 +1,10 @@
 import type { ReactElement } from "react";
+import { sendableKeys } from "../../actions/legacy-keys.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
 import { chordLabel } from "../cheatsheet/model.ts";
+import { useEnhancedKeys } from "../environment/host.ts";
 import type { OnboardingPage } from "./page.ts";
 import { Panel } from "./parts.tsx";
 
@@ -18,6 +20,7 @@ export function KeyBasics({
   readonly tight: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
+  const enhanced = useEnhancedKeys();
   const text = config.onboarding.text;
   const groups = page.keyGroups();
   const longest = Math.max(
@@ -33,24 +36,27 @@ export function KeyBasics({
             {group.title !== "" && (
               <span className={`text-subtle ${theme.typography.strong}`}>{group.title}</span>
             )}
-            {group.actions.map((action) => (
-              <div
-                key={action.id}
-                data-testid={`onboarding-key-${action.id}`}
-                className="flex flex-row items-center gap-2"
-              >
-                <span className="shrink-0 truncate text-ink" style={{ width: `${labelWidth}ch` }}>
-                  {action.title}
-                </span>
-                {action.keys[0] !== undefined ? (
-                  <Chip tone="info" text={chordLabel(action.keys[0])} />
-                ) : action.slash[0] !== undefined ? (
-                  <Chip tone="info" text={`${config.composer.slashPrefix}${action.slash[0]}`} />
-                ) : (
-                  <span className="text-subtle">{text["noKey"] ?? ""}</span>
-                )}
-              </div>
-            ))}
+            {group.actions.map((action) => {
+              const key = sendableKeys(action.keys, enhanced)[0];
+              return (
+                <div
+                  key={action.id}
+                  data-testid={`onboarding-key-${action.id}`}
+                  className="flex flex-row items-center gap-2"
+                >
+                  <span className="shrink-0 truncate text-ink" style={{ width: `${labelWidth}ch` }}>
+                    {action.title}
+                  </span>
+                  {key !== undefined ? (
+                    <Chip tone="info" text={chordLabel(key)} />
+                  ) : action.slash[0] !== undefined ? (
+                    <Chip tone="info" text={`${config.composer.slashPrefix}${action.slash[0]}`} />
+                  ) : (
+                    <span className="text-subtle">{text["noKey"] ?? ""}</span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ))}
         {text["keysMore"] !== "" && <span className="text-subtle">{text["keysMore"]}</span>}

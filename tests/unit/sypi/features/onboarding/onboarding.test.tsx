@@ -29,6 +29,9 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Key basics");
     expect(m.frame()).toContain("Command palette");
     expect(m.frame()).toContain("Ctrl+K");
+    // The test terminal has no enhanced key reporting: Settings shows the key it can send.
+    expect(m.frame()).toContain("Ctrl+S");
+    expect(m.frame()).not.toContain("Ctrl+,");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("You are set");
     expect(m.written()).not.toContain("done");
