@@ -1,4 +1,5 @@
 import { Markdown } from "sytui";
+import { PRESSED } from "../../ui/surfaces.tsx";
 import type { ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectBlock, selectMessage, selectSessionUi } from "../../state/selectors.ts";
@@ -29,7 +30,7 @@ export function thinkingBlock(client: ClientStore): (props: ThinkingProps) => Re
       <div className="flex flex-col">
         <button
           data-testid={`thinking-${blockId}`}
-          className={`flex flex-row gap-1 ${theme.typography.chrome} text-subtle`}
+          className={`flex flex-row gap-1 ${PRESSED} ${theme.typography.chrome} text-subtle`}
           onClick={() => client.toggleExpanded(sessionId, blockId)}
         >
           <span>{open ? t.thinkingOpenGlyph : t.thinkingClosedGlyph}</span>

@@ -252,6 +252,12 @@ function EdgeSide({
 /** The fill of a quiet row or control while it is held down: the kit's pressed shade of a quiet button. */
 export const PRESSED_FILL = "bg-raised";
 
+/**
+ * The held-down fill on a raised card or a selected row, whose own fill is `bg-raised`: the press sinks it
+ * to the page's layer, a step off the card on every theme (the selection tint is not, on the muted ones).
+ */
+export const PRESSED_ON_CARD_FILL = "bg-surface";
+
 /** Pointer handlers that report whether the box is held down, keeping any the caller passed. The box captures the pointer until release, so an up or a cancel always ends the press. */
 function usePressed(box: JSX.IntrinsicElements["div"]): {
   readonly pressed: boolean;

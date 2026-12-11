@@ -6,7 +6,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { OnCardProvider, useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
-import { Capped, LESS_ONE_CELL, PRESSED_FILL, Rounded } from "./rounded.tsx";
+import { Capped, LESS_ONE_CELL, PRESSED_FILL, PRESSED_ON_CARD_FILL, Rounded } from "./rounded.tsx";
 import { gap, px, py } from "./space.ts";
 
 /**
@@ -15,6 +15,9 @@ import { gap, px, py } from "./space.ts";
  * `data-[…]` ones belong to its components and never match a plain element.
  */
 export const PRESSED = `active:${PRESSED_FILL}`;
+
+/** `PRESSED` for a plain element on a raised card (a tool card, a `Card`) or a selected row, where the page's pressed fill is the card itself. */
+export const PRESSED_ON_CARD = `active:${PRESSED_ON_CARD_FILL}`;
 
 /** The states of a row that is itself the click surface (not a button): the selection tint under the pointer, a step on every ground, and the pressed fill while held. */
 export const ROW_SURFACE = `hover:bg-selected ${PRESSED}`;

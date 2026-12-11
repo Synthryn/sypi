@@ -52,8 +52,9 @@ function rowsOf(turns: readonly Turn[], ui: OutlineConfig): readonly Row[] {
 // Two cells per level under the request's number; text layout drops leading spaces, so padding.
 const INDENT = ["", "pl-2", "pl-4", "pl-6"] as const;
 
+// Held down, a row sinks a layer below its hover (the page's layer), so the press shows under the pointer.
 const ROW =
-  "flex flex-row items-center w-full gap-2 px-2 data-[hovered]:bg-surface data-[focus-visible]:bg-selected";
+  "flex flex-row items-center w-full gap-2 px-2 data-[hovered]:bg-surface data-[pressed]:bg-canvas data-[focus-visible]:bg-selected";
 
 function Picker({ client, open, reveal }: PickerProps): ReactElement {
   const { config, theme, actions } = useEnvironment();

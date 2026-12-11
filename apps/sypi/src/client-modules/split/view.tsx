@@ -69,7 +69,7 @@ function Divider({
       aria-label={settings.dividerLabel}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className="shrink-0 w-[1ch] bg-border hover:bg-accent focus-visible:bg-accent"
+      className="shrink-0 w-[1ch] bg-border hover:bg-accent active:bg-accent focus-visible:bg-accent"
     />
   );
 }

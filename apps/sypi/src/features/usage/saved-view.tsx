@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
+import { PRESSED, PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 import type { ReceiptsConfig } from "../../config/domains/receipts.ts";
 import type { SavedRequest } from "../../runtime/saved-requests.ts";
 import { useStore } from "../../state/store.ts";
@@ -52,7 +53,7 @@ function List({ page, state }: { readonly page: SavedRequests; readonly state: S
           <div
             key={request.submissionId}
             data-testid={`usage-request-${request.submissionId}`}
-            className={`flex flex-row gap-2 px-2 ${selected ? "bg-raised" : ""}`}
+            className={`flex flex-row gap-2 px-2 ${selected ? `bg-raised ${PRESSED_ON_CARD}` : PRESSED}`}
             onClick={() => {
               page.select(index - state.selected);
               void page.openReceipt();

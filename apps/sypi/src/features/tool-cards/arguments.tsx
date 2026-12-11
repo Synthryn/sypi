@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { CodeBlock } from "sytui";
+import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 
 /**
@@ -29,7 +30,7 @@ export function Arguments({
       {folded && (
         <button
           data-testid={"tool-arguments-toggle"}
-          className={`self-start text-accent ${theme.typography.chrome}`}
+          className={`self-start text-accent ${PRESSED_ON_CARD} ${theme.typography.chrome}`}
           onClick={() => setShown(!shown)}
         >
           {open ? t.openGlyph : t.closedGlyph} {open ? t.argumentsHide : t.argumentsShow}

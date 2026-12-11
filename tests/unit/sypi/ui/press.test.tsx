@@ -1,6 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
+import { contrast, flatten } from "../../../../apps/sypi/src/theme/color.ts";
+import { MINIMUM_LAYER_STEP } from "../../../../apps/sypi/src/theme/derive.ts";
+import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
+import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { Capped } from "../../../../apps/sypi/src/ui/rounded.tsx";
+import { PRESSED, PRESSED_ON_CARD } from "../../../../apps/sypi/src/ui/surfaces.tsx";
 import { mountKit } from "./testing.tsx";
 
 /** The round ends of a filled cell-route row; a quiet row at rest keeps their cells blank. */
@@ -42,6 +47,35 @@ describe("a pressed row", () => {
       expect(clicks).toBe(1);
     } finally {
       await t.view.unmount();
+    }
+  });
+});
+
+// `active:bg-<role>` names a theme colour; a pressed fill equal to the ground under it shows nothing.
+const fillOf = (classes: string, colors: Readonly<Record<string, string>>): string => {
+  const role = /active:bg-([a-z-]+)/u.exec(classes)?.[1] ?? "";
+  const color = colors[role];
+  if (color === undefined) throw new Error(`no colour for ${classes}`);
+  return color;
+};
+
+describe("the pressed fill of a plain click surface", () => {
+  it("stands a layer step off the page and off a raised card, on every theme", () => {
+    const themes = buildCatalog(builtinThemes()).themes;
+    expect(themes.length).toBeGreaterThan(1);
+    for (const theme of themes) {
+      const colors = theme.colors as Readonly<Record<string, string>>;
+      const { surface = "", raised = "", canvas = "" } = colors;
+      const page = flatten(surface, canvas);
+      const card = flatten(raised, page);
+      const onPage = flatten(fillOf(PRESSED, colors), page);
+      const onCard = flatten(fillOf(PRESSED_ON_CARD, colors), card);
+      expect(contrast(onPage, page), `${theme.id} on the page`).toBeGreaterThanOrEqual(
+        MINIMUM_LAYER_STEP,
+      );
+      expect(contrast(onCard, card), `${theme.id} on a card`).toBeGreaterThanOrEqual(
+        MINIMUM_LAYER_STEP,
+      );
     }
   });
 });

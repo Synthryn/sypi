@@ -18,6 +18,7 @@ import { filePathOf, kindOf, parseCall } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
+import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -119,7 +120,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     >
       <button
         data-testid={`tool-card-${toolCallId}`}
-        className="flex flex-col w-full"
+        className={`flex flex-col w-full ${PRESSED_ON_CARD}`}
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
         <div

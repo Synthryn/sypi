@@ -4,6 +4,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 import { Card } from "../ui.tsx";
 import { sameChanges, selectChanges, totalsOf } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -32,7 +33,7 @@ export function ChangesList({
       <Card>
         <button
           data-testid={"changes-summary"}
-          className={`${tall} text-left ${theme.typography.strong} text-ink`}
+          className={`${tall} text-left ${PRESSED_ON_CARD} ${theme.typography.strong} text-ink`}
           onClick={() => review?.()}
         >
           {fill(text.title, totalsOf(changes))}
@@ -41,7 +42,7 @@ export function ChangesList({
           <button
             data-testid={`changes-row-${testIdKey(change.path)}`}
             key={change.path}
-            className={`${tall} text-left text-subtle truncate`}
+            className={`${tall} text-left ${PRESSED_ON_CARD} text-subtle truncate`}
             onClick={() => review?.(change.path)}
           >
             {fill(text.row, { ...change })}
