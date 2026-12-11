@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { textOf } from "../../../../helpers/edge-text.ts";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "../../../../../apps/sypi/src/features/plugin-views/index.tsx";
@@ -242,7 +241,7 @@ describe("a form of a one-line and a multi-line field", () => {
       return sent;
     };
     await m.settle();
-    await m.view.user.press(m.view.getByText(textOf("Name")));
+    await m.view.user.press(m.view.getByText("Name"));
     await m.view.user.keyboard("ld-pad{Tab}{Tab}");
     await m.view.user.keyboard("line one");
     await m.settle();

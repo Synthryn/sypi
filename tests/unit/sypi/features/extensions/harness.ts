@@ -84,7 +84,7 @@ interface Scrollable {
 export async function framesWhileScrolling(
   view: Scrollable,
   settle: () => Promise<void>,
-  anchor: RegExp,
+  anchor: Parameters<Screen["getByText"]>[0],
   steps = 6,
 ): Promise<string> {
   const frames = [view.frame()];

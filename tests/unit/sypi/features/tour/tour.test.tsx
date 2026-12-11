@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { colOf, freshRoot, mountTour, rowOf } from "./harness.tsx";
-import { textOf } from "../../../../helpers/edge-text.ts";
 
 const TITLES = [
   "Welcome to SyPi",
@@ -58,9 +57,9 @@ describe("guided tour", () => {
     const t = await mountTour(freshRoot());
     await t.actions.run("tour.run");
     await t.settle();
-    await t.view.user.press(t.view.getByText(textOf("Next")));
+    await t.view.user.press(t.view.getByText("Next"));
     expect(t.frame()).toContain("2 of 10");
-    await t.view.user.press(t.view.getByText(textOf("Back")));
+    await t.view.user.press(t.view.getByText("Back"));
     expect(t.frame()).toContain("1 of 10");
     await t.view.user.press(t.view.getByText("Skip tour"));
     expect(t.frame()).not.toContain("1 of 10");

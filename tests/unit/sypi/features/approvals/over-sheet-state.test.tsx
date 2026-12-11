@@ -6,7 +6,6 @@ import { useStore } from "../../../../../apps/sypi/src/state/store.ts";
 import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
 import { Button } from "../../../../../apps/sypi/src/ui/button.tsx";
 import { COMMAND, EDIT, mount } from "./harness.tsx";
-import { textOf } from "../../../../helpers/edge-text.ts";
 
 const numbered = Array.from({ length: 30 }, (_, i) => `line ${i}`);
 const changed = numbered.map((line, i) => (i === 2 ? "TWO" : i === 14 ? "FOURTEEN" : line));
@@ -77,7 +76,7 @@ describe("the review across an open sheet", () => {
     try {
       sheet.open.set(true);
       await t.refresh();
-      await t.view.findByText(textOf("Probe"));
+      await t.view.findByText("Probe");
       await t.ask("a1", THREE);
       await t.view.findByText(/Change 1 of 3/u);
       await t.view.user.press(t.view.getByRole("button", { name: /Review as a whole/u }));
@@ -99,7 +98,7 @@ describe("keys while a card floats above a sheet", () => {
     try {
       sheet.open.set(true);
       await t.refresh();
-      await t.view.findByText(textOf("Probe"));
+      await t.view.findByText("Probe");
       await t.ask("a1", COMMAND);
       await t.view.user.keyboard("{Enter}");
       expect(t.control.answers).toEqual([]);
@@ -116,7 +115,7 @@ describe("keys while a card floats above a sheet", () => {
     try {
       sheet.open.set(true);
       await t.refresh();
-      await t.view.findByText(textOf("Probe"));
+      await t.view.findByText("Probe");
       await t.ask("a1", THREE);
       await t.view.findByText(/Change 1 of 3/u);
       const before = t.approvals.review.state.get();
@@ -145,7 +144,7 @@ describe("keys while a card floats above a sheet", () => {
     try {
       sheet.open.set(true);
       await t.refresh();
-      await t.view.findByText(textOf("Probe"));
+      await t.view.findByText("Probe");
       await t.ask("a1", THREE);
       await t.view.findByText(/Change 1 of 3/u);
       await t.view.user.keyboard("{Alt>}o{/Alt}");
@@ -166,7 +165,7 @@ describe("keys while a card floats above a sheet", () => {
     try {
       sheet.open.set(true);
       await t.refresh();
-      await t.view.findByText(textOf("Probe"));
+      await t.view.findByText("Probe");
       const lines = Array.from({ length: 40 }, (_, i) => `argument ${i}`).join("\n");
       await t.ask("a1", { ...COMMAND, arguments: lines });
       const row = () => t.approvals.scrollBox.current?.getScroll()?.offset.row ?? 0;
@@ -189,7 +188,7 @@ describe("keys while a card floats above a sheet", () => {
         if (early) await t.ask("a1", COMMAND);
         sheet.open.set(true);
         await t.refresh();
-        await t.view.findByText(textOf("Probe"));
+        await t.view.findByText("Probe");
         if (!early) await t.ask("a1", COMMAND);
         await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
         await t.resolve("a1");

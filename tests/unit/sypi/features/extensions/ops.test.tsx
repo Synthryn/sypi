@@ -20,7 +20,6 @@ import {
 } from "../../../../../apps/sypi/src/features/extensions/index.tsx";
 import { createPluginProfile } from "../../../../../apps/sypi/src/features/extensions/profile.ts";
 import { inMemoryPluginProfile, framesWhileScrolling } from "./harness.ts";
-import { textOf } from "../../../../helpers/edge-text.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -259,7 +258,7 @@ describe("command collisions", () => {
     await m.view.user.keyboard("/ext/clock");
     await m.settle();
     await press(m, /^Review$/u);
-    const frame = await framesWhileScrolling(m.view, m.settle, textOf("Permissions"));
+    const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
     expect(frame).toContain("Name clash");
     expect(frame).toContain("profile work: /status also offered by fixture/neighbor:status");
     expect((await held.source.list()).ok && (await held.source.list())).toMatchObject({

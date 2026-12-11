@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { textOf } from "../../../../helpers/edge-text.ts";
 import { inMemoryGrants } from "../../../../../apps/sypi/src/runtime/grants.ts";
 import { inMemoryProfileEditor } from "../../../../../apps/sypi/src/runtime/profile-editor-memory.ts";
 import { INSTRUCTIONS, NAME, openPage, retype, row } from "./editor-kit.ts";
@@ -222,7 +221,7 @@ describe("draft rules", () => {
     const m = await mountProfiles({ ...admin, editor });
     await openPage(m);
     expect(m.frame()).toContain("Package notes");
-    await m.view.user.press(m.view.getByText(textOf("Package notes")));
+    await m.view.user.press(m.view.getByText("Package notes"));
     await m.settle();
     await retype(m, '"shallow"', '"deep"');
     expect(m.frame()).toContain('"deep"');

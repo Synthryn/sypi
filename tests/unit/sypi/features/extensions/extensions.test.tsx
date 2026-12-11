@@ -14,7 +14,6 @@ import {
   extensionsFeature,
 } from "../../../../../apps/sypi/src/features/extensions/index.tsx";
 import { framesWhileScrolling } from "./harness.ts";
-import { textOf } from "../../../../helpers/edge-text.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -98,7 +97,7 @@ describe("extension manager", () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    const frame = await framesWhileScrolling(m.view, m.settle, textOf("Permissions"));
+    const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
     expect(frame).toContain("Review before installing");
     for (const text of [
       "network.fetch",
@@ -143,7 +142,7 @@ describe("extension manager", () => {
     const m = await mount(inMemoryExtensions({ "/ext/a": withValues }, []));
     await typePath(m, "/ext/a");
     await press(m, /^Review$/u);
-    const frame = await framesWhileScrolling(m.view, m.settle, textOf("Permissions"));
+    const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
     for (const text of ["Receives from SyPi", "Your themes folder", "Your SSH agent"])
       expect(frame).toContain(text);
     expect(frame).not.toContain("settings file");
@@ -153,7 +152,7 @@ describe("extension manager", () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    expect(await framesWhileScrolling(m.view, m.settle, textOf("Permissions"))).not.toContain(
+    expect(await framesWhileScrolling(m.view, m.settle, "Permissions")).not.toContain(
       "Receives from SyPi",
     );
   });
@@ -168,7 +167,7 @@ describe("extension manager", () => {
     });
     await typePath(m, "/ext/a");
     await press(m, /^Review$/u);
-    expect(await framesWhileScrolling(m.view, m.settle, textOf("Permissions"))).toContain(
+    expect(await framesWhileScrolling(m.view, m.settle, "Permissions")).toContain(
       "Approve each time",
     );
   });
@@ -177,7 +176,7 @@ describe("extension manager", () => {
     const m = await mount(source(), { extensions: { everyCallLabel: "Approve each time" } });
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    expect(await framesWhileScrolling(m.view, m.settle, textOf("Permissions"))).not.toContain(
+    expect(await framesWhileScrolling(m.view, m.settle, "Permissions")).not.toContain(
       "Approve each time",
     );
   });
@@ -303,7 +302,7 @@ describe("extension manager", () => {
     const m = await mount(withFetch, { extensions: { sourceLabel: "Fetched from" } });
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    const frame = await framesWhileScrolling(m.view, m.settle, textOf("Permissions"));
+    const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
     for (const text of [
       "Full user access, unsigned",
       "Fetched from",
