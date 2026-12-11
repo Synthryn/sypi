@@ -15,7 +15,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const FILE_MODE = 0o600;
 const DIRECTORY_MODE = 0o700;
@@ -48,6 +48,17 @@ function inside(root: string, path: string): boolean {
     pathFromRoot === "" ||
     (!isAbsolute(pathFromRoot) && pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`))
   );
+}
+
+/** `path` as the disk spells it: the deepest existing folder resolved, the missing rest appended. */
+function onDisk(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch (error) {
+    const parent = dirname(path);
+    if (errno(error) !== "ENOENT" || parent === path) throw error;
+    return join(onDisk(parent), basename(path));
+  }
 }
 
 function ownerId(): number {
@@ -89,8 +100,10 @@ export function openPrivateSubdirectory(
   name: string,
 ): string {
   const state = absolute(stateDirectory, "state directory");
-  const workspace = realpathSync(absolute(workspaceDirectory, "workspace directory"));
-  if (inside(workspace, state))
+  // The native realpath spells each name as the disk does: on a case-insensitive disk `~/proj/.x`
+  // is inside `~/Proj`, and a plain string compare would let secrets land in the workspace.
+  const workspace = realpathSync.native(absolute(workspaceDirectory, "workspace directory"));
+  if (inside(workspace, onDisk(state)))
     throw new TypeError("private state directory must be outside the workspace");
   if (!/^[a-z][a-z0-9-]*$/u.test(name)) throw new TypeError("invalid private state area");
   ensureDirectories(state);

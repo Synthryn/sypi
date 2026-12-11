@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -33,6 +35,54 @@ function createPrivateDirectory(): { root: string; path: string } {
     path: openPrivateSubdirectory(stateDirectory, workspaceDirectory, "memory"),
   };
 }
+
+function caseInsensitiveTmp(): boolean {
+  const probe = mkdtempSync(join(realpathSync(tmpdir()), "sypi-Case-"));
+  try {
+    return existsSync(probe.replace("sypi-Case-", "sypi-case-"));
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+}
+
+it("refuses a state directory inside the workspace and opens one beside it", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-files-"));
+  try {
+    const workspace = join(root, "workspace");
+    mkdirSync(join(workspace, "home"), { recursive: true, mode: 0o700 });
+    mkdirSync(join(root, "state"), { mode: 0o700 });
+    expect(() => openPrivateSubdirectory(join(workspace, "home"), workspace, "auth")).toThrow(
+      "outside the workspace",
+    );
+    expect(openPrivateSubdirectory(join(root, "state"), workspace, "auth")).toBe(
+      join(root, "state", "auth"),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The macOS default disk opens one folder under any letter case.
+it.skipIf(!caseInsensitiveTmp())(
+  "refuses a state directory inside the workspace under another spelling, creating nothing",
+  () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-files-"));
+    try {
+      const workspace = join(root, "Workspace");
+      mkdirSync(join(workspace, "home"), { recursive: true, mode: 0o700 });
+      const respelled = join(root, "workspace", "home");
+      expect(() => openPrivateSubdirectory(respelled, workspace, "auth")).toThrow(
+        "outside the workspace",
+      );
+      expect(() => openPrivateSubdirectory(join(respelled, "new"), workspace, "auth")).toThrow(
+        "outside the workspace",
+      );
+      expect(readdirSync(join(workspace, "home"))).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 it("signals publication only after the complete private JSON is visible", () => {
   const { root, path } = createPrivateDirectory();
