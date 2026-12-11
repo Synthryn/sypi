@@ -6,7 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
 import { Button } from "../../ui/button.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Card, Chip } from "../../ui/surfaces.tsx";
 import { canAnnotate } from "../annotate/index.tsx";
 import { useContextTarget } from "../context-menu/target.ts";
 import type { ReviewHunk } from "./model.ts";
@@ -105,11 +105,14 @@ export function HunkCard({
     );
   return (
     <div {...(anchor === undefined ? {} : { ref: anchor })}>
-      <div
+      <Card
         {...target}
-        className={`flex flex-col w-full border bg-surface rounded-card ${selected ? "border-accent" : "border-border"}`}
+        compact
+        fill="bg-surface"
+        outline={selected ? "border-accent" : "border-border"}
+        className="w-full"
       >
-        <div className={`flex flex-row items-center px-2 ${gap} ${compact ? "" : "flex-wrap"}`}>
+        <div className={`flex flex-row items-center ${gap} ${compact ? "" : "flex-wrap"}`}>
           <span
             className={`${compact ? "min-w-0 truncate" : "shrink-0"} ${theme.typography.strong} text-ink`}
           >
@@ -141,7 +144,7 @@ export function HunkCard({
           mode={layout}
           context={ui.context}
         />
-      </div>
+      </Card>
     </div>
   );
 }

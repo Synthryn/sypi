@@ -126,7 +126,7 @@ describe("approving a setting change the agent proposed", () => {
       await t.propose("ask.timeoutSeconds", "30", Date.now() + 1500);
       await new Promise((done) => setTimeout(done, 1600));
       await t.press(/Until SyPi restarts/u);
-      expect(t.view.frame().replace(/[\s│]+/gu, " ")).toContain("question already timed out");
+      expect(t.view.frame().replace(/[\s│▐▌]+/gu, " ")).toContain("question already timed out");
       expect(t.settings.get(timeout())).toBe(0);
       expect(t.answers).toEqual([]);
     } finally {

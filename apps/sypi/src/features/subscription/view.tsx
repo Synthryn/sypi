@@ -6,6 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useNow } from "./clock.ts";
 import { bannerText, nextPause, type SubscriptionControl } from "./model.ts";
+import { Card } from "../../ui/surfaces.tsx";
 
 const NONE: readonly SubscriptionPauseView[] = [];
 
@@ -24,11 +25,9 @@ export function PauseBanner({
   const now = useNow(pauses.length > 0, settings.tickMs);
   const summary = nextPause(pauses, now);
   if (!settings.enabled || !settings.banner || summary === undefined) return null;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   return (
-    <div
-      className={`flex flex-col border border-warning bg-surface rounded-card ${padCard} ${theme.typography.chrome}`}
-    >
+    <Card fill="bg-surface" outline="border-warning" className={theme.typography.chrome}>
       <span className="text-warning">{bannerText(summary, settings)}</span>
       <div className={`flex flex-row items-center ${gap}`}>
         <Button
@@ -47,6 +46,6 @@ export function PauseBanner({
       {ui.failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
       )}
-    </div>
+    </Card>
   );
 }

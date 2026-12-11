@@ -29,7 +29,7 @@ describe("/side", () => {
       t.control.sideAnswer = new Promise<SideOutcome>(() => undefined);
       await t.run("session.side", "slow one");
       expect(t.view.frame()).toContain("Asking");
-      await t.view.user.press(t.view.getByText(/^Stop$/u));
+      await t.view.user.press(t.view.getByRole("button", { name: "Stop" }));
       await t.settle();
       expect(t.control.cancelledSides).toHaveLength(1);
       expect(t.control.cancelledSides[0]).toMatch(/^side-1-/u);
@@ -46,7 +46,7 @@ describe("/side", () => {
         answer = resolve;
       });
       await t.run("session.side", "dismiss me");
-      await t.view.user.press(t.view.getByText(/^Dismiss$/u));
+      await t.view.user.press(t.view.getByRole("button", { name: "Dismiss" }));
       await t.settle();
       expect(t.control.cancelledSides).toHaveLength(1);
       answer({ status: "answered", text: "too late" });

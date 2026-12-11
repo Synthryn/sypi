@@ -5,7 +5,7 @@ import { Button as KitButton } from "../ui/button.tsx";
 import { Card as Surface } from "../ui/surfaces.tsx";
 import { Capped, LESS_ONE_CELL } from "../ui/rounded.tsx";
 
-/** A bordered group on the page's background, with an optional heading. */
+/** A group on the page's background, outlined so it stands off it, with an optional heading. */
 export function Card({
   heading,
   spaced = false,
@@ -17,18 +17,14 @@ export function Card({
   readonly children: ReactNode;
 }): ReactElement {
   const { config, theme } = useEnvironment();
-  const { pad, gap } = theme.spacing[config.density];
-  // Horizontal padding follows the theme's step; a card is never taller than its content needs.
-  const padX = pad.replace(/^p-/u, "px-");
+  const { gap } = theme.spacing[config.density];
   return (
-    <div
-      className={`flex flex-col border border-border bg-surface rounded-card ${padX} ${spaced ? gap : ""}`}
-    >
+    <Surface compact fill="bg-surface" outline="border-border" className={spaced ? gap : ""}>
       {heading !== undefined && (
         <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
       )}
       {children}
-    </div>
+    </Surface>
   );
 }
 

@@ -17,7 +17,7 @@ import { PermissionCard } from "./permission.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import { isDialog, cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
-import { fieldInk } from "../../ui/text-box.tsx";
+import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -262,8 +262,10 @@ function AskCard({
         </div>
       )}
       {typing && (
-        <div
-          className={`flex flex-col shrink-0 border border-border bg-raised px-2 rounded-control`}
+        <FieldFrame
+          bordered
+          fill="bg-raised"
+          className="flex flex-col shrink-0"
           style={{ height: text ? "5rem" : "3rem" }}
         >
           <TextArea
@@ -275,7 +277,7 @@ function AskCard({
             onChange={(value) => asks.setText(value)}
             onKeyDown={onFieldKey}
           />
-        </div>
+        </FieldFrame>
       )}
       {settings.showKeys && <KeyHints hints={hints} inset={8} />}
       {ui.sending && <span className="text-subtle">{settings.sending}</span>}

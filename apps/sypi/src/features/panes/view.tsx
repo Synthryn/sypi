@@ -17,6 +17,7 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { Card } from "../../ui/surfaces.tsx";
 import { PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Rounded } from "../../ui/rounded.tsx";
 
 /** Row of the tab strip plus the border above and below it. */
 const CHROME_ROWS = 3;
@@ -216,8 +217,13 @@ export function PaneArea({
       ? `shrink-0 w-full h-[${rows + CHROME_ROWS}rem]`
       : `shrink min-w-[12ch] min-h-0 w-[${columns + 2}ch]`;
   return (
-    <div
-      className={`flex flex-col border border-border bg-surface ${fullscreen ? "" : "rounded-card"} ${shape}`}
+    <Rounded
+      fill="bg-surface"
+      outline="border-border"
+      radius={fullscreen ? "" : "rounded-card"}
+      pad=""
+      cellPad=""
+      className={`flex flex-col ${shape}`}
     >
       <Tabs host={host} app={app} />
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden" onLayoutChange={measured}>
@@ -241,6 +247,6 @@ export function PaneArea({
             </div>
           ))}
       </div>
-    </div>
+    </Rounded>
   );
 }

@@ -128,8 +128,8 @@ describe("question card", () => {
     try {
       await t.ask("q1", PACKAGE_MANAGER);
       await t.view.user.press(t.view.getByText(/yarn/u));
-      await t.view.user.press(t.view.getByText("Submit"));
-      await t.view.user.press(t.view.getByText("Skip"));
+      await t.view.user.press(t.view.getByRole("button", { name: "Submit" }));
+      await t.view.user.press(t.view.getByRole("button", { name: "Skip" }));
       expect(t.control.answers).toEqual([
         ["q1", { selected: ["yarn"], text: "" }],
         ["q1", null],
@@ -143,7 +143,7 @@ describe("question card", () => {
     const t = await mount();
     try {
       await t.ask("q3", NAME);
-      await t.view.user.press(t.view.getByText("Submit"));
+      await t.view.user.press(t.view.getByRole("button", { name: "Submit" }));
       expect(t.control.answers).toEqual([]);
       expect(t.view.frame()).toContain("Choose an option or type an answer first.");
     } finally {
@@ -156,7 +156,7 @@ describe("question card", () => {
     try {
       t.control.result = { ok: false, reason: "that question is no longer waiting" };
       await t.ask("q1", PACKAGE_MANAGER);
-      await t.view.user.press(t.view.getByText("Submit"));
+      await t.view.user.press(t.view.getByRole("button", { name: "Submit" }));
       expect(t.view.frame()).toContain("Not sent: that question is no longer waiting");
       expect(t.view.frame()).toContain("Which package manager should I use?");
     } finally {

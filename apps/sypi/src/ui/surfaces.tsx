@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
+import type { JSX } from "sytui/jsx-runtime";
 import { Toolbar as Strip } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
@@ -16,22 +17,33 @@ export const ROW_SURFACE = "data-[hovered]:bg-selected data-[focus-visible]:bg-s
  * on cells half-block edges in the card's fill round it. A compact card has no row of padding to give
  * those edges, so there it grows a row above and below, and a column inside each side edge: text
  * flush against a half block reads as cut off.
+ * The one card of the app: a card on the page's ground (`fill="bg-surface"`) or one that must stand
+ * out (a warning, the selected hunk) takes an `outline`, drawn as the edges' colour on cells.
  */
 export function Card({
   children,
   compact = false,
   className = "",
-}: {
+  fill = "bg-raised",
+  outline,
+  ...box
+}: Omit<JSX.IntrinsicElements["div"], "className" | "children"> & {
   readonly children: ReactNode;
   readonly compact?: boolean;
+  /** Lays out the content; sizing and margins (`w-full`, `mx-1`) place the whole card. */
   readonly className?: string;
+  readonly fill?: string;
+  /** A border colour (`border-warning`). */
+  readonly outline?: string;
 }): ReactElement {
   return (
     <Rounded
-      fill="bg-raised"
+      {...box}
+      fill={fill}
       radius="rounded-card"
       pad={compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`}
       cellPad={px(1)}
+      {...(outline === undefined ? {} : { outline })}
       className={`flex flex-col ${className}`}
     >
       <OnCardProvider value>{children}</OnCardProvider>

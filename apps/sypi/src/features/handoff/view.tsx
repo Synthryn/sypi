@@ -6,7 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { fill } from "../../text/template.ts";
-import { fieldInk } from "../../ui/text-box.tsx";
+import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 /** The review sheet: the summary being written, then edited, then used. */
 export interface HandoffSheet {
@@ -63,10 +63,7 @@ export function HandoffView({
         )}
         {/* Always drawn, so the sheet opens with the box focused and the text lands in it once written. */}
         {current.phase !== "failed" && (
-          <div
-            className="flex flex-col shrink-0 bg-surface px-2"
-            style={{ height: `${height}rem` }}
-          >
+          <FieldFrame className="flex flex-col shrink-0" style={{ height: `${height}rem` }}>
             <TextArea
               data-testid={"handoff-text"}
               autoFocus
@@ -75,7 +72,7 @@ export function HandoffView({
               value={current.text}
               onChange={onChange}
             />
-          </div>
+          </FieldFrame>
         )}
       </div>
     </ModalSheet>

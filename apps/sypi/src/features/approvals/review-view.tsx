@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { FieldFrame } from "../../ui/text-box.tsx";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -49,8 +50,10 @@ function RewriteField({
       handled(event, () => review.undoTyped());
   };
   return (
-    <div
-      className={`flex flex-col shrink-0 border border-border bg-raised px-2 rounded-control`}
+    <FieldFrame
+      bordered
+      fill="bg-raised"
+      className="flex flex-col shrink-0"
       style={{ height: `${Math.min(10, text.split("\n").length + 2)}rem` }}
     >
       <TextArea
@@ -61,7 +64,7 @@ function RewriteField({
         onChange={(value) => review.type(value)}
         onKeyDown={onKeyDown}
       />
-    </div>
+    </FieldFrame>
   );
 }
 

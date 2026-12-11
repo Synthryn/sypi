@@ -1,4 +1,5 @@
-import { useRef, type ReactElement, type RefObject } from "react";
+import { useRef, type ReactElement, type ReactNode, type RefObject } from "react";
+import type { JSX } from "sytui/jsx-runtime";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { testIdKey } from "./test-id.ts";
@@ -6,6 +7,33 @@ import { Capped } from "./rounded.tsx";
 
 /** The ink of a field's text: the placeholder colour while it is empty (the hint), the ink of typed text after. */
 export const fieldInk = (value: string): string => (value === "" ? "text-placeholder" : "text-ink");
+
+/**
+ * The frame of every text field: the field radius, its padding and the focus ring, on `fill`.
+ * `bordered` adds the outline of the labelled box; a one-row field on a tone fill has none (a
+ * border on cells would take a row above and below it). `className` lays out and sizes the field.
+ */
+export function FieldFrame({
+  fill = "bg-surface",
+  bordered = false,
+  className = "",
+  children,
+  ...box
+}: Omit<JSX.IntrinsicElements["div"], "className" | "children"> & {
+  readonly fill?: string;
+  readonly bordered?: boolean;
+  readonly className?: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <div
+      {...box}
+      className={`${bordered ? "border border-border" : ""} ${fill} px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
 
 /**
  * A labelled one-line text box: a rounded, padded box with an outline that turns accent on focus. A click anywhere
@@ -42,9 +70,7 @@ export function TextBox({
   return (
     <div className="flex flex-col" onClick={() => own.current?.focus()}>
       <span className={theme.typography.footnote}>{label}</span>
-      <div
-        className={`flex flex-col justify-center border border-border bg-surface px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field h-field-height`}
-      >
+      <FieldFrame bordered className="flex flex-col justify-center h-field-height">
         <TextArea
           ref={own}
           aria-label={label}
@@ -62,7 +88,7 @@ export function TextBox({
             onSubmit();
           }}
         />
-      </div>
+      </FieldFrame>
     </div>
   );
 }

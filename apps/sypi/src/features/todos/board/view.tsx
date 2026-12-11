@@ -11,7 +11,7 @@ import { useMetrics } from "../../../ui/metrics.ts";
 import { px } from "../../../ui/space.ts";
 import { PageShell, type PageKey } from "../../page-shell.tsx";
 import { Refocus } from "../../../ui/page-focus.ts";
-import { Chip } from "../../../ui/surfaces.tsx";
+import { Card, Chip } from "../../../ui/surfaces.tsx";
 import { useTicker } from "../../ticker.ts";
 import { cleared, clearing, doneClock } from "../done-clock.ts";
 import { COLOR_CLASS, selectPhases } from "../view.tsx";
@@ -61,28 +61,33 @@ function CardView({
   return (
     <button
       data-testid={`todos-card-${testIdKey(card.phase)}-${testIdKey(card.content)}`}
-      className={`flex flex-col w-full text-left px-2 border rounded-card ${
-        focused ? "border-accent bg-selected" : "border-border bg-surface"
-      }`}
+      className="flex flex-col w-full text-left"
       onClick={() => {
         onPick();
         refocus();
       }}
     >
-      <div className="flex flex-row gap-2 w-full">
-        <span className={`flex-1 min-w-0 ${compact ? "truncate" : "break-words"} ${tone}`}>
-          {card.content}
-        </span>
-        {compact && elapsed !== undefined && (
-          <span className="text-subtle shrink-0">{elapsed}</span>
-        )}
-      </div>
-      {!compact && (
+      <Card
+        compact
+        fill={focused ? "bg-selected" : "bg-surface"}
+        outline={focused ? "border-accent" : "border-border"}
+        className="w-full"
+      >
         <div className="flex flex-row gap-2 w-full">
-          <span className="flex-1 min-w-0 text-subtle">{phaseLine(card, ui.steps)}</span>
-          {elapsed !== undefined && <Chip tone="neutral" text={elapsed} />}
+          <span className={`flex-1 min-w-0 ${compact ? "truncate" : "break-words"} ${tone}`}>
+            {card.content}
+          </span>
+          {compact && elapsed !== undefined && (
+            <span className="text-subtle shrink-0">{elapsed}</span>
+          )}
         </div>
-      )}
+        {!compact && (
+          <div className="flex flex-row gap-2 w-full">
+            <span className="flex-1 min-w-0 text-subtle">{phaseLine(card, ui.steps)}</span>
+            {elapsed !== undefined && <Chip tone="neutral" text={elapsed} />}
+          </div>
+        )}
+      </Card>
     </button>
   );
 }

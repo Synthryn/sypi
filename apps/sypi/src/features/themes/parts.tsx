@@ -1,5 +1,6 @@
 import { useState, type ReactElement, type Ref } from "react";
 import { TextArea, type DirectHandle, type KeyboardEvent as KeyEvent } from "sytui";
+import { FieldFrame } from "../../ui/text-box.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -36,8 +37,8 @@ export function Field({
       <span className="shrink-0 text-subtle" style={{ width: "7ch" }}>
         {label}
       </span>
-      <div
-        className={`flex flex-row items-center flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring rounded-field`}
+      <FieldFrame
+        className="flex flex-row items-center flex-1 min-w-0"
         style={{ height: `${touch ? buttonRows : 1}rem` }}
       >
         {cut ? (
@@ -65,7 +66,7 @@ export function Field({
             onKeyDown={onKeyDown}
           />
         )}
-      </div>
+      </FieldFrame>
     </div>
   );
 }

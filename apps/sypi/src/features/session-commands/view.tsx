@@ -8,6 +8,7 @@ import { SESSION_HANDOFF } from "../handoff/model.ts";
 import { SESSION_ACTIONS, type SessionActionId, type SessionCommands } from "./model.ts";
 import { sideReceipt } from "./side-receipt.ts";
 import { fill } from "../../text/template.ts";
+import { Card } from "../../ui/surfaces.tsx";
 
 function useRun(actions: ActionRegistry): (id: SessionActionId) => void {
   return (id) => void actions.run(id);
@@ -43,7 +44,7 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
   const move = useStore(commands.ui, (state) => state.move);
   const run = useRun(actions);
   const settings = config.session.cd;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const shown = move.phase !== "idle";
   // A button pressed here held the keys; when the panel goes they return to the composer.
   useEffect(() => {
@@ -74,9 +75,7 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
     );
   }
   return (
-    <div
-      className={`flex flex-col border border-warning bg-surface rounded-card ${padCard} ${theme.typography.chrome}`}
-    >
+    <Card fill="bg-surface" outline="border-warning" className={theme.typography.chrome}>
       <span className={`${theme.typography.strong} text-warning`}>{settings.title}</span>
       <span className="text-ink">{fill(settings.warning, { from: move.from, to: move.to })}</span>
       <div className={`flex flex-row items-center ${gap}`}>
@@ -93,7 +92,7 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
           onClick={() => run(SESSION_ACTIONS.cdCancel)}
         />
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -102,7 +101,7 @@ function ClearPanel({ commands, actions }: Props): ReactElement | null {
   const clear = useStore(commands.ui, (state) => state.clear);
   const run = useRun(actions);
   const words = config.contextView;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const shown = clear.phase !== "idle";
   useEffect(() => {
     if (!shown) return undefined;
@@ -128,9 +127,7 @@ function ClearPanel({ commands, actions }: Props): ReactElement | null {
     return <span className={`${theme.typography.chrome} text-subtle`}>{words.clearing}</span>;
   }
   return (
-    <div
-      className={`flex flex-col border border-warning bg-surface rounded-card ${padCard} ${theme.typography.chrome}`}
-    >
+    <Card fill="bg-surface" outline="border-warning" className={theme.typography.chrome}>
       <span className={`${theme.typography.strong} text-warning`}>{words.clearTitle}</span>
       <span className="text-ink">{words.clearWarning}</span>
       <div className={`flex flex-row items-center ${gap}`}>
@@ -147,7 +144,7 @@ function ClearPanel({ commands, actions }: Props): ReactElement | null {
           onClick={() => run(SESSION_ACTIONS.clearCancel)}
         />
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -230,16 +227,14 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
   const side = useStore(commands.ui, (state) => state.side);
   const run = useRun(actions);
   const settings = config.session.side;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   if (side === undefined) return null;
   const lines = side.text.split("\n");
   const shown = lines.slice(0, settings.maxLines).join("\n");
   const cut = lines.length > settings.maxLines;
   const receipt = sideReceipt(side.usage, settings);
   return (
-    <div
-      className={`flex flex-col border border-border bg-surface rounded-card ${padCard} ${theme.typography.chrome}`}
-    >
+    <Card fill="bg-surface" outline="border-border" className={theme.typography.chrome}>
       <div className="flex flex-row">
         <span className={`${theme.typography.strong} text-accent flex-1`}>{settings.title}</span>
         <span className="text-subtle">{settings.note}</span>
@@ -270,7 +265,7 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
           onClick={() => run(SESSION_ACTIONS.sideDismiss)}
         />
       </div>
-    </div>
+    </Card>
   );
 }
 

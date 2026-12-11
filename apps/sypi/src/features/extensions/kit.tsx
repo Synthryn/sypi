@@ -9,7 +9,7 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { gapY } from "../../ui/space.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { graphemes } from "../../text/graphemes.ts";
-import { fieldInk } from "../../ui/text-box.tsx";
+import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 const PALETTE_OPEN = "palette.open";
 
@@ -119,9 +119,9 @@ export function Field({
     }
   };
   return (
-    <div
+    <FieldFrame
       onLayoutChange={({ rect }: DirectLayoutEvent) => setPlaced(rect.width)}
-      className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-field-x bg-surface focus-within:ring-2 focus-within:ring-ring rounded-field`}
+      className="flex flex-row flex-1 min-w-0 items-center gap-2"
       style={{ height: `${rows + lines - 1}rem` }}
     >
       <span className="shrink-0 text-subtle">{theme.icons.prompt}</span>
@@ -136,7 +136,7 @@ export function Field({
         {...(onSubmit === undefined && leave === undefined ? {} : { onKeyDown })}
         onChange={(next) => onChange(next.replaceAll("\n", ""))}
       />
-    </div>
+    </FieldFrame>
   );
 }
 

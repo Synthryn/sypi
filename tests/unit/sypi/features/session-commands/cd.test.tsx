@@ -22,7 +22,7 @@ describe("/cd", () => {
       await t.run("workspace.cd", dirs.to);
       expect(t.view.frame()).toContain("Move this session?");
       expect(t.control.moves).toEqual([]);
-      await t.view.user.press(t.view.getByText(/^Move$/u));
+      await t.view.user.press(t.view.getByRole("button", { name: "Move" }));
       await t.settle();
       expect(t.control.moves).toEqual([dirs.to]);
       expect(t.app.get().runtime).toMatchObject({ workspace: dirs.to, profile: "Moved profile" });
@@ -45,7 +45,7 @@ describe("/cd", () => {
       });
       await t.message("hello");
       await t.run("workspace.cd", dirs.to);
-      await t.view.user.press(t.view.getByText(/^Stay$/u));
+      await t.view.user.press(t.view.getByRole("button", { name: "Stay" }));
       await t.settle();
       expect(t.control.moves).toEqual([]);
       expect(t.app.get().runtime?.workspace).toBe(dirs.from);

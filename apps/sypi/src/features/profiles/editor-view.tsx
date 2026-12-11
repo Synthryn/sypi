@@ -20,7 +20,7 @@ import { Tabs } from "./tabs.tsx";
 import { SourcesSheet } from "./sources-view.tsx";
 import { PreviewPanel } from "./transfer-view.tsx";
 import { StarterChoices, StarterOfferPanel } from "./starter-view.tsx";
-import { fieldInk } from "../../ui/text-box.tsx";
+import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -226,9 +226,12 @@ export function RuntimeProfilesView({
         </div>
         {/* One field for keys and for typing, laid out the same either way and never remounted. */}
         <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
-          <div className="flex flex-1 min-w-0 flex-col justify-center border border-border bg-surface px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field h-field-height">
+          <FieldFrame
+            bordered
+            className="flex flex-1 min-w-0 flex-col justify-center h-field-height"
+          >
             <div style={{ height: "1rem" }}>{keyField}</div>
-          </div>
+          </FieldFrame>
         </div>
         {state.input?.target === "new" && (
           <div className={pad}>

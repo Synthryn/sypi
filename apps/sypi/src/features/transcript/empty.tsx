@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { Slot, useUiMode } from "../../slots/slot.tsx";
 import { GemMark } from "../../shell/gem-mark.tsx";
@@ -8,6 +8,7 @@ import { useStaged } from "../../shell/stage.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { Card } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf } from "../../ui/space.ts";
 import { KeyHints } from "../key-hints.tsx";
@@ -114,18 +115,38 @@ export function EmptyState(props: HomeProps): ReactElement | null {
   return staged && mode === "full" ? null : <Slot id="home" props={props} />;
 }
 
+/** The welcome's frame: the kit's outlined card, or bare on the landing page where the home surface frames it. */
+function Frame({
+  landing,
+  className,
+  children,
+}: {
+  readonly landing: boolean;
+  readonly className: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  return landing ? (
+    <div className={`flex flex-col ${className}`}>{children}</div>
+  ) : (
+    <Card fill="bg-surface" outline="border-border" className={className}>
+      {children}
+    </Card>
+  );
+}
+
 /** The default `home` surface: a welcome card with the model, suggestions and key hints. */
 export function WelcomeCard({ client, app, actions, landing }: HomeProps): ReactElement {
   const { theme, config } = useEnvironment();
   const label = useActionLabel(actions);
   const text = config.emptyState;
-  const { pad, padCard, gap } = theme.spacing[config.density];
+  const { pad, gap } = theme.spacing[config.density];
   return (
     <div
       className={`flex flex-1 flex-col items-center ${landing === true ? "" : "justify-center"} ${pad}`}
     >
-      <div
-        className={`flex flex-col items-center ${landing === true ? "w-full" : `w-[${text.width}ch] border border-border bg-surface rounded-card ${padCard}`} max-w-full ${gap}`}
+      <Frame
+        landing={landing === true}
+        className={`items-center ${landing === true ? "w-full" : `w-[${text.width}ch]`} max-w-full ${gap}`}
       >
         {landing !== true && <GemMark />}
         {landing !== true && (
@@ -140,7 +161,7 @@ export function WelcomeCard({ client, app, actions, landing }: HomeProps): React
         <Suggestions client={client} actions={actions} />
         <Slot id="empty.tip" />
         <KeyHints hints={fillActions(text.hints, label)} align="justify-center" />
-      </div>
+      </Frame>
     </div>
   );
 }

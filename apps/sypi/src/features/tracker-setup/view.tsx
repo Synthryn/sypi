@@ -8,7 +8,7 @@ import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { editMasked } from "../mcp/model.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import type { TrackerSetup } from "./model.ts";
-import { fieldInk } from "../../ui/text-box.tsx";
+import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -55,10 +55,7 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
           />
         </Labeled>
         <Labeled label={labels.keyLabel}>
-          <div
-            className={`flex-1 px-2 bg-canvas focus-within:ring-2 focus-within:ring-ring rounded-field`}
-            style={{ height: "1rem" }}
-          >
+          <FieldFrame fill="bg-canvas" className="flex-1" style={{ height: "1rem" }}>
             <TextArea
               data-testid={"tracker-key"}
               className={`h-full w-full ${fieldInk(mask.repeat(graphemes(state.form.key).length))}`}
@@ -70,7 +67,7 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
                 })
               }
             />
-          </div>
+          </FieldFrame>
         </Labeled>
         <span className="text-subtle break-words">{labels.keyRisk}</span>
         <Row>

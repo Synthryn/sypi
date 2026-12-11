@@ -7,6 +7,7 @@ import { formatSize } from "../tool-cards/web-model.ts";
 import type { ImageData } from "./media.ts";
 import { openImage } from "./open.ts";
 import { fill } from "../../text/template.ts";
+import { Card } from "../../ui/surfaces.tsx";
 
 /** The terminal's image decoder takes at most this many bytes of a picture. */
 const DRAWABLE_BYTES = 1024 * 1024;
@@ -51,7 +52,7 @@ export function PlaceholderCard({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const t = config.images;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const show = async (): Promise<void> => {
@@ -68,7 +69,7 @@ export function PlaceholderCard({
     size: formatSize(image.bytes).replace(" ", "\u00a0"),
   });
   return (
-    <div className={`flex flex-col border border-border rounded-card ${padCard}`}>
+    <Card fill="bg-surface" outline="border-border">
       <div className={`flex flex-row ${gap}`}>
         <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
         <Button
@@ -82,7 +83,7 @@ export function PlaceholderCard({
       </div>
       {note !== undefined && <span className="text-subtle">{note}</span>}
       {failure !== undefined && <span className="text-danger">{failure}</span>}
-    </div>
+    </Card>
   );
 }
 

@@ -13,7 +13,7 @@ import { PROMPT_SEARCH } from "./ids.ts";
 import { keyName, loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
 import type { Recall, SearchState } from "./recall.ts";
 import { fill } from "../../text/template.ts";
-import { fieldInk } from "../../ui/text-box.tsx";
+import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { Rounded } from "../../ui/rounded.tsx";
 
 /** How long typing pauses before the saved sessions are searched. */
@@ -171,10 +171,7 @@ export function SearchView({
           {tab("session", ui.scopeSession)}
           {tab("all", ui.scopeAll)}
         </div>
-        <div
-          className={`px-2 bg-raised focus-within:ring-2 focus-within:ring-ring rounded-field`}
-          style={{ height: "1rem" }}
-        >
+        <FieldFrame fill="bg-raised" style={{ height: "1rem" }}>
           <TextArea
             data-testid={"history-search"}
             autoFocus
@@ -215,7 +212,7 @@ export function SearchView({
               }
             }}
           />
-        </div>
+        </FieldFrame>
         <div className="flex flex-col">
           {results.length === 0 && (
             <span className="px-2 text-subtle">{saved === "loading" ? ui.loading : ui.empty}</span>

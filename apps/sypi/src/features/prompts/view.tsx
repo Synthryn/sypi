@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { TextArea, useRenderContext, type KeyboardEvent as KeyEvent } from "sytui";
+import { FieldFrame } from "../../ui/text-box.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -41,10 +42,7 @@ function Field({
       <span className="shrink-0 text-subtle" style={{ width: "6ch" }}>
         {label}
       </span>
-      <div
-        className={`flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring rounded-field`}
-        style={{ height: "1rem" }}
-      >
+      <FieldFrame className="flex-1 min-w-0" style={{ height: "1rem" }}>
         <TextArea
           data-testid={"prompts-field"}
           aria-label={label}
@@ -54,7 +52,7 @@ function Field({
           onChange={onChange}
           onKeyDown={onKeyDown}
         />
-      </div>
+      </FieldFrame>
     </div>
   );
 }
@@ -108,10 +106,7 @@ function Editor({ library, edit, error }: { library: Library; edit: Edit; error?
         onChange={(hint) => library.change({ hint })}
         onKeyDown={(e) => keys(e, true)}
       />
-      <div
-        className="px-2 bg-surface focus-within:ring-2 focus-within:ring-ring"
-        style={{ height: `${Math.max(5, rows - 24)}rem` }}
-      >
+      <FieldFrame style={{ height: `${Math.max(5, rows - 24)}rem` }}>
         <TextArea
           data-testid={"prompts-body"}
           aria-label={ui.bodyLabel}
@@ -120,7 +115,7 @@ function Editor({ library, edit, error }: { library: Library; edit: Edit; error?
           onChange={(body) => library.change({ body })}
           onKeyDown={(e) => keys(e, false)}
         />
-      </div>
+      </FieldFrame>
       {error !== undefined && <span className="text-danger">{error}</span>}
       <Toolbar label={ui.title}>
         <Button

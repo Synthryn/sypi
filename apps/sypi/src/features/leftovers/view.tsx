@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { rowText, type LeftoverControl } from "./model.ts";
+import { Card } from "../../ui/surfaces.tsx";
 
 /** Above the composer while isolated work from an interrupted run waits: each leftover with Apply and Discard. */
 export function LeftoverCard({
@@ -18,12 +19,13 @@ export function LeftoverCard({
   const ui = useStore(control.ui, (state) => state);
   const settings = config.leftovers;
   if (!settings.enabled || items.length === 0) return null;
-  const { gap, pad } = theme.spacing[config.density];
-  // Sideways padding only, as every card: a blank row costs the transcript a row.
-  const padX = pad.replace(/^p-/u, "px-");
+  const { gap } = theme.spacing[config.density];
   return (
-    <div
-      className={`flex flex-col mx-1 border border-warning bg-surface rounded-card ${padX} ${theme.typography.body}`}
+    <Card
+      compact
+      fill="bg-surface"
+      outline="border-warning"
+      className={`mx-1 ${theme.typography.body}`}
     >
       <div className={`flex flex-row ${gap}`}>
         <span className="text-warning">{theme.icons.warning}</span>
@@ -49,6 +51,6 @@ export function LeftoverCard({
       {ui.failure !== undefined && (
         <span className="text-danger break-words">{`${settings.failed}: ${ui.failure}`}</span>
       )}
-    </div>
+    </Card>
   );
 }

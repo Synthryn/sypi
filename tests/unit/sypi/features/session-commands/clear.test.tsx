@@ -9,7 +9,7 @@ describe("/clear", () => {
       await t.run("session.clear");
       expect(t.view.frame()).toContain("Clear the context?");
       expect(t.control.clears).toBe(0);
-      await t.view.user.press(t.view.getByText(/^Clear$/u));
+      await t.view.user.press(t.view.getByRole("button", { name: "Clear" }));
       await t.settle();
       expect(t.control.clears).toBe(1);
       expect(t.view.frame()).not.toContain("Clear the context?");
@@ -26,7 +26,7 @@ describe("/clear", () => {
     try {
       await t.message("hello");
       await t.run("session.clear");
-      await t.view.user.press(t.view.getByText(/^Keep$/u));
+      await t.view.user.press(t.view.getByRole("button", { name: "Keep" }));
       await t.settle();
       expect(t.control.clears).toBe(0);
       expect(t.view.frame()).not.toContain("Clear the context?");

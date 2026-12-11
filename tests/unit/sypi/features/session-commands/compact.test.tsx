@@ -18,7 +18,7 @@ describe("/compact", () => {
     const t = await mount();
     try {
       await t.run("session.compact");
-      await t.view.user.press(t.view.getByText(/^Cancel$/u));
+      await t.view.user.press(t.view.getByRole("button", { name: "Cancel" }));
       await t.settle();
       expect(t.control.compactions).toEqual([{}, { cancel: true }]);
       expect(t.view.frame()).not.toContain("Compaction queued");
@@ -154,7 +154,7 @@ describe("/compact", () => {
       t.control.report({ ...ready("req-1", 0.95), phase: "awaiting-consent" });
       await t.settle();
       expect(t.view.frame()).toContain("Compaction needs your consent");
-      await t.view.user.press(t.view.getByText(/^Not now$/u));
+      await t.view.user.press(t.view.getByRole("button", { name: "Not now" }));
       await t.settle();
       expect(t.control.consent).toEqual(["decline"]);
     } finally {
