@@ -24,6 +24,7 @@ const SWATCH: Readonly<Record<ColorRole, string>> = {
   selected: "bg-selected",
   focus: "bg-focus",
   mist: "bg-mist",
+  scrim: "bg-scrim",
   placeholder: "bg-placeholder",
   success: "bg-success",
   warning: "bg-warning",

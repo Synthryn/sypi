@@ -22,7 +22,7 @@ export const GROUPS: readonly Group[] = [
   {
     id: "surface",
     title: "groupSurface",
-    entries: ["canvas", "surface", "raised", "overlay", "border", "mist", "selected"].map(
+    entries: ["canvas", "surface", "raised", "overlay", "border", "mist", "scrim", "selected"].map(
       (role) => ({
         role: role as ColorRole,
       }),

@@ -15,6 +15,7 @@ export const COLOR_ROLES = [
   "selected",
   "focus",
   "mist",
+  "scrim",
   "placeholder",
   "success",
   "warning",

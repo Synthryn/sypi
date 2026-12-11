@@ -63,9 +63,10 @@ Fields (anything else is refused, with the file name in the message):
 | `icons`           | Glyphs: `gem`, `session`, `user`, `assistant`, `tool`, `success`, `warning`, `danger`, `info`, `prompt`                                                                                |
 
 Colour roles: `canvas`, `surface`, `raised`, `ink`, `subtle`, `border`, `accent`, `onAccent`,
-`focus`, `mist`, `placeholder`, `success`, `warning`, `danger`, `info`, `successSoft`, `warningSoft`,
+`focus`, `mist`, `scrim`, `placeholder`, `success`, `warning`, `danger`, `info`, `successSoft`, `warningSoft`,
 `dangerSoft`, `infoSoft`. `placeholder` is the hint text of an empty field, dimmer than typed text
-(`ink`) and than secondary text (`subtle`), kept at 3:1 on every surface. A theme (or its `extends` chain) must author `canvas`, `surface` and
+(`ink`) and than secondary text (`subtle`), kept at 3:1 on every surface. `scrim` dims the page behind a modal; its alpha is the dimming
+(`#000000cc` on a dark theme, the theme's `ink` at 30% on a light one). A theme (or its `extends` chain) must author `canvas`, `surface` and
 `accent`; every other role is derived so that role pairs keep their contrast, and an authored
 role is never altered. Text roles are audited against WCAG AA (4.5:1); a theme that misses is
 still loaded and the finding is reported at start (`theme <id>: ...`) on stderr. A file that

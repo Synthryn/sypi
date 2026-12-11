@@ -73,6 +73,7 @@ describe("the default themes", () => {
       selected: "#64413e",
       focus: "#a6a0f5",
       mist: "#ffffff0d",
+      scrim: "#000000cc",
       placeholder: "#8c8c95",
       success: "#5ac369",
       warning: "#d7a53d",
@@ -99,6 +100,7 @@ describe("the default themes", () => {
       selected: "#eac8bf",
       focus: "#6659b8",
       mist: "#1d1b180d",
+      scrim: "#1d1b184d",
       placeholder: "#7f7970",
       success: "#24692d",
       warning: "#785714",
@@ -109,6 +111,26 @@ describe("the default themes", () => {
       dangerSoft: "#e5d1c7",
       infoSoft: "#d5d6d4",
     });
+  });
+
+  it("dim the page behind a modal with the theme's scrim, lighter on a light theme", () => {
+    const dark = catalog.get("synthryn");
+    const light = catalog.get("paper");
+    expect(dark && themeVariables(dark)["--color-scrim"]).toBe("#000000cc");
+    expect(light && themeVariables(light)["--color-scrim"]).toBe("#1d1b184d");
+  });
+
+  it("keep a scrim a theme file authors", () => {
+    const parsed = parseThemeSpec({
+      id: "veil",
+      name: "Veil",
+      extends: "synthryn",
+      colors: { scrim: "#10204080" },
+    });
+    expect("spec" in parsed).toBe(true);
+    const veil =
+      "spec" in parsed ? buildCatalog([...builtinThemes(), parsed.spec]).get("veil") : undefined;
+    expect(veil && themeVariables(veil)["--color-scrim"]).toBe("#10204080");
   });
 
   it("give every theme an overlay layer that carries body text", () => {

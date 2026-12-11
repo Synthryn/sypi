@@ -134,7 +134,8 @@ describe("theme studio", () => {
   it("typing a colour redraws the token and a text pair below AA is warned about", async () => {
     const m = await mount();
     await m.open();
-    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
+    // canvas, surface, raised, overlay, border, mist, scrim, selected, then ink.
+    await m.keys("{ArrowDown}".repeat(8));
     expect(m.view.frame()).toMatch(/ink\s+derived\s+#f3f3f7/u);
     await m.keys(
       "{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}#262626",

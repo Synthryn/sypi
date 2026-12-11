@@ -143,6 +143,9 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     subtle,
     border: authored.border ?? withAlpha(ink, 0.1),
     mist: authored.mist ?? withAlpha(ink, 0.05),
+    // Dims the page behind a modal: deep in the dark; on a light page a lighter wash of the theme's own ink,
+    // so the dialog still lifts without the page turning near-black.
+    scrim: authored.scrim ?? (scheme === "dark" ? "#000000cc" : withAlpha(ink, 0.3)),
     // Between the secondary text and the ground: a hint reads as not yet typed, yet stays legible (3:1 on every ground).
     placeholder:
       authored.placeholder ??
