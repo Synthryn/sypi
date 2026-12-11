@@ -23,7 +23,8 @@ import { px, py } from "../../ui/space.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.tsx";
-import { actionLabel, fillActions } from "../tour/model.ts";
+import { useActionLabel } from "../tour/label.ts";
+import { fillActions } from "../tour/model.ts";
 import { Button } from "../../ui/button.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { fill } from "../../text/template.ts";
@@ -43,6 +44,7 @@ export interface HomeViewProps extends Pick<HomeProps, "landing"> {
 
 function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): ReactElement | null {
   const { config } = useEnvironment();
+  const label = useActionLabel(actions);
   const { tips } = config.tour;
   const ui = config.emptyState.home;
   const [at, setAt] = useState(() => data.nextTip(tips.length));
@@ -50,7 +52,7 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
   const tip = tips[at % tips.length] ?? "";
   return (
     <Card heading={ui.text.tipsTitle}>
-      <Sub>{fillActions(tip, (id) => actionLabel(config, actions, id))}</Sub>
+      <Sub>{fillActions(tip, label)}</Sub>
       {ui.text.nextTip !== "" && (
         <div className="flex flex-row">
           <Button
@@ -153,6 +155,7 @@ const side = <T extends { readonly at: number }>(list: readonly T[], left: boole
 export function HomeView(props: HomeViewProps): ReactElement {
   const { data, client, app, actions, now, focus, landing = false } = props;
   const { config, theme } = useEnvironment();
+  const label = useActionLabel(actions);
   const text = config.emptyState;
   const ui = text.home;
   const { pad, padCard, gap } = theme.spacing[config.density];
@@ -290,7 +293,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
         )}
         {!landing && ui.show.pluginCards && <PluginCards />}
         <HintLine
-          hints={fillActions(text.hints, (id) => actionLabel(config, actions, id))}
+          hints={fillActions(text.hints, label)}
           align={landing ? "text-center" : "text-left"}
         />
       </div>

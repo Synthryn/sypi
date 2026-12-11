@@ -23,6 +23,7 @@ const EMACS: Table = {
   [SCROLL_ACTIONS.pageDown]: ["ctrl+v"],
   [SCROLL_ACTIONS.pageUp]: ["alt+v"],
   "find.open": ["ctrl+s"],
+  "settings.open": ["ctrl+,", "ctrl+alt+s"],
   "session.new": ["ctrl+alt+n"],
   "composer.pasteImage": ["alt+i"],
   "panes.nvim.open": ["alt+shift+v"],

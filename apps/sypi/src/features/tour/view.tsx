@@ -10,7 +10,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
-import { actionLabel, fillActions, type Tour } from "./model.ts";
+import { useActionLabel } from "./label.ts";
+import { fillActions, type Tour } from "./model.ts";
 import { regionRect, type TourRegion } from "./regions.ts";
 import { fill } from "../../text/template.ts";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
@@ -70,6 +71,7 @@ export function TourView({
   readonly actions: ActionRegistry;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
+  const label = useActionLabel(actions);
   const { columns, rows } = useRenderContext().viewport;
   const { open, step, steps } = useStore(tour.state, (s) => s);
   const zen = useStore(app, (s) => s.zen === true);
@@ -104,7 +106,6 @@ export function TourView({
   const last = step === steps.length - 1;
   const cardColumns = Math.min(config.tour.width, columns - 2);
   const { gap, padCard } = theme.spacing[config.density];
-  const label = (action: string): string => actionLabel(config, actions, action);
   // Measured from the shell's own element, so it follows the window and the layout settings.
   const rect = config.tour.highlight && spot.region !== undefined ? regionRect(spot.region) : null;
   const bottom =

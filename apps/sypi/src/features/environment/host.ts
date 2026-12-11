@@ -20,3 +20,7 @@ export function useTerminalEnvironment(): SytuiEnvironment {
     return detectEnvironment();
   }
 }
+
+/** Whether the terminal reports enhanced keys (Kitty protocol), so chords like Ctrl+, arrive. */
+export const useEnhancedKeys = (): boolean =>
+  useTerminalEnvironment().keyboardProtocol.value === "kitty";

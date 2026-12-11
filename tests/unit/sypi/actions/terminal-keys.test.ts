@@ -6,6 +6,9 @@ import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
 import { matchesChord } from "../../../../apps/sypi/src/features/composer/model.ts";
 import { composerKey } from "../../../../apps/sypi/src/features/composer/preset-keys.ts";
 import type { FeatureContext } from "../../../../apps/sypi/src/features/feature.ts";
+import { legacySends } from "../../../../apps/sypi/src/actions/legacy-keys.ts";
+import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
+import { actionLabel } from "../../../../apps/sypi/src/features/tour/model.ts";
 
 /**
  * Chords Ghostty (`ghostty +list-keybinds --default`) or Rex (its default shortcut table, and
@@ -103,5 +106,46 @@ describe("scroll keys reach the conversation from the composer", () => {
     expect(matchesChord(key("ArrowUp", "alt"), "alt+shift+up")).toBe(false);
     expect(matchesChord(key("ArrowUp", "control", "alt", "shift"), "alt+shift+up")).toBe(false);
     expect(matchesChord(key("Enter", "alt"), "alt+enter")).toBe(true);
+  });
+});
+
+describe("settings without enhanced key reporting", () => {
+  it("tells chords a legacy terminal sends from those it cannot", () => {
+    for (const chord of [
+      "ctrl+s",
+      "alt+s",
+      "ctrl+alt+s",
+      "shift+tab",
+      "alt+enter",
+      "ctrl+up",
+      "f6",
+    ])
+      expect(legacySends(chord), chord).toBe(true);
+    for (const chord of ["ctrl+,", "ctrl+shift+s", "ctrl+i", "shift+enter", "ctrl+tab", "super+s"])
+      expect(legacySends(chord), chord).toBe(false);
+  });
+
+  it("every key preset keeps a Settings key a legacy terminal can send", () => {
+    for (const preset of ["default", "vim", "emacs", "lean"]) {
+      const settings = shippedCatalog(testConfig({ keys: { preset } })).actions.find(
+        (action) => action.id === "settings.open",
+      );
+      expect(settings?.keys, preset).toContain("ctrl+,");
+      expect(settings?.keys.some(legacySends), preset).toBe(true);
+    }
+  });
+
+  it("hints name Ctrl+, with enhanced keys and the fallback without", () => {
+    const config = testConfig({});
+    const actions = createActionRegistry();
+    expect(actionLabel(config, actions, "settings.open", true)).toBe("ctrl+,");
+    expect(actionLabel(config, actions, "settings.open", false)).toBe("ctrl+s");
+  });
+
+  it("a hint whose keys all need enhanced reporting names the slash command instead", () => {
+    const config = testConfig({
+      actions: { keymap: { "settings.open": { keys: ["ctrl+,"] } }, commands: {} },
+    });
+    expect(actionLabel(config, createActionRegistry(), "settings.open", false)).toBe("/settings");
   });
 });

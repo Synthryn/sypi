@@ -1,5 +1,6 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { shippedCatalog } from "../../actions/defaults.ts";
+import { sendableKeys } from "../../actions/legacy-keys.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { tourDone, type TourConfig } from "../../config/domains/tour.ts";
 import type { Settings } from "../../config/settings.ts";
@@ -52,11 +53,20 @@ export function createTour(deps: {
   };
 }
 
-/** What names an action to the reader: its first key, else its slash command, else its title. */
-export function actionLabel(config: SypiConfig, actions: ActionRegistry, id: string): string {
+/**
+ * What names an action to the reader: its first key the terminal can send (`enhanced` once
+ * enhanced key reporting is on), else its slash command, else its title.
+ */
+export function actionLabel(
+  config: SypiConfig,
+  actions: ActionRegistry,
+  id: string,
+  enhanced: boolean,
+): string {
   const shipped = shippedCatalog(config).actions.find((action) => action.id === id);
   const spec = actions.get(id);
-  const key = shipped?.keys[0] ?? spec?.keys?.[0];
+  const key =
+    sendableKeys(shipped?.keys ?? [], enhanced)[0] ?? sendableKeys(spec?.keys ?? [], enhanced)[0];
   if (key !== undefined) return key;
   const slash = shipped?.slash[0] ?? spec?.slash?.[0];
   return slash === undefined ? (spec?.title ?? id) : `/${slash}`;

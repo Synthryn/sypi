@@ -11,7 +11,8 @@ import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf } from "../../ui/space.ts";
 import { KeyHints } from "../key-hints.tsx";
-import { actionLabel, fillActions } from "../tour/model.ts";
+import { useActionLabel } from "../tour/label.ts";
+import { fillActions } from "../tour/model.ts";
 import { fill } from "../../text/template.ts";
 
 export interface HomeProps {
@@ -116,6 +117,7 @@ export function EmptyState(props: HomeProps): ReactElement | null {
 /** The default `home` surface: a welcome card with the model, suggestions and key hints. */
 export function WelcomeCard({ client, app, actions, landing }: HomeProps): ReactElement {
   const { theme, config } = useEnvironment();
+  const label = useActionLabel(actions);
   const text = config.emptyState;
   const { pad, padCard, gap } = theme.spacing[config.density];
   return (
@@ -137,10 +139,7 @@ export function WelcomeCard({ client, app, actions, landing }: HomeProps): React
         <ModelButton app={app} actions={actions} />
         <Suggestions client={client} actions={actions} />
         <Slot id="empty.tip" />
-        <KeyHints
-          hints={fillActions(text.hints, (id) => actionLabel(config, actions, id))}
-          align="justify-center"
-        />
+        <KeyHints hints={fillActions(text.hints, label)} align="justify-center" />
       </div>
     </div>
   );

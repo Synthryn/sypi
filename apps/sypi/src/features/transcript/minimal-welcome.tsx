@@ -4,13 +4,15 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 import { parseHints } from "../key-hints.tsx";
-import { actionLabel, fillActions } from "../tour/model.ts";
+import { useActionLabel } from "../tour/label.ts";
+import { fillActions } from "../tour/model.ts";
 import { shortPath } from "../projects/row.tsx";
 import type { HomeProps } from "./empty.tsx";
 
 /** The empty session in the minimal interface: name and version, model and workspace, one hint line. */
 export function MinimalWelcome({ app, actions }: HomeProps): ReactElement {
   const { config } = useEnvironment();
+  const label = useActionLabel(actions);
   const text = config.emptyState;
   const runtime = useStore(app, (s) => s.runtime);
   const model = runtime?.model;
@@ -18,9 +20,7 @@ export function MinimalWelcome({ app, actions }: HomeProps): ReactElement {
   const paletteKeys = actions.get("palette.open")?.keys ?? [];
   const hint = parseHints(text.hints)
     .filter(([key]) => key !== "{palette.open}" && !paletteKeys.includes(key))
-    .map(([key, meaning]) =>
-      fillActions(`${key} ${meaning}`.trim(), (id) => actionLabel(config, actions, id)),
-    )
+    .map(([key, meaning]) => fillActions(`${key} ${meaning}`.trim(), label))
     .join(" · ");
   return (
     <div className="flex flex-col items-start w-full">

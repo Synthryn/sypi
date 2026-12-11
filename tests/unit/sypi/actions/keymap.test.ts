@@ -31,6 +31,10 @@ describe("keymap and command overrides from settings", () => {
     expect(chords(moved, "transcript.jumpTail")).toEqual(["f8"]);
   });
 
+  it("Settings opens on Ctrl+, and on Ctrl+S, the chord a legacy terminal can send", () => {
+    expect(chords(testConfig(), "settings.open")).toEqual(["control+,", "control+s"]);
+  });
+
   it("an empty list unbinds the action", () => {
     const config = testConfig({ actions: { keymap: { "run.stop": { keys: [] } } } });
     expect(chords(config, "run.stop")).toEqual([]);

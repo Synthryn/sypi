@@ -98,7 +98,7 @@ describe("package chords", () => {
     const keys = (id: string) => shippedCatalog(config).actions.find((a) => a.id === id)?.keys;
     expect(keys("pane.escape")).toEqual(["ctrl+q"]);
     expect(keys("split.toggle")).toEqual(["alt+shift+s"]);
-    expect(actionLabel(config, createActionRegistry(), "split.toggle")).toBe("alt+shift+s");
+    expect(actionLabel(config, createActionRegistry(), "split.toggle", true)).toBe("alt+shift+s");
   });
 });
 

@@ -178,7 +178,8 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "center.open", title: "Notification center", keys: [keys.center], slash: ["inbox"] },
     { id: "find.open", title: "Find in conversation", keys: [keys.find], slash: ["find"] },
     { id: "session.switch", title: "Switch session", keys: ["ctrl+o"], slash: ["resume"] },
-    { id: "settings.open", title: "Settings", keys: ["ctrl+,"], slash: ["settings"] },
+    // Ctrl+, needs enhanced key reporting; Ctrl+S also reaches tmux, Terminal.app and phone SSH.
+    { id: "settings.open", title: "Settings", keys: ["ctrl+,", "ctrl+s"], slash: ["settings"] },
     { id: "tool.expandLast", title: "Expand last tool card", keys: ["ctrl+e"] },
     { id: "todos.toggle", title: "Collapse or expand the todo list", keys: ["alt+t"] },
     {
