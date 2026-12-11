@@ -16,6 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
 import { writeTailwindSnapshots } from "./tailwind-snapshots.mjs";
+import { workerUrl } from "./worker-url.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "dist");
@@ -75,6 +76,14 @@ async function bundleClient() {
     },
     platform: "node",
     external: [/^[^./]/u],
+    // `sypi --gc` opens the runtime journal in-process, and the journal runs its database in a worker.
+    plugins: [
+      workerUrl({
+        module: join(ROOT, "packages", "runtime", "src", "storage", "journal.ts"),
+        worker: join(ROOT, "packages", "runtime", "src", "storage", "journal-worker.ts"),
+        fileName: "journal-worker.js",
+      }),
+    ],
     transform: { jsx: { runtime: "automatic" } }, // the import source comes from tsconfig
     logLevel: "warn",
   });
