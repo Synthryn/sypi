@@ -13,7 +13,11 @@ import {
   runtimeStaleness,
   staleNotice,
 } from "../../../../apps/sypi/src/runtime/upgrade.ts";
-import { postNotice } from "../../../../apps/sypi/src/state/notice.ts";
+import {
+  adoptSession,
+  CONNECTING_SESSION,
+  postNoticeWhenOpen,
+} from "../../../../apps/sypi/src/runtime/pending.ts";
 import { transcriptFeature } from "../../../../apps/sypi/src/features/transcript/index.ts";
 import { mountFeature } from "../features/testing.tsx";
 
@@ -111,11 +115,11 @@ describe("a reused runtime and the proxy it started with", () => {
     expect(opened.events).toEqual(["open 1", "detach 1"]);
     expect(opened.stale).toBe(reason);
 
-    const t = await mountFeature(transcriptFeature, ["transcript"], { columns: 100, rows: 20 });
-    unmounts.push(() => t.view.unmount());
-    t.client.switchSession("s1");
+    const t = await mountTranscript();
+    t.client.switchSession(CONNECTING_SESSION);
+    postNoticeWhenOpen(t.client, staleNotice("network", opened.stale ?? ""));
     t.emit({ sessionId: "s1", seq: 1, type: "session.opened", title: "t" });
-    postNotice(t.client, staleNotice("network", opened.stale ?? ""));
+    adoptSession(t.client, "s1", []);
     t.client.flush();
     await t.settle();
     const frame = t.view.frame().replace(/\s+/g, " ");
@@ -130,4 +134,23 @@ describe("a reused runtime and the proxy it started with", () => {
     expect(text).not.toContain("s3cret");
     expect(JSON.parse(text)).toMatchObject({ network: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
+
+  it("shows a notice posted on the stand-in once the runtime names the session it adopted", async () => {
+    const t = await mountTranscript();
+    t.client.switchSession(CONNECTING_SESSION);
+    postNoticeWhenOpen(t.client, staleNotice("build", "another client is attached"));
+    adoptSession(t.client, undefined, []);
+    t.client.switchSession("s2");
+    t.emit({ sessionId: "s2", seq: 1, type: "session.opened", title: "t" });
+    await t.settle();
+    expect(t.view.frame().replace(/\s+/g, " ")).toContain(
+      "SyPi is still using the previous version of SyPi because another client is attached",
+    );
+  });
 });
+
+async function mountTranscript() {
+  const t = await mountFeature(transcriptFeature, ["transcript"], { columns: 100, rows: 20 });
+  unmounts.push(() => t.view.unmount());
+  return t;
+}

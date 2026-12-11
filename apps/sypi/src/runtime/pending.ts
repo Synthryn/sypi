@@ -13,6 +13,7 @@ import { unavailableSkills } from "./skill-settings.ts";
 import { createQueueSource } from "./queue.ts";
 import { createSubagentSource } from "./subagents.ts";
 import type { ClientStore } from "../state/client-store.ts";
+import { postNotice } from "../state/notice.ts";
 import { createSubscriptionSource } from "./subscription.ts";
 
 /** The extension manager of the runtime that is still starting: each call waits for it instead of refusing. */
@@ -145,6 +146,37 @@ export function adoptSession(
     for (const drafts of carry) drafts.move(CONNECTING_SESSION, sessionId);
   // Without a session id the next runtime event names the active session.
   client.switchSession(sessionId);
+  releaseNotices(client);
+}
+
+/** Notices posted while the screen was on the stand-in session, waiting for the session that replaces it. */
+const held = new WeakMap<ClientStore, string[]>();
+
+/**
+ * `postNotice`, except that while the screen is on the stand-in session the notice waits for the
+ * session launch adopts: the stand-in's transcript is dropped, not carried over.
+ */
+export function postNoticeWhenOpen(client: ClientStore, text: string): void {
+  if (client.get().activeSessionId !== CONNECTING_SESSION) return postNotice(client, text);
+  held.set(client, [...(held.get(client) ?? []), text]);
+}
+
+function releaseNotices(client: ClientStore): void {
+  const texts = held.get(client);
+  if (texts === undefined) return;
+  held.delete(client);
+  let done = false;
+  const post = (): boolean => {
+    const active = client.get().activeSessionId;
+    if (done || active === undefined || active === CONNECTING_SESSION) return done;
+    done = true;
+    for (const text of texts) postNotice(client, text);
+    return true;
+  };
+  if (post()) return;
+  const stop = client.subscribe(() => {
+    if (post()) stop();
+  });
 }
 
 /** The session a key or a finished paste acts on: a render still on the stand-in belongs to the one that replaced it. */

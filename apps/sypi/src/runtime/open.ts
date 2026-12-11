@@ -6,7 +6,6 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { FixtureScriptName } from "../testing/fixture/index.ts";
 import type { SystemText } from "./adapter.ts";
 import { networkStamp } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
-import { postNotice } from "../state/notice.ts";
 import {
   attachOrStartRuntime,
   findRuntimeEntry,
@@ -14,6 +13,7 @@ import {
   waitForRuntimeExit,
 } from "./attach.ts";
 import type { RuntimeSession } from "./connect.ts";
+import { postNoticeWhenOpen } from "./pending.ts";
 import { openCurrent, runtimeStaleness, staleNotice, type Staleness } from "./upgrade.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
 import { runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
@@ -73,7 +73,7 @@ export async function connectRuntimeFor(
     released: () => waitForRuntimeExit(stateDirectory),
   });
   if (stale !== undefined && staleness !== undefined)
-    postNotice(client, staleNotice(staleness, stale));
+    postNoticeWhenOpen(client, staleNotice(staleness, stale));
   return session;
 }
 
