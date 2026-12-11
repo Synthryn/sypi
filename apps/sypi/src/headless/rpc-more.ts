@@ -18,6 +18,8 @@ const limitOf = (value: unknown): number =>
   typeof value === "number" && Number.isInteger(value) && value > 0
     ? Math.min(value, MAX_MESSAGES)
     : 50;
+/** The most messages one saved-history page carries; the runtime refuses larger pages. */
+const MAX_PAGE = 8;
 
 /**
  * The ndjson commands that reach what the runtime already offers a surface: the queue, the child
@@ -142,7 +144,13 @@ export function createRpcMore(
       const cursor = message["cursor"];
       if (cursor !== undefined && typeof cursor !== "string") return refuse("cursor is a string");
       try {
-        const page = await control.history.page(cursor, limitOf(message["limit"]));
+        // The caller keeps no transcript, so the first page is the newest of the whole history; an
+        // anchor on what the client happens to show would make it depend on event timing.
+        const page = await control.history.page(
+          cursor,
+          Math.min(limitOf(message["limit"]), MAX_PAGE),
+          "newest",
+        );
         return {
           ok: true,
           data: {

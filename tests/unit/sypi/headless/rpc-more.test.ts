@@ -77,7 +77,15 @@ describe("sypi --mode ndjson host commands", () => {
     });
     expect(await ask(session, "n2", { type: "set_session_name" })).toMatchObject({ type: "error" });
     const page = await ask(session, "m", { type: "get_messages_page", limit: 5 });
-    expect(page).toMatchObject({ type: "response", messages: expect.any(Array) });
+    // The whole saved history, not only what is older than the messages the client already shows.
+    expect(page).toMatchObject({
+      type: "response",
+      next: null,
+      messages: [
+        { role: "user", text: "hello" },
+        { role: "assistant", text: "answer 1" },
+      ],
+    });
     expect(await ask(session, "s", { type: "get_subagents" })).toMatchObject({ agents: [] });
     expect(await ask(session, "c", { type: "cancel_subagent", agentId: "none" })).toMatchObject({
       type: "error",

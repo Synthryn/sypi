@@ -65,6 +65,23 @@ describe("history control", () => {
     expect(calls[1]).toEqual([IDENTITY, "work", "c1", 5, undefined]);
   });
 
+  it("pages the whole saved history from the newest message when asked, whatever the snapshot shows", async () => {
+    const { peer, calls } = peerOf();
+    const control = historyControl(peer, () =>
+      snapshot({}, [
+        {
+          id: "user-saved",
+          kind: "user",
+          status: "completed",
+          content: "q",
+          canonicalMessage: true,
+        },
+      ]),
+    );
+    await control?.page(undefined, 5, "newest");
+    expect(calls[0]).toEqual([IDENTITY, "work", undefined, 5, undefined]);
+  });
+
   it("names its owner by session and profile, and has none while disconnected", () => {
     const { peer } = peerOf();
     let now = snapshot();

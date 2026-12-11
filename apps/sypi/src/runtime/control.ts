@@ -296,10 +296,10 @@ export interface HistoryControl {
   /** Names the session and profile pages come from; changes when either does. */
   owner(): string | undefined;
   /**
-   * The page at `cursor`, or the newest page older than what the transcript already shows when
-   * `cursor` is absent. Rejects when the runtime cannot return it.
+   * The page at `cursor`; without one, the newest page older than what the transcript shows, or
+   * with `from: "newest"` the newest of the whole saved history. Rejects when unavailable.
    */
-  page(cursor: string | undefined, limit: number): Promise<HistoryPage>;
+  page(cursor: string | undefined, limit: number, from?: "shown" | "newest"): Promise<HistoryPage>;
 }
 
 /** The context readback of the latest request, reduced to what the surfaces show. */

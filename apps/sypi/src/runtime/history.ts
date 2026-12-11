@@ -6,7 +6,8 @@ import type { HistoryControl } from "./control.ts";
 /**
  * Older saved messages of the active session over the peer; `undefined` when the peer cannot page
  * history. The first page (no cursor) is anchored on the oldest canonical message the snapshot
- * already shows, so history never repeats what the transcript holds; later pages follow cursors.
+ * already shows, so history never repeats what the transcript holds, unless the caller asks for the
+ * newest page of the whole history; later pages follow cursors.
  */
 export function historyControl(
   peer: RemoteProfilePeer,
@@ -21,11 +22,11 @@ export function historyControl(
       const { runtimeId, historyId, sessionId } = now.projection.identity;
       return [runtimeId, historyId, sessionId, now.profile.id].join("\0");
     },
-    async page(cursor, limit) {
+    async page(cursor, limit, from = "shown") {
       const now = snapshot();
       if (now === undefined) throw new Error("no session is open");
       const before =
-        cursor === undefined
+        cursor === undefined && from === "shown"
           ? now.transcript.find(
               (entry) => entry.canonicalMessage === true && historyMessageIdentifier(entry.id),
             )?.id

@@ -161,7 +161,7 @@ from that session's next run.
 | `get_subagents`, `get_subagent_messages` | `agentId` for the second                 | The children of this session and one child's messages          |
 | `cancel_subagent`, `revive_subagent`     | `agentId`                                | Stop or restart a child                                        |
 | `set_session_name`                       | `name`                                   | Retitle the session in the library                             |
-| `get_messages_page`                      | optional `cursor`, `limit`               | `messages`, `cursor`, `next` over the whole saved history      |
+| `get_messages_page`                      | optional `cursor`, `limit` (at most 8)   | `messages`, `cursor`, `next` over the whole saved history      |
 | `bash`, `abort_bash`                     | `command`                                | Run a command through the session's own command tool / stop it |
 | `btw`, `btw_cancel`                      | `text` / `askId`                         | A side question; the answer arrives as a `btw_answer` event    |
 
