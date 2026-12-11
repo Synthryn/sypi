@@ -21,7 +21,7 @@ export const slug = (tab: string): string =>
     .replace(/^-+|-+$/gu, "");
 
 /** The tabs of the app's own surfaces follow Appearance, in this order. */
-const LEADING = ["Appearance", "Chat", "Composer", "Header"];
+const LEADING = ["Appearance", "Chat", "Composer", "Header", "Layout"];
 
 /** Renaming what the app says is the rarest visit, so its page comes last. */
 const TRAILING = ["Labels"];

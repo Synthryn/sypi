@@ -1,13 +1,14 @@
 import { boolSetting, choiceSetting, intSetting } from "../registry.ts";
 
-const ui = (label: string) => ({ tab: "Appearance", group: "Layout", label });
+/** Every layout setting is on the Layout page, under the map of what it changes. */
+const ui = (group: string, label: string) => ({ tab: "Layout", group, label });
 
 export const density = choiceSetting({
   id: "layout.density",
   default: "comfortable",
   options: ["comfortable", "compact"] as const,
   description: "Spacing between and inside surfaces.",
-  ui: ui("Density"),
+  ui: ui("Spacing", "Density"),
 });
 
 export const leftSidebarMinColumns = intSetting({
@@ -16,7 +17,7 @@ export const leftSidebarMinColumns = intSetting({
   min: 20,
   max: 400,
   description: "Terminal width from which the left sidebar shows (Full interface).",
-  ui: ui("Left sidebar from width"),
+  ui: ui("Sidebars", "Left sidebar from width"),
 });
 
 export const rightSidebarMinColumns = intSetting({
@@ -25,7 +26,7 @@ export const rightSidebarMinColumns = intSetting({
   min: 20,
   max: 400,
   description: "Terminal width from which the right sidebar shows (Full interface).",
-  ui: ui("Right sidebar from width"),
+  ui: ui("Sidebars", "Right sidebar from width"),
 });
 
 export const leftSidebarWidth = intSetting({
@@ -34,7 +35,7 @@ export const leftSidebarWidth = intSetting({
   min: 8,
   max: 80,
   description: "Columns taken by the left sidebar.",
-  ui: ui("Left sidebar width"),
+  ui: ui("Sidebars", "Left sidebar width"),
 });
 
 export const rightSidebarWidth = intSetting({
@@ -43,7 +44,7 @@ export const rightSidebarWidth = intSetting({
   min: 8,
   max: 80,
   description: "Columns taken by the right sidebar.",
-  ui: ui("Right sidebar width"),
+  ui: ui("Sidebars", "Right sidebar width"),
 });
 
 export const compactHeaderColumns = intSetting({
@@ -52,7 +53,7 @@ export const compactHeaderColumns = intSetting({
   min: 10,
   max: 400,
   description: "Below this terminal width the header drops its padding to a single tight row.",
-  ui: ui("Compact header below width"),
+  ui: ui("Narrow and short windows", "Compact header below width"),
 });
 
 export const condenseRows = intSetting({
@@ -61,7 +62,7 @@ export const condenseRows = intSetting({
   min: 4,
   max: 200,
   description: "Below this terminal height the todo stack and intent line are not drawn.",
-  ui: ui("Condense below height"),
+  ui: ui("Narrow and short windows", "Condense below height"),
 });
 
 export const dockMinRows = intSetting({
@@ -71,7 +72,7 @@ export const dockMinRows = intSetting({
   max: 100,
   description:
     "Rows the approval panel always keeps (it scrolls inside), so its answers stay reachable.",
-  ui: ui("Approval panel minimum height"),
+  ui: ui("Heights", "Approval panel minimum height"),
 });
 
 export const minTranscriptRows = intSetting({
@@ -81,7 +82,7 @@ export const minTranscriptRows = intSetting({
   max: 100,
   description:
     "Rows the transcript always keeps; the todo stack and the approval panel shrink (and scroll) first.",
-  ui: ui("Transcript minimum height"),
+  ui: ui("Heights", "Transcript minimum height"),
 });
 
 export const todoMaxRows = intSetting({
@@ -90,7 +91,7 @@ export const todoMaxRows = intSetting({
   min: 1,
   max: 100,
   description: "Tallest the todo stack above the composer grows before it scrolls.",
-  ui: ui("Todo stack max height"),
+  ui: ui("Heights", "Todo stack max height"),
 });
 
 export const dockMaxRows = intSetting({
@@ -99,14 +100,14 @@ export const dockMaxRows = intSetting({
   min: 3,
   max: 100,
   description: "Tallest the approval panel grows before it scrolls.",
-  ui: ui("Approval panel max height"),
+  ui: ui("Heights", "Approval panel max height"),
 });
 
 export const todosInSidebar = boolSetting({
   id: "layout.todosInSidebar",
   default: true,
   description: "Show the todo stack in the right sidebar when it is wide enough to show.",
-  ui: ui("Todos in the sidebar"),
+  ui: ui("Sidebars", "Todos in the sidebar"),
 });
 
 export const todoSummaryBelowColumns = intSetting({
@@ -115,7 +116,7 @@ export const todoSummaryBelowColumns = intSetting({
   min: 10,
   max: 400,
   description: "Below this terminal width the todo stack collapses to a one-line summary.",
-  ui: ui("Todo summary below width"),
+  ui: ui("Narrow and short windows", "Todo summary below width"),
 });
 
 export const hintsOneRow = boolSetting({
@@ -123,5 +124,5 @@ export const hintsOneRow = boolSetting({
   default: true,
   description:
     "Keep the key hints of a page on one row: when they do not fit, the least important are left out (Esc and Enter stay). Off: they wrap onto more rows.",
-  ui: ui("Key hints on one row"),
+  ui: ui("Spacing", "Key hints on one row"),
 });

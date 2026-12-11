@@ -124,7 +124,8 @@ describe("settings page", () => {
     const gap = (): number => {
       const lines = m.frame().split("\n");
       return (
-        lines.findIndex((l) => l.includes("Density")) - lines.findIndex((l) => l.includes("Layout"))
+        lines.findIndex((l) => l.includes("Density")) -
+        lines.findIndex((l) => l.includes("Spacing"))
       );
     };
     const before = gap();

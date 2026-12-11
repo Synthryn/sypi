@@ -1,5 +1,6 @@
 // Themes: /theme with live preview, the theme studio, contrast and rounded surfaces, Appearance settings.
 import { expect } from "../lib/expect.mjs";
+import { tabTo } from "./settings.mjs";
 import { command, ready, textOf } from "./signin.mjs";
 
 const hex = (c) => (/^[0-9a-f]{6}$/iu.test(c ?? "") ? c : undefined);
@@ -114,18 +115,16 @@ export default [
   {
     id: "themes.appearance",
     area: "themes",
-    title: "Changing Density in Appearance settings changes the live layout; Save writes it",
+    title: "Changing Density in Layout settings changes the live layout; Save writes it",
     async run(t) {
       const app = await ready(t);
       await command(app, "/settings");
-      await app.waitFor("Density");
-      await app.expectStable();
+      await tabTo(app, "Layout");
       const gap = async () =>
-        (await app.find("Density"))[0].row - (await app.find("Layout"))[0].row;
+        (await app.find("Density"))[0].row - (await app.find("Spacing"))[0].row;
       const before = await gap();
       await t.step("select Density and change it", async () => {
-        await app.press("Down", "Down", "Down");
-        await app.waitFor(/density/u, { timeoutMs: 5000 });
+        await app.waitFor("Density");
         await app.press("Right");
         await app.waitFor("unsaved", { timeoutMs: 5000 });
       });
@@ -135,7 +134,7 @@ export default [
         // A small window uses the compact density whatever is chosen (responsive.autoCompact), so rows keep their spacing.
         expect(
           app.size.cols < 80 || after !== before,
-          `Layout->Density spacing is unchanged (${before}) after switching density`,
+          `Spacing->Density spacing is unchanged (${before}) after switching density`,
         );
         await app.clickId("settings-save");
         await app.waitFor("Saved");

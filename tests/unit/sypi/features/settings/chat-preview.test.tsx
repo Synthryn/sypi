@@ -13,7 +13,8 @@ describe("the live preview in Settings", () => {
     expect(tabs.indexOf("Appearance")).toBeLessThan(tabs.indexOf("Chat"));
     expect(tabs.indexOf("Chat")).toBeLessThan(tabs.indexOf("Composer"));
     expect(tabs.indexOf("Composer")).toBeLessThan(tabs.indexOf("Header"));
-    expect(tabs.indexOf("Header")).toBeLessThan(tabs.indexOf("Labels"));
+    expect(tabs.indexOf("Header")).toBeLessThan(tabs.indexOf("Layout"));
+    expect(tabs.indexOf("Layout")).toBeLessThan(tabs.indexOf("Labels"));
   });
 
   it("draws a staged chat choice before it is saved", async () => {
@@ -44,5 +45,31 @@ describe("the live preview in Settings", () => {
     ).toBeGreaterThan(before); // the title is off by default, so staging the toggle adds it
     await m.open("composer.border");
     expect(m.frame()).toContain("Message SyPi");
+  });
+
+  it("maps the regions the layout settings give this terminal, staged before they are saved", async () => {
+    const m = await mountSettings({}, [], { rows: 60, columns: 120 });
+    await m.open("layout.leftSidebarWidth");
+    expect(m.frame()).toContain("Your 120×60 terminal");
+    expect(m.frame()).toContain("28 columns");
+    expect(m.frame()).toContain("32 columns");
+    expect(m.frame()).toContain("Approval panel, 6 to 16 rows");
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toContain("29 columns");
+    expect(m.read("global")).toBe("");
+  });
+
+  it("says which region a threshold hides at this size, and the map leaves it out", async () => {
+    const m = await mountSettings(
+      { global: "[layout]\nleftSidebarMinColumns = 130\ncondenseRows = 80\n" },
+      [],
+      { rows: 60, columns: 120 },
+    );
+    await m.open("layout.leftSidebarMinColumns");
+    expect(m.frame()).toContain("Left sidebar: hidden below 130 columns.");
+    expect(m.frame()).toContain("Todos and intent line: hidden below 80 rows.");
+    expect(m.frame()).not.toContain("28 columns");
+    expect(m.frame()).toContain("32 columns");
+    expect(m.frame()).not.toContain("Right sidebar: hidden");
   });
 });

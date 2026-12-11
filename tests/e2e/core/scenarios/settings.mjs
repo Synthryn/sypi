@@ -12,6 +12,7 @@ export const TABS = [
   ["Chat", "Your messages"],
   ["Composer", "Show hint line"],
   ["Header", "Header size"],
+  ["Layout", "Left sidebar width"],
   ["Behaviour", "Confirm forgetting"],
   ["Hotkeys", "Next theme"],
   ["Interface", "Find bar"],

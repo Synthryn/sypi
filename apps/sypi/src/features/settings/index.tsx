@@ -67,8 +67,8 @@ export function settingsFeature(deps: {
           createElement(PanelButtons, { panels, tab }),
         );
       }
-      // Chat, Composer and Header show the part of the app they customise, drawn as staged.
-      for (const part of ["chat", "composer", "header"] as const) {
+      // Chat, Composer, Header and Layout show the part of the app they customise, drawn as staged.
+      for (const part of ["chat", "composer", "header", "layout"] as const) {
         slots.declare(`settings.section.${part}`, () =>
           createElement(LivePreview, { ctx: context, part }),
         );

@@ -19,6 +19,59 @@ const TEXTS = {
     "Narrow preview heading",
     "Heading of the narrow preview; {columns} stands for the width it is drawn at.",
   ],
+  layoutAt: [
+    "Your {columns}×{rows} terminal with these settings:",
+    "Layout preview line",
+    "Over the layout preview; {columns} and {rows} are the terminal's size.",
+  ],
+  layoutHeader: ["Header", "Header region", "The header in the layout preview."],
+  layoutHeaderCompact: [
+    "Header, one tight row",
+    "Compact header region",
+    "The header in the layout preview when the terminal is narrower than the compact width.",
+  ],
+  layoutSidebar: ["Sidebar", "Sidebar region", "A sidebar in the layout preview."],
+  layoutWidth: [
+    "{columns} columns",
+    "Sidebar width line",
+    "Under a sidebar's name in the layout preview; {columns} is its width.",
+  ],
+  layoutTranscript: [
+    "Transcript, at least {rows} rows",
+    "Transcript region",
+    "The transcript in the layout preview; {rows} is the height it keeps.",
+  ],
+  layoutTodos: [
+    "Todos, up to {rows} rows",
+    "Todos region",
+    "The todo stack in the layout preview; {rows} is its tallest.",
+  ],
+  layoutTodoSummary: [
+    "Todos, one-line summary",
+    "Todo summary region",
+    "The todo stack in the layout preview when the terminal is narrower than the summary width.",
+  ],
+  layoutApproval: [
+    "Approval panel, {min} to {max} rows",
+    "Approval region",
+    "The approval panel in the layout preview; {min} and {max} are its heights.",
+  ],
+  layoutComposer: ["Composer", "Composer region", "The composer in the layout preview."],
+  layoutLeftHidden: [
+    "Left sidebar: hidden below {columns} columns.",
+    "Left sidebar hidden note",
+    "Under the layout preview when the terminal is too narrow for the left sidebar.",
+  ],
+  layoutRightHidden: [
+    "Right sidebar: hidden below {columns} columns.",
+    "Right sidebar hidden note",
+    "Under the layout preview when the terminal is too narrow for the right sidebar.",
+  ],
+  layoutCondensed: [
+    "Todos and intent line: hidden below {rows} rows.",
+    "Condensed note",
+    "Under the layout preview when the terminal is shorter than the condense height.",
+  ],
   presets: ["Presets", "Presets heading", "Heading of the status line presets."],
   moreSettings: [
     "Colours, icons, density, narrow layout and clock are in Settings > Appearance > Status line.",

@@ -18,6 +18,7 @@ import { MessageItem } from "../../transcript/message.tsx";
 import { declareMessages } from "../../transcript/index.ts";
 import type { TurnMetas } from "../../transcript/turn-meta.ts";
 import { declareCards } from "../../tool-cards/index.tsx";
+import { LayoutMap } from "./layout-preview.tsx";
 import type { PanelContext } from "./types.ts";
 
 const SESSION = "preview";
@@ -138,9 +139,10 @@ const PARTS = {
     />
   ),
   header: (ctx: PanelContext) => <Header app={ctx.app} />,
+  layout: () => <LayoutMap />,
 } as const;
 
-/** What Settings > Chat, Composer and Header show above their list: that part of the app, live. */
+/** What Settings > Chat, Composer, Header and Layout show above their list: that part of the app, live. */
 export function LivePreview({
   ctx,
   part,
