@@ -69,7 +69,7 @@ describe("icon packs in the drawn client", () => {
     configStore.set(testConfig({ appearance: { icons: "emoji" } }));
     await view.user.advanceTime(50);
     expect(view.frame()).toContain("\u{1f504} Read src/app.ts");
-    expect(view.frame()).toContain("\u{1f4d6} ");
+    expect(view.frame()).toContain("\u25b8 \u2590\u{1f4d6}\u258c read");
     configStore.set(testConfig());
     await view.user.advanceTime(50);
     expect(view.frame()).toContain("\u25ba Read src/app.ts");
