@@ -404,7 +404,7 @@ export default [
       for (const [command, says] of [
         ["/agents", "No agents yet."],
         ["/mcp", "No MCP servers configured."],
-        ["/extensions", "No extensions installed."],
+        ["/extensions", "No plugins installed."],
       ]) {
         await t.step(`${command} says: ${says}`, async () => {
           await slash(app, command);

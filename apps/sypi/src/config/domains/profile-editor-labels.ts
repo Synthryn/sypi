@@ -166,8 +166,8 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
   ],
   on: ["On marker", "on", "Shown for a rule file source that is read."],
   off: ["Off marker", "off", "Shown for a rule file source that is not read."],
-  rowGrants: ["Grants row", "Permissions", "Label of the row that opens the profile's grants."],
-  rowGrantsValue: ["Grants value", "review effective grants", "Text of the grants row."],
+  rowGrants: ["Permissions row", "Permissions", "Opens the profile's permissions."],
+  rowGrantsValue: ["Permissions value", "review effective permissions", "Text of that row."],
   rowTransfer: ["Transfer row", "Portable copy", "Label of the row for export and import."],
   rowTransferValue: ["Transfer value", "export preview, import file", "Text of the transfer row."],
   noBindings: [
@@ -216,7 +216,7 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
   startBlank: [
     "Blank starter",
     "Blank  \u00b7  Ask first  \u00b7  Nothing is allowed until you approve it. For people who know what they want.",
-    "The starter that grants nothing.",
+    "The starter that allows nothing.",
   ],
   startReview: [
     "Review starter",
@@ -239,16 +239,16 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
     "Hint under the starters.",
   ],
   starterGrantHeading: [
-    "Starter grant heading",
+    "Starter permission heading",
     "{starter} would be allowed to",
     "Heading over what a new starter profile asks for; {starter} is its name.",
   ],
   starterGrantNone: [
-    "Starter grant none",
+    "Starter permission none",
     "Nothing in the workspace. No permission is granted.",
     "Shown when a starter asks for no permission.",
   ],
-  starterGrantLabel: ["Grant button", "Grant these", "Confirms the starter's permissions."],
+  starterGrantLabel: ["Allow button", "Allow these", "Confirms the starter's permissions."],
   starterSkipLabel: ["Skip button", "Not now", "Keeps the new profile without granting anything."],
   starterKept: [
     "Starter skipped",

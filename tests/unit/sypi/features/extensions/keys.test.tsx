@@ -26,17 +26,17 @@ async function open(size?: { columns: number; rows: number }, settings = {}) {
 
 it("Escape closes the Extensions page while its path field has the focus", async () => {
   const m = await open();
-  expect(m.view.frame()).toContain("Extension folder path");
+  expect(m.view.frame()).toContain("Plugin folder path");
   await m.view.user.keyboard("{Escape}");
   await m.settle();
-  expect(m.view.frame()).not.toContain("Extension folder path");
+  expect(m.view.frame()).not.toContain("Plugin folder path");
 });
 
 it("Escape closes the page after text was typed in the path field", async () => {
   const m = await open();
   await m.view.user.keyboard("/ext/a{Escape}");
   await m.settle();
-  expect(m.view.frame()).not.toContain("Extension folder path");
+  expect(m.view.frame()).not.toContain("Plugin folder path");
 });
 
 it("the palette shortcut opens the palette over the Extensions page from its path field", async () => {
@@ -73,8 +73,8 @@ it("reopening the Extensions page focuses the path field again, with the tab str
 it("cuts the path placeholder with an ellipsis where the field is narrower than the words", async () => {
   const m = await open({ columns: 36, rows: 60 });
   const frame = m.view.frame();
-  expect(frame).not.toContain("Extension folder path");
-  expect(frame).toMatch(/Extension \S*\u2026/u);
+  expect(frame).not.toContain("Plugin folder path");
+  expect(frame).toMatch(/Plugin folder \S*\u2026/u);
 });
 
 it("the path field grows to the configured number of rows", async () => {

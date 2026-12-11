@@ -114,7 +114,7 @@ const approvalsTitle = text("title", "Permission needed", "Heading.", "Title");
 const approvalsScopeLabel = consent(
   "scopeLabel",
   "Scope",
-  "Label before what a lasting grant would cover.",
+  "Label before what a lasting permission would cover.",
   "Scope label",
 );
 const approvalsOnce = consent(
@@ -132,7 +132,7 @@ const approvalsSession = consent(
 const approvalsAlways = consent(
   "always",
   "Always allow",
-  "Button that grants this exact request from now on and keeps it across sessions.",
+  "Button that allows this exact request from now on and keeps it across sessions.",
   "Allow always",
 );
 const approvalsDeny = consent("deny", "Deny", "Button that refuses the request.", "Deny");
@@ -175,13 +175,13 @@ const approvalsFailed = text(
 const approvalsAlwaysPositions = consent(
   "alwaysPositions",
   "Always allow these arguments",
-  "Button that grants this command with the offered argument positions varying, in this folder, from now on.",
+  "Button that allows this command with the offered argument positions varying, in this folder, from now on.",
   "Always allow these arguments",
 );
 const approvalsAlwaysProgram = consent(
   "alwaysProgram",
   "Always allow this program here",
-  "Button that grants this program with any arguments in this folder from now on.",
+  "Button that allows this program with any arguments in this folder from now on.",
   "Always allow this program here",
 );
 const approvalsWaiting = text(
@@ -212,7 +212,7 @@ const approvalsCreatesFolder = text(
 const approvalsCritical = consent(
   "criticalLabel",
   "Always asks, even with Approve all: it {reason}.",
-  "Line shown when the runtime treats a command as critical, so no approval mode or saved grant skips the question; {reason} is why.",
+  "Line shown when the runtime treats a command as critical, so no approval mode or saved permission skips the question; {reason} is why.",
   "Critical command label",
   false,
 );

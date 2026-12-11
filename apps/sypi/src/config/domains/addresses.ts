@@ -32,7 +32,7 @@ export const addressesSettingsWrites = sensitive(
     default: "ask",
     options: SETTINGS_WRITES,
     description:
-      "Whether the model may propose changes to your settings by writing @settings/<key>, even with model writes off. ask: every change waits for your approval card showing the exact setting and value (decline, until SyPi restarts, or save). off: it can read settings but not propose changes. It can never change credentials, approvals, grants, redaction, programs or this setting. A run takes this when it starts.",
+      "Whether the model may propose changes to your settings by writing @settings/<key>, even with model writes off. ask: every change waits for your approval card showing the exact setting and value (decline, until SyPi restarts, or save). off: it can read settings but not propose changes. It can never change credentials, approvals, permissions, redaction, programs or this setting. A run takes this when it starts.",
     ui: { ...UI, label: "Settings changes" },
   }),
 );

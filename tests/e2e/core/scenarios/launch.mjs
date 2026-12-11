@@ -149,7 +149,7 @@ export default [
       });
       await t.step("Review stats opens the extension review", async () => {
         await first.clickId("toast-action-extensions.upgrade.review-stats");
-        await first.waitFor(/Extensions|stats/u, { timeoutMs: 15000 });
+        await first.waitFor(/Plugins|stats/u, { timeoutMs: 15000 });
         await first.press("Esc");
         await first.waitFor("Message SyPi");
       });

@@ -1,17 +1,17 @@
 import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("grants", "Grants", "Grants", {
-  title: ["Title", "Permissions", "Heading of the grants list."],
+const labels = labelSettings("grants", "Permissions", "Permissions", {
+  title: ["Title", "Permissions", "Heading of the permissions list."],
   profileLine: [
     "Profile text",
     "Profile {profile}",
-    "Names the profile whose grants are listed; {profile} is its name.",
+    "Names the profile whose permissions are listed; {profile} is its name.",
   ],
   emptyLabel: [
     "Empty text",
     "No permission is granted.",
-    "Title of the card shown when the profile holds no grant.",
+    "Title of the card shown when the profile holds no permission.",
   ],
   emptyHint: [
     "Empty hint",
@@ -20,82 +20,86 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   ],
   refreshLabel: [
     "Refresh button",
-    "Refresh grants",
-    "Names the icon button that reads the grants again.",
+    "Refresh permissions",
+    "Names the icon button that reads the permissions again.",
   ],
   closeLabel: ["Close button", "Close", "Closes the panel."],
   revokeLabel: [
     "Revoke button",
     "Revoke {name}",
-    "Revokes one grant; {name} is what it covers, {id} its identifier.",
+    "Revokes one permission; {name} is what it covers, {id} its identifier.",
   ],
-  activeLabel: ["Active text", "active", "Status of a grant in effect."],
-  revokedLabel: ["Revoked text", "revoked", "Status of a grant that was revoked."],
-  workspaceScope: ["Workspace scope text", "this workspace", "Scope of a grant for one workspace."],
-  allScope: ["All scope text", "all workspaces", "Scope of a grant for every workspace."],
+  activeLabel: ["Active text", "active", "Status of a permission in effect."],
+  revokedLabel: ["Revoked text", "revoked", "Status of a permission that was revoked."],
+  workspaceScope: [
+    "Workspace scope text",
+    "this workspace",
+    "Scope of a permission for one workspace.",
+  ],
+  allScope: ["All scope text", "all workspaces", "Scope of a permission for every workspace."],
   fileLine: [
     "File text",
     "{operations} files {kind} {path}",
-    "How a file grant is written; {operations}, {kind} (exact or glob) and {path}.",
+    "How a file permission is written; {operations}, {kind} (exact or glob) and {path}.",
   ],
   commandLine: [
     "Command text",
     "run {executable} in {cwd}: {mode}",
-    "How a command grant is written; {executable}, {cwd} and {mode}.",
+    "How a command permission is written; {executable}, {cwd} and {mode}.",
   ],
   modeExact: [
     "Exact mode text",
     "these exact arguments",
-    "Mode of a command grant for one argument list.",
+    "Mode of a command permission for one argument list.",
   ],
   modePositions: [
     "Positions mode text",
     "arguments matching a pattern",
-    "Mode of a command grant for argument patterns.",
+    "Mode of a command permission for argument patterns.",
   ],
   modeProgram: [
     "Program mode text",
     "any arguments (high risk)",
-    "Mode of a command grant for any arguments.",
+    "Mode of a command permission for any arguments.",
   ],
   pluginLine: [
     "Plugin text",
     "plugin {packageId}: {capability}",
-    "How a plugin grant is written; {packageId} and {capability}.",
+    "How a plugin permission is written; {packageId} and {capability}.",
   ],
   mcpLine: [
     "MCP text",
     "MCP {serverIdentity}: {tool}",
-    "How an MCP tool grant is written; {serverIdentity} and {tool}.",
+    "How an MCP tool permission is written; {serverIdentity} and {tool}.",
   ],
   mcpContextLine: [
     "MCP context text",
     "MCP {serverIdentity}: {operation} {target}",
-    "How an MCP context grant is written.",
+    "How an MCP context permission is written.",
   ],
   sourceLine: [
     "Source text",
     "{source} \u00b7 revision {revision}",
-    "Where a grant came from and its revision.",
+    "Where a permission came from and its revision.",
   ],
   sourceManual: [
     "Manual source text",
     "approved by you",
-    "Source of a grant made from an approval.",
+    "Source of a permission made from an approval.",
   ],
   sourceStarter: [
     "Starter source text",
     "starter set",
-    "Source of a grant made by confirming a starter.",
+    "Source of a permission made by confirming a starter.",
   ],
   sourceLegacy: [
     "Legacy source text",
     "migrated",
-    "Source of a grant migrated from older settings.",
+    "Source of a permission migrated from older settings.",
   ],
   unconfirmed: [
     "Unconfirmed text",
-    "Grant change unconfirmed: {reason}. Refresh before retrying.",
+    "Permission change unconfirmed: {reason}. Refresh before retrying.",
     "Shown when a revoke got no answer; {reason} is the error.",
   ],
   revokedNotice: [
@@ -120,12 +124,12 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   ],
   starterNone: [
     "No starter text",
-    "No starter grants requested. Review permissions later in Profiles.",
+    "No starter permissions requested. Review permissions later in Profiles.",
     "Shown when no starter is offered.",
   ],
   starterEffective: [
-    "No effective grants text",
-    "Effective local grants: none until you confirm.",
+    "No effective permissions text",
+    "Effective local permissions: none until you confirm.",
     "Says nothing is granted before consent.",
   ],
   starterRisk: [
@@ -133,16 +137,20 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "Risk: {risk}",
     "Shows the runtime's risk text of a starter; {risk} is it.",
   ],
-  starterConfirm: ["Confirm button", "Confirm starter grants", "Grants what the starter lists."],
+  starterConfirm: [
+    "Confirm button",
+    "Confirm starter permissions",
+    "Allows what the starter lists.",
+  ],
   starterConfirmed: [
     "Confirmed notice",
-    "Starter grants confirmed. Review or revoke them in Profiles.",
+    "Starter permissions confirmed. Review or revoke them in Profiles.",
     "Shown after confirming a starter.",
   ],
   moreLabel: [
     "More text",
     "and {count} more",
-    "Shown after the listed grants; {count} is how many.",
+    "Shown after the listed permissions; {count} is how many.",
   ],
   unattendedTitle: [
     "Scheduled runs title",
@@ -162,32 +170,32 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   unattendedPreApproved: [
     "Pre-approved button",
     "Pre-approved",
-    "Mode where a scheduled run may act only on the grants you pick.",
+    "Mode where a scheduled run may act only on the permissions you pick.",
   ],
   unattendedWarning: [
     "Pre-approved warning",
-    "Warning: with pre-approved on, a scheduled run can write files, run commands and send with no one watching, using only the grants you allow below. Anything else is refused and noted in the run's result. Revoking a grant stops it at once.",
+    "Warning: with pre-approved on, a scheduled run can write files, run commands and send with no one watching, using only the permissions you allow below. Anything else is refused and noted in the run's result. Revoking a permission stops it at once.",
     "Warning shown while pre-approved is chosen.",
   ],
   unattendedPick: [
     "Pick text",
-    "Grants a scheduled run may use:",
-    "Heading over the list of grants to pre-approve.",
+    "Permissions a scheduled run may use:",
+    "Heading over the list of permissions to pre-approve.",
   ],
   unattendedNoGrants: [
-    "No grants text",
-    "No active grants yet. Approve something in a session first; it will be listed here.",
-    "Shown in pre-approved mode when the profile has no active grant to pick.",
+    "No permissions text",
+    "No active permissions yet. Approve something in a session first; it will be listed here.",
+    "Shown in pre-approved mode when the profile has no active permission to pick.",
   ],
   unattendedAllow: [
     "Allow button",
     "Allow {name} in scheduled runs",
-    "Adds a grant to the pre-approved list; {name} is what it covers, {id} its identifier.",
+    "Adds a permission to the pre-approved list; {name} is what it covers, {id} its identifier.",
   ],
   unattendedRemove: [
     "Remove button",
     "Stop allowing {name}",
-    "Takes a grant off the pre-approved list; {name} is what it covers, {id} its identifier.",
+    "Takes a permission off the pre-approved list; {name} is what it covers, {id} its identifier.",
   ],
   unattendedPackagesTitle: [
     "Allowed packages heading",
@@ -217,12 +225,12 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   forgetAllLabel: [
     "Forget all button",
     "Forget all remembered approvals",
-    "Button that revokes every grant in effect, after asking.",
+    "Button that revokes every permission in effect, after asking.",
   ],
   forgetAllQuestion: [
     "Forget all question",
-    "Forget all {count} remembered approvals? You will be asked again the next time. Scheduled runs lose the grants they relied on.",
-    "Asked before every active grant is revoked; {count} is how many.",
+    "Forget all {count} remembered approvals? You will be asked again the next time. Scheduled runs lose the permissions they relied on.",
+    "Asked before every active permission is revoked; {count} is how many.",
   ],
   forgetConfirmLabel: [
     "Forget all confirm button",
@@ -290,20 +298,21 @@ const grantsListLimit = intSetting({
   min: 1,
   max: 1000,
   description: 'Most grants listed before "and more".',
-  ui: { tab: "Grants", group: "Grants", label: "List length" },
+  ui: { tab: "Permissions", group: "Permissions", label: "List length" },
 });
 const grantsShowRevoked = boolSetting({
   id: "grants.showRevoked",
   default: false,
-  description: "List revoked grants too, with their status; off, a revoked grant leaves the list.",
-  ui: { tab: "Grants", group: "Grants", label: "Show revoked" },
+  description:
+    "List revoked permissions too, with their status; off, a revoked permission leaves the list.",
+  ui: { tab: "Permissions", group: "Permissions", label: "Show revoked" },
 });
 
 const grantsAllowForgetAll = boolSetting({
   id: "grants.allowForgetAll",
   default: true,
   description: 'Show "Forget all remembered approvals" in Permissions; it always asks first.',
-  ui: { tab: "Grants", group: "Grants", label: "Offer forget all" },
+  ui: { tab: "Permissions", group: "Permissions", label: "Offer forget all" },
 });
 
 export const GRANTS_SETTINGS = [

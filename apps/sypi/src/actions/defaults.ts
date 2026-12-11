@@ -277,7 +277,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "pins.open", title: "Pinned messages", slash: ["pins"] },
     { id: "home.focus", title: "Focus the home dashboard", keys: ["alt+h"], slash: ["home"] },
     { id: "projects.open", title: "Projects", keys: ["alt+p"], slash: ["projects", "p", "open"] },
-    { id: "extensions.open", title: "Extensions", slash: ["extensions"] },
+    { id: "extensions.open", title: "Plugins", slash: ["plugins"] },
     ...presetMeta(keys),
   ];
 }

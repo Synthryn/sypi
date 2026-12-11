@@ -10,7 +10,7 @@ export const GRANTS_FORGET = "grants.forget";
 
 /**
  * Effective grants: every permission a profile holds, what it allows and where, and a revoke that
- * names the list the person saw. In the Grants tab of Settings (slot `settings.section.grants`)
+ * names the list the person saw. In the Permissions tab of Settings (slot `settings.section.permissions`)
  * and in the palette behind `grants.open`, whose argument names the profile to list (the one the
  * runtime serves when none is given).
  */
@@ -23,7 +23,7 @@ export function grantsFeature(deps: {
     install({ slots, actions, config }) {
       const grants = createGrants(deps.source, () => config.get().grants);
       const section = slots.register({
-        slot: "settings.section.grants",
+        slot: "settings.section.permissions",
         owner: "grants",
         op: { kind: "add" },
         render: () => createElement(GrantsManager, { grants, tools: deps.tools }),

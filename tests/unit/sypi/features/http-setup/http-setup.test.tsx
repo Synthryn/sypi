@@ -302,7 +302,7 @@ describe("guided HTTP API setup", () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const m = await mount({}, { ...real, list: () => gate.then(() => real.list()) });
-    expect(m.view.frame()).toContain("Waiting for the runtime to list its extensions");
+    expect(m.view.frame()).toContain("Waiting for the runtime to list its plugins");
     expect(m.view.frame()).not.toContain("does not expose");
     // Connect does nothing while the list is pending.
     await fill(m, ["https://api.example.invalid/v1", "x", "key"]);

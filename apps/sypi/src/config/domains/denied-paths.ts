@@ -12,8 +12,8 @@ const deniedPaths = sensitive(
     pattern: new RegExp(`^${ENTRY}(?:,${ENTRY})*$`, "u"),
     expect: "a comma-separated list of folders or globs",
     description:
-      "Folders and globs the agent can never read, change or run a command in, whatever a grant or approval mode says. A relative entry is under the workspace, ~ is your home folder, an absolute path is used as it is; a folder covers everything below it, * ? [a-z] and ** work in globs, and a name with no / matches at any depth. Links are followed first, so a link into a denied folder is refused too. Denied files are left out of listings and searches. Entries are separated by commas, so a glob cannot use {a,b}. Read when the runtime starts.",
-    ui: { tab: "Grants", group: "Path rules", label: "Paths always refused" },
+      "Folders and globs the agent can never read, change or run a command in, whatever a permission or approval mode says. A relative entry is under the workspace, ~ is your home folder, an absolute path is used as it is; a folder covers everything below it, * ? [a-z] and ** work in globs, and a name with no / matches at any depth. Links are followed first, so a link into a denied folder is refused too. Denied files are left out of listings and searches. Entries are separated by commas, so a glob cannot use {a,b}. Read when the runtime starts.",
+    ui: { tab: "Permissions", group: "Path rules", label: "Paths always refused" },
     scopes: ["global"],
     hot: false,
   }),

@@ -229,7 +229,7 @@ describe("removing a package and its data", () => {
     await press(m, /^Confirm remove and delete data \(drain\)$/u);
     expect(held.removed).toEqual([{ purge: true }]);
     expect(m.view.frame()).toContain("Package removed and package data deleted");
-    expect(m.view.frame()).toContain("No extensions installed.");
+    expect(m.view.frame()).toContain("No plugins installed.");
   });
 
   it("plain removal keeps the data and the confirmation wording follows the settings", async () => {

@@ -10,7 +10,7 @@ import {
   type SettingDefinition,
 } from "../registry.ts";
 
-const extensionTools = { tab: "Plugins", group: "Extension tools" } as const;
+const extensionTools = { tab: "Plugins", group: "Plugin tools" } as const;
 const requests = { tab: "Runtime", group: "Provider requests" } as const;
 
 const retryMaxAttempts = intSetting({
@@ -95,7 +95,7 @@ const pluginDeadlineSeconds = intSetting({
   min: 0,
   max: 1800,
   description:
-    "Longest any single extension tool call may run, in seconds, whatever the extension asks for. 0 keeps the built-in limit of 30 minutes.",
+    "Longest any single plugin tool call may run, in seconds, whatever the plugin asks for. 0 keeps the built-in limit of 30 minutes.",
   ui: { ...extensionTools, label: "Longest tool call (seconds)" },
 });
 
@@ -105,7 +105,7 @@ const toolTimeoutSeconds = intSetting({
   min: 1,
   max: 1800,
   description:
-    "Seconds an extension's tool call may run before it is cancelled, unless the extension or the tool has a longer budget of its own.",
+    "Seconds a plugin's tool call may run before it is cancelled, unless the plugin or the tool has a longer budget of its own.",
   ui: { ...extensionTools, label: "Tool call timeout (seconds)" },
 });
 const consentWaitMinutes = intSetting({

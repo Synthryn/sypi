@@ -29,5 +29,5 @@ export const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   cd: ["chdir"],
   changes: ["diff"],
   rewind: ["restore"],
-  extensions: ["plugins", "marketplace"],
+  plugins: ["extensions", "marketplace"],
 };

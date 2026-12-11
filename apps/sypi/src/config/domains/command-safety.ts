@@ -20,7 +20,7 @@ const commandDeny = sensitive(
     pattern: LIST,
     expect: EXPECT,
     description: `Commands the agent is always refused, even where a grant or Approve all would allow them. Each entry is the start of a command: a program and its first arguments, such as "git push" or "rm -rf"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece.${RESTART}`,
-    ui: { tab: "Grants", group: "Command rules", label: "Commands always refused" },
+    ui: { tab: "Permissions", group: "Command rules", label: "Commands always refused" },
     ...knob,
   }),
 );

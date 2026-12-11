@@ -333,7 +333,10 @@ export default [
       await app.waitFor("Permissions");
       await t.step("lists what the starter asks for", async () => {
         const text = await textOf(app);
-        expect(!/No starter grants requested/u.test(text), "a chosen starter produced no grants");
+        expect(
+          !/No starter permissions requested/u.test(text),
+          "a chosen starter produced no grants",
+        );
         expect(/read|edit|command/iu.test(text), "no plain-language permission is listed");
       });
       await t.step("offers a way to confirm or decline", async () => {

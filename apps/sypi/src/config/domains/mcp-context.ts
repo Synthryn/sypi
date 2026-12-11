@@ -78,7 +78,7 @@ const labels = labelSettings("mcpContext", "MCP", "MCP context", {
   ],
   waitingStatus: [
     "Waiting status",
-    "Waiting for exact context consent or a remembered grant · no model request",
+    "Waiting for exact context consent or a remembered permission · no model request",
     "Shown while an operation waits for consent.",
   ],
   decidedStatus: [
@@ -137,7 +137,7 @@ const labels = labelSettings("mcpContext", "MCP", "MCP context", {
   confirmRisk: [
     "High risk confirm",
     "Confirm: {risk}",
-    "Button that confirms a high-risk grant; {risk} is the runtime's description.",
+    "Button that confirms a high-risk permission; {risk} is the runtime's description.",
   ],
   operationLine: [
     "Operation line",

@@ -12,7 +12,7 @@ const TITLES = [
   "The right sidebar",
   "The command palette",
   "Settings",
-  "Extensions",
+  "Plugins",
 ];
 
 describe("guided tour", () => {

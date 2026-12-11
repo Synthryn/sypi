@@ -34,12 +34,8 @@ const labels = labelSettings("onboarding", "Interface", "Plugin bundles", {
     "No bundles are available in this build.",
     "Shown when the catalog lists no bundles.",
   ],
-  bundlesTab: ["Bundles tab", "Bundles", "Tab of the extension manager that lists bundles."],
-  extensionsTab: [
-    "Extensions tab",
-    "Extensions",
-    "Tab of the extension manager that lists plugins.",
-  ],
+  bundlesTab: ["Bundles tab", "Bundles", "Tab of the plugin manager that lists bundles."],
+  extensionsTab: ["Plugins tab", "Plugins", "Tab of the plugin manager that lists plugins."],
   bundleCount: ["Bundle size text", "{count} plugins", "Under a bundle; {count} is its plugins."],
   bundleInstalled: ["Bundle installed badge", "Installed", "Badge of a bundle fully installed."],
   bundlePartial: [

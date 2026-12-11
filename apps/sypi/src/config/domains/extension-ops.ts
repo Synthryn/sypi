@@ -1,7 +1,7 @@
 import { intSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("extensionOps", "Plugins", "Extension updates and removal", {
+const labels = labelSettings("extensionOps", "Plugins", "Plugin updates and removal", {
   updateProgress: [
     "Update details",
     "Update: {state}; retained runs: {runs}; writers: {writers}",
@@ -182,7 +182,7 @@ const labels = labelSettings("extensionOps", "Plugins", "Extension updates and r
   toolsNote: [
     "Model tools note",
     "Each call still asks for your consent.",
-    "Shown under the tools heading; offering a tool never grants it.",
+    "Shown under the tools heading; offering a tool never allows it.",
   ],
   toolsNone: [
     "No tools text",
@@ -229,7 +229,7 @@ const extensionOpsPollMs = intSetting({
     "How often an update in progress is read again, in milliseconds; 0 reads only on demand.",
   ui: {
     tab: "Plugins",
-    group: "Extension updates and removal",
+    group: "Plugin updates and removal",
     label: "Update progress interval",
   },
 });

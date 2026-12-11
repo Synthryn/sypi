@@ -132,11 +132,11 @@ describe("effective grants", () => {
     expect(m.view.frame()).toContain("Profile inactive-profile");
     source.failNext("persistence unavailable");
     await press(m, /^Revoke src\/note$/u);
-    expect(m.view.frame()).toContain("Grant change unconfirmed: persistence unavailable");
+    expect(m.view.frame()).toContain("Permission change unconfirmed: persistence unavailable");
     // Nothing more is sent until the list is read again.
     await press(m, /^Revoke src\/note$/u);
     expect(source.revoked).toEqual([]);
-    await press(m, /Refresh grants/u);
+    await press(m, /Refresh permissions/u);
     expect(m.view.frame()).not.toContain("unconfirmed");
     await press(m, /^Revoke src\/note$/u);
     expect(source.revoked).toEqual(["grant-7"]);
@@ -153,9 +153,9 @@ describe("effective grants", () => {
     if (!listing.ok) throw new Error("no list");
     await source.revoke(listing.view, COMMAND);
     await press(m, /^Revoke src\/note$/u);
-    expect(m.view.frame()).toContain("Grant change unconfirmed: the grants changed");
+    expect(m.view.frame()).toContain("Permission change unconfirmed: the grants changed");
     expect(source.revoked).toEqual(["grant-8"]);
-    await press(m, /Refresh grants/u);
+    await press(m, /Refresh permissions/u);
     await press(m, /^Revoke src\/note$/u);
     expect(source.revoked).toEqual(["grant-8", "grant-7"]);
   });

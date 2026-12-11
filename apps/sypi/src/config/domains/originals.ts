@@ -108,7 +108,7 @@ const ORIGINALS_TEXT = textTable("originals", UI, {
   detailsLabel: [
     "Show details",
     "Show details button",
-    "Button that shows the runtime's ids and grants.",
+    "Button that shows the runtime's ids and permissions.",
   ],
   hideDetailsLabel: ["Hide details", "Hide details button", "Button that hides them again."],
   operationLabel: ["Request", "Request heading", "Heading of what the call asked for."],
@@ -120,7 +120,7 @@ const ORIGINALS_TEXT = textTable("originals", UI, {
   ],
   pinnedChip: ["Pinned", "Pinned chip", "Chip shown while the original is pinned."],
   keyRaw: ["r", "Raw key", "Switches between the cards and the raw stored JSON."],
-  keyDetails: ["i", "Details key", "Shows or hides the runtime's ids and grants."],
+  keyDetails: ["i", "Details key", "Shows or hides the runtime's ids and permissions."],
   hints: [
     "Left/Right byte window  Up/Down scroll  p pin  d retention  r raw  i details  Esc close",
     "Hints",

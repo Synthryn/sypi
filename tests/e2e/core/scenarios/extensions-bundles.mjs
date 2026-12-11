@@ -20,7 +20,7 @@ export default [
     async run(t) {
       const app = await ready(t, { cols: 150, rows: 44 });
       await command(app, "/extensions");
-      await app.waitFor("Extension folder path", { timeoutMs: 20000 });
+      await app.waitFor("Plugin folder path", { timeoutMs: 20000 });
       for (const [cols, rows] of SIZES) {
         await t.step(`${String(cols)}x${String(rows)}`, async () => {
           await app.resize(cols, rows);

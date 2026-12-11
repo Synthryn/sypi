@@ -20,7 +20,7 @@ describe("draft rules", () => {
     await m.view.user.pointer({ row: at, column, action: "down" });
     await m.view.user.pointer({ row: at, column, action: "up" });
     await m.settle();
-    expect(m.frame()).toContain("Refresh grants");
+    expect(m.frame()).toContain("Refresh permissions");
   }, 60_000);
 
   it("reads the catalog again when the runtime attaches after the page opened on the stand-in", async () => {

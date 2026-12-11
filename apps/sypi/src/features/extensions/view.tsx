@@ -375,7 +375,7 @@ export function ExtensionsSheet({
   const onBundles = bundles !== undefined && tab === "bundles";
   return (
     <SheetPage
-      label="Extensions"
+      label="Plugins"
       title={labels.title}
       closeLabel={labels.closeLabel}
       // Esc inside the combined review goes back to the bundle list, not out of the page.

@@ -137,7 +137,7 @@ export const subagentsRevive = boolSetting({
   id: "subagents.revive",
   default: true,
   description:
-    "Let a finished or stopped agent be revived from its saved transcript with the Revive button or the model's agent-revive and agent-message tools (the tools go through your usual tool approval). A revived agent keeps its own role, model and grants and never gains more. Never happens by itself after a crash.",
+    "Let a finished or stopped agent be revived from its saved transcript with the Revive button or the model's agent-revive and agent-message tools (the tools go through your usual tool approval). A revived agent keeps its own role, model and permissions and never gains more. Never happens by itself after a crash.",
   ui: ui("Pool", "Revive agents"),
 });
 

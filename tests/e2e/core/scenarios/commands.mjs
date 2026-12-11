@@ -309,15 +309,28 @@ export default [
     },
   },
   {
+    id: "commands.plugins",
+    area: "commands",
+    title: "/plugins opens the Plugins page with the installed list and the path field",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/plugins");
+      await app.waitFor("Plugin folder path");
+      await app.waitFor("No plugins installed.");
+      expect(!/\bExtensions?\b/u.test(await app.text()), "the Plugins page still says Extensions");
+    },
+  },
+  {
     id: "commands.extensions",
     area: "commands",
-    title: "/extensions lists the installed (none) and the available extensions with Show details",
+    title:
+      "/extensions, the alias of /plugins, lists the installed (none) and the available plugins with Show details",
     async run(t) {
       const app = await ready(t);
       await slash(app, "/extensions");
       await t.step("empty installed list, a path field and the catalog", async () => {
-        await app.waitFor("Extension folder path");
-        await app.waitFor("No extensions installed.");
+        await app.waitFor("Plugin folder path");
+        await app.waitFor("No plugins installed.");
         await app.waitFor("Available");
         await app.waitFor("Show details");
       });

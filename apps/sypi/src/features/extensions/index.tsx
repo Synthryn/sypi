@@ -116,7 +116,7 @@ export function extensionsFeature(deps: {
       });
       const undo = actions.provide({
         id: EXTENSIONS_OPEN,
-        title: "Extensions",
+        title: "Plugins",
         run: () => extensions.open(),
       });
       // Extensions installed earlier draw their surfaces from the start, and a package that

@@ -8,29 +8,29 @@ import {
 import { labelSettings } from "./label-table.ts";
 import { capabilities, type CapabilityLabels } from "./extension-capabilities.ts";
 
-const labels = labelSettings("extensions", "Plugins", "Extension manager", {
-  title: ["Title", "Extensions", "Heading of the extension manager."],
+const labels = labelSettings("extensions", "Plugins", "Plugin manager", {
+  title: ["Title", "Plugins", "Heading of the plugin manager."],
   emptyLabel: [
     "Empty text",
-    "No extensions installed.",
+    "No plugins installed.",
     "Title of the card shown when nothing is installed.",
   ],
   emptyHint: [
     "Empty hint",
-    "Extensions add tools and views; review one from a folder above or from the catalog.",
+    "Plugins add tools and views; review one from a folder above or from the catalog.",
     "One line under the empty title.",
   ],
   emptyAction: [
     "Empty action button",
-    "Review {id}",
-    "Button on the empty card that reviews the first catalog extension; {id} is its id.",
+    "Review the {id} plugin",
+    "Button on the empty card that reviews the first catalog plugin; {id} is its id.",
   ],
-  installedHeading: ["Installed heading", "Installed", "Heading over the installed extensions."],
-  catalogHeading: ["Catalog heading", "Available", "Heading over the catalog's extensions."],
+  installedHeading: ["Installed heading", "Installed", "Heading over the installed plugins."],
+  catalogHeading: ["Catalog heading", "Available", "Heading over the catalog's plugins."],
   pathPlaceholder: [
     "Path hint",
-    "Extension folder path",
-    "Hint in the field that takes a local extension folder.",
+    "Plugin folder path",
+    "Hint in the field that takes a local plugin folder.",
   ],
   reviewLabel: [
     "Review button",
@@ -53,35 +53,35 @@ const labels = labelSettings("extensions", "Plugins", "Extension manager", {
     "Label of the button that installs the reviewed package.",
   ],
   updateLabel: ["Update button", "Update", "Label of the button that reviews an update."],
-  removeLabel: ["Remove button", "Remove", "Label of the button that removes an extension."],
-  enableLabel: ["Enable button", "Enable", "Label of the button that turns an extension on."],
-  disableLabel: ["Disable button", "Disable", "Label of the button that turns an extension off."],
+  removeLabel: ["Remove button", "Remove", "Label of the button that removes a plugin."],
+  enableLabel: ["Enable button", "Enable", "Label of the button that turns a plugin on."],
+  disableLabel: ["Disable button", "Disable", "Label of the button that turns a plugin off."],
   detailsLabel: [
     "Show details button",
     "Show details",
-    "Label of the button that shows what an installed extension runs, its permissions, commands and tools.",
+    "Label of the button that shows what an installed plugin runs, its permissions, commands and tools.",
   ],
   hideDetailsLabel: [
     "Hide details button",
     "Hide details",
-    "Label of the button that folds an installed extension's details away again.",
+    "Label of the button that folds an installed plugin's details away again.",
   ],
   restartLabel: [
     "Restart button",
     "Restart",
-    "Label of the button that starts a stopped extension again.",
+    "Label of the button that starts a stopped plugin again.",
   ],
   pendingLabel: [
     "Working text",
     "Working…",
-    "Label of an extension's button while the runtime turns it on or off.",
+    "Label of a plugin's button while the runtime turns it on or off.",
   ],
   cancelLabel: ["Cancel button", "Cancel", "Label of the button that abandons a review."],
   closeLabel: ["Close button", "Close", "Label of the button that closes the manager."],
   removeQuestion: [
     "Remove question",
     "Remove {name} for good?",
-    "Asked before an extension is removed; {name} is the extension.",
+    "Asked before a plugin is removed; {name} is the plugin.",
   ],
   removeYes: ["Remove confirmation", "Yes, remove", "Label of the button that confirms a removal."],
   permissionsLabel: [
@@ -135,7 +135,7 @@ const labels = labelSettings("extensions", "Plugins", "Extension manager", {
   everyCallLabel: [
     "Asks every call text",
     "Asks before every call",
-    "Shown before a tool whose every call needs its own approval, never a session or saved grant.",
+    "Shown before a tool whose every call needs its own approval, never a session or saved permission.",
   ],
   segmentsLabel: [
     "Status segments heading",
@@ -143,8 +143,8 @@ const labels = labelSettings("extensions", "Plugins", "Extension manager", {
     "Heading over the status segments a package adds.",
   ],
   actionsLabel: ["Actions heading", "Actions", "Heading over the actions a package adds."],
-  enabledLabel: ["Enabled text", "enabled", "Status of an extension that is on."],
-  disabledLabel: ["Disabled text", "disabled", "Status of an extension that is off."],
+  enabledLabel: ["Enabled text", "enabled", "Status of a plugin that is on."],
+  disabledLabel: ["Disabled text", "disabled", "Status of a plugin that is off."],
   versionLabel: [
     "Version text",
     "v{version}",
@@ -203,22 +203,22 @@ const labels = labelSettings("extensions", "Plugins", "Extension manager", {
   memoryLabel: [
     "Memory text",
     "Memory {value}",
-    "Shown on a running extension; {value} is its resident memory with the unit.",
+    "Shown on a running plugin; {value} is its resident memory with the unit.",
   ],
   cpuLabel: [
     "CPU text",
     "CPU {value}%",
-    "Shown on a running extension; {value} is its recent CPU use, 100 being one full core.",
+    "Shown on a running plugin; {value} is its recent CPU use, 100 being one full core.",
   ],
   notRunningLabel: [
     "Not running text",
     "not running",
-    "Shown instead of memory and CPU on an enabled extension the runtime does not run.",
+    "Shown instead of memory and CPU on an enabled plugin the runtime does not run.",
   ],
   heavyLabel: [
     "Heavy text",
     "Heavy",
-    "Chip on an extension that uses more memory or CPU than the limits in this tab.",
+    "Chip on a plugin that uses more memory or CPU than the limits in this tab.",
   ],
 });
 
@@ -226,23 +226,23 @@ const extensionsConfirmRemove = sensitive(
   boolSetting({
     id: "extensions.confirmRemove",
     default: true,
-    description: "Ask before an extension is removed.",
-    ui: { tab: "Plugins", group: "Extension manager", label: "Confirm removal" },
+    description: "Ask before a plugin is removed.",
+    ui: { tab: "Plugins", group: "Plugin manager", label: "Confirm removal" },
   }),
 );
 const extensionsShowCatalog = boolSetting({
   id: "extensions.showCatalog",
   default: true,
-  description: "List the catalog's extensions that are not installed yet.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Show catalog" },
+  description: "List the catalog's plugins that are not installed yet.",
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Show catalog" },
 });
 const extensionsHeavyMemory = intSetting({
   id: "extensions.heavyMemoryMb",
   default: 256,
   min: 1,
   max: 65536,
-  description: "Resident memory, in MB, above which a running extension is flagged as heavy.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Heavy memory (MB)" },
+  description: "Resident memory, in MB, above which a running plugin is flagged as heavy.",
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Heavy memory (MB)" },
 });
 const extensionsHeavyCpu = intSetting({
   id: "extensions.heavyCpuPercent",
@@ -250,8 +250,8 @@ const extensionsHeavyCpu = intSetting({
   min: 1,
   max: 6400,
   description:
-    "Recent CPU use, in percent of one core, above which a running extension is flagged as heavy.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Heavy CPU (%)" },
+    "Recent CPU use, in percent of one core, above which a running plugin is flagged as heavy.",
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Heavy CPU (%)" },
 });
 const extensionsResourcePoll = intSetting({
   id: "extensions.resourcePollMs",
@@ -259,8 +259,8 @@ const extensionsResourcePoll = intSetting({
   min: 0,
   max: 60000,
   description:
-    "Milliseconds between readings of each extension's memory and CPU while the manager is open; 0 reads once. Nothing is read while it is closed.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Resource reading interval" },
+    "Milliseconds between readings of each plugin's memory and CPU while the manager is open; 0 reads once. Nothing is read while it is closed.",
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Resource reading interval" },
 });
 const extensionsMaxFiles = intSetting({
   id: "extensions.maxFiles",
@@ -268,7 +268,7 @@ const extensionsMaxFiles = intSetting({
   min: 1,
   max: 500,
   description: "Files of a package listed in its review before 'and N more'.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Files in review" },
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Files in review" },
 });
 const extensionsFieldMaxLines = intSetting({
   id: "extensions.fieldMaxLines",
@@ -276,7 +276,7 @@ const extensionsFieldMaxLines = intSetting({
   min: 1,
   max: 20,
   description: "Rows a text field here grows to as its value wraps; past them it shows the end.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Field rows" },
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Field rows" },
 });
 
 const extensionsReviewWidth = intSetting({
@@ -285,7 +285,7 @@ const extensionsReviewWidth = intSetting({
   min: 40,
   max: 300,
   description: "Width of the review sheet, in cells; it never grows past the screen.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Review width" },
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Review width" },
 });
 
 const extensionsEnableScope = choiceSetting({
@@ -293,22 +293,22 @@ const extensionsEnableScope = choiceSetting({
   default: "project",
   options: ["project", "global", "profile"] as const,
   description:
-    "Where turning an extension on or off applies: this project, every project, or this profile.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Enable scope" },
+    "Where turning a plugin on or off applies: this project, every project, or this profile.",
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Enable scope" },
 });
 const extensionsSettleMode = choiceSetting({
   id: "extensions.settleMode",
   default: "drain",
   options: ["drain", "cancel"] as const,
   description:
-    "What happens to work still running under an old version or a removed extension: wait for it to finish, or cancel it.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Running work" },
+    "What happens to work still running under an old version or a removed plugin: wait for it to finish, or cancel it.",
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Running work" },
 });
 const extensionsPurgeOnRemove = boolSetting({
   id: "extensions.purgeOnRemove",
   default: false,
-  description: "Delete the data an extension stored when it is removed.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Delete data on removal" },
+  description: "Delete the data a plugin stored when it is removed.",
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Delete data on removal" },
 });
 
 export const extensionsUpgradeDone = boolSetting({
@@ -317,7 +317,7 @@ export const extensionsUpgradeDone = boolSetting({
   scopes: ["global", "live"],
   description:
     "The one-time offer to install the stats and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.",
-  ui: { tab: "Plugins", group: "Extension manager", label: "Package offer answered" },
+  ui: { tab: "Plugins", group: "Plugin manager", label: "Package offer answered" },
 });
 
 export const EXTENSIONS_SETTINGS = [

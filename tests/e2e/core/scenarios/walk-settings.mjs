@@ -65,7 +65,7 @@ export default [
           `${cols}x${rows}: the card starts read only and Pre-approved shows its warning`,
           async () => {
             await openSettings(app);
-            await gotoTab(app, "Grants");
+            await gotoTab(app, "Permissions");
             // The card is blank until the grants load; its title also reads as a value in the Text rows.
             await app.waitId("segment-scheduled-and-heartbeat-runs-read-only", {
               timeoutMs: 20000,
@@ -75,7 +75,7 @@ export default [
             await app.tap("Pre-approved");
             await app.waitFor(flat(/Warning: with pre-approved on/u));
             await scrollTo(app, "Packages that may start");
-            await scrollTo(app, "No active grants yet");
+            await scrollTo(app, "No active permissions yet");
             await scrollTo(app, "Read only");
             await app.tap("Read only");
             await app.waitGone("Warning: with", { timeoutMs: 8000 });

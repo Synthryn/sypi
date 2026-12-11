@@ -132,6 +132,7 @@ describe("familiar aliases", () => {
       clear: "session.clear",
       reset: "session.new",
       plugins: "extensions.open",
+      extensions: "extensions.open",
       marketplace: "extensions.open",
       "?": "help.open",
       sessions: "session.switch",

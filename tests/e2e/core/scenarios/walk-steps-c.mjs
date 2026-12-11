@@ -329,7 +329,7 @@ export default [
         await app.expectStable(undefined, { ms: 800 });
         await app.clickId("extension-remove-heartbeat");
         await app.clickId("extension-remove-yes-heartbeat");
-        await app.waitFor("No extensions installed.", { timeoutMs: 20000 });
+        await app.waitFor("No plugins installed.", { timeoutMs: 20000 });
       });
       await t.step("install it again", async () => {
         await app.expectStable(undefined, { ms: 800 });

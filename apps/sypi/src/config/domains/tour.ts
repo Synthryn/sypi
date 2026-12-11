@@ -159,7 +159,7 @@ const STEP_TEXT: Readonly<Record<(typeof TOUR_STEP_IDS)[number], readonly [strin
     "Themes, layout, keys, wording and behaviour are all settings. Press {settings.open}.",
   ],
   extensions: [
-    "Extensions",
+    "Plugins",
     "Add plugins, MCP servers and skills from the catalog. Open the palette with {palette.open} and choose {extensions.open}.",
   ],
 };

@@ -258,7 +258,7 @@ describe("extension manager", () => {
     unmount = () => m.view.unmount();
     await m.settle();
     expect(m.view.frame()).toContain("Shows the weather");
-    expect(m.view.frame()).toContain("No extensions installed.");
+    expect(m.view.frame()).toContain("No plugins installed.");
   });
 
   it("follows its settings", async () => {

@@ -170,7 +170,7 @@ describe("guided work tracker setup", () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const m = await mount({}, { ...real, list: () => gate.then(() => real.list()) });
-    expect(m.view.frame()).toContain("Waiting for the runtime to list its extensions");
+    expect(m.view.frame()).toContain("Waiting for the runtime to list its plugins");
     await fill(m, ["https://plane.example.invalid", "acme", "key"]);
     await connect(m);
     expect(await listed(m)).toEqual([]);

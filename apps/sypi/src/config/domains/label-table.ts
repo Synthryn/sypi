@@ -3,7 +3,7 @@ import { textSetting, type SettingDefinition } from "../registry.ts";
 /** The wording the guided setup forms share while the runtime has not yet listed its packages. */
 export const LOADING_LABEL = [
   "Loading text",
-  "Waiting for the runtime to list its extensions…",
+  "Waiting for the runtime to list its plugins…",
   "Shown while the runtime is still starting and has not yet listed the installed packages.",
 ] as const;
 

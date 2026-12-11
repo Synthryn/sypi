@@ -15,7 +15,7 @@ export const extensionSourceList = sensitive(
     id: "extensionSources.list",
     default: [],
     description:
-      "Catalog sources you added in the extension manager: the https address of each community index (a JSON document). Add and remove them there; every source is reviewed before it is kept, and a listed package still goes through the normal package review.",
+      "Catalog sources you added in the plugin manager: the https address of each community index (a JSON document). Add and remove them there; every source is reviewed before it is kept, and a listed package still goes through the normal package review.",
     ui: ui("Sources"),
     parse(value) {
       if (!Array.isArray(value) || value.length > 32)

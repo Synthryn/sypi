@@ -28,19 +28,19 @@ async function slash(app, command) {
 /** /extensions, landing on the Extensions tab (it sometimes opens on Bundles: noted, then switched). */
 async function openExtensions(app, t) {
   await slash(app, "/extensions");
-  await app.waitFor(/Extension folder path|Tap the kinds of work you do\./u);
+  await app.waitFor(/Plugin folder path|Tap the kinds of work you do\./u);
   if ((await app.find("Tap the kinds of work you do.")).length > 0) {
     t.note("/extensions opened on the Bundles tab instead of Extensions");
     await app.clickId("extensions-tab-extensions");
     // A click on the tab should be enough; fall back to the keyboard so the rest is still exercised.
     for (const key of ["Left", "Shift+Tab", "Up"])
-      if ((await app.find("Extension folder path")).length === 0) {
+      if ((await app.find("Plugin folder path")).length === 0) {
         t.note(`clicking the Extensions tab did not switch to it; pressed ${key}`);
         await app.press(key);
         await app.expectStable(undefined, { ms: 300 });
       }
   }
-  await app.waitFor("Extension folder path");
+  await app.waitFor("Plugin folder path");
 }
 
 /**
@@ -88,14 +88,14 @@ export default [
       const app = await ready(t);
       await slash(app, "/extensions");
       await app.waitFor("Installed");
-      await app.waitFor("No extensions installed.");
-      await app.waitFor("Extension folder path");
+      await app.waitFor("No plugins installed.");
+      await app.waitFor("Plugin folder path");
       await app.waitFor("Available");
       await t.step("the Bundles tab opens and comes back", async () => {
         await app.clickId("extensions-tab-bundles");
         await app.waitFor("Tap the kinds of work you do.");
         await app.clickId("extensions-tab-extensions");
-        await app.waitFor("No extensions installed.");
+        await app.waitFor("No plugins installed.");
       });
     },
   },
@@ -107,7 +107,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await slash(app, "/extensions");
-      await app.waitFor("Extension folder path");
+      await app.waitFor("Plugin folder path");
       await app.clickId("extensions-path");
       await app.type("zq");
       await t.step("typed letters appear in the field", async () => {
@@ -135,7 +135,7 @@ export default [
       await t.step("it is listed as enabled", async () => {
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 40000 });
         await installed(app);
-        await app.waitGone("No extensions installed.");
+        await app.waitGone("No plugins installed.");
       });
       await t.step(
         "Details shows what it runs, its trust, its commands, and folds away",
@@ -167,7 +167,7 @@ export default [
         await app.clickId(await app.waitIdPrefix("extension-remove-"));
         // extensions.confirmRemove is on by default: "Yes, remove" keeps the package data, the purge choice asks again.
         await app.clickId(await app.waitIdPrefix("extension-remove-yes-"));
-        await app.waitFor("No extensions installed.", { timeoutMs: 20000 });
+        await app.waitFor("No plugins installed.", { timeoutMs: 20000 });
       });
     },
   },
@@ -190,7 +190,7 @@ export default [
         await app.waitFor(new RegExp(`${name}\\s+v\\S+\\s+enabled`, "u"), { timeoutMs: 60000 });
       }
       await t.step("the page scrolled past the path field to the new card", async () => {
-        await app.waitGone("Extension folder path");
+        await app.waitGone("Plugin folder path");
       });
     },
   },

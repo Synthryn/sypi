@@ -1021,9 +1021,10 @@
       "id": "commands.extensions",
       "area": "commands",
       "kind": "core",
-      "title": "/extensions page: list, install a local test package, review, disable, remove",
+      "title": "/plugins page (alias /extensions): list, install a local test package, review, disable, remove",
       "source": "apps/sypi/src/features/extensions",
       "scenarios": [
+        "commands.plugins",
         "commands.extensions",
         "plugin-host.manager-empty",
         "plugin-host.path-click-focus",

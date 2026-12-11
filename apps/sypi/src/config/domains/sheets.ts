@@ -5,7 +5,7 @@ const labels = labelSettings("sheets", "Text", "Full-screen sheets", {
   hints: [
     "Key hints",
     "Esc close  Tab next field  Enter press",
-    "Key hints under every full-screen sheet (extensions, MCP, permissions, destinations, tokens, Git host): pairs of key, two spaces, meaning.",
+    "Key hints under every full-screen sheet (plugins, MCP, permissions, destinations, tokens, Git host): pairs of key, two spaces, meaning.",
   ],
 });
 

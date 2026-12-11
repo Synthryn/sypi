@@ -13,7 +13,7 @@ const approval = sensitive(
     expect: "comma-separated glob=allow|ask|deny entries, such as command=ask,mcp.*=deny",
     description:
       "Per-tool rule: a tool-name glob set to allow, ask or deny. deny refuses the call and tells the model why; ask has you approve each call, even for a tool that would not ask; allow changes nothing, so a safety refusal or an approval the call already needs still applies. Names: a built-in tool by its name (command, read, write), an MCP tool as mcp.<server>.<tool>, a plugin tool as <package>.<tool>. * and ? are wildcards; the rule with the most literal characters wins, and a tie goes to the later entry. Entries are separated by commas. Read when the runtime starts.",
-    ui: { tab: "Grants", group: "Path rules", label: "Tool approval rules" },
+    ui: { tab: "Permissions", group: "Path rules", label: "Tool approval rules" },
     scopes: ["global"],
     hot: false,
   }),

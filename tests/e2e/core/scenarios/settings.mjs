@@ -16,14 +16,14 @@ const TABS = [
   ["Text", "Empty transcript"],
   ["Keys", "Next theme"],
   ["Interface", "Find bar"],
-  ["Plugins", "Extension folder path"],
+  ["Plugins", "Plugin folder path"],
   ["MCP", "MCP servers"],
   ["Skills", "Enable button"],
   ["Models", "Roles"],
   ["Agents", "Show background jobs"],
   ["Runtime", "Resume jitter"],
   ["Profiles", "Profile editor"],
-  ["Grants", "Permissions"],
+  ["Permissions", "Heading of the permissions list."],
   ["Destinations", "Network destinations"],
 ];
 
