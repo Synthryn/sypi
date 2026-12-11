@@ -224,6 +224,29 @@ describe("onboarding import: a tree of what other tools left", () => {
     expect(stops).toEqual(["\u2715", "Confirm import", "Cancel import", "\u2715"]);
   });
 
+  it("Tab goes round only the buttons, each one showing its ring, with or without picks", async () => {
+    for (const pick of [false, true]) {
+      const m = await mount(40, "", 1, 120);
+      if (pick) await m.keys(" ");
+      const stops: string[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        await m.keys("{Tab}");
+        const at = m.focused();
+        const middle = at === null ? "" : (m.frame().split("\n")[at.row + (at.height >> 1)] ?? "");
+        // A focused button wears its caps; an unfocused one is bare text.
+        stops.push(at === null ? "" : middle.slice(at.column, at.column + at.width).trim());
+      }
+      const next = pick ? "Preview import" : "Next";
+      expect(stops).toEqual([
+        "\u2590 Back \u258c",
+        "\u2590 Skip \u258c",
+        `\u2590 ${next} \u258c`,
+        "\u2590 \u2715 \u258c",
+        "\u2590 Back \u258c",
+      ]);
+    }
+  });
+
   it("a refused preview keeps its reason on screen, writes nothing, and keeps the picks", async () => {
     const m = await mount();
     m.admin.transfer.previewItems = () =>

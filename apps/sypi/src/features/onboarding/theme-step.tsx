@@ -28,7 +28,8 @@ function ThemeRow({
       ref={node}
       data-testid={`onboarding-theme-${testIdKey(theme.id)}`}
       className={`flex flex-row gap-1 px-1 rounded-field ${chosen ? "bg-selected" : "hover:bg-raised"}`}
-      onClick={() => {
+      // A pointer handler, not `onClick`: a clickable row takes focus, and the arrows already choose rows.
+      onPointerDown={() => {
         onPress();
         refocus();
       }}

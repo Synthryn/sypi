@@ -72,7 +72,8 @@ export function OptionCard({
     <div
       data-testid={testId ?? `onboarding-option-${testIdKey(title)}`}
       className={`flex flex-row items-start gap-2 px-2 ${dense ? "" : "py-row-1"} text-left ${look} rounded-card`}
-      onClick={() => {
+      // A pointer handler, not `onClick`: a clickable row takes focus, and the arrows already choose rows.
+      onPointerDown={() => {
         onPress();
         refocus();
       }}

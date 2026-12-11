@@ -52,7 +52,8 @@ export function GrantsBody({
       key={at}
       data-testid={`onboarding-perm-${at}`}
       className={`flex flex-row items-center gap-2 px-2 ${at === flow.permCursor ? "bg-selected" : ""} rounded-card`}
-      onClick={() => void page.choosePerm(at)}
+      // A pointer handler, not `onClick`: a clickable row takes focus, and the arrows already choose rows.
+      onPointerDown={() => void page.choosePerm(at)}
     >
       <span className={`${theme.typography.strong} flex-1 min-w-0 text-ink`}>{label}</span>
       {chip}
@@ -93,7 +94,7 @@ export function GrantsBody({
                   key={r.tool}
                   data-testid={`onboarding-perm-${at}`}
                   className={`${switched ? "text-success" : "text-subtle"} ${at === flow.permCursor ? "bg-selected" : ""}`}
-                  onClick={() => void page.choosePerm(at)}
+                  onPointerDown={() => void page.choosePerm(at)}
                 >
                   {`${(switched ? text["optionOn"] : text["optionOff"]) ?? ""} ${r.tool}`}
                 </span>,

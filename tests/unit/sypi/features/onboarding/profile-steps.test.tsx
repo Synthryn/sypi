@@ -163,8 +163,9 @@ describe("onboarding starter and permissions", () => {
     await forward(n, 1);
     await n.keys("{ArrowDown}");
     await forward(n, 3);
-    // Up from the key field: Show details, Allow these, the four rows, the close icon, Next, Skip, Back.
-    await n.keys(`${"{Shift>}{Tab}{/Shift}".repeat(10)}{Enter}`);
+    // Up from the key field: Show details, Allow these, the close icon, Next, Skip, Back. The rows
+    // are no stops; the arrows choose them.
+    await n.keys(`${"{Shift>}{Tab}{/Shift}".repeat(6)}{Enter}`);
     expect(n.frame()).toContain("Sign in to a provider");
     expect(n.frame()).not.toContain("TRANSCRIPT");
   });

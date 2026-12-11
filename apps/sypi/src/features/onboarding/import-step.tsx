@@ -124,7 +124,9 @@ function TreeRow({
       ref={node}
       data-testid={`${actions.testId}-row-${at}`}
       className={`flex flex-row gap-1 px-1 rounded-row ${here ? "bg-selected" : "hover:bg-raised"}`}
-      onClick={() => {
+      // A pointer handler, not `onClick`: a clickable row takes focus, so Tab would stop on rows that
+      // show no ring, and the arrows already move through them from the key field.
+      onPointerDown={() => {
         if (row.kind === "folder") actions.open(at);
         else if (row.kind !== "more") actions.pick(at);
         refocus();
