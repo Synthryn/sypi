@@ -5,10 +5,7 @@ import { sypiHome } from "../config/home.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { FixtureScriptName } from "../testing/fixture/index.ts";
 import type { SystemText } from "./adapter.ts";
-import {
-  buildStamp,
-  runtimeBuild,
-} from "../../../../packages/runtime/src/service/runtime-workspace.ts";
+import { networkStamp } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import { postNotice } from "../state/notice.ts";
 import {
   attachOrStartRuntime,
@@ -17,7 +14,7 @@ import {
   waitForRuntimeExit,
 } from "./attach.ts";
 import type { RuntimeSession } from "./connect.ts";
-import { openCurrent } from "./upgrade.ts";
+import { openCurrent, runtimeStaleness, staleNotice, type Staleness } from "./upgrade.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
 import { runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
 
@@ -64,16 +61,19 @@ export async function connectRuntimeFor(
     const checkout = findCheckout(dirname(fileURLToPath(import.meta.url)));
     return connectRuntime(endpoint, workspace, client, { ...extensions, checkout }, systemText);
   };
+  // A runtime keeps the proxy choice it started with, so one started with another is replaced too.
+  const proxy = access.tuning?.["networkProxy"];
+  const network = networkStamp(typeof proxy === "string" ? proxy : "", process.env);
+  let staleness: Staleness | undefined;
   const { session, stale } = await openCurrent({
     open,
-    current: () => runtimeBuild(stateDirectory) === buildStamp(fileURLToPath(findRuntimeEntry())),
+    current: () =>
+      (staleness = runtimeStaleness(stateDirectory, fileURLToPath(findRuntimeEntry()), network)) ===
+      undefined,
     released: () => waitForRuntimeExit(stateDirectory),
   });
-  if (stale !== undefined)
-    postNotice(
-      client,
-      `The SyPi runtime is from an older build and keeps serving it (${stale}); it restarts on the next launch once it is idle.`,
-    );
+  if (stale !== undefined && staleness !== undefined)
+    postNotice(client, staleNotice(staleness, stale));
   return session;
 }
 

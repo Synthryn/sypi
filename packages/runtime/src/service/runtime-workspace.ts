@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { realpathSync, rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { networkProxySetting } from "../network-proxy.ts";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 
 // One state directory serves one live runtime, and that runtime serves one workspace. The
@@ -21,12 +23,32 @@ export function buildStamp(entry: string): string {
   }
 }
 
+const PROXY_VARIABLES = [
+  "https_proxy",
+  "HTTPS_PROXY",
+  "http_proxy",
+  "HTTP_PROXY",
+  "no_proxy",
+  "NO_PROXY",
+] as const;
+
+/**
+ * Identifies the proxy choice a runtime sends through: the `network.proxy` setting and the proxy
+ * variables of its environment, which it keeps for its whole life. Hashed, so a proxy's
+ * credentials are never written down.
+ */
+export function networkStamp(setting: string, env: Readonly<NodeJS.ProcessEnv>): string {
+  const values = [setting, ...PROXY_VARIABLES.map((name) => env[name] ?? "")];
+  return createHash("sha256").update(JSON.stringify(values)).digest("hex");
+}
+
 export function recordRuntimeWorkspace(stateDirectory: string, workspaceDirectory: string): void {
   writePrivateJsonAtomic(
     resolve(stateDirectory, RECORD),
     {
       workspaceDirectory: realpathSync(workspaceDirectory),
       build: buildStamp(process.argv[1] ?? ""),
+      network: networkStamp(networkProxySetting(), process.env),
     },
     MAX_BYTES,
   );
@@ -45,9 +67,14 @@ export function runtimeWorkspace(stateDirectory: string): string | undefined {
 }
 
 /** The build stamp the live runtime recorded; undefined for one that predates the stamp. */
-export function runtimeBuild(stateDirectory: string): string | undefined {
+export const runtimeBuild = (stateDirectory: string) => recorded(stateDirectory, "build");
+
+/** The network stamp the live runtime recorded; undefined for one that predates the stamp. */
+export const runtimeNetwork = (stateDirectory: string) => recorded(stateDirectory, "network");
+
+function recorded(stateDirectory: string, key: string): string | undefined {
   const value = readPrivateJson(resolve(stateDirectory, RECORD), MAX_BYTES);
-  const build: unknown =
-    value !== null && typeof value === "object" ? Reflect.get(value, "build") : undefined;
-  return typeof build === "string" && build !== "" ? build : undefined;
+  const field: unknown =
+    value !== null && typeof value === "object" ? Reflect.get(value, key) : undefined;
+  return typeof field === "string" && field !== "" ? field : undefined;
 }

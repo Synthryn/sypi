@@ -307,6 +307,9 @@ export class TunnelAgent extends HttpsAgent {
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const SECRETS = ["authorization", "cookie", "proxy-authorization"];
 
+/** The `network.proxy` value last installed. */
+export const networkProxySetting = (): string => setting;
+
 /**
  * Replaces `fetch` with one that sends proxied requests through their proxy; others are untouched.
  * shortcut: a request whose first hop needs no proxy is left to the native fetch, which sends its
