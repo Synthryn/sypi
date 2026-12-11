@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import { wrapRows } from "../page-shell.tsx";
 import type { ExtensionBundle } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
@@ -8,7 +9,38 @@ import { Rounded } from "../../ui/rounded.tsx";
 import { Row } from "./kit.tsx";
 import { fill } from "../../text/template.ts";
 
-// The pieces of a bundle card: its icon tile, its state marker and its Remove row.
+// The pieces of a bundle card: its icon tile, its description, its state marker and its Remove row.
+
+/**
+ * A bundle's description in two lines, the second ending in "…" when there is more; `full` shows
+ * all of it, for the focused card. The width comes from the layout, so the lines break where the
+ * card does.
+ */
+export function BundleDescription({
+  text,
+  full,
+}: {
+  readonly text: string;
+  readonly full: boolean;
+}): ReactElement {
+  const [width, setWidth] = useState(0);
+  const [first = "", ...rest] = wrapRows(text, width);
+  return (
+    <div
+      className="flex flex-col min-w-0 text-subtle"
+      onLayoutChange={({ contentRect }) => setWidth(contentRect.width)}
+    >
+      {full || width === 0 ? (
+        <span className="break-words">{text}</span>
+      ) : (
+        <>
+          <span className="truncate">{first}</span>
+          {rest.length > 0 && <span className="truncate">{rest.join(" ")}</span>}
+        </>
+      )}
+    </div>
+  );
+}
 
 /** The square tile a bundle's glyph sits centred in: the same size on every card. */
 export function IconTile({

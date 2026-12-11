@@ -8,7 +8,12 @@ import { bundleCoverage, missingPlugins, type BundleOutcome, type Bundles } from
 import { Button } from "../../ui/button.tsx";
 import { Rounded } from "../../ui/rounded.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
-import { BundleMarker, BundleRemoveRow, IconTile } from "./bundle-card-parts.tsx";
+import {
+  BundleDescription,
+  BundleMarker,
+  BundleRemoveRow,
+  IconTile,
+} from "./bundle-card-parts.tsx";
 import { Heading, Row } from "./kit.tsx";
 import { ReviewBody } from "./review.tsx";
 import { fill } from "../../text/template.ts";
@@ -99,7 +104,7 @@ function BundleCard({
               {title}
               <BundleMarker done={done} total={total} chosen={chosen} />
             </div>
-            <span className="text-subtle truncate">{bundle.description}</span>
+            <BundleDescription text={bundle.description} full={focused} />
             <div className="flex flex-row items-center gap-2">
               <span className="flex-1 min-w-0 text-ink truncate">{count}</span>
               {review}

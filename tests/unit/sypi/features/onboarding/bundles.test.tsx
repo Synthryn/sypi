@@ -233,4 +233,36 @@ describe("onboarding bundles step", () => {
     expect(m.frame()).toContain("Bundle 13");
     expect(m.frame()).not.toContain("More below");
   });
+
+  it("wraps a long description to two lines ending in …, and shows all of it on the focused card", async () => {
+    const source = inMemoryExtensions(
+      { "catalog:alpha": pkg("alpha") },
+      [],
+      [0, 1].map((n) => ({
+        id: `b${n}`,
+        title: `Bundle ${n}`,
+        icon: "code",
+        description: `Bundle ${n} work: git, editing, tests, review, refactors, docs and many more words that keep going to the zenith`,
+        plugins: ["alpha"],
+      })),
+    );
+    const m = await mountOnboarding(freshRoot("[onboarding]\n"), undefined, undefined, source, {
+      columns: 120,
+      rows: 40,
+    });
+    await toBundles(m);
+    const rows = m.frame().split("\n");
+    const second = rows.findIndex((row) => row.includes("Bundle 1 work"));
+    expect(rows[second + 1]).toMatch(/tests, \S.*…/u);
+    expect(m.frame()).toContain("Bundle 0 work");
+    expect(rows.filter((row) => row.includes("zenith"))).toHaveLength(1);
+    await m.keys("{ArrowDown}");
+    expect(
+      m
+        .frame()
+        .split("\n")
+        .filter((row) => row.includes("zenith")),
+    ).toHaveLength(1);
+    expect(m.frame()).toMatch(/Bundle 0 work[^\n]*\n[^\n]*tests[^\n]*…/u);
+  });
 });
