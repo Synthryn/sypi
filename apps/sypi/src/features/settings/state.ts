@@ -57,6 +57,8 @@ export interface SettingsPage {
   openPanel(id: string | undefined): void;
   /** A setting's value as the page shows it: staged, else in effect. */
   get(id: string): unknown;
+  /** The name a value goes by, such as a theme's for its id; `undefined` when it has none. */
+  nameOf(definition: SettingDefinition, value: unknown): string | undefined;
   /** Stage a value for a setting by id; the next Save writes it. */
   set(id: string, value: unknown): void;
   /** Drop a setting's staged change. */
@@ -99,6 +101,7 @@ export function createSettingsPage(
     readonly blocked: () => string;
     /** Enter on a setting that has its own picker: opens it, resolving to the refusal if any; `undefined` for any other setting. */
     readonly pick?: (definition: SettingDefinition) => Promise<ActionResult> | undefined;
+    readonly name?: (definition: SettingDefinition, value: unknown) => string | undefined;
   },
 ): SettingsPage {
   const definitions = registry.definitions;
@@ -164,6 +167,7 @@ export function createSettingsPage(
   };
 
   return {
+    nameOf: (definition, value) => messages.name?.(definition, value),
     state,
     definitions,
     settings,

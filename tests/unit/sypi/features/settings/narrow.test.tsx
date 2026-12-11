@@ -20,8 +20,8 @@ describe("the settings page on a narrow window", () => {
     const lines = m.frame().split("\n");
     const label = lines.findIndex((l) => l.includes("Theme") && !l.includes("Themes"));
     expect(label).toBeGreaterThan(-1);
-    expect(lines[label]).not.toContain("synthryn");
-    expect(lines.slice(label + 1, label + 3).join("\n")).toContain("synthryn");
+    expect(lines[label]).not.toContain("Synthryn Dark");
+    expect(lines.slice(label + 1, label + 3).join("\n")).toContain("Synthryn Dark");
   });
 
   it("moves to the next tab from its button", async () => {

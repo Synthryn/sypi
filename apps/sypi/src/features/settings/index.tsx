@@ -11,6 +11,7 @@ import { MODEL_ROLE_PICK } from "../models/index.tsx";
 import { slug } from "./model.ts";
 import { LivePreview } from "./panels/chat-preview.tsx";
 import { createPanels, PanelButtons } from "./panels/index.tsx";
+import { THEME } from "./panels/preview.ts";
 import { createSettingsPage } from "./state.ts";
 import { hideForPage } from "../page.ts";
 import { SettingsView } from "./view.tsx";
@@ -34,6 +35,10 @@ export function settingsFeature(deps: {
       const page = createSettingsPage(deps.settings, SETTINGS, {
         saved: () => config.get().settingsUi.saved,
         blocked: () => config.get().settingsUi.blocked,
+        name: (definition, value) =>
+          definition.id === THEME
+            ? deps.catalog.themes.find((t) => t.id === value)?.name
+            : undefined,
         pick: (definition) => {
           if (definition.editor !== undefined) {
             panels.openEditor(definition);

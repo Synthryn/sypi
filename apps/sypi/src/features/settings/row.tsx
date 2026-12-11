@@ -58,10 +58,12 @@ function InlineEdit({
 }
 
 function ValueChip({
+  page,
   definition,
   value,
   selected,
 }: {
+  readonly page: SettingsPage;
   readonly definition: SettingDefinition;
   readonly value: unknown;
   readonly selected: boolean;
@@ -82,7 +84,9 @@ function ValueChip({
       frame="max-w-1/2"
       className="min-w-0 truncate"
     >
-      {bindingName(value, config.modelRoles.unbound) ?? shownText(definition, value)}
+      {page.nameOf(definition, value) ??
+        bindingName(value, config.modelRoles.unbound) ??
+        shownText(definition, value)}
     </Capped>
   );
 }
@@ -105,8 +109,12 @@ export function SettingDetail({
   const effective = page.settings.effective(definition);
   const parents = page.settings.parentConfigFiles;
   const where = pending === undefined ? describeSource(effective.source, parents) : pending.scope;
+  const value = shownValue(effective, pending);
   const detail = [
-    definition.id,
+    // A value shown by its name keeps its id here, the word a config file uses.
+    page.nameOf(definition, value) === undefined
+      ? definition.id
+      : `${definition.id} = ${String(value)}`,
     `${ui.setIn} ${where}`,
     ...(ui.defaults
       ? [
@@ -172,7 +180,9 @@ export const SettingRow = memo(function SettingRow({
         </span>
         {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
         {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
-        {!editing && <ValueChip definition={definition} value={value} selected={selected} />}
+        {!editing && (
+          <ValueChip page={page} definition={definition} value={value} selected={selected} />
+        )}
       </div>
       {editing && <InlineEdit page={page} definition={definition} />}
       {narrow && (pending !== undefined || !definition.hot) && (

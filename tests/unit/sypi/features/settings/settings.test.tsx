@@ -19,6 +19,18 @@ describe("settings page", () => {
     expect(m.frame()).toContain("COMPOSER");
   });
 
+  it("names the theme by its display name and keeps its id in the detail line", async () => {
+    const m = await mountSettings({ global: '[theme]\nid = "nord"\n' }, [], {
+      columns: 120,
+      rows: 40,
+    });
+    await m.open("theme.id");
+    const rows = m.frame().split("\n");
+    expect(rows.find((row) => row.includes("\u276f Theme"))).toContain("Nord");
+    expect(rows.some((row) => /\btheme\.id = nord\b/u.test(row))).toBe(true);
+    expect(rows.some((row) => /\bnord\b/u.test(row) && !row.includes("theme.id ="))).toBe(false);
+  });
+
   it("settings.close leaves the page for other screens, but not over unsaved changes", async () => {
     const m = await mountSettings();
     expect(await m.actions.run("settings.close")).toEqual({ ok: true });
