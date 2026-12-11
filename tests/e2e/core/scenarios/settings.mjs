@@ -212,7 +212,11 @@ export default [
         );
       });
       await t.step("number: an out-of-range value is refused with its range", async () => {
-        for (let i = 0; i < 12; i += 1) await app.press("Tab");
+        // From Composer to Runtime, counted on the tab list so a merged or added tab keeps the count.
+        const steps =
+          TABS.findIndex(([tab]) => tab === "Runtime") -
+          TABS.findIndex(([tab]) => tab === "Composer");
+        for (let i = 0; i < steps; i += 1) await app.press("Tab");
         await app.waitFor("Parallel reads");
         await app.expectStable();
         // Resume jitter sits far down the long Runtime tab: step the selection onto it
