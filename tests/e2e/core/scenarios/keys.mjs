@@ -105,6 +105,8 @@ export default [
       await t.step("Esc and Ctrl+C right after Save reach the running app", async () => {
         await app.clickId("settings-save");
         await app.press("Esc");
+        // ESC then ^C in one read is Alt+Ctrl+C to any terminal app: Ctrl+C waits for Esc to land.
+        await app.waitGone("Search settings", { timeoutMs: 8000 });
         await app.press("Ctrl+C");
         await app.waitGone("precious draft", { timeoutMs: 8000 });
         await app.waitFor("Message SyPi", { timeoutMs: 8000 });

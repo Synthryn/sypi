@@ -150,6 +150,20 @@ export default [
     },
   },
   {
+    id: "layout.header-title",
+    area: "layout",
+    title: "header.showTitle puts SyPi beside the mark",
+    fixture: { settings: "[header]\nshowTitle = true\n" },
+    async run(t) {
+      const app = await ready(t);
+      await t.step("the title shows beside the mark", async () => {
+        await app.expectStable(undefined, { ms: 500 });
+        const top = (await app.screen()).text.slice(0, 3).join("\n");
+        expect(/◇\s*SyPi/u.test(top), `SyPi missing beside the mark:\n${top}`);
+      });
+    },
+  },
+  {
     id: "layout.header",
     area: "layout",
     title: "Header shows the app, profile and model with menu and settings buttons that work",
@@ -158,11 +172,12 @@ export default [
       await t.step("header content", async () => {
         await app.expectStable(undefined, { ms: 500 });
         const top = (await app.screen()).text.slice(0, 3).join("\n");
-        // A narrow header drops the profile name.
+        // A narrow header drops the profile name; the title is off by default (header.showTitle).
         for (const part of app.size.cols < 60
-          ? ["SyPi", "fake-model", "☰", "⚙"]
-          : ["SyPi", "Default", "fake-model", "☰", "⚙"])
+          ? ["◇", "fake-model", "☰", "⚙"]
+          : ["◇", "Default", "fake-model", "☰", "⚙"])
           expect(top.includes(part), `${part} missing from the header:\n${top}`);
+        expect(!top.includes("SyPi"), `the title shows by default:\n${top}`);
       });
       await t.step("the gear opens Settings", async () => {
         await app.clickId("button-settings");
