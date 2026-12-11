@@ -107,14 +107,23 @@ const fieldRow = (value) =>
 /**
  * Pages up, then down, until `target` is on screen (the tab opens where it was left). A section
  * the runtime fills in (package forms after a restart) can appear behind a finished sweep, so
- * a second sweep looks again.
+ * a second sweep looks again. Each page key is waited for: a busy app takes the next ones late
+ * and would carry the view past the target after it was seen. A key that moves nothing is the end.
  */
 export async function scrollTo(app, target) {
+  const text = async () => (await app.screen()).text.join("\n");
   for (let sweep = 0; sweep < 2; sweep += 1)
     for (const key of ["PageUp", "PageDown"])
       for (let i = 0; i < 40; i += 1) {
         if ((await app.find(target)).length > 0) return;
+        const before = await text();
         await app.press(key);
+        let moved = false;
+        for (let wait = 0; wait < 30 && !moved; wait += 1) {
+          await new Promise((done) => setTimeout(done, 100));
+          moved = (await text()) !== before;
+        }
+        if (!moved) break;
         await app.expectStable(undefined, { ms: 200 });
       }
   await app.waitFor(target, { timeoutMs: 1000 });

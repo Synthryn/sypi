@@ -313,6 +313,8 @@ export default [
           async () => {
             fake.setMode("ok");
             await app.clickId("login-finish");
+            // The 401 is still on screen until the retry starts; only its going proves the click took.
+            await app.waitGone(/Provider token exchange failed/u, { timeoutMs: 20000 });
             await app.waitFor(/Signed in to Anthropic|Login expired|Provider (login|token)/u, {
               timeoutMs: 20000,
             });

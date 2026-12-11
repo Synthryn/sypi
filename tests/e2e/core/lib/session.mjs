@@ -16,6 +16,10 @@ const VENV_PYTHON = join(homedir(), ".omp/agent/skills/virtual-kitty-shot/.venv/
 // directory plus the small supervisor that wraps it; both go when the runtime does.
 const RUNTIME =
   /packages\/runtime\/src\/main\.js|\/state\/plugin-packages\/|-e\s+(?:\\012|\n)const \{spawn\}/u;
+const sgrMouse = (mouse) =>
+  mouse.includes("1006") &&
+  (mouse.includes("1000") || mouse.includes("1002") || mouse.includes("1003"));
+
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** A failed expectation: carries the screen text at the moment it failed. */
@@ -157,14 +161,17 @@ function wireDriver({
     else if (message.event === "exit") state.exited = message;
     else pending.get(message.id)?.(message);
   });
-  const hostGone = (async () => {
-    await closed;
+  const goneNow = () => {
     gone = true;
     for (const settle of pending.values()) settle({ ok: false, error: "driver exited" });
-  })();
+  };
+  const hostGone = closed.then(goneNow);
+  // A scenario past its deadline keeps running after close() ended the pipe, and a dying host
+  // fails writes (EPIPE): either must fail that scenario's call, not kill the whole runner.
+  output.on("error", goneNow);
   const call = (cmd, params = {}) =>
     new Promise((resolve, reject) => {
-      if (gone) return reject(new E2EError("driver is gone"));
+      if (gone || output.writableEnded) return reject(new E2EError("driver is gone"));
       const id = ++serial;
       pending.set(id, (message) => {
         pending.delete(id);
@@ -708,11 +715,25 @@ export function createSession(options) {
     if (!ok) await failWith(`test id "${id}" stayed disabled for ${timeoutMs} ms`);
   }
 
+  /** The id's node once it has bounds: a row scrolled out of its list is in the tree but nobody can press it. */
+  async function placed(id, { timeoutMs = 15000 } = {}) {
+    await session.waitId(id, { timeoutMs });
+    const node = await poll(
+      () => {
+        const found = nodeOf(requireInspect().latest(), id);
+        return found?.bounds ? found : undefined;
+      },
+      { timeoutMs },
+    );
+    if (node === undefined) await failWith(idMissing(id, `stayed off screen (${timeoutMs} ms)`));
+    return node;
+  }
+
   async function settledHit(id, opts) {
-    let node = await session.waitId(id, opts);
+    let node = await placed(id, opts);
     for (let tries = 0; tries < 20; tries += 1) {
       await sleep(200);
-      const again = await session.waitId(id, opts);
+      const again = await placed(id, opts);
       const stable = JSON.stringify(again.bounds) === JSON.stringify(node.bounds);
       node = again;
       if (stable) break;
@@ -756,12 +777,15 @@ export function createSession(options) {
     return hit;
   }
 
+  /** The app turns mouse reporting on just after its first frame (pointer input stays fenced until then), so wait for it. */
   async function mouseRequired() {
-    const { mouse } = await call("screen");
-    if (
-      !mouse.includes("1006") ||
-      !(mouse.includes("1000") || mouse.includes("1002") || mouse.includes("1003"))
-    )
+    let { mouse } = await call("screen");
+    if (sgrMouse(mouse)) return;
+    const on = await poll(async () => {
+      ({ mouse } = await call("screen"));
+      return sgrMouse(mouse);
+    });
+    if (!on)
       throw new E2EError(
         `the app has not enabled SGR mouse reporting (modes: ${mouse.join(",") || "none"})`,
       );

@@ -5,12 +5,13 @@ import { scriptsFor, slash, tool, walk } from "./daily-kit.js";
 const CTRL_K = "\x0b"; // the palette chord
 
 /** Opens a terminal pane from the palette, checks its frame has the app's rounded corners, and closes it with its ✕. */
-const pane = (entry, name) => async (app) => {
+const pane = (entry, action, name) => async (app) => {
   await app.type(CTRL_K);
   await app.waitFor("Command palette");
+  await app.expectFocused("palette-search"); // keys typed before the field has focus are lost
   await app.type(entry);
-  await app.expectStable(undefined, { ms: 400 });
-  await app.press("Enter");
+  // The list filters behind the typed query, so Enter can run whatever row is first then; click the action's row.
+  await app.clickId(`palette-item-${action}`);
   await app.waitFor(new RegExp(`${name}\\s+✕`, "u"), { timeoutMs: 15000 });
   await app.expectStable(undefined, { ms: 1500 });
   const text = (await app.screen()).text.join("\n");
@@ -18,11 +19,8 @@ const pane = (entry, name) => async (app) => {
   expect(!text.includes("is not installed"), `the ${name} pane did not open:\n${text}`);
   expect(!/┌|└/u.test(text), `the ${name} pane has square corners:\n${text}`);
   await app.tap(/✕/u);
-  await app.expectStable(undefined, { ms: 600 });
-  expect(
-    !new RegExp(`${name}\\s+✕`, "u").test((await app.screen()).text.join("\n")),
-    `${name} pane did not close`,
-  );
+  // A quiet screen does not mean the tap was handled yet: wait for the pane's title bar to go.
+  await app.waitGone(new RegExp(`${name}\\s+✕`, "u"));
 };
 
 export default [
@@ -39,7 +37,10 @@ export default [
     plugins: ["panes"],
     // lazygit and Neovim are not on the e2e PATH; any program that waits on its terminal gives a live pane.
     settings: '[panes]\nlazygitCommand = "/bin/cat"\nnvimCommand = "/bin/cat"\n',
-    steps: [pane("Open lazygit", "lazygit"), pane("Open Neovim", "(nvim|Neovim)")],
+    steps: [
+      pane("Open lazygit", "panes.lazygit.open", "lazygit"),
+      pane("Open Neovim", "panes.nvim.open", "(nvim|Neovim)"),
+    ],
   }),
   walk({
     id: "notifications",

@@ -27,8 +27,11 @@ export const text = (value) => ({ steps: [{ text: value }] });
 export async function ready(t, opts = {}) {
   const app = t.launch(opts);
   await app.waitFor("Message SyPi", { timeoutMs: 30000 });
-  // Clicks need SGR mouse reporting, which the app switches on a moment after the first frame.
-  await app.waitFor(async (screen) => screen.mouse.length > 0, { timeoutMs: 15000 });
+  // Clicks need SGR mouse reporting, which the app switches on a moment after the first frame. The
+  // input probe toggles mouse modes earlier, so wait for the reporting pair, not just any mode.
+  await app.waitFor(async ({ mouse }) => mouse.includes("1006") && mouse.includes("1003"), {
+    timeoutMs: 15000,
+  });
   await app.expectFocused("composer-input"); // keys typed before focus lands are lost
   return app;
 }
