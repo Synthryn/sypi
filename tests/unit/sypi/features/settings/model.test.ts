@@ -70,6 +70,14 @@ describe("settings model", () => {
   });
 });
 
+/** Settings that only act while a switch is on; each is checked with its switch turned on. */
+const GATED: Readonly<Record<string, string>> = {
+  "models.cacheWarmingStrategy": "models.cacheWarming",
+  "models.cacheWarmingCompactPercent": "models.cacheWarming",
+  "models.cacheWarmingCompactTokens": "models.cacheWarming",
+  "models.cacheWarmingMaxIdleMinutes": "models.cacheWarming",
+};
+
 describe("config hot reload", () => {
   it("shows every hot setting in the live config and holds back every restart-only one", () => {
     const home = mkdtempSync(join(tmpdir(), "sypi-hot-"));
@@ -82,12 +90,16 @@ describe("config hot reload", () => {
     for (const d of SETTINGS.definitions) {
       const value = another(d);
       if (value === undefined) continue;
+      const gate = GATED[d.id];
+      if (gate !== undefined) settings.set(definition(gate), true, "global");
+      const before = gate === undefined ? base : JSON.stringify(configFrom(settings, home));
       const written = settings.set(d, value, d.scopes.includes("global") ? "global" : "live");
       if (!written.ok) refused.push(written.message);
-      const changed = JSON.stringify(configFrom(settings, home)) !== base;
+      const changed = JSON.stringify(configFrom(settings, home)) !== before;
       if (d.hot && !changed) unreflected.push(d.id);
       if (!d.hot && changed) leaked.push(d.id);
       settings.reset(d, d.scopes.includes("global") ? "global" : "live");
+      if (gate !== undefined) settings.reset(definition(gate), "global");
     }
     rmSync(home, { recursive: true });
     expect(refused).toEqual([]);
