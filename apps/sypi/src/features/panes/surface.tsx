@@ -1,4 +1,5 @@
 import type { FeatureContext } from "../feature.ts";
+import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { createMux } from "../multiplexers/service.ts";
 import { createPaneHost, type PaneHost } from "./model.ts";
 import { PaneArea, PaneTerminal, type PaneProps } from "./view.tsx";
@@ -30,20 +31,23 @@ export function createTerminalSurface({ slots, actions, app, client, config }: F
       />
     ),
   });
-  // A pane belongs to the session and folder it was opened in.
+  // A pane belongs to the session and folder it was opened in. The runtime naming them for the
+  // first time (a slow start under load) is not a switch: the pane was opened for exactly those.
   let session = client.get().activeSessionId;
   let workspace = app.get().runtime?.workspace;
   const stopClient = client.subscribe(() => {
     const next = client.get().activeSessionId;
     if (next === session) return;
+    const attaching = session === undefined || session === CONNECTING_SESSION;
     session = next;
-    host.closeAll();
+    if (!attaching) host.closeAll();
   });
   const stopApp = app.subscribe(() => {
     const next = app.get().runtime?.workspace;
     if (next === workspace) return;
+    const attaching = workspace === undefined;
     workspace = next;
-    host.closeAll();
+    if (!attaching) host.closeAll();
   });
   return {
     host,
