@@ -23,13 +23,13 @@ Requirements: Node.js 22.23.2 or newer in the Node 22 line, pnpm, and a prepared
 
 ```sh
 node scripts/setup.mjs --sytui-bundle /path/to/qualified-sytui-bundle
-pnpm install --frozen-lockfile
 pnpm run build
 pnpm run start
 ```
 
-- `setup` verifies the bundle and copies the pinned archives into the ignored `.cache/`. It
-  installs and builds nothing.
+- `setup` verifies the bundle, copies the pinned archives into the ignored `.cache/`, and
+  installs `node_modules` exactly as `pnpm-lock.yaml` says (on the pinned SyTUI, without
+  packages an older install left behind). It builds nothing.
 - `build` compiles the runtime and the client.
 - `start` (`node scripts/start.mjs`, or `bin/sypi`) opens the client in the directory you ran it
   from. Startup never builds, installs or runs checks.
