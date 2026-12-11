@@ -92,7 +92,8 @@ describe("headless arguments", () => {
       "cannot be combined",
     );
     expect(() => parseHeadless(["--print", "x", "--modle", "m"])).toThrow('did you mean "--model"');
-    expect(() => parseHeadless(["--print", "-p"])).toThrow("unknown flag");
+    expect(() => parseHeadless(["--print", "-p"])).toThrow("--print was given twice");
+    expect(() => parseHeadless(["--print", "x", "-x"])).toThrow("unknown flag");
     expect(() => parseHeadless(["--print", "x", "--theme", "night"])).toThrow("headless");
     expect(parseHeadless(["--print", "hello", "--json"]).prompt).toBe("hello");
   });

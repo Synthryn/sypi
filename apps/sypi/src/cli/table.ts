@@ -12,8 +12,8 @@
  *   start with `--` (write `--flag=--odd` for one that does).
  * - `--` ends flag parsing: every token after it is prompt text, even one that starts with `--`.
  * - A token starting with `--` that is not a flag is an error with a "did you mean" hint, never
- *   prompt text; so is a single-dash token other than -h/-v. A non-repeatable flag given twice is
- *   an error. A negatable switch also takes `--no-<name>`, which overrides its setting to false.
+ *   prompt text; so is a single-dash token other than -h, -v, -c, -r, -p and -e. A non-repeatable
+ *   flag given twice is an error. A negatable switch also takes `--no-<name>`, which overrides its setting to false.
  * - A mode flag (`--config`, `--completions`, `--debug`, `--login`, `--logout`, `--gc`, `--acp`)
  *   hands every token after it to the mode as its own arguments (its sub-words are never prompt
  *   text). Flags before it must be flags, and prompt words together with a mode are an error.
