@@ -94,7 +94,14 @@ async function mount(
   return { ...m, source, settings: switches.settings };
 }
 type Mounted = Awaited<ReturnType<typeof mount>>;
+/** A cell in the middle of the page body, where the wheel scrolls it. */
+const BODY = { nodeId: null, role: null, name: null, text: "", column: 50, row: 35 } as const;
+/** Presses a button as a person would: wheel the page down until it is on screen, then click it. */
 const press = async (m: Mounted, name: RegExp) => {
+  for (let notch = 0; notch < 40 && m.view.getByRole("button", { name }).row === null; notch++) {
+    await m.view.user.scroll(BODY, 1);
+    await m.settle();
+  }
   await m.view.user.press(m.view.getByRole("button", { name }));
   await m.settle();
 };
