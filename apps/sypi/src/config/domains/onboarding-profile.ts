@@ -286,7 +286,7 @@ const labels = labelSettings("onboarding", "Interface", "Onboarding profile step
   ],
   importDone: [
     "Imported text",
-    "Imported {name}; its MCP servers stay disabled until you enable them.",
+    "Imported into the profile “{name}”. Its MCP servers stay disabled until you enable them.",
     "Shown after an import; {name} is the profile.",
   ],
   importCancelled: ["Import cancelled text", "Import cancelled", "Shown after dropping a preview."],

@@ -393,7 +393,7 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
   ],
   imported: [
     "Imported notice",
-    "Imported {name}; MCP servers stay disabled until you enable them",
+    "Imported into the profile “{name}”. Its MCP servers stay disabled until you enable them.",
     "Shown after an import; {name} is the profile.",
   ],
 });

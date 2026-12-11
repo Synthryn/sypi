@@ -219,8 +219,8 @@ describe("external import", () => {
         transport: { kind: "stdio", command: "/usr/bin/example", argv: ["--read-only"] },
       },
     ]);
-    expect(m.frame()).toContain("Imported Imported");
-    expect(m.frame()).toContain("MCP servers stay disabled");
+    expect(m.frame()).toContain("Imported into the profile “Imported”.");
+    expect(m.frame()).toContain("Its MCP servers stay disabled");
     expect(readFileSync(files["servers.json"] ?? "", "utf8")).toBe(document);
     expect(admin.editor.saved("imported")).toBeDefined();
   });

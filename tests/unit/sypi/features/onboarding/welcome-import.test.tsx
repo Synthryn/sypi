@@ -190,7 +190,7 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
     await m.keys("{Enter}");
-    await until(m, "Imported Imported");
+    await until(m, "Imported into the profile “Imported”.");
     expect(m.admin.transfer.imported[0]?.view.document.instructions.text).toBe("Be kind.");
   });
 
@@ -215,7 +215,7 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
     await m.keys("{Enter}");
-    await until(m, "Imported From elsewhere");
+    await until(m, "Imported into the profile “From elsewhere”.");
     expect(m.admin.transfer.imported[0]?.name).toBe("From elsewhere");
   });
 

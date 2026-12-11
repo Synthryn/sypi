@@ -251,7 +251,7 @@ export default [
         "Enter confirms: the new profile on disk holds the picked file's text",
         async () => {
           await app.press("Enter");
-          await app.waitFor("Imported Imported", { timeoutMs: 8000 });
+          await app.waitFor("Imported into the profile “Imported”.", { timeoutMs: 8000 });
           const text = imported()?.definition.sections?.instructions?.local?.text;
           expect(
             text === "# Mine\nBe kind.\n",
