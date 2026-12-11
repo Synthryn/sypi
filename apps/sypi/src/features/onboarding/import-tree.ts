@@ -48,12 +48,16 @@ function containerOf(item: ExternalItem): string {
   return item.path === item.label ? PROJECT_FOLDER : item.path;
 }
 
-/** `~/.claude/skills` is `~/.claude` then `skills`; a project path hangs under the project folder. */
+/**
+ * `~/.claude/skills` is `~/.claude` then `skills`, and a chosen folder outside the home is a root of
+ * its own the same way; a project path hangs under the project folder.
+ */
 function segmentsOf(container: string): readonly string[] {
   if (container === "~" || container === PROJECT_FOLDER) return [container];
-  if (container.startsWith("~/")) {
-    const [first = "", ...rest] = container.slice(2).split("/");
-    return [`~/${first}`, ...rest];
+  for (const root of ["~/", "/"]) {
+    if (!container.startsWith(root)) continue;
+    const [first = "", ...rest] = container.slice(root.length).split("/");
+    return [`${root}${first}`, ...rest];
   }
   return [PROJECT_FOLDER, ...container.split("/")];
 }

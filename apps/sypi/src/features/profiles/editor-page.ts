@@ -32,8 +32,11 @@ export interface EditorPage {
   startExport(): Promise<void>;
   reviewExport(): void;
   confirmImport(): Promise<void>;
-  /** Scan the home and project for other tools' MCP servers, instructions and skills. */
-  openSources(): Promise<void>;
+  /**
+   * Scan for other tools' MCP servers, instructions and skills: under `folder` alone, or under the
+   * home and the project when it is left out.
+   */
+  openSources(folder?: string): Promise<void>;
   /** Check or uncheck what a row of the sources sheet holds: the highlighted one, or `at`. */
   toggleItem(at?: number): void;
   /** Open or close a folder row of the sources sheet, or load more of one. `false`: not such a row. */

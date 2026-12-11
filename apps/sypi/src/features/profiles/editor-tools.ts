@@ -10,7 +10,7 @@ export const profileTools = (page: EditorPage, text: ProfileEditorConfig): reado
   ["profile-copy", text.copyLabel, "copy", () => page.startInput("copy")],
   ["profile-import", text.importLabel, "open", () => page.startInput("import")],
   ["profile-export", text.exportLabel, "eye", () => page.startExport()],
-  ["profile-scan", text.scanLabel, "search", () => page.openSources()],
+  ["profile-scan", text.scanLabel, "search", () => page.startInput("scan")],
   ["profile-delete", text.deleteLabel, "trash", () => page.requestDelete(), "destructive"],
 ];
 

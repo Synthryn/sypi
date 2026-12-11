@@ -14,7 +14,7 @@ export function keyActions(page: EditorPage, onClient: () => void): Record<strin
     Delete: () => page.requestDelete(),
     e: () => page.startExport(),
     i: () => page.startInput("import"),
-    o: () => page.openSources(),
+    o: () => page.startInput("scan"),
     " ": () => page.toggleItem(),
     // Left and Right walk the sources sheet's tree; without it they stay with the page's tabs.
     ...(page.state.get().preview?.kind === "sources" && {

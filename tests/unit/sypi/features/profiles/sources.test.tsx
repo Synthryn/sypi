@@ -51,7 +51,8 @@ const ROW = { cursorFolder: 1, files: 2, github: 8, cursorrules: 9, claude: 10 }
 
 const down = (n: number): string => "{ArrowDown}".repeat(n);
 
-async function openSheet(m: Mounted): Promise<void> {
+/** Open Find other tools and search `folder`, or the home and the project when it is left out. */
+async function openSheet(m: Mounted, folder = ""): Promise<void> {
   await m.actions.run("profile.pick");
   await vi.waitFor(
     async () => {
@@ -61,6 +62,8 @@ async function openSheet(m: Mounted): Promise<void> {
     { timeout: 10_000 },
   );
   await m.keys("o");
+  await m.view.user.keyboard(folder);
+  await m.keys("{Enter}");
   // The scan reads files: wait for its result, a sheet or a notice.
   await vi.waitFor(
     async () => {
@@ -171,6 +174,19 @@ describe("import sheet from other tools", () => {
     expect(m.frame()).toContain("Import cancelled");
     expect(m.frame()).not.toContain("Found in other tools");
     expect(admin.transfer.imported).toEqual([]);
+  });
+
+  it("searches only the folder typed into Find other tools", async () => {
+    const { roots, admin } = scene();
+    const m = await mountProfiles(admin, { columns: 120 });
+    await openSheet(m, roots.project);
+    const listed = m.frame();
+    expect(listed).not.toContain("This project");
+    expect(listed).toContain(roots.project);
+    expect(listed).toContain(".cursorrules");
+    expect(listed).toContain(".github");
+    expect(listed).not.toContain(".cursor/mcp.json");
+    expect(listed).not.toContain("files MCP server");
   });
 
   it("says so when no other tool left anything", async () => {

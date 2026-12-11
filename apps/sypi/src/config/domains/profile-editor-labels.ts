@@ -38,7 +38,7 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profile edito
   scanLabel: [
     "Scan button",
     "Find other tools",
-    "Looks for other tools' MCP servers, instructions and skills on this machine.",
+    "Looks for other tools' MCP servers, instructions and skills in a folder you name, or in the home and this project.",
   ],
   noSources: [
     "Nothing found text",

@@ -189,6 +189,7 @@ export function createEditorPage(deps: {
       });
       return;
     }
+    if (target === "scan") return transfers.openSources(value.trim() || undefined);
     if (target === "import") {
       const previewed = await reading(() => transfer.previewImport(value.trim()));
       if (previewed === undefined) return;

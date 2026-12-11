@@ -46,6 +46,7 @@ const PLACEHOLDER: Readonly<Record<string, keyof ProfileEditorConfig>> = {
   new: "newPlaceholder",
   copy: "copyPlaceholder",
   import: "importPlaceholder",
+  scan: "scanPlaceholder",
   follow: "followPlaceholder",
   package: "packagePlaceholder",
   context: "valuePlaceholder",
@@ -195,7 +196,7 @@ export function RuntimeProfilesView({
     ["profile-copy", text.copyLabel, () => page.startInput("copy")],
     ["profile-export", text.exportLabel, () => page.startExport()],
     ["profile-import", text.importLabel, () => page.startInput("import")],
-    ["profile-scan", text.scanLabel, () => page.openSources()],
+    ["profile-scan", text.scanLabel, () => page.startInput("scan")],
   ];
   const edits: readonly (readonly [string, string, () => unknown])[] = [
     ["profile-save", text.saveLabel, () => page.save()],

@@ -83,8 +83,8 @@ export function createTransferActions(deps: {
       notice: fill(text().starterGranted, { name: nameOf(preview.profileId) }),
     });
   };
-  const openSources = async () => {
-    const found = await reading(() => transfer.scanSources());
+  const openSources = async (folder?: string) => {
+    const found = await reading(() => transfer.scanSources(folder));
     if (found === undefined) return;
     if (!found.ok) return refused(found.reason);
     if (found.value.length === 0) return patch({ notice: text().noSources });

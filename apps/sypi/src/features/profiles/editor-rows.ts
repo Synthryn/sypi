@@ -21,6 +21,7 @@ export type Target =
   | "new"
   | "copy"
   | "import"
+  | "scan"
   | `follow:${SectionId}`
   | `context:${string}`
   | `package:${number}`;
