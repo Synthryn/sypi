@@ -87,7 +87,8 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     selection.model,
   );
   validateChatCompletionsOptionsForModel(selection.model, options);
-  if (options.service === "local" && selection.apiKey !== "") {
+  // A keyed local server (for example vLLM with --api-key) takes a bearer key; others take none.
+  if (options.service === "local" && options.local.keyed !== true && selection.apiKey !== "") {
     throw new TypeError("local Chat Completions must not use an API key");
   }
   const descriptions = captureFileToolDescriptions(

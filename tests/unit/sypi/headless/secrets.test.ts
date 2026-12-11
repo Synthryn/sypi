@@ -4,29 +4,44 @@ import { io, ndjson, run, start } from "./harness.ts";
 
 const KEY = "sk-or-TESTKEY000000";
 
-/** Model services that fail and quote the key back, each in its own way. */
-const failures: Record<string, () => Promise<Response>> = {
-  "a refused key whose body quotes it": () =>
-    Promise.resolve(
-      Response.json({ error: { message: `Incorrect API key provided: ${KEY}` } }, { status: 401 }),
-    ),
-  "an error event in the stream that quotes it": () =>
-    Promise.resolve(
-      new Response(`data: ${JSON.stringify({ error: { message: `bad key ${KEY}` } })}\n\n`, {
-        headers: { "content-type": "text/event-stream" },
-      }),
-    ),
-  "a transport failure whose message quotes it": () =>
-    Promise.reject(new Error(`connect failed for Bearer ${KEY}`)),
+/**
+ * Model services that fail and quote the key back, each in its own way; `shown` says whether the
+ * failure's reason reaches the user (with the key masked) or is dropped.
+ */
+const failures: Record<string, { fetcher: () => Promise<Response>; shown: boolean }> = {
+  "a refused key whose body quotes it": {
+    fetcher: () =>
+      Promise.resolve(
+        Response.json(
+          { error: { message: `Incorrect API key provided: ${KEY}` } },
+          { status: 401 },
+        ),
+      ),
+    shown: true,
+  },
+  "an error event in the stream that quotes it": {
+    fetcher: () =>
+      Promise.resolve(
+        new Response(`data: ${JSON.stringify({ error: { message: `bad key ${KEY}` } })}\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        }),
+      ),
+    shown: false,
+  },
+  "a transport failure whose message quotes it": {
+    fetcher: () => Promise.reject(new Error(`connect failed for Bearer ${KEY}`)),
+    shown: true,
+  },
 };
 
-describe.each(Object.entries(failures))("a run that fails with %s", (_name, fetcher) => {
+describe.each(Object.entries(failures))("a run that fails with %s", (_name, { fetcher, shown }) => {
   it("keeps the key out of --print --json", async () => {
     const runtime = await start({ apiKey: KEY, fetcher });
     const streams = io();
     expect(await run(runtime, ["--print", "--json", "hello"], streams)).not.toBe(0);
+    expect(runtime.bodies).not.toHaveLength(0);
     expect(`${streams.out}${streams.err}`).not.toContain(KEY);
-    expect(`${streams.out}${streams.err}`).not.toBe("");
+    expect(streams.out.includes("[redacted]")).toBe(shown);
   }, 30_000);
 
   it("keeps the key out of ndjson", async () => {
@@ -37,7 +52,9 @@ describe.each(Object.entries(failures))("a run that fails with %s", (_name, fetc
     await session.next({ type: "done" });
     session.input.end();
     await session.finished;
+    expect(runtime.bodies).not.toHaveLength(0);
     expect(JSON.stringify(session.events)).not.toContain(KEY);
+    expect(JSON.stringify(session.events).includes("[redacted]")).toBe(shown);
   }, 30_000);
 
   it("keeps the key out of acp", async () => {
@@ -55,6 +72,7 @@ describe.each(Object.entries(failures))("a run that fails with %s", (_name, fetc
         (error: unknown) => (error instanceof Error ? error.message : JSON.stringify(error)),
       );
     await e.close();
+    expect(runtime.bodies).not.toHaveLength(0);
     expect(`${answer}${JSON.stringify(e.updates)}${e.stderr.join("")}`).not.toContain(KEY);
   }, 30_000);
 });
