@@ -204,39 +204,6 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
           state.install === undefined && (
             <div className={`flex flex-col flex-1 min-h-0 ${gap}`}>
               <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gap}`}>
-                {flow !== "agent" &&
-                  !listsAfter &&
-                  (provider.models !== undefined && provider.models.length > 0 ? (
-                    <div className="flex flex-col">
-                      <span className={theme.typography.footnote}>{text.modelLabel}</span>
-                      <div className="flex flex-row">
-                        <Button
-                          testId="login-model"
-                          label={
-                            provider.models.find((model) => model.id === state.model)?.name ??
-                            (state.model === "" ? text.modelListTitle : state.model)
-                          }
-                          icon="chevronDown"
-                          variant="secondary"
-                          iconOnly={false}
-                          onPress={() => login.chooseModel(true)}
-                          onFocus={() => {
-                            inSheet.current = true;
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <Field
-                      inSheet={inSheet}
-                      testId="login-field-model"
-                      autoFocus={!takesKey}
-                      label={text.modelLabel}
-                      value={state.model}
-                      onChange={(value) => login.setField("model", value)}
-                      onSubmit={() => void login.submit()}
-                    />
-                  ))}
                 {named !== null
                   ? named
                       .filter((name) => name !== "confirm")
@@ -274,6 +241,39 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                     onSubmit={() => void login.submit()}
                   />
                 )}
+                {flow !== "agent" &&
+                  !listsAfter &&
+                  (provider.models !== undefined && provider.models.length > 0 ? (
+                    <div className="flex flex-col">
+                      <span className={theme.typography.footnote}>{text.modelLabel}</span>
+                      <div className="flex flex-row">
+                        <Button
+                          testId="login-model"
+                          label={
+                            provider.models.find((model) => model.id === state.model)?.name ??
+                            (state.model === "" ? text.modelListTitle : state.model)
+                          }
+                          icon="chevronDown"
+                          variant="secondary"
+                          iconOnly={false}
+                          onPress={() => login.chooseModel(true)}
+                          onFocus={() => {
+                            inSheet.current = true;
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <Field
+                      inSheet={inSheet}
+                      testId="login-field-model"
+                      autoFocus={!takesKey}
+                      label={text.modelLabel}
+                      value={state.model}
+                      onChange={(value) => login.setField("model", value)}
+                      onSubmit={() => void login.submit()}
+                    />
+                  ))}
                 {state.error !== undefined && <span className="text-danger">{state.error}</span>}
                 {provider.secretOptional && takesKey && (
                   <span className="text-subtle">{text.keyOptionalHint}</span>

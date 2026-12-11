@@ -8,6 +8,23 @@ const open = async (source: ReturnType<typeof seededSource>) => {
   return m;
 };
 
+describe("the key form", () => {
+  it("opens with focus in API key, which sits above Model, and typing fills the key", async () => {
+    const m = await open(seededSource());
+    await m.keys("Beta{Enter}");
+    const rows = m.frame().split("\n");
+    const keyLabel = rows.findIndex((row) => /^\W*API key\b/u.test(row));
+    const modelLabel = rows.findIndex((row) => /^\W*Model\b/u.test(row));
+    expect(keyLabel).toBeGreaterThan(0);
+    expect(modelLabel).toBeGreaterThan(keyLabel);
+    const at = m.focused();
+    expect(at?.row).toBeGreaterThan(keyLabel);
+    expect(at?.row).toBeLessThan(modelLabel);
+    await m.keys("abc");
+    expect(m.frame().split("\n")[at?.row ?? 0]).toContain("***");
+  });
+});
+
 describe("a pasted key while the runtime checks it, and after", () => {
   it("says why an accepted key lists fewer models than the provider serves", async () => {
     const source = seededSource();
