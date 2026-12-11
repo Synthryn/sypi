@@ -39,7 +39,8 @@ describe("theme actions", () => {
       await registry.run("theme.next");
       seen.push(store.get().themeId);
     }
-    expect(ids).toHaveLength(50);
+    // Every builtin theme reaches the walk once, however many the catalog ships.
+    expect(new Set(ids).size).toBe(builtinThemes().length);
     expect(seen).toEqual([...ids.slice(1), ids[0], ids[1]]);
   });
 
