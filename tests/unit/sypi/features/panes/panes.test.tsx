@@ -45,7 +45,13 @@ describe("panes: lazygit", () => {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
       await vi.waitFor(() => expect(t.view.frame()).toContain("MARK-fakegit"));
-      expect(t.view.frame()).toContain(`cwd=${t.workspace}`);
+      // The terminal wraps a line wider than the pane, as a real one does: read the rows joined back up.
+      const printed = t.view
+        .frame()
+        .split("\n")
+        .map((row) => /▐(.*)▌\s*$/u.exec(row)?.[1] ?? "")
+        .join("");
+      expect(printed).toContain(`cwd=${t.workspace} args=`);
       expect(t.view.frame()).toContain("lazygit");
     } finally {
       await t.view.unmount();
