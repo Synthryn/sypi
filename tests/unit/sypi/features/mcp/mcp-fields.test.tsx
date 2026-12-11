@@ -12,6 +12,17 @@ import {
 import { mountFeature } from "../testing.tsx";
 
 let unmount: (() => Promise<void>) | undefined;
+
+/**
+ * The frame's text in reading order: cell-route card edges dropped and rows joined, so a sentence
+ * the card wraps still reads as one. The cards here are a single column, so rows never interleave.
+ */
+function readingOf(frame: string): string {
+  return frame
+    .replace(/[\u2590\u258C\u2584\u2580\u{E0B4}\u{E0B6}]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
 afterEach(async () => {
   await unmount?.();
   unmount = undefined;
@@ -229,7 +240,11 @@ describe("MCP fields on screen", () => {
     unmount = () => m.view.unmount();
     await m.actions.run(MCP_OPEN);
     await m.settle();
-    const frame = m.view.frame();
+    // Header names, timeout and hidden tools sit behind the card's details disclosure.
+    expect(m.view.frame()).not.toContain("X-Team");
+    await m.view.user.press(m.view.getByRole("button", { name: /^Show details$/u }));
+    await m.settle();
+    const frame = readingOf(m.view.frame());
     expect(frame).toContain("X-Team (value set)");
     expect(frame).toContain("X-Key (no value yet)");
     expect(frame).toContain("timeout 45 s");
@@ -239,6 +254,7 @@ describe("MCP fields on screen", () => {
     expect(frame).toContain("Would run: /usr/bin/tool");
     expect(frame).toContain("TOKEN");
     expect(frame).toContain("Digest d1d1d1d1d1d1");
+    expect(frame).toContain("It runs only this exact command.");
     await m.view.user.press(m.view.getByRole("button", { name: /^Approve$/u }));
     await m.settle();
     expect(m.view.frame()).toContain("approved");
@@ -261,7 +277,7 @@ describe("MCP fields on screen", () => {
     unmount = () => m.view.unmount();
     await m.actions.run(MCP_OPEN);
     await m.settle();
-    const frame = m.view.frame();
+    const frame = readingOf(m.view.frame());
     expect(frame).toContain("exact address");
     expect(frame).not.toContain("exact command");
   });
