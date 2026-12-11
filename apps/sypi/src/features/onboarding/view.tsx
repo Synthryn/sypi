@@ -4,6 +4,7 @@ import { fill } from "../../text/template.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Card, Chip } from "../../ui/surfaces.tsx";
+import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { gapY } from "../../ui/space.ts";
 import { revealIn } from "../extensions/reveal.ts";
 import { HintLine } from "../hint-line.tsx";
@@ -65,10 +66,14 @@ export function OnboardingView({
   const last = step === steps.length - 1;
   const field = useRef<DirectHandle>(null);
   const keyBox = useRef<DirectHandle>(null);
-  const body = useRef<DirectHandle>(null);
+  // Every step shares one scrolling body: each opens at its top, with a cue while more waits below.
+  const { below, scroller: body, track } = useMoreBelow();
   const card = useRef<DirectHandle>(null);
   const cardFocus = useFocusManagerRef(card);
-  useLayoutEffect(() => field.current?.focus(), [step]);
+  useLayoutEffect(() => {
+    field.current?.focus();
+    body.current?.scrollTo(0, { smooth: false });
+  }, [step, body]);
   const action = id === "provider" ? text["providerAction"] : undefined;
   // Until a provider is signed in, Sign in is the step's default: Enter runs it and it is the one
   // primary button. Afterwards Next is the default again.
@@ -296,7 +301,7 @@ export function OnboardingView({
             </div>
           )}
           <Reveal.Provider value={(target) => revealIn(body.current, target)}>
-            <div ref={body} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${space}`}>
+            <div {...track} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${space}`}>
               {action !== undefined && (
                 <div className="flex flex-row items-center justify-center gap-2">
                   <Btn
@@ -353,6 +358,7 @@ export function OnboardingView({
               {importing && <ImportPreview page={page} flow={flow} />}
             </div>
           </Reveal.Provider>
+          {below && <MoreBelow scroller={body} />}
           {notice !== undefined && <span className="text-warning break-words">{notice}</span>}
           {keyField}
           <div className="flex flex-row items-center gap-2">

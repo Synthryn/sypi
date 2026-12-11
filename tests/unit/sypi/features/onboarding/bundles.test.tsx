@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { ExtensionsSource } from "../../../../../apps/sypi/src/runtime/extensions.ts";
-import { bundleSource, freshRoot, mountOnboarding, type Mounted } from "./harness.tsx";
+import {
+  inMemoryExtensions,
+  type ExtensionsSource,
+} from "../../../../../apps/sypi/src/runtime/extensions.ts";
+import { bundleSource, freshRoot, mountOnboarding, pkg, type Mounted } from "./harness.tsx";
 
 const press = (m: Mounted, text: RegExp) => m.view.user.press(m.view.getByText(text));
 const toBundles = (m: Mounted) => m.keys("{ArrowRight}".repeat(5));
@@ -204,5 +207,30 @@ describe("onboarding bundles step", () => {
     await m.settle();
     expect(m.frame()).not.toContain("Loading bundles");
     expect(m.frame()).toContain("connection lost");
+  });
+
+  it("opens a grid taller than the card at its first bundle, with a More below cue until the end", async () => {
+    const many = Array.from({ length: 14 }, (_, n) => ({
+      id: `b${n}`,
+      title: `Bundle ${n}`,
+      icon: "code",
+      description: "Everyday software work",
+      plugins: ["alpha"],
+    }));
+    const source = inMemoryExtensions(
+      Object.fromEntries(["alpha", "beta", "gamma"].map((id) => [`catalog:${id}`, pkg(id)])),
+      [],
+      many,
+    );
+    const m = await mountOnboarding(freshRoot("[onboarding]\n"), undefined, undefined, source, {
+      columns: 120,
+      rows: 30,
+    });
+    await toBundles(m);
+    expect(m.frame()).toContain("Bundle 0 ");
+    expect(m.frame()).toContain("More below");
+    await m.keys("{ArrowDown}".repeat(13));
+    expect(m.frame()).toContain("Bundle 13");
+    expect(m.frame()).not.toContain("More below");
   });
 });
