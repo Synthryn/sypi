@@ -11,7 +11,10 @@ import {
   tarEnd,
   tarEntry,
 } from "../../../../packages/runtime/src/sessions/pack.ts";
-import type { PackedSubmission } from "../../../../packages/runtime/src/storage/session-pack.ts";
+import type {
+  PackedRecord,
+  PackedSubmission,
+} from "../../../../packages/runtime/src/storage/session-pack.ts";
 import { recordedServiceFixture } from "../../../helpers/recorded-service.ts";
 
 const KEY = "AKIAIOSFODNN7EXAMPLE";
@@ -189,6 +192,60 @@ it("keeps a tool turn as plain assistant text that reads back and imports", asyn
       submissions: back.submissions,
     });
     expect(imported.forkOf).toBeUndefined();
+  } finally {
+    await f.close();
+  }
+});
+
+const record = (recordId: string, kind: PackedRecord["kind"], text: string): PackedRecord => ({
+  recordId,
+  kind,
+  effectId: kind === "tool-result" ? `effect-${recordId}` : null,
+  contentJson: JSON.stringify(
+    kind === "tool-result" ? { operation: "read", content: text } : { text },
+  ),
+  providerId: kind === "user-message" ? null : "p",
+  opaqueJson: null,
+});
+
+it("round-trips a session of tool turns: every turn and every word comes back after import", async () => {
+  // Shaped like four `chain 1` runs: 16 records, each turn an answer, a tool result and a closing answer.
+  const turns: PackedSubmission[] = [1, 2, 3, 4].map((n) => ({
+    records: [
+      record(`u${n}`, "user-message", `chain ${n}`),
+      record(`a${n}`, "assistant-message", `Step ${n} of 4.`),
+      record(`r${n}`, "tool-result", `found ${n}`),
+      record(`d${n}`, "assistant-message", `Chain ${n} finished.`),
+    ],
+  }));
+  const back = readPack(build(mkdtempSync(join(tmpdir(), "sypi-pack-")), turns).bytes, 1_000_000);
+  const f = await recordedServiceFixture("pack-round-trip", "client.session.fork");
+  try {
+    const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
+    await f.journal.importSessionPack({
+      identity: f.identity,
+      clientId: "private-user",
+      targetProfileId: profileId,
+      targetSessionId: "round-trip",
+      sourceSessionId: "elsewhere",
+      submissions: back.submissions,
+    });
+    const stored = await f.journal.readSessionPack(
+      { ...f.identity, sessionId: "round-trip" },
+      profileId,
+    );
+    // Tool calls cannot be replayed on another provider, so each turn reads back as the question
+    // and one answer holding everything the turn said.
+    expect(stored.submissions.map((one) => one.records.map((r) => r.kind))).toEqual(
+      turns.map(() => ["user-message", "assistant-message"]),
+    );
+    stored.submissions.forEach((one, index) => {
+      const n = index + 1;
+      expect(JSON.parse(one.records[0]?.contentJson ?? "{}")).toEqual({ text: `chain ${n}` });
+      const answer = one.records[1]?.contentJson ?? "";
+      for (const words of [`Step ${n} of 4.`, `found ${n}`, `Chain ${n} finished.`])
+        expect(answer).toContain(words);
+    });
   } finally {
     await f.close();
   }
