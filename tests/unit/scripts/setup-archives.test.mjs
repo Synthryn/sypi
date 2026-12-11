@@ -27,6 +27,10 @@ async function withArchive(run) {
     mkdirSync(join(bundle, "packages"), { recursive: true });
     const setup = join(scripts, "setup.mjs");
     copyFileSync(new URL("../../../scripts/setup.mjs", import.meta.url), setup);
+    copyFileSync(
+      new URL("../../../scripts/plugin-deps.mjs", import.meta.url),
+      join(scripts, "plugin-deps.mjs"),
+    );
     const { materialize, PINS } = await import(pathToFileURL(setup).href);
     const bytes = Buffer.from("verified archive payload");
     const entry = {

@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { preparePluginDependencies } from "./plugin-deps.mjs";
 
 // The pin is the qualified SyTUI archive set: the exact source commit and the digest of the
 // manifest that lists every archive hash.
@@ -191,6 +192,9 @@ if (isSetupMain()) {
       `setup: verified SyTUI ${pin.revision}; prepared ${pin.packages.size} pinned archives`,
     );
     console.log(`setup: ${resolve(target)}`);
+    const plugins = preparePluginDependencies();
+    if (plugins.length > 0)
+      console.log(`setup: installed typecheck dependencies for ${plugins.join(", ")}`);
   } catch (error) {
     console.error(`setup: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
