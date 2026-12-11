@@ -8,6 +8,7 @@ import { Button } from "../../ui/button.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
 import type { Destinations } from "./model.ts";
+import type { DestinationsConfig } from "../../config/domains/destinations.ts";
 import { fill } from "../../text/template.ts";
 
 function Form({ destinations }: { readonly destinations: Destinations }): ReactElement | null {
@@ -118,6 +119,22 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
   );
 }
 
+/** What a destination of this method is for, with an example; empty when the user cleared it. */
+function sentence(labels: DestinationsConfig, method: string): string {
+  switch (method) {
+    case "GET":
+      return labels.getLine;
+    case "PATCH":
+      return labels.patchLine;
+    case "PUT":
+      return labels.putLine;
+    case "DELETE":
+      return labels.deleteLine;
+    default:
+      return labels.postLine;
+  }
+}
+
 /** The host-owned network destinations: each with its method and credential reference, and a form to change them. */
 export function DestinationsManager({
   destinations,
@@ -151,6 +168,7 @@ export function DestinationsManager({
           <Btn autoFocus label={labels.addLabel} onClick={destinations.startAdd} />
         )}
       </Row>
+      {labels.intro !== "" && <span className="text-subtle break-words">{labels.intro}</span>}
       {state.error !== undefined && (
         <span className="text-danger break-words">
           {fill(labels.failed, { reason: state.error })}
@@ -176,6 +194,9 @@ export function DestinationsManager({
             />
           </Row>
           <span className="text-ink break-words">{row.url}</span>
+          {sentence(labels, row.method) !== "" && (
+            <span className="text-subtle break-words">{sentence(labels, row.method)}</span>
+          )}
           <span className="text-subtle break-words">
             {row.credentialReference === null
               ? labels.noCredential

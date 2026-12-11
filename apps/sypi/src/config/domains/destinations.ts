@@ -10,8 +10,38 @@ const labels = labelSettings("destinations", "Network destinations", {
   ],
   emptyHint: [
     "Empty hint",
-    "Destinations are the hosts plugins may reach; add one to let a plugin make requests.",
+    "Add one to let a plugin make requests.",
     "One line under the empty title.",
+  ],
+  intro: [
+    "Intro",
+    "The web addresses plugins may contact, and nothing else. Example: a chat webhook a plugin posts build results to.",
+    "One sentence under the title saying what a destination is, with an example.",
+  ],
+  postLine: [
+    "POST sentence",
+    "Plugins send new data here, for example a message to a chat webhook.",
+    "Shown on a POST destination: what goes there, with an example.",
+  ],
+  getLine: [
+    "GET sentence",
+    "Plugins read from here, for example a build status or an issue list.",
+    "Shown on a GET destination: what comes from there, with an example.",
+  ],
+  patchLine: [
+    "PATCH sentence",
+    "Plugins change part of a record here, for example an issue's title.",
+    "Shown on a PATCH destination: what goes there, with an example.",
+  ],
+  putLine: [
+    "PUT sentence",
+    "Plugins replace a whole record here, for example a file in storage.",
+    "Shown on a PUT destination: what goes there, with an example.",
+  ],
+  deleteLine: [
+    "DELETE sentence",
+    "Plugins remove records here, for example an old draft.",
+    "Shown on a DELETE destination: what it removes, with an example.",
   ],
   addLabel: ["Add button", "Add destination", "Starts a new destination."],
   editLabel: ["Edit button", "Edit {id}", "Edits one destination; {id} is its id."],

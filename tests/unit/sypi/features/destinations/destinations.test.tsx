@@ -60,6 +60,7 @@ describe("network destinations", () => {
   it("creates, edits and deletes a destination, and an edit changes the revision", async () => {
     const m = await mount();
     expect(m.view.frame()).toContain("No destinations");
+    expect(m.view.frame()).toContain("The web addresses plugins may contact");
     await press(m, /Add destination/u);
     await type(m, "alerts");
     await next(m);
@@ -76,6 +77,7 @@ describe("network destinations", () => {
     });
     expect(m.view.frame()).toContain("https://example.invalid/alerts");
     expect(m.view.frame()).toContain("credential host-reference");
+    expect(m.view.frame()).toContain("Plugins send new data here");
     expect(m.view.frame()).not.toContain("No destinations");
 
     await press(m, /Edit alerts/u);
@@ -87,6 +89,8 @@ describe("network destinations", () => {
     expect(edited).toMatchObject({ url: "https://example.invalid/updated", method: "GET" });
     expect(edited?.revision).not.toBe(created?.revision);
     expect(m.view.frame()).not.toContain("revision ");
+    expect(m.view.frame()).toContain("Plugins read from here");
+    expect(m.view.frame()).not.toContain("Plugins send new data here");
 
     await press(m, /Edit alerts/u);
     expect(m.view.frame()).toContain("Method: GET");
