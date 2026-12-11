@@ -1,7 +1,9 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
-import { fitHints, parseHints } from "./key-hints.tsx";
+import { fitHints, parseHints, type Hint } from "./key-hints.tsx";
+
+const plain = ([key, meaning]: Hint): string => `${key} ${meaning}`.trim();
 
 /**
  * The one quiet footnote line of a view's key hints (DESIGN section 5): `key meaning` pairs joined
@@ -25,9 +27,13 @@ export function HintLine({
   const { config, theme } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const oneRow = config.layout.hintsOneRow;
-  const line = (oneRow ? fitHints(hints, width ?? columns - 4) : parseHints(hints))
-    .map(([key, meaning]) => `${key} ${meaning}`.trim())
-    .join(config.ui.hintSeparator);
+  const separator = config.ui.hintSeparator;
+  // Each kept hint costs its text and one separator; the last has none, so the room gains one.
+  const size = (hint: Hint): number => plain(hint).length + separator.length;
+  const room = (width ?? columns - 4) + separator.length;
+  const line = (oneRow ? fitHints(hints, room, size) : parseHints(hints))
+    .map(plain)
+    .join(separator);
   const narrow = columns < config.responsive.narrowColumns && !onNarrow;
   if (line === "" || !config.ui.pageHints || narrow) return null;
   return (

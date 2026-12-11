@@ -27,8 +27,11 @@ interface KeyEvent {
 
 /** Rows around the step's list besides its body text: card padding, progress row, title and footer; gaps add two. */
 const CHROME_ROWS = 9;
-/** Cells the Back, Skip and Next buttons take from the footer row. */
-const FOOTER_BUTTONS = 36;
+/** Cells a regular button adds around its label, and the gap between footer items. */
+const BUTTON_PAD = 4;
+const FOOTER_GAP = 2;
+/** Cells the card's border and padding take from each row. */
+const CARD_INSET = 4;
 
 /**
  * The label of a starter in the text settings: `starterGeneralLabel`, ...; the blank choice is an
@@ -227,6 +230,18 @@ export function OnboardingView({
   };
   // Once something is picked, Next previews it: the import is one step, not a second button.
   const previewing = importing && flow.preview === undefined && flow.picked.length > 0;
+  const backLabel = step > 0 ? (text["back"] ?? "") : undefined;
+  const skipLabel = text[phone || importing ? "skip" : "skipKeyed"] ?? "";
+  const nextLabel =
+    (previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ?? "";
+  // The hints get what the buttons leave of the row, so they drop a hint rather than cut one.
+  const hintRoom =
+    cardColumns -
+    CARD_INSET -
+    [backLabel, skipLabel, nextLabel].reduce(
+      (used, label) => (label === undefined ? used : used + label.length + BUTTON_PAD + FOOTER_GAP),
+      0,
+    );
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
@@ -338,30 +353,28 @@ export function OnboardingView({
           {notice !== undefined && <span className="text-warning break-words">{notice}</span>}
           {keyField}
           <div className="flex flex-row items-center gap-2">
-            {step > 0 && (
+            {backLabel !== undefined && (
               <Btn
                 testId="onboarding-back"
                 variant="quiet"
-                label={text["back"] ?? ""}
+                label={backLabel}
                 onPress={() => page.back()}
               />
             )}
             {/* The step's keys sit in the button row, so the footer is one row and costs the list nothing. */}
             <div className="flex flex-row flex-1 min-w-0 justify-center">
-              {hinted && <HintLine hints={hints} width={cardColumns - FOOTER_BUTTONS} />}
+              {hinted && <HintLine hints={hints} width={hintRoom} />}
             </div>
             <Btn
               testId="onboarding-skip"
               variant="quiet"
-              label={text[phone || importing ? "skip" : "skipKeyed"] ?? ""}
+              label={skipLabel}
               onPress={() => page.skipStep()}
             />
             <Btn
               testId="onboarding-next"
               variant={signInFirst ? "secondary" : "primary"}
-              label={
-                (previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ?? ""
-              }
+              label={nextLabel}
               onPress={() => void (previewing ? page.previewImport() : page.next())}
             />
           </div>

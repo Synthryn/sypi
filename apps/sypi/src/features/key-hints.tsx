@@ -15,7 +15,7 @@ export function parseHints(hints: string): readonly (readonly [string, string])[
     });
 }
 
-type Hint = readonly [key: string, meaning: string];
+export type Hint = readonly [key: string, meaning: string];
 
 /** Cells an entry takes: its keycap padding (2), a space before the meaning, and the gap after it (3). */
 const sizeOf = ([key, meaning]: Hint): number =>
@@ -28,16 +28,20 @@ const rank = (key: string, at: number): number => (key === "Esc" ? -2 : key === 
  * The hints that fit one row of `width` cells: entries are kept in order of importance (Esc,
  * Enter, then as written) until the row is full, and drawn in their written order.
  */
-export function fitHints(hints: string, width: number): readonly Hint[] {
+export function fitHints(
+  hints: string,
+  width: number,
+  size: (hint: Hint) => number = sizeOf,
+): readonly Hint[] {
   const byRank = parseHints(hints)
     .map((hint, at) => ({ hint, at, rank: rank(hint[0], at) }))
     .toSorted((a, b) => a.rank - b.rank);
   const kept: typeof byRank = [];
   let used = 0;
   for (const entry of byRank) {
-    const size = sizeOf(entry.hint);
-    if (used + size > width && kept.length > 0) continue;
-    used += size;
+    const cells = size(entry.hint);
+    if (used + cells > width && kept.length > 0) continue;
+    used += cells;
     kept.push(entry);
   }
   return kept.toSorted((a, b) => a.at - b.at).map((entry) => entry.hint);

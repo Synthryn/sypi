@@ -141,6 +141,23 @@ describe("onboarding card", () => {
     expect(narrow.frame()).not.toContain("dark or light");
   });
 
+  it("a longer button label drops a whole hint instead of cutting one", async () => {
+    const m = await mountOnboarding(
+      freshRoot('[onboarding]\nnext = "Carry on to the next part"\n'),
+      undefined,
+      undefined,
+      undefined,
+      { columns: 120, rows: 40 },
+    );
+    await toStep(m, 6);
+    const footer = m
+      .frame()
+      .split("\n")
+      .find((row) => row.includes("Carry on to the next part"));
+    expect(footer).toContain("\u2191\u2193 choose \u00b7 Esc skip all");
+    expect(footer).not.toContain("\u2026");
+  });
+
   it("the welcome step has no hint line: it has no list to move in and the buttons skip and go on", async () => {
     const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
       columns: 100,
