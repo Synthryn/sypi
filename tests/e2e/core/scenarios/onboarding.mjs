@@ -539,7 +539,9 @@ export default [
           await app.waitFor(TITLES[n - 1], { timeoutMs: 8000 });
           await app.expectStable();
           const screen = await app.screen();
-          for (const name of [n === 9 ? "Finish" : "Next", "Skip"]) {
+          // The last step has nothing to skip to: Finish and Back are its buttons.
+          if (n === 9 && (await app.find("Skip")).length > 0) problems.push("step 9: shows Skip");
+          for (const name of n === 9 ? ["Finish", "Back"] : ["Next", "Skip"]) {
             const hit = (await app.find(name))[0];
             if (hit === undefined) problems.push(`step ${n}: no ${name} button`);
             else

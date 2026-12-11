@@ -122,7 +122,7 @@ export function OnboardingView({
           ArrowRight: () => void page.next(),
           Enter: () => void (signInFirst ? page.act(action) : page.next()),
           ArrowLeft: () => page.back(),
-          s: () => page.skipStep(),
+          s: () => (last ? undefined : page.skipStep()),
           a: () => (action === undefined ? undefined : void page.act(action)),
           c: () => (id === "grants" ? void page.confirmStarter() : undefined),
           d: () => (id === "grants" ? page.toggleDetails() : undefined),
@@ -238,7 +238,9 @@ export function OnboardingView({
   // An open preview asks one question, so its Confirm and Cancel are the only buttons in reach.
   const deciding = importing && flow.preview !== undefined;
   const backLabel = step > 0 && !deciding ? (text["back"] ?? "") : undefined;
-  const skipLabel = deciding ? undefined : (text[phone || importing ? "skip" : "skipKeyed"] ?? "");
+  // The last step has nothing after it to skip to: Finish is its one way on.
+  const skipLabel =
+    deciding || last ? undefined : (text[phone || importing ? "skip" : "skipKeyed"] ?? "");
   const nextLabel = deciding
     ? undefined
     : ((previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ?? "");

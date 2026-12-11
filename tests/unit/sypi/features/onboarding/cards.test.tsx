@@ -158,6 +158,20 @@ describe("onboarding card", () => {
     expect(footer).not.toContain("\u2026");
   });
 
+  it("the last step offers Back and Finish but no Skip, and s does not finish it", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 120,
+      rows: 40,
+    });
+    await toStep(m, 8);
+    expect(m.frame()).toContain("You are set");
+    expect(m.frame()).toContain("Finish");
+    expect(m.frame()).toContain("Back");
+    expect(m.frame()).not.toMatch(/\bSkip\b/u);
+    await m.keys("s");
+    expect(m.frame()).toContain("You are set");
+  });
+
   it("the welcome step has no hint line: it has no list to move in and the buttons skip and go on", async () => {
     const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
       columns: 100,
