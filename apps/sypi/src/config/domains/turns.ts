@@ -22,8 +22,8 @@ const clock = choiceSetting({
   id: "turns.clock",
   default: "12h",
   options: ["12h", "24h"] as const,
-  description: "Clock used for absolute timestamps: 12-hour (2:05 PM) or 24-hour (14:05).",
-  ui: ui("Clock"),
+  description: "How times are written: 12-hour (2:05 PM) or 24-hour (14:05).",
+  ui: ui("Time format"),
 });
 const model = boolSetting({
   id: "turns.model",

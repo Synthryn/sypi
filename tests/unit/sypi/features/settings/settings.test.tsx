@@ -133,6 +133,24 @@ describe("settings page", () => {
     expect(gap()).toBeLessThan(before);
   });
 
+  it("offers the 12-hour clock as Time format, and 24-hour is one choice away", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 50 });
+    await m.open("turns.clock");
+    const row =
+      m
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Time format")) ?? "";
+    expect(row).toContain("12h");
+    await m.keys("{ArrowRight}");
+    expect(
+      m
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Time format")),
+    ).toContain("24h");
+  });
+
   it("focuses the setting the palette names, on its own tab", async () => {
     const m = await mountSettings({ global: "[palette]\nmaxResults = 9\n" });
     await m.open("keys.quit");
