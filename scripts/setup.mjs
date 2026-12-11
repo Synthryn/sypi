@@ -14,6 +14,8 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  readdirSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -182,6 +184,96 @@ export function materialize(bundle, manifest, pin = PINS[0]) {
   return target;
 }
 
+// pnpm names a tarball dependency's store directory after its path, so the resolved
+// node_modules/sytui records which prepared archive the install actually used.
+function installedSytui(root) {
+  try {
+    const path = realpathSync(join(root, "node_modules", "sytui"));
+    return /\+\.cache\+sytui\+([0-9a-f]{40})\+packages\+/u.exec(path)?.[1] ?? path;
+  } catch {
+    return "missing";
+  }
+}
+
+// With no public hoisting, the top level of node_modules holds exactly the root's declared
+// dependencies. pnpm never removes an entry it did not create, so a package hoisted by an older
+// install stays importable and hides an undeclared dependency.
+function strayPackages(root) {
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const declared = new Set(
+    Object.keys({
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+      ...manifest.optionalDependencies,
+    }),
+  );
+  const modules = join(root, "node_modules");
+  const names = [];
+  for (const entry of readdirSync(modules, { withFileTypes: true })) {
+    if (entry.name.startsWith(".")) continue;
+    if (entry.name.startsWith("@") && entry.isDirectory()) {
+      for (const child of readdirSync(join(modules, entry.name)))
+        names.push(`${entry.name}/${child}`);
+    } else names.push(entry.name);
+  }
+  return names.filter((name) => !declared.has(name));
+}
+
+// Links into the pnpm store are install output and safe to drop; anything else may be someone's
+// own work, so it is reported instead.
+function removeStrayPackages(root) {
+  const store = join(root, "node_modules", ".pnpm");
+  const kept = [];
+  for (const name of strayPackages(root)) {
+    const path = join(root, "node_modules", name);
+    const fromStore =
+      lstatSync(path).isSymbolicLink() &&
+      resolve(dirname(path), readlinkSync(path)).startsWith(`${store}/`);
+    if (fromStore) rmSync(path);
+    else kept.push(name);
+  }
+  if (kept.length > 0) {
+    fail(
+      `node_modules has packages pnpm-lock.yaml does not declare: ${kept.join(", ")}; remove them`,
+    );
+  }
+}
+
+// Leaves node_modules on the lockfile and the pin, or throws naming the mismatch: preparing
+// the archives alone used to succeed while every run still loaded the previous SyTUI.
+export function installWorkspace(pin = PINS[0], root = ROOT) {
+  const lockfile = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
+  if (!lockfile.includes(`.cache/sytui/${pin.revision}/packages/`)) {
+    fail(`pnpm-lock.yaml does not use the pinned SyTUI ${pin.revision}`);
+  }
+  const stamp = join(root, ".cache", "install", "pnpm-lock.sha256");
+  const lockHash = sha256(lockfile);
+  const installed = () => installedSytui(root) === pin.revision;
+  if (installed() && existsSync(stamp) && readFileSync(stamp, "utf8") === lockHash) {
+    removeStrayPackages(root);
+    return false;
+  }
+  try {
+    execFileSync("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+      cwd: root,
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+  } catch (error) {
+    fail(
+      `pnpm install --frozen-lockfile failed, so node_modules may not match pnpm-lock.yaml (SyTUI installed: ${installedSytui(root)}, pinned: ${pin.revision}): ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!installed()) {
+    fail(
+      `pnpm install left node_modules on SyTUI ${installedSytui(root)}, not the pinned ${pin.revision}`,
+    );
+  }
+  mkdirSync(dirname(stamp), { recursive: true });
+  writeFileSync(stamp, lockHash);
+  removeStrayPackages(root);
+  return true;
+}
+
 if (isSetupMain()) {
   try {
     checkRuntime();
@@ -192,6 +284,8 @@ if (isSetupMain()) {
       `setup: verified SyTUI ${pin.revision}; prepared ${pin.packages.size} pinned archives`,
     );
     console.log(`setup: ${resolve(target)}`);
+    if (installWorkspace(pin))
+      console.log(`setup: installed node_modules for SyTUI ${pin.revision}`);
     const plugins = preparePluginDependencies();
     if (plugins.length > 0)
       console.log(`setup: installed typecheck dependencies for ${plugins.join(", ")}`);
