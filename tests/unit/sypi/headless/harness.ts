@@ -67,7 +67,15 @@ const toolCall = (name: string, args: Record<string, unknown>): Response =>
   );
 
 /** A real runtime whose model runs one command when the prompt says "run", else answers "answer N". */
-export async function start(options: { files?: boolean } = {}) {
+export async function start(
+  options: {
+    files?: boolean;
+    /** The key the model account holds; the fixture model takes none by default. */
+    apiKey?: string;
+    /** Answers every model request in place of the fixture model. */
+    fetcher?: (body: string) => Promise<Response>;
+  } = {},
+) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-headless-"));
   const stateDirectory = join(root, "state");
   const workspace = join(root, "workspace");
@@ -94,14 +102,20 @@ export async function start(options: { files?: boolean } = {}) {
         endpoint: "http://127.0.0.1:1234/v1/chat/completions",
         capabilities: "functions",
         responseMode: "sse",
+        ...(options.apiKey === undefined ? {} : { keyed: true }),
       },
       label: "Offline",
       credentialReference: "offline-credential",
       modelReference: "offline-model",
-      selection: { accountId: "offline-account", apiKey: "", model: "qwen-3.8-27b" },
+      selection: {
+        accountId: "offline-account",
+        apiKey: options.apiKey ?? "",
+        model: "qwen-3.8-27b",
+      },
       fetcher: (_input, init) => {
         const body = typeof init?.body === "string" ? init.body : "";
         bodies.push(body);
+        if (options.fetcher !== undefined) return options.fetcher(body);
         if (body.includes("hang forever")) {
           // A model that never answers; it gives up when the run is stopped.
           return new Promise((_resolve, reject) =>
