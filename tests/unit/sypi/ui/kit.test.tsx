@@ -218,6 +218,30 @@ describe("surfaces", () => {
     }
   });
 
+  it("bracket a card row's title line under NO_COLOR, never an empty padding row", async () => {
+    const t = await mountKit(
+      <Card compact>
+        <ListRow title="Status line" icon="panels" shortcut="alt+s" onPress={() => undefined} />
+      </Card>,
+      {},
+      { columns: 60, rows: 10 },
+      {},
+      { noColor: true },
+    );
+    try {
+      const rows = t.view.frame().split("\n");
+      // The marks stand in for the fill NO_COLOR drops: they enclose the words, on the row with the words.
+      expect(rows.find((row) => row.includes("Status line"))).toMatch(
+        /\[ .*Status line.*alt\+s.* \]/u,
+      );
+      expect(
+        rows.filter((row) => /^[\s\u2590\u258c]*\[\s*\][\s\u2590\u258c]*$/u.test(row)),
+      ).toEqual([]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("tell a list when the pointer starts hovering one of its rows", async () => {
     const hovered: string[] = [];
     const t = await mountKit(

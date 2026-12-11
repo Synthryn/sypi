@@ -115,7 +115,8 @@ export function ListRow({
           "data-[hovered]:bg-secondary",
           "data-[hovered]:bg-selected",
         );
-        const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full`;
+        // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
+        const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full items-center`;
         if (!cells) return `${own} ${px(2)} ${card ? `rounded-card ${py(1)}` : ""}`;
         const tokens = own.split(/\s+/u);
         fillNow = fillOf(tokens, state);
