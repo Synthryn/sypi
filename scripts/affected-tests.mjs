@@ -116,10 +116,10 @@ export function wideningReason(path) {
 export async function relatedTests(request) {
   const root = realpathSync(request.root);
   const require = createRequire(resolve(root, "package.json"));
-  const { createVitest, parseAst } = await import(
-    pathToFileURL(require.resolve("vitest/node")).href
-  );
-  const Vite = await import(pathToFileURL(require.resolve("vite")).href);
+  const vitestNode = require.resolve("vitest/node");
+  const { createVitest, parseAst } = await import(pathToFileURL(vitestNode).href);
+  // vite is vitest's dependency, not the root's, so a strict install only exposes it from there.
+  const Vite = await import(pathToFileURL(createRequire(vitestNode).resolve("vite")).href);
   const selected = new Set();
   const reachable = new Set(
     [...request.changed, ...(request.scanFiles ?? [])].map((file) => safePath(root, file)),
