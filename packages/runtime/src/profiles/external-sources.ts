@@ -10,7 +10,7 @@ import {
   translateSettings,
   type ExternalImportPreview,
 } from "./external-import.ts";
-import { parsePortableCoreProfile } from "./import-export.ts";
+import { parsePortableCoreProfile, unsafeInstructions } from "./import-export.ts";
 
 /**
  * Other tools' configuration, found and read as inert data. Nothing here runs a command, loads a
@@ -386,13 +386,8 @@ async function textItem(
     if (redactStructured(source).changed)
       return blockedItem(base, "secret-like content omitted; configure credentials separately");
     // Same limits the profile enforces: size, NUL and private paths.
-    parsePortableCoreProfile({
-      format: "sypi-core-profile",
-      version: 1,
-      appearance: { theme: "dark" },
-      instructions: { text: body },
-      skills: {},
-    });
+    const unsafe = unsafeInstructions(body);
+    if (unsafe !== undefined) return blockedItem(base, unsafe);
     return {
       ...base,
       preview: body,

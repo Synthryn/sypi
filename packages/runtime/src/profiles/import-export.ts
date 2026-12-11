@@ -49,7 +49,33 @@ export interface ProfileTransferPreview {
 
 const MAX_TEXT = 64 * 1024;
 // Bounded recognition only; arbitrary prose cannot be certified free of unknown secrets or paths.
-const PRIVATE_PATH = /(?:^|[\s"'(=])(?:\/[^\s]|~\/|[a-z]:[\\/]|\\\\)|file:\/\//iu;
+// A real filesystem path: home, drive letter, UNC, file URL, or an absolute path of two or more
+// segments. A lone "/help" is a command, not a path; "@/path" is an include and counts.
+const PRIVATE_PATH =
+  /(?:^|[\s"'(=@<[`])(?:~\/\S*|[a-z]:[\\/]\S*|\\\\\S+|\/[^\s/]+\/[^\s/]\S*)|file:\/\/\S*/imu;
+const SHOWN_PATH = 48;
+
+/** The first private path in `text` and its 1-based line, or undefined when there is none. */
+export function privatePath(
+  text: string,
+): { readonly line: number; readonly path: string } | undefined {
+  const found = PRIVATE_PATH.exec(text);
+  if (found === null) return undefined;
+  const path = found[0].replace(/^[\s"'(=@<[`]/u, "");
+  const at = found.index + found[0].length - path.length;
+  return {
+    line: text.slice(0, at).split("\n").length,
+    path: path.length > SHOWN_PATH ? `${path.slice(0, SHOWN_PATH - 1)}…` : path,
+  };
+}
+
+/** Why instruction text cannot be copied into a profile, naming the one rule it breaks. */
+export function unsafeInstructions(text: string): string | undefined {
+  if (text.length > MAX_TEXT) return "is larger than 64 KiB; import a shorter copy.";
+  if (text.includes("\0")) return "contains a NUL character; remove it from a separate copy.";
+  const path = privatePath(text);
+  return path && `has a private path on line ${path.line}: ${path.path}`;
+}
 const INVALID = "invalid portable core profile";
 
 function object(value: unknown, field = "profile"): Record<string, unknown> {
@@ -139,15 +165,9 @@ export function parsePortableCoreProfile(
   const instructions = object(input["instructions"], "instructions");
   keys(instructions, ["text"], [], "instructions");
   const text = instructions["text"];
-  if (
-    typeof text !== "string" ||
-    text.length > MAX_TEXT ||
-    text.includes("\0") ||
-    PRIVATE_PATH.test(text)
-  )
-    throw new TypeError(
-      `${INVALID}: instructions.text: use text of at most 64 KiB without NUL, secrets or private paths; edit a separate copy.`,
-    );
+  if (typeof text !== "string") throw new TypeError(`${INVALID}: instructions.text: use text.`);
+  const unsafe = unsafeInstructions(text);
+  if (unsafe !== undefined) throw new TypeError(`${INVALID}: instructions.text: ${unsafe}`);
   const skills = object(input["skills"], "skills");
   keys(skills, [], ["selectedSkillIds"], "skills");
   let ids: string[] | undefined;
@@ -266,7 +286,7 @@ export function exportCoreProfile(
   if (profile.draftError) throw new TypeError(INVALID);
   const rawText = profile.sections.instructions.values["text"];
   if (typeof rawText !== "string") throw new TypeError(INVALID);
-  const unsafe = hasSecret(rawText, knownSecrets) || PRIVATE_PATH.test(rawText);
+  const unsafe = hasSecret(rawText, knownSecrets) || privatePath(rawText) !== undefined;
   const preview = previewCoreProfileImport(
     {
       format: "sypi-core-profile",

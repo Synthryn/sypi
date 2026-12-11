@@ -335,6 +335,27 @@ describe("external instruction and skill sources", () => {
     expect(item(found, "Gemini CLI", "GEMINI.md").blocked).toBeDefined();
     expect(item(found, "Cursor", ".cursorrules").blocked).toBeUndefined();
   });
+
+  it("refuses only real paths and names the rule, line and path that failed", async () => {
+    const place = await fixture(
+      {},
+      {
+        ".cursorrules": "Type /help or /model; use a/b paths and https://example.com/a/b.",
+        "CLAUDE.md": "# Notes\n\nSee @/Users/someone/.notes/AGENTS.md first.",
+        "GEMINI.md": "Logs live in /tmp/sypi-logs.",
+        "AGENTS.md": `${"x".repeat(64 * 1024)}y`,
+        ".windsurfrules": "one\u0000two",
+      },
+    );
+    const found = await scanExternalSources(place);
+    expect(item(found, "Cursor", ".cursorrules").blocked).toBeUndefined();
+    expect(item(found, "Claude Code", "CLAUDE.md").blocked).toBe(
+      "has a private path on line 3: /Users/someone/.notes/AGENTS.md",
+    );
+    expect(item(found, "Gemini CLI", "GEMINI.md").blocked).toContain("line 1: /tmp/sypi-logs.");
+    expect(item(found, "Codex CLI, OpenCode", "AGENTS.md").blocked).toContain("larger than 64 KiB");
+    expect(item(found, "Windsurf", ".windsurfrules").blocked).toContain("NUL");
+  });
 });
 
 describe("combining chosen items", () => {

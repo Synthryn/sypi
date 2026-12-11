@@ -335,7 +335,7 @@ export function OnboardingView({
               {importing && <ImportPreview page={page} flow={flow} />}
             </div>
           </Reveal.Provider>
-          {notice !== undefined && <span className="text-warning">{notice}</span>}
+          {notice !== undefined && <span className="text-warning break-words">{notice}</span>}
           {keyField}
           <div className="flex flex-row items-center gap-2">
             {step > 0 && (
