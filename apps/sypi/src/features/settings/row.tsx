@@ -12,7 +12,7 @@ import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
-import { Chip, SectionHeader } from "../../ui/surfaces.tsx";
+import { Chip, PRESSED, SectionHeader } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { gapY, px } from "../../ui/space.ts";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
@@ -165,7 +165,7 @@ export const SettingRow = memo(function SettingRow({
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} rounded-row`}
+      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {

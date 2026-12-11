@@ -249,13 +249,44 @@ function EdgeSide({
   );
 }
 
+/** The fill of a quiet row or control while it is held down: the kit's pressed shade of a quiet button. */
+export const PRESSED_FILL = "bg-raised";
+
+/** Pointer handlers that report whether the box is held down, keeping any the caller passed. The box captures the pointer until release, so an up or a cancel always ends the press. */
+function usePressed(box: JSX.IntrinsicElements["div"]): {
+  readonly pressed: boolean;
+  readonly handlers: Partial<JSX.IntrinsicElements["div"]>;
+} {
+  const [pressed, setPressed] = useState(false);
+  if (box.onClick === undefined) return { pressed: false, handlers: {} };
+  const { onPointerDown, onPointerUp, onPointerCancel } = box;
+  return {
+    pressed,
+    handlers: {
+      onPointerDown: (event) => {
+        setPressed(true);
+        onPointerDown?.(event);
+      },
+      onPointerUp: (event) => {
+        setPressed(false);
+        onPointerUp?.(event);
+      },
+      onPointerCancel: (event) => {
+        setPressed(false);
+        onPointerCancel?.(event);
+      },
+    },
+  };
+}
+
 /**
  * A one-row fill with round ends on the cell route: a cap in the fill's colour each side, in place of a
  * cell of side padding (`pad` with graphics, `capPad` beside caps). An empty `fill` (a quiet control
- * at rest) keeps the caps' cells blank, so hovering does not move the row.
+ * at rest) keeps the caps' cells blank, so hovering does not move the row. A row with a click takes
+ * the pressed fill while it is held, caps included: every click answers.
  */
 export function Capped({
-  fill,
+  fill: rest,
   radius,
   pad,
   capPad,
@@ -278,16 +309,22 @@ export function Capped({
 }): ReactElement {
   const cells = useCellCorners();
   const [left, right] = useCaps();
+  const { pressed, handlers } = usePressed(box);
+  const fill = pressed ? PRESSED_FILL : rest;
   if (!cells || square)
     return (
-      <div {...box} className={`${fill} ${radius} ${pad} ${frame} ${className}`}>
+      <div {...box} {...handlers} className={`${fill} ${radius} ${pad} ${frame} ${className}`}>
         {children}
       </div>
     );
   const blank = fill === "";
   // A row of more than one line keeps its caps on the first: a cap is one cell tall.
   return (
-    <div {...box} className={`flex flex-row items-start shrink min-w-0 max-w-full ${frame}`}>
+    <div
+      {...box}
+      {...handlers}
+      className={`flex flex-row items-start shrink min-w-0 max-w-full ${frame}`}
+    >
       <span className={`shrink-0 ${ink(fill)}`}>{blank ? " " : left}</span>
       <div className={`self-stretch flex-auto min-w-0 ${fill} ${capPad} ${className}`}>
         {children}

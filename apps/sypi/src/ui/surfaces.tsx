@@ -6,11 +6,18 @@ import type { IconId } from "../theme/tokens.ts";
 import { OnCardProvider, useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
-import { Capped, LESS_ONE_CELL, Rounded } from "./rounded.tsx";
+import { Capped, LESS_ONE_CELL, PRESSED_FILL, Rounded } from "./rounded.tsx";
 import { gap, px, py } from "./space.ts";
 
-/** The states of a row that is itself the click surface (not a button): the selection tint under the pointer and while focused, a step on every ground. */
-export const ROW_SURFACE = "data-[hovered]:bg-selected data-[focus-visible]:bg-selected";
+/**
+ * The held-down fill of a plain element with a click (a `<button>` or `<div>`, not a kit button): the
+ * kit's pressed shade of a quiet button. Plain elements take SyTUI's `hover:`/`active:` states; the
+ * `data-[…]` ones belong to its components and never match a plain element.
+ */
+export const PRESSED = `active:${PRESSED_FILL}`;
+
+/** The states of a row that is itself the click surface (not a button): the selection tint under the pointer, a step on every ground, and the pressed fill while held. */
+export const ROW_SURFACE = `hover:bg-selected ${PRESSED}`;
 
 /**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own:

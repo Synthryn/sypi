@@ -8,6 +8,7 @@ import {
   useRenderContext,
 } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { PRESSED } from "../../ui/surfaces.tsx";
 import type { ToastRequest, ToastTone } from "./hub.ts";
 
 const TONE: Readonly<Record<ToastTone, string>> = {
@@ -34,7 +35,7 @@ function ToastLine({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
     <Toast toast={toast} style={{ width: `${columns - 2}ch` }} className="flex flex-row ml-1">
       <button
         data-testid="toast-action"
-        className="flex flex-row flex-1 min-w-0 gap-1 text-left"
+        className={`flex flex-row flex-1 min-w-0 gap-1 text-left ${PRESSED}`}
         onClick={press}
       >
         <span className={`shrink-0 ${TONE[tone]}`}>{theme.icons[tone]}</span>

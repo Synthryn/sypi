@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { IconButton } from "../../ui/button.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { sameTitle } from "./text.ts";
 import { testIdKey } from "../../ui/test-id.ts";
@@ -48,7 +48,7 @@ export function PanelHeader({
         <button
           data-testid={`plugin-panel-toggle-${key}`}
           tabIndex={-1}
-          className="flex flex-col flex-1 min-w-0"
+          className={`flex flex-col flex-1 min-w-0 rounded-row ${PRESSED}`}
           onClick={onToggle}
         >
           <div className={`${side} w-full`}>{who}</div>
