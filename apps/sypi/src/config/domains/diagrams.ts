@@ -197,7 +197,7 @@ const cacheMegabytes = intSetting({
 
 const DIAGRAMS_TEXT = textTable(
   "diagrams",
-  { tab: "Interface", group: "Diagram text" },
+  { group: "Diagram text" },
   {
     sourceLabel: [
       "show source",

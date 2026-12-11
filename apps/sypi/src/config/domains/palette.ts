@@ -126,7 +126,7 @@ const paletteRecentsHalfLife = intSetting({
 
 const PALETTE_TEXT = textTable(
   "palette",
-  { tab: "Interface", group: "Command palette" },
+  { group: "Command palette" },
   {
     scopeCommands: ["@commands", "Commands scope", "Typed first, narrows the search to commands."],
     scopeSessions: ["@sessions", "Sessions scope", "Typed first, narrows the search to sessions."],

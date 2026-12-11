@@ -41,7 +41,7 @@ describe("model role list", () => {
     await m.actions.run("model.pick");
     await m.settle();
     await m.keys("role");
-    for (const label of ["Fast", "Deep", "Plan", "Vision", "Agents", "Memory", "Commit"])
+    for (const label of ["Fast", "Deep", "Plan", "Vision", "Subagents", "Memory", "Commit"])
       expect(m.frame()).toContain(`${label}:`);
   });
 

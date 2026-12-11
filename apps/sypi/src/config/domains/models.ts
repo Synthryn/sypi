@@ -25,7 +25,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const MODELS_TEXT = textTable(
   "models",
-  { tab: "Interface", group: "Models" },
+  { group: "Models" },
   {
     pickerTitle: ["Choose model", "Picker title", "Heading of the model picker."],
     pickerPlaceholder: [

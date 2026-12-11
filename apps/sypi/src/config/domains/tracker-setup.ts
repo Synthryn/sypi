@@ -1,7 +1,7 @@
 import { intSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("trackerSetup", "Destinations", "Work tracker setup", {
+const labels = labelSettings("trackerSetup", "Work tracker setup", {
   title: ["Title", "Connect a work tracker", "Heading of the guided setup."],
   intro: [
     "Introduction",

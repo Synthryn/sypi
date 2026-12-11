@@ -45,7 +45,7 @@ const todosTitle = textSetting({
   default: "Todos",
   empty: true,
   description: "Heading of the todo list.",
-  ui: { tab: "Text", group: "Todos", label: "Title" },
+  ui: { tab: "Labels", group: "Todos", label: "Title" },
 });
 const todosGlyphOpen = glyph("glyphOpen", "\u25be", "Expanded heading");
 const todosGlyphClosed = glyph("glyphClosed", "\u25b8", "Collapsed heading");
@@ -64,14 +64,14 @@ const label = (key: string, value: string, name: string) =>
     default: value,
     empty: true,
     description: `Word the transcript card uses for the "${name.toLowerCase()}" operation.`,
-    ui: { tab: "Text", group: "Todo card", label: name },
+    ui: { tab: "Labels", group: "Todo card", label: name },
   });
 const todosPhaseCount = textSetting({
   id: "todos.phaseCount",
   default: "{done}/{total}",
   empty: true,
   description: "Progress after each phase name; {done} and {total} are replaced. Empty hides it.",
-  ui: { tab: "Text", group: "Todos", label: "Phase progress" },
+  ui: { tab: "Labels", group: "Todos", label: "Phase progress" },
 });
 const todosCollapseOthers = boolSetting({
   id: "todos.collapseOtherPhases",
@@ -108,7 +108,7 @@ const todosCardMore = textSetting({
   default: "+{count} more",
   empty: true,
   description: "Line that closes a card with more tasks than it lists; {count} is replaced.",
-  ui: { tab: "Text", group: "Todo card", label: "More tasks" },
+  ui: { tab: "Labels", group: "Todo card", label: "More tasks" },
 });
 const todosCardInit = label("cardInit", "Planned", "Plan");
 const todosCardStart = label("cardStart", "Started", "Start");

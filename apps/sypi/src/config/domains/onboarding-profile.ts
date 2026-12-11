@@ -1,7 +1,7 @@
 import type { SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("onboarding", "Interface", "Onboarding profile steps", {
+const labels = labelSettings("onboarding", "Onboarding profile steps", {
   starterTitle: ["Starter title", "Choose a starter", "Heading of the starter step."],
   starterBody: [
     "Starter text",

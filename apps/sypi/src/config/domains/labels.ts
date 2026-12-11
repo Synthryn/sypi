@@ -6,7 +6,7 @@ const label = (id: string, value: string, description: string, name: string) =>
     default: value,
     empty: true,
     description,
-    ui: { tab: "Text", group: "Labels", label: name },
+    ui: { tab: "Labels", group: "Labels", label: name },
   });
 
 export const labelTitle = label("title", "SyPi", "Title in the header.", "Title");

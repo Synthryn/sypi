@@ -1,7 +1,7 @@
 import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("grants", "Permissions", "Permissions", {
+const labels = labelSettings("grants", "Permissions", {
   title: ["Title", "Permissions", "Heading of the permissions list."],
   profileLine: [
     "Profile text",

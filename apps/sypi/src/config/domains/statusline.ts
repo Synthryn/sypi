@@ -31,7 +31,7 @@ const text = (key: string, value: string, description: string, label: string, em
     default: value,
     empty,
     description,
-    ui: { tab: "Text", group: "Status line", label },
+    ui: { tab: "Labels", group: "Status line", label },
   });
 
 const statuslinePreset = choiceSetting({

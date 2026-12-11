@@ -7,7 +7,7 @@ import {
 } from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
+const labels = labelSettings("httpSetup", "HTTP API setup", {
   title: ["Title", "Connect an HTTP API", "Heading of the guided setup."],
   intro: [
     "Introduction",

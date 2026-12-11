@@ -1,7 +1,7 @@
 import type { SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("sheets", "Text", "Full-screen sheets", {
+const labels = labelSettings("sheets", "Full-screen sheets", {
   hints: [
     "Key hints",
     "Esc close  Tab next field  Enter press",

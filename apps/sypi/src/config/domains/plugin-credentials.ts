@@ -1,7 +1,7 @@
 import { choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("pluginCredentials", "Destinations", "Plugin tokens", {
+const labels = labelSettings("pluginCredentials", "Plugin tokens", {
   title: ["Title", "Plugin tokens", "Heading of the list of tokens plugins' destinations use."],
   intro: [
     "Introduction",

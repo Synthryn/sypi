@@ -2,7 +2,7 @@ import { boolSetting, intSetting, type SettingDefinition, sensitive } from "../r
 import { labelSettings } from "./label-table.ts";
 
 const group = "Plugin panel";
-const labels = labelSettings("pluginViews", "Plugins", group, {
+const labels = labelSettings("pluginViews", group, {
   confirmText: [
     "Confirm label",
     "Sure?",

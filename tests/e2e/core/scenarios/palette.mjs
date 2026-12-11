@@ -294,7 +294,7 @@ export default [
       const app = await ready(t);
       await slash(app, "/keys");
       await t.step("sheet lists shortcuts with commands and chords", async () => {
-        await app.waitFor("Keyboard shortcuts");
+        await app.waitFor("Hotkeys");
         await app.waitFor("Next theme");
         await app.waitFor("Ctrl+T");
       });
@@ -305,7 +305,7 @@ export default [
       });
       await t.step("Esc closes it", async () => {
         await app.press("Esc");
-        await app.waitGone("Keyboard shortcuts");
+        await app.waitGone("Hotkeys");
         await app.waitFor("Message SyPi");
         await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
       });

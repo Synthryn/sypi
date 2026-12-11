@@ -71,7 +71,7 @@ const toastsCountdown = boolSetting({
 });
 const TEXT = textTable(
   "toasts",
-  { tab: "Interface", group: "Toast text" },
+  { group: "Toast text" },
   {
     copied: [
       "Copied to the clipboard",

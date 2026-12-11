@@ -23,12 +23,17 @@ export const slug = (tab: string): string =>
 /** The tabs of the app's own surfaces follow Appearance, in this order. */
 const LEADING = ["Appearance", "Chat", "Composer", "Header"];
 
-/** Leading tabs first, the rest in the order the registry first mentions them. */
+/** Renaming what the app says is the rarest visit, so its page comes last. */
+const TRAILING = ["Labels"];
+
+/** Leading tabs first, Labels last, the rest in the order the registry first mentions them. */
 export const tabsOf = (definitions: readonly SettingDefinition[]): string[] => {
   const all = [...new Set(definitions.map((d) => d.ui.tab))];
+  const placed = [...LEADING, ...TRAILING];
   return [
     ...LEADING.filter((tab) => all.includes(tab)),
-    ...all.filter((tab) => !LEADING.includes(tab)),
+    ...all.filter((tab) => !placed.includes(tab)),
+    ...TRAILING.filter((tab) => all.includes(tab)),
   ];
 };
 

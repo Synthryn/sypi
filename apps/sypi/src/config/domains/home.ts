@@ -74,7 +74,7 @@ const metaParts = textSetting({
 
 const HOME_TEXT = textTable(
   "home",
-  { tab: "Interface", group: "Home dashboard" },
+  { group: "Home dashboard" },
   {
     subtitle: [
       "Pick up where you left off, or start something new.",

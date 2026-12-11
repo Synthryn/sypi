@@ -23,37 +23,37 @@ const diffSummary = textSetting({
   id: "diff.summary",
   default: "{added} added, {removed} removed",
   description: "Summary of a large diff; {added} and {removed} are line counts.",
-  ui: ui("Text", "Summary"),
+  ui: ui("Labels", "Summary"),
 });
 const diffOpenLabel = textSetting({
   id: "diff.openLabel",
   default: "open diff",
   description: "Button that opens a large diff in full screen.",
-  ui: ui("Text", "Open button"),
+  ui: ui("Labels", "Open button"),
 });
 const diffModalTitle = textSetting({
   id: "diff.modalTitle",
   default: "Diff",
   description: "Title of the full-screen diff.",
-  ui: ui("Text", "Full-screen title"),
+  ui: ui("Labels", "Full-screen title"),
 });
 const diffCloseLabel = textSetting({
   id: "diff.closeLabel",
   default: "close (Esc)",
   description: "Button that closes the full-screen diff.",
-  ui: ui("Text", "Close button"),
+  ui: ui("Labels", "Close button"),
 });
 const diffUnifiedLabel = textSetting({
   id: "diff.unifiedLabel",
   default: "unified",
   description: "Button that draws the full-screen diff in one column.",
-  ui: ui("Text", "Unified button"),
+  ui: ui("Labels", "Unified button"),
 });
 const diffSplitLabel = textSetting({
   id: "diff.splitLabel",
   default: "split",
   description: "Button that draws the full-screen diff side by side.",
-  ui: ui("Text", "Split button"),
+  ui: ui("Labels", "Split button"),
 });
 
 const diffCopyLabel = textSetting({
@@ -62,7 +62,7 @@ const diffCopyLabel = textSetting({
   description:
     "Button under an edit's diff that copies the whole patch to the clipboard; empty leaves the button out.",
   empty: true,
-  ui: ui("Text", "Copy button"),
+  ui: ui("Labels", "Copy button"),
 });
 
 export const DIFF_SETTINGS = [

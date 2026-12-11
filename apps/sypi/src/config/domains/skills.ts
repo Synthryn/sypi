@@ -5,7 +5,7 @@ import { composerSkillRoots } from "./composer.ts";
 import { labelSettings } from "./label-table.ts";
 import { chosenFolders, switchSetting } from "./switches.ts";
 
-const labels = labelSettings("skills", "Skills", "Skills", {
+const labels = labelSettings("skills", "Skills", {
   title: ["Title", "Skills", "Heading of the skills list."],
   emptyLabel: ["Empty text", "No skills found.", "Title of the card shown when no skill exists."],
   emptyHint: [

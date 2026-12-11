@@ -17,7 +17,7 @@ const text = (key: string, value: string, description: string, label: string, em
     default: value,
     empty,
     description,
-    ui: { tab: "Text", group: "Approvals", label },
+    ui: { tab: "Labels", group: "Approvals", label },
   });
 /** An answer label or the scope line: a repository must not relabel what a button grants. */
 const consent = (...args: Parameters<typeof text>) => sensitive(text(...args));

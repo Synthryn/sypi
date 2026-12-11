@@ -21,7 +21,8 @@ async function mountWith(
     model: "gpt-6.1-sol",
   },
 ) {
-  const config = testConfig(settings);
+  // These tests find the header by its title, which is off by default.
+  const config = testConfig({ ...settings, header: { showTitle: true, ...settings["header"] } });
   const configStore = createStore<SypiConfig>(config);
   const store = createAppStore({
     themeId: config.theme.id,

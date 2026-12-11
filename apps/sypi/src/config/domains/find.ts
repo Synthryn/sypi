@@ -13,7 +13,7 @@ const key = (id: string, value: string, label: string, description: string) =>
     id: `find.${id}`,
     default: value,
     description,
-    ui: { tab: "Keys", group: "Find in conversation", label },
+    ui: { tab: "Hotkeys", group: "Find in conversation", label },
     chord: true,
   });
 
@@ -128,7 +128,7 @@ const currentTone = choiceSetting({
 
 const TEXT = textTable(
   "find",
-  { tab: "Interface", group: "Find in conversation" },
+  { group: "Find in conversation" },
   {
     placeholder: ["Find in conversation", "Placeholder", "Hint in the find bar's field."],
     counter: ["{at} of {total}", "Count", "Position among the matches; {at} and {total}."],

@@ -3,7 +3,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const USAGE_TEXT = textTable(
   "usage",
-  { tab: "Interface", group: "Usage" },
+  { group: "Usage" },
   {
     title: ["Usage", "Title", "Heading of the usage and context view."],
     sessionHeading: ["This session", "Session heading", "Heading over the token and cost totals."],

@@ -14,7 +14,7 @@ const EXPLORER_MARKER_STYLES = ["letters", "symbols"] as const;
 
 const TEXT = textTable(
   "explorer",
-  { tab: "Interface", group: "File explorer" },
+  { group: "File explorer" },
   {
     title: ["Files", "Title", "Heading of the file tree."],
     placeholder: ["Filter files", "Filter placeholder", "Hint in the file tree's filter box."],

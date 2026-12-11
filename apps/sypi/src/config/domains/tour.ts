@@ -176,7 +176,7 @@ for (const id of TOUR_STEP_IDS) {
 }
 const TEXT = textTable(
   "tour",
-  { tab: "Interface", group: "Guided tour text" },
+  { group: "Guided tour text" },
   {
     ...rows,
     next: ["Next", "Next button", "Label of the button that goes to the next callout."],

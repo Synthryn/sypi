@@ -47,7 +47,7 @@ describe("settings page", () => {
   it("keeps the keyboard in the page after a click on a tab or a row, so Escape still leaves", async () => {
     const m = await mountSettings({}, [], { columns: 120, rows: 40 });
     await m.open();
-    await m.view.user.press(m.view.getByText("Keys"));
+    await m.view.user.press(m.view.getByText("Hotkeys"));
     await m.settle();
     await m.view.user.press(m.view.getByText(/^▐?ctrl\+q▌?$/u));
     await m.settle();

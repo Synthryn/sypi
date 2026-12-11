@@ -64,7 +64,7 @@ const titles = perKind((kind) =>
     default: kind === "other" ? "" : kind,
     empty: true,
     description: `Title of a ${WORD[kind].toLowerCase()} card; empty shows the tool's own name.`,
-    ui: { tab: "Text", group: "Tool cards", label: `${WORD[kind]} title` },
+    ui: { tab: "Labels", group: "Tool cards", label: `${WORD[kind]} title` },
   }),
 );
 const icons = perKind((kind) =>
@@ -139,19 +139,19 @@ const toolsMoreLabel = textSetting({
   id: "tools.moreLabel",
   default: "show {n} more rows",
   description: "Button under a truncated body; {n} is the number of hidden rows.",
-  ui: { tab: "Text", group: "Tool cards", label: "Show more" },
+  ui: { tab: "Labels", group: "Tool cards", label: "Show more" },
 });
 const toolsLessLabel = textSetting({
   id: "tools.lessLabel",
   default: "show less",
   description: "Button that shortens a fully shown body again.",
-  ui: { tab: "Text", group: "Tool cards", label: "Show less" },
+  ui: { tab: "Labels", group: "Tool cards", label: "Show less" },
 });
 const toolsExitLabel = textSetting({
   id: "tools.exitLabel",
   default: "exit {code}",
   description: "Exit status of a command; {code} is its exit code.",
-  ui: { tab: "Text", group: "Tool cards", label: "Exit status" },
+  ui: { tab: "Labels", group: "Tool cards", label: "Exit status" },
 });
 
 const label = (key: string, value: string, name: string, description: string) =>
@@ -160,7 +160,7 @@ const label = (key: string, value: string, name: string, description: string) =>
     default: value,
     empty: true,
     description,
-    ui: { tab: "Text", group: "Tool cards", label: name },
+    ui: { tab: "Labels", group: "Tool cards", label: name },
   });
 const toolsJobButton = label(
   "jobButton",

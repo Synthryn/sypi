@@ -2,7 +2,7 @@ import { choiceSetting, intSetting, type SettingDefinition } from "../registry.t
 import { labelSettings } from "./label-table.ts";
 
 const group = "Package text areas";
-const labels = labelSettings("pluginViews", "Plugins", group, {
+const labels = labelSettings("pluginViews", group, {
   textAreaHint: [
     "Text area hint",
     "Buttons see this text · {key} sends",

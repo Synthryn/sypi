@@ -2,7 +2,7 @@ import { intSetting, type SettingDefinition } from "../registry.ts";
 import { BUNDLE_SETTINGS, bundleText } from "./bundles.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("onboarding", "Interface", "Onboarding look", {
+const labels = labelSettings("onboarding", "Onboarding look", {
   dotDone: ["Finished step marker", "\u25CF", "Progress marker of a step already passed."],
   dotCurrent: ["Current step marker", "\u25C9", "Progress marker of the step shown."],
   dotTodo: ["Coming step marker", "\u25CB", "Progress marker of a step still ahead."],

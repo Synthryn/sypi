@@ -1,7 +1,7 @@
 import { intSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("importSheet", "Profiles", "Import sheet", {
+const labels = labelSettings("importSheet", "Import sheet", {
   title: [
     "Sheet title",
     "Found in other tools",

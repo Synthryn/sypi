@@ -26,7 +26,7 @@ const DIALOGS = [
   ["/status", "Connections"],
   ["/model", "Search models"],
   ["/login", "Search providers"],
-  ["/keys", "Keyboard shortcuts"],
+  ["/keys", "Hotkeys"],
   ["/permissions", "Permissions"],
   ["/settings", "Search settings"],
 ];

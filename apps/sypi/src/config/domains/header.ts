@@ -17,7 +17,7 @@ const headerShowModel = boolSetting({
 });
 const headerShowTitle = boolSetting({
   id: "header.showTitle",
-  default: true,
+  default: false,
   description: "Show the app title beside the mark.",
   ui: ui("Show title"),
 });

@@ -7,7 +7,7 @@ const text = (key: string, value: string, label: string, description: string) =>
     default: value,
     empty: true,
     description,
-    ui: { tab: "Text", group: "Outline", label },
+    ui: { tab: "Labels", group: "Outline", label },
   });
 
 const enabled = boolSetting({

@@ -29,7 +29,7 @@ const harMaxPerPrompt = intSetting({
 
 const HAR_TEXT = textTable(
   "har",
-  { tab: "Text", group: "HAR captures" },
+  { group: "HAR captures" },
   {
     chip: ["{name} (HAR)", "Chip label", "Label of an attached HAR file's chip; {name}."],
     chipRemove: ["x", "Chip remove", "Button on a chip that detaches the HAR file."],

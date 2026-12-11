@@ -32,7 +32,7 @@ async function mount(
     before: ({ actions }) => {
       actions.register({
         id: CHEATSHEET_OPEN,
-        title: "Keyboard shortcuts",
+        title: "Hotkeys",
         keys: ["f1"],
         slash: ["keys"],
         run: () => undefined,
@@ -97,7 +97,7 @@ describe("shortcut sheet", () => {
     await m.open();
     const frame = m.view.frame();
     for (const text of [
-      "Keyboard shortcuts",
+      "Hotkeys",
       "Global",
       "Composer",
       "Transcript",
@@ -177,7 +177,7 @@ describe("shortcut sheet", () => {
     await m.open();
     await m.view.user.keyboard("new{Escape}");
     await m.settle();
-    expect(m.view.frame()).not.toContain("Keyboard shortcuts");
+    expect(m.view.frame()).not.toContain("Hotkeys");
   });
 
   it("opens Settings on the Keys tab from its rebind button", async () => {

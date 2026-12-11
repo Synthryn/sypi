@@ -60,15 +60,15 @@ const mount = () =>
 describe("a panel on the page's tab", () => {
   it("sits above the settings of its tab, so it is on screen without scrolling", async () => {
     const m = await mount();
-    await m.open("destinations.title");
+    await m.open("destinations.defaultMethod");
     const frame = m.frame();
     expect(frame).toContain("No destinations");
-    expect(frame.indexOf("No destinations")).toBeLessThan(frame.indexOf("Empty text"));
+    expect(frame.indexOf("No destinations")).toBeLessThan(frame.indexOf("New destination method"));
   });
 
   it("takes the keyboard from the first setting and gives it back with Escape", async () => {
     const m = await mount();
-    await m.open("destinations.title");
+    await m.open("destinations.defaultMethod");
     await m.keys("{ArrowUp}");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Destination URL");
@@ -81,6 +81,6 @@ describe("a panel on the page's tab", () => {
       .frame()
       .split("\n")
       .filter((line) => line.includes("\u276F"));
-    expect(marked.join("")).toContain("Empty text");
+    expect(marked.join("")).toContain("Show revision");
   });
 });

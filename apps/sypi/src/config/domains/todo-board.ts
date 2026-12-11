@@ -57,7 +57,7 @@ const boardClearDone = intSetting({
 
 const BOARD_TEXT = textTable(
   "todoBoard",
-  { tab: "Text", group: "Todo board" },
+  { group: "Todo board" },
   {
     title: ["Todo board", "Title", "Heading of the board."],
     pending: ["To do", "Pending column", "Heading of the column of waiting tasks."],

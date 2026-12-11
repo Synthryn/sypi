@@ -6,7 +6,7 @@ const text = (key: string, value: string, description: string, label: string) =>
     default: value,
     empty: false,
     description,
-    ui: { tab: "Text", group: "Interrupted work", label },
+    ui: { tab: "Labels", group: "Interrupted work", label },
   });
 
 const leftoversEnabled = boolSetting({

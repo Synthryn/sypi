@@ -64,7 +64,7 @@ const studioExportDirectory = sensitive(
 
 const TEXT = textTable(
   "studio",
-  { tab: "Appearance", group: "Theme studio text" },
+  { group: "Theme studio text" },
   {
     title: ["Theme studio", "Title", "Heading of the theme studio."],
     nameLabel: ["Name", "Name label", "Label of the theme name field."],

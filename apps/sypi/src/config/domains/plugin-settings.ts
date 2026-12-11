@@ -1,7 +1,7 @@
 import type { SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("pluginSettings", "Plugins", "Package settings", {
+const labels = labelSettings("pluginSettings", "Package settings", {
   title: ["Title", "Package settings", "Heading of the forms of the settings packages declare."],
   intro: [
     "Introduction",

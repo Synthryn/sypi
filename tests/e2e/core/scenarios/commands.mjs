@@ -103,7 +103,7 @@ export default [
         ["/config", "Search settings"],
         ["/cost", "Input tokens"],
         ["/signin", "Search providers"],
-        ["/hotkeys", "Keyboard shortcuts"],
+        ["/hotkeys", "Hotkeys"],
       ]) {
         await t.step(`${alias} opens ${shows}`, async () => {
           await slash(app, alias);
@@ -390,12 +390,12 @@ export default [
         // A narrow window shows one tab at a time (a pager), so only the open tab is named.
         for (const tab of app.size.cols < 60
           ? ["Appearance"]
-          : ["Appearance", "Composer", "Keys", "Models"])
+          : ["Appearance", "Composer", "Hotkeys", "Models"])
           await app.waitFor(tab);
       });
       await t.step("clicking a tab changes the page", async () => {
         const before = await app.text();
-        await app.clickId(app.size.cols < 60 ? "settings-tab-next" : "settings-tab-keys");
+        await app.clickId(app.size.cols < 60 ? "settings-tab-next" : "settings-tab-hotkeys");
         await app.waitFor(async () => (await app.text()) !== before);
       });
       await t.step("Esc closes", () => backToComposer(app));

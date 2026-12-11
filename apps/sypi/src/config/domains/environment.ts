@@ -112,7 +112,7 @@ const environmentSshLabel = textSetting({
   id: "environment.sshLabel",
   default: "ssh {host}",
   description: "Host segment text over SSH; {host} is this machine's name.",
-  ui: { tab: "Text", group: "Environment", label: "SSH label" },
+  ui: { tab: "Labels", group: "Environment", label: "SSH label" },
 });
 
 export const ENVIRONMENT_SETTINGS = [

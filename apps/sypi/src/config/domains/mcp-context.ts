@@ -1,7 +1,7 @@
 import { boolSetting, textSetting, type SettingDefinition, sensitive } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("mcpContext", "MCP", "MCP context", {
+const labels = labelSettings("mcpContext", "MCP context", {
   browseLabel: [
     "Browse button",
     "Browse contexts",

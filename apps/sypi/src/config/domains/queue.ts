@@ -11,7 +11,7 @@ const text = (key: string, value: string, label: string, description: string) =>
     id: `queue.${key}`,
     default: value,
     description,
-    ui: { tab: "Text", group: "Message queue", label },
+    ui: { tab: "Labels", group: "Message queue", label },
   });
 
 const queueEnabled = boolSetting({

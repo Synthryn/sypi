@@ -178,7 +178,7 @@ const imagesBlock = boolSetting({
 
 const IMAGES_TEXT = textTable(
   "images",
-  { tab: "Interface", group: "Image text" },
+  { group: "Image text" },
   {
     placeholder: [
       "{name}  {width}x{height}  {size}",

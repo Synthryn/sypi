@@ -837,7 +837,7 @@ the package cannot supply a provider, account, execution mode or wider ceiling.
 No automatic retries or unsolicited/background submissions are performed.
 
 The optional `role` field (`fast`, `slow`, `plan`, `vision`, `task`, `memory` or `commit`) is a hint, not a
-binding: the host answers with the model the user bound to that role in Settings > Models,
+binding: the host answers with the model the user bound to that role in Settings > Agents,
 and with the profile's own model when the role is unset or its account is gone (`memory` and `commit`
 use the `fast` role first). A package
 uses `commit` for a commit message and `plan` for plan review, and never

@@ -172,28 +172,28 @@ export const composerSendLabel = textSetting({
   id: "composer.sendLabel",
   default: "Send",
   description: "Text of the send button.",
-  ui: ui("Text", "Send label"),
+  ui: { tab: "Labels", group: "Composer", label: "Send label" },
 });
 
 export const composerStopLabel = textSetting({
   id: "composer.stopLabel",
   default: "Stop",
   description: "Text of the send button while a run is active.",
-  ui: ui("Text", "Stop label"),
+  ui: { tab: "Labels", group: "Composer", label: "Stop label" },
 });
 
 export const composerNoFilesLabel = textSetting({
   id: "composer.noFilesLabel",
   default: "No matching files",
   description: "Row of the file popover when no file or folder matches what was typed.",
-  ui: ui("Text", "No files label"),
+  ui: { tab: "Labels", group: "Composer", label: "No files label" },
 });
 
 export const composerNoSkillsLabel = textSetting({
   id: "composer.noSkillsLabel",
   default: "No matching skills",
   description: "Row of the skill popover when no skill matches what was typed.",
-  ui: ui("Text", "No skills label"),
+  ui: { tab: "Labels", group: "Composer", label: "No skills label" },
 });
 
 const prefixPattern = /^\S$/u;

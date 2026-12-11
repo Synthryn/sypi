@@ -31,7 +31,7 @@ const WHAT: Record<ModelRole, { label: string; says: string }> = {
   slow: { label: "Deep", says: "hard tasks" },
   plan: { label: "Plan", says: "plans" },
   vision: { label: "Vision", says: "images" },
-  task: { label: "Agents", says: "sub-agents" },
+  task: { label: "Subagents", says: "subagents" },
   memory: { label: "Memory", says: "memory reflection" },
   commit: { label: "Commit", says: "commit messages and commit splitting" },
 };
@@ -45,7 +45,7 @@ const role = (id: ModelRole): SettingDefinition<RoleBinding> =>
       id: `modelRoles.${id}`,
       default: UNBOUND,
       description: `Model for ${WHAT[id].says}. Enter chooses one; an effort in the file pins its reasoning level.`,
-      ui: { tab: "Models", group: "Roles", label: WHAT[id].label },
+      ui: { tab: "Agents", group: "Roles", label: WHAT[id].label },
       parse(value) {
         if (!isRecord(value) || Object.keys(value).some((key) => !(key in UNBOUND))) {
           return { error: "must be a table of credential, model, label and effort" };
@@ -77,7 +77,7 @@ export const effortFormat = textSetting({
   empty: true,
   description:
     "The status line's model segment while a reasoning effort is set; {model} and {effort} are replaced. Empty shows the model alone.",
-  ui: { tab: "Models", group: "Reasoning effort", label: "Model segment" },
+  ui: { tab: "Labels", group: "Reasoning effort", label: "Model segment" },
 });
 
 const rolesText = (key: string, value: string, label: string, description: string) =>
@@ -85,7 +85,7 @@ const rolesText = (key: string, value: string, label: string, description: strin
     id: `modelRoles.${key}`,
     default: value,
     description,
-    ui: { tab: "Models", group: "Roles", label },
+    ui: { tab: "Labels", group: "Roles", label },
   });
 export const pickerTitle = rolesText(
   "pickerTitle",
@@ -106,7 +106,7 @@ const localRoles = sensitive(
     default: [],
     description:
       "Roles that stay on a local OpenAI-compatible server (Ollama, LM Studio, llama.cpp) bound to them as a Custom endpoint account. Such a role never uses the profile's own model or the shared fallback chain: when its server is down the job is skipped with one notice, unless a fallback chain for that role is set in models.fallbackChains. Use fast for titles, auto-effort judging and prompt suggestions, memory for reflection.",
-    ui: { tab: "Models", group: "Roles", label: "Local-only roles" },
+    ui: { tab: "Agents", group: "Roles", label: "Local-only roles" },
     parse(value) {
       if (
         !Array.isArray(value) ||
@@ -123,7 +123,7 @@ const allowRemoteLocal = sensitive(
     default: false,
     description:
       "Let a local-only role use a Custom endpoint that is not on this machine (a confirmed https host). Off keeps local-only roles on loopback addresses.",
-    ui: { tab: "Models", group: "Roles", label: "Local roles may leave this machine" },
+    ui: { tab: "Agents", group: "Roles", label: "Local roles may leave this machine" },
   }),
 );
 export const MODEL_ROLE_SETTINGS = [

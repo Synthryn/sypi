@@ -207,7 +207,7 @@ const RECEIPTS_TEXT = textTable("receipts", UI, {
 /** Labels of the counts a provider can report, by the field names the runtime uses. */
 const FIELD_TEXT = textTable(
   "receiptFields",
-  { tab: "Text", group: "Receipt counts" },
+  { group: "Receipt counts" },
   {
     inputTokens: ["Input tokens", "Input tokens", "Label of the input token count."],
     outputTokens: ["Output tokens", "Output tokens", "Label of the output token count."],

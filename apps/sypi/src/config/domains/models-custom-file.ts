@@ -3,7 +3,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const CUSTOM_FILE_TEXT = textTable(
   "models",
-  { tab: "Interface", group: "Models" },
+  { group: "Models" },
   {
     groupCustomFile: [
       "Your providers file",

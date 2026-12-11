@@ -18,7 +18,7 @@ const text = (key: string, value: string, group: string, label: string, descript
     default: value,
     empty: true,
     description,
-    ui: { tab: "Text", group, label },
+    ui: { tab: "Labels", group, label },
   });
 
 const goalEnabled = boolSetting({

@@ -33,7 +33,7 @@ const zenOpenAtStart = boolSetting({
 
 const TEXT = textTable(
   "zen",
-  { tab: "Appearance", group: "Zen mode" },
+  { group: "Zen mode" },
   {
     enterToast: [
       "Zen mode on. Press {key} to leave.",

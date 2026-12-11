@@ -101,7 +101,7 @@ export default [
         ["/status", "Connections"],
         ["/model", "Search models"],
         ["/login", "Search providers"],
-        ["/keys", "Keyboard shortcuts"],
+        ["/keys", "Hotkeys"],
         ["/permissions", "Permissions"],
       ];
       for (const [cols, rows] of SIZES) {
@@ -152,7 +152,7 @@ export default [
       await t.step("rebind Next theme to Alt+J", async () => {
         await command(app, "/settings");
         await app.waitFor("Search settings");
-        await gotoTab(app, "Keys");
+        await gotoTab(app, "Hotkeys");
         await app.waitFor("Next theme");
         await app.clickId("settings-row-keys.themeNext");
         await app.press("Enter");
@@ -179,32 +179,32 @@ export default [
         await app.type("\x0b");
         await app.waitFor("Type a command, session or setting");
         await app.expectFocused("palette-search"); // keys typed before the field has focus act on a row
-        await app.type("Keyboard shortcuts");
+        await app.type("Hotkeys");
         await app.expectStable(undefined, { ms: 600 }); // Enter runs the top row once the list has narrowed
         await app.press("Enter");
-        await app.waitFor("Keyboard shortcuts", { timeoutMs: 8000 });
+        await app.waitFor("Hotkeys", { timeoutMs: 8000 });
         await app.press("Esc");
-        await app.waitGone("Keyboard shortcuts");
+        await app.waitGone("Hotkeys");
         await app.expectFocused("composer-input");
       });
       await t.step("a fast typist: Ctrl+K and typing at once reach the search field", async () => {
         await app.type("\x0b");
-        await app.type("keyboard shortcuts"); // no wait for focus: no key may run a row or be lost
-        await app.waitFor("keyboard shortcuts", { timeoutMs: 8000 }); // the query, not the row
+        await app.type("hotkeys"); // no wait for focus: no key may run a row or be lost
+        await app.waitFor("hotkeys", { timeoutMs: 8000 }); // the query, not the row
         await app.expectStable(undefined, { ms: 600 }); // Enter runs the top row once the list has narrowed
         await app.expectFocused("palette-search"); // still open: no typed key ran a row
         await app.press("Enter");
         await app.waitIdGone("palette-search");
-        await app.waitFor("Keyboard shortcuts", { timeoutMs: 8000 }); // the page the top row opens
+        await app.waitFor("Hotkeys", { timeoutMs: 8000 }); // the page the top row opens
         await app.press("Esc");
-        await app.waitGone("Keyboard shortcuts");
+        await app.waitGone("Hotkeys");
         await app.waitFor("Message SyPi"); // no typed key leaked into the composer
         await app.expectFocused("composer-input");
       });
       await t.step("Reset: the palette lists Ctrl+T again", async () => {
         await command(app, "/settings");
         await app.waitFor("Search settings");
-        await gotoTab(app, "Keys");
+        await gotoTab(app, "Hotkeys");
         await app.clickId("settings-row-keys.themeNext");
         await app.clickId("settings-reset");
         await app.clickId("settings-save");

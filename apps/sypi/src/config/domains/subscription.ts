@@ -9,7 +9,7 @@ import {
   sensitive,
 } from "../registry.ts";
 
-const TEXT_TAB = "Text";
+const TEXT_TAB = "Labels";
 
 const text = (key: string, value: string, description: string, label: string, empty = false) =>
   textSetting({

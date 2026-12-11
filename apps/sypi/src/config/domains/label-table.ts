@@ -7,10 +7,12 @@ export const LOADING_LABEL = [
   "Shown while the runtime is still starting and has not yet listed the installed packages.",
 ] as const;
 
-/** One text setting per entry of `table`: `[label, default, description]` under `<domain>.<key>`. */
+/**
+ * One text setting per entry of `table`: `[label, default, description]` under `<domain>.<key>`,
+ * all on the Labels page.
+ */
 export function labelSettings<const K extends string>(
   domain: string,
-  tab: string,
   group: string,
   table: Readonly<Record<K, readonly [label: string, fallback: string, description: string]>>,
 ) {
@@ -25,7 +27,7 @@ export function labelSettings<const K extends string>(
           default: fallback,
           empty: true,
           description,
-          ui: { tab, group, label },
+          ui: { tab: "Labels", group, label },
         }),
       ];
     }),

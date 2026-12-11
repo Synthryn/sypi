@@ -7,5 +7,5 @@ export const toolsRanBy = textSetting({
   empty: true,
   description:
     "Chip on a card of something a provider's own agent did itself; {agent} names it. Empty hides the chip.",
-  ui: { tab: "Text", group: "Tool cards", label: "Run-by label" },
+  ui: { tab: "Labels", group: "Tool cards", label: "Run-by label" },
 });

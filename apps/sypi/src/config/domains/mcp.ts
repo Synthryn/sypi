@@ -10,7 +10,7 @@ import { labelSettings } from "./label-table.ts";
 import { MCP_FIELD_LABELS } from "./mcp-fields.ts";
 import { MCP_CLIENT_SETTINGS, mcpClientConfig, type McpClientConfig } from "./mcp-client.ts";
 
-const labels = labelSettings("mcp", "MCP", "MCP servers", {
+const labels = labelSettings("mcp", "MCP servers", {
   title: ["Title", "MCP servers", "Heading of the MCP server list."],
   emptyLabel: [
     "Empty text",

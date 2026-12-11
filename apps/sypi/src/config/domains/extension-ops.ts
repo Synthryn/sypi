@@ -1,7 +1,7 @@
 import { intSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("extensionOps", "Plugins", "Plugin updates and removal", {
+const labels = labelSettings("extensionOps", "Plugin updates and removal", {
   updateProgress: [
     "Update details",
     "Update: {state}; retained runs: {runs}; writers: {writers}",

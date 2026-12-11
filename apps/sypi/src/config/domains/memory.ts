@@ -12,7 +12,7 @@ const text = (key: string, label: string, fallback: string, description: string)
     id: `memory.${key}`,
     default: fallback,
     description,
-    ui: { tab: "Text", group: "Memory", label },
+    ui: { tab: "Labels", group: "Memory", label },
   });
 
 const memoryTitle = text("title", "Title", "Memory", "Heading of the Memory panel.");

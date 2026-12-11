@@ -60,7 +60,8 @@ async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   size: { columns: number; rows: number } = { columns: 120, rows: 36 },
 ) {
-  const config = testConfig(settings);
+  // These tests find the header by its title, which is off by default.
+  const config = testConfig({ ...settings, header: { showTitle: true, ...settings["header"] } });
   const configStore = createStore<SypiConfig>(config);
   const store = createAppStore({
     themeId: config.theme.id,
@@ -190,7 +191,7 @@ describe("Shell compositions", () => {
   });
 
   it("with nothing installed the regions draw nothing but the header", async () => {
-    const config = testConfig();
+    const config = testConfig({ header: { showTitle: true } });
     const store = createAppStore({ themeId: config.theme.id, runtime: undefined });
     const first = catalog.get(config.theme.id);
     if (first === undefined) throw new Error("theme missing");

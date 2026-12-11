@@ -1,7 +1,7 @@
 import { boolSetting, choiceSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("destinations", "Destinations", "Network destinations", {
+const labels = labelSettings("destinations", "Network destinations", {
   title: ["Title", "Network destinations", "Heading of the destinations list."],
   emptyLabel: [
     "Empty text",

@@ -19,7 +19,7 @@ async function themeSwitched(app, before) {
 async function keysTab(app) {
   await command(app, "/settings");
   await app.waitFor("Search settings");
-  await gotoTab(app, "Keys");
+  await gotoTab(app, "Hotkeys");
   await app.waitFor("Next theme");
   await app.expectStable();
 }
@@ -56,7 +56,7 @@ export default [
       });
       await t.step("/keys lists the new chord", async () => {
         await command(app, "/keys");
-        await app.waitFor("Keyboard shortcuts", { timeoutMs: 8000 });
+        await app.waitFor("Hotkeys", { timeoutMs: 8000 });
         await app.waitFor(/Alt\+J/u, { timeoutMs: 5000 });
         await app.press("Esc");
       });
@@ -95,7 +95,7 @@ export default [
       await app.waitFor("precious draft");
       await app.type("\x1b[44;5u"); // Ctrl+, has no legacy byte
       await app.waitFor("Search settings");
-      await gotoTab(app, "Keys");
+      await gotoTab(app, "Hotkeys");
       await app.waitFor("Next theme");
       await app.expectStable();
       await app.clickId("settings-row-keys.themeNext");

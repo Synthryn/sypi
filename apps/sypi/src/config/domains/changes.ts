@@ -3,7 +3,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const CHANGES_TEXT = textTable(
   "changes",
-  { tab: "Interface", group: "Changed files" },
+  { group: "Changed files" },
   {
     segment: [
       "{files} files +{added} -{removed}",

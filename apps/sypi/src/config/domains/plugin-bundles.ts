@@ -43,7 +43,7 @@ export const pluginBundleConsent = sensitive(
   }),
 );
 
-const labels = labelSettings("pluginBundles", "Plugins", "Plugin bundles", {
+const labels = labelSettings("pluginBundles", "Plugin bundles", {
   heading: ["Heading", "Plugin bundles", "Heading of the plugin bundles part of the manager."],
   empty: [
     "Empty text",

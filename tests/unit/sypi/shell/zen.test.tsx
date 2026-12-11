@@ -6,7 +6,11 @@ import { zenFeature } from "../../../../apps/sypi/src/shell/zen.ts";
 type Mounted = Awaited<ReturnType<typeof mountShell>>;
 let mounted: Mounted | undefined;
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
-  mounted = await mountShell([toastsFeature, zenFeature], settings);
+  // The header is found by its title, which is off by default.
+  mounted = await mountShell([toastsFeature, zenFeature], {
+    ...settings,
+    header: { showTitle: true },
+  });
   return mounted;
 }
 afterEach(async () => {

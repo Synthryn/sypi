@@ -51,7 +51,7 @@ export const centerKey = textSetting({
   id: "center.key",
   default: "alt+n",
   description: "Opens the notification center.",
-  ui: { tab: "Keys", group: "Global", label: "Notification center" },
+  ui: { tab: "Hotkeys", group: "Global", label: "Notification center" },
 });
 const centerDndStart = boolSetting({
   id: "center.dndOnStart",
@@ -84,7 +84,7 @@ const centerScheduleTo = textSetting({
 
 const TEXT = textTable(
   "center",
-  { tab: "Text", group: "Notification center" },
+  { group: "Notification center" },
   {
     title: ["Notifications", "Title", "Heading of the notification panel."],
     empty: ["Nothing here yet", "Empty", "Shown when the history (or the filtered view) is empty."],

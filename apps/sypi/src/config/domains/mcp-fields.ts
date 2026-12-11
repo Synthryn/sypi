@@ -1,7 +1,7 @@
 import { labelSettings } from "./label-table.ts";
 
 /** Wording of a server's request headers, timeout, tool choice and the project-file list. */
-export const MCP_FIELD_LABELS = labelSettings("mcp", "MCP", "MCP servers", {
+export const MCP_FIELD_LABELS = labelSettings("mcp", "MCP servers", {
   headersHeading: [
     "Headers heading",
     "Request headers",

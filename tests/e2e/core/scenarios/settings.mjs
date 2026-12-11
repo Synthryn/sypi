@@ -7,24 +7,24 @@ import { installed } from "./kit.js";
 import { command, ready, textOf } from "./signin.mjs";
 
 /** Sidebar order; a marker that only that tab's body shows. */
-const TABS = [
+export const TABS = [
   ["Appearance", "Theme studio"],
   ["Chat", "Your messages"],
   ["Composer", "Show hint line"],
   ["Header", "Header size"],
   ["Behaviour", "Confirm forgetting"],
-  ["Text", "Empty transcript"],
-  ["Keys", "Next theme"],
+  ["Hotkeys", "Next theme"],
   ["Interface", "Find bar"],
   ["Plugins", "Plugin folder path"],
   ["MCP", "MCP servers"],
-  ["Skills", "Enable button"],
-  ["Models", "Roles"],
-  ["Agents", "Show background jobs"],
+  ["Skills", "Show path"],
+  ["Agents", "Roles"],
+  ["Models", "Disabled providers"],
   ["Runtime", "Resume jitter"],
   ["Profiles", "Profile editor"],
-  ["Permissions", "Heading of the permissions list."],
+  ["Permissions", "Show revoked"],
   ["Destinations", "Network destinations"],
+  ["Labels", "Empty transcript"],
 ];
 
 async function openSettings(app, marker = "Search settings") {
@@ -34,7 +34,7 @@ async function openSettings(app, marker = "Search settings") {
 }
 
 /** Opens a tab with the keyboard (Tab = next tab) and lets it settle. */
-async function tabTo(app, name) {
+export async function tabTo(app, name) {
   const at = TABS.findIndex(([tab]) => tab === name);
   for (let i = 0; i < at; i += 1) await app.press("Tab");
   await app.waitFor(TABS[at][1]);
@@ -404,7 +404,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await openSettings(app);
-      await tabTo(app, "Keys");
+      await tabTo(app, "Hotkeys");
       await t.step("Enter on Next theme starts capturing a chord", async () => {
         await settled(app, "Enter");
       });

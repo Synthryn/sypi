@@ -265,7 +265,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "help.open", title: "Help", slash: ["help"] },
     {
       id: "cheatsheet.open",
-      title: "Keyboard shortcuts",
+      title: "Hotkeys",
       keys: [keys.cheatsheet],
       slash: ["keys"],
     },

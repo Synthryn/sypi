@@ -6,7 +6,7 @@ const text = (key: string, label: string, fallback: string, description: string)
     id: `search.${key}`,
     default: fallback,
     description,
-    ui: ui("Web cards", label, "Text"),
+    ui: ui("Web cards", label, "Labels"),
   });
 
 const searchShowUrl = boolSetting({
@@ -90,7 +90,7 @@ const fileText = (key: string, label: string, fallback: string, description: str
     id: `search.${key}`,
     default: fallback,
     description,
-    ui: ui("File cards", label, "Text"),
+    ui: ui("File cards", label, "Labels"),
   });
 const searchGlobLabel = fileText(
   "globLabel",

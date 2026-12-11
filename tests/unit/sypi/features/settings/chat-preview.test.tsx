@@ -13,7 +13,7 @@ describe("the live preview in Settings", () => {
     expect(tabs.indexOf("Appearance")).toBeLessThan(tabs.indexOf("Chat"));
     expect(tabs.indexOf("Chat")).toBeLessThan(tabs.indexOf("Composer"));
     expect(tabs.indexOf("Composer")).toBeLessThan(tabs.indexOf("Header"));
-    expect(tabs.indexOf("Header")).toBeLessThan(tabs.indexOf("Text"));
+    expect(tabs.indexOf("Header")).toBeLessThan(tabs.indexOf("Labels"));
   });
 
   it("draws a staged chat choice before it is saved", async () => {
@@ -41,7 +41,7 @@ describe("the live preview in Settings", () => {
         .frame()
         .split("\n")
         .filter((line) => line.includes("SyPi")).length,
-    ).toBeLessThan(before);
+    ).toBeGreaterThan(before); // the title is off by default, so staging the toggle adds it
     await m.open("composer.border");
     expect(m.frame()).toContain("Message SyPi");
   });

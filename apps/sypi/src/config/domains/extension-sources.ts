@@ -51,7 +51,7 @@ const shown = intSetting({
   ui: ui("Packages listed"),
 });
 
-const labels = labelSettings("extensionSources", "Plugins", "Catalog sources", {
+const labels = labelSettings("extensionSources", "Catalog sources", {
   heading: ["Heading", "Catalog sources", "Heading of the catalog sources part of the manager."],
   placeholder: [
     "Field hint",

@@ -8,7 +8,7 @@ import {
 import { labelSettings } from "./label-table.ts";
 import { capabilities, type CapabilityLabels } from "./extension-capabilities.ts";
 
-const labels = labelSettings("extensions", "Plugins", "Plugin manager", {
+const labels = labelSettings("extensions", "Plugin manager", {
   title: ["Title", "Plugins", "Heading of the plugin manager."],
   emptyLabel: [
     "Empty text",

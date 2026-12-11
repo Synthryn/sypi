@@ -140,7 +140,7 @@ const TEXTS = {
 
 export type EditorsConfig = TextValues<typeof TEXTS>;
 
-const DEFINED = textTable("editors", { tab: "Interface", group: "Editors" }, TEXTS);
+const DEFINED = textTable("editors", { group: "Editors" }, TEXTS);
 
 export const EDITORS_SETTINGS: readonly SettingDefinition<string>[] = Object.values(DEFINED);
 

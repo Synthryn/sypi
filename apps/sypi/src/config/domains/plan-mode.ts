@@ -1,7 +1,7 @@
 import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("planMode", "Plugins", "Plan mode", {
+const labels = labelSettings("planMode", "Plan mode", {
   chipPlanning: [
     "Chip while planning",
     "Plan mode",

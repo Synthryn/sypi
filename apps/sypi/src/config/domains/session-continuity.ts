@@ -41,7 +41,7 @@ const recapTemplate = textSetting({
   empty: false,
   description:
     "Text of the recap; {away}, {request} and {reply} are filled in. A line whose value is unknown is dropped.",
-  ui: { tab: "Text", group: "Session commands", label: "Recap text" },
+  ui: { tab: "Labels", group: "Session commands", label: "Recap text" },
 });
 
 export const CONTINUITY_SETTINGS = [

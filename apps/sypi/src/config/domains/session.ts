@@ -18,7 +18,7 @@ const text = (key: string, value: string, description: string, label: string, em
     default: value,
     empty,
     description,
-    ui: { tab: "Text", group: "Session commands", label },
+    ui: { tab: "Labels", group: "Session commands", label },
   });
 
 const CD_CONFIRM = ["always", "dirty", "never"] as const;

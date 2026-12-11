@@ -64,8 +64,8 @@ const maxCodeBlocks = intSetting({
   min: 0,
   max: 30,
   description:
-    "How many fenced code blocks of a message get their own copy, save and open items. 0 leaves code items out.",
-  ui: { ...UI, label: "Code blocks per message" },
+    "How many code blocks in a message get Copy, Save and Open in its right-click menu, counted from the top. 0 leaves them out.",
+  ui: { ...UI, label: "Code blocks with Copy, Save and Open" },
 });
 const rerunKinds = textSetting({
   id: "contextMenu.rerunKinds",
@@ -272,7 +272,7 @@ export const keyContextMenu = textSetting({
   id: "keys.contextMenu",
   default: "shift+f10",
   description: "Open the context menu of the focused or hovered message, card or path.",
-  ui: { tab: "Keys", group: "Global", label: "Context menu" },
+  ui: { tab: "Hotkeys", group: "Global", label: "Context menu" },
   hot: false,
   chord: true,
 });
@@ -280,7 +280,7 @@ export const keyContextMenuAlt = textSetting({
   id: "keys.contextMenuAlt",
   default: "menu",
   description: "A second key for the context menu (the menu key of full keyboards).",
-  ui: { tab: "Keys", group: "Global", label: "Context menu (second key)" },
+  ui: { tab: "Hotkeys", group: "Global", label: "Context menu (second key)" },
   hot: false,
   chord: true,
 });

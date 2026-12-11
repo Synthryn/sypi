@@ -5,7 +5,7 @@ const text = (key: string, value: string, label: string, description: string) =>
     id: `quit.${key}`,
     default: value,
     description,
-    ui: { tab: "Text", group: "Quit", label },
+    ui: { tab: "Labels", group: "Quit", label },
   });
 
 const quitDialogWidth = intSetting({

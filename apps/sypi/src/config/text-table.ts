@@ -8,10 +8,13 @@ export type TextDefinitions<K extends string> = { readonly [Key in K]: SettingDe
 /** The applied values of a `textTable`. */
 export type TextValues<D> = { readonly [K in keyof D]: string };
 
-/** A domain's text settings (`<table>.<key>`, empty allowed) declared from one table. */
+/**
+ * A domain's text settings (`<table>.<key>`, empty allowed) declared from one table. Every one
+ * lands on the Labels page, so renaming what the app says never mixes with configuring it.
+ */
 export function textTable<K extends string>(
   table: string,
-  ui: Omit<SettingUi, "label">,
+  ui: Omit<SettingUi, "label" | "tab">,
   rows: Readonly<Record<K, TextRow>>,
 ): TextDefinitions<K> {
   return Object.fromEntries(
@@ -22,7 +25,7 @@ export function textTable<K extends string>(
         default: value,
         empty: true,
         description,
-        ui: { ...ui, label },
+        ui: { ...ui, tab: "Labels", label },
       }),
     ]),
   ) as TextDefinitions<K>;

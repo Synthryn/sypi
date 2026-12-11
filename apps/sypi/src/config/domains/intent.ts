@@ -13,7 +13,7 @@ const text = (key: string, value: string, description: string, label: string) =>
     default: value,
     empty: true,
     description,
-    ui: { tab: "Text", group: "Activity line", label },
+    ui: { tab: "Labels", group: "Activity line", label },
   });
 
 const intentEnabled = boolSetting({

@@ -4,6 +4,7 @@ import { expect } from "../lib/expect.mjs";
 import { idsOf } from "../lib/inspect.mjs";
 import { sleep } from "../lib/session.mjs";
 import { command, ready, signInAnthropic, startFakeAnthropic, textOf } from "./signin.mjs";
+import { tabTo } from "./settings.mjs";
 
 /** Launches signed in to the fake Anthropic (two models) and back on the composer. */
 async function withAnthropic(t, body) {
@@ -146,14 +147,13 @@ export default [
     id: "models.role-pick",
     area: "models",
     title:
-      "Settings > Models: Enter on a role (Fast) opens the picker for that role and the choice shows on the row",
+      "Settings > Agents: Enter on a role (Fast) opens the picker for that role and the choice shows on the row",
     async run(t) {
       await withAnthropic(t, async (app) => {
         await command(app, "/settings");
         await app.waitFor("Search settings");
-        await t.step("open the Models tab", async () => {
-          for (let i = 0; i < 12; i += 1) await app.press("Tab");
-          await app.waitFor("Roles");
+        await t.step("open the Agents tab", async () => {
+          await tabTo(app, "Agents");
         });
         await t.step("Enter on Fast opens the picker for it", async () => {
           await app.expectStable();

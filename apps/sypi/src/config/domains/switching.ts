@@ -1,7 +1,7 @@
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import type { SettingDefinition } from "../registry.ts";
 
-const UI = { tab: "Text", group: "Switching sessions" } as const;
+const UI = { tab: "Labels", group: "Switching sessions" } as const;
 
 const SWITCHING_TEXT = textTable("switching", UI, {
   newName: [

@@ -3,7 +3,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const FAILURE_TEXT = textTable(
   "failures",
-  { tab: "Text", group: "Failed requests" },
+  { group: "Failed requests" },
   {
     plain: [
       "The request failed: {reason}. Nothing was changed, so it is safe to send it again.",

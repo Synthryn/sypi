@@ -1,6 +1,6 @@
 import { labelSettings } from "./label-table.ts";
 
-export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "Profile editor", {
+export const profileEditorLabels = labelSettings("profileEditor", "Profile editor", {
   tabRuntime: ["Runtime tab", "Profiles", "Label of the tab that edits the runtime's profiles."],
   tabClient: [
     "Client tab",

@@ -93,7 +93,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await openSettings(app);
-      await gotoTab(app, "Models");
+      await gotoTab(app, "Agents");
       {
         await t.step("pick a model for a role, then Reset", async () => {
           await app.waitFor("Roles");
@@ -179,9 +179,9 @@ export default [
       });
       await t.step("modal: heading, rows and border", async () => {
         await command(app, "/keys");
-        await app.waitFor("Keyboard shortcuts");
+        await app.waitFor("Hotkeys");
         await app.expectStable(undefined, { ms: 500 });
-        await readable(app, "Keyboard shortcuts", "modal heading");
+        await readable(app, "Hotkeys", "modal heading");
         await readable(app, "Search", "modal field", 3);
         await readable(app, "╭", "modal border", 1.5);
         await app.press("Esc");

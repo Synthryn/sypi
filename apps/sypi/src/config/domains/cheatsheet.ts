@@ -1,7 +1,7 @@
 import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
-const ui = (label: string) => ({ tab: "Interface", group: "Keyboard shortcuts", label });
+const ui = (label: string) => ({ tab: "Interface", group: "Hotkey sheet", label });
 
 const questionMark = boolSetting({
   id: "cheatsheet.questionMark",
@@ -45,9 +45,9 @@ const maxKeys = intSetting({
 
 const TEXT = textTable(
   "cheatsheet",
-  { tab: "Interface", group: "Keyboard shortcuts" },
+  { group: "Hotkeys" },
   {
-    title: ["Keyboard shortcuts", "Title", "Heading of the shortcut sheet."],
+    title: ["Hotkeys", "Title", "Heading of the shortcut sheet."],
     placeholder: [
       "Search shortcuts and commands",
       "Placeholder",

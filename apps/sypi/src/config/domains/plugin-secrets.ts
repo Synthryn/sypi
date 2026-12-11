@@ -2,7 +2,7 @@ import { textSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 import { PLUGIN_SETTINGS_SETTINGS } from "./plugin-settings.ts";
 
-const labels = labelSettings("pluginSecrets", "Plugins", "Package secrets", {
+const labels = labelSettings("pluginSecrets", "Package secrets", {
   title: ["Title", "Package secrets", "Heading of the list of secrets packages ask for."],
   intro: [
     "Introduction",

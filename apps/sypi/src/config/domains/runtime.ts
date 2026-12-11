@@ -17,7 +17,7 @@ function overrideTable(section: "keymap" | "commands", id: string, description: 
       default: {},
       description,
       ui: {
-        tab: "Keys",
+        tab: "Hotkeys",
         group: "Actions",
         label: section === "keymap" ? "Key bindings" : "Commands",
       },
@@ -158,7 +158,7 @@ const label = (id: string, value: string, description: string, name: string) =>
     default: value,
     empty: true,
     description,
-    ui: { tab: "Text", group: "Stop and continue", label: name },
+    ui: { tab: "Labels", group: "Stop and continue", label: name },
   });
 
 export const labelStop = label("stop", "Esc to stop", "Hint while a run is going.", "Stop hint");

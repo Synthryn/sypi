@@ -113,7 +113,7 @@ const askShowKeys = boolSetting({
 
 const ASK_TEXT = textTable(
   "ask",
-  { tab: "Text", group: "Questions from the agent" },
+  { group: "Questions from the agent" },
   {
     title: ["Question", "Heading", "Heading of the question card."],
     permissionTitle: [

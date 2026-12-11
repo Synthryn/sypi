@@ -71,7 +71,7 @@ const eventText = (event: NotificationEvent, part: "title" | "body") =>
     id: `notifications.text${cap(event)}${cap(part)}`,
     default: TITLES[event][part === "title" ? 0 : 1],
     description: `The ${part} of the ${event} notification; {state} is filled in for subscription, job and pane events. Never include secrets.`,
-    ui: ui(`${event} ${part}`, "Text"),
+    ui: ui(`${event} ${part}`, "Labels"),
   });
 
 const notificationsEnabled = boolSetting({

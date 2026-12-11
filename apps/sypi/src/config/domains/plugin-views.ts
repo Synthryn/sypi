@@ -22,7 +22,7 @@ import {
   type PluginTextAreaConfig,
 } from "./plugin-textarea.ts";
 
-const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
+const labels = labelSettings("pluginViews", "Plugin surfaces", {
   frameTitle: [
     "Provenance line",
     "{package}",

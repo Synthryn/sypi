@@ -1,7 +1,7 @@
 import { choiceSetting, intSetting, type SettingDefinition, sensitive } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("pluginViews", "Plugins", "Package buttons", {
+const labels = labelSettings("pluginViews", "Package buttons", {
   clipboardAskText: [
     "Clipboard consent text",
     "{package} asks to read your clipboard. Press the button again to allow it once.",

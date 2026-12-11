@@ -55,7 +55,7 @@ const splitListLimit = intSetting({
 
 const TEXT = textTable(
   "split",
-  { tab: "Appearance", group: "Split view text" },
+  { group: "Split view text" },
   {
     title: ["{title}", "Pane title", "Heading of the second pane; {title} is the session's name."],
     readOnly: [

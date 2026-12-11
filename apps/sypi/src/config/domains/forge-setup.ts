@@ -7,7 +7,7 @@ import {
 } from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
-const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
+const labels = labelSettings("forgeSetup", "Git host setup", {
   title: ["Title", "Connect a Git host", "Heading of the guided setup."],
   apiTitle: [
     "API title",

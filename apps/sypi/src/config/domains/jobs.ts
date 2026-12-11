@@ -37,13 +37,19 @@ const CHIPS: Record<JobState, string> = {
 const ui = (group: string, label: string) => ({ tab: "Agents", group, label });
 const cap = (word: string) =>
   word.replace(/(^|_)(\w)/gu, (_all, _sep: string, c: string) => c.toUpperCase());
-const text = (key: string, value: string, label: string, description: string, group = "Text") =>
+const text = (
+  key: string,
+  value: string,
+  label: string,
+  description: string,
+  group = "Background jobs",
+) =>
   textSetting({
     id: `jobs.${key}`,
     default: value,
     empty: true,
     description,
-    ui: ui(group, label),
+    ui: { tab: "Labels", group, label },
   });
 const forEach = <K extends string, V>(keys: readonly K[], make: (key: K) => V) =>
   Object.fromEntries(keys.map((key) => [key, make(key)])) as Record<K, V>;

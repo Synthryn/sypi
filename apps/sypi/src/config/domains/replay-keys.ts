@@ -3,7 +3,7 @@ import { textTable } from "../text-table.ts";
 /** The keys of the timeline page; each takes several chords separated by commas. */
 export const REPLAY_KEYS = textTable(
   "replay",
-  { tab: "Keys", group: "Session timeline" },
+  { group: "Session timeline" },
   {
     keyPrev: [
       "arrowleft,arrowup,h,k",

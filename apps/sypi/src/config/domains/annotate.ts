@@ -29,7 +29,7 @@ const editorMaxRows = intSetting({
 
 const TEXT = textTable(
   "annotate",
-  { tab: "Text", group: "Annotations" },
+  { group: "Annotations" },
   {
     label: ["Annotate", "Action label", "Label of the menu item and buttons that pin a note."],
     title: ["Add a note", "Editor title", "Heading of the note editor."],

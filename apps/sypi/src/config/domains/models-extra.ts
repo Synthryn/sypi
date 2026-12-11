@@ -29,7 +29,7 @@ import {
 
 const EXTRA_TEXT = textTable(
   "models",
-  { tab: "Interface", group: "Models" },
+  { group: "Models" },
   {
     switching: [
       "Switching to {model}...",

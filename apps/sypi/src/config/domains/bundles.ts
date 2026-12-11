@@ -20,7 +20,7 @@ const icons = {
   bundleIconDefault: icon("Other bundle icon", "\u25a1"),
 };
 
-const labels = labelSettings("onboarding", "Interface", "Plugin bundles", {
+const labels = labelSettings("onboarding", "Plugin bundles", {
   ...icons,
   bundlesTitle: ["Bundles title", "Quick-start bundles", "Heading of the bundles step."],
   bundlesBody: [

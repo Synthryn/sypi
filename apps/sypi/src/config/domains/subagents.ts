@@ -79,13 +79,13 @@ const REASON_TEXT: Record<FallbackReason, string> = {
 const ui = (group: string, label: string) => ({ tab: "Agents", group, label });
 const cap = (word: string) => word.slice(0, 1).toUpperCase() + word.slice(1);
 const camel = (word: string) => word.replace(/-(\w)/gu, (_all, c: string) => c.toUpperCase());
-const text = (key: string, value: string, label: string, description: string, group = "Text") =>
+const text = (key: string, value: string, label: string, description: string, group = "Agents") =>
   textSetting({
     id: `subagents.${key}`,
     default: value,
     empty: true,
     description,
-    ui: ui(group, label),
+    ui: { tab: "Labels", group, label },
   });
 const forEach = <K extends string, V>(keys: readonly K[], make: (key: K) => V) =>
   Object.fromEntries(keys.map((key) => [key, make(key)])) as Record<K, V>;
