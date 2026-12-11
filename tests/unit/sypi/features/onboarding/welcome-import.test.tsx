@@ -15,6 +15,12 @@ const until = (m: Mounted, text: string): Promise<void> =>
     expect(m.frame()).toContain(text);
   });
 
+/** The footer row of the import step once Next has turned into Preview import. */
+const previewFooter = (m: Mounted): string =>
+  m
+    .frame()
+    .split("\n")
+    .find((row) => row.includes("Preview import")) ?? "";
 const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
 
@@ -114,12 +120,13 @@ describe("onboarding import: a tree of what other tools left", () => {
     found.push({ home, project });
     return { home, project };
   };
-  const mount = async (rows = 50, toml = "", skills = 1) => {
+  const mount = async (rows = 50, toml = "", skills = 1, columns = 100, noColor = false) => {
     const transfer = inMemoryTransfer({}, undefined, machine(skills));
     const admin = { ...onboardingAdmin(), transfer };
     const m = await mountOnboarding(freshRoot(toml), undefined, admin, undefined, {
-      columns: 100,
+      columns,
       rows,
+      style: { noColor },
     });
     await m.keys("{ArrowRight}{ArrowRight}");
     await until(m, "Import everything from .codex and .claude");
@@ -240,6 +247,20 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.keys("{Enter}");
     await until(m, "Imported into the profile “From elsewhere”.");
     expect(m.admin.transfer.imported[0]?.name).toBe("From elsewhere");
+  });
+
+  it("Preview import keeps every hint whole at 120 columns, in colour and under NO_COLOR", async () => {
+    const colour = await mount(40, "", 1, 120);
+    await colour.view.user.press(colour.view.getByText(/CLAUDE\.md/u));
+    expect(previewFooter(colour)).toContain(
+      "\u2191\u2193\u2190\u2192 browse \u00b7 Space pick \u00b7 Esc skip all",
+    );
+    await colour.view.unmount();
+    // NO_COLOR frames each button in brackets, so the row has less room: a whole hint drops, none is cut.
+    const plain = await mount(40, "", 1, 120, true);
+    await plain.view.user.press(plain.view.getByText(/CLAUDE\.md/u));
+    expect(previewFooter(plain)).toContain("Esc skip all");
+    expect(previewFooter(plain)).not.toContain("\u2026");
   });
 
   it("clicking a found file picks it and Next turns into Preview", async () => {

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
+import type { StyleEnvironment } from "sytui";
 import { bindSettings } from "../../../../../apps/sypi/src/config/bind.ts";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { configFrom } from "../../../../../apps/sypi/src/config/schema.ts";
@@ -145,7 +146,7 @@ export async function mountOnboarding(
   models?: ModelsSource,
   admin = onboardingAdmin(),
   extensions: ExtensionsSource = bundleSource(),
-  size?: { readonly columns: number; readonly rows: number },
+  size?: { readonly columns: number; readonly rows: number; readonly style?: StyleEnvironment },
 ) {
   const home = join(root, "home");
   const settings = new Settings({ registry: SETTINGS, home });

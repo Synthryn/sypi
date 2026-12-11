@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from "react";
-import { type FocusManager, ThemeProvider, useFocusManager } from "sytui";
+import { type FocusManager, type StyleEnvironment, ThemeProvider, useFocusManager } from "sytui";
 import { render } from "sytui/testing";
 import {
   createActionRegistry,
@@ -42,6 +42,8 @@ export async function mountFeature(
     readonly config?: Store<SypiConfig>;
     /** Run as the Minimal app does: an inline footer that fits its content, under the terminal's scrollback. */
     readonly inline?: boolean;
+    /** The terminal's style as it reports it (`noColor` for NO_COLOR); default full colour. */
+    readonly style?: StyleEnvironment;
     /** Runs before the feature installs, to declare other surfaces. */
     readonly before?: (context: {
       readonly slots: SlotRegistry;
@@ -99,6 +101,7 @@ export async function mountFeature(
     columns: options.columns ?? 100,
     rows: options.rows ?? 24,
     tailwind: { theme: tailwindThemeCss(theme) },
+    ...(options.style === undefined ? {} : { styleEnvironment: options.style }),
     ...(options.inline === true
       ? ({ screenMode: "split-footer", footerHeight: "auto" } as const)
       : {}),

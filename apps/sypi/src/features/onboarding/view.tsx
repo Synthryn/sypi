@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactElement } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
 import { fill } from "../../text/template.ts";
 import { useStore } from "../../state/store.ts";
@@ -28,11 +28,6 @@ interface KeyEvent {
 
 /** Rows around the step's list besides its body text: card padding, progress row, title and footer; gaps add two. */
 const CHROME_ROWS = 9;
-/** Cells a regular button adds around its label, and the gap between footer items. */
-const BUTTON_PAD = 4;
-const FOOTER_GAP = 2;
-/** Cells the card's border and padding take from each row. */
-const CARD_INSET = 4;
 
 /**
  * The label of a starter in the text settings: `starterGeneralLabel`, ...; the blank choice is an
@@ -68,6 +63,7 @@ export function OnboardingView({
   const keyBox = useRef<DirectHandle>(null);
   // Every step shares one scrolling body: each opens at its top, with a cue while more waits below.
   const { below, scroller: body, track } = useMoreBelow();
+  const [hintRoom, setHintRoom] = useState(0);
   const card = useRef<DirectHandle>(null);
   const cardFocus = useFocusManagerRef(card);
   useLayoutEffect(() => {
@@ -244,14 +240,6 @@ export function OnboardingView({
   const nextLabel = deciding
     ? undefined
     : ((previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ?? "");
-  // The hints get what the buttons leave of the row, so they drop a hint rather than cut one.
-  const hintRoom =
-    cardColumns -
-    CARD_INSET -
-    [backLabel, skipLabel, nextLabel].reduce(
-      (used, label) => (label === undefined ? used : used + label.length + BUTTON_PAD + FOOTER_GAP),
-      0,
-    );
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
@@ -373,8 +361,12 @@ export function OnboardingView({
               />
             )}
             {/* The step's keys sit in the button row, so the footer is one row and costs the list nothing. */}
-            <div className="flex flex-row flex-1 min-w-0 justify-center">
-              {hinted && <HintLine hints={hints} width={hintRoom} />}
+            {/* The hints get the cells the buttons leave, as laid out (NO_COLOR frames, icons, padding), so they drop a hint rather than cut one. */}
+            <div
+              className="flex flex-row flex-1 min-w-0 justify-center"
+              onLayoutChange={({ contentRect }) => setHintRoom(contentRect.width)}
+            >
+              {hinted && hintRoom > 0 && <HintLine hints={hints} width={hintRoom} />}
             </div>
             {skipLabel !== undefined && (
               <Btn
