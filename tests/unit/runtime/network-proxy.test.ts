@@ -220,6 +220,34 @@ it("never repeats proxy credentials in an error, yet sends them to a working pro
   expect(authorizations).toEqual([`Basic ${Buffer.from("me:hunter2").toString("base64")}`]);
 });
 
+/** Every message along a failed request's cause chain. */
+async function failureChain(request: Promise<unknown>): Promise<string> {
+  const error = await request.then(
+    () => undefined,
+    (failure: unknown) => failure,
+  );
+  const messages: string[] = [];
+  for (let cause = error; cause instanceof Error; cause = cause.cause) messages.push(cause.message);
+  return messages.join("\n");
+}
+
+it("names a proxy that cannot be reached, without its credentials", async () => {
+  const closed = createServer();
+  closed.listen(0, "127.0.0.1");
+  await once(closed, "listening");
+  const port = (closed.address() as AddressInfo).port;
+  closed.close();
+  await once(closed, "close");
+  installNetworkProxy(`http://me:hunter2@127.0.0.1:${port}`);
+  for (const text of [
+    await failureChain(fetch(`https://provider.test:${targetPort}/v1/models`)),
+    await failureChain(fetch("http://llm.lan.test:11434/v1/models")),
+  ]) {
+    expect(text).toContain(`proxy 127.0.0.1:${port}: the connection was refused`);
+    expect(text).not.toContain("hunter2");
+  }
+});
+
 it("sends a provider request through the proxy by CONNECT and other fetches by forwarding", async () => {
   installNetworkProxy(proxyUrl);
   expect((await chat(`https://provider.test:${targetPort}/v1/chat/completions`)).text).toBe(

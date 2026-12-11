@@ -6,7 +6,7 @@ import type { ProviderLimits, ProviderLimitsEvent } from "../../../protocol/src/
 import { limitsFromHeaders } from "../providers/_shared/header-limits.ts";
 import type { ProviderModelInfo } from "../providers/_shared/model-info.ts";
 import { ProviderProbeError, probeJson } from "../providers/_shared/probe.ts";
-import { transientCode } from "../providers/_shared/transient-retry.ts";
+import { ProxyConnectError, unreachedReason } from "../network-proxy.ts";
 import { anthropicUsageRequest, parseAnthropicUsage } from "../providers/anthropic/usage.ts";
 import {
   ANTHROPIC_BUILT_IN_MODELS,
@@ -736,6 +736,7 @@ export class ProviderAccounts {
     const { providerOptionsJson } = splitCloudOptions(split.rest);
     if (providerOptionsJson !== undefined) args.push("--provider-options", providerOptionsJson);
     let subscriptionUsage: SubscriptionUsage | undefined;
+    const label = (chatProvider(binding.provider) ?? native ?? host)?.label ?? binding.provider;
     const transport: typeof fetch = async (input, init) => {
       await this.pause.gate(
         binding.provider,
@@ -889,7 +890,7 @@ export class ProviderAccounts {
           if (protectedResponse.ok) this.pause.succeeded(binding.provider, binding.accountId);
           return protectedResponse;
         } catch (error) {
-          throw transportFailure(error);
+          throw transportFailure(error, label);
         }
       };
       const response = await send(captured);
@@ -926,16 +927,29 @@ export class ProviderAccounts {
   }
 }
 
-/** Names why a send failed by error name and code only; the text may carry request details. */
-function transportFailure(error: unknown): Error {
-  const code = error instanceof Error && "code" in error ? error.code : undefined;
-  const why = [error instanceof Error ? error.name : "", code]
-    .filter((part): part is string => typeof part === "string" && /^\w{1,64}$/u.test(part))
-    .join(" ");
-  const failure = new Error(`Provider transport failed${why === "" ? "" : ` (${why})`}`);
-  // The retry layer above this transport needs to know a reset from any other failure.
-  const reset = transientCode(error);
-  return reset === undefined ? failure : Object.assign(failure, { code: reset });
+/**
+ * Names why a send failed from error names and codes only, never their text, which may carry
+ * request details. The first code in the cause chain is kept: the retry layer tells a reset by it,
+ * and a connection that was never made marks a request the provider never saw.
+ */
+function transportFailure(error: unknown, provider: string): Error {
+  let code: string | undefined;
+  let proxy: ProxyConnectError | undefined;
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    const own = (cause as { code?: unknown }).code;
+    if (code === undefined && typeof own === "string" && /^\w{1,64}$/u.test(own)) code = own;
+    proxy ??= cause instanceof ProxyConnectError ? cause : undefined;
+  }
+  const name = error instanceof Error && /^\w{1,64}$/u.test(error.name) ? error.name : "";
+  const why = [name, code].filter(Boolean).join(" ");
+  const via = proxy === undefined ? "" : ` through proxy ${proxy.host}`;
+  const unreached = unreachedReason(code) ?? (proxy && `${code ?? "proxy"} not reachable`);
+  const failure = new Error(
+    unreached === undefined
+      ? `Provider transport failed${why === "" ? "" : ` (${why})`}`
+      : `Could not reach ${provider}${via}: ${unreached}`,
+  );
+  return code === undefined ? failure : Object.assign(failure, { code });
 }
 
 function requireModels(

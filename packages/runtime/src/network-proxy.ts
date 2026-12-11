@@ -129,6 +129,36 @@ export function proxyFor(
 /** Host and port only: safe to log. */
 export const describeProxy = (proxy: URL) => `${proxy.protocol}//${proxy.host}`;
 
+/** Why a connection was never made, from its error code; undefined for any other failure. */
+export function unreachedReason(code: string | undefined): string | undefined {
+  return code === "ECONNREFUSED"
+    ? "the connection was refused"
+    : code === "ENOTFOUND"
+      ? "its host could not be found"
+      : code === "EAI_AGAIN"
+        ? "its host could not be looked up (no network or DNS)"
+        : undefined;
+}
+
+/** The connection to the proxy itself failed; the message names only the proxy's host and port. */
+export class ProxyConnectError extends Error {
+  readonly code: string | undefined;
+  readonly host: string;
+  constructor(proxy: URL, cause: unknown) {
+    const raw = cause instanceof Error ? (cause as NodeJS.ErrnoException).code : undefined;
+    const code = typeof raw === "string" && /^\w{1,64}$/u.test(raw) ? raw : undefined;
+    super(
+      `proxy ${proxy.host}: ${unreachedReason(code) ?? `not reachable${code === undefined ? "" : ` (${code})`}`}`,
+      {
+        cause,
+      },
+    );
+    this.name = "ProxyConnectError";
+    this.code = code;
+    this.host = proxy.host;
+  }
+}
+
 /** One CONNECT round trip to the proxy; resolves with the tunnelled socket. */
 function openTunnel(
   proxy: URL,
@@ -148,15 +178,15 @@ function openTunnel(
           ...(isIP(proxyHost) ? {} : { servername: proxyHost }),
         })
       : netConnect({ host: proxyHost, port: proxyPort });
-    const fail = (message: string) => {
+    const fail = (reason: string | Error) => {
       signal.removeEventListener("abort", onAbort);
       socket.destroy();
-      reject(new Error(message));
+      reject(typeof reason === "string" ? new Error(reason) : reason);
     };
     const onAbort = () => fail("Proxy tunnel aborted");
     signal.addEventListener("abort", onAbort, { once: true });
     socket.setTimeout(30_000, () => fail("Proxy tunnel timed out"));
-    socket.once("error", () => fail("Proxy connection failed"));
+    socket.once("error", (error) => fail(new ProxyConnectError(proxy, error)));
     const target = isIP(authority) === 6 ? `[${authority}]:${port}` : `${authority}:${port}`;
     const authorization = proxyAuthorization(proxy);
     let received = Buffer.alloc(0);
@@ -414,9 +444,13 @@ function proxyFetch(
         reject(new TypeError("fetch failed"));
       }
     });
+    let answered = false;
+    send.once("response", () => (answered = true));
     send.on("error", (error) => {
       signal.removeEventListener("abort", onAbort);
-      reject(new TypeError("fetch failed", { cause: error }));
+      // A plain http request talks to the proxy directly: a failure before its answer is the proxy's.
+      const cause = https || answered ? error : new ProxyConnectError(proxy, error);
+      reject(new TypeError("fetch failed", { cause }));
     });
     send.end(requestBody);
   });

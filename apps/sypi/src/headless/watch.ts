@@ -191,10 +191,16 @@ export function watchRun(
       });
     }
     if (runs.length === 0 || runs.some((run) => run.status === "running")) return;
-    // The run ended before the readback with its tools' results: read it before reporting the end.
-    const unsettled = Object.values(entities.toolCalls).some(
-      (call) => call.status === "unknown" && !knownCalls.has(call.id),
-    );
+    const failure = session.messageIds
+      .map((id) => entities.messages[id])
+      .find((message) => message?.failure !== undefined && !knownMessages.has(message.id));
+    // The run ended before the readback with its tools' results or its failed reply, which names
+    // why it failed: read it before reporting the end.
+    const unsettled =
+      Object.values(entities.toolCalls).some(
+        (call) => call.status === "unknown" && !knownCalls.has(call.id),
+      ) ||
+      (failure === undefined && runs.some((run) => run.status === "failed"));
     if (unsettled && !readBack) {
       if (!reading) {
         reading = true;
@@ -209,13 +215,18 @@ export function watchRun(
       return;
     }
     finished = !continuous;
-    const failed = session.messageIds
-      .map((id) => entities.messages[id])
-      .find((message) => message?.failure !== undefined && !knownMessages.has(message.id));
     const bad = runs.find((run) => run.status !== "done");
+    // Without the provider's own words, the runtime's explanation in the failed reply names the cause.
+    const why =
+      failure?.failure?.reason ??
+      failure?.blockIds
+        .map((id) => entities.blocks[id])
+        .find((block) => block?.kind === "text")
+        ?.text.replace(/\s+/gu, " ")
+        .trim();
     const error =
-      failed?.failure !== undefined
-        ? `the model's turn failed${failed.failure.reason === undefined ? "" : `: ${failed.failure.reason}`}`
+      failure?.failure !== undefined
+        ? `the model's turn failed${why === undefined || why === "" ? "" : `: ${why}`}`
         : bad === undefined
           ? undefined
           : `the run ${bad.status === "cancelled" ? "was cancelled" : "failed"}`;

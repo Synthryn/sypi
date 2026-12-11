@@ -107,6 +107,49 @@ describe("watchRun runs", () => {
   });
 });
 
+describe("watchRun failure", () => {
+  it("reads back a failed run's reply before ending, and names its cause", async () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    let seq = 0;
+    const push = (event: Record<string, unknown>) =>
+      client.push({ sessionId: "s", seq: ++seq, ...event } as never);
+    push({ type: "session.opened", title: "S" });
+    client.switchSession("s");
+    const events: HeadlessEvent[] = [];
+    let readbacks = 0;
+    const readback = async () => {
+      readbacks += 1;
+      const messageId = "assistant-sub";
+      push({ type: "message.failed", messageId, unknown: true });
+      push({
+        type: "block.delta",
+        messageId,
+        blockId: `${messageId}:text`,
+        kind: "text",
+        text: "Could not connect to the provider.\nReason: proxy p:1 refused the connection",
+      });
+    };
+    watchRun(client, (event) => events.push(event), readback);
+    push({ type: "run.started", runId: "sub" });
+    push({ type: "run.finished", runId: "sub", status: "failed" });
+    client.flush();
+    // The run's end beat its failed reply: nothing is reported until the readback brings it.
+    expect(events.filter((event) => event.type === "done")).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readbacks).toBe(1);
+    expect(events.filter((event) => event.type === "done")).toEqual([
+      {
+        type: "done",
+        ok: false,
+        error:
+          "the model's turn failed: Could not connect to the provider. Reason: proxy p:1 refused the connection",
+        awaitingAsyncWork: false,
+        runs: 1,
+      },
+    ]);
+  });
+});
+
 describe("watchRun text", () => {
   it("reports a tool turn's text once and the reply after it in full", () => {
     const client = createClientStore({ schedule: () => () => undefined });
