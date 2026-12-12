@@ -58,12 +58,28 @@ async function mount(options: Options = {}) {
     await m.view.user.press(m.view.getByRole("button", { name }));
     await m.settle();
   };
-  /** The test window focuses the first control in document order: Remember 0, Cancel 1, Stop 2, Keep 3 (a real window autofocuses Keep, the primary). */
-  const activate = async (index: number) => {
-    await m.view.user.keyboard(`${"{Tab}".repeat(index)}{Enter}`);
+  /** The screen cells under the focused control's box: its label, for a button. */
+  const focusedText = (): string => {
+    const box = m.focused();
+    if (box === null) return "";
+    return m.view
+      .frame()
+      .split("\n")
+      .slice(box.row, box.row + box.height)
+      .map((line) => line.slice(box.column, box.column + box.width))
+      .join("\n");
+  };
+  /** Tabs to the control labelled `label` and presses Enter; throws rather than press whatever else holds focus. */
+  const activate = async (label: string) => {
+    for (let tabs = 0; !focusedText().includes(label); tabs++) {
+      if (tabs === 8) throw new Error(`Tab never reached "${label}"`);
+      await m.view.user.keyboard("{Tab}");
+      await m.settle();
+    }
+    await m.view.user.keyboard("{Enter}");
     await m.settle();
   };
-  return { ...m, log, exits, control, run, press, activate, release: () => release() };
+  return { ...m, log, exits, control, run, press, focusedText, activate, release: () => release() };
 }
 
 afterEach(async () => {
@@ -106,11 +122,17 @@ describe("quitting", () => {
     expect(row.indexOf("Stop and quit")).toBeLessThan(row.indexOf("Keep running in background"));
   });
 
+  it("opens with the primary action focused, so Enter keeps the work running", async () => {
+    const t = await mount();
+    await t.run("app.quit");
+    expect(t.focusedText()).toContain("Keep running in background");
+  });
+
   const ANSWERS = [
-    ["Keep running in background", 3, "quit continue"],
-    ["Stop and quit", 2, "quit stop"],
+    ["Keep running in background", "quit continue"],
+    ["Stop and quit", "quit stop"],
   ] as const;
-  for (const [name, index, call] of ANSWERS) {
+  for (const [name, call] of ANSWERS) {
     it(`${name} tells the runtime and leaves, by pointer`, async () => {
       const t = await mount();
       await t.run("app.quit");
@@ -121,7 +143,7 @@ describe("quitting", () => {
     it(`${name} tells the runtime and leaves, by keyboard`, async () => {
       const t = await mount();
       await t.run("app.quit");
-      await t.activate(index);
+      await t.activate(name);
       expect(t.log).toEqual([call]);
       expect(t.exits).toEqual(["exit"]);
     });
@@ -181,7 +203,7 @@ describe("quitting", () => {
   it("Cancel keeps the UI and the work, by keyboard", async () => {
     const t = await mount();
     await t.run("app.quit");
-    await t.activate(1);
+    await t.activate("Cancel");
     expect(t.view.frame()).not.toContain("Quit with work running?");
     expect([t.log, t.exits]).toEqual([[], []]);
   });
