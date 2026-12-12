@@ -23,7 +23,7 @@ import {
 import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
-import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
+import { hostPlatform, makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
 
 const sha = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
@@ -207,8 +207,22 @@ it("a pinned catalog package installs live without network, refuses changed byte
     expect(readBundledPackageCatalog().packages.length).toBeGreaterThan(0);
     for (const pinned of readBundledPackageCatalog().packages) {
       const archive = resolve(".cache", "catalog", `sypi-${pinned.id}-${pinned.version}.tgz`);
-      const reviewed = await plugins.reviewPlugin(archive, pinned.artifactSha256);
-      expect(catalogManifestMatches(pinned, reviewed.binding.manifest), pinned.id).toBe(true);
+      const { platforms } = JSON.parse(
+        readFileSync(resolve("plugins", pinned.id, "sypi-plugin.json"), "utf8"),
+      ) as { platforms: readonly string[] };
+      const outcome = await plugins.reviewPlugin(archive, pinned.artifactSha256).then(
+        (reviewed) =>
+          catalogManifestMatches(pinned, reviewed.binding.manifest)
+            ? "reviewed"
+            : "manifest differs",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      // A package built for other systems (computer is macOS only) is refused here, by name.
+      expect(outcome, pinned.id).toBe(
+        platforms.includes(hostPlatform)
+          ? "reviewed"
+          : "review refused: invalid plugin: unsupported-platform",
+      );
     }
   } finally {
     await client.close();

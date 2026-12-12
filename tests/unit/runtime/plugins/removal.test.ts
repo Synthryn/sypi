@@ -14,6 +14,7 @@ import type {
 } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import {
   activatePluginFixture,
+  hostPlatform,
   makePluginFixtureWritable,
 } from "../../../helpers/plugin-activation.ts";
 import { activateLocalGraph } from "../../../../packages/runtime/src/plugins/activation.ts";
@@ -194,7 +195,7 @@ async function fixture() {
       },
     ],
     requested: [review.manifest.identity],
-    qualification: { hostProtocol: "1.1.0", platform: "darwin-arm64" },
+    qualification: { hostProtocol: "1.1.0", platform: hostPlatform },
     ready: async () => {},
   });
   return {
