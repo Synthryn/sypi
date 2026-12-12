@@ -275,7 +275,7 @@ export async function connectRuntime(
       approve: (approvalId, choice, pattern, review) =>
         consent.owns(approvalId)
           ? consent.answer(approvalId, choice)
-          : answerApproval({ peer, read, resync }, approvalId, choice, pattern, review),
+          : answerApproval({ peer, read, resync, exclusive }, approvalId, choice, pattern, review),
       ...agentControls(call, request),
       async context(): Promise<ContextView | undefined> {
         const sessionId = session.snapshot?.session.id;

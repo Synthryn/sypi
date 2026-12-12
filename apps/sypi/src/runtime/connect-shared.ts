@@ -271,11 +271,13 @@ export interface ApprovalDeps {
     [RemoteWorkspaceSnapshot, PrivateRuntimeCommandApproval | undefined]
   >;
   readonly resync: () => Promise<void>;
+  /** Keeps the fresh read clear of a workspace re-read, whose newer request would supersede it. */
+  readonly exclusive: <T>(selection: () => Promise<T>) => Promise<T>;
 }
 
 /** Answers exactly the approval that is pending now; a stale or different one is refused. */
 export async function answerApproval(
-  { peer, read, resync }: ApprovalDeps,
+  { peer, read, resync, exclusive }: ApprovalDeps,
   approvalId: string,
   choice: ApprovalChoice,
   pattern?: string,
@@ -283,7 +285,7 @@ export async function answerApproval(
 ): Promise<ControlResult> {
   try {
     // Always against a fresh read: only the approval that is pending right now can be answered.
-    const [workspaceRead, command] = await read();
+    const [workspaceRead, command] = await exclusive(read);
     const target = workspaceRead.pendingApproval;
     if (command?.approvalId === approvalId) {
       const commandTarget = {

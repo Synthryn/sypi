@@ -4,6 +4,7 @@ import {
   type ApprovalDeps,
 } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
 import { commandPatterns } from "../../../../apps/sypi/src/runtime/approval-patterns.ts";
+import { createResync } from "../../../../apps/sypi/src/runtime/resync.ts";
 
 const command = {
   approvalId: "c1",
@@ -39,6 +40,7 @@ function setup(offers: unknown[], unavailable: string | null = null, pending?: o
         ? [{ pendingApproval: undefined }, command]
         : [{ pendingApproval: pending }],
     resync: async () => undefined,
+    exclusive: <T>(selection: () => Promise<T>) => selection(),
   } as unknown as ApprovalDeps;
   return { deps, calls, displayed };
 }
@@ -150,6 +152,7 @@ describe("answering a file approval with a change-by-change selection", () => {
       peer,
       read: async () => [{ pendingApproval: file }, undefined],
       resync: async () => undefined,
+      exclusive: <T>(selection: () => Promise<T>) => selection(),
     } as unknown as ApprovalDeps;
     return { deps, calls };
   }
@@ -190,5 +193,59 @@ describe("answering a file approval with a change-by-change selection", () => {
       { ok: false, reason: "a lasting permission for this needs confirming in the full client" },
     ]);
     expect(wide.calls).toEqual([]);
+  });
+});
+
+describe("answering an approval while the workspace is re-read", () => {
+  // Two workspace reads in flight make the peer reject the older reply as superseded.
+  function overlapping() {
+    let inFlight = 0;
+    let most = 0;
+    const releases: (() => void)[] = [];
+    const workspaceRead = async () => {
+      most = Math.max(most, ++inFlight);
+      await new Promise<void>((release) => releases.push(release));
+      inFlight--;
+      return [{ pendingApproval: undefined }, command] as const;
+    };
+    const { resync, exclusive } = createResync(async () => void (await workspaceRead()));
+    const calls: unknown[][] = [];
+    const deps = {
+      peer: {
+        allowCommandForSession: async (...args: unknown[]) => void calls.push(["session", ...args]),
+      },
+      read: workspaceRead,
+      resync: async () => undefined,
+      exclusive,
+    } as unknown as ApprovalDeps;
+    const releaseAll = async () => {
+      for (let turn = 0; turn < 10; turn++) {
+        releases.splice(0).forEach((release) => release());
+        await new Promise((next) => setTimeout(next, 0));
+      }
+    };
+    return { deps, resync, calls, releaseAll, most: () => most };
+  }
+
+  it("waits for a re-read already in flight before reading, so neither reply is superseded", async () => {
+    const { deps, resync, calls, releaseAll, most } = overlapping();
+    const reread = resync();
+    const answered = answerApproval(deps, "c1", "session");
+    await releaseAll();
+    expect(await answered).toEqual({ ok: true });
+    await reread;
+    expect(most()).toBe(1);
+    expect(calls).toEqual([["session", target]]);
+  });
+
+  it("holds a re-read asked for during the answer's read until that read ends", async () => {
+    const { deps, resync, releaseAll, most } = overlapping();
+    const answered = answerApproval(deps, "c1", "session");
+    await new Promise((next) => setTimeout(next, 0));
+    const reread = resync();
+    await releaseAll();
+    expect(await answered).toEqual({ ok: true });
+    await reread;
+    expect(most()).toBe(1);
   });
 });
