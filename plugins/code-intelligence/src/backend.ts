@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
@@ -17,6 +17,7 @@ import {
   searchDirectories,
 } from "./presets.ts";
 import { serverTable } from "./server-table.ts";
+import { changedSince, filesystemNow } from "./fs-clock.ts";
 import { PROJECT_FILE, readProjectServers } from "./project-servers.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import { isRecord } from "sypi/sdk/host";
@@ -418,6 +419,8 @@ const POSITIONAL = [
   "code-actions",
   "ast-edit",
 ];
+/** Methods whose answer is a WorkspaceEdit checked for freshness before it is returned. */
+const EDIT_METHODS = new Set(["rename", "rename-file", "code-actions"]);
 const METHODS: Record<string, string> = {
   definition: "textDocument/definition",
   references: "textDocument/references",
@@ -701,8 +704,8 @@ export class Backend {
     if (method === "ast-edit")
       throw new Error("Unavailable: AST refactors support TypeScript/JavaScript only");
     const uri = file ? pathToFileURL(file).href : undefined;
-    // Anything modified after this instant was not seen by the server; +1 absorbs ms truncation.
-    const startedAt = Date.now() + 1;
+    // Files stamped at or after this were not seen by the server (only edit-returning methods check).
+    const startedAt = EDIT_METHODS.has(method) ? await filesystemNow() : undefined;
     const opened = new Map<string, OpenedDocument>();
     if (file && uri && text !== undefined) {
       const document = server.documents.open(file, text);
@@ -902,7 +905,11 @@ export class Backend {
    * Open documents must be echoed at the version we sent and still match the sent content;
    * documents the server read itself must not have been modified since the request began.
    */
-  private assertFresh(edit: unknown, opened: Map<string, OpenedDocument>, startedAt: number) {
+  private assertFresh(
+    edit: unknown,
+    opened: Map<string, OpenedDocument>,
+    startedAt: number | undefined,
+  ) {
     if (!edit || typeof edit !== "object") return;
     const changes = member(edit, "changes");
     const documentChanges = member(edit, "documentChanges");
@@ -938,7 +945,7 @@ export class Backend {
       try {
         stale = open
           ? digest(readFileSync(file, "utf8")) !== open.digest
-          : statSync(file).mtimeMs > startedAt;
+          : changedSince(file, startedAt);
       } catch {
         stale = true;
       }
