@@ -18,7 +18,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e8f1263386945144aacc78429f52f6e8071aaacf/plugins/memory",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/549f1ae6351cc8f05738d932418f4a8179cf23e8/plugins/memory",
       "manifestSha256": "sha256:70255dbf3afcafab55bbb450ceabd807f071bf4998e3270497ce3aaca1b4693b",
       "artifactSha256": "sha256:e29e0c8e27c2b91342d3584d40463cf5bda79f50a069c0fbb3fa00538cf72ba8"
     },
@@ -28,7 +28,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Planning checklists and advisory review",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f8b1dffad6e0d3736245e00f85d46f306ed541fc/plugins/plan",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/549f1ae6351cc8f05738d932418f4a8179cf23e8/plugins/plan",
       "manifestSha256": "sha256:3393807833565cb2a99c85ec6a74e70ec4010644229d6f25c527121fc351ec24",
       "artifactSha256": "sha256:fa64e6fabcd8eeec6d4d02aabd24100898b915360866f8a225e836643fca70d9"
     },
@@ -108,7 +108,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Git tools for the model (status, diff, log, show, blame, branch) and /commit with a reviewed message",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/27d4a45c48b34eb92c2ff8afe30c00f9f3758cd8/plugins/git",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/549f1ae6351cc8f05738d932418f4a8179cf23e8/plugins/git",
       "manifestSha256": "sha256:60ce7bca3d08a1d122445022f4d972b5c3010095fdc94f69f7fcd593f4f9135a",
       "artifactSha256": "sha256:17519ebcacb67aa6fe3df2b36a62f75b4d96336536969983d5dd573666b34973"
     },
@@ -138,7 +138,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Second opinion from a separately configured advisor model: /advisor and advisor.consult",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/10b7efd85ded1463aaf422af176d35647048ff76/plugins/advisor",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/549f1ae6351cc8f05738d932418f4a8179cf23e8/plugins/advisor",
       "manifestSha256": "sha256:0904a6160ec28f181d511aefe93bfbeefcf3afba4b1b264e1ea92776f360f601",
       "artifactSha256": "sha256:7811b95fad13db310f5f8330e7bdd2bdfebdb341fdfc2989254cbbe81c04316c"
     },
@@ -188,7 +188,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Declarative stream rules: remind, hold or stop on matched replies and tool calls",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/10b7efd85ded1463aaf422af176d35647048ff76/plugins/stream-rules",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/549f1ae6351cc8f05738d932418f4a8179cf23e8/plugins/stream-rules",
       "manifestSha256": "sha256:8c0518977e84e35f3c051640d314eb48536d1de6706dfc50e66ce70d83736de1",
       "artifactSha256": "sha256:335e84778ea2545233bc1218d8eee2e06dd14cd30ea47321491fa86b232bddc1"
     },
@@ -208,9 +208,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run granted shell commands on agent events: before and after tool calls, on prompts and at turn end",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/shell-hooks",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/549f1ae6351cc8f05738d932418f4a8179cf23e8/plugins/shell-hooks",
       "manifestSha256": "sha256:976d8736a568ebc51cdf9a55e87b223688548c03f6ab876a242ab44e0947bf63",
-      "artifactSha256": "sha256:715e09e129071f26959dafd1d4ef16344e1daf663ede61c54505c883aca5b119"
+      "artifactSha256": "sha256:5a3c4204af55583533f0217d925fd5d9b6e9c415376a6d08d18670556a0749c3"
     },
     {
       "id": "auto-format",
@@ -248,7 +248,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read replies aloud with the system speech engine: /speak, /hush, /voice and auto-speak",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/552f14cc8930035d761a4298159ebeb40cf76af0/plugins/voice",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/549f1ae6351cc8f05738d932418f4a8179cf23e8/plugins/voice",
       "manifestSha256": "sha256:3ecd6eb8c4a7b28d9b69968bedaebf93dcf2ee18e0cf9712228b70eb109fe03d",
       "artifactSha256": "sha256:c703782e0f11efe6e06a2cdfd244595ccec8776234ca842ca086daf971dd5890"
     },
