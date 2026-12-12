@@ -98,18 +98,24 @@ export const TONE: Readonly<Record<Tone, string>> = {
   info: "bg-info-soft text-info",
 };
 
-/** A short read-only label (a model, a state): one row, rounded, an optional icon before the words. */
+/**
+ * A short label (a model, a state): one row, rounded, an optional icon before the words. With
+ * `onPress` it is a control too, and takes the pressed fill while held: a chip that looks like a
+ * button answers a click.
+ */
 export function Chip({
   text,
   tail,
   icon,
   tone = "neutral",
+  onPress,
 }: {
   readonly text: string;
   /** Words kept whole when the chip is cut: `text` takes the ellipsis. */
   readonly tail?: string;
   readonly icon?: IconId;
   readonly tone?: Tone;
+  readonly onPress?: () => void;
 }): ReactElement {
   const { theme } = useEnvironment();
   // On a card the neutral fill is the card's own: it takes the canvas fill so the chip shows.
@@ -122,6 +128,7 @@ export function Chip({
       pad="px-chip-x"
       capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
       className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${inkClasses.join(" ")} ${theme.typography.chrome}`}
+      {...(onPress === undefined ? {} : { onClick: onPress })}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       {tail === undefined || tail === "" ? (

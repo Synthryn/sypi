@@ -25,10 +25,13 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
   const model = config.header.showModel
     ? modelParts(runtime, config.modelRoles.effortFormat)
     : undefined;
+  // Each chip opens the picker that changes it.
   const chips = [
     // The tabs and the transcript already name the session on a narrow window.
-    config.header.showSession && !narrow ? { head: runtime?.profile ?? "", tail: "" } : undefined,
-    model,
+    config.header.showSession && !narrow
+      ? { head: runtime?.profile ?? "", tail: "", action: "profile.pick" }
+      : undefined,
+    model === undefined ? undefined : { ...model, action: "model.pick" },
   ].flatMap((chip) => (chip === undefined || chip.head === "" ? [] : [chip]));
   const { menuButton, menuLabel } = config.responsive;
   // A one-row header holds one-row buttons; a phone's tap targets (the kit) stay tall.
@@ -51,7 +54,12 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
         className={`flex flex-row flex-1 min-w-0 items-center justify-end overflow-hidden ${gap(1)}`}
       >
         {chips.map((chip) => (
-          <Chip key={chip.head + chip.tail} text={chip.head} tail={chip.tail} />
+          <Chip
+            key={chip.action}
+            text={chip.head}
+            tail={chip.tail}
+            onPress={() => void actions.run(chip.action)}
+          />
         ))}
       </div>
       <PanelsButton app={app} size={size} />
