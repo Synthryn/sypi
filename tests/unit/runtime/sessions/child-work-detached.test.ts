@@ -332,41 +332,51 @@ test("closing stops awaited and detached children at once and records them inter
   }
 });
 
-test("a child that ignores its stop cannot hold closing past the budget and is recovered as unknown", async () => {
+test("children that ignore their stop share one budget and are recovered as unknown", async () => {
   const release = gate<void>();
-  const started = gate<void>();
+  let running = 0;
   const f = await fixture({
-    settings: settings(),
+    settings: settings({ maxDetached: 3 }),
+    parallel: 3,
     execute: async () => {
-      started.resolve();
+      running++;
       await release.promise;
       return interrupted;
     },
   });
   try {
-    const worker = await f.children.start(detached(f), caller, () => {});
-    await started.promise;
+    const workers = [];
+    for (const key of ["a", "b", "c"])
+      workers.push(await f.children.start(detached(f, key), caller, () => {}));
+    await vi.waitFor(() => expect(running).toBe(3));
     const began = performance.now();
     await f.children.stopAll(300);
     const took = performance.now() - began;
     expect(took).toBeGreaterThanOrEqual(290);
-    expect(took).toBeLessThan(3_000);
+    // One budget for all of them: a budget per stuck child would take three times as long.
+    expect(took).toBeLessThan(600);
     await f.journal.close();
-    // The stuck child finishes after its journal closed; that must not surface as an unhandled rejection.
+    // The stuck children finish after their journal closed; that must not surface as an unhandled rejection.
     release.resolve();
     await new Promise((resolve) => setTimeout(resolve, 50));
     const reopened = await openJournal(join(f.directory, "journal.sqlite"));
     try {
-      expect(await reopened.children.read(f.parent.execution.runId)).toEqual([
-        expect.objectContaining({
-          child: expect.objectContaining({
-            execution: expect.objectContaining({ runId: worker.child.execution.runId }),
-          }),
-          lifecycle: "terminal",
-          outcome: "unknown",
-          retirement: "unknown",
-        }),
-      ]);
+      const stored = await reopened.children.read(f.parent.execution.runId);
+      expect(stored).toHaveLength(3);
+      expect(stored).toEqual(
+        expect.arrayContaining(
+          workers.map((worker) =>
+            expect.objectContaining({
+              child: expect.objectContaining({
+                execution: expect.objectContaining({ runId: worker.child.execution.runId }),
+              }),
+              lifecycle: "terminal",
+              outcome: "unknown",
+              retirement: "unknown",
+            }),
+          ),
+        ),
+      );
     } finally {
       await reopened.close();
     }
