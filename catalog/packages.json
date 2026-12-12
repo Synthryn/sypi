@@ -28,9 +28,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Planning checklists and advisory review",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/10b7efd85ded1463aaf422af176d35647048ff76/plugins/plan",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f8b1dffad6e0d3736245e00f85d46f306ed541fc/plugins/plan",
       "manifestSha256": "sha256:3393807833565cb2a99c85ec6a74e70ec4010644229d6f25c527121fc351ec24",
-      "artifactSha256": "sha256:3ab5f1d7cef52a0eb978b2d85f104963070af04d897a3237f9c0fcaf4e5c2bf5"
+      "artifactSha256": "sha256:fa64e6fabcd8eeec6d4d02aabd24100898b915360866f8a225e836643fca70d9"
     },
     {
       "id": "search-fetch",
@@ -68,9 +68,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b7da487855278681eb7e3241b4f550528c514894/plugins/subagents",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1aae9d540f20f8953e31c1fd2a5f194b14cc7089/plugins/subagents",
       "manifestSha256": "sha256:c1b7d017519aa05386ac77fa0353f4fe08e32b483bec837ca55a774c38dd77e4",
-      "artifactSha256": "sha256:b3a23c985df55a8526a58dddf5efc3c4dfa094b87d5fab73d941775d8bd62702"
+      "artifactSha256": "sha256:79557102d5a1491ffc2300f82ec53b1dcaf6cce2c0b48fd8cfa6e6dc961b9629"
     },
     {
       "id": "reducer",
@@ -88,9 +88,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/71f71a1ef073d502b0cf6657124fa10e9a03ce1a/plugins/browser",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/552f14cc8930035d761a4298159ebeb40cf76af0/plugins/browser",
       "manifestSha256": "sha256:a096b8c673771a7fb8a5693fcc57411c18bc3272bfd643cd182c1c390002a0df",
-      "artifactSha256": "sha256:033cfd832092233d082b5a263ea377b87d5b65f1f6e895b2bd9f44aa6be9854f"
+      "artifactSha256": "sha256:c486c6a97b22192004058c0c78f13eccb42f2f87b5efca7a8ae1df87c49f6ace"
     },
     {
       "id": "export",
@@ -168,9 +168,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7daf5c6a1b5eda357e6b7d4850b91ea74dc813e0/plugins/security-scan",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/552f14cc8930035d761a4298159ebeb40cf76af0/plugins/security-scan",
       "manifestSha256": "sha256:dd4ecd3fc6f93fd8180cebb9769da9215e0b8ff515988d2de592c037f3e5ce66",
-      "artifactSha256": "sha256:aef9e29a6ad1dee6b3faa8a4a6f60c40b5d46c4e7295502aae49b6dc36813666"
+      "artifactSha256": "sha256:3537649f94f0030ee16a54c37cbc1ff2785b3075557ad72b012170b9561b6e97"
     },
     {
       "id": "debugger",
@@ -248,7 +248,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read replies aloud with the system speech engine: /speak, /hush, /voice and auto-speak",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/fda5924012e05367834f5be0c9385ff64d9d7637/plugins/voice",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/552f14cc8930035d761a4298159ebeb40cf76af0/plugins/voice",
       "manifestSha256": "sha256:3ecd6eb8c4a7b28d9b69968bedaebf93dcf2ee18e0cf9712228b70eb109fe03d",
       "artifactSha256": "sha256:c703782e0f11efe6e06a2cdfd244595ccec8776234ca842ca086daf971dd5890"
     },
@@ -258,7 +258,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "GitHub issues, pull requests (checks, review comments, diff), Actions runs, code search and releases; approval-gated writes; /pr and /runs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b51d518c3cb0c8631513938847afe635fbb53d18/plugins/github",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/552f14cc8930035d761a4298159ebeb40cf76af0/plugins/github",
       "manifestSha256": "sha256:d6014f21108d87b265a4fb45947ec7bf815d945abd60daed3dfb3cb977d4f69a",
       "artifactSha256": "sha256:d3426a0b785043777e1731c194fd200a8a1e308f35e48d348b33490ffaad19fa"
     },
@@ -288,7 +288,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Find and run project tasks (package.json, Make, just, Taskfile, cargo, pyproject, mise) from /tasks or the model",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e917f3e8882bea7da9053b6fc71cee3041a1237b/plugins/task-runner",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/552f14cc8930035d761a4298159ebeb40cf76af0/plugins/task-runner",
       "manifestSha256": "sha256:806099632e4fba22a39082c2a073e6b1bd913c2b387ab9a26c159b21c79a386e",
       "artifactSha256": "sha256:503db3b46bdb726d16021ca93de88b45a32eebc900bba3e0a956ae67dbc734d2"
     },
@@ -698,7 +698,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "lazygit and Neovim panes on the client terminal surface, and split view; the programs are your settings",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9c5c6116a1a5ea4e01b89246f62535450c4a13e5/plugins/panes",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/552f14cc8930035d761a4298159ebeb40cf76af0/plugins/panes",
       "manifestSha256": "sha256:02e1db05db5e23c99b9dc20d984cb6897a43c6f1945d0000e7b187e47fac7dde",
       "artifactSha256": "sha256:4e770c748385e3ed8e862c994dd244e933b8295dd19c45896cde6e2187f0bcaa"
     },
