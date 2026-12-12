@@ -10,6 +10,8 @@ export default defineConfig({
     // Timing budgets run alone (`test:perf`): under a parallel suite they measure the machine, not SyPi.
     exclude: ["tests/unit/sypi/**/*.perf.test.{ts,tsx}", "**/node_modules/**"],
     environment: "node",
+    // Tests write fake keys; the default macOS store would put them in the real keychain.
+    env: { SYPI_CREDENTIAL_STORE: "file" },
     // A test must not drive the tmux or rex it happens to run in.
     setupFiles: ["tests/unit/sypi/testing/no-multiplexer.ts"],
     // UI journeys mount the whole app and take 5-20 s under load; the repository default is 5 s.

@@ -8,6 +8,8 @@ export default defineConfig({
     root: fileURLToPath(new URL("../..", import.meta.url)),
     include: ["tests/unit/sypi/**/*.perf.test.{ts,tsx}"],
     environment: "node",
+    // Tests write fake keys; the default macOS store would put them in the real keychain.
+    env: { SYPI_CREDENTIAL_STORE: "file" },
     testTimeout: 60000,
     fileParallelism: false,
   },
