@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -73,6 +74,21 @@ void test("a stale SyTUI install is replaced, and an up-to-date one is left alon
     assert.equal(installWorkspace(PIN, root), true);
     assert.equal(realpathSync(join(root, "node_modules", "sytui")).includes(PIN.revision), true);
     process.env.PATH = "";
+    assert.equal(installWorkspace(PIN, root), false);
+  });
+});
+
+void test("a lockfile that changed since the last install is installed again", () => {
+  withCheckout(RELINK, (root) => {
+    storeDir(root, PIN.revision);
+    assert.equal(installWorkspace(PIN, root), true);
+    const lock = join(root, "pnpm-lock.yaml");
+    writeFileSync(lock, `${readFileSync(lock, "utf8")}vite:\n  specifier: 8.3.8\n`);
+    assert.equal(installWorkspace(PIN, root), true);
+    assert.equal(
+      readFileSync(join(root, "pnpm.log"), "utf8").split("\n").filter(Boolean).length,
+      2,
+    );
     assert.equal(installWorkspace(PIN, root), false);
   });
 });
