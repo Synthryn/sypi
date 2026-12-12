@@ -16,7 +16,7 @@ import { Chip, PRESSED, SectionHeader } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { gapY, px } from "../../ui/space.ts";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
-import { Refocus } from "../../ui/page-focus.ts";
+import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
 
@@ -240,6 +240,8 @@ export function SettingCard({
   readonly rowRef: RefObject<DirectHandle | null>;
   readonly onPlaced: () => void;
 }): ReactElement | null {
+  // A click on the card's title or the room between its rows blurs everything; the keys go back to the page.
+  const textPress = useTextPress(useContext(Refocus));
   const definition = rows[0];
   if (definition === undefined) return null;
   const space = gapY(roomy ? 1 : 0);
@@ -252,6 +254,7 @@ export function SettingCard({
       className={`flex flex-col ${space}`}
       pad={`${px(2)} ${first ? "pt-row-1" : ""} ${last || roomy ? "pb-row-1" : ""}`}
       cellPad={`${px(1)} ${!last && roomy ? "pb-row-1" : ""}`}
+      {...textPress}
     >
       <OnCardProvider value>
         {first && <SectionHeader title={title(definition)} />}

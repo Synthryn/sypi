@@ -63,3 +63,45 @@ describe("a click on text in a tab's managed section", () => {
     expect(m.frame()).toContain("Search settings");
   });
 });
+
+const mountHint = async () => {
+  const m = await mountSettings({}, [], { columns: 150, rows: 44 });
+  await m.open("labels.composerPlaceholder");
+  return m;
+};
+const lineWith = (frame: string, text: string): readonly string[] =>
+  frame.split("\n").filter((line) => line.includes(text));
+
+describe("a click on text in a settings group card", () => {
+  it("gives the keys back to the search field, so typing searches and Escape closes the page", async () => {
+    const m = await mountHint();
+    await m.view.user.press(m.view.getByText(/^Hint$/u));
+    await m.settle();
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+  });
+
+  it("lets a value chip in the card answer and hand the keys to the search field", async () => {
+    const m = await mountHint();
+    await m.view.user.press(m.view.getByText(/^None$/u));
+    await m.settle();
+    expect(m.frame()).toContain("unsaved");
+    await m.view.user.keyboard("zq");
+    await m.settle();
+    const typed = lineWith(m.frame(), "zq");
+    expect(typed).toHaveLength(1);
+    expect(typed[0]).toContain("⌕");
+  });
+
+  it("keeps the typing in a field opened in the card after a click on the card's title", async () => {
+    const m = await mountHint();
+    await m.keys("{Enter}");
+    await m.view.user.press(m.view.getByText(/^Hint$/u));
+    await m.settle();
+    await m.view.user.keyboard("zq");
+    await m.settle();
+    const typed = lineWith(m.frame(), "zq");
+    expect(typed).toHaveLength(1);
+    expect(typed[0]).toContain("❯ Message SyPizq");
+  });
+});
