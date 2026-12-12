@@ -114,7 +114,8 @@ it("pre-tool: a hook that exits 2 refuses the call with its message and the file
     const card = (await app.transcript()).find((row) => row.title.includes("Refused"));
     expect(card).toMatchObject({
       kind: "tool",
-      tool: "plugin",
+      tool: "edit",
+      refused: true,
       status: "failed",
       title: "shell-hooks · Refused: Edit README.md",
     });

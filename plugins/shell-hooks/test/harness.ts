@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { c } from "tar";
 import { expect, vi } from "vitest";
 import {
   startPrivateRuntimeApplication,
@@ -26,6 +27,23 @@ import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
 import { makeRepo, write } from "../../../tests/helpers/git-repo.ts";
 
 const ORIGIN = "local:sypi-shell-hooks";
+const packageRoot = resolve(import.meta.dirname, "..");
+
+/** Packs the current build into `root`: the ignored `sypi-shell-hooks-*.tgz` may be from an older build. */
+function pack(root: string): string {
+  for (const file of ["dist/main.js", "plugin-manifest.json"])
+    if (!existsSync(join(packageRoot, file)))
+      throw new Error(`${file} is missing: run \`pnpm run build\` in plugins/shell-hooks`);
+  const artifact = join(root, "shell-hooks.tgz");
+  c({ cwd: packageRoot, file: artifact, gzip: true, sync: true, portable: true }, [
+    "package.json",
+    "sypi-plugin.json",
+    "plugin-manifest.json",
+    "README.md",
+    "dist/main.js",
+  ]);
+  return artifact;
+}
 const PANEL = "hooks-panel";
 
 export function reply(block: ControlObject): Response {
@@ -199,7 +217,7 @@ export async function hooksApp(options: Options) {
     );
   };
   await attach();
-  const artifact = resolve(import.meta.dirname, "../sypi-shell-hooks-0.1.0.tgz");
+  const artifact = pack(root);
   const review = await peer.reviewPlugin(
     artifact,
     `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`,
