@@ -30,6 +30,12 @@ export function offerMovedPackages(deps: {
   readonly hadHistory: () => Promise<boolean>;
 }): () => void {
   const { settings, extensions, config, app, actions, hadHistory } = deps;
+  // Asked now, before this run can write a turn: a chat while the packages still load is not an
+  // earlier conversation. Undefined when the notice was already answered (reading the whole
+  // catalogue would be wasted) or history is unreadable (the runtime is gone: ask next start).
+  const earlier: Promise<boolean | undefined> = config.get().extensions.upgradeNoticeDone
+    ? Promise.resolve(undefined)
+    : hadHistory().catch(() => undefined);
   const remember = (): void => {
     if (config.get().extensions.upgradeNoticeDone) return;
     if (!settings.set(extensionsUpgradeDone, true, "global").ok)
@@ -58,8 +64,7 @@ export function offerMovedPackages(deps: {
   const check = (): boolean => {
     const { status, installed, offers } = extensions.state.get();
     if (status !== "ready") return false;
-    const { onboarding, extensions: words, extensionOps } = config.get();
-    if (words.upgradeNoticeDone) return true;
+    const { onboarding, extensionOps } = config.get();
     const missing = MOVED.filter(
       (id) => !installed.some((item) => item.id === id) && offers.some((offer) => offer.id === id),
     );
@@ -67,29 +72,26 @@ export function offerMovedPackages(deps: {
     if (!onboarding.done || MOVED.every((id) => installed.some((item) => item.id === id)))
       remember();
     else if (missing.length > 0)
-      void hadHistory().then(
-        (used) => {
-          // A home with no conversations never used the old built-ins: nothing to offer.
-          if (!used) return remember();
-          if (config.get().extensions.upgradeNoticeDone) return undefined;
-          showToast(app, {
-            tone: "info",
-            source: "system",
-            durationMs: 0,
-            text: fill(extensionOps.upgradeNotice, { names: missing.join(", ") }),
-            buttons: [
-              ...missing.map((id) => ({
-                label: fill(extensionOps.upgradeReview, { id }),
-                actionId: UPGRADE_REVIEW,
-                argument: id,
-              })),
-              { label: extensionOps.upgradeDismiss, actionId: UPGRADE_DISMISS },
-            ],
-          });
-          return undefined;
-        },
-        () => undefined,
-      ); // History unreadable (the runtime is gone): offer nothing now, ask again next start.
+      void earlier.then((used) => {
+        if (used === undefined || config.get().extensions.upgradeNoticeDone) return undefined;
+        // A home with no conversations never used the old built-ins: nothing to offer.
+        if (!used) return remember();
+        showToast(app, {
+          tone: "info",
+          source: "system",
+          durationMs: 0,
+          text: fill(extensionOps.upgradeNotice, { names: missing.join(", ") }),
+          buttons: [
+            ...missing.map((id) => ({
+              label: fill(extensionOps.upgradeReview, { id }),
+              actionId: UPGRADE_REVIEW,
+              argument: id,
+            })),
+            { label: extensionOps.upgradeDismiss, actionId: UPGRADE_DISMISS },
+          ],
+        });
+        return undefined;
+      });
     return true;
   };
   let watching = !check();
