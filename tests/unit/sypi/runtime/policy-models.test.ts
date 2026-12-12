@@ -55,6 +55,10 @@ it("sends model sources with the provider's own list first, and only it by defau
     "models.dev",
     "openrouter",
   ]);
+  // The provider's own list leads wherever it is written, and a repeated source counts once.
+  expect(
+    open('[models]\nsources = "openrouter,provider,openrouter"').policy().modelSources,
+  ).toEqual(["provider", "openrouter"]);
   const sources = SETTINGS.get("models.sources");
   expect(sources?.parse("provider, pi.dev")).toEqual({ value: "provider, pi.dev" });
   expect(sources?.parse("provider, nonsense")).toHaveProperty("error");

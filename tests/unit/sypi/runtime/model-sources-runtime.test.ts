@@ -16,9 +16,14 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
 const CATALOG_HOSTS = ["models.dev", "pi.dev", "openrouter.ai"];
+const KNOWN_HOSTS = [...CATALOG_HOSTS, "api.deepseek.com"];
 const ALL_SOURCES = '[models]\nsources = "provider,models.dev,pi.dev,openrouter"\n';
 
-/** models.dev offers four efforts for DeepSeek's model; DeepSeek's wire phrases only low, high and max. */
+/**
+ * The three catalogs disagree on every field, and each lower source also supplies one field no
+ * higher source has, so the merged model shows the per-field winner order. models.dev offers four
+ * efforts for DeepSeek's model; DeepSeek's wire phrases only low, high and max.
+ */
 function answer(url: string): Response {
   const host = new URL(url).hostname;
   if (host === "models.dev")
@@ -29,13 +34,39 @@ function answer(url: string): Response {
             name: "DeepSeek V4 Pro",
             reasoning: true,
             reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "max"] }],
+            limit: { context: 100_000 },
           },
         },
       },
     });
-  if (host === "pi.dev") return Response.json({});
-  if (host === "openrouter.ai") return Response.json({ data: [] });
-  return Response.json({ object: "list", data: [{ id: "deepseek-v4-pro" }] });
+  if (host === "pi.dev")
+    return Response.json({
+      deepseek: {
+        "deepseek-v4-pro": {
+          name: "pi.dev name",
+          reasoning: true,
+          thinkingLevelMap: { low: "low", high: "high" },
+          contextWindow: 200_000,
+          maxTokens: 8_000,
+        },
+      },
+    });
+  if (host === "openrouter.ai")
+    return Response.json({
+      data: [
+        {
+          id: "deepseek/deepseek-v4-pro",
+          name: "OpenRouter name",
+          reasoning: { supported_efforts: ["max"] },
+          context_length: 300_000,
+          top_provider: { max_completion_tokens: 16_000 },
+          pricing: { prompt: "0.000001", completion: "0.000002" },
+        },
+      ],
+    });
+  if (host === "api.deepseek.com")
+    return Response.json({ object: "list", data: [{ id: "deepseek-v4-pro" }] });
+  throw new Error(`unexpected request to ${url}`);
 }
 
 let cleanup: (() => Promise<void>) | undefined;
@@ -73,6 +104,8 @@ async function start() {
     await app.close();
     globalThis.fetch = original;
     rmSync(root, { recursive: true, force: true });
+    // A failed fetch can be swallowed by a best-effort catalog refresh, so strays are checked here too.
+    expect(urls.filter((url) => !KNOWN_HOSTS.includes(new URL(url).hostname))).toEqual([]);
   };
   const peer = createRemoteProfilePeer(client);
   await peer.openWorkspace();
@@ -130,7 +163,10 @@ it("every source on asks each catalog once and offers only the efforts the wire 
     apiKey: "sk-live-0123456789",
   });
   expect(catalogRequests()).toBe(3);
-  expect(saved.models?.find((model) => model.id === "deepseek-v4-pro")?.reasoning?.efforts).toEqual(
-    ["low", "high", "max"],
-  );
+  const model = saved.models?.find((entry) => entry.id === "deepseek-v4-pro");
+  // Each field comes from the first source that has it: models.dev, then pi.dev, then OpenRouter.
+  expect(model?.reasoning?.efforts).toEqual(["low", "high", "max"]);
+  expect(model?.contextWindow).toBe(100_000);
+  expect(model?.maxOutputTokens).toBe(8_000);
+  expect(model?.pricing).toEqual({ input: 1, output: 2 });
 });
