@@ -126,6 +126,9 @@ async function fixture(extensionLoop = false) {
   const requests: ControlObject[] = [];
   let readNext = false;
   let reviewing = false;
+  // Replies a review has given; a nudge after its JSON answer is met the way a model in plan mode
+  // meets it, by calling plan__submit, then with prose.
+  let reviewReplies = 0;
   const invokes = vi.spyOn(ProcessPluginHost.prototype, "invoke");
   const app = await startPrivateRuntimeApplication({
     stateDirectory,
@@ -151,7 +154,17 @@ async function fixture(extensionLoop = false) {
             input: { path: reviewing ? "review.txt" : "result.txt" },
           });
         }
+        if (reviewing && reviewReplies > 0)
+          return reviewReplies++ === 1
+            ? response({
+                type: "tool_use",
+                id: `submit-${requests.length}`,
+                name: "plan__submit",
+                input: { title: "Review", steps: ["Answer the review"], risks: [] },
+              })
+            : response({ type: "text", text: "Submitted." });
         if (reviewing) {
+          reviewReplies = 1;
           const messages = body["messages"] as ControlObject[];
           const text = messages
             .flatMap((message) =>
@@ -264,7 +277,9 @@ async function fixture(extensionLoop = false) {
           : { status: expectedStatus },
       );
       const sent = requests.slice(before);
-      const messages = sent.flatMap((request) => request["messages"] as ControlObject[]);
+      // The last request carries the whole turn's history, so a result is counted once even when a
+      // turn-end controller kept the turn going for another request.
+      const messages = (sent.at(-1)?.["messages"] ?? []) as ControlObject[];
       const results = messages
         .flatMap((message) =>
           Array.isArray(message["content"]) ? message["content"].map(object) : [],
@@ -294,6 +309,7 @@ async function fixture(extensionLoop = false) {
       if (!record) throw new Error(`Missing installed command ${name}`);
       reviewing = name === "plan-review";
       readNext = reviewing;
+      reviewReplies = 0;
       const before = requests.length,
         invoked = invokes.mock.results.length;
       expect(
@@ -306,7 +322,8 @@ async function fixture(extensionLoop = false) {
           arguments: text === undefined ? null : { text },
         }),
       ).toMatchObject({ status: "admitted" });
-      expect(await invokes.mock.results[invoked]?.value).toMatchObject({ status: "completed" });
+      const outcome = await invokes.mock.results[invoked]?.value;
+      expect(outcome, JSON.stringify(outcome)).toMatchObject({ status: "completed" });
       const sent = requests.slice(before);
       const toolCalls = sent
         .flatMap((request) => request["messages"] as ControlObject[])
@@ -326,6 +343,7 @@ async function fixture(extensionLoop = false) {
       return {
         modelRequests: sent.length,
         toolCalls: new Set(toolCalls.map((block) => block["tool_use_id"])).size,
+        handlers: invokes.mock.calls.slice(invoked).map((call) => call[2].id),
       };
     },
     async close() {
@@ -632,7 +650,8 @@ it("installed official workflows disclose measured active and inactive marginal 
       expect(active.modelRequests - bare.modelRequests, id).toBe(0);
       expect(active.toolCalls - bare.toolCalls, id).toBe(0);
       // Reducer, plan, memory (recall) and goal have request hooks: they answer each request, even
-      // idle; goal also answers the turn-end controller, adding no request or tool call.
+      // idle; goal and plan (10b7efd85) also answer the turn-end controller, adding no request or
+      // tool call.
       expect(active.handlers).toEqual(
         id === "reducer"
           ? ["reduce"]
@@ -650,20 +669,25 @@ it("installed official workflows disclose measured active and inactive marginal 
                     "plan-before-tool",
                     "plan-before-model",
                     "plan-before-model",
+                    "plan-settle",
                   ]
                 : [],
       );
       const commands: Record<string, { modelRequests: number; toolCalls: number }> = {};
-      if (id === "goal") commands["goal"] = await f.command("goal", "Measured goal");
+      const count = async (name: string, text?: string) => {
+        const { modelRequests, toolCalls } = await f.command(name, text);
+        return { modelRequests, toolCalls };
+      };
+      if (id === "goal") commands["goal"] = await count("goal", "Measured goal");
       if (id === "plan") {
-        commands["plan"] = await f.command("plan", "Measured plan");
-        commands["checklist"] = await f.command("plan", "checklist Measured checklist");
-        commands["review"] = await f.command("plan-review", "review.txt");
+        commands["plan"] = await count("plan", "Measured plan");
+        commands["checklist"] = await count("plan", "checklist Measured checklist");
+        commands["review"] = await count("plan-review", "review.txt");
       }
       if (id === "subagents")
-        commands["delegate"] = await f.command("delegate", "review Measured task");
-      if (id === "memory") commands["memory-list"] = await f.command("memory-list");
-      if (id === "notifications") commands["notifications"] = await f.command("notifications");
+        commands["delegate"] = await count("delegate", "review Measured task");
+      if (id === "memory") commands["memory-list"] = await count("memory-list");
+      if (id === "notifications") commands["notifications"] = await count("notifications");
       const expectedCommands: Record<
         string,
         Record<string, { modelRequests: number; toolCalls: number }>
@@ -708,6 +732,31 @@ it("installed official workflows disclose measured active and inactive marginal 
       JSON.stringify({ evidence: "official-workflow-marginal-calls", measurements: evidence }) +
         "\n",
     );
+  } finally {
+    await f.close();
+  }
+}, 60_000);
+
+it("a turn a package submits is never kept going by a turn-end controller; the user's turn is", async () => {
+  const f = await fixture();
+  try {
+    await f.install(resolve(".cache/catalog/sypi-goal-0.1.0.tgz"));
+    await f.install(resolve(".cache/catalog/sypi-plan-0.1.0.tgz"));
+    await f.command("goal", "Ship the review");
+    await f.command("plan", "Plan the review");
+    // Planning without a plan: the user's turn is sent back once (10b7efd85), and both packages'
+    // controllers are asked.
+    const user = await f.turn();
+    expect(user.modelRequests).toBe(3);
+    expect(user.handlers).toEqual(expect.arrayContaining(["goal-settle", "plan-settle"]));
+    await f.command("plan", "checklist Ship the review");
+    // The review's own turn binds the request hooks but no controller from either package, so its
+    // reply reaches the command unchanged.
+    const review = await f.command("plan-review", "review.txt");
+    expect(review).toMatchObject({ modelRequests: 2, toolCalls: 1 });
+    expect(review.handlers).toContain("plan-before-model");
+    expect(review.handlers).not.toContain("plan-settle");
+    expect(review.handlers).not.toContain("goal-settle");
   } finally {
     await f.close();
   }

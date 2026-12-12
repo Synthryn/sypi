@@ -102,6 +102,7 @@ export function bindRequestTransforms(
   admitted: Admitted,
   dispatcher: PluginCommandDispatcher,
   events?: Pick<PluginEventPublisher, "idle">,
+  settles = true,
 ): void {
   const runId = admitted.execution.runId;
   const selected: Record<Phase, Binding[]> = {
@@ -188,8 +189,10 @@ export function bindRequestTransforms(
       return outcome.output;
     },
   });
-  // A child run never settles on a plugin's say-so: only the user's own turn can be kept going.
-  if (runScopeOf(admitted).kind === "root" && controllers.length > 0) {
+  // A child run never settles on a plugin's say-so: only the user's own turn can be kept going. A
+  // turn a package submitted is not the user's either: the package awaits its answer, and a nudge
+  // from any plugin would replace the reply it reads.
+  if (settles && runScopeOf(admitted).kind === "root" && controllers.length > 0) {
     settlers.set(
       admitted,
       controllers.map((binding) => invoke(binding, "settle")),

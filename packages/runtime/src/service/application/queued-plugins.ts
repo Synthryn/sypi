@@ -137,7 +137,13 @@ export function installQueuedPlugins(ctx: RuntimeContext): void {
           return original !== undefined && !original.expired && original.isCurrent();
         });
       }
-      if (route) bindRequestTransforms(admitted, route.dispatcher, route.events);
+      if (route)
+        bindRequestTransforms(
+          admitted,
+          route.dispatcher,
+          route.events,
+          !ctx.packageSubmissions.has(admitted.admission.scope.submissionId),
+        );
       const pluginTools =
         route && admitted.customization
           ? selectPluginTools({
