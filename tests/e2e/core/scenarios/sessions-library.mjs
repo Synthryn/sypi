@@ -71,8 +71,12 @@ export default [
       const first = await ready(t);
       await sendAndWait(first, FIRST);
       await command(first, "/resume");
-      await first.waitFor(FIRST, { timeoutMs: 15000 });
+      // FIRST is in the transcript already; the library's search field says it opened. Until the
+      // command clears the draft, Esc and Ctrl+C belong to the composer ("/resume" is cleared, not quit).
+      await first.waitFor("Search sessions", { timeoutMs: 15000 });
+      await first.waitFor(/○\s+plan the release/u, { timeoutMs: 15000 });
       await first.press("Esc");
+      await first.waitGone("Search sessions", { timeoutMs: 5000 });
       await first.quit();
       const second = await ready(t);
       await command(second, "/resume");

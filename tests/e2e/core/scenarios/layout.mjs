@@ -270,9 +270,10 @@ export default [
       });
       await t.step("another modal opens at a standard size and Esc closes it", async () => {
         await slash(app, "/mcp");
-        await app.waitFor("MCP servers");
+        // "MCP servers" is also the slash menu's row for /mcp: only the dialog says "Add server".
+        await app.waitFor("Add server");
         await app.press("Esc");
-        await app.waitGone("MCP servers");
+        await app.waitGone("Add server");
         await app.waitFor("Message SyPi");
       });
     },

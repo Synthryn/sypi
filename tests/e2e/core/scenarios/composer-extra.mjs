@@ -589,16 +589,12 @@ export default [
       const before = (await app.screen()).text.join("\n");
       await command(app, "/effort");
       await t.step("something visible appears", async () => {
-        await app.expectStable(undefined, { ms: 500 });
-        const after = (await app.screen()).text.join("\n");
-        const added = after
-          .split("\n")
-          .filter((line) => !before.includes(line))
-          .join("\n");
-        expect(
-          /effort|reasoning|think|low|medium|high|not supported|no reasoning/iu.test(added),
-          `/effort changed nothing visible. New rows:\n${added}`,
-        );
+        const added = (screen) => screen.text.filter((line) => !before.includes(line)).join("\n");
+        const FEEDBACK = /effort|reasoning|think|low|medium|high|not supported|no reasoning/iu;
+        // The typed command and its menu row say "effort" too: the answer counts once they are gone.
+        await app.waitGone("/effort", { timeoutMs: 5000 });
+        // The picker opens once the runtime has answered; a quiet screen is not the answer.
+        await app.waitFor((screen) => FEEDBACK.test(added(screen)), { timeoutMs: 5000 });
       });
     },
   },
