@@ -112,6 +112,27 @@ describe("typing while a session-switching command is pending", () => {
     }
   });
 
+  it("a message sent before switching away is gone from its own composer on return", async () => {
+    const m = await mount();
+    try {
+      m.client.switchSession("a");
+      const { release, sentTo } = holdSend(m);
+      await m.view.user.keyboard("hello{Enter}");
+      m.client.switchSession("b");
+      await m.settle();
+      await m.view.user.keyboard("other");
+      release();
+      await m.settle();
+      m.client.switchSession("a");
+      await m.settle();
+      expect(sentTo).toEqual([["hello", "a"]]);
+      expect(selectDraft(m.client.get(), "a")).toBe("");
+      expect(selectDraft(m.client.get(), "b")).toBe("other");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
   it("two Enters queued across two switches are each sent once, and nothing is carried twice", async () => {
     const m = await mount();
     try {

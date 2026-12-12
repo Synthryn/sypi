@@ -110,12 +110,12 @@ export function Composer(props: ComposerProps): ReactElement {
   const selected = Math.min(picked, Math.max(0, matches.length - 1));
   const completionRows = useCompletionRows();
   const first = Math.max(0, selected - (completionRows - 1));
-  const setDraft = (value: string): void => {
+  const setDraft = (value: string, target = shownSession(client, sessionId)): void => {
     setPicked(0);
     setDismissedFor(undefined); // Esc hides the menu for that text only; any edit reopens it
     setNotice(undefined);
     // A key can reach the stand-in render after the attach moved its draft to the real session.
-    client.setDraft(shownSession(client, sessionId), value);
+    client.setDraft(target, value);
   };
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
@@ -208,9 +208,10 @@ export function Composer(props: ComposerProps): ReactElement {
     remembered.pastes = [];
     // An action that put new text in the composer (a prompt template, say) keeps it there.
     const replaced = selectDraft(client.get(), shownSession(client, sessionId));
-    const unchanged = command === undefined ? sent : "";
-    cursor.current = replaced === unchanged ? 0 : replaced.length;
-    if (replaced === sent) setDraft("");
+    cursor.current = replaced === (command === undefined ? sent : "") ? 0 : replaced.length;
+    // Sent text leaves the session it was sent from, even if another one is shown by now.
+    const from = selectDraft(client.get(), id) === sent ? id : shownSession(client, sessionId);
+    if (selectDraft(client.get(), from) === sent) setDraft("", from);
     enterVimStart(context.app, app);
     // A command's own words about what it did (`/effort` naming the level) outlast its text.
     if (said !== undefined) setNotice(said);
