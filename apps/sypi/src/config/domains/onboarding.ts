@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, renamesWord, textSetting, type SettingDefinition } from "../registry.ts";
 import { ONBOARDING_PROFILE_SETTINGS, onboardingProfileText } from "./onboarding-profile.ts";
 import { onboardingBundleCompact, onboardingBundleWide } from "./bundles.ts";
 import {
@@ -15,8 +15,10 @@ const ui = (group: string, label: string) => ({
   group,
   label,
 });
-const STEP_IDS = "welcome|starter|import|provider|grants|bundles|theme|keys|done";
-const IDS = new RegExp(`^(\\s*(${STEP_IDS})\\s*(,\\s*(${STEP_IDS})\\s*)*)?$`, "u");
+/** `grants` is the word configs saved before it became `permissions`; it is read, never shown. */
+const STEP_IDS = "welcome|starter|import|provider|permissions|bundles|theme|keys|done";
+const READ_IDS = `${STEP_IDS}|grants`;
+const IDS = new RegExp(`^(\\s*(${READ_IDS})\\s*(,\\s*(${READ_IDS})\\s*)*)?$`, "u");
 const ACTIONS = /^(\s*[a-z][A-Za-z0-9.-]*\s*([,;]\s*[a-z][A-Za-z0-9.-]*\s*)*)?$/u;
 
 export const onboardingDone = boolSetting({
@@ -27,15 +29,19 @@ export const onboardingDone = boolSetting({
     "The first-run flow was finished or skipped. It is not shown again once true; the palette can run it again.",
   ui: ui("Onboarding", "Onboarding done"),
 });
-const onboardingSteps = textSetting({
-  id: "onboarding.steps",
-  default: "welcome,starter,import,provider,grants,bundles,theme,keys,done",
-  empty: true,
-  pattern: IDS,
-  expect: `a comma-separated list of steps: ${STEP_IDS.replaceAll("|", ", ")}`,
-  description: "Steps of the onboarding flow, in order; a step left out is not shown.",
-  ui: ui("Onboarding", "Steps"),
-});
+const onboardingSteps = renamesWord(
+  textSetting({
+    id: "onboarding.steps",
+    default: "welcome,starter,import,provider,permissions,bundles,theme,keys,done",
+    empty: true,
+    pattern: IDS,
+    expect: `a comma-separated list of steps: ${STEP_IDS.replaceAll("|", ", ")}`,
+    description: "Steps of the onboarding flow, in order; a step left out is not shown.",
+    ui: ui("Onboarding", "Steps"),
+  }),
+  "grants",
+  "permissions",
+);
 const onboardingThemes = textSetting({
   id: "onboarding.themes",
   default:
@@ -314,7 +320,8 @@ export function onboardingConfig(
 ): OnboardingConfig {
   return {
     done: get(onboardingDone),
-    steps: list(get(onboardingSteps)),
+    // The flow and its text settings (`onboarding.grantsTitle`…) still key that step as `grants`.
+    steps: list(get(onboardingSteps)).map((id) => (id === "permissions" ? "grants" : id)),
     themes: list(get(onboardingThemes)),
     starters: list(get(onboardingStarters)),
     keyActions: get(onboardingKeyActions)

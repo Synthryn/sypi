@@ -112,6 +112,26 @@ export const appliesWhen = <T>(
   applies: Applies,
 ): SettingDefinition<T> => ({ ...definition, applies });
 
+/**
+ * Accepts a list word the setting used to show, `from`, and loads it as `to`, so a config saved
+ * before a rename keeps working and is written back with the new word. Name only `to` in the default
+ * and the format hint.
+ */
+export const renamesWord = (
+  definition: SettingDefinition<string>,
+  from: string,
+  to: string,
+): SettingDefinition<string> => {
+  const word = new RegExp(`\\b${from}\\b`, "gu");
+  return {
+    ...definition,
+    parse: (value) => {
+      const checked = definition.parse(value);
+      return "error" in checked ? checked : { value: checked.value.replace(word, to) };
+    },
+  };
+};
+
 /** Gives the setting a list or table editor in place of the text editor. */
 export const withEditor = <T>(
   definition: SettingDefinition<T>,
