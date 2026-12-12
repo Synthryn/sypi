@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  createToastHub,
+  gateToasts,
+  type ToastRequest,
+} from "../../../../../apps/sypi/src/features/toasts/hub.ts";
 import { inMemoryModels } from "../../../../../apps/sypi/src/runtime/models-memory.ts";
 import { account, entry, mountModels, provider } from "./harness.tsx";
 
@@ -71,9 +76,14 @@ describe("catalog hint in the model picker", () => {
   it("turns the catalogs on with the recommended sources and lists again", async () => {
     const { m, src } = await open();
     const listed = vi.spyOn(src, "models");
+    const hub = createToastHub(m.app, () => m.config.get().toasts);
+    const said: ToastRequest[] = [];
+    gateToasts(m.app, (request) => (said.push(request), "show"));
     await m.keys("{Alt>}l{/Alt}");
+    hub.dispose();
     expect(m.sourceWrites).toEqual([["provider", "models.dev", "pi.dev", "openrouter"]]);
     expect(listed).toHaveBeenCalled();
+    expect(said.map((request) => request.text)).toEqual(["Public model catalogs are on."]);
     expect(m.frame()).not.toContain("Turn on catalogs");
   });
 

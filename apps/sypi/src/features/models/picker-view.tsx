@@ -16,16 +16,20 @@ import { ROLE_LABEL } from "../../config/domains/model-roles.ts";
 
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { Picker } from "./picker.ts";
+import type { ActionResult } from "../../actions/registry.ts";
 import { fill } from "../../text/template.ts";
 
 /** The model picker: a searchable list, then a reasoning level for a model that takes one. */
 export function PickerView({
   picker,
   signIn,
+  said,
 }: {
   readonly picker: Picker;
   /** Opens the sign-in for the provider entry `id`. */
   readonly signIn: (id: string) => void;
+  /** Tells the user what a picker key did (turning the catalogs on). */
+  readonly said: (result: ActionResult) => void;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const text = config.models;
@@ -142,7 +146,8 @@ export function PickerView({
   }): boolean => {
     if (!catalogs) return false;
     const [turnOn, hide] = parseHints(text.catalogHintKeys).map(([key]) => key);
-    if (turnOn !== undefined && matchesChord(event, turnOn)) void picker.turnOnCatalogs();
+    if (turnOn !== undefined && matchesChord(event, turnOn))
+      void picker.turnOnCatalogs().then(said);
     else if (hide !== undefined && matchesChord(event, hide)) picker.dismissCatalogHint();
     else return false;
     return true;

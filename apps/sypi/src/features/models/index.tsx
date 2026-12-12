@@ -110,6 +110,14 @@ export function modelsFeature(deps: {
             <PickerView
               picker={picker}
               signIn={(id) => void login.open({ provider: id, done: () => void picker.open() })}
+              said={(result) =>
+                showToast(
+                  app,
+                  result.ok
+                    ? { tone: "success", text: result.message ?? "" }
+                    : { tone: "danger", text: result.reason },
+                )
+              }
             />
             <LoginView login={login} />
           </>
