@@ -1,4 +1,4 @@
-import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import type {
   CommandAction,
@@ -56,7 +56,6 @@ export function actionForCall(call: CommandToolCall, workspaceRoot: string): Cal
     const executable = canonicalExecutable(call.executable);
     if (typeof executable !== "string")
       return { status: "refused", detail: `The executable ${executable.why}.` };
-    accessSync(executable, fsConstants.X_OK);
     const cwd = commandCwd(call.cwd, workspaceRoot);
     if (typeof cwd !== "string") return cwd;
     return {

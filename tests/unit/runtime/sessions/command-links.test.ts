@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -20,6 +28,7 @@ const profileId = "profile-command-links";
 
 let temporary = "";
 let journal: OpenJournal | undefined;
+let journals = 0;
 afterEach(async () => {
   await journal?.close();
   journal = undefined;
@@ -32,6 +41,8 @@ function workspaceWithLinks() {
   const bin = join(temporary, "bin");
   mkdirSync(workspace);
   mkdirSync(bin);
+  const plain = join(bin, "plain");
+  writeFileSync(plain, "#!/bin/sh\necho ran > effect.txt\n", { mode: 0o644 });
   const link = (name: string, target: string) => {
     symlinkSync(target, join(bin, name));
     return join(bin, name);
@@ -42,6 +53,8 @@ function workspaceWithLinks() {
     shLink: link("sh-link", sh),
     missingLink: link("missing-link", join(temporary, "gone")),
     directoryLink: link("directory-link", workspace),
+    plain,
+    plainLink: link("plain-link", plain),
   };
 }
 
@@ -55,7 +68,7 @@ function owner(workspace: string, grants: NonNullable<RuntimeCommandPolicy["gran
 
 /** Runs one model command call through `commands`, approving and recording any question. */
 async function call(commands: RuntimeCommandExecutionOwner, workspace: string, executable: string) {
-  const opened = await openJournal(join(temporary, "journal.sqlite"));
+  const opened = await openJournal(join(temporary, `journal-${++journals}.sqlite`));
   journal = opened;
   const profiles = new ProfileDraftCatalog({
     profiles: new Map([
@@ -173,4 +186,29 @@ it("a grant reached through one link does not allow another program reached thro
   expect(result.status).toBe("denied");
   expect(prompts).toEqual([]);
   expect(ran).toBe(false);
+});
+
+it("a grant naming a file nobody may run, directly or through a link, stops the start with the reason", () => {
+  const { workspace, plain, plainLink } = workspaceWithLinks();
+  for (const executable of [plain, plainLink])
+    expect(() => owner(workspace, [{ id: "x", executable, directory: "." }])).toThrow(
+      `command executable ${executable} is not executable`,
+    );
+});
+
+it("a model call to a file nobody may run, directly or through a link, is refused unasked with the reason", async () => {
+  const { workspace, plain, plainLink } = workspaceWithLinks();
+  const commands = owner(workspace, [{ id: "node", executable: node, directory: "." }]);
+  for (const executable of [plain, plainLink]) {
+    const { result, prompts, ran } = await call(commands, workspace, executable);
+    expect(result).toEqual({
+      status: "denied",
+      reason: "policy",
+      detail: `The executable ${executable} is not executable.`,
+    });
+    expect(prompts).toEqual([]);
+    expect(ran).toBe(false);
+    await journal?.close();
+    journal = undefined;
+  }
 });

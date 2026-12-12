@@ -318,6 +318,11 @@ export function canonicalExecutable(executable: string): string | { readonly why
     return { why: `${executable} does not exist` };
   }
   if (!statSync(resolved).isFile()) return { why: `${executable} is not a file` };
+  try {
+    accessSync(resolved, fsConstants.X_OK);
+  } catch {
+    return { why: `${executable} is not executable` };
+  }
   return resolved;
 }
 
@@ -342,7 +347,6 @@ export function captureGrants(value: unknown, workspaceRoot: string): readonly C
     if (!isAbsolute(executable)) throw new TypeError("command executable must be absolute");
     const resolved = canonicalExecutable(executable);
     if (typeof resolved !== "string") throw new TypeError(`command executable ${resolved.why}`);
-    accessSync(resolved, fsConstants.X_OK);
     const directory = checkedRelativePath(entry["directory"], "command grant directory");
     const resolvedDirectory = realpathSync(resolve(workspaceRoot, directory));
     if (
