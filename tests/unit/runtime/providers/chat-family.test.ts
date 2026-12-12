@@ -23,6 +23,7 @@ import {
 // Synthetic fixtures in each host's documented response shapes. Every route here is `offline-tested`.
 const EXPECTED_IDS = [
   "xai",
+  "xai-oauth",
   "deepseek",
   "groq",
   "cerebras",
@@ -238,6 +239,11 @@ describe("chat provider registry", () => {
     expect(CHAT_PROVIDERS.length).toBeGreaterThan(0);
     expect(CHAT_PROVIDERS.every((provider) => provider.status === "offline-tested")).toBe(true);
     expect(chatProvider("xai")?.endpoint).toBe("https://api.x.ai/v1/chat/completions");
+    expect(chatProvider("xai-oauth")).toMatchObject({
+      endpoint: "https://api.x.ai/v1/chat/completions",
+      login: "device-code",
+      auth: { envKeys: ["XAI_OAUTH_TOKEN"], key: "required" },
+    });
     expect(chatProvider("nope")).toBeUndefined();
   });
 
@@ -256,7 +262,7 @@ describe("chat provider registry", () => {
     const keyless = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none");
     expect(keyless.length).toBeGreaterThan(0);
     for (const provider of keyless) expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(60);
+    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(61);
   });
 });
 
