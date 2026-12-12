@@ -163,7 +163,20 @@ it("installed memory tools traverse application consent, isolate profiles and re
                 },
                 { type: "content_block_stop", index: 0 },
               ]
-            : []),
+            : // A reply with words, so the empty-reply nudge (0a713cf87) does not ask again.
+              [
+                {
+                  type: "content_block_start",
+                  index: 0,
+                  content_block: { type: "text", text: "" },
+                },
+                {
+                  type: "content_block_delta",
+                  index: 0,
+                  delta: { type: "text_delta", text: "Done." },
+                },
+                { type: "content_block_stop", index: 0 },
+              ]),
           {
             type: "message_delta",
             delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null },
