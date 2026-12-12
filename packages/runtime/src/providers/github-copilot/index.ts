@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import type { DeviceFlow } from "../_shared/device-flow.ts";
 
 /** Identity the Copilot API expects on every request; chat traffic uses the chat surface id. */
@@ -31,10 +31,8 @@ export const githubCopilotProvider = defineChatProvider({
   auth: { envKeys: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"], key: "required" },
   login: "device-code",
   headers: () => COPILOT_HEADERS,
-  models: [
-    builtInModel("gpt-4.1", { name: "GPT-4.1" }),
-    builtInModel("claude-sonnet-4.5", { name: "Claude Sonnet 4.5" }),
-  ],
+  defaultModel: "gpt-4.1",
+  catalogs: { openrouter: null },
   quirks: [
     "sign in with the device code, or paste a GitHub token that holds a Copilot seat",
     "individual github.com accounts only; Enterprise hosts need their own API address and are not registered",

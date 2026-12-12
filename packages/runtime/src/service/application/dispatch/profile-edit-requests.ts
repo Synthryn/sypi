@@ -119,6 +119,7 @@ export async function handleProfileEditRequest(
           providerFamily(binding),
           binding.selection.model,
           params["controls"] ?? {},
+          binding.modelReasoning?.(binding.selection.model),
         );
         withModelControls(binding, controls);
       } catch {

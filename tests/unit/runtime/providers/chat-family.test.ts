@@ -103,7 +103,7 @@ function optionsOf(descriptor: ChatProviderDescriptor): ChatCompletionsOptions {
 }
 const keyOf = (descriptor: ChatProviderDescriptor) =>
   descriptor.auth.key !== "required" ? "" : `synthetic-${descriptor.id}-key-0123`;
-const modelOf = (descriptor: ChatProviderDescriptor) => descriptor.models[0]?.id ?? "";
+const modelOf = (descriptor: ChatProviderDescriptor) => descriptor.defaultModel;
 function bodyOf(descriptor: ChatProviderDescriptor): ControlObject {
   return {
     messages: [{ role: "user", content: "Read the note." }],
@@ -460,7 +460,7 @@ describe("model listings", () => {
         keyOf(descriptor) === "" ? null : `Bearer ${keyOf(descriptor)}`,
       );
       expect(models).toHaveLength(1);
-      expect(models[0]).toMatchObject({
+      expect(models?.[0]).toMatchObject({
         id: modelOf(descriptor),
         contextWindow: 8192,
         source: "provider-list",
@@ -468,21 +468,18 @@ describe("model listings", () => {
     },
   );
 
-  it.each(CHAT_PROVIDERS)(
-    "$id falls back to built-in defaults when the listing fails",
-    async (descriptor) => {
-      for (const response of [
-        () => new Response("x", { status: 503 }),
-        () => Response.json({ nope: 1 }),
-      ]) {
-        const { fetcher } = recorder(response);
-        const models = await listChatProviderModels(descriptor, keyOf(descriptor), fetcher);
-        expect(models).toBe(descriptor.models);
-      }
-    },
-  );
+  it.each(CHAT_PROVIDERS)("$id reports no listing when it fails", async (descriptor) => {
+    for (const response of [
+      () => new Response("x", { status: 503 }),
+      () => Response.json({ nope: 1 }),
+    ]) {
+      const { fetcher } = recorder(response);
+      const models = await listChatProviderModels(descriptor, keyOf(descriptor), fetcher);
+      expect(models).toBeUndefined();
+    }
+  });
 
-  it("does not hide a rejected credential behind the built-in defaults", async () => {
+  it("does not hide a rejected credential behind the default model", async () => {
     const descriptor = byId("groq");
     const { fetcher } = recorder(() => new Response("{}", { status: 401 }));
     await expect(listChatProviderModels(descriptor, "k", fetcher)).rejects.toBeInstanceOf(
@@ -735,8 +732,7 @@ describe("regional and plan providers", () => {
   it("ClinePass asks for the OpenAI answer shape and keeps the host's prefixed model ids", () => {
     const cline = byId("cline-pass");
     expect(cline.headers?.("acct")).toEqual({ "x-response-format": "openai" });
-    expect(cline.models.length).toBeGreaterThan(0);
-    expect(cline.models.every((model) => model.id.startsWith("cline-pass/"))).toBe(true);
+    expect(cline.defaultModel.startsWith("cline-pass/")).toBe(true);
     expect(cline.modelsUrl).toBeNull();
   });
 });

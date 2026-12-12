@@ -61,7 +61,10 @@ export interface NativeProviderDescriptor extends ModelListing {
   readonly login?: LoginMethod;
 }
 
-type NativeInput = Pick<NativeProviderDescriptor, "id" | "label" | "wire" | "endpoint" | "models"> &
+type NativeInput = Pick<
+  NativeProviderDescriptor,
+  "id" | "label" | "wire" | "endpoint" | "defaultModel"
+> &
   Pick<NativeProviderDescriptor, "auth"> &
   Partial<
     Pick<
@@ -71,6 +74,8 @@ type NativeInput = Pick<NativeProviderDescriptor, "id" | "label" | "wire" | "end
       | "routeSettings"
       | "options"
       | "requires"
+      | "catalogs"
+      | "declared"
       | "modelsUrl"
       | "modelsHeaders"
       | "parseModels"

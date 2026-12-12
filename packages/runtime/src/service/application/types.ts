@@ -38,6 +38,7 @@ import type {
   ChatCompletionsOptions,
   ChatCompletionsSelection,
 } from "../../providers/_dialects/chat-completions-request.ts";
+import type { ModelReasoning } from "../../../../protocol/src/model-controls.ts";
 import type { PluginCommandDispatcher } from "../../plugins/dispatch.ts";
 import type { PluginEventPublisher } from "../../plugins/hooks.ts";
 import type { EffectCapability, EffectBackendContext } from "../../plugins/effects.ts";
@@ -74,6 +75,8 @@ interface PrivateRuntimeProviderBase {
   readonly fetcher: typeof fetch;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly contextLimits?: ModelContextLimits;
+  /** What the merged listing says `model` offers; undefined until the account has listed models. */
+  readonly modelReasoning?: (model: string) => ModelReasoning | null | undefined;
   readonly subscriptionUsage?: () => SubscriptionUsage | undefined;
 }
 

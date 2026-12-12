@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 const ENDPOINT = "http://127.0.0.1:1234/v1/chat/completions";
 
@@ -13,7 +13,8 @@ export const lmStudioProvider = defineChatProvider({
     local: { endpoint: ENDPOINT, capabilities: "functions", responseMode: "sse", usage: true },
   },
   auth: { envKeys: [], key: "none" },
-  models: [builtInModel("llama-3-8b", { name: "Llama 3 8B" })],
+  defaultModel: "llama-3-8b",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "loopback only (explicit port and path); requests carry no Authorization header and omit credentials",
     "named tool choice is not used; the final usage chunk is requested with stream_options",

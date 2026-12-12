@@ -20,7 +20,8 @@ function accounts(): ProviderAccounts {
   });
 }
 
-const [first = "", second = ""] = (chatProvider("groq")?.models ?? []).map((model) => model.id);
+const first = chatProvider("groq")?.defaultModel ?? "";
+const second = "openai/gpt-oss-20b";
 const input = { provider: "groq", accountId: "main", model: first, optionsJson: "" };
 
 describe("binding a stored credential to another model", () => {

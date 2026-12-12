@@ -10,7 +10,8 @@ export const azureResponsesProvider = defineNativeProvider({
   options: undefined,
   requires: ["resourceHost"],
   auth: { envKeys: ["AZURE_OPENAI_API_KEY"], key: "required" },
-  models: [],
+  defaultModel: "",
+  catalogs: { "models.dev": "azure", "pi.dev": "azure", openrouter: null },
   quirks: [
     "the model is the deployment name; Azure has no key-scoped model listing, so none is offered",
     "the key goes in the api-key header; an Entra client credential is also accepted",

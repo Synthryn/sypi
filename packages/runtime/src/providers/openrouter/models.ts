@@ -1,7 +1,9 @@
 import { finiteNumber, record } from "../_shared/limit-windows.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { ProviderProbeError, probeJson } from "../_shared/probe.ts";
-import { OPENROUTER_EFFORTS } from "../../../../protocol/src/model-controls.ts";
+
+/** The model a new OpenRouter account starts on; its listing already names every other. */
+export const OPENROUTER_DEFAULT_MODEL = "anthropic/claude-sonnet-4.5";
 
 /** Every model the router serves; needs no key. */
 const MODELS_URL = "https://openrouter.ai/api/v1/models";
@@ -30,29 +32,8 @@ export interface OpenRouterNarrowing {
   readonly models: readonly string[];
 }
 
-const builtIn = (id: string, name: string): ProviderModelInfo => ({
-  id,
-  name,
-  contextWindow: null,
-  maxOutputTokens: null,
-  tools: true,
-  vision: null,
-  reasoning: { efforts: OPENROUTER_EFFORTS, thinking: [] },
-  pricing: null,
-  source: "built-in",
-});
-
-/** What the picker offers while the router's listing cannot be fetched. */
-export const OPENROUTER_BUILT_IN_MODELS: readonly ProviderModelInfo[] = [
-  builtIn("anthropic/claude-sonnet-4.5", "Anthropic: Claude Sonnet 4.5"),
-  builtIn("anthropic/claude-opus-4.5", "Anthropic: Claude Opus 4.5"),
-  builtIn("anthropic/claude-haiku-4.5", "Anthropic: Claude Haiku 4.5"),
-  builtIn("openai/gpt-5.2", "OpenAI: GPT-5.2"),
-  builtIn("openai/gpt-5-mini", "OpenAI: GPT-5 Mini"),
-  builtIn("google/gemini-3.8-flash", "Google: Gemini 3.8 Flash"),
-  builtIn("deepseek/deepseek-v4.1-flash", "DeepSeek: DeepSeek V4.1 Flash"),
-  builtIn("z-ai/glm-5.4", "Z.ai: GLM 5.4"),
-];
+/** The effort levels a router model that takes `reasoning` is offered. */
+const OPENROUTER_EFFORTS: readonly string[] = ["minimal", "low", "medium", "high"];
 
 const LISTING_TTL_MS = 10 * 60 * 1000;
 /** Failures that are the person's to fix; anything else falls back to a listing they can use. */
@@ -95,7 +76,7 @@ export class OpenRouterListings {
       const error: unknown = listed.reason;
       if (!(error instanceof ProviderProbeError) || SURFACED_FAILURES.includes(error.kind))
         throw error;
-      return [...(cached?.models ?? OPENROUTER_BUILT_IN_MODELS)];
+      return [...(cached?.models ?? [])];
     }
     const models = listed.value;
     this.listings.set(accountId, { at: Date.now(), models: [...models] });

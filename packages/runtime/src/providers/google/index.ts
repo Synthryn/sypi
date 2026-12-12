@@ -1,16 +1,5 @@
-import { builtInModel } from "../_shared/chat-provider.ts";
 import { defineNativeProvider } from "../_shared/native-provider.ts";
-import { reasoningLevels } from "../_shared/model-info.ts";
 import { parseGeminiModels } from "./models.ts";
-
-const gemini = (id: string, name: string) =>
-  builtInModel(id, {
-    name,
-    contextWindow: 1_048_576,
-    maxOutputTokens: 65_536,
-    vision: true,
-    reasoning: reasoningLevels("generate-content", id),
-  });
 
 /** The Gemini API with a pasted key. */
 export const googleGeminiProvider = defineNativeProvider({
@@ -25,10 +14,8 @@ export const googleGeminiProvider = defineNativeProvider({
     key: "required",
     header: "x-goog-api-key",
   },
-  models: [
-    gemini("gemini-2.5-pro", "Gemini 2.5 Pro"),
-    gemini("gemini-2.5-flash", "Gemini 2.5 Flash"),
-  ],
+  defaultModel: "gemini-2.5-pro",
+  catalogs: { "models.dev": "google", "pi.dev": "google", openrouter: "google" },
   quirks: [
     "the key goes in x-goog-api-key, never in the URL",
     "thought signatures on function calls are replayed unchanged",
@@ -45,10 +32,8 @@ export const googleVertexProvider = defineNativeProvider({
     "https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/google/models/{model}:streamGenerateContent",
   requires: ["vertex.project", "vertex.location"],
   auth: { envKeys: [], key: "cloud" },
-  models: [
-    gemini("gemini-2.5-pro", "Gemini 2.5 Pro"),
-    gemini("gemini-2.5-flash", "Gemini 2.5 Flash"),
-  ],
+  defaultModel: "gemini-2.5-pro",
+  catalogs: { "models.dev": "google-vertex", "pi.dev": "google-vertex", openrouter: "google" },
   quirks: [
     "needs a Google Cloud service-account JSON (or an environment/shared-config source) plus the project and location",
     "requests are sent only to the account's own project and location; a global location uses the global host",

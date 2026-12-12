@@ -1,5 +1,4 @@
 import { defineNativeProvider } from "../_shared/native-provider.ts";
-import { ANTHROPIC_BUILT_IN_MODELS } from "../anthropic/models.ts";
 
 /** Cloudflare AI Gateway's Anthropic pass-through for one account and gateway. */
 export const cloudflareAiGatewayProvider = defineNativeProvider({
@@ -16,7 +15,12 @@ export const cloudflareAiGatewayProvider = defineNativeProvider({
   routeSettings: { account: /^[a-f0-9]{32}$/u, gateway: /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u },
   requires: ["account", "gateway"],
   auth: { envKeys: ["CLOUDFLARE_AI_GATEWAY_API_KEY"], key: "required" },
-  models: ANTHROPIC_BUILT_IN_MODELS,
+  defaultModel: "claude-opus-4-6",
+  catalogs: {
+    "models.dev": "cloudflare-ai-gateway",
+    "pi.dev": "cloudflare-ai-gateway",
+    openrouter: null,
+  },
   quirks: [
     "needs the Cloudflare account id and gateway name; they are fixed per account",
     "the key is the Anthropic key the gateway forwards; a gateway-token-only setup is not covered",

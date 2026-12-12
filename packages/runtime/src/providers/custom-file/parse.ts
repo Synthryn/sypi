@@ -1,7 +1,6 @@
 import { isDisplayableProviderModelIdentifier } from "../../../../protocol/src/provider-destination.ts";
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { captureLocalEndpoint } from "../_dialects/chat-completions-options.ts";
-import { builtInModel } from "../_shared/chat-provider.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { CUSTOM_PRESETS } from "./presets.ts";
 
@@ -110,13 +109,17 @@ function model(value: unknown, at: number): ProviderModelInfo {
       );
     price = { input, output: out };
   }
-  return builtInModel(id, {
-    ...(name === undefined ? {} : { name }),
-    ...(context === undefined ? {} : { contextWindow: context }),
-    ...(output === undefined ? {} : { maxOutputTokens: output }),
-    ...(vision === undefined ? {} : { vision }),
+  return {
+    id,
+    name: name ?? id,
+    contextWindow: context ?? null,
+    maxOutputTokens: output ?? null,
+    tools: true,
+    vision: vision ?? null,
+    reasoning: null,
     pricing: price,
-  });
+    source: "provider-list",
+  };
 }
 
 function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEntry {

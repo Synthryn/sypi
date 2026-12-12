@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider, effortLadder } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 export const coreweaveProvider = defineChatProvider({
   id: "coreweave",
@@ -10,13 +10,8 @@ export const coreweaveProvider = defineChatProvider({
   options: null,
   requires: ["team", "project"],
   auth: { envKeys: ["COREWEAVE_API_KEY", "WANDB_API_KEY"], key: "required" },
-  models: [
-    builtInModel("openai/gpt-oss-120b", {
-      name: "GPT-OSS 120B",
-      reasoning: effortLadder("low", "medium", "high"),
-    }),
-    builtInModel("zai-org/GLM-5.1", { name: "GLM-5.1" }),
-  ],
+  defaultModel: "openai/gpt-oss-120b",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "every request and listing carries an OpenAI-Project header of team/project",
     "answers are read as one JSON document (no streaming); reasoning controls are unsupported",

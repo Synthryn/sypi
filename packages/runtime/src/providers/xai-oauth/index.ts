@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider, effortLadder } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import type { DeviceFlow } from "../_shared/device-flow.ts";
 
 const AUTH_HOST = "https://auth.x.ai";
@@ -21,10 +21,8 @@ export const xaiOauthProvider = defineChatProvider({
   options: { service: "xai" },
   auth: { envKeys: ["XAI_OAUTH_TOKEN"], key: "required" },
   login: "device-code",
-  models: [
-    builtInModel("grok-4.6", { name: "Grok 4.6", reasoning: effortLadder("low", "high") }),
-    builtInModel("grok-code-fast-1", { name: "Grok Code Fast 1", contextWindow: 256_000 }),
-  ],
+  defaultModel: "grok-4.6",
+  catalogs: { openrouter: "x-ai" },
   quirks: [
     "the SuperGrok or X Premium+ plan, not the pay-as-you-go xAI API (a separate provider)",
     "sign in with the device code, or paste an xAI access token",

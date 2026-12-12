@@ -4,7 +4,6 @@ import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import {
   contextWindowChoice,
   contextWindowPlan,
-  modelCapabilities,
   validateModelControls,
   chosenTier,
   STANDARD_CONTEXT_WINDOW,
@@ -36,7 +35,12 @@ export function withModelControls(
   raw: unknown,
 ): PrivateRuntimeProvider {
   const family = providerFamily(provider);
-  const controls = validateModelControls(family, provider.selection.model, raw);
+  const controls = validateModelControls(
+    family,
+    provider.selection.model,
+    raw,
+    provider.modelReasoning?.(provider.selection.model),
+  );
   if (Object.keys(controls).length === 0) return provider;
   if (
     provider.kind === "chat-completions" &&
@@ -119,6 +123,13 @@ export function withModelControls(
     }),
   };
 }
+/** Claude 4.6 and later think adaptively: the wire takes no budget for them. */
+function adaptiveThinking(model: string): boolean {
+  const match = /^claude-(?:opus|sonnet|haiku)-(\d+)-(\d{1,2})(?!\d)/.exec(model);
+  if (!match) return false;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major > 4 || (major === 4 && minor >= 6);
+}
 function applyModelControls(
   family: string,
   model: string,
@@ -126,7 +137,7 @@ function applyModelControls(
   body: Record<string, unknown>,
 ): void {
   if (family === "messages" || family === "bedrock-converse") {
-    const adaptive = modelCapabilities(family, model).adaptive;
+    const adaptive = adaptiveThinking(model);
     let thinking: Record<string, unknown> | undefined;
     if (controls.thinking === "off") thinking = { type: "disabled" };
     else if (adaptive) thinking = { type: "adaptive" };
@@ -452,7 +463,7 @@ function requestEdit(
     // OpenAI's reasoning models (the catalog lists their efforts) refuse every sampling field.
     const reasoning =
       service === "openai" &&
-      modelCapabilities(service, provider.selection.model).efforts !== undefined;
+      (provider.modelReasoning?.(provider.selection.model)?.efforts.length ?? 0) > 0;
     const fields: Record<string, unknown> = samplingFields(
       sampling,
       reasoning

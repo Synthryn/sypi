@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 const ENDPOINT = "http://127.0.0.1:8000/v1/chat/completions";
 
@@ -19,7 +19,8 @@ export const vllmProvider = defineChatProvider({
     },
   },
   auth: { envKeys: ["VLLM_API_KEY"], key: "optional" },
-  models: [builtInModel("gpt-oss-20b", { name: "GPT-OSS 20B" })],
+  defaultModel: "gpt-oss-20b",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "loopback only (explicit port and path); a key is optional and sent as a bearer token only when set (servers started with --api-key)",
     "max_model_len from the listing is reported as the context window",

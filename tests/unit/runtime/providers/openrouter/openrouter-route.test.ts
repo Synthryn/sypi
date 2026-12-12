@@ -252,12 +252,12 @@ describe("openrouter catalog", () => {
     expect(accounts.routerListings.narrowing(id)).toBeUndefined();
   });
 
-  it("falls back to bundled Claude and GPT models when the listing cannot be read", async () => {
+  it("falls back to the default model alone when the listing cannot be read", async () => {
     const { accounts } = chatRoute(() => new Response("upstream down", { status: 503 }));
     const id = accounts.auth.store.records()[0]?.id ?? "";
-    const ids = (await accounts.models(id)).map((model) => model.id);
-    expect(ids.some((model) => model.startsWith("anthropic/claude-"))).toBe(true);
-    expect(ids.some((model) => model.startsWith("openai/gpt-"))).toBe(true);
+    const models = await accounts.models(id);
+    expect(models).toHaveLength(1);
+    expect(models[0]?.source).toBe("built-in");
   });
 
   it("still reports a rejected key instead of hiding it behind the bundled list", async () => {

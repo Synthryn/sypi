@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 export const togetherProvider = defineChatProvider({
   id: "together",
@@ -8,11 +8,8 @@ export const togetherProvider = defineChatProvider({
   modelsUrl: "https://api.together.xyz/v1/models",
   options: { service: "together" },
   auth: { envKeys: ["TOGETHER_API_KEY"], key: "required" },
-  models: [
-    builtInModel("moonshotai/Kimi-K2.7-Code", { name: "Kimi K2.7 Code" }),
-    builtInModel("openai/gpt-oss-120b", { name: "GPT-OSS 120B", contextWindow: 131_072 }),
-    builtInModel("deepseek-ai/DeepSeek-V3.1", { name: "DeepSeek V3.1" }),
-  ],
+  defaultModel: "moonshotai/Kimi-K2.7-Code",
+  catalogs: { "models.dev": "togetherai", "pi.dev": "together", openrouter: null },
   quirks: [
     "reasoning fields in chunks, choices or deltas are refused (fail closed)",
     "function tools are sent without strict mode; no stream_options and no reasoning controls",

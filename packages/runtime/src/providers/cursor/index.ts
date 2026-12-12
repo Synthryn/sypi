@@ -1,7 +1,7 @@
 import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { randomUUID } from "node:crypto";
 import { jwtExpiry, type PollLogin, type TokenExchange } from "../_shared/browser-login.ts";
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { errorResponse, startChatStream, type ChatEvent } from "../_shared/chat-sse.ts";
 import {
   ConnectDecoder,
@@ -282,10 +282,8 @@ export const cursorProvider = defineChatProvider({
   options: { service: "cursor" },
   auth: { envKeys: ["CURSOR_API_KEY"], key: "required" },
   login: "browser-poll",
-  models: [
-    builtInModel("composer-2.5", { name: "Composer 2.5" }),
-    builtInModel("claude-sonnet-4-6", { name: "Claude Sonnet 4.6" }),
-  ],
+  defaultModel: "composer-2.5",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "talks Cursor's agent service: protobuf over the Connect protocol on two HTTP/1.1 calls, translated to the chat dialect",
     "signs in by approving in the browser while the client polls; a Cursor access token or API key can also be pasted",

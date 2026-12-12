@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider, effortLadder } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 const ENDPOINT = "http://127.0.0.1:11434/v1/chat/completions";
 
@@ -13,12 +13,8 @@ export const ollamaProvider = defineChatProvider({
     local: { endpoint: ENDPOINT, capabilities: "functions", responseMode: "sse", usage: true },
   },
   auth: { envKeys: [], key: "none" },
-  models: [
-    builtInModel("gpt-oss:20b", {
-      name: "GPT-OSS 20B",
-      reasoning: effortLadder("low", "medium", "high"),
-    }),
-  ],
+  defaultModel: "gpt-oss:20b",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "loopback only (explicit port and path); requests carry no Authorization header and omit credentials",
     "the final usage chunk is requested with stream_options",

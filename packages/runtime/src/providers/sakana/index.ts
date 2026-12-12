@@ -1,5 +1,4 @@
 import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
-import { builtInModel, effortLadder } from "../_shared/chat-provider.ts";
 import { defineNativeProvider } from "../_shared/native-provider.ts";
 
 const OPENAI_RESPONSES = "https://api.openai.com/v1/responses";
@@ -30,20 +29,8 @@ export const sakanaProvider = defineNativeProvider({
   },
   modelsUrl: "https://api.sakana.ai/v1/models",
   auth: { envKeys: ["SAKANA_API_KEY", "FUGU_API_KEY"], key: "required" },
-  models: [
-    builtInModel("fugu", {
-      name: "Fugu",
-      contextWindow: 1_000_000,
-      reasoning: effortLadder("high", "max"),
-      pricing: { input: 0, output: 0 },
-    }),
-    builtInModel("fugu-ultra", {
-      name: "Fugu Ultra",
-      contextWindow: 1_000_000,
-      reasoning: effortLadder("high", "max"),
-      pricing: { input: 5, output: 30 },
-    }),
-  ],
+  defaultModel: "fugu",
+  catalogs: { "pi.dev": null },
   quirks: [
     "the gateway returns no encrypted reasoning: the include request and any replayed encrypted reasoning items are dropped",
     "long reasoning turns stream without keepalives, so no idle timeout applies",

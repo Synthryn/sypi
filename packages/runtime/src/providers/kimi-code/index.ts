@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import type { DeviceFlow } from "../_shared/device-flow.ts";
 
 const AUTH_HOST = "https://auth.kimi.com";
@@ -30,7 +30,12 @@ export const kimiCodeProvider = defineChatProvider({
   auth: { envKeys: ["KIMI_API_KEY"], key: "required" },
   login: "device-code",
   headers: kimiCodeHeaders,
-  models: [builtInModel("kimi-for-coding", { name: "Kimi for Coding" })],
+  defaultModel: "kimi-for-coding",
+  catalogs: {
+    "models.dev": "kimi-code-plan-cn",
+    "pi.dev": "kimi-coding",
+    openrouter: "moonshotai",
+  },
   quirks: [
     "the Kimi Code plan, not the pay-as-you-go Moonshot platform (a separate provider)",
     "sign in with the device code, or paste a Kimi Code API key",

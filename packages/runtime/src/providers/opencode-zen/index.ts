@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 /** Zen's Chat Completions endpoint; its Anthropic, Responses and Gemini routes are not used. */
 export const opencodeZenProvider = defineChatProvider({
@@ -8,7 +8,8 @@ export const opencodeZenProvider = defineChatProvider({
   modelsUrl: "https://opencode.ai/zen/v1/models",
   options: { service: "opencode-zen" },
   auth: { envKeys: ["OPENCODE_API_KEY"], key: "required" },
-  models: [builtInModel("qwen3-coder", { name: "Qwen3 Coder" })],
+  defaultModel: "qwen3-coder",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "only models Zen serves over Chat Completions work here; the others need their own wire and are refused by the host",
     "the listing is authoritative once reachable",

@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider, effortLadder } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { parseFireworksModels } from "../_shared/openai-models.ts";
 
 export const fireworksProvider = defineChatProvider({
@@ -11,15 +11,8 @@ export const fireworksProvider = defineChatProvider({
   parseModels: parseFireworksModels,
   options: { service: "fireworks" },
   auth: { envKeys: ["FIREWORKS_API_KEY"], key: "required" },
-  models: [
-    builtInModel("accounts/fireworks/models/gpt-oss-120b", {
-      name: "GPT-OSS 120B",
-      contextWindow: 131_072,
-      reasoning: effortLadder("low", "medium", "high"),
-    }),
-    builtInModel("accounts/fireworks/models/deepseek-v3p1", { name: "DeepSeek V3.1" }),
-    builtInModel("accounts/fireworks/models/kimi-k2-instruct-0905", { name: "Kimi K2 0905" }),
-  ],
+  defaultModel: "accounts/fireworks/models/gpt-oss-120b",
+  catalogs: { "models.dev": "fireworks-ai", "pi.dev": "fireworks", openrouter: null },
   quirks: [
     "model ids are full accounts/<owner>/models/<id> paths",
     "reasoning_effort and reasoning_history are optional request fields; reasoning streams in reasoning_content",

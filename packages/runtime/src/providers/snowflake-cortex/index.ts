@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { scopedChatHost } from "../_shared/scoped-host.ts";
 
 const PLACEHOLDER = "https://snowflake-cortex.invalid/v1/chat/completions";
@@ -21,10 +21,8 @@ export const snowflakeCortexProvider = defineChatProvider({
   options: { service: "snowflake-cortex" },
   requires: ["route.host"],
   auth: { envKeys: ["SNOWFLAKE_API_TOKEN"], key: "required" },
-  models: [
-    builtInModel("claude-sonnet-4-5", { name: "Claude Sonnet 4.5" }),
-    builtInModel("llama3.3-70b", { name: "Llama 3.3 70B" }),
-  ],
+  defaultModel: "claude-sonnet-4-5",
+  catalogs: { "pi.dev": null, openrouter: null },
   quirks: [
     "needs the account host (route.host, for example myorg-myaccount.snowflakecomputing.com)",
     "the key is a programmatic access token; the models offered depend on the account's region",

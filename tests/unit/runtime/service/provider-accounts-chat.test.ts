@@ -37,7 +37,7 @@ function setup(respond: (seen: Seen) => Response, env: NodeJS.ProcessEnv = {}) {
   return { accounts: new ProviderAccounts(state, workspace, fetcher, undefined, env), seen };
 }
 
-const builtIn = (provider: string) => chatProvider(provider)?.models[0]?.id ?? "";
+const builtIn = (provider: string) => chatProvider(provider)?.defaultModel ?? "";
 const account = (provider: string, model = builtIn(provider), optionsJson = "") => ({
   provider,
   accountId: `${provider}-main`,

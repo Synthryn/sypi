@@ -7,8 +7,10 @@ import {
   withRequestTuning,
 } from "../../../../../packages/runtime/src/providers/_shared/model-controls.ts";
 import {
-  modelCapabilities,
+  dialectReasoning,
+  validateModelControls,
   type ModelControls,
+  type ModelReasoning,
 } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { PrivateRuntimeProvider } from "../../../../../packages/runtime/src/service/application/types.ts";
 import { captureChatCompletionsOptions } from "../../../../../packages/runtime/src/providers/_dialects/chat-completions-options.ts";
@@ -55,8 +57,20 @@ const cases: readonly [string, string, ModelControls, string, unknown][] = [
   ["openrouter", "deepseek/deepseek-v4.1-flash", { effort: "low" }, "reasoning", { effort: "low" }],
   ["openrouter", "z-ai/glm-5.4", { effort: "high" }, "reasoning", { effort: "high" }],
 ];
-function fixture(family: string, model: string, fetcher: typeof fetch): PrivateRuntimeProvider {
+// What a catalog may claim; each dialect keeps only the part it can phrase.
+const OFFERED: ModelReasoning = {
+  efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+  thinking: ["on", "off"],
+  budget: { min: 128, max: 200000 },
+};
+function fixture(
+  family: string,
+  model: string,
+  fetcher: typeof fetch,
+  reasoning?: ModelReasoning,
+): PrivateRuntimeProvider {
   return {
+    ...(reasoning ? { modelReasoning: () => reasoning } : {}),
     kind: ["deepseek", "cerebras", "groq", "moonshot", "fireworks", "local", "openrouter"].includes(
       family,
     )
@@ -84,11 +98,16 @@ function fixture(family: string, model: string, fetcher: typeof fetch): PrivateR
 for (const [family, model, controls, field, expected] of cases) {
   test(`${family} ${model} admits supported controls and rejects forced values before transport`, async () => {
     const requests: Record<string, unknown>[] = [];
-    const provider = fixture(family, model, async (_input, init) => {
-      if (typeof init?.body !== "string") throw new Error("Expected JSON fixture body");
-      requests.push(JSON.parse(init.body) as Record<string, unknown>);
-      return new Response("ok");
-    });
+    const provider = fixture(
+      family,
+      model,
+      async (_input, init) => {
+        if (typeof init?.body !== "string") throw new Error("Expected JSON fixture body");
+        requests.push(JSON.parse(init.body) as Record<string, unknown>);
+        return new Response("ok");
+      },
+      OFFERED,
+    );
     const selected = withModelControls(provider, controls);
     const body =
       selected.kind === "chat-completions"
@@ -143,10 +162,15 @@ test("unknown and unsupported provider families retain defaults but refuse force
 });
 test("thinking budget cannot exceed output or survive explicit off", async () => {
   let sends = 0;
-  const provider = fixture("messages", "claude-sonnet-4-20250514", async () => {
-    sends++;
-    return new Response("ok");
-  });
+  const provider = fixture(
+    "messages",
+    "claude-sonnet-4-20250514",
+    async () => {
+      sends++;
+      return new Response("ok");
+    },
+    { efforts: [], thinking: ["on", "off"], budget: { min: 1024, max: 64000 } },
+  );
   expect(() => withModelControls(provider, { thinking: "off", budget: 2048 })).toThrow(
     /Unsupported/,
   );
@@ -159,18 +183,37 @@ test("thinking budget cannot exceed output or survive explicit off", async () =>
   expect(sends).toBe(0);
 });
 
-test.each([
-  ["claude-opus-4-6-20260101", ["low", "medium", "high", "max"], ["on", "off"]],
-  ["claude-opus-4-7", ["low", "medium", "high", "xhigh", "max"], ["on", "off"]],
-  ["claude-opus-4-5-20251101", ["low", "medium", "high"], ["on", "off"]],
-  ["claude-sonnet-4-5-20250929", [], ["on", "off"]],
-  ["claude-haiku-4-5", [], ["on", "off"]],
-  ["claude-haiku-4-5-20251001", [], ["on", "off"]],
-  ["claude-opus-4-1-20250805", [], ["on", "off"]],
-])("Claude model %s reports its reasoning levels", (model, efforts, thinking) => {
-  const found = modelCapabilities("anthropic", model);
-  expect(found.efforts ?? []).toEqual(efforts);
-  expect(found.thinking).toEqual(thinking);
+test("a catalog's max is neither offered nor accepted on a responses model; a valid effort is", () => {
+  const catalog: ModelReasoning = { efforts: ["low", "high", "max"], thinking: [] };
+  expect(dialectReasoning("responses", catalog)?.efforts).toEqual(["low", "high"]);
+  expect(validateModelControls("responses", "gpt-5", { effort: "high" }, catalog)).toEqual({
+    effort: "high",
+  });
+  expect(() => validateModelControls("responses", "gpt-5", { effort: "max" }, catalog)).toThrow(
+    /Unsupported/,
+  );
+  // The messages dialect can phrase it.
+  expect(validateModelControls("messages", "claude-opus-4-6", { effort: "max" }, catalog)).toEqual({
+    effort: "max",
+  });
+});
+
+test("a model without data accepts no controls but the empty set", () => {
+  for (const reasoning of [undefined, null, { efforts: [], thinking: [] }]) {
+    expect(validateModelControls("responses", "m", {}, reasoning)).toEqual({});
+    expect(() => validateModelControls("responses", "m", { effort: "low" }, reasoning)).toThrow(
+      /Unsupported/,
+    );
+    expect(() => validateModelControls("messages", "m", { thinking: "on" }, reasoning)).toThrow(
+      /Unsupported/,
+    );
+  }
+});
+
+test("a thinking budget is clamped to what the dialect can send", () => {
+  const huge: ModelReasoning = { efforts: [], thinking: ["on"], budget: { min: 1024, max: 1e6 } };
+  expect(dialectReasoning("messages", huge)?.budget).toEqual({ min: 1024, max: 128000 });
+  expect(dialectReasoning("responses", huge)).toBeNull();
 });
 
 /** The body one request leaves with once `tuning` is laid over a provider of this family. */
@@ -190,6 +233,9 @@ async function tuned(
     ...(kind === undefined ? {} : { kind }),
     service: family,
     selection: { model: String(body["model"]) },
+    // The merged listing says these two reason; gpt-4.1 has no data.
+    modelReasoning: (model: string) =>
+      model === "o3" || model === "gpt-5" ? { efforts: ["low", "high"], thinking: [] } : null,
     fetcher,
   } as unknown as PrivateRuntimeProvider;
   await withRequestTuning(provider, tuning).fetcher("https://fixture.invalid", {

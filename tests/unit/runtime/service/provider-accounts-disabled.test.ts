@@ -26,7 +26,7 @@ function setup() {
 const account = (provider: string) => ({
   provider,
   accountId: `${provider}-main`,
-  model: chatProvider(provider)?.models[0]?.id ?? "",
+  model: chatProvider(provider)?.defaultModel ?? "",
   optionsJson: "",
 });
 

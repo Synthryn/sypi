@@ -1,5 +1,5 @@
 import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import type { DeviceFlow } from "../_shared/device-flow.ts";
 import type { CredentialBinding } from "../_shared/credentials.ts";
 import {
@@ -78,10 +78,8 @@ export const githubCopilotEnterpriseProvider = defineChatProvider({
   auth: { envKeys: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"], key: "required" },
   login: "device-code",
   headers: () => COPILOT_HEADERS,
-  models: [
-    builtInModel("gpt-4.1", { name: "GPT-4.1" }),
-    builtInModel("claude-sonnet-4.5", { name: "Claude Sonnet 4.5" }),
-  ],
+  defaultModel: "gpt-4.1",
+  catalogs: { "models.dev": "github-copilot", "pi.dev": "github-copilot", openrouter: null },
   quirks: [
     "for a GitHub Enterprise Cloud or Server instance: set route.domain to its host (for example octo.ghe.com)",
     "requests go to copilot-api.<domain>; the device sign-in runs against <domain> with the Copilot CLI client",

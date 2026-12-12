@@ -65,7 +65,7 @@ async function install(session: RuntimeSession, root: string): Promise<void> {
   if (!done.ok) throw new Error(done.reason);
 }
 
-const GROQ_MODELS = chatProvider("groq")?.models ?? [];
+const GROQ_MODELS = [{ id: chatProvider("groq")?.defaultModel ?? "" }];
 
 it.each([
   [false, 0],

@@ -22,7 +22,7 @@ function setup() {
       : Response.json({ choices: [{ message: { content: "ok" } }] });
   };
   const accounts = new ProviderAccounts(state, workspace, fetcher, undefined, {});
-  const model = chatProvider("groq")?.models[0]?.id ?? "";
+  const model = chatProvider("groq")?.defaultModel ?? "";
   for (const id of ["a", "b"])
     accounts.saveCredential(
       { provider: "groq", accountId: `groq-${id}`, model, optionsJson: "" },

@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { scopedChatHost } from "../_shared/scoped-host.ts";
 
 const PLACEHOLDER = "https://cloudflare-workers-ai.invalid/v1/chat/completions";
@@ -19,10 +19,8 @@ export const cloudflareWorkersAiProvider = defineChatProvider({
   options: { service: "cloudflare-workers-ai" },
   requires: ["route.account"],
   auth: { envKeys: ["CLOUDFLARE_API_TOKEN"], key: "required" },
-  models: [
-    builtInModel("@cf/openai/gpt-oss-120b", { name: "GPT-OSS 120B" }),
-    builtInModel("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { name: "Llama 3.3 70B" }),
-  ],
+  defaultModel: "@cf/openai/gpt-oss-120b",
+  catalogs: { openrouter: null },
   quirks: [
     "needs the 32-character Cloudflare account id (route.account); requests go to api.cloudflare.com/client/v4/accounts/<id>/ai/v1",
     "the key is an API token with Workers AI permission",

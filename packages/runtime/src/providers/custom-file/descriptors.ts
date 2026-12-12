@@ -43,7 +43,8 @@ export function describeCustomProvider(entry: CustomProviderEntry): CustomDescri
         // The address comes from the file alone: an account of this provider can never name another.
         accountOptions: (_route, isKeyed) => ({ options: options(isKeyed), route: {} }),
         auth: { envKeys, key: keyed ? "required" : "none" },
-        models: entry.models,
+        defaultModel: entry.models[0]?.id ?? "",
+        declared: entry.models,
         quirks: QUIRKS,
       }),
     };
@@ -58,7 +59,8 @@ export function describeCustomProvider(entry: CustomProviderEntry): CustomDescri
       endpoint: entry.url,
       route: { from: route.from, to: () => entry.url, keyHeader: route.keyHeader },
       auth: { envKeys, key: "required" },
-      models: entry.models,
+      defaultModel: entry.models[0]?.id ?? "",
+      declared: entry.models,
       quirks: QUIRKS,
     }),
   };

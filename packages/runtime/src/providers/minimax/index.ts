@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 export const minimaxProvider = defineChatProvider({
   id: "minimax",
@@ -7,10 +7,7 @@ export const minimaxProvider = defineChatProvider({
   modelsUrl: "https://api.minimax.io/v1/models",
   options: { service: "minimax" },
   auth: { envKeys: ["MINIMAX_API_KEY"], key: "required" },
-  models: [
-    builtInModel("MiniMax-M3", { name: "MiniMax M3" }),
-    builtInModel("MiniMax-M2", { name: "MiniMax M2" }),
-  ],
+  defaultModel: "MiniMax-M3",
   quirks: [
     "reasoning is not a separate field on this route: a reasoning delta is refused rather than guessed",
     "international endpoint; the China platform uses a different host and is not registered",

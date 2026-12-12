@@ -11,7 +11,7 @@ import {
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
 
-const GROQ_MODEL = chatProvider("groq")?.models[0]?.id ?? "";
+const GROQ_MODEL = chatProvider("groq")?.defaultModel ?? "";
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();

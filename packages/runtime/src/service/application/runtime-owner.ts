@@ -2,7 +2,7 @@ import { deliverChildResult } from "./child-delivery.ts";
 import { randomUUID } from "node:crypto";
 import { SessionHistoryPages } from "../../sessions/history-pages.ts";
 import { bindRequestTransforms } from "../../plugins/request-transforms.ts";
-import { modelCapabilities, type ModelRole } from "../../../../protocol/src/model-controls.ts";
+import { dialectReasoning, type ModelRole } from "../../../../protocol/src/model-controls.ts";
 import {
   providerFamily,
   withModelControls,
@@ -159,9 +159,10 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       role,
       // A pinned effort the role's model no longer takes is left out, not an error for the turn.
       (provider, effort) =>
-        modelCapabilities(providerFamily(provider), provider.selection.model).efforts?.includes(
-          effort,
-        )
+        dialectReasoning(
+          providerFamily(provider),
+          provider.modelReasoning?.(provider.selection.model),
+        )?.efforts.includes(effort)
           ? withModelControls(provider, { effort })
           : provider,
     );

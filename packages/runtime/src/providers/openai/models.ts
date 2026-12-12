@@ -1,9 +1,14 @@
 import { finiteNumber, record } from "../_shared/limit-windows.ts";
-import { reasoningLevels, type ProviderModelInfo } from "../_shared/model-info.ts";
+import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { openaiSubscription } from "./subscription.ts";
 
 /** The plan's model listing requires a client version; this is the version SyPi identifies as. */
 const CODEX_CLIENT_VERSION = "1.0.0";
+export const CODEX_PLAN_MODEL = {
+  defaultModel: "gpt-5.2",
+  catalogs: { "models.dev": "openai", "pi.dev": "openai-codex", openrouter: "openai" },
+} as const;
+
 const MODELS_URL = "https://chatgpt.com/backend-api/codex/models";
 
 export function codexModelsRequest(
@@ -47,8 +52,7 @@ export function parseCodexModels(json: unknown): ProviderModelInfo[] | undefined
       maxOutputTokens: null,
       tools: true,
       vision: Array.isArray(modalities) ? modalities.includes("image") : null,
-      reasoning:
-        levels.length > 0 ? { efforts: levels, thinking: [] } : reasoningLevels("openai-codex", id),
+      reasoning: levels.length > 0 ? { efforts: levels, thinking: [] } : null,
       pricing: null,
       source: "provider-list",
     });

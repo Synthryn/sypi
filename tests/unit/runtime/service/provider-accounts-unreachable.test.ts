@@ -25,7 +25,7 @@ async function sendFailing(failure: () => Error): Promise<unknown> {
     {
       provider: "groq",
       accountId: "groq-a",
-      model: chatProvider("groq")?.models[0]?.id ?? "",
+      model: chatProvider("groq")?.defaultModel ?? "",
       optionsJson: "",
     },
     "sk-key-a-0123456789",

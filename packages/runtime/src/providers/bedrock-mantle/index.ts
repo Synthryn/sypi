@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { scopedChatHost } from "../_shared/scoped-host.ts";
 
 const PLACEHOLDER = "https://bedrock-mantle.invalid/v1/chat/completions";
@@ -22,10 +22,8 @@ export const bedrockMantleProvider = defineChatProvider({
   options: { service: "bedrock-mantle" },
   requires: ["route.region"],
   auth: { envKeys: ["AWS_BEARER_TOKEN_BEDROCK"], key: "required" },
-  models: [
-    builtInModel("openai.gpt-oss-120b", { name: "GPT-OSS 120B" }),
-    builtInModel("openai.gpt-oss-20b", { name: "GPT-OSS 20B" }),
-  ],
+  defaultModel: "openai.gpt-oss-120b",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "needs the AWS region (route.region, for example us-east-1); requests go to bedrock-mantle.<region>.api.aws",
     "the key is a Bedrock API key; IAM roles and SigV4 stay with the Bedrock Converse provider",

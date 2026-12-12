@@ -1,4 +1,5 @@
 import type { ChatCompletionsOptions } from "../_dialects/chat-completions-request.ts";
+import type { CatalogKeys } from "../_catalogs/types.ts";
 import type { ProviderModelInfo } from "./model-info.ts";
 import { parseOpenAiCompatibleModels } from "./openai-models.ts";
 import { ProviderProbeError, probeJson } from "./probe.ts";
@@ -31,8 +32,12 @@ export interface ModelListing {
     /** Header the listing carries the key in; a bearer token when omitted. */
     readonly header?: KeyHeader;
   };
-  /** Built-in defaults, used when no live listing is available. */
-  readonly models: readonly ProviderModelInfo[];
+  /** The one model offered when no listing or catalog names others. */
+  readonly defaultModel: string;
+  /** Provider ids in the third-party catalogs; a missing key is matched by the provider id. */
+  readonly catalogs?: CatalogKeys;
+  /** Models the account's own file declares; offered when the host has no listing. */
+  readonly declared?: readonly ProviderModelInfo[];
 }
 
 /**
@@ -72,30 +77,6 @@ export interface ChatProviderDescriptor extends ModelListing {
   ) => { readonly options: ChatCompletionsOptions; readonly route: Record<string, string> };
 }
 
-export function builtInModel(
-  id: string,
-  extra: Partial<Omit<ProviderModelInfo, "id" | "source">> = {},
-): ProviderModelInfo {
-  return {
-    name: id,
-    contextWindow: null,
-    maxOutputTokens: null,
-    tools: true,
-    vision: null,
-    reasoning: null,
-    pricing: null,
-    ...extra,
-    id,
-    source: "built-in",
-  };
-}
-
-/** Reasoning ladder for models that take an effort level. */
-export const effortLadder = (...efforts: string[]): ProviderModelInfo["reasoning"] => ({
-  efforts,
-  thinking: [],
-});
-
 export function modelsRequest(
   descriptor: ModelListing,
   apiKey: string,
@@ -119,8 +100,8 @@ export function modelsRequest(
 }
 
 /**
- * Live listing, falling back to the built-in defaults when the host has no listing or it is
- * unreachable or malformed. A rejected credential is not hidden: it propagates.
+ * Live listing, or undefined when the host has no listing or it is unreachable or malformed. A
+ * rejected credential is not hidden: it propagates.
  */
 export async function listChatProviderModels(
   descriptor: ModelListing,
@@ -128,13 +109,13 @@ export async function listChatProviderModels(
   fetcher: typeof fetch,
   signal?: AbortSignal,
   extraHeaders?: Record<string, string>,
-): Promise<readonly ProviderModelInfo[]> {
+): Promise<readonly ProviderModelInfo[] | undefined> {
   const request = modelsRequest(descriptor, apiKey, extraHeaders);
-  if (request === undefined) return descriptor.models;
+  if (request === undefined) return descriptor.declared;
   try {
     const { json } = await probeJson(fetcher, request.url, { headers: request.headers, signal });
     const listed = descriptor.parseModels(json);
-    return listed === undefined || listed.length === 0 ? descriptor.models : listed;
+    return listed === undefined || listed.length === 0 ? descriptor.declared : listed;
   } catch (error) {
     // A defect in a parser is not an unreachable host; only a probe failure falls back.
     if (
@@ -144,18 +125,20 @@ export async function listChatProviderModels(
       error.kind === "cancelled"
     )
       throw error;
-    return descriptor.models;
+    return descriptor.declared;
   }
 }
 
 type DescriptorInput = Pick<
   ChatProviderDescriptor,
-  "id" | "label" | "endpoint" | "options" | "auth" | "models"
+  "id" | "label" | "endpoint" | "options" | "auth" | "defaultModel"
 > &
   Partial<
     Pick<
       ChatProviderDescriptor,
       | "transport"
+      | "catalogs"
+      | "declared"
       | "requires"
       | "modelsUrl"
       | "modelsHeaders"

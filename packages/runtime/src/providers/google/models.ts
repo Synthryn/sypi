@@ -1,5 +1,5 @@
 import { finiteNumber, record } from "../_shared/limit-windows.ts";
-import { reasoningLevels, type ProviderModelInfo } from "../_shared/model-info.ts";
+import type { ProviderModelInfo } from "../_shared/model-info.ts";
 
 /** Gemini models that can generate content; the listing also carries embedding and image-only models. */
 export function parseGeminiModels(json: unknown): ProviderModelInfo[] | undefined {
@@ -27,7 +27,7 @@ export function parseGeminiModels(json: unknown): ProviderModelInfo[] | undefine
       maxOutputTokens: finiteNumber(entry["outputTokenLimit"]),
       tools: null,
       vision: null,
-      reasoning: reasoningLevels("generate-content", id),
+      reasoning: null,
       pricing: null,
       source: "provider-list",
     });

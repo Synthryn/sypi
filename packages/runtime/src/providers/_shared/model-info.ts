@@ -1,6 +1,4 @@
-import { modelCapabilities } from "../../../../protocol/src/model-controls.ts";
-
-/** What a provider reported (or the built-in table knows) about one selectable model. */
+/** What a provider reported about one selectable model. */
 export interface ProviderModelInfo {
   readonly id: string;
   readonly name: string;
@@ -22,15 +20,4 @@ export interface ProviderModelInfo {
   /** Set when a source marks the model deprecated. */
   readonly deprecated?: true;
   readonly source: "provider-list" | "built-in";
-}
-
-/** Effort/thinking levels the model controls table allows for a dialect family. */
-export function reasoningLevels(family: string, id: string): ProviderModelInfo["reasoning"] {
-  const capabilities = modelCapabilities(family, id);
-  const efforts = capabilities.efforts ?? [];
-  const thinking = capabilities.thinking ?? [];
-  const { budget } = capabilities;
-  return efforts.length === 0 && thinking.length === 0 && budget === undefined
-    ? null
-    : { efforts, thinking, ...(budget === undefined ? {} : { budget }) };
 }

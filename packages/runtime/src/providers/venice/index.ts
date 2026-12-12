@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 export const veniceProvider = defineChatProvider({
   id: "venice",
@@ -9,10 +9,8 @@ export const veniceProvider = defineChatProvider({
   // Venice's own system prompt is off unless the account opts in.
   options: { service: "venice", venice: { includeSystemPrompt: false } },
   auth: { envKeys: ["VENICE_API_KEY"], key: "required" },
-  models: [
-    builtInModel("llama-3.3-70b", { name: "Llama 3.3 70B", contextWindow: 131_072 }),
-    builtInModel("qwen3-4b", { name: "Qwen3 4B" }),
-  ],
+  defaultModel: "llama-3.3-70b",
+  catalogs: { "pi.dev": null, openrouter: null },
   quirks: [
     "web search, scraping, citations and X search are explicitly switched off in venice_parameters",
     "models must be explicit: no default alias and no feature suffix (:...)",

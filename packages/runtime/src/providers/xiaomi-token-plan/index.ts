@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 /** Xiaomi MiMo Token Plan, one cluster per region: https://mimo.mi.com/docs/en-US/tokenplan/quick-access */
 function tokenPlan(region: "sgp" | "ams" | "cn", label: string) {
@@ -10,20 +10,8 @@ function tokenPlan(region: "sgp" | "ams" | "cn", label: string) {
     modelsUrl: `${host}/models`,
     options: { service: `xiaomi-token-plan-${region}` },
     auth: { envKeys: [`XIAOMI_TOKEN_PLAN_${region.toUpperCase()}_API_KEY`], key: "required" },
-    models: [
-      builtInModel("mimo-v2.6-pro", {
-        name: "MiMo V2.6 Pro",
-        contextWindow: 1_048_576,
-        maxOutputTokens: 131_072,
-        vision: true,
-      }),
-      builtInModel("mimo-v2.6-flash", {
-        name: "MiMo V2.6 Flash",
-        contextWindow: 1_048_576,
-        maxOutputTokens: 131_072,
-        vision: true,
-      }),
-    ],
+    defaultModel: "mimo-v2.6-pro",
+    catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
     quirks: [
       `the ${label} cluster; a Token Plan key (tp- or ttp-) is valid on the cluster of its subscription only`,
       "Token Plan keys and pay-as-you-go keys (sk-) are not interchangeable; the pay-as-you-go host is the xiaomi provider",

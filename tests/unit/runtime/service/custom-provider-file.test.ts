@@ -8,7 +8,7 @@ import {
   providerCatalogue,
 } from "../../../../packages/runtime/src/service/provider-accounts.ts";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
-import { ANTHROPIC_BUILT_IN_MODELS } from "../../../../packages/runtime/src/providers/anthropic/models.ts";
+import { ANTHROPIC_PLAN_MODEL } from "../../../../packages/runtime/src/providers/anthropic/models.ts";
 import { setup, signIn } from "./host-accounts-fixtures.ts";
 
 let dir = "";
@@ -166,12 +166,12 @@ it("takes a key from a stored API-key account but never from a subscription one"
   const handle = box();
   signIn(
     handle,
-    { provider: "groq", accountId: "work", model: chatProvider("groq")?.models[0]?.id ?? "" },
+    { provider: "groq", accountId: "work", model: chatProvider("groq")?.defaultModel ?? "" },
     { type: "api-key", apiKey: "groq-key-0123456789" },
   );
   signIn(
     handle,
-    { provider: "anthropic", accountId: "sub", model: ANTHROPIC_BUILT_IN_MODELS[0]?.id ?? "" },
+    { provider: "anthropic", accountId: "sub", model: ANTHROPIC_PLAN_MODEL.defaultModel },
     {
       type: "oauth",
       accessToken: "access-token-1",
@@ -236,7 +236,7 @@ it("a reload picks up edits, keeps a chosen model, and drops removed providers a
 it("a key copied from a stored account follows that account's rotation and logout", () => {
   write([{ ...lab, key: { credential: "groq/work" } }]);
   const handle = box();
-  const model = chatProvider("groq")?.models[0]?.id ?? "";
+  const model = chatProvider("groq")?.defaultModel ?? "";
   const source = signIn(
     handle,
     { provider: "groq", accountId: "work", model },

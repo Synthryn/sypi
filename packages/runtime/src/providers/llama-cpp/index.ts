@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 const ENDPOINT = "http://127.0.0.1:8080/v1/chat/completions";
 
@@ -19,7 +19,8 @@ export const llamaCppProvider = defineChatProvider({
     },
   },
   auth: { envKeys: ["LLAMA_API_KEY", "LLAMA_CPP_API_KEY"], key: "optional" },
-  models: [builtInModel("default", { name: "Loaded model" })],
+  defaultModel: "default",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "loopback only (explicit port and path); a key is optional and sent as a bearer token only when set (llama-server --api-key)",
     "tool calls need the server started with --jinja; the loaded model comes from the listing",

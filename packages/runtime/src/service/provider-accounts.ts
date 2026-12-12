@@ -5,14 +5,17 @@ import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage
 import type { ProviderLimits, ProviderLimitsEvent } from "../../../protocol/src/provider-limits.ts";
 import { limitsFromHeaders } from "../providers/_shared/header-limits.ts";
 import type { ProviderModelInfo } from "../providers/_shared/model-info.ts";
+import {
+  DEFAULT_MODEL_SOURCES,
+  createModelCatalogs,
+  type ModelCatalogs,
+  type ModelSource,
+} from "../providers/_catalogs/index.ts";
+import { dialectReasoning, type ModelReasoning } from "../../../protocol/src/model-controls.ts";
 import { ProviderProbeError, probeJson } from "../providers/_shared/probe.ts";
 import { ProxyConnectError, unreachedReason } from "../network-proxy.ts";
 import { anthropicUsageRequest, parseAnthropicUsage } from "../providers/anthropic/usage.ts";
-import {
-  ANTHROPIC_BUILT_IN_MODELS,
-  anthropicModelsRequest,
-  parseAnthropicModels,
-} from "../providers/anthropic/models.ts";
+import { anthropicModelsRequest, parseAnthropicModels } from "../providers/anthropic/models.ts";
 import { codexUsageRequest, parseCodexUsage } from "../providers/openai/usage.ts";
 import { codexModelsRequest, parseCodexModels } from "../providers/openai/models.ts";
 import { openrouterKeyRequest, parseOpenRouterKey } from "../providers/openrouter/usage.ts";
@@ -30,6 +33,7 @@ import type {
 } from "../providers/_dialects/chat-completions-request.ts";
 import type { ProviderCatalogueEntry } from "../../../protocol/src/provider-auth-contract.ts";
 import { HAND_WRITTEN_ENTRIES } from "./hand-written-providers.ts";
+import { listCatalogue, modelTarget } from "./provider-catalogue.ts";
 import { listChatProviderModels } from "../providers/_shared/chat-provider.ts";
 import { checkProviderKey, isKeyless } from "./provider-key-check.ts";
 import {
@@ -131,12 +135,6 @@ function remoteLocalEndpoint(optionsJson: string | undefined): boolean {
   }
 }
 
-/** The built-in models a sign-in can start from, as the catalogue carries them; none leaves the field out. */
-const startingModels = (
-  models: readonly ProviderModelInfo[],
-): Pick<ProviderCatalogueEntry, "models"> =>
-  models.length === 0 ? {} : { models: models.map(({ id, name }) => ({ id, name })) };
-
 const LEGACY_NOTICE = "legacy-retired.json";
 
 /** What a client needs to draw a login picker; nothing here is a secret. */
@@ -148,60 +146,6 @@ export function providerCatalogue(
     disabled.has(entry.id) || _starting === undefined ? entry : { ...entry, models: _starting },
   );
 }
-function listCatalogue(notices: readonly string[]): ProviderCatalogueEntry[] {
-  const chat = [...CHAT_PROVIDERS, ...customChatProviders()].map(
-    (provider): ProviderCatalogueEntry => ({
-      id: provider.id,
-      label: provider.label,
-      auth:
-        provider.auth.key === "required"
-          ? "api-key"
-          : provider.auth.key === "optional"
-            ? "optional-key"
-            : "keyless",
-      envKeys: [...provider.auth.envKeys],
-      status: provider.status,
-      quirks: [...provider.quirks],
-      routable: true,
-      ...(provider.login === undefined ? {} : { login: provider.login }),
-      ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
-      ...startingModels(provider.models),
-    }),
-  );
-  const native = [...NATIVE_PROVIDERS, ...customNativeProviders()].map(
-    (provider): ProviderCatalogueEntry => ({
-      id: provider.id,
-      label: provider.label,
-      auth:
-        provider.auth.key === "cloud"
-          ? "cloud"
-          : provider.auth.key === "login"
-            ? "login"
-            : "api-key",
-      envKeys: [...provider.auth.envKeys],
-      status: provider.status,
-      quirks: [...provider.quirks],
-      routable: true,
-      ...(provider.login === undefined ? {} : { login: provider.login }),
-      ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
-      ...startingModels(provider.models),
-    }),
-  );
-  const agents = AGENT_PROVIDERS.map(
-    (provider): ProviderCatalogueEntry => ({
-      id: provider.id,
-      label: provider.label,
-      auth: "login",
-      envKeys: [],
-      status: provider.status,
-      quirks: [...notices, ...provider.quirks],
-      routable: true,
-      login: "agent",
-    }),
-  );
-  return [...chat, ...native, ...agents, ...HAND_WRITTEN_ENTRIES];
-}
-
 interface AccountInput {
   provider: string;
   accountId: string;
@@ -237,6 +181,7 @@ export class ProviderAccounts {
     this.workspaceDirectory = workspaceDirectory;
     this.fetcher = fetcher;
     this.routerListings = new OpenRouterListings(fetcher);
+    this.catalogs = createModelCatalogs({ stateDirectory, fetcher });
     this.cloud = cloud;
     this.auth = new ProviderAuth(new CredentialStore(stateDirectory, workspaceDirectory), fetcher);
     this.customFile = new CustomProviderFile(this, env, new Set(BUILT_IN_PROVIDERS));
@@ -532,6 +477,13 @@ export class ProviderAccounts {
   /** Largest context window each listed model reported, by model id. */
   private readonly windows = new Map<string, number>();
   private readonly imageModels = new Set<string>();
+  /** What each listed model offers once merged and cut to its dialect, by provider and model id. */
+  private readonly reasoning = new Map<string, ModelReasoning | null>();
+  /** Where model lists beyond the provider's own come from; none by default. */
+  modelSources: readonly ModelSource[] = DEFAULT_MODEL_SOURCES;
+  /** Offline mode: catalogs answer from their cache and no request is made. */
+  offline = false;
+  readonly catalogs: ModelCatalogs;
   readonly routerListings: OpenRouterListings;
   /** The credential ids whose provider is turned off. */
   disabledCredentials(): ReadonlySet<string> {
@@ -558,14 +510,37 @@ export class ProviderAccounts {
   /** Models this account can select, with capabilities; `source` says whether the provider listed them. */
   async models(id: string, signal?: AbortSignal): Promise<ProviderModelInfo[]> {
     if (this.isDisabled(id)) return [];
+    const { provider } = this.auth.store.get(id).binding;
+    const target = modelTarget(provider);
     const listed = await this.discoverModels(id, signal);
-    for (const { id: model, contextWindow, vision } of listed) {
+    const models =
+      target === undefined
+        ? (listed ?? [])
+        : (
+            await this.catalogs.resolve({
+              providerId: provider,
+              keys: target.catalogs,
+              listed,
+              defaultModel: target.defaultModel,
+              sources: this.modelSources,
+              offline: this.offline,
+              ...(signal === undefined ? {} : { signal }),
+            })
+          ).map((model) => ({
+            ...model,
+            reasoning: dialectReasoning(target.family, model.reasoning),
+          }));
+    for (const { id: model, contextWindow, vision, reasoning } of models) {
+      this.reasoning.set(`${provider}\0${model}`, reasoning);
       if (contextWindow !== null) this.windows.set(model, contextWindow);
       if (vision === true) this.imageModels.add(model);
     }
-    return listed;
+    return models;
   }
-  private async discoverModels(id: string, signal?: AbortSignal): Promise<ProviderModelInfo[]> {
+  private async discoverModels(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ProviderModelInfo[] | undefined> {
     const { provider } = this.auth.store.get(id).binding;
     if (provider === "anthropic") {
       try {
@@ -577,7 +552,7 @@ export class ProviderAccounts {
         const kind = error instanceof ProviderProbeError ? error.kind : undefined;
         if (kind === undefined || ["auth", "cancelled", "rate-limit", "payment"].includes(kind))
           throw error;
-        return [...ANTHROPIC_BUILT_IN_MODELS];
+        return undefined;
       }
     }
     if (provider === "openai-codex")
@@ -625,15 +600,13 @@ export class ProviderAccounts {
                 captureRouteSettings(host, splitRouteOptions(record.binding.optionsJson).route),
               ),
             };
-      return [
-        ...(await listChatProviderModels(
-          listing,
-          isKeyless(record.binding) ? "" : (bearerToken(record.secret) ?? ""),
-          this.fetcher,
-          signal,
-          chatProvider(provider)?.headers?.(record.binding.accountId),
-        )),
-      ];
+      return listChatProviderModels(
+        listing,
+        isKeyless(record.binding) ? "" : (bearerToken(record.secret) ?? ""),
+        this.fetcher,
+        signal,
+        chatProvider(provider)?.headers?.(record.binding.accountId),
+      ).then((models) => models && [...models]);
     }
     throw new Error("Model listing is not available for this provider");
   }
@@ -925,6 +898,7 @@ export class ProviderAccounts {
     return {
       ...provider,
       providerId: binding.provider,
+      modelReasoning: (model) => this.reasoning.get(`${binding.provider}\0${model}`),
       subscriptionUsage: () => subscriptionUsage,
     };
   }

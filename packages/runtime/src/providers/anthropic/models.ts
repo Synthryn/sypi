@@ -1,6 +1,12 @@
-import { reasoningLevels, type ProviderModelInfo } from "../_shared/model-info.ts";
+import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { finiteNumber, record } from "../_shared/limit-windows.ts";
 import { anthropicSubscription } from "./subscription.ts";
+
+/** The plan's starting model; the catalogs know Anthropic under its own id. */
+export const ANTHROPIC_PLAN_MODEL = {
+  defaultModel: "claude-opus-4-6",
+  catalogs: { openrouter: "anthropic" },
+} as const;
 
 const MODELS_URL = "https://api.anthropic.com/v1/models?limit=1000";
 
@@ -28,14 +34,14 @@ function info(id: string, name: string, extra: Partial<ProviderModelInfo>): Prov
     maxOutputTokens: null,
     tools: true,
     vision: null,
-    reasoning: reasoningLevels("messages", id),
+    reasoning: null,
     pricing: null,
     source: "provider-list",
     ...extra,
   };
 }
 
-/** Models the plan lists; effort and thinking levels come from the shared model-control table. */
+/** Models the plan lists; effort and thinking levels come from the catalogs. */
 export function parseAnthropicModels(json: unknown): ProviderModelInfo[] | undefined {
   const data = record(json)?.["data"];
   if (!Array.isArray(data)) return undefined;
@@ -57,12 +63,3 @@ export function parseAnthropicModels(json: unknown): ProviderModelInfo[] | undef
   }
   return models;
 }
-
-/** Offered when the plan's listing is unreachable; labelled `built-in`, never an entitlement claim. */
-export const ANTHROPIC_BUILT_IN_MODELS: readonly ProviderModelInfo[] = [
-  info("claude-opus-4-6", "Claude Opus 4.6", { source: "built-in" }),
-  info("claude-sonnet-4-6", "Claude Sonnet 4.6", { source: "built-in" }),
-  info("claude-opus-4-5", "Claude Opus 4.5", { source: "built-in" }),
-  info("claude-sonnet-4-5", "Claude Sonnet 4.5", { source: "built-in" }),
-  info("claude-haiku-4-5", "Claude Haiku 4.5", { source: "built-in" }),
-];

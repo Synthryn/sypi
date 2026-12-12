@@ -52,7 +52,7 @@ const descriptorOf = (id: string) => {
 const account = (
   provider: string,
   optionsJson = "",
-  model = descriptorOf(provider).models[0]?.id ?? "m",
+  model = descriptorOf(provider).defaultModel,
 ) => ({
   provider,
   accountId: `${provider}-main`,

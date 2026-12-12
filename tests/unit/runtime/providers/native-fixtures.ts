@@ -34,7 +34,7 @@ export interface Seen {
 
 export const settingsOf = (d: NativeProviderDescriptor): RouteSettings =>
   Object.keys(d.routeSettings).length === 0 ? {} : SETTINGS;
-export const modelOf = (d: NativeProviderDescriptor): string => d.models[0]?.id ?? "deployment-1";
+export const modelOf = (d: NativeProviderDescriptor): string => d.defaultModel;
 
 /** The address the descriptor documents, with the account's settings filled in. */
 export function finalUrl(d: NativeProviderDescriptor): string {

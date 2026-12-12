@@ -428,7 +428,10 @@ export async function handleRuntimeRequest(
         (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
           deadlines,
         );
-      if (offline !== undefined) ctx.offline = offline;
+      if (offline !== undefined) {
+        ctx.offline = offline;
+        accounts.offline = offline;
+      }
       if (isRecord(approvals)) {
         ctx.approvalWindowMs = (approvals["unattendedMinutes"] as number) * 60_000;
         updateIdle();

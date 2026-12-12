@@ -1,4 +1,3 @@
-import { builtInModel } from "../_shared/chat-provider.ts";
 import { defineNativeProvider } from "../_shared/native-provider.ts";
 
 /** Z.AI's GLM Coding Plan over its Anthropic-compatible endpoint. */
@@ -14,10 +13,8 @@ export const zaiAnthropicProvider = defineNativeProvider({
   },
   auth: { envKeys: ["ZAI_API_KEY"], key: "required" },
   login: "browser-code",
-  models: [
-    builtInModel("glm-4.6", { name: "GLM 4.6", contextWindow: 200_000 }),
-    builtInModel("glm-4.5-air", { name: "GLM 4.5 Air", contextWindow: 128_000 }),
-  ],
+  defaultModel: "glm-4.6",
+  catalogs: { openrouter: "z-ai" },
   quirks: [
     "sign in with the browser, or paste a key: the sign-in provisions a durable key named sypi in your default project",
     "the host's callback is a custom scheme a terminal app cannot register, so paste the address the browser fails to open (or the bare code) back",

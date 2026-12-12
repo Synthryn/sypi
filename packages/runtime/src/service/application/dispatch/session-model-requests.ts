@@ -63,6 +63,7 @@ export async function handleSessionModelRequest(
         providerFamily(binding),
         binding.selection.model,
         params["controls"] ?? {},
+        binding.modelReasoning?.(binding.selection.model),
       );
       withModelControls(binding, controls);
     } catch {
@@ -89,6 +90,7 @@ export async function handleSessionModelRequest(
     providerFamily(binding),
     binding.selection.model,
     model.modelControls === undefined ? {} : JSON.parse(model.modelControls),
+    binding.modelReasoning?.(binding.selection.model),
   );
   if (
     !ctx.applyBinding(

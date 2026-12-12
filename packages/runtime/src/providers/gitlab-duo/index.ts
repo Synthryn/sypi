@@ -1,7 +1,6 @@
 import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { createHash } from "node:crypto";
 import { parseOAuthToken, type CodeLogin } from "../_shared/browser-login.ts";
-import { builtInModel } from "../_shared/chat-provider.ts";
 import {
   NO_REDIRECT,
   bodyText,
@@ -132,8 +131,6 @@ function proxy(label: string, from: string, to: string): HostTransport {
   };
 }
 
-const claude = (id: string, name: string) => builtInModel(id, { name, vision: true });
-
 export const gitlabDuoTransport = proxy(
   "GitLab Duo",
   "https://api.anthropic.com/v1/messages",
@@ -160,12 +157,8 @@ export const gitlabDuoProvider = defineNativeProvider({
   endpoint: `${GATEWAY}/ai/v1/proxy/anthropic/v1/messages`,
   auth: { envKeys: ["GITLAB_TOKEN"], key: "required" },
   login: "browser-code",
-  models: [
-    claude("duo-chat-sonnet-4-5", "Duo Chat Sonnet 4.5"),
-    claude("duo-chat-sonnet-4-6", "Duo Chat Sonnet 4.6"),
-    claude("duo-chat-opus-4-6", "Duo Chat Opus 4.6"),
-    claude("duo-chat-haiku-4-5", "Duo Chat Haiku 4.5"),
-  ],
+  defaultModel: "duo-chat-sonnet-4-6",
+  catalogs: { "models.dev": "gitlab", "pi.dev": null, openrouter: null },
   quirks: QUIRKS,
 });
 
@@ -177,10 +170,7 @@ export const gitlabDuoOpenAiProvider = defineNativeProvider({
   endpoint: `${GATEWAY}/ai/v1/proxy/openai/v1/responses`,
   auth: { envKeys: ["GITLAB_TOKEN"], key: "required" },
   login: "browser-code",
-  models: [
-    builtInModel("duo-chat-gpt-5-2", { name: "Duo Chat GPT-5.2" }),
-    builtInModel("duo-chat-gpt-5-mini", { name: "Duo Chat GPT-5 mini" }),
-    builtInModel("duo-chat-gpt-5-codex", { name: "Duo Chat GPT-5 Codex" }),
-  ],
+  defaultModel: "duo-chat-gpt-5-2",
+  catalogs: { "models.dev": "gitlab", "pi.dev": null, openrouter: null },
   quirks: QUIRKS,
 });

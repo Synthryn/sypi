@@ -37,7 +37,7 @@ function setup(respond: (seen: Seen, index: number) => Response) {
 const account = (provider: string) => ({
   provider,
   accountId: `${provider}-main`,
-  model: chatProvider(provider)?.models[0]?.id ?? "",
+  model: chatProvider(provider)?.defaultModel ?? "",
   optionsJson: "",
 });
 const sign = (box: ReturnType<typeof setup>, provider: string, expiresAt: number) =>

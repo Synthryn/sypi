@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { CodeLogin } from "../_shared/browser-login.ts";
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { errorResponse, startChatStream, type ChatEvent } from "../_shared/chat-sse.ts";
 import {
   ConnectDecoder,
@@ -183,10 +183,8 @@ export const devinProvider = defineChatProvider({
   options: { service: "devin" },
   auth: { envKeys: ["DEVIN_API_KEY"], key: "required" },
   login: "browser-code",
-  models: [
-    builtInModel("claude-sonnet-4-6", { name: "Claude Sonnet 4.6" }),
-    builtInModel("gpt-5.5", { name: "GPT-5.5" }),
-  ],
+  defaultModel: "claude-sonnet-4-6",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "talks Cascade, the Devin and Windsurf chat service: protobuf over the Connect protocol, translated to the chat dialect",
     "signs in with the browser (loopback port 59653); every request first exchanges the session token for a user JWT",

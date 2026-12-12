@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 export const siliconflowCnProvider = defineChatProvider({
   id: "siliconflow-cn",
@@ -8,10 +8,8 @@ export const siliconflowCnProvider = defineChatProvider({
   transport: "json",
   options: { service: "siliconflow-cn" },
   auth: { envKeys: ["SILICONFLOW_CN_API_KEY"], key: "required" },
-  models: [
-    builtInModel("deepseek-ai/DeepSeek-V4-Pro", { name: "DeepSeek V4 Pro" }),
-    builtInModel("zai-org/GLM-5.1", { name: "GLM-5.1" }),
-  ],
+  defaultModel: "deepseek-ai/DeepSeek-V4-Pro",
+  catalogs: { "pi.dev": null, openrouter: null },
   quirks: [
     "answers are read as one JSON document (no streaming)",
     "reasoning controls and reasoning fields are unsupported",

@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 export const chutesProvider = defineChatProvider({
   id: "chutes",
@@ -7,9 +7,7 @@ export const chutesProvider = defineChatProvider({
   modelsUrl: "https://llm.chutes.ai/v1/models",
   options: { service: "chutes" },
   auth: { envKeys: ["CHUTES_API_KEY"], key: "required" },
-  models: [
-    builtInModel("deepseek-ai/DeepSeek-V3.1", { name: "DeepSeek V3.1" }),
-    builtInModel("moonshotai/Kimi-K2-Instruct", { name: "Kimi K2 Instruct" }),
-  ],
+  defaultModel: "deepseek-ai/DeepSeek-V3.1",
+  catalogs: { "pi.dev": null, openrouter: null },
   quirks: ["a decentralised inference marketplace; the listing is authoritative"],
 });

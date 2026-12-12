@@ -1,6 +1,6 @@
 import { captureLocalEndpoint } from "../_dialects/chat-completions-options.ts";
 import type { ChatCompletionsOptions } from "../_dialects/chat-completions-request.ts";
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { NO_REDIRECT, refuseDestination, type HostTransport } from "../_shared/host-transport.ts";
 import type { RouteSettings } from "../_shared/native-provider.ts";
 
@@ -74,7 +74,8 @@ export const customEndpointProvider = defineChatProvider({
   options: options(DEFAULT_ENDPOINT, true),
   requires: ["route.url", "route.confirm"],
   auth: { envKeys: ["CUSTOM_ENDPOINT_API_KEY"], key: "optional" },
-  models: [builtInModel("default", { name: "Server default model" })],
+  defaultModel: "default",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   accountOptions: (route, keyed) => {
     const { endpoint, route: normalised } = resolve(route);
     return { options: options(endpoint, keyed), route: normalised };

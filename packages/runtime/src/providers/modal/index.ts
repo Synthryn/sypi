@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { scopedChatHost } from "../_shared/scoped-host.ts";
 
 const PLACEHOLDER = "https://modal.invalid/v1/chat/completions";
@@ -21,7 +21,8 @@ export const modalProvider = defineChatProvider({
   options: { service: "modal" },
   requires: ["route.host"],
   auth: { envKeys: ["MODAL_API_KEY", "MODAL_PROXY_TOKEN"], key: "required" },
-  models: [builtInModel("Qwen/Qwen3-Coder-30B-A3B-Instruct", { name: "Qwen3 Coder 30B" })],
+  defaultModel: "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "for an OpenAI-compatible server you deployed on Modal: set route.host to its web endpoint host (for example acme--llm-serve.modal.run)",
     "the key is the API key your server checks (for example vLLM's --api-key), not a Modal token",

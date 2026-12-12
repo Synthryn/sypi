@@ -239,154 +239,90 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
   }
   return Object.freeze(value as RequestTuning);
 }
-interface ModelCapabilities {
-  readonly efforts?: readonly string[];
-  readonly thinking?: readonly ("on" | "off")[];
+/** What one model offers, as the merged listing records it (`ProviderModelInfo["reasoning"]`). */
+export interface ModelReasoning {
+  readonly efforts: readonly string[];
+  readonly thinking: readonly ("on" | "off")[];
   readonly budget?: { readonly min: number; readonly max: number };
-  readonly adaptive?: boolean;
 }
-/** The `reasoning.effort` levels OpenRouter normalises across the models it routes. */
-export const OPENROUTER_EFFORTS: readonly string[] = ["minimal", "low", "medium", "high"];
-type Definition = { readonly model: RegExp; readonly controls: ModelCapabilities };
-// UNVERIFIED-OFFLINE: conservative vendor model contracts, not account entitlement.
-const PROVIDERS: Readonly<Record<string, readonly Definition[]>> = {
-  responses: [
-    {
-      model: /^gpt-5(?:-mini|-nano)?(?:-\d{4}-\d{2}-\d{2})?$/,
-      controls: { efforts: ["minimal", "low", "medium", "high"] },
-    },
-    { model: /^gpt-5(?:\.1)?-codex(?:-max)?$/, controls: { efforts: ["low", "medium", "high"] } },
-    {
-      model: /^gpt-5\.1(?:-\d{4}-\d{2}-\d{2})?$/,
-      controls: { efforts: ["none", "low", "medium", "high"] },
-    },
-    {
-      model: /^gpt-5\.2(?:-codex)?(?:-\d{4}-\d{2}-\d{2})?$/,
-      controls: { efforts: ["none", "low", "medium", "high", "xhigh"] },
-    },
-    { model: /^gpt-5\.3-codex$/, controls: { efforts: ["low", "medium", "high", "xhigh"] } },
-    {
-      model: /^o[134](?:-mini)?(?:-\d{4}-\d{2}-\d{2})?$/,
-      controls: { efforts: ["low", "medium", "high"] },
-    },
-  ],
-  messages: [
-    {
-      model: /^claude-opus-4-6(?:-\d{8})?$/,
-      controls: {
-        adaptive: true,
-        thinking: ["on", "off"],
-        efforts: ["low", "medium", "high", "max"],
-      },
-    },
-    {
-      model: /^claude-sonnet-4-6(?:-\d{8})?$/,
-      controls: { adaptive: true, thinking: ["on", "off"], efforts: ["low", "medium", "high"] },
-    },
-    {
-      model: /^claude-(?:opus|sonnet)-4-(?:[7-9]|[1-9]\d)(?:-\d{8})?$/,
-      controls: {
-        adaptive: true,
-        thinking: ["on", "off"],
-        efforts: ["low", "medium", "high", "xhigh", "max"],
-      },
-    },
-    {
-      model: /^claude-opus-4-5(?:-\d{8}|-latest)?$/,
-      controls: {
-        thinking: ["on", "off"],
-        efforts: ["low", "medium", "high"],
-        budget: { min: 1024, max: 32768 },
-      },
-    },
-    {
-      model: /^claude-(?:(?:sonnet|opus)-4(?:-[15])?|haiku-4-5|3-7-sonnet)(?:-\d{8}|-latest)?$/,
-      controls: { thinking: ["on", "off"], budget: { min: 1024, max: 32768 } },
-    },
-  ],
-  "generate-content": [
-    {
-      model: /^(?:models\/)?gemini-2\.5-pro(?:-preview-\d{2}-\d{2})?$/,
-      controls: { budget: { min: 128, max: 32768 } },
-    },
-    {
-      model: /^(?:models\/)?gemini-2\.5-flash(?:-lite)?$/,
-      controls: { thinking: ["on", "off"], budget: { min: 512, max: 24576 } },
-    },
-  ],
-  deepseek: [
-    {
-      model: /^deepseek-(?:chat|reasoner)$/,
-      controls: { thinking: ["on", "off"], efforts: ["low", "high", "max"] },
-    },
-  ],
-  cerebras: [
-    {
-      model: /^(?:qwen-3\.8-27b|gemma-4-31b)$/,
-      controls: { efforts: ["none", "low", "medium", "high"] },
-    },
-    { model: /^gpt-oss-120b$/, controls: { efforts: ["low", "medium", "high"] } },
-  ],
-  groq: [
-    {
-      model: /^qwen\/qwen3\.8-27b$/,
-      controls: { efforts: ["none", "default", "low", "medium", "high"] },
-    },
-    { model: /^openai\/gpt-oss-(?:20|120)b$/, controls: { efforts: ["low", "medium", "high"] } },
-  ],
-  fireworks: [
-    {
-      model: /^accounts\/fireworks\/models\/gpt-oss-(?:20|120)b$/,
-      controls: { efforts: ["low", "medium", "high"] },
-    },
-  ],
-  "bedrock-converse": [
-    {
-      model:
-        /^(?:(?:us|eu|apac)\.)?anthropic\.claude-(?:3-7-sonnet|sonnet-4|opus-4)(?:-[0-9]{8})-v\d+:\d+$/,
-      controls: { thinking: ["on", "off"], budget: { min: 1024, max: 32768 } },
-    },
-  ],
-  moonshot: [
-    { model: /^kimi-k3$/, controls: { efforts: ["low", "high", "max"] } },
-    { model: /^kimi-k2\.6$/, controls: { thinking: ["on", "off"] } },
-    { model: /^kimi-k2\.7-code(?:-highspeed)?$/, controls: { thinking: ["on"] } },
-  ],
-  "meta-responses": [
-    { model: /^Muse-Spark$/, controls: { efforts: ["minimal", "low", "medium", "high", "xhigh"] } },
-  ],
-  // Which models reason is in the listing (`supported_parameters`); the router takes the level for any.
-  openrouter: [
-    { model: /^~?[a-z0-9][\w.-]*\/[\x21-\x7e]+$/iu, controls: { efforts: OPENROUTER_EFFORTS } },
-  ],
+
+interface Dialect {
+  readonly efforts: readonly string[];
+  readonly thinking: boolean;
+  /** Largest thinking budget the wire format takes; absent when it has no budget field. */
+  readonly budgetMax?: number;
+}
+const RESPONSES = ["none", "minimal", "low", "medium", "high", "xhigh"];
+// What each wire format can phrase, whatever a catalog claims.
+const DIALECTS: Readonly<Record<string, Dialect>> = {
+  responses: { efforts: RESPONSES, thinking: false },
+  "xai-responses": { efforts: RESPONSES, thinking: false },
+  "azure-responses": { efforts: RESPONSES, thinking: false },
+  "meta-responses": { efforts: RESPONSES, thinking: false },
+  openai: { efforts: RESPONSES, thinking: false },
+  "openai-codex": { efforts: RESPONSES, thinking: false },
+  openrouter: { efforts: [...RESPONSES, "max"], thinking: false },
+  messages: {
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    thinking: true,
+    budgetMax: 128000,
+  },
+  anthropic: {
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    thinking: true,
+    budgetMax: 128000,
+  },
+  "bedrock-converse": {
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    thinking: true,
+    budgetMax: 128000,
+  },
+  "generate-content": { efforts: [], thinking: true, budgetMax: 32768 },
+  deepseek: { efforts: ["low", "high", "max"], thinking: true },
+  moonshot: { efforts: ["low", "high", "max"], thinking: true },
+  cerebras: { efforts: ["none", "low", "medium", "high"], thinking: false },
+  groq: { efforts: ["none", "default", "low", "medium", "high"], thinking: false },
+  fireworks: { efforts: ["none", "low", "medium", "high"], thinking: false },
 };
-const UNKNOWN: ModelCapabilities = Object.freeze({});
-export function modelCapabilities(family: string, model: string): ModelCapabilities {
-  const canonical =
-    family === "anthropic"
-      ? "messages"
-      : family === "openai-codex" || family === "openai"
-        ? "responses"
-        : family;
-  return PROVIDERS[canonical]?.find((entry) => entry.model.test(model))?.controls ?? UNKNOWN;
+// Other chat-completions services take `reasoning_effort` and a `thinking` switch.
+const GENERIC: Dialect = { efforts: [...RESPONSES, "max"], thinking: true };
+
+/** The part of `reasoning` the dialect can phrase; null when nothing is left. */
+export function dialectReasoning(
+  family: string,
+  reasoning: ModelReasoning | null | undefined,
+): ModelReasoning | null {
+  if (!reasoning) return null;
+  const dialect = DIALECTS[family] ?? GENERIC;
+  const efforts = reasoning.efforts.filter((effort) => dialect.efforts.includes(effort));
+  const thinking = dialect.thinking ? reasoning.thinking : [];
+  const budget =
+    reasoning.budget && dialect.budgetMax !== undefined && reasoning.budget.min <= dialect.budgetMax
+      ? { min: reasoning.budget.min, max: Math.min(reasoning.budget.max, dialect.budgetMax) }
+      : undefined;
+  return efforts.length === 0 && thinking.length === 0 && budget === undefined
+    ? null
+    : { efforts, thinking, ...(budget ? { budget } : {}) };
 }
+/** Accepts only controls inside what the merged record offers and the dialect can phrase. */
 export function validateModelControls(
   family: string,
   model: string,
   value: unknown,
+  reasoning: ModelReasoning | null | undefined,
 ): ModelControls {
   if (!isRecord(value)) throw new Error("Invalid model controls");
   const controls = value;
-  const supported = modelCapabilities(family, model);
+  const supported: Partial<ModelReasoning> = dialectReasoning(family, reasoning) ?? {};
   if (
     Object.keys(controls).some((key) => !["effort", "thinking", "budget"].includes(key)) ||
     (controls["effort"] !== undefined &&
       (typeof controls["effort"] !== "string" ||
-        !supported.efforts?.includes(controls["effort"]))) ||
+        !(supported.efforts ?? []).includes(controls["effort"]))) ||
     (controls["thinking"] !== undefined &&
       !(
         oneOf(["on", "off"], controls["thinking"]) &&
-        supported.thinking?.includes(controls["thinking"])
+        (supported.thinking ?? []).includes(controls["thinking"])
       )) ||
     (controls["budget"] !== undefined &&
       (!supported.budget ||

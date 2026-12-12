@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 export const nebiusProvider = defineChatProvider({
   id: "nebius",
@@ -7,6 +7,7 @@ export const nebiusProvider = defineChatProvider({
   modelsUrl: "https://api.tokenfactory.nebius.com/v1/models",
   options: { service: "nebius" },
   auth: { envKeys: ["NEBIUS_API_KEY"], key: "required" },
-  models: [builtInModel("moonshotai/Kimi-K2-Instruct", { name: "Kimi K2 Instruct" })],
+  defaultModel: "moonshotai/Kimi-K2-Instruct",
+  catalogs: { "pi.dev": null, openrouter: null },
   quirks: ["reasoning streams in delta.reasoning_content"],
 });

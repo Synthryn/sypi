@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 export const novitaProvider = defineChatProvider({
   id: "novita",
@@ -10,13 +10,8 @@ export const novitaProvider = defineChatProvider({
   options: { service: "novita", novita: { maxOutputTokens: 8192 } },
   tools: false,
   auth: { envKeys: ["NOVITA_API_KEY"], key: "required" },
-  models: [
-    builtInModel("moonshotai/kimi-k2.7-code", { name: "Kimi K2.7 Code", tools: false }),
-    builtInModel("qwen/qwen3-235b-a22b-thinking-2507", {
-      name: "Qwen3 235B Thinking",
-      tools: false,
-    }),
-  ],
+  defaultModel: "moonshotai/kimi-k2.7-code",
+  catalogs: { "models.dev": "novita-ai", "pi.dev": null, openrouter: null },
   quirks: [
     "text-only: function tools and tool-result history are refused before sending",
     "answers are read as one JSON document (no streaming); max_tokens is always sent",

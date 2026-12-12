@@ -1,5 +1,5 @@
 import { defineNativeProvider } from "../_shared/native-provider.ts";
-import { ANTHROPIC_BUILT_IN_MODELS, parseAnthropicModels } from "./models.ts";
+import { parseAnthropicModels } from "./models.ts";
 
 /** The Anthropic API with a pasted key; the plan-billed route is `anthropic`, not this. */
 export const anthropicApiProvider = defineNativeProvider({
@@ -11,7 +11,8 @@ export const anthropicApiProvider = defineNativeProvider({
   modelsHeaders: { "anthropic-version": "2023-06-01" },
   parseModels: parseAnthropicModels,
   auth: { envKeys: ["ANTHROPIC_API_KEY"], key: "required", header: "x-api-key" },
-  models: ANTHROPIC_BUILT_IN_MODELS,
+  defaultModel: "claude-opus-4-6",
+  catalogs: { "models.dev": "anthropic", "pi.dev": "anthropic", openrouter: "anthropic" },
   quirks: [
     "the key goes in x-api-key with anthropic-version 2023-06-01",
     "thinking blocks stream with signatures that are replayed unchanged",

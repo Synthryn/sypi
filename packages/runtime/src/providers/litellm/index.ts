@@ -1,4 +1,4 @@
-import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
+import { defineChatProvider } from "../_shared/chat-provider.ts";
 
 const ENDPOINT = "http://127.0.0.1:4000/v1/chat/completions";
 
@@ -19,7 +19,8 @@ export const litellmProvider = defineChatProvider({
     },
   },
   auth: { envKeys: ["LITELLM_API_KEY"], key: "optional" },
-  models: [builtInModel("gpt-4o", { name: "gpt-4o (as configured on the proxy)" })],
+  defaultModel: "gpt-4o",
+  catalogs: { "models.dev": null, "pi.dev": null, openrouter: null },
   quirks: [
     "loopback only (explicit port and path); a remote proxy is not reachable from here",
     "model ids are the proxy's own aliases; the listing is the authorised roster",
