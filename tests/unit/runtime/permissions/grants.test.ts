@@ -177,6 +177,29 @@ it("grant selectors match only their profile workspace family and exact admitted
   );
 });
 
+it('a file grant can name the workspace root itself, so listing "." can be granted', () => {
+  const workspace: GrantScope = { kind: "workspace", workspaceId: "w1" };
+  const root: GrantSelector = {
+    family: "file",
+    operations: ["read"],
+    resource: { kind: "exact", path: "." },
+  };
+  validateGrantSelector(root, workspace);
+  const list: GrantOperation = { family: "file", operation: "read", path: "." };
+  expect(matchesGrant(record(root), "p1", "w1", list)).toBe(true);
+  expect(matchesGrant(record(root), "p1", "w1", { ...list, path: "a.txt" })).toBe(false);
+  expect(matchesGrant(record(root), "p1", "w1", { ...list, operation: "edit" })).toBe(false);
+  const everything: GrantSelector = { ...root, resource: { kind: "glob", path: "**" } };
+  expect(matchesGrant(record(everything), "p1", "w1", list)).toBe(false);
+  for (const path of ["./", "./a.txt", "..", "/"])
+    expect(() =>
+      validateGrantSelector({ ...root, resource: { kind: "exact", path } }, workspace),
+    ).toThrow("invalid grant authority record");
+  expect(() =>
+    validateGrantSelector({ ...root, resource: { kind: "glob", path: "." } }, workspace),
+  ).toThrow("invalid grant authority record");
+});
+
 it("MCP context grants bind resource prompt and declared inputs independently of tools", () => {
   const scope: GrantScope = { kind: "workspace", workspaceId: "w1" };
   const resource: McpContextGrantSelector = {

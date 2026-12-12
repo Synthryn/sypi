@@ -236,7 +236,8 @@ export function validateGrantSelector(
           new Set(selector.operations).size === selector.operations.length &&
           selector.operations.every((op) => ["read", "write", "edit"].includes(op)),
       );
-      pathSelector(selector.resource);
+      // Reading the workspace root itself (a listing of ".") is an exact resource like any other.
+      pathSelector(selector.resource, selector.resource.kind === "exact");
       if (scope.kind === "all-workspaces") check(selector.resource.kind === "exact");
       break;
     case "command": {
@@ -377,7 +378,7 @@ export function matchesGrant(
     if (selector.family === "file" && operation.family === "file")
       return (
         selector.operations.includes(operation.operation) &&
-        pathMatches(selector.resource, operation.path)
+        pathMatches(selector.resource, operation.path, selector.resource.kind === "exact")
       );
     if (selector.family === "command" && operation.family === "command") {
       if (

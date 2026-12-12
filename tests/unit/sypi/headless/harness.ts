@@ -21,13 +21,13 @@ const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
     choices: [{ index: 0, delta, finish_reason: finish }],
   })}\n\n`;
 
-const sse = (delta: Record<string, unknown>, finish: string): Response =>
+export const sse = (delta: Record<string, unknown>, finish: string): Response =>
   new Response(
     `${chunk({ role: "assistant", ...delta }, null)}${chunk({}, finish)}data: [DONE]\n\n`,
     { headers: { "content-type": "text/event-stream" } },
   );
 
-const asksToRun = (
+export const asksToRun = (
   command: readonly string[] = [process.execPath, "-e", "console.log('ran')"],
 ): Response =>
   sse(
@@ -53,7 +53,7 @@ const asksToRun = (
     "tool_calls",
   );
 
-const toolCall = (name: string, args: Record<string, unknown>): Response =>
+export const toolCall = (name: string, args: Record<string, unknown>): Response =>
   sse(
     {
       tool_calls: [

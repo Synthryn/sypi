@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
-import { caller, io, run, start } from "./harness.ts";
+import { asksToRun, caller, io, run, sse, start, toolCall } from "./harness.ts";
 
 describe("sypi --print", () => {
   it("prints the streamed answer and exits 0", async () => {
@@ -88,6 +88,31 @@ describe("sypi --print", () => {
     const again = io();
     expect(await run(runtime, ["--print", "please run it"], again)).toBe(1);
     expect(again.err).toContain("approval needed");
+  }, 60_000);
+
+  it("lets --allow read list the workspace root, then runs the command --allow command gave", async () => {
+    const steps = [
+      toolCall("read", { path: ".", range: null }),
+      asksToRun(["/usr/bin/touch", "listed.txt"]),
+    ];
+    const runtime = await start({
+      files: true,
+      command: ["/usr/bin/touch"],
+      fetcher: (body) => {
+        const answered = (body.match(/"role":"tool"/gu) ?? []).length;
+        return Promise.resolve(steps[answered] ?? sse({ content: "All done." }, "stop"));
+      },
+    });
+    const streams = io();
+    const argv = ["--print", "go", "--json", "--allow", "read", "--allow", "command"];
+    expect(await run(runtime, argv, streams)).toBe(0);
+    expect(streams.err).toBe("");
+    const result = JSON.parse(streams.out) as { toolCalls: { name: string; status: string }[] };
+    expect(result.toolCalls.map(({ name, status }) => `${name}:${status}`)).toEqual([
+      "read:done",
+      "command:done",
+    ]);
+    expect(existsSync(join(runtime.workspace, "listed.txt"))).toBe(true);
   }, 60_000);
 
   it("refuses a critical command even under --allow command, and names why", async () => {
