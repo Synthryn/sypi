@@ -489,9 +489,17 @@ it("refuses source replacement between inspection and opening", async () => {
       const spy = vi.spyOn(fs, "lstat").mockImplementation(async (...args) => {
         const info = await originalLstat(...args);
         if (args[0] === file && ++inspections === 2) {
-          await rm(file);
-          if (kind === "symlink") await symlink(replacement, file);
-          else await writeFile(file, "Replacement text");
+          if (kind === "symlink") {
+            await rm(file);
+            await symlink(replacement, file);
+          } else {
+            // A file deleted and recreated in place can reuse the inode on Linux; that
+            // copy is indistinguishable and harmless because every check reruns on the
+            // opened handle. A different file renamed over the original must be refused.
+            const swap = join(root, "swap.md");
+            await writeFile(swap, "Swapped text!");
+            await fs.rename(swap, file);
+          }
         }
         return info;
       });
