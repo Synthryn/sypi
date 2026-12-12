@@ -159,7 +159,7 @@ export function CheatsheetView({
         />
         <div
           ref={body}
-          className="flex flex-row gap-3 overflow-y-auto"
+          className="flex flex-row items-start gap-3 overflow-y-auto"
           style={{ maxHeight: `${room}rem` }}
         >
           {list.length === 0 && <span className="text-subtle">{sheet.emptyLabel}</span>}
