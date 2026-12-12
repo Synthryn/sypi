@@ -12,6 +12,9 @@ import { activateLocalGraph } from "../../packages/runtime/src/plugins/activatio
 import { InstallReceiptStore } from "../../packages/runtime/src/plugins/install-receipts.ts";
 import { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
 
+/** The platform this test process runs on, as the runtime qualifies packages against it. */
+export const hostPlatform = `${process.platform}-${process.arch}`;
+
 /** Install reviewed fixture bytes through the production installer before exposing its bindings. */
 export async function activatePluginFixture(
   root: string,
@@ -31,7 +34,7 @@ export async function activatePluginFixture(
       digest: `sha256:${"a".repeat(64)}`,
     },
     hostProtocol: "1.x",
-    platforms: ["darwin-arm64"],
+    platforms: [hostPlatform],
     dependencies: [],
     entry: { kind: "declarative" },
     runtimes: [],
@@ -99,7 +102,7 @@ export async function activatePluginFixture(
   await activateLocalGraph(store, {
     packages: [{ artifactPath, review, approvalReceipt: store.approve(review, "fixture-user") }],
     requested: [manifest.identity],
-    qualification: { hostProtocol: "1.1.0", platform: "darwin-arm64" },
+    qualification: { hostProtocol: "1.1.0", platform: hostPlatform },
     ready: async (graph) => {
       Object.assign(instance, {
         generation: graph.revision,

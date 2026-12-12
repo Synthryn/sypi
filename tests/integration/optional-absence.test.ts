@@ -23,7 +23,11 @@ import { PluginEventPublisher } from "../../packages/runtime/src/plugins/hooks.t
 import { PluginHostReservationModel } from "../../packages/runtime/src/plugins/host-reservations.ts";
 import { inspectPluginInstallation } from "../../packages/runtime/src/plugins/install-plan.ts";
 import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
-import { activatePluginFixture, makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
+import {
+  activatePluginFixture,
+  hostPlatform,
+  makePluginFixtureWritable,
+} from "../helpers/plugin-activation.ts";
 import { toolSchema } from "../helpers/plugin-tools.ts";
 import { notification, object, result } from "../helpers/service-provider-rpc.ts";
 
@@ -80,7 +84,7 @@ it("optional declarations stay absent until explicit host registration and disap
       digest: `sha256:${"a".repeat(64)}`,
     },
     hostProtocol: "1.x",
-    platforms: ["darwin-arm64"],
+    platforms: [hostPlatform],
     dependencies: [],
     entry: { kind: "declarative" },
     runtimes: [],
