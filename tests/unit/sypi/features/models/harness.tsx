@@ -166,7 +166,13 @@ export async function mountModels(
   const tiers: [string, string][] = [];
   const modelTierWrites: [string, string | undefined][] = [];
   const windowWrites: [string, number | undefined][] = [];
-  const values: Values = { statusline: { left: "model", right: "" }, ...settings };
+  const sourceWrites: (readonly string[])[] = [];
+  // The catalog hint takes list rows; the tests of other pickers read the list, so it starts hidden.
+  const values: Values = {
+    statusline: { left: "model", right: "" },
+    ...settings,
+    models: { catalogHintDismissed: true, ...settings["models"] },
+  };
   /** What the settings hold now; saving a preset or a tier changes it as the real store does. */
   const applied = (table: string, key: string, value: unknown): void =>
     mounted.config.set(configWith({ ...values, [table]: { ...values[table], [key]: value } }));
@@ -201,6 +207,15 @@ export async function mountModels(
         applied("models", "modelTiers", next);
         return { ok: true };
       },
+      setSources: (sources) => {
+        sourceWrites.push(sources);
+        applied("models", "sources", sources.join(","));
+        return { ok: true };
+      },
+      dismissCatalogHint: () => {
+        applied("models", "catalogHintDismissed", true);
+        return { ok: true };
+      },
       setContextWindow: (model, tokens) => {
         const { [model]: _old, ...rest } = (values["models"]?.["contextWindows"] ?? {}) as Record<
           string,
@@ -233,5 +248,16 @@ export async function mountModels(
     await mounted.settle();
   };
   const frame = (): string => mounted.view.frame();
-  return { ...mounted, keys, press, frame, bound, saved, tiers, modelTierWrites, windowWrites };
+  return {
+    ...mounted,
+    keys,
+    press,
+    frame,
+    bound,
+    saved,
+    tiers,
+    modelTierWrites,
+    windowWrites,
+    sourceWrites,
+  };
 }

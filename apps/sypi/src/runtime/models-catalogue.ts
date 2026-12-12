@@ -74,6 +74,9 @@ export const entryOf = (
   thinking: model.reasoning?.thinking ?? [],
   ...(model.reasoning?.budget === undefined ? {} : { budget: model.reasoning.budget }),
   pricing: model.pricing,
+  ...(model.releaseDate === undefined ? {} : { releaseDate: model.releaseDate }),
+  ...(model.deprecated === true ? { deprecated: true as const } : {}),
+  ...(model.unlisted === true ? { unlisted: true as const } : {}),
   ...(model.contextWindowOptions === undefined
     ? {}
     : { contextWindowOptions: model.contextWindowOptions }),

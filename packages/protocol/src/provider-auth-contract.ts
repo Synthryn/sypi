@@ -132,6 +132,12 @@ export interface ProviderModelSummary {
   } | null;
   /** USD per million tokens, when the provider publishes prices. */
   pricing: { input: number; output: number } | null;
+  /** ISO date (`YYYY-MM-DD`) the model was released, when a source said. */
+  releaseDate?: string;
+  /** Set when a source marks the model deprecated. */
+  deprecated?: true;
+  /** Set when the provider did not list this model: it is only the provider's default. */
+  unlisted?: true;
   /** The windows the model offers, smallest first; the first is the standard one. Absent when the provider did not say. */
   contextWindowOptions?: ContextWindowOption[];
   /** The warning of the chosen window's option, when it has one. */

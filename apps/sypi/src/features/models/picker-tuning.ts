@@ -1,6 +1,10 @@
 import type { ActionResult } from "../../actions/registry.ts";
 import type { TierControl } from "../../config/domains/model-tuning.ts";
 import type { ModelEntry } from "../../runtime/models.ts";
+import {
+  RECOMMENDED_MODEL_SOURCES,
+  type ModelSource,
+} from "../../../../../packages/runtime/src/providers/_catalogs/types.ts";
 import { nextModelTier } from "./model.ts";
 import { windowToSave } from "./window.ts";
 
@@ -12,12 +16,22 @@ export interface TuningDeps {
   readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
   /** Sets the context window of a model id in tokens, or clears it for the standard one. */
   readonly setContextWindow: (model: string, tokens: number | undefined) => ActionResult;
+  /** Sets `models.sources`; the reason it could not be saved otherwise. */
+  readonly setSources: (sources: readonly ModelSource[]) => ActionResult;
+  /** Keeps the catalog hint hidden (`models.catalogHintDismissed`); the reason it could not be saved otherwise. */
+  readonly dismissCatalogHint: () => ActionResult;
 }
 
 /** The picker's tier and window controls: each saves, then asks the runtime for the list again. */
 export function tuningActions(
   deps: TuningDeps,
-  after: { readonly failed: (reason: string) => void; readonly refresh: () => Promise<void> },
+  after: {
+    readonly failed: (reason: string) => void;
+    readonly refresh: () => Promise<void>;
+    readonly rerender: () => void;
+    /** The notice said after the catalogs were turned on. */
+    readonly catalogsOn: () => string;
+  },
 ) {
   const save = async (saved: ActionResult): Promise<void> => {
     if (!saved.ok) return after.failed(saved.reason);
@@ -33,6 +47,19 @@ export function tuningActions(
     /** Moves the tier chosen for `entry` to its next value and refreshes the list. */
     cycleModelTier: (entry: ModelEntry, current: string | undefined): Promise<void> =>
       save(deps.setModelTier(entry.model, nextModelTier(entry, current))),
+    /** Turns the public model catalogs on (every recommended source) and lists the models again. */
+    async turnOnCatalogs(): Promise<ActionResult> {
+      const saved = deps.setSources(RECOMMENDED_MODEL_SOURCES);
+      if (!saved.ok) return saved;
+      await after.refresh();
+      return { ok: true, message: after.catalogsOn() };
+    },
+    /** Hides the catalog hint for good. */
+    dismissCatalogHint: (): ActionResult => {
+      const saved = deps.dismissCatalogHint();
+      if (saved.ok) after.rerender();
+      return saved;
+    },
     /** Chooses the window of `tokens` for `entry`; the standard window clears the choice. */
     chooseContextWindow: (entry: ModelEntry, tokens: number): Promise<void> =>
       save(deps.setContextWindow(entry.model, windowToSave(entry, tokens))),

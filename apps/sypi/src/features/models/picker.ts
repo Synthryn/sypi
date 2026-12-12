@@ -20,7 +20,7 @@ import type {
 import { createStore, type Store } from "../../state/create-store.ts";
 import { startingControls } from "../effort/model.ts";
 import { isFavourite, levelOf, takesReasoning, visibleModels } from "./model.ts";
-import { tuningActions } from "./picker-tuning.ts";
+import { tuningActions, type TuningDeps } from "./picker-tuning.ts";
 import { fill } from "../../text/template.ts";
 
 export interface PickerState {
@@ -97,35 +97,35 @@ export interface Picker {
   cycleTier(control: TierControl, current: string): Promise<void>;
   /** Moves the tier chosen for `entry` to its next value and refreshes the list. */
   cycleModelTier(entry: ModelEntry, current: string | undefined): Promise<void>;
+  /** Turns the public model catalogs on (every recommended source) and lists the models again. */
+  turnOnCatalogs(): Promise<ActionResult>;
+  /** Hides the catalog hint for good. */
+  dismissCatalogHint(): ActionResult;
   /** Chooses the window of `tokens` for `entry` (the standard one clears the choice) and refreshes the list. */
   chooseContextWindow(entry: ModelEntry, tokens: number): Promise<void>;
 }
 
 /** The picker's logic over the runtime: listing, choosing, the recent models, and the switch. */
-export function createPicker(deps: {
-  readonly source: ModelsSource;
-  readonly config: () => ModelsConfig;
-  /** The session now uses `entry`. */
-  readonly switched: (entry: ModelEntry, controls: ModelControls | undefined) => void;
-  /** Binds a role to a model; the reason it could not be saved otherwise. */
-  readonly bindRole: (role: ModelRole, binding: RoleBinding) => ActionResult;
-  /** The roles the person bound to a model. */
-  readonly roles: () => Partial<Record<ModelRole, RoleBinding>>;
-  /** Keeps the recent models between runs. */
-  readonly saveRecent: (keys: readonly string[]) => void;
-  /** The presets the person saved, and what is said of them. */
-  readonly presets: () => ModelPresetsConfig;
-  /** Keeps the presets; the reason they could not be saved otherwise. */
-  readonly savePresets: (presets: ModelPresets) => ActionResult;
-  /** Sets a tier setting; the reason it could not be saved otherwise. */
-  readonly setTier: (control: TierControl, value: string) => ActionResult;
-  /** Sets the tier of a model id, or clears it; the reason it could not be saved otherwise. */
-  readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
-  /** Sets the context window of a model id in tokens, or clears it for the standard one. */
-  readonly setContextWindow: (model: string, tokens: number | undefined) => ActionResult;
-  /** Resolves once the runtime holds the settings saved so far; absent when nothing is pushed. */
-  readonly settled?: () => Promise<void>;
-}): Picker {
+export function createPicker(
+  deps: TuningDeps & {
+    readonly source: ModelsSource;
+    readonly config: () => ModelsConfig;
+    /** The session now uses `entry`. */
+    readonly switched: (entry: ModelEntry, controls: ModelControls | undefined) => void;
+    /** Binds a role to a model; the reason it could not be saved otherwise. */
+    readonly bindRole: (role: ModelRole, binding: RoleBinding) => ActionResult;
+    /** The roles the person bound to a model. */
+    readonly roles: () => Partial<Record<ModelRole, RoleBinding>>;
+    /** Keeps the recent models between runs. */
+    readonly saveRecent: (keys: readonly string[]) => void;
+    /** The presets the person saved, and what is said of them. */
+    readonly presets: () => ModelPresetsConfig;
+    /** Keeps the presets; the reason they could not be saved otherwise. */
+    readonly savePresets: (presets: ModelPresets) => ActionResult;
+    /** Resolves once the runtime holds the settings saved so far; absent when nothing is pushed. */
+    readonly settled?: () => Promise<void>;
+  },
+): Picker {
   const state = createStore<PickerState>(CLOSED);
   const patch = (next: Partial<PickerState>): void => state.set((s) => ({ ...s, ...next }));
   /** Outlives the picker being closed. */
@@ -387,7 +387,12 @@ export function createPicker(deps: {
       if (saved.ok) state.set((s) => ({ ...s }));
       else failed(saved.reason);
     },
-    ...tuningActions(deps, { failed, refresh }),
+    ...tuningActions(deps, {
+      failed,
+      refresh,
+      rerender: () => state.set((s) => ({ ...s })),
+      catalogsOn: () => deps.config().catalogsOn,
+    }),
   };
   return picker;
 }

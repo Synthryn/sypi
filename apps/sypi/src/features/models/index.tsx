@@ -5,6 +5,7 @@ import {
 import type { RoleBinding } from "../../config/domains/model-roles.ts";
 import type { ModelPresets } from "../../config/domains/model-presets.ts";
 import type { TierControl } from "../../config/domains/model-tuning.ts";
+import type { ModelSource } from "../../../../../packages/runtime/src/providers/_catalogs/types.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 import { showEffort } from "../effort/status.ts";
@@ -20,6 +21,8 @@ export const MODEL_PICK = "model.pick";
 export const PROVIDER_LOGIN = "provider.login";
 /** Opens the picker for one role's model (`/settings`); the argument is the role id. */
 export const MODEL_PRESET = "model.preset";
+/** Turns the public model catalogs on (models.sources = all recommended) and refreshes the picker's list. */
+export const MODEL_CATALOGS_ON = "model.catalogsOn";
 export const MODEL_CYCLE = "model.cycle";
 export const MODEL_CYCLE_BACK = "model.cycleBack";
 export const MODEL_ROLE_PICK = "model.role.pick";
@@ -49,6 +52,10 @@ export function modelsFeature(deps: {
   readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
   /** Sets the context window of a model id in `models.contextWindows`, or clears it for the standard one. */
   readonly setContextWindow: (model: string, tokens: number | undefined) => ActionResult;
+  /** Sets `models.sources`; the reason it could not be saved otherwise. */
+  readonly setSources: (sources: readonly ModelSource[]) => ActionResult;
+  /** Keeps the catalog hint hidden; the reason it could not be saved otherwise. */
+  readonly dismissCatalogHint: () => ActionResult;
   /** Resolves once the runtime holds the settings saved so far. */
   readonly settled?: () => Promise<void>;
 }): Feature {
@@ -90,6 +97,8 @@ export function modelsFeature(deps: {
         setTier: deps.setTier,
         setModelTier: deps.setModelTier,
         setContextWindow: deps.setContextWindow,
+        setSources: deps.setSources,
+        dismissCatalogHint: deps.dismissCatalogHint,
         ...(deps.settled === undefined ? {} : { settled: deps.settled }),
       });
       const surface = slots.register({
@@ -136,6 +145,11 @@ export function modelsFeature(deps: {
         // A name switches at once; none opens the model page, whose Presets list is the way to pick.
         run: (name) =>
           name?.trim() ? picker.applyPreset(name.trim()) : picker.open(undefined, ""),
+      });
+      const undoCatalogs = actions.provide({
+        id: MODEL_CATALOGS_ON,
+        title: "Turn on public model catalogs",
+        run: () => picker.turnOnCatalogs(),
       });
       const undoCycle = actions.provide({
         id: MODEL_CYCLE,
@@ -199,6 +213,7 @@ export function modelsFeature(deps: {
         undoPick();
         undoRole();
         undoPreset();
+        undoCatalogs();
         undoCycle();
         undoCycleBack();
         undoLogin();

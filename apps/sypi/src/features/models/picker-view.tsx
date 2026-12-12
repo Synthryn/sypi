@@ -1,10 +1,15 @@
 import { useMemo, type ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
-import { destinationName, levelSources, PRESET_ROW, pickerSources } from "./model.ts";
+import { destinationName, levelSources, pickerSources } from "./model.ts";
+import { catalogHintShown, defaultOnlyProviders } from "./catalog-hint.ts";
+import { PRESET_ROW } from "./preset-rows.ts";
+import { KeyHints, parseHints } from "../key-hints.tsx";
+import { matchesChord } from "../composer/model.ts";
 import { windowSource } from "./window.ts";
 import { TIER_CONTROLS } from "../../config/domains/model-tuning.ts";
 import { ROLE_LABEL } from "../../config/domains/model-roles.ts";
@@ -93,6 +98,55 @@ export function PickerView({
       windows,
     ],
   );
+  const catalogs = catalogHintShown(text);
+  const onlyDefault = listing === undefined ? [] : defaultOnlyProviders(listing.models);
+  // The explanation of a provider with one unlisted model outlives the dismissal of the catalog hint.
+  const footer =
+    catalogs || onlyDefault.length > 0 ? (
+      <div className="flex flex-col gap-1 px-2 pt-1" data-testid="models-catalog-hint">
+        {onlyDefault.length > 0 && (
+          <span
+            className={`text-subtle break-words ${theme.typography.footnote}`}
+            data-testid="models-default-only"
+          >
+            {fill(text.defaultOnlyHint, { providers: onlyDefault.join(", ") })}
+          </span>
+        )}
+        {catalogs && (
+          <>
+            <span
+              className={`text-subtle break-words ${theme.typography.footnote}`}
+              data-testid="models-catalog-text"
+            >
+              {text.catalogHint}
+            </span>
+            <KeyHints hints={text.catalogHintKeys} inset={8} />
+          </>
+        )}
+      </div>
+    ) : undefined;
+  const { columns } = useRenderContext().viewport;
+  const across = Math.max(10, Math.min(text.pickerWidth, columns - 2) - 6);
+  const lines = (words: string): number => Math.ceil(words.length / across);
+  const footerRows =
+    footer === undefined
+      ? 0
+      : 1 +
+        (onlyDefault.length > 0
+          ? lines(fill(text.defaultOnlyHint, { providers: onlyDefault.join(", ") })) + 1
+          : 0) +
+        (catalogs ? lines(text.catalogHint) + 2 : 0);
+  const onKey = (event: {
+    readonly key: string;
+    readonly modifiers: readonly string[];
+  }): boolean => {
+    if (!catalogs) return false;
+    const [turnOn, hide] = parseHints(text.catalogHintKeys).map(([key]) => key);
+    if (turnOn !== undefined && matchesChord(event, turnOn)) void picker.turnOnCatalogs();
+    else if (hide !== undefined && matchesChord(event, hide)) picker.dismissCatalogHint();
+    else return false;
+    return true;
+  };
   const switching =
     state.switching === undefined ? "" : fill(text.switching, { model: state.switching });
   if (state.stage === "loading") {
@@ -195,6 +249,9 @@ export function PickerView({
       detailsWidth={text.detailsWidth}
       sources={sources}
       hints={switching}
+      {...(footer === undefined ? {} : { footer })}
+      footerRows={footerRows}
+      onKey={onKey}
       onAction={(item, source) => {
         if (source.id === "roles") void picker.open(item.id as ModelRole);
         else if (source.id === "modeltier" && current !== undefined)

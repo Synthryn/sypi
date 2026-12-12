@@ -8,6 +8,7 @@ import {
 } from "../../../plugins/tool-deadlines.ts";
 import { parseRequestTuning } from "../../../../../protocol/src/model-controls.ts";
 import { join } from "node:path";
+import { MODEL_SOURCES, type ModelSource } from "../../../providers/_catalogs/types.ts";
 import { parseChildWorkPolicy } from "../child-work-policy.ts";
 import {
   DEFAULT_CHILD_DELEGATION,
@@ -162,6 +163,7 @@ export async function handleRuntimeRequest(
           "modelRequest",
           "modelFallback",
           "disabledProviders",
+          "modelSources",
           "customProviders",
           "offline",
         ],
@@ -301,6 +303,19 @@ export async function handleRuntimeRequest(
         )
       )
         return rpcError(call, -32602, "invalid disabled providers");
+      const sources = params?.["modelSources"];
+      if (
+        sources !== undefined &&
+        !(
+          Array.isArray(sources) &&
+          sources[0] === "provider" &&
+          sources.every(
+            (id, at) =>
+              (MODEL_SOURCES as readonly unknown[]).includes(id) && sources.indexOf(id) === at,
+          )
+        )
+      )
+        return rpcError(call, -32602, "invalid model sources");
       const custom = params?.["customProviders"];
       if (
         custom !== undefined &&
@@ -405,6 +420,7 @@ export async function handleRuntimeRequest(
         if (!tuning.cacheWarming) closeAllWarmers();
       }
       if (disabled !== undefined) accounts.disabledProviders = new Set(disabled as string[]);
+      if (sources !== undefined) accounts.modelSources = sources as ModelSource[];
       if (isRecord(custom))
         accounts.customFile.configure(custom["enabled"] as boolean, custom["path"] as string);
       if (isRecord(custom)) ctx.updateAccountBindings();

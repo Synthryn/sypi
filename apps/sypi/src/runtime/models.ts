@@ -27,6 +27,11 @@ export interface ModelEntry {
   readonly budget?: { readonly min: number; readonly max: number };
   /** USD per million tokens, when the provider publishes prices. */
   readonly pricing: { readonly input: number; readonly output: number } | null;
+  /** ISO date (`YYYY-MM-DD`) the model was released, when a source said. */
+  readonly releaseDate?: string;
+  readonly deprecated?: true;
+  /** The provider did not list it: it is only the provider's default model. */
+  readonly unlisted?: true;
   /** The windows the model offers, smallest (standard) first, with prices and notes. */
   readonly contextWindowOptions?: readonly ContextWindowOption[];
   /** The warning of the chosen window, when it has one. */

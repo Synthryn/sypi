@@ -82,6 +82,9 @@ export function modelSummary(
       : { tiers: modelTiers(tiers.provider, id).map((entry) => ({ ...entry })) }),
     ...(tier?.tier === undefined ? {} : { chosenTier: tier.tier }),
     ...(tier?.refused === undefined ? {} : { tierRefused: tier.refused }),
+    ...(model.releaseDate === undefined ? {} : { releaseDate: model.releaseDate }),
+    ...(model.deprecated === true ? { deprecated: true as const } : {}),
+    ...(model.source === "built-in" ? { unlisted: true as const } : {}),
     ...(options === undefined ? {} : { contextWindowOptions: options }),
     ...(chosenOption?.warning === undefined ? {} : { contextWindowWarning: chosenOption.warning }),
     ...(choice.window === undefined

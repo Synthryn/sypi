@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
 import {
   Autocomplete,
   Header,
@@ -100,6 +100,9 @@ export function PaletteSheet({
   maxResults = 100,
   emptyLabel,
   hints = "",
+  footer,
+  footerRows = 0,
+  onKey,
   width,
   detailsWidth = 0,
   closeOnAction = true,
@@ -114,6 +117,15 @@ export function PaletteSheet({
   readonly maxResults?: number;
   readonly emptyLabel: string;
   readonly hints?: string;
+  /** Shown under the hints, inside the sheet. */
+  readonly footer?: ReactNode;
+  /** Rows the footer takes; the list gives them up so the footer never scrolls out of the sheet. */
+  readonly footerRows?: number;
+  /** Sees every key pressed in the sheet; true: it took the key. */
+  readonly onKey?: (event: {
+    readonly key: string;
+    readonly modifiers: readonly string[];
+  }) => boolean;
   readonly width: number;
   /** Cells of a column for each entry's details on a window that is not narrow; 0 puts them under the name. */
   readonly detailsWidth?: number;
@@ -208,6 +220,10 @@ export function PaletteSheet({
       <div
         className="flex flex-col gap-1"
         onKeyDown={(event) => {
+          if (onKey?.(event) === true) {
+            event.preventDefault();
+            return;
+          }
           if (event.key !== "Enter" || event.modifiers.length > 0 || event.defaultPrevented) return;
           event.preventDefault();
           runFirst();
@@ -228,7 +244,7 @@ export function PaletteSheet({
             data-testid="palette-list"
             shouldFocusOnHover
             className="flex flex-col overflow-y-auto"
-            style={{ maxHeight: `${Math.max(4, rows - (narrow ? 9 : 16))}rem` }}
+            style={{ maxHeight: `${Math.max(4, rows - (narrow ? 9 : 16) - footerRows)}rem` }}
             onAction={(key) =>
               key === LOAD_MORE
                 ? setPages({ query, count: shownPages + 1 })
@@ -267,6 +283,7 @@ export function PaletteSheet({
           </ListBox>
         </Autocomplete>
         {hints === "" ? null : <span className={`px-2 ${theme.typography.footnote}`}>{hints}</span>}
+        {footer}
       </div>
     </ModalSheet>
   );

@@ -176,6 +176,8 @@ export async function mountOnboarding(
       setTier: () => ({ ok: true }),
       setModelTier: () => ({ ok: true }),
       setContextWindow: () => ({ ok: true }),
+      setSources: () => ({ ok: true }),
+      dismissCatalogHint: () => ({ ok: true }),
     }).install(mounted);
   const themed: string[] = [];
   mounted.actions.register({

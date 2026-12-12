@@ -7,6 +7,7 @@ import {
   type SettingDefinition,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
+import { MODELS_CATALOG_SETTINGS, modelsCatalogConfig } from "./models-catalogs.ts";
 import {
   MODEL_ROLES,
   type ModelRole,
@@ -348,6 +349,7 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   modelsHidden,
   modelsCycleOrder,
   modelsDisabledProviders,
+  ...MODELS_CATALOG_SETTINGS,
   ...MODEL_TUNING_SETTINGS,
   ...MODEL_FALLBACK_SETTINGS,
   ...MODELS_CUSTOM_FILE_SETTINGS,
@@ -360,6 +362,7 @@ export const list = (value: string): string[] =>
     .filter((part) => part !== "");
 
 export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
+  ReturnType<typeof modelsCatalogConfig> &
   ModelTuningConfig &
   ModelFallbackConfig &
   ModelsCustomFileConfig & {
@@ -378,6 +381,7 @@ export const modelsExtraConfig = (
   get: <T>(definition: SettingDefinition<T>) => T,
 ): ModelsExtraConfig => ({
   ...textValues(EXTRA_TEXT, get),
+  ...modelsCatalogConfig(get),
   ...modelTuningConfig(get),
   ...modelFallbackConfig(get),
   ...modelsCustomFileConfig(get),

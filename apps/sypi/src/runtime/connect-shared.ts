@@ -4,6 +4,7 @@ import type {
   createRemoteProfilePeer,
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { ModelSource } from "../../../../packages/runtime/src/providers/_catalogs/types.ts";
 import type { RequestTuning } from "../../../../packages/protocol/src/model-controls.ts";
 import type { McpClientConfig } from "../config/domains/mcp-client.ts";
 import { commandPatterns } from "./approval-patterns.ts";
@@ -90,6 +91,8 @@ export interface RuntimePolicy {
   readonly modelRequest: RequestTuning;
   /** Provider ids whose models are hidden and whose model lists are not requested. */
   readonly disabledProviders: readonly string[];
+  /** Where model details come from, `provider` first; the public catalogs are off unless listed. */
+  readonly modelSources: readonly ModelSource[];
   /** The user's providers file: whether the runtime reads it, and its absolute path. */
   readonly customProviders: { readonly enabled: boolean; readonly path: string };
   /** Models a turn moves to when its own fails before replying, by the runtime's references. */

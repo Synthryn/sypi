@@ -46,6 +46,7 @@ import { effortFeature } from "./features/effort/index.ts";
 import type { EffortOnce } from "./features/effort/once.ts";
 import { modelRoleSettings } from "./config/domains/model-roles.ts";
 import { modelsRecent } from "./config/domains/models-extra.ts";
+import { modelsCatalogHintDismissed, modelsSources } from "./config/domains/models-catalogs.ts";
 import { modelsFeature } from "./features/models/index.tsx";
 import { sessionSlashFeature } from "./features/session-commands/slash.ts";
 import { slashCommandsFeature } from "./features/slash-commands/index.tsx";
@@ -244,6 +245,21 @@ export function lateFeatures(deps: {
         const scope = settings.profile === undefined ? "global" : "profile";
         const saved = settings.set(contextWindows, next, scope);
         return saved.ok || settings.set(contextWindows, next, "live").ok
+          ? { ok: true }
+          : { ok: false, reason: saved.message };
+      },
+      setSources: (sources) => {
+        const scope = settings.profile === undefined ? "global" : "profile";
+        const written = sources.join(",");
+        const saved = settings.set(modelsSources, written, scope);
+        return saved.ok || settings.set(modelsSources, written, "live").ok
+          ? { ok: true }
+          : { ok: false, reason: saved.message };
+      },
+      dismissCatalogHint: () => {
+        const scope = settings.profile === undefined ? "global" : "profile";
+        const saved = settings.set(modelsCatalogHintDismissed, true, scope);
+        return saved.ok || settings.set(modelsCatalogHintDismissed, true, "live").ok
           ? { ok: true }
           : { ok: false, reason: saved.message };
       },

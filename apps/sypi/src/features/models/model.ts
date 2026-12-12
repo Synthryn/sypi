@@ -3,12 +3,13 @@ import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ModelEntry, ModelListing, ProviderEntry } from "../../runtime/models.ts";
 import { searchItems } from "./search.ts";
 import { ROLE_LABEL, type RoleBinding } from "../../config/domains/model-roles.ts";
-import { PRESET_NAME, type ModelPresetsConfig } from "../../config/domains/model-presets.ts";
+import type { ModelPresetsConfig } from "../../config/domains/model-presets.ts";
 import type { TierControl } from "../../config/domains/model-tuning.ts";
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { IconId } from "../../theme/tokens.ts";
 import { fill } from "../../text/template.ts";
 import { notes } from "./notes.ts";
+import { presetItems, presetKeepItems } from "./preset-rows.ts";
 
 /** The glyphs of the active icon pack that stand for what a model can do. */
 export type CapabilityIcons = Readonly<Record<Extract<IconId, "bolt" | "eye">, string>>;
@@ -30,16 +31,32 @@ function providerRank(entry: ModelEntry, order: readonly string[]): number {
   return at < 0 ? order.length : at;
 }
 
-/** The models the picker and the cycle key offer: not hidden, listed providers first. */
+/**
+ * The models the picker and the cycle key offer: not hidden, listed providers first, and within a
+ * provider the newest release first (undated last, in the order the runtime gave).
+ */
 export function visibleModels(
   listing: Extract<ModelListing, { ok: true }>,
   config: ModelsConfig,
 ): ModelEntry[] {
-  return listing.models
-    .filter((entry) => !isHidden(entry, config, listing.current))
+  const byProvider = new Map<string, ModelEntry[]>();
+  for (const entry of listing.models) {
+    if (isHidden(entry, config, listing.current)) continue;
+    const own = byProvider.get(entry.provider);
+    if (own === undefined) byProvider.set(entry.provider, [entry]);
+    else own.push(entry);
+  }
+  return [...byProvider.values()]
+    .map((own) =>
+      // Dates are YYYY-MM-DD, so text order is date order; the sort is stable for ties.
+      own.toSorted((a, b) => (b.releaseDate ?? "").localeCompare(a.releaseDate ?? "")),
+    )
     .toSorted(
-      (a, b) => providerRank(a, config.providerOrder) - providerRank(b, config.providerOrder),
-    );
+      (a, b) =>
+        providerRank(a[0] as ModelEntry, config.providerOrder) -
+        providerRank(b[0] as ModelEntry, config.providerOrder),
+    )
+    .flat();
 }
 
 /** A context window as people write it: 512, 32k, 1.5M. */
@@ -69,6 +86,7 @@ export function badgesOf(
   const parts = [
     state.current ? config.currentBadge : "",
     state.favourite ? config.favouriteBadge : "",
+    entry.deprecated === true ? config.deprecatedBadge : "",
     state.roles !== undefined && state.roles.length > 0
       ? fill(config.roleBadge, { roles: state.roles.map((role) => ROLE_LABEL[role]).join(", ") })
       : "",
@@ -301,47 +319,6 @@ export function pickerSources(input: {
       },
     ];
   });
-}
-
-/** Ids of the preset rows: `preset:<name>` switches, `save:`, `delete:` change what is kept. */
-export const PRESET_ROW = { use: "preset:", save: "save:", remove: "delete:" } as const;
-
-/** The saved presets that match what is typed. */
-function presetItems(presets: ModelPresetsConfig, query: string): readonly PaletteItem[] {
-  const items: PaletteItem[] = Object.entries(presets.presets).map(([name, preset]) => ({
-    id: `${PRESET_ROW.use}${name}`,
-    icon: "mode",
-    label: name,
-    description: preset.effort === "" ? preset.label : `${preset.label} \u00b7 ${preset.effort}`,
-    keywords: `${preset.model} ${preset.label}`,
-  }));
-  return searchItems(items, query);
-}
-
-/** The rows that change what is kept: they come last, so Enter on a typed word still picks what matches it first. */
-function presetKeepItems(presets: ModelPresetsConfig, query: string): readonly PaletteItem[] {
-  const typed = query.trim();
-  const found = typed.toLowerCase();
-  if (!PRESET_NAME.test(typed)) return [];
-  const exists = Object.keys(presets.presets).includes(typed);
-  return [
-    {
-      id: `${PRESET_ROW.save}${typed}`,
-      icon: "success",
-      label: fill(exists ? presets.updateLabel : presets.saveLabel, { name: typed }),
-      keywords: found,
-    },
-    ...(exists
-      ? [
-          {
-            id: `${PRESET_ROW.remove}${typed}`,
-            icon: "close",
-            label: fill(presets.deleteLabel, { name: typed }),
-            keywords: found,
-          } satisfies PaletteItem,
-        ]
-      : []),
-  ];
 }
 
 /** What choosing a reasoning entry means for the model's controls. */

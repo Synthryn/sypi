@@ -48,6 +48,18 @@ it("sends disabled providers as a list, and none by default", () => {
   ]);
 });
 
+it("sends model sources with the provider's own list first, and only it by default", () => {
+  expect(open().policy().modelSources).toEqual(["provider"]);
+  expect(open('[models]\nsources = "models.dev, openrouter"').policy().modelSources).toEqual([
+    "provider",
+    "models.dev",
+    "openrouter",
+  ]);
+  const sources = SETTINGS.get("models.sources");
+  expect(sources?.parse("provider, pi.dev")).toEqual({ value: "provider, pi.dev" });
+  expect(sources?.parse("provider, nonsense")).toHaveProperty("error");
+});
+
 it("sends a chain per role beside the shared chain, and refuses an unknown role", () => {
   const roled = open(
     '[models]\n[[models.fallbackChains.fast]]\ncredential = "c1"\nmodel = "m1"',

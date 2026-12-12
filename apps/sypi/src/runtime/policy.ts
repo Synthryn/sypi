@@ -88,6 +88,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
     ),
     modelRequest: config.models.requestTuning,
     disabledProviders: config.models.disabledProviders,
+    modelSources: config.models.sources,
     customProviders: transport.customProviders,
     modelFallback: {
       chain: config.models.fallbackChain.map((step) => ({

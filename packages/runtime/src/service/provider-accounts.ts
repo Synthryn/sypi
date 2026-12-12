@@ -18,6 +18,7 @@ import { codexModelsRequest, parseCodexModels } from "../providers/openai/models
 import { openrouterKeyRequest, parseOpenRouterKey } from "../providers/openrouter/usage.ts";
 import { OpenRouterListings, openrouterModelsRequest } from "../providers/openrouter/models.ts";
 import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
+import { DEFAULT_MODEL_SOURCES, type ModelSource } from "../providers/_catalogs/types.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -526,6 +527,8 @@ export class ProviderAccounts {
   }
   /** Provider ids the person turned off: none of their models is listed and none is asked for. */
   disabledProviders: ReadonlySet<string> = new Set();
+  /** Where model details come from; the public catalogs are asked only when listed. */
+  modelSources: readonly ModelSource[] = DEFAULT_MODEL_SOURCES;
   /** Largest context window each listed model reported, by model id. */
   private readonly windows = new Map<string, number>();
   private readonly imageModels = new Set<string>();
