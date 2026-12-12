@@ -22,15 +22,11 @@ import { EditField, SettingCard, SettingDetail } from "./row.tsx";
 import { PageActions, Sidebar, TabStepper } from "./tabs.tsx";
 import { chordOf, pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
+import type { PanelKey } from "./panels/types.ts";
 import { withSave } from "./panels/frame.tsx";
 import type { SettingsPage } from "./state.ts";
 
-interface KeyEvent {
-  readonly key: string;
-  readonly modifiers: readonly string[];
-  preventDefault(): void;
-  stopPropagation(): void;
-}
+type KeyEvent = PanelKey & { preventDefault(): void; stopPropagation(): void };
 
 /**
  * What the list holds: the tab's panel slot, then each group of settings in slices that stack into
@@ -271,6 +267,8 @@ export function SettingsView({
                   ref={section}
                   className={`flex flex-col mb-row-1 ${gapY(1)}`}
                   onKeyDown={(event) => {
+                    // A panel's field has no use for the page keys: they scroll the page, as from a row.
+                    if (event.key.startsWith("Page")) return keys.current(event);
                     if (event.key !== "Escape" || event.modifiers.length > 0) return;
                     event.preventDefault();
                     event.stopPropagation();
