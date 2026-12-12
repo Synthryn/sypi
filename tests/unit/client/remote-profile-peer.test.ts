@@ -429,6 +429,25 @@ it("an export preview and an editor open on one profile both settle when their r
   expect(f.peer.getProfileEditorState("layout")?.guard).toBeDefined();
 });
 
+it.each([
+  ["answers before", [1, 0]],
+  ["answers after", [0, 1]],
+] as const)(
+  "a plugin order read that %s a discard in flight does not supersede the discard",
+  async (_, order) => {
+    const f = savedReaderHarness();
+    const discarded = f.peer.discardDraft?.("layout");
+    const read = Promise.allSettled([f.peer.getPluginExecutionOrder?.("layout")]);
+    const replies = [
+      { ...view("layout", "Original", "saved:1"), discarded: true },
+      orderRead("draft:read"),
+    ];
+    for (const index of order) f.request(index).reply(replies[index] ?? {});
+    await expect(discarded).resolves.toBe(true);
+    await read;
+  },
+);
+
 it("an editor open issued while an export is in flight makes that export stale", async () => {
   const f = savedReaderHarness();
   const preview = f.peer.exportProfile("layout");
