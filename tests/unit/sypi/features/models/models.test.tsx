@@ -246,17 +246,15 @@ describe("model picker", () => {
     expect(source.selected[0]?.entry.key).toBe("credential-groq/m77");
   });
 
-  it("refuses to open, with the runtime's reason, when the models cannot be read", async () => {
+  // A press on the Model button drops the action's result, so the sheet itself must say why.
+  it("stays up with the runtime's reason when the models cannot be read", async () => {
     const source: ModelsSource = {
       ...seededSource(),
       models: () => Promise.resolve({ ok: false, reason: "the runtime is not reachable" }),
     };
-    const m = await mountModels(source);
-    const result = await m.actions.run("model.pick");
-    expect(result).toEqual({
-      ok: false,
-      reason: "the runtime is not reachable",
-    });
+    const m = await open(source);
+    expect(m.frame()).toContain("Choose model");
+    expect(m.frame()).toContain("the runtime is not reachable");
   });
 
   it("choosing a signed-out provider opens its sign-in", async () => {

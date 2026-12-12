@@ -7,11 +7,10 @@ import type {
 import type { ControlResult } from "./control.ts";
 import type { ModelEntry, ModelsSource, ProviderEntry, SignedInAccount } from "./models.ts";
 import {
-  FLOW_OF,
   SUBSCRIPTIONS,
   boundModel,
+  catalogueProviders,
   entryOf,
-  loginFlow,
   providerLabel,
 } from "./models-catalogue.ts";
 
@@ -73,13 +72,20 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
       return refused(error);
     }
   };
+  // Each profile read supersedes the one before it, so callers asking at once share the read in
+  // flight; once it settles the next caller reads again.
+  const loading = new Map<string, ReturnType<ModelsPeer["loadDraft"]>>();
+  const draftOf = (id: string): ReturnType<ModelsPeer["loadDraft"]> => {
+    const pending = loading.get(id) ?? peer.loadDraft(id).finally(() => loading.delete(id));
+    loading.set(id, pending);
+    return pending;
+  };
   /** The references the session runs on: its own model when it chose one, else the profile's. */
   const currentReferences = async (): Promise<Readonly<Record<string, unknown>> | undefined> => {
     const own = peer.selectedSession()?.model;
     if (own !== undefined) return own;
     const id = profileId();
-    if (id === undefined) return undefined;
-    return (await peer.loadDraft(id)).sections.authReferences.values;
+    return id === undefined ? undefined : (await draftOf(id)).sections.authReferences.values;
   };
   /** The `key` of the model the session runs on, found through the bindings the runtime lists. */
   const currentBinding = async () => {
@@ -257,35 +263,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
             modelAfterSignIn: true,
             accounts: [],
           });
-        for (const entry of catalogue) {
-          // Only the disclosures meant for the person at sign-in; the rest of the quirks are docs.
-          const notes = entry.quirks.filter((quirk) => /^(?:WARNING|HINT): /u.test(quirk));
-          const base = {
-            id: entry.id,
-            requires: entry.requires ?? [],
-            ...(entry.models === undefined ? {} : { models: entry.models }),
-            ...(notes.length > 0 ? { notes } : {}),
-            ...(entry.routable ? {} : { refusal: entry.refusal ?? "not available yet" }),
-          };
-          if (entry.auth !== "login") {
-            providers.push({
-              ...base,
-              flow: FLOW_OF[entry.auth],
-              label: entry.label,
-              secretOptional: entry.auth === "keyless" || entry.auth === "optional-key",
-              accounts: accountsOf(entry.id, "API billing"),
-            });
-          }
-          if (entry.login !== undefined) {
-            providers.push({
-              ...base,
-              flow: loginFlow(entry.login),
-              label: entry.auth === "login" ? entry.label : `${entry.label} subscription`,
-              secretOptional: false,
-              accounts: accountsOf(entry.id, "subscription"),
-            });
-          }
-        }
+        providers.push(...catalogueProviders(catalogue, accountsOf));
         return {
           ok: true,
           providers,

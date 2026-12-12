@@ -199,9 +199,10 @@ export function createPicker(
         deps.source.providers(),
       ]);
       if (state.get().stage !== "loading") return { ok: true };
+      // The sheet stays up to say why: a press on the Model button answers either way.
       if (!listing.ok) {
-        state.set({ ...CLOSED, recent: recents() });
-        return { ok: false, reason: listing.reason };
+        failed(listing.reason);
+        return { ok: true };
       }
       // A provider list that cannot be read only hides the sign-in entries; the models still work.
       const signedOut = providers.ok

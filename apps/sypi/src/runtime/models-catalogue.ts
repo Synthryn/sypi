@@ -3,7 +3,7 @@ import type {
   ProviderCatalogueEntry,
   ProviderModelSummary,
 } from "../../../../packages/protocol/src/provider-auth-contract.ts";
-import type { ModelEntry, SignInFlow } from "./models.ts";
+import type { ModelEntry, ProviderEntry, SignedInAccount, SignInFlow } from "./models.ts";
 
 /**
  * Subscription sign-ins the runtime offers besides the catalogue's hosts. They carry no model list:
@@ -89,3 +89,41 @@ export const boundModel = (id: string): ProviderModelSummary => ({
   reasoning: null,
   pricing: null,
 });
+
+/** The sign-in entries of the catalogue's hosts: an API key, a login, or both; `accountsOf` names each one's accounts. */
+export function catalogueProviders(
+  catalogue: readonly ProviderCatalogueEntry[],
+  accountsOf: (id: string, billing: ProviderAccountStatus["billing"]) => SignedInAccount[],
+): ProviderEntry[] {
+  const providers: ProviderEntry[] = [];
+  for (const entry of catalogue) {
+    // Only the disclosures meant for the person at sign-in; the rest of the quirks are docs.
+    const notes = entry.quirks.filter((quirk) => /^(?:WARNING|HINT): /u.test(quirk));
+    const base = {
+      id: entry.id,
+      requires: entry.requires ?? [],
+      ...(entry.models === undefined ? {} : { models: entry.models }),
+      ...(notes.length > 0 ? { notes } : {}),
+      ...(entry.routable ? {} : { refusal: entry.refusal ?? "not available yet" }),
+    };
+    if (entry.auth !== "login") {
+      providers.push({
+        ...base,
+        flow: FLOW_OF[entry.auth],
+        label: entry.label,
+        secretOptional: entry.auth === "keyless" || entry.auth === "optional-key",
+        accounts: accountsOf(entry.id, "API billing"),
+      });
+    }
+    if (entry.login !== undefined) {
+      providers.push({
+        ...base,
+        flow: loginFlow(entry.login),
+        label: entry.auth === "login" ? entry.label : `${entry.label} subscription`,
+        secretOptional: false,
+        accounts: accountsOf(entry.id, "subscription"),
+      });
+    }
+  }
+  return providers;
+}
