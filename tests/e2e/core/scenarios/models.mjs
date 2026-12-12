@@ -1,5 +1,7 @@
 // Models: /model, /effort, Alt+M cycling, model per role, capability icons. Provider calls go to the fake
 // Anthropic of signin.mjs (two models) and the fixture's fake model.
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
 import { idsOf } from "../lib/inspect.mjs";
 import { sleep } from "../lib/session.mjs";
@@ -7,10 +9,13 @@ import { command, ready, signInAnthropic, startFakeAnthropic, textOf } from "./s
 import { tabTo } from "./settings.mjs";
 
 /** Launches signed in to the fake Anthropic (two models) and back on the composer. */
-async function withAnthropic(t, body) {
+async function withAnthropic(t, body, { offline = false } = {}) {
   const fake = await startFakeAnthropic(t);
   try {
-    const app = await ready(t, { env: fake.env });
+    const env = offline
+      ? { NODE_OPTIONS: `${fake.env.NODE_OPTIONS} --import ${catalogBlocker()}` }
+      : fake.env;
+    const app = await ready(t, { env });
     await t.step("sign in to the fake Anthropic", async () => {
       await signInAnthropic(app);
       await app.clickId("modal-close");
@@ -22,6 +27,25 @@ async function withAnthropic(t, body) {
     fake.close();
   }
 }
+
+/** A preload that fails the public catalog fetches as if offline: turning catalogs on must not reach the internet. */
+function catalogBlocker() {
+  const preload = join(mkdtempSync("/private/tmp/mc-"), "preload.mjs");
+  writeFileSync(
+    preload,
+    `const real = globalThis.fetch;
+const hosts = ["models.dev", "pi.dev", "openrouter.ai"];
+globalThis.fetch = (input, init) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const m = /^https:\\/\\/([^/]+)\\//.exec(url);
+  return m && hosts.includes(m[1]) ? Promise.reject(new TypeError("fetch failed")) : real(input, init);
+};
+`,
+  );
+  return preload;
+}
+
+const HINT = "models-catalog-text";
 
 const OPUS = "model-row-anthropic/claude-opus-4-6";
 const SONNET = "model-row-anthropic/claude-sonnet-4-6";
@@ -67,11 +91,12 @@ export default [
     async run(t) {
       await withAnthropic(t, async (app) => {
         await t.step("/model lists both Claude models", () => openModels(app));
-        await t.step("choosing a model by click closes the picker", () => chooseModel(app, OPUS));
+        // Sign-in binds the plan default, Opus (c1fdbd2be), so the pick is Sonnet: choosing the current model proves nothing.
+        await t.step("choosing a model by click closes the picker", () => chooseModel(app, SONNET));
         await t.step("the choice is visible in the header", async () => {
           const header = (await app.screen()).text.slice(0, 4).join("\n");
           expect(
-            /Opus 4\.6|opus-4-6/u.test(header),
+            /Sonnet 4\.6|sonnet-4-6/u.test(header),
             `header does not show the chosen model:\n${header}`,
           );
         });
@@ -207,6 +232,74 @@ export default [
           expect(/[◉◍◆▣◧⚡✦☼👁]/u.test(block), `no capability glyph on the rows:\n${block}`);
         });
       });
+    },
+  },
+  {
+    id: "models.catalog-hint-on",
+    area: "models",
+    title:
+      "The model picker's catalog hint: alt+l turns the public catalogs on, says so, and the hint is gone for good",
+    async run(t) {
+      await withAnthropic(
+        t,
+        async (app) => {
+          await t.step("/model shows the catalog hint at its foot", async () => {
+            await openModels(app);
+            expect(idsOf(app.inspectFrame()).includes(HINT), "no catalog hint in the picker");
+          });
+          await t.step("alt+l turns the catalogs on and the hint goes", async () => {
+            await app.press("Alt+l");
+            await app.waitFor("Public model catalogs are on.");
+            await app.waitIdGone(HINT);
+            expect(idsOf(app.inspectFrame()).includes("palette-search"), "the picker closed");
+          });
+          await t.step("reopened, the picker has no hint", async () => {
+            await app.press("Escape");
+            await app.waitIdGone("palette-search");
+            await openModels(app);
+            expect(!idsOf(app.inspectFrame()).includes(HINT), "the hint is back after reopening");
+          });
+        },
+        { offline: true },
+      );
+    },
+  },
+  {
+    id: "models.catalog-hint-hide",
+    area: "models",
+    title:
+      "The model picker's catalog hint: alt+q hides it, the catalogs stay off, and it stays hidden after reopening and a restart",
+    async run(t) {
+      await withAnthropic(
+        t,
+        async (app) => {
+          await t.step("/model shows the catalog hint", async () => {
+            await openModels(app);
+            expect(idsOf(app.inspectFrame()).includes(HINT), "no catalog hint in the picker");
+          });
+          await t.step("alt+q hides it and keeps the picker open", async () => {
+            await app.press("Alt+q");
+            await app.waitIdGone(HINT);
+            await app.expectStable();
+            const text = (await app.screen()).text.join("\n");
+            expect(!text.includes("Public model catalogs are on."), "alt+q turned the catalogs on");
+            expect(idsOf(app.inspectFrame()).includes("palette-search"), "the picker closed");
+          });
+          await t.step("reopened, the hint stays hidden", async () => {
+            await app.press("Escape");
+            await app.waitIdGone("palette-search");
+            await openModels(app);
+            expect(!idsOf(app.inspectFrame()).includes(HINT), "the hint is back after reopening");
+          });
+          await t.step("after a restart the hint stays hidden", async () => {
+            await app.quit();
+            const again = await ready(t);
+            await openModels(again);
+            expect(!idsOf(again.inspectFrame()).includes(HINT), "the hint is back after a restart");
+          });
+        },
+        { offline: true },
+      );
     },
   },
   {

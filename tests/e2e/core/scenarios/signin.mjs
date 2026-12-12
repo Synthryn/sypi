@@ -51,9 +51,10 @@ export const textOf = async (app) => (await app.screen()).text.join("\n");
  */
 export async function startFakeAnthropic(t, { models } = {}) {
   let mode = "ok";
+  // Effort levels as the real listing reports them; since e32e8768f the app reads them from the listing.
   const list = models ?? [
-    ["claude-sonnet-4-6", "Claude Sonnet 4.6"],
-    ["claude-opus-4-6", "Claude Opus 4.6"],
+    ["claude-sonnet-4-6", "Claude Sonnet 4.6", ["low", "medium", "high"]],
+    ["claude-opus-4-6", "Claude Opus 4.6", ["low", "medium", "high", "max"]],
   ];
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -68,12 +69,18 @@ export async function startFakeAnthropic(t, { models } = {}) {
     if (req.url.startsWith("/v1/models"))
       return res.end(
         JSON.stringify({
-          data: list.map(([id, display_name]) => ({
+          data: list.map(([id, display_name, efforts = []]) => ({
             id,
             display_name,
             max_input_tokens: 200000,
             max_tokens: 64000,
-            capabilities: { image_input: { supported: true } },
+            capabilities: {
+              image_input: { supported: true },
+              effort: {
+                supported: efforts.length > 0,
+                ...Object.fromEntries(efforts.map((level) => [level, { supported: true }])),
+              },
+            },
           })),
         }),
       );
@@ -452,7 +459,7 @@ export default [
   {
     id: "signin.account-model",
     area: "signin",
-    title: "Form fields: the sign-in form has no account-name box, and its model comes from a list",
+    title: "Form fields: the subscription sign-in form has no account-name box and no model list",
     async run(t) {
       const fake = await startFakeAnthropic(t);
       try {
@@ -465,17 +472,15 @@ export default [
             expect(!(await textOf(app)).includes("Account name"), "an Account name box is shown");
           },
         );
-        await t.step("the model button opens a list, not a free-text box", async () => {
-          await app.clickId("login-model");
-          await app.waitFor("Choose a model");
-          await app.waitFor("Claude Opus 4.6");
-        });
-        await t.step("picking a model returns to the form showing it", async () => {
-          await app.clickId("login-model-row-claude-opus-4-6");
-          await app.waitFor("Start sign-in");
-          const text = await textOf(app);
-          expect(text.includes("Claude Opus 4.6"), "the form does not show the chosen model");
-        });
+        // c1fdbd2be: a subscription has no model list before sign-in; it starts on the provider's default.
+        await t.step(
+          "the form names when the model is chosen instead of listing models",
+          async () => {
+            await app.waitId("login-model-after");
+            await app.waitFor("You choose a model after sign-in;");
+            await app.waitIdGone("login-model");
+          },
+        );
       } finally {
         fake.close();
       }
