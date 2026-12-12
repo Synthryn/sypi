@@ -29,6 +29,7 @@ export const sse = (delta: Record<string, unknown>, finish: string): Response =>
 
 export const asksToRun = (
   command: readonly string[] = [process.execPath, "-e", "console.log('ran')"],
+  cwd = ".",
 ): Response =>
   sse(
     {
@@ -42,7 +43,7 @@ export const asksToRun = (
             arguments: JSON.stringify({
               executable: command[0],
               argv: command.slice(1),
-              cwd: ".",
+              cwd,
               why: "say it ran",
               intent: null,
             }),

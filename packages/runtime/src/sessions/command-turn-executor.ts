@@ -795,8 +795,12 @@ export function createCommandTurnExecutor(
     { call, requestId, signal }: Parameters<CommandToolExecutor["execute"]>[0],
     decideOnly: boolean,
   ): Promise<CommandToolResult> => {
-    const action = actionForCall(call, owner.workspaceRoot);
-    if (!action) return { status: "denied", reason: "policy" };
+    const prepared = actionForCall(call, owner.workspaceRoot);
+    if (prepared.status === "refused")
+      return prepared.detail === undefined
+        ? { status: "denied", reason: "policy" }
+        : { status: "denied", reason: "policy", detail: prepared.detail };
+    const action = prepared.action;
     if (call.nonInteractive !== undefined)
       nonInteractiveCalls.set(call.callId, call.nonInteractive);
     if (call.background !== true && call.timeoutSeconds !== undefined)

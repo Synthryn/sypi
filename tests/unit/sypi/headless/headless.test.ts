@@ -140,6 +140,26 @@ describe("sypi --print", () => {
     expect(existsSync(join(plain.workspace, "out.bin"))).toBe(true);
   }, 90_000);
 
+  it("refuses a critical command sent with the workspace's absolute path as its directory", async () => {
+    const script = "dd if=/dev/zero of=/dev/null bs=1 count=1; touch crit.txt";
+    let workspace = "";
+    const runtime = await start({
+      command: ["/bin/bash"],
+      fetcher: (body) =>
+        Promise.resolve(
+          /"role":"tool"/u.test(body)
+            ? sse({ content: "All done." }, "stop")
+            : asksToRun(["/bin/bash", "-c", script], workspace),
+        ),
+    });
+    workspace = runtime.workspace;
+    const streams = io();
+    expect(await run(runtime, ["--print", "please run it", "--allow", "command"], streams)).toBe(1);
+    expect(streams.err).toContain("critical command refused");
+    expect(streams.err).toContain("writes directly to a device");
+    expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
+  }, 60_000);
+
   it("journals a deny-pattern refusal and hands its reason to the model instead of failing the turn", async () => {
     const bodies: string[] = [];
     const runtime = await start({

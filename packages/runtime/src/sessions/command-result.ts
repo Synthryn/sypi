@@ -38,33 +38,66 @@ export function sameAction(left: CommandAction, right: CommandAction): boolean {
   );
 }
 
-export function actionForCall(
-  call: CommandToolCall,
-  workspaceRoot: string,
-): CommandAction | undefined {
+/** Why a call cannot run as given; `detail` tells the model how to correct it. */
+export type CallAction =
+  | { readonly status: "ready"; readonly action: CommandAction }
+  | { readonly status: "refused"; readonly detail?: string };
+
+const REFUSED: CallAction = Object.freeze({ status: "refused" });
+
+export function actionForCall(call: CommandToolCall, workspaceRoot: string): CallAction {
   try {
-    if (!isAbsolute(call.executable) || call.executable.includes("\0")) return undefined;
+    if (!isAbsolute(call.executable) || call.executable.includes("\0")) return REFUSED;
     const executable = realpathSync(call.executable);
-    if (executable !== call.executable || !statSync(executable).isFile()) return undefined;
+    if (executable !== call.executable || !statSync(executable).isFile()) return REFUSED;
     accessSync(executable, fsConstants.X_OK);
-    const relativeCwd = checkedRelativePath(call.cwd, "command working directory");
-    const cwd = realpathSync(resolve(workspaceRoot, relativeCwd));
-    if (!statSync(cwd).isDirectory() || !relativeWithin(workspaceRoot, cwd)) return undefined;
-    return Object.freeze({
-      executable,
-      argv: Object.freeze([...call.argv]),
-      cwd,
-      environment: Object.freeze(
-        Object.assign(
-          Object.create(null),
-          call.environment,
-          Object.fromEntries(Object.keys(call.secretEnvironment ?? {}).map((n) => [n, "[stored]"])),
+    const cwd = commandCwd(call.cwd, workspaceRoot);
+    if (typeof cwd !== "string") return cwd;
+    return {
+      status: "ready",
+      action: Object.freeze({
+        executable,
+        argv: Object.freeze([...call.argv]),
+        cwd,
+        environment: Object.freeze(
+          Object.assign(
+            Object.create(null),
+            call.environment,
+            Object.fromEntries(
+              Object.keys(call.secretEnvironment ?? {}).map((n) => [n, "[stored]"]),
+            ),
+          ),
         ),
-      ),
-    });
+      }),
+    };
   } catch {
-    return undefined;
+    return REFUSED;
   }
+}
+
+/**
+ * Models often send the workspace's absolute path although the tool asks for a relative one, so an
+ * absolute directory is accepted when it resolves inside the (already canonical) workspace root.
+ */
+function commandCwd(requested: string, workspaceRoot: string): string | CallAction {
+  const fix = 'use a workspace-relative directory such as "."';
+  const refused = (why: string): CallAction => ({
+    status: "refused",
+    detail: `The working directory ${requested} ${why}; ${fix}.`,
+  });
+  let cwd: string;
+  try {
+    cwd = realpathSync(
+      isAbsolute(requested)
+        ? requested
+        : resolve(workspaceRoot, checkedRelativePath(requested, "command working directory")),
+    );
+  } catch (error) {
+    return refused(error instanceof TypeError ? "is outside the workspace" : "does not exist");
+  }
+  if (!relativeWithin(workspaceRoot, cwd)) return refused("is outside the workspace");
+  if (!statSync(cwd).isDirectory()) return refused("is not a directory");
+  return cwd;
 }
 
 export function decisionForTool(
