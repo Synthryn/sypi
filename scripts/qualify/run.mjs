@@ -257,6 +257,6 @@ try {
   console.error(error);
 } finally {
   run.stop();
-  fake?.stop();
+  await fake?.stop();
 }
 process.exit(failed || failures.length > 0 ? 1 : 0);

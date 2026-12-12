@@ -119,6 +119,6 @@ export async function github({ run, out, model, log }) {
       ),
     );
   } finally {
-    fake.stop();
+    await fake.stop();
   }
 }

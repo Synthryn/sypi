@@ -76,7 +76,7 @@ export async function openapi({ run, out, model, log }) {
     { QUALIFY_OPENAPI_PORT: String(port), QUALIFY_OPENAPI_LOG: requests },
     "fake openapi up",
   );
-  process.once("exit", fake.stop);
+  process.once("exit", () => void fake.stop());
   mkdirSync(join(run.workspace, "legacy"), { recursive: true });
   writeFileSync(
     join(run.workspace, "openapi.yaml"),

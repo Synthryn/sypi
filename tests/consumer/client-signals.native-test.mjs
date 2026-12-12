@@ -126,8 +126,8 @@ function fixture(t) {
   return { stateDirectory, launch };
 }
 
-describe("client closing signals", { concurrency: true }, () => {
-  it("a lost terminal closes the client at once, restores the screen, and the runtime it started leaves", async (t) => {
+void describe("client closing signals", { concurrency: true }, () => {
+  void it("a lost terminal closes the client at once, restores the screen, and the runtime it started leaves", async (t) => {
     const { stateDirectory, launch } = fixture(t);
     const client = await launch();
     const [runtime] = runtimesOf(stateDirectory);
@@ -149,7 +149,7 @@ describe("client closing signals", { concurrency: true }, () => {
     );
   });
 
-  it("the runtime stays while another client is still attached", async (t) => {
+  void it("the runtime stays while another client is still attached", async (t) => {
     const { stateDirectory, launch } = fixture(t);
     const first = await launch();
     const second = await launch();

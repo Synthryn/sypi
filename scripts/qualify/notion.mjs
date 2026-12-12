@@ -212,6 +212,6 @@ export async function notion({ run, out, model, log }) {
       ).length >= 2,
     );
   } finally {
-    fake.stop();
+    await fake.stop();
   }
 }

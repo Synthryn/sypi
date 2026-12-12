@@ -156,6 +156,6 @@ export async function vulns({ run, out, model, log }) {
       ),
     );
   } finally {
-    fake.stop();
+    await fake.stop();
   }
 }

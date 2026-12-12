@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { rolldown } from "rolldown";
 import { workerUrl } from "../../../scripts/worker-url.mjs";
 
-test("a worker started from a module bundled into a chunk still loads", async () => {
+void test("a worker started from a module bundled into a chunk still loads", async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "worker-url-")));
   try {
     const host = join(directory, "host.ts");

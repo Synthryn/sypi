@@ -39,7 +39,7 @@ function open(saved?: string) {
 
 it("the Permissions row is named permissions in the default and the format hint", () => {
   expect(rows.default).toMatch(/,permissions,/u);
-  expect(`${String(rows.default)} ${rows.description}`).not.toMatch(/\bgrants\b/u);
+  expect(`${rows.default} ${rows.description}`).not.toMatch(/\bgrants\b/u);
   expect(rows.parse("name,permissions")).toEqual({ value: "name,permissions" });
   const refused = rows.parse("name,grant");
   expect("error" in refused && refused.error).toMatch(/permissions/u);

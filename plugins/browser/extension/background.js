@@ -165,7 +165,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (message.type === "consent") asks.get(message.ask)?.(message.allow === true);
   else if (message.type === "reconnect") {
     socket?.close();
-    setTimeout(connect, 100);
+    setTimeout(() => void connect(), 100);
   } else if (message.type === "status") {
     reply({ connected: socket?.readyState === WebSocket.OPEN, attached: attached.size });
     return false;

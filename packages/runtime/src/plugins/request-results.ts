@@ -8,7 +8,7 @@ export function mapStrings(value: ControlValue, change: (text: string) => string
     const copy: { [key: string]: ControlValue | undefined } = {};
     for (const [key, child] of Object.entries(value))
       if (child !== undefined) copy[key] = mapStrings(child, change);
-    return copy as ControlValue;
+    return copy;
   }
   return value;
 }

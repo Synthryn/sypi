@@ -126,7 +126,7 @@ export function lateFeatures(deps: {
       settings,
       home,
       admin: session.admin,
-      ...(session.onAttach === undefined ? {} : { onAttach: session.onAttach }),
+      ...(session.onAttach === undefined ? {} : { onAttach: session.onAttach.bind(session) }),
     }),
     grantsFeature({ source: session.admin.grants, tools: createToolSwitches(settings) }),
     destinationsFeature({ source: session.admin.destinations }),

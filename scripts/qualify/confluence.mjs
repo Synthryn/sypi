@@ -215,6 +215,6 @@ export async function confluence({ run, out, model, log }) {
       ).length >= 2,
     );
   } finally {
-    fake.stop();
+    await fake.stop();
   }
 }

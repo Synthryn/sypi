@@ -19,7 +19,7 @@ describe("bundle card glyphs", () => {
   it("draws every default bundle icon with a glyph the font has, one cell wide", () => {
     expect(glyphs.length).toBeGreaterThanOrEqual(12);
     const missing = glyphs.filter(([, glyph]) => {
-      const points = [...glyph].map((char) => char.codePointAt(0) ?? 0);
+      const points = Array.from(glyph, (char) => char.codePointAt(0) ?? 0);
       return points.length !== 1 || !points.every((point) => point < 0x370 || drawn(point));
     });
     expect(missing).toEqual([]);

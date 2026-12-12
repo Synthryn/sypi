@@ -300,7 +300,7 @@ async function callHook(
     );
   }
   if (!("value" in output)) throw failed();
-  return output as Record<string, unknown>;
+  return output;
 }
 
 async function apply<T>(

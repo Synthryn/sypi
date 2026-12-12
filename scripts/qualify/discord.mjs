@@ -209,6 +209,6 @@ export async function discord({ run, out, model, log }) {
       !(await transcript(client)).some((entry) => String(entry.content).includes("qualify-token")),
     );
   } finally {
-    fake.stop();
+    await fake.stop();
   }
 }

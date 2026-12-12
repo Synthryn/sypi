@@ -234,6 +234,6 @@ export async function gitlab({ run, out, model, log }) {
       !(await transcript(client)).some((entry) => String(entry.content).includes("glpat-qualify")),
     );
   } finally {
-    fake.stop();
+    await fake.stop();
   }
 }

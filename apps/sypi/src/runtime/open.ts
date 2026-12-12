@@ -102,7 +102,7 @@ export async function showRuntime<
   const model = await real.models.current();
   const level = model === undefined ? undefined : (await real.models.controls())?.effort;
   const runtime = { ...real.status, ...(model && { model }), ...(level && { effort: level }) };
-  store.set((current) => ({ ...current, runtime: runtime as NonNullable<S["runtime"]> }));
+  store.set((current) => ({ ...current, runtime }));
   client.subscribe(() => {
     const { profile } = session.status;
     store.set((current) =>

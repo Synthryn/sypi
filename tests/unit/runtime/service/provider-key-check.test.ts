@@ -75,7 +75,7 @@ async function signIn(
   cleanup.push(() => connection.close());
   const peer = createRemoteProfilePeer(connection);
   await peer.openWorkspace();
-  const auth = peer.providerAuth;
+  const auth = peer.providerAuth?.bind(peer);
   if (auth === undefined) throw new Error("the service peer has no provider sign-in");
   const account = {
     provider,
@@ -189,7 +189,10 @@ describe("each provider is asked in its own way", () => {
     const { state, workspace } = directories();
     const seen: { url: string; headers: Headers }[] = [];
     const accounts = new ProviderAccounts(state, workspace, async (input, init) => {
-      seen.push({ url: String(input), headers: new Headers(init?.headers) });
+      seen.push({
+        url: input instanceof Request ? input.url : String(input),
+        headers: new Headers(init?.headers),
+      });
       return Response.json({ data: [] }, { status });
     });
     return { accounts, seen };

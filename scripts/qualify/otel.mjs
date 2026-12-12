@@ -98,9 +98,9 @@ export async function otel({ run, out, model, log }) {
     ["--experimental-strip-types", "--no-warnings"],
   );
   let stopped = false;
-  const stop = () => {
+  const stop = async () => {
     stopped = true;
-    fake.stop();
+    await fake.stop();
   };
   const shot = (name, options) => log(capture(run, join(out, name), { settle: 3, ...options }));
   try {
@@ -256,7 +256,7 @@ export async function otel({ run, out, model, log }) {
     );
 
     // The collector goes away: the turn still ends, the spans wait and the failure is counted.
-    stop();
+    await stop();
     await sleep(300);
     const again = autoApprove(client);
     await sendMessage(client, "read the greeting please");
@@ -284,6 +284,6 @@ export async function otel({ run, out, model, log }) {
     shot("otel-5-down-45x60.png", { cols: 45, rows: 60, cellsOnly: true });
     log(`approvals: ${JSON.stringify(client.approvals)}`);
   } finally {
-    if (!stopped) fake.stop();
+    if (!stopped) await fake.stop();
   }
 }

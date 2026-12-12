@@ -71,7 +71,7 @@ export async function docsLookup({ run, out, model, log }) {
   try {
     await scenario({ run, out, model, log, requests });
   } finally {
-    fake.stop();
+    await fake.stop();
   }
 }
 
