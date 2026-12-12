@@ -1,6 +1,7 @@
 import { ToastQueue } from "sytui";
 import type { ToastsConfig } from "../../config/domains/toasts.ts";
 import type { AppStore } from "../../state/app-state.ts";
+import { modalsOpen } from "../../ui/modals-open.ts";
 
 export type ToastTone = "info" | "success" | "warning" | "danger";
 
@@ -59,6 +60,9 @@ export function showToast(app: AppStore, request: ToastRequest): void {
   hubs.get(app)?.show(request);
 }
 
+/** A notice that stays until dismissed waits out a sheet; a failure never does. */
+const waits = (toast: ToastRequest): boolean => toast.durationMs === 0 && toast.tone !== "danger";
+
 /** The stack of one client; `show` follows the live settings. `dispose` removes it. */
 export function createToastHub(
   app: AppStore,
@@ -67,6 +71,27 @@ export function createToastHub(
   // The region shows what the queue holds; the settings' limit is enforced when adding so it can
   // change while the client runs.
   const queue = new ToastQueue<ToastRequest>({ maxVisibleToasts: 100 });
+  // The toast layer is above every modal, so a notice that stays until dismissed would cover a sheet
+  // the user opened. Such notices wait here, oldest first, until the last sheet closes. A failure
+  // and a timed answer still show (at the sheet's free edge, see view.tsx): every click answers.
+  let waiting: ToastRequest[] = [];
+  const place = (toast: ToastRequest): void => {
+    const ms = toast.durationMs ?? 0;
+    queue.add(toast, ms > 0 ? { timeout: ms } : {});
+    for (const stale of queue.visibleToasts.slice(settings().max)) queue.close(stale.key);
+  };
+  const stopModals = modalsOpen.subscribe(() => {
+    if (modalsOpen.get() > 0) {
+      // Already on screen when a sheet opens: off it until the sheet closes.
+      const covering = queue.visibleToasts.filter((toast) => waits(toast.content)).toReversed();
+      for (const toast of covering) queue.close(toast.key);
+      waiting = [...covering.map((toast) => toast.content), ...waiting];
+      return;
+    }
+    const due = waiting;
+    waiting = [];
+    for (const toast of due) place(toast);
+  });
   const hub: ToastHub = {
     queue,
     show(request) {
@@ -76,16 +101,18 @@ export function createToastHub(
       for (const gate of gates.get(app) ?? []) held = gate(request) === "hold" || held;
       if (held || !now.enabled) return;
       const sticky = request.tone === "danger" && now.stickyErrors;
-      const ms = request.durationMs ?? (sticky ? 0 : now.durationMs);
       // The resolved time travels with the toast: its countdown bar needs it.
-      queue.add({ ...request, durationMs: ms }, ms > 0 ? { timeout: ms } : {});
-      for (const stale of queue.visibleToasts.slice(now.max)) queue.close(stale.key);
+      const toast = { ...request, durationMs: request.durationMs ?? (sticky ? 0 : now.durationMs) };
+      if (modalsOpen.get() > 0 && waits(toast)) waiting.push(toast);
+      else place(toast);
     },
   };
   hubs.set(app, hub);
   return {
     hub,
     dispose() {
+      stopModals();
+      waiting = [];
       queue.clear();
       if (hubs.get(app) === hub) hubs.delete(app);
     },
