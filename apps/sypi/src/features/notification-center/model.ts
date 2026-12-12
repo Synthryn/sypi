@@ -146,10 +146,6 @@ export function cycle<T>(all: readonly T[], current: T | undefined): T | undefin
 const pad = (n: number): string => String(n).padStart(2, "0");
 const dayOf = (at: Date): string =>
   `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-export const clock = (at: number): string => {
-  const date = new Date(at);
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
 
 export interface Day {
   readonly label: string;

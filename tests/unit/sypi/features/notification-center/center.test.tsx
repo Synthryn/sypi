@@ -99,7 +99,7 @@ describe("notification center", () => {
     expect(frame).toContain("Today");
     expect(frame).toContain("Yesterday");
     expect(frame.indexOf("Today")).toBeLessThan(frame.indexOf("Yesterday"));
-    expect(frame).toContain("demo  09:30");
+    expect(frame).toContain("demo  9:30 AM");
     await t.view.user.press(t.view.getByText("Open session"));
     expect(ran).toEqual(["s1"]);
     await t.settle();

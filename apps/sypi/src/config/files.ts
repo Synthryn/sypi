@@ -176,6 +176,8 @@ const REPLACED_SETTINGS: Readonly<
           : undefined,
   "layout.composition": (raw) =>
     raw === "full" || raw === "minimal" ? { "ui.mode": raw } : undefined,
+  "statusline.clock24h": (raw) =>
+    raw === true ? { "turns.clock": "24h" } : raw === false ? { "turns.clock": "12h" } : undefined,
 };
 
 /** Settings removed without a replacement: a saved value is reported once and the rest of its file still applies. */

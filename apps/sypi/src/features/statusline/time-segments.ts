@@ -1,15 +1,10 @@
+import { clockText } from "../../text/clock.ts";
 import { DONE_MS, focusEnd } from "./focus.ts";
 import type { SegmentRender } from "./segments.ts";
 
 /** The wall clock; follows the host's minute tick, so it stays current on an idle screen. */
 export const clockSegment: SegmentRender = ({ config }) => {
-  const at = new Date();
-  const text = at.toLocaleTimeString("en-US", {
-    hour: config.statusline.clock24h ? "2-digit" : "numeric",
-    minute: "2-digit",
-    hour12: !config.statusline.clock24h,
-    hourCycle: config.statusline.clock24h ? "h23" : "h12",
-  });
+  const text = clockText(Date.now(), config.turns.clock);
   return { text, tone: "neutral", refresh: "minute" };
 };
 

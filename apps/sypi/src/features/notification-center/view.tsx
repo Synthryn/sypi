@@ -14,7 +14,6 @@ import { EmptyState } from "../ui.tsx";
 import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
 import {
   applyFilter,
-  clock,
   cycle,
   groupByDay,
   quiet,
@@ -26,6 +25,7 @@ import {
   type Filter,
 } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { clockText } from "../../text/clock.ts";
 
 const TONE_TEXT: Readonly<Record<ToastTone, string>> = {
   info: "text-info",
@@ -72,7 +72,7 @@ function Row({
         </div>
         {entry.title !== "" && <Prose text={entry.text} className="text-subtle" />}
         <span className={theme.typography.footnote}>
-          {`${sourceIcon(words, entry.source)} ${who}  ${clock(entry.at)}`}
+          {`${sourceIcon(words, entry.source)} ${who}  ${clockText(entry.at, config.turns.clock)}`}
         </span>
         {entry.actions.length > 0 && (
           <div className="flex flex-row flex-wrap gap-1">

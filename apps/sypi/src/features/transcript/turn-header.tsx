@@ -8,6 +8,7 @@ import { formatElapsed } from "../intent/model.ts";
 import { useTicker } from "../ticker.ts";
 import type { TurnMeta, TurnMetas } from "./turn-meta.ts";
 import { fill } from "../../text/template.ts";
+import { clockText } from "../../text/clock.ts";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -27,13 +28,8 @@ export function timeText(
     return fill(config.daysAgo, { n: String(Math.floor(hours / 24)) });
   }
   const date = new Date(at);
-  const minute = String(date.getMinutes()).padStart(2, "0");
   const day = dated ? `${MONTHS[date.getMonth()]} ${date.getDate()} ` : "";
-  if (config.clock === "24h") {
-    return `${day}${String(date.getHours()).padStart(2, "0")}:${minute}`;
-  }
-  const hour = date.getHours() % 12 === 0 ? 12 : date.getHours() % 12;
-  return `${day}${hour}:${minute} ${date.getHours() < 12 ? "AM" : "PM"}`;
+  return `${day}${clockText(at, config.clock)}`;
 }
 
 export const tokenText = (tokens: number, config: SypiConfig["turns"]): string =>

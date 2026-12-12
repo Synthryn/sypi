@@ -11,6 +11,8 @@ import type {
   TraceRow,
 } from "../../features/ledger/rollups.ts";
 import { fill } from "../../text/template.ts";
+import { clockText } from "../../text/clock.ts";
+import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Grid, type GridColumn } from "./grid.tsx";
 
@@ -35,14 +37,11 @@ export const formatMs = (ms: number | null, missing: string): string =>
 
 const rate = (value: number): string => value.toFixed(value >= 100 ? 0 : 1);
 
-const two = (n: number): string => String(n).padStart(2, "0");
-
-const whenOf = (ms: number, utc: boolean): string => {
-  const date = new Date(ms);
-  return utc
-    ? `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`
-    : `${two(date.getHours())}:${two(date.getMinutes())}`;
-};
+/** The When column: the time of day as `turns.clock` writes it, wide enough for "12:05 PM". */
+function useWhen(utc: boolean): { readonly of: (ms: number) => string; readonly width: number } {
+  const { clock } = useEnvironment().config.turns;
+  return { of: (ms) => clockText(ms, clock, utc), width: clock === "12h" ? 8 : 5 };
+}
 
 const modelName = (model: string | null, ui: StatsConfig): string => model ?? ui.unknownModel;
 
@@ -150,6 +149,7 @@ export function CacheTab({ data, ui }: { readonly data: TabData; readonly ui: St
 }
 
 export function ErrorsTab({ data, ui }: { readonly data: TabData; readonly ui: StatsConfig }) {
+  const when = useWhen(ui.utc);
   const width = useWidth();
   const narrow = width < 44;
   const groups = data.errors.map((group) =>
@@ -170,7 +170,7 @@ export function ErrorsTab({ data, ui }: { readonly data: TabData; readonly ui: S
         { title: ui.columnCount, width: 5, right: true },
       ];
   const latest = data.failed.map((row) => [
-    whenOf(row.finishedAt, ui.utc),
+    when.of(row.finishedAt),
     modelName(row.model, ui),
     row.outcome,
   ]);
@@ -184,7 +184,7 @@ export function ErrorsTab({ data, ui }: { readonly data: TabData; readonly ui: S
           width={width}
           empty={ui.noErrors}
           columns={[
-            { title: ui.columnWhen, width: 5 },
+            { title: ui.columnWhen, width: when.width },
             { title: ui.columnModel },
             { title: ui.columnOutcome, width: 9 },
           ]}
@@ -209,6 +209,7 @@ export function TracesTab({
   readonly selected: number;
   readonly detail: boolean;
 }): ReactElement {
+  const when = useWhen(ui.utc);
   const width = useWidth();
   const narrow = width < 50;
   const rows = data.traces.map((row, at) => {
@@ -218,7 +219,7 @@ export function TracesTab({
     return narrow
       ? [name, row.outcome, time]
       : [
-          whenOf(row.finishedAt, ui.utc),
+          when.of(row.finishedAt),
           name,
           row.outcome,
           time,
@@ -233,7 +234,7 @@ export function TracesTab({
         { title: ui.columnTime, width: 7, right: true },
       ]
     : [
-        { title: ui.columnWhen, width: 5 },
+        { title: ui.columnWhen, width: when.width },
         { title: ui.columnModel },
         { title: ui.columnOutcome, width: 9 },
         { title: ui.columnTime, width: 7, right: true },

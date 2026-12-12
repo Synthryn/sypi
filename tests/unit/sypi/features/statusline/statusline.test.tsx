@@ -255,13 +255,13 @@ describe("status line styling", () => {
     expect(desk.view.frame()).toContain("Synthryn Dark");
   });
 
-  it("the clock follows the 24-hour setting", async () => {
+  it("the clock is 12-hour by default and follows turns.clock", async () => {
     const t = await mount({ statusline: { left: "clock", right: "" } });
+    expect(t.view.frame()).toMatch(/\b\d{1,2}:\d{2} (AM|PM)/u);
+    t.config.set(configWith({ statusline: { left: "clock", right: "" }, turns: { clock: "24h" } }));
+    await t.settle();
     expect(t.view.frame()).toMatch(/\b\d{2}:\d{2}\b/u);
     expect(t.view.frame()).not.toMatch(/AM|PM/u);
-    t.config.set(configWith({ statusline: { left: "clock", right: "", clock24h: false } }));
-    await t.settle();
-    expect(t.view.frame()).toMatch(/AM|PM/u);
   });
 
   it("the focus timer shows minutes left and is started and stopped by its command", async () => {

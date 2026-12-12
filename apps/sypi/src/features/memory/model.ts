@@ -1,6 +1,7 @@
 import type { MemoryConfig } from "../../config/domains/memory.ts";
 import type { MemoryItem, MemorySource, PendingReflection } from "../../runtime/memory.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { clockText, type ClockFormat } from "../../text/clock.ts";
 
 export interface MemoryState {
   readonly open: boolean;
@@ -44,11 +45,16 @@ const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60_000],
 ];
 
-/** `learnedAt` as the setting asks: relative to `now` ("2 hours ago") or a local date and time. */
-export function whenText(learnedAt: number, now: number, mode: MemoryConfig["whenFormat"]): string {
+/** `learnedAt` as the setting asks: relative to `now` ("2 hours ago") or a local date and `clock` time. */
+export function whenText(
+  learnedAt: number,
+  now: number,
+  mode: MemoryConfig["whenFormat"],
+  clock: ClockFormat,
+): string {
   if (mode === "absolute") {
     const date = new Date(learnedAt);
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clockText(learnedAt, clock)}`;
   }
   const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   const elapsed = learnedAt - now;
@@ -61,12 +67,17 @@ const shortSession = (where: string): string =>
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(where) ? where.slice(0, 8) : where;
 
 /** The provenance line: source, when and where, each only when the runtime knows it. */
-export function provenance(item: MemoryItem, config: MemoryConfig, now: number): string {
+export function provenance(
+  item: MemoryItem,
+  config: MemoryConfig,
+  now: number,
+  clock: ClockFormat,
+): string {
   const parts = [
     item.source === "" ? "" : config.sourceLabel.replace("{source}", item.source),
     item.learnedAt === undefined
       ? ""
-      : config.whenLabel.replace("{when}", whenText(item.learnedAt, now, config.whenFormat)),
+      : config.whenLabel.replace("{when}", whenText(item.learnedAt, now, config.whenFormat, clock)),
     item.where === undefined || item.where === ""
       ? ""
       : config.whereLabel.replace("{where}", shortSession(item.where)),

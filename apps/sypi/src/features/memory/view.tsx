@@ -41,7 +41,9 @@ function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryI
         </div>
       )}
       {labels.showProvenance && (
-        <span className="text-subtle">{provenance(item, labels, Date.now())}</span>
+        <span className="text-subtle">
+          {provenance(item, labels, Date.now(), config.turns.clock)}
+        </span>
       )}
       <div className={`flex flex-row flex-wrap items-center ${gap} ${theme.typography.chrome}`}>
         {edited !== undefined ? (

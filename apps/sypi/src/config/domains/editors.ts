@@ -74,7 +74,7 @@ const TEXTS = {
   ],
   presets: ["Presets", "Presets heading", "Heading of the status line presets."],
   moreSettings: [
-    "Colours, icons, density, narrow layout and clock are in Settings > Appearance > Status line.",
+    "Colours, icons, density and narrow layout are in Settings > Appearance > Status line.",
     "More settings note",
     "Points at the status line settings the editor does not stage itself.",
   ],

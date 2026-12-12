@@ -103,12 +103,6 @@ const statuslineSegmentIcons = textSetting({
   description: "A glyph drawn before a segment's text, as `id=glyph` pairs.",
   ui: ui("Segment icons"),
 });
-const statuslineClock24h = boolSetting({
-  id: "statusline.clock24h",
-  default: true,
-  description: "The clock segment shows 24-hour time instead of 12-hour time with AM/PM.",
-  ui: ui("24-hour clock"),
-});
 const statuslineFocusMinutes = intSetting({
   id: "statusline.focusMinutes",
   default: 25,
@@ -195,7 +189,6 @@ export const STATUSLINE_STYLE_SETTINGS = [
   statuslineDensity,
   statuslineSegmentTones,
   statuslineSegmentIcons,
-  statuslineClock24h,
   statuslineFocusMinutes,
   statuslinePosition,
   statuslineSideWidth,
@@ -216,7 +209,6 @@ export interface StatuslineStyleConfig {
   readonly density: "compact" | "comfortable" | "spacious";
   readonly segmentTones: Readonly<Record<string, string>>;
   readonly segmentIcons: Readonly<Record<string, string>>;
-  readonly clock24h: boolean;
   readonly focusMinutes: number;
   readonly position: "top" | "bottom" | "side";
   readonly sideWidth: number;
@@ -256,7 +248,6 @@ export function statuslineStyleConfig(
     density: get(statuslineDensity),
     segmentTones: map(get(statuslineSegmentTones)),
     segmentIcons: map(get(statuslineSegmentIcons)),
-    clock24h: get(statuslineClock24h),
     focusMinutes: get(statuslineFocusMinutes),
     position: get(statuslinePosition),
     sideWidth: get(statuslineSideWidth),

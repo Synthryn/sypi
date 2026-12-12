@@ -18,11 +18,12 @@ const timestamps = choiceSetting({
     "When a message was sent, in its header: the clock time, how long ago (refreshed whenever the screen redraws), or nothing.",
   ui: ui("Timestamps"),
 });
-const clock = choiceSetting({
+export const turnsClock = choiceSetting({
   id: "turns.clock",
   default: "12h",
   options: ["12h", "24h"] as const,
-  description: "How times are written: 12-hour (2:05 PM) or 24-hour (14:05).",
+  description:
+    "How times of day are written everywhere (messages, status line clock, stats, memory, notifications): 12-hour (2:05 PM) or 24-hour (14:05).",
   ui: ui("Time format"),
 });
 const model = boolSetting({
@@ -70,7 +71,7 @@ const cacheMissLabel = text(
 
 export const TURNS_SETTINGS = [
   timestamps,
-  clock,
+  turnsClock,
   model,
   duration,
   tokens,
@@ -103,7 +104,7 @@ export interface TurnsConfig {
 export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): TurnsConfig {
   return {
     timestamps: get(timestamps),
-    clock: get(clock),
+    clock: get(turnsClock),
     model: get(model),
     duration: get(duration),
     tokens: get(tokens),
