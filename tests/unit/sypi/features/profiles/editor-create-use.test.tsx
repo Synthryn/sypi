@@ -101,3 +101,36 @@ it.each([
     );
   },
 );
+
+/** Every button that acts on the selected profile or starts another one, by its default label. */
+const TOOLS = [
+  "New profile",
+  "Copy",
+  "Portable export preview",
+  "Import file",
+  "Find other tools",
+  "Save",
+  "Discard edits",
+  "Use",
+  "Delete",
+];
+
+it.each([
+  [45, 60],
+  [150, 44],
+])(
+  "at %ix%i every profile tool is shown disabled while a new profile is made",
+  async (columns, rows) => {
+    const { admin, held } = heldCreate();
+    const m = await mountProfiles(admin, { columns, rows });
+    await startCreate(m);
+    const disabled = (name: string) => m.view.queryByRole("button", { name, disabled: true })?.name;
+    expect(TOOLS.map(disabled)).toEqual(TOOLS);
+    held.resolve();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Created Bound");
+    });
+    expect(TOOLS.map(disabled)).toEqual(TOOLS.map(() => undefined));
+  },
+);
