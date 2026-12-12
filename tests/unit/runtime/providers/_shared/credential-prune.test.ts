@@ -194,6 +194,17 @@ describe.each([["security" as const], ["secret-tool" as const]])("pruning via %s
     expect(accounts(world.backend).some((name) => name.includes(world.live.record.id))).toBe(true);
   });
 
+  it("keeps a credential whose auth.json fails to read for any reason but absence", () => {
+    const world = scene(tool);
+    // EISDIR: the path exists but is not a readable file, so the home may still be alive.
+    rmSync(world.live.store.path);
+    mkdirSync(world.live.store.path);
+    expect(
+      run(world, true).orphaned.some((item) => item.account.includes(world.live.record.id)),
+    ).toBe(false);
+    expect(accounts(world.backend).some((name) => name.includes(world.live.record.id))).toBe(true);
+  });
+
   it("keeps every store of the given homes even when their auth.json is gone", () => {
     const world = scene(tool);
     rmSync(join(world.root, "live"), { recursive: true });
