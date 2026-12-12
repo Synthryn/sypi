@@ -8,7 +8,7 @@ import {
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -22,7 +22,12 @@ import {
   parseControlFrame,
   type ControlObject,
 } from "../../../../packages/protocol/src/session-contract.ts";
-import { openJournal, type OpenJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import {
+  openJournal,
+  type JournalQueueState,
+  type JournalScope,
+  type QueueJournal,
+} from "../../../../packages/runtime/src/storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -180,6 +185,17 @@ async function admittedTarget(
   }
 }
 
+// The queue records a turn as settled only after its terminal notification is sent.
+const queueSettled = async (
+  journal: QueueJournal,
+  scope: JournalScope,
+  state: JournalQueueState,
+): Promise<void> => {
+  await vi.waitFor(async () => expect((await journal.readQueue(scope))?.state).toBe(state), {
+    timeout: 5000,
+  });
+};
+
 it("private anonymous local profiles preserve receipts and replay", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-anonymous-local-"));
   const stateDirectory = join(temporary, "state");
@@ -205,7 +221,7 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
   };
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
-  let journal: OpenJournal | undefined;
+  let journal: QueueJournal | undefined;
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -287,6 +303,7 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
       accountBindingId: accountId,
       records: [{ kind: "user-message", content: { text: prompt } }],
     });
+    await queueSettled(journal, scope, "completed");
     const receipt = await journal.readSubmission(scope);
     expect(receipt?.recovery).toBe("completed");
     expect(receipt?.effects).toEqual(
@@ -342,6 +359,7 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
       ],
     });
 
+    await queueSettled(journal, followupScope, "completed");
     const reopened = object(result(await rpc(client, "client.runtime.open", {})));
     const frame = reopened["frame"];
     if (typeof frame !== "string") throw new Error("runtime snapshot omitted its replay frame");
@@ -452,7 +470,7 @@ it("private local streaming publishes progress before completion and stops effec
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
   let stopClient: PrivateLocalConnection | undefined;
-  let journal: OpenJournal | undefined;
+  let journal: QueueJournal | undefined;
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -541,6 +559,7 @@ it("private local streaming publishes progress before completion and stops effec
       clientId: "private-user",
       submissionId,
     };
+    await queueSettled(journal, scope, "cancelled");
     const receipt = await journal.readSubmission(scope);
     expect(receipt?.effects).toEqual(
       expect.arrayContaining([
