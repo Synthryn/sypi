@@ -1226,6 +1226,9 @@ it("admitted command modes bind decisions and execution", async () => {
       assert.ok(responseToolNames("responses", requestBody(init)).includes("command"));
       return responsesResponse("live-command-tools", [responsesCommand(activeStopCallWithId)]);
     };
+    // The marker exists from the open, before its write; only the content proves the child got there.
+    const activeStopMarkerWritten = () =>
+      existsSync(activeStopMarker) && readFileSync(activeStopMarker, "utf8") === "started\n";
     const activeStopWatcher = watch(workspace, { persistent: false });
     let resolveActiveCommandStarted!: () => void;
     let rejectActiveCommandStart!: (error: Error) => void;
@@ -1236,14 +1239,14 @@ it("admitted command modes bind decisions and execution", async () => {
     activeStopWatcher.on("change", (_event, filename) => {
       if (
         (filename === null || filename.toString() === basename(activeStopMarker)) &&
-        existsSync(activeStopMarker)
+        activeStopMarkerWritten()
       ) {
         resolveActiveCommandStarted();
       }
     });
     activeStopWatcher.on("error", rejectActiveCommandStart);
     const activeStopPoll = setInterval(() => {
-      if (existsSync(activeStopMarker)) resolveActiveCommandStarted();
+      if (activeStopMarkerWritten()) resolveActiveCommandStarted();
     }, 25);
     const activeStopTurnPromise = runAdmittedResponsesFileLoop({
       admitted: activeStopAdmitted,
