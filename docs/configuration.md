@@ -251,7 +251,7 @@ feature. These are the exact keys; plugin keys sit in the plugin's own settings 
 | Loop guard                                 | `model.loopGuardReasoning`                                                                                                                                                                                                                                                                                                                                                    |
 | Secret masking                             | `redaction.heldMinLength`, `redaction.storedSecrets`                                                                                                                                                                                                                                                                                                                          |
 | Context windows                            | `models.contextWindows`; subagent wrap-up is the profile's `softRequestsPerChild` (profile editor, Context)                                                                                                                                                                                                                                                                   |
-| Models and providers                       | `models.fallbackChains`, `models.disabledProviders`, `models.cacheRetention`, `models.modelTiers`, `providers.customFile`, `providers.customFilePath`, `network.proxy`                                                                                                                                                                                                        |
+| Models and providers                       | `models.fallbackChains`, `models.disabledProviders`, `models.cacheRetention`, `models.modelTiers`, `models.sources`, `models.catalogHintDismissed`, `providers.customFile`, `providers.customFilePath`, `network.proxy`                                                                                                                                                       |
 | Git staging screen (Git plugin)            | `stagingView` (`split`; `inline`, `hunks`), `stagingHunksPerPage` (3, 1-8), in the plugin's own settings form                                                                                                                                                                                                                                                                 |
 | Editor connection                          | `acp.enabled`, `acp.editorFiles`, `acp.editorWrites`, `acp.askQuestions`, `acp.thoughts`                                                                                                                                                                                                                                                                                      |
 | Plans and forks                            | `plan.autosave`, `plan.autosaveDir`, `plan.freshSession`, `plan.freshSummary`, `plan.executeModel`, `prewalk.auto`, `planMode.freshSeed`, `planMode.freshSeedSummary`, `plan.useModelRole`, `fork.summarize`                                                                                                                                                                  |
@@ -294,6 +294,27 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   sign-in are not blocked: choose a local provider if nothing should leave the
   machine. The setting reaches the runtime with the rest of the policy, so it holds for every
   plugin the runtime hosts until a client sends a different value.
+
+## Model sources
+
+The model list comes from each provider's own `/models` listing. Details the listing leaves out
+(context window, prices, reasoning efforts, release date, deprecation) can come from public
+catalogs, consulted in trust order: the provider first, then models.dev, pi.dev and OpenRouter,
+field by field. A provider without a listing shows the first catalog's models for it, or else only
+its default model.
+
+- **Model sources** (`models.sources`, `provider`). Comma-separated, in trust order; `provider` is
+  always first. Turn the catalogs on with `provider,models.dev,pi.dev,openrouter` (we recommend all
+  three). Only public model lists are fetched, with no keys or chat content; each is cached in the
+  state directory and refreshed at most once a day. Offline mode (`privacy.offline`) fetches
+  nothing. Settings, Models, Providers.
+- **Catalog hint** (`models.catalogHintDismissed`, off). While the catalogs are off, the model
+  picker's foot offers to turn them on (alt+l) or hide the hint for good (alt+q). The note that a
+  provider lists only its default model stays after the hint is hidden.
+
+Within a provider the picker lists the newest release first; models without a date come last, in
+the order the provider gave. A model its source marks deprecated carries the
+`models.deprecatedBadge` tag.
 
 ## Storage cleanup
 
