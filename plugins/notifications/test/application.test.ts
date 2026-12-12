@@ -87,7 +87,11 @@ it("installed notifications consent to a host destination, dedup real approval p
                 finish_reason: "tool_calls",
               }
             : {
-                delta: { role: "assistant", content: "Older factual conversation. ".repeat(500) },
+                // Numbered, so the turn's loop guard does not take the long reply for a repeat.
+                delta: {
+                  role: "assistant",
+                  content: Array.from({ length: 500 }, (_, i) => `Older fact ${i}. `).join(""),
+                },
                 finish_reason: "stop",
               };
         return new Response(
