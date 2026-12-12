@@ -130,9 +130,9 @@ export function ensurePacked(dir) {
 }
 
 async function pack(dir) {
-  if (!(await isStale(dir))) return;
+  // Checked only under the lock: a rebuild in another process (the other size's run) adds and removes
+  // pnpm temp files here, and walking the folder meanwhile fails on one that vanished.
   await withDirLock(dir, async () => {
-    // Another job or process may have rebuilt it while this one waited.
     if (!(await isStale(dir))) return;
     try {
       // A plugin's node_modules pins the SyPi SDK archive; after an SDK change the build fails on it until reinstalled.
