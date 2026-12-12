@@ -192,8 +192,9 @@ export function StatusLine({
       <div className="flex flex-row items-center gap-1">
         {items.map((item) => {
           const look = `${FILL[item.tone ?? "neutral"]} px-chip-x rounded-chip`;
+          // Only a segment that does something is a filled chip; the rest read as plain text.
           return item.action === undefined ? (
-            <div key={item.id} className={look} style={own(item)}>
+            <div key={item.id} className={`${tint(item)} px-chip-x`} style={own(item)}>
               <Prose text={item.text} />
             </div>
           ) : (

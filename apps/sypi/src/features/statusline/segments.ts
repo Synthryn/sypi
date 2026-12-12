@@ -113,6 +113,8 @@ export const ACTION_OF: Readonly<Record<string, readonly string[]>> = {
   profile: ["profile.pick"],
   workspace: ["projects.open", "explorer.open"],
   model: ["model.pick"],
+  // A bare theme switch opens the theme picker.
+  theme: ["theme.set"],
   agents: ["agents.open"],
   jobs: ["jobs.open"],
   notifications: ["center.open"],
