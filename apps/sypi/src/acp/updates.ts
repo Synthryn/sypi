@@ -15,10 +15,26 @@ export function availableCommands(session: RuntimeSession): Record<string, unkno
   };
 }
 
-/** What the editor shows of the context window and spend, read after a run. */
-export async function usageUpdate(
+/**
+ * Sends what the editor shows of the context window and spend, read after a run, then ends the
+ * turn. ACP answers a prompt only after its updates, and the editor may close the moment it is
+ * answered, so no read is left out on a closing connection. An unreadable usage is left out.
+ */
+export function sendUsageThen(
   session: RuntimeSession,
-): Promise<Record<string, unknown> | undefined> {
+  sessionId: string,
+  update: Update,
+  end: () => void,
+): void {
+  void usageUpdate(session)
+    .then(
+      (body) => body && update(sessionId, body),
+      () => undefined,
+    )
+    .finally(end);
+}
+
+async function usageUpdate(session: RuntimeSession): Promise<Record<string, unknown> | undefined> {
   const [context, usage] = await Promise.all([
     session.control.context?.(),
     session.control.usage?.(),

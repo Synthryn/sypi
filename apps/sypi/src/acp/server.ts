@@ -18,7 +18,7 @@ import type { AcpOptions, Turn } from "./types.ts";
 import { ContentError, promptOf } from "./content.ts";
 import { planUpdates } from "./mapping.ts";
 import { toolReporter } from "./tools.ts";
-import { availableCommands, usageUpdate, watchSessionInfo } from "./updates.ts";
+import { availableCommands, sendUsageThen, watchSessionInfo } from "./updates.ts";
 import { askQuestion, type AskEvent } from "./ask.ts";
 import { peerFiles, writeSyncer } from "./write-sync.ts";
 import { permissionRequest, picked } from "./permission.ts";
@@ -129,8 +129,7 @@ export async function runAcp(
         const waiting = turn;
         turn = undefined;
         writer.clear();
-        void usageUpdate(session).then((body) => body && update(id, body));
-        waiting?.finish(event);
+        sendUsageThen(session, id, update, () => waiting?.finish(event));
       }
     }
   }
