@@ -42,7 +42,7 @@ function scene(owner: (name: string) => string | undefined) {
     keychain: () => undefined,
     tmp: join(root, "tmp"),
     checkout: join(root, "program"),
-    ovnfsList: () => Promise.resolve(undefined),
+    ovnfs: () => Promise.reject(new Error("no ovnfs in this test")),
   };
   return { repo, home, add, io, deps };
 }

@@ -302,7 +302,7 @@ nothing to prune and the command refuses.
   child-agent git worktrees and their branches; and SyPi's saved keys in the OS keychain.
 - **Left in place, and listed**: worktrees with changes or commits of their own (if one lies inside
   a folder being deleted, nothing is deleted until you deal with it), each project's `.sypi`
-  folder unless you add `--include-workspaces`, ovnfs checkouts made for agents (`ovnfs rm` removes
+  folder unless you add `--include-workspaces`, ovnfs checkouts made for agents, while ovnfs is running (`ovnfs rm` removes
   them), and the `fpath=(~/.zfunc $fpath)` line in `~/.zshrc`: SyPi never edits your shell files.
 - **The program itself** stays; the last lines print the `rm -rf` command for its folder.
 

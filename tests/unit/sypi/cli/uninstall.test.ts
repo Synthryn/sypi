@@ -6,6 +6,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run, type RuntimeControl } from "../../../../apps/sypi/src/cli/uninstall.ts";
@@ -80,18 +81,25 @@ function scene(options: { interactive?: boolean; answers?: string[] } = {}) {
     runtime,
     tmp,
     checkout: join(root, "program"),
-    ovnfsList: () =>
-      Promise.resolve(
+    ovnfs: (args: readonly string[]) => {
+      calls.push(args.join(" "));
+      return Promise.resolve(
         JSON.stringify({
           checkouts: [
             { name: "sypi-0123456789ab", path: join(root, "cow") },
             { name: "mine", path: join(root, "mine") },
           ],
         }),
-      ),
+      );
+    },
   };
   return { io, home, user, tmp, completions, backend, deps, calls, root };
 }
+
+const withState = (io: Harness, state: string): Harness => ({
+  ...io,
+  env: { ...io.env, OVNFS_STATE: state },
+});
 
 describe("sypi --uninstall", () => {
   it("dry run lists everything and deletes nothing", async () => {
@@ -103,8 +111,6 @@ describe("sypi --uninstall", () => {
     expect(out).not.toContain("sypi-cli-unrelated");
     expect(out).toContain("keychain  2 saved keys");
     expect(out).toContain(`${join(io.workspace, ".sypi")}  (add --include-workspaces to delete)`);
-    expect(out).toContain(`(ovnfs rm sypi-0123456789ab)`);
-    expect(out).not.toContain("ovnfs rm mine");
     expect(out).toContain(`rm -rf '${join(root, "program")}'`);
     expect(out).toContain("Nothing was deleted.");
     for (const path of [home, ...completions, join(tmp, "sypi-mux-1"), join(io.workspace, ".sypi")])
@@ -258,5 +264,41 @@ describe("sypi --uninstall", () => {
     expect(await run([], { ...io, env: { ...io.env, SYPI_HOME: "rel/home" } }, deps)).toBe(2);
     expect(io.stderr.join("")).toContain("SYPI_HOME must be an absolute path");
     expect(io.stdout).toEqual([]);
+  });
+
+  describe("ovnfs checkouts", () => {
+    it("are not looked up when ovnfs was never used", async () => {
+      const { io, deps, calls, root } = scene();
+      expect(await run([], withState(io, join(root, "no-ovnfs")), deps)).toBe(0);
+      expect(calls).toEqual([]);
+      expect(io.text()).not.toContain("ovnfs");
+    });
+
+    it("are not looked up while the daemon is stopped, since any ovnfs command starts it", async () => {
+      const { io, deps, calls, root } = scene();
+      const state = join(root, "ovnfs");
+      mkdirSync(state);
+      // A socket file left by a daemon that is gone.
+      writeFileSync(join(state, "admin.sock"), "");
+      expect(await run([], withState(io, state), deps)).toBe(0);
+      expect(calls).toEqual([]);
+      expect(io.text()).toContain("ovnfs checkouts  not listed while ovnfs is stopped");
+    });
+
+    it("are listed from a running daemon, only those made for agents", async () => {
+      const { io, deps, calls, root } = scene();
+      const state = join(root, "ovnfs");
+      mkdirSync(state);
+      const daemon = createServer((socket) => socket.end());
+      await new Promise<void>((done) => daemon.listen(join(state, "admin.sock"), done));
+      try {
+        expect(await run([], withState(io, state), deps)).toBe(0);
+      } finally {
+        await new Promise((done) => daemon.close(done));
+      }
+      expect(calls).toEqual(["ls --json"]);
+      expect(io.text()).toContain(`${join(root, "cow")}  (ovnfs rm sypi-0123456789ab)`);
+      expect(io.text()).not.toContain("ovnfs rm mine");
+    });
   });
 });

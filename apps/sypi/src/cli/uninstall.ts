@@ -1,4 +1,5 @@
 import { existsSync, realpathSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,8 +50,24 @@ export interface UninstallDeps {
   readonly runtime?: RuntimeControl;
   readonly tmp?: string;
   readonly checkout?: string;
-  /** `ovnfs ls --json` output, or undefined without ovnfs. */
-  readonly ovnfsList?: () => Promise<string | undefined>;
+  /** Runs ovnfs with these arguments and returns its output. */
+  readonly ovnfs?: (args: readonly string[]) => Promise<string>;
+}
+
+/** ovnfs's state folder, unless its config file moves it (then checkouts go unlisted). */
+const ovnfsState = (env: NodeJS.ProcessEnv, userHome: string): string =>
+  env["OVNFS_STATE"] || join(userHome, ".local", "state", "ovnfs");
+
+/** Whether ovnfs's daemon answers: any ovnfs command would start a stopped one and mount its checkout folder. */
+function ovnfsRunning(state: string): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect(join(state, "admin.sock"));
+    socket.once("connect", () => {
+      socket.destroy();
+      done(true);
+    });
+    socket.once("error", () => done(false));
+  });
 }
 
 const processRuntime: RuntimeControl = {
@@ -101,7 +118,7 @@ function cowCheckouts(listing: string | undefined): { name: string; path: string
 function describe(
   plan: Plan,
   keys: number,
-  cows: readonly { name: string; path: string }[],
+  cows: readonly { name: string; path: string }[] | "stopped",
   checkout: string,
   apply: boolean,
 ): string {
@@ -127,7 +144,9 @@ function describe(
     ...plan.workspaces.map(
       (item) => `  workspace files  ${item.path}  (add --include-workspaces to delete)`,
     ),
-    ...cows.map((cow) => `  ovnfs checkout  ${cow.path}  (ovnfs rm ${cow.name})`),
+    ...(cows === "stopped"
+      ? ["  ovnfs checkouts  not listed while ovnfs is stopped  (ovnfs ls lists them)"]
+      : cows.map((cow) => `  ovnfs checkout  ${cow.path}  (ovnfs rm ${cow.name})`)),
     ...(plan.zshLine === undefined
       ? []
       : [`  ~/.zshrc line ${plan.zshLine}: fpath=(~/.zfunc $fpath)  (remove it yourself)`]),
@@ -291,10 +310,14 @@ export async function run(
   } catch (error) {
     io.err(`sypi --uninstall: could not read the keychain: ${message(error)}\n`);
   }
-  const listing = deps.ovnfsList
-    ? await deps.ovnfsList()
-    : await ovnfs(["ls", "--json"], io.cwd, settings.ovnfsPath).catch(() => undefined);
-  io.out(describe(plan, keys.length, cowCheckouts(listing), checkout, apply));
+  const runOvnfs = deps.ovnfs ?? ((words) => ovnfs(words, io.cwd, settings.ovnfsPath));
+  const state = ovnfsState(env, userHome);
+  const cows = !existsSync(state)
+    ? []
+    : (await ovnfsRunning(state))
+      ? cowCheckouts(await runOvnfs(["ls", "--json"]).catch(() => undefined))
+      : ("stopped" as const);
+  io.out(describe(plan, keys.length, cows, checkout, apply));
   // A changed worktree inside a folder that goes would go with it, so nothing is deleted until it is dealt with.
   const trapped = plan.worktrees.filter(
     (worktree) =>
