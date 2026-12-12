@@ -237,8 +237,16 @@ function isNoEffectPermissionRefusal(contentJson: string): boolean {
   }
   if (content === null || typeof content !== "object" || Array.isArray(content)) return false;
   const result = content as Record<string, unknown>;
+  const detail = result["detail"];
+  // A policy refusal may say why (a deny pattern, a bad working directory) so the model can correct it.
+  const explained =
+    Object.hasOwn(result, "detail") &&
+    result["reason"] === "policy" &&
+    typeof detail === "string" &&
+    Buffer.byteLength(detail, "utf8") <= 4 * 1024 &&
+    !detail.includes("\0");
   return (
-    Object.keys(result).length === 2 &&
+    Object.keys(result).length === (explained ? 3 : 2) &&
     Object.hasOwn(result, "status") &&
     Object.hasOwn(result, "reason") &&
     result["status"] === "denied" &&

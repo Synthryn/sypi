@@ -706,6 +706,52 @@ it("permission refusals persist without inventing file effects", async () => {
   }
 });
 
+it("a policy refusal may carry a short reason for the model, but no other refusal or key may", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-conversation-refusal-detail-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const scope = conversationScope("submission-refusal-detail");
+    await journal.admit({
+      scope: journalScope(scope),
+      payload: { profileId: scope.profileId, text: "request" },
+    });
+    await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "user-refusal-detail",
+      kind: "user-message",
+      content: { text: "request" },
+    });
+    const append = (callId: string, content: Record<string, string>) =>
+      journal.conversation.appendRecord({
+        ...scope,
+        recordId: `tool-result:${callId}`,
+        kind: "tool-result",
+        effectId: callId,
+        content,
+      });
+    const explained = { status: "denied", reason: "policy", detail: "matches a deny pattern" };
+    await expect(append("call-explained", explained)).resolves.toMatchObject({
+      content: explained,
+    });
+    await expect(
+      append("call-longest", { status: "denied", reason: "policy", detail: "é".repeat(2048) }),
+    ).resolves.toMatchObject({ content: { reason: "policy" } });
+    for (const [callId, content] of [
+      ["call-revoked-detail", { status: "denied", reason: "revoked", detail: "why" }],
+      ["call-stopped-detail", { status: "denied", reason: "stopped", detail: "why" }],
+      ["call-extra-key", { status: "denied", reason: "policy", detail: "why", note: "x" }],
+      ["call-other-key", { status: "denied", reason: "policy", note: "x" }],
+      ["call-too-long", { status: "denied", reason: "policy", detail: "é".repeat(2049) }],
+      ["call-nul", { status: "denied", reason: "policy", detail: "a\0b" }],
+    ] as const) {
+      await expect(append(callId, content)).rejects.toBeInstanceOf(JournalConflictError);
+    }
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("completing a submission exempts only the named interrupted effect", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-conversation-interrupted-"));
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
