@@ -25,6 +25,11 @@ void test("profile model controls reject unsupported values before dispatch and 
         credentialReference: "credential",
         modelReference: "model",
         selection: { accountId: "fixture", apiKey: "fixture-key", model: "gpt-5" },
+        // What a listing says gpt-5 offers: up to high. The wire could phrase xhigh; the model does not take it.
+        modelReasoning: (model) =>
+          model === "gpt-5"
+            ? { efforts: ["minimal", "low", "medium", "high"], thinking: [] }
+            : undefined,
         fetcher: async () => {
           sends++;
           return new Response("fixture");

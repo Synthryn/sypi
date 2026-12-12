@@ -96,6 +96,21 @@ describe("sypi --login", () => {
     expect(calls.finish).toHaveBeenCalledWith("L1", "the-code");
   });
 
+  it("starts a subscription on its provider's default without asking for a model", async () => {
+    // A fresh home: no saved sign-in model for anthropic, so nothing names one before sign-in.
+    const { models, calls } = source([
+      provider({ id: "anthropic", flow: "oauth", modelAfterSignIn: true }),
+    ]);
+    const io = harness({ source: models, answers: ["the-code"] });
+    expect(await run(["anthropic"], io)).toBe(0);
+    expect(io.asked.some((question) => question.startsWith("Model"))).toBe(false);
+    expect(calls.begin).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "anthropic" }),
+      expect.objectContaining({ model: "" }),
+    );
+    expect(calls.finish).toHaveBeenCalledWith("L1", "the-code");
+  });
+
   it("cancels a browser sign-in when no code is entered", async () => {
     const { models, calls } = source([
       provider({ flow: "oauth", models: [{ id: "m", name: "M" }] }),

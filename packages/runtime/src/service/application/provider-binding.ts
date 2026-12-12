@@ -72,6 +72,7 @@ export function captureProvider(
     selection,
     fetcher: provider.fetcher,
     ...(provider.subscriptionUsage ? { subscriptionUsage: provider.subscriptionUsage } : {}),
+    ...(provider.modelReasoning ? { modelReasoning: provider.modelReasoning } : {}),
     contextLimits: modelContextLimits(provider.contextLimits),
     toolDescriptions: captureFileToolDescriptions(
       provider.toolDescriptions,
