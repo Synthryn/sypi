@@ -343,18 +343,32 @@ it("installed memory tools traverse application consent, isolate profiles and re
     const panel = new Promise<void>((settle) => {
       loaded = settle;
     });
+    const shows = (replacement: Awaited<ReturnType<typeof plugins.contributionSnapshot>>) => {
+      if (
+        replacement.snapshot.deliveries.some(({ delivery }) =>
+          JSON.stringify(delivery).includes("green tea"),
+        )
+      )
+        loaded();
+    };
+    let failed: unknown;
+    const repairs: string[] = [];
+    const reread = async () => {
+      try {
+        shows(await plugins.contributionSnapshot("memory-panel"));
+      } catch (error) {
+        failed = error;
+        loaded();
+      }
+    };
     const unsubscribe = await plugins.subscribeContributions(
       { attachmentId: "memory-panel", identity: replay.projection.identity, afterCursor: "0" },
-      (replacement) => {
-        if (
-          replacement.snapshot.deliveries.some(({ delivery }) =>
-            JSON.stringify(delivery).includes("green tea"),
-          )
-        )
-          loaded();
-      },
+      shows,
+      // A registry plus panel past one frame arrives as a repair, not a replacement; the client
+      // then reads the paged snapshot, as the app does.
       (error) => {
-        throw error;
+        repairs.push(String(error));
+        void reread();
       },
     );
     const invoked = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
@@ -375,6 +389,8 @@ it("installed memory tools traverse application consent, isolate profiles and re
         }),
       ).toMatchObject({ status: "admitted" });
       await panel;
+      if (failed) throw failed;
+      expect(repairs).toContain("Error: contribution subscription requires repair");
       expect(await invoked.mock.results.at(-1)?.value.completed).toMatchObject({
         status: "completed",
       });
