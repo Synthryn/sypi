@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import {
   InstallReceiptStore,
@@ -204,6 +204,56 @@ it("names a receipt file with a bindingless approval invalid rather than crashin
     writeFileSync(file, stateFile({ held: { user: "user", binding: null } }), { mode: 0o600 });
     expect(() => store.recover()).toThrow("invalid installation receipts");
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("rereads receipts another writer changed but never reparses its own writes", () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-receipt-memo-")));
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const parse = vi.spyOn(JSON, "parse");
+  const receiptParses = () =>
+    parse.mock.calls.filter(([text]) => typeof text === "string" && text.includes('"approvals"'))
+      .length;
+  try {
+    const options = { stateDirectory: join(root, "state"), workspaceDirectory };
+    const store = new InstallReceiptStore(options);
+    const template = JSON.parse(
+      readFileSync(
+        new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+        "utf8",
+      ),
+    ) as PluginManifest;
+    const review = (id: string, digit: string): ReviewedArtifact => ({
+      sha256: `sha256:${digit.repeat(64)}`,
+      manifest: { ...template, identity: { ...template.identity, origin: "fixture", id } },
+    });
+    const one = review("one", "a");
+    const packages = [
+      { review: one, directory: join(store.stagingDirectory, stagedPackageKey(one), "package") },
+    ];
+    const approval = store.approve(one, "user");
+    const id = store.prepare("initial", { revision: "g1", packages });
+    store.commit(id);
+    store.acknowledge(id);
+    parse.mockClear();
+    store.requireApproval(approval, one);
+    expect(store.currentGraphRevisionForAdmission().revision).toBe("g1");
+    expect(receiptParses()).toBe(0);
+
+    // A second runtime or the CLI writing the same file in between is always seen.
+    const other = new InstallReceiptStore(options);
+    const two = review("two", "b");
+    const outside = other.approve(two, "user");
+    const next = other.prepare("g1", { revision: "g2", packages });
+    other.commit(next);
+    parse.mockClear();
+    store.requireApproval(outside, two);
+    expect(store.currentGraphRevisionForAdmission().revision).toBe("g2");
+    expect(receiptParses()).toBe(1);
+  } finally {
+    parse.mockRestore();
     rmSync(root, { recursive: true, force: true });
   }
 });

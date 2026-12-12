@@ -4,7 +4,7 @@ import type { ProcessPluginHost } from "./process-host.ts";
 import type { PluginHostInstance } from "../../../protocol/src/plugin-host-contract.ts";
 import type { GraphRevision, ActivationResources } from "./install-receipts.ts";
 import { MigratedPluginDataError } from "./state-migration.ts";
-import type { GenerationBinding } from "./generations.ts";
+import type { GenerationBinding, PluginGeneration } from "./generations.ts";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve, relative } from "node:path";
@@ -38,14 +38,15 @@ export function createHostSupervisor(
   const { retirementFailures, removing, presentation, scrubber, channels, jobs, removal } = ctx;
   const { workspaceId, granted, enabled, admitting, channelHost, migrationRefusal } = ctx;
   const { settleDrainedRetirements, discard } = retirement;
-  const reusableBinding = (digest: string, profileId: string, retainAll: boolean) => {
-    if (!hosts.size) return undefined;
-    let selected;
-    try {
-      selected = generations.current();
-    } catch {
-      return undefined;
-    }
+  // `selected` is read once per pass: copying the whole generation per package made every
+  // approval quadratic in the number of installed plugins.
+  const reusableBinding = (
+    selected: PluginGeneration | undefined,
+    digest: string,
+    profileId: string,
+    retainAll: boolean,
+  ) => {
+    if (!hosts.size || !selected) return undefined;
     const pkg = selected.graph.packages.find(({ review }) => review.sha256 === digest);
     if (!retainAll && pkg?.review.manifest.state?.concurrentGenerationWrites !== false)
       return undefined;
@@ -111,6 +112,7 @@ export function createHostSupervisor(
         review.manifest.identity.origin === identity.origin &&
         review.manifest.identity.id === identity.id,
     );
+    const selected = generations.selectedSnapshot();
     const replacing =
       pkg !== undefined &&
       !disabled.has(packageKey(identity.origin, identity.id)) &&
@@ -130,7 +132,7 @@ export function createHostSupervisor(
                 (item) =>
                   item.origin === identity.origin && item.packageId === identity.id && item.enabled,
               ))) &&
-          !reusableBinding(pkg.review.sha256, profile.profileId, retainAll),
+          !reusableBinding(selected, pkg.review.sha256, profile.profileId, retainAll),
       );
     const previous = store.activeStateDeclaration(identity.origin, identity.id);
     const state = pkg?.review.manifest.state;
@@ -199,6 +201,7 @@ export function createHostSupervisor(
     });
     await settleDrainedRetirements();
     resources.signal.throwIfAborted();
+    const live = generations.selectedSnapshot();
     const bindings: GenerationBinding[] = restoring
       ? generations.current().bindings.map((binding) =>
           hosts.has(binding.instance.instanceId)
@@ -282,6 +285,7 @@ export function createHostSupervisor(
               .map(
                 (binding) =>
                   reusableBinding(
+                    live,
                     binding.instance.package.digest,
                     binding.instance.profileId,
                     retainAll,

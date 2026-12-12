@@ -286,3 +286,19 @@ it("committed text is given only to an observer whose reviewed manifest asks for
     }
   }
 });
+
+it("the shared selected generation refuses changes while copies stay writable", () => {
+  const registry = new PluginGenerationRegistry();
+  const graph = { revision: "one", packages: [] };
+  registry.commit(graph, [], () => graph);
+  const shared = registry.selectedSnapshot();
+  if (!shared) throw new Error("selected generation missing");
+  expect(() => {
+    (shared.graph as { revision: string }).revision = "forged";
+  }).toThrow(TypeError);
+  expect(() => (shared.bindings as unknown[]).push({})).toThrow(TypeError);
+  expect(registry.current().graph.revision).toBe("one");
+  const copy = registry.current();
+  (copy.graph as { revision: string }).revision = "copy";
+  expect(registry.selectedSnapshot()?.graph.revision).toBe("one");
+});

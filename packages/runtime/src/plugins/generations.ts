@@ -98,6 +98,15 @@ interface Entry {
   incompatibleStores: Set<string>;
 }
 
+/** Stored generations are shared with readers instead of copied, so nobody may change them. */
+function deepFreeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
 /** Runtime-owned graph selections. Retirement is explicit; zero references alone never unload code. */
 export class PluginGenerationRegistry {
   private readonly entries = new Map<string, Entry>();
@@ -230,7 +239,7 @@ export class PluginGenerationRegistry {
       })
     )
       throw new Error("restoration changed the selected binding contract");
-    this.entry(graph.revision).snapshot = structuredClone({ graph, bindings });
+    this.entry(graph.revision).snapshot = deepFreeze(structuredClone({ graph, bindings }));
     this.prepared.delete(graph.revision);
   }
 
@@ -246,7 +255,9 @@ export class PluginGenerationRegistry {
     for (const binding of snapshot.bindings) {
       if (
         (binding.instance.generation !== graph.revision &&
-          !this.current().bindings.some((retained) => isDeepStrictEqual(retained, binding))) ||
+          !this.selectedOrThrow().bindings.some((retained) =>
+            isDeepStrictEqual(retained, binding),
+          )) ||
         !graph.packages.some(
           ({ review }) =>
             review.sha256 === binding.instance.package.digest &&
@@ -262,7 +273,7 @@ export class PluginGenerationRegistry {
     const writers = this.preparedWriters.get(graph.revision);
     this.preparedWriters.delete(graph.revision);
     this.entries.set(graph.revision, {
-      snapshot,
+      snapshot: deepFreeze(snapshot),
       selected: true,
       retired: false,
       references: writers?.references ?? new Map(),
@@ -290,8 +301,15 @@ export class PluginGenerationRegistry {
   }
 
   current(): PluginGeneration {
+    return structuredClone(this.selectedOrThrow());
+  }
+  private selectedOrThrow(): PluginGeneration {
     if (this.selected === undefined) throw new Error("no selected generation");
-    return structuredClone(this.entry(this.selected).snapshot);
+    return this.entry(this.selected).snapshot;
+  }
+  /** The selected generation without a copy, for per-package checks; it is frozen. */
+  selectedSnapshot(): PluginGeneration | undefined {
+    return this.selected === undefined ? undefined : this.entry(this.selected).snapshot;
   }
   declares(instance: PluginHostInstance, descriptor: ContributionDescriptor): boolean {
     if (this.withdrawn.has(instance.instanceId)) return false;

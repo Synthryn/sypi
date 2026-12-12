@@ -116,7 +116,11 @@ export class InstallReceiptStore {
     return withPrivateFileLock(this.path, () => {
       const state = structuredClone(this.read());
       const result = action(state);
-      writePrivateJsonAtomic(this.path, state, LIMIT, () => published?.(result));
+      writePrivateJsonAtomic(this.path, state, LIMIT, () => {
+        // Remember our own write so the next read skips reparsing and revalidating it.
+        this.validated = { text: `${JSON.stringify(state)}\n`, state };
+        published?.(result);
+      });
       return result;
     });
   }
