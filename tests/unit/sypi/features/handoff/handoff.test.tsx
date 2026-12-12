@@ -302,22 +302,18 @@ describe("/handoff", () => {
     expect(material.length).toBeLessThanOrEqual(2000);
   });
   it("gives up on a summary that takes longer than the time limit and says so", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const runtime = new FakeHandoff();
-      runtime.outcome = new Promise(() => undefined);
-      const m = await mount(runtime, { handoff: { timeoutSeconds: 30 } });
-      void m.actions.run(SESSION_HANDOFF);
-      await vi.advanceTimersByTimeAsync(29_000);
-      expect(runtime.cancelled).toEqual([]);
-      await vi.advanceTimersByTimeAsync(2_000);
-      vi.useRealTimers();
-      await m.settle();
-      expect(runtime.cancelled).toEqual(["handoff-1"]);
-      expect(m.view.frame()).toContain("took longer than 30 s");
-    } finally {
-      vi.useRealTimers();
-    }
+    const runtime = new FakeHandoff();
+    runtime.outcome = new Promise(() => undefined);
+    const m = await mount(runtime, { handoff: { timeoutSeconds: 1 } });
+    const started = Date.now();
+    const handoff = m.actions.run(SESSION_HANDOFF);
+    await new Promise((wait) => setTimeout(wait, 500));
+    expect(runtime.cancelled).toEqual([]);
+    await handoff;
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
+    expect(runtime.cancelled).toEqual(["handoff-1"]);
+    await m.settle();
+    expect(m.view.frame()).toContain("took longer than 1 s");
   });
 
   it("writes the reviewed summary to a new file in the workspace folder when asked, never outside it", async () => {
