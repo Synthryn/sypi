@@ -474,6 +474,8 @@ describe("injected messages", () => {
     expect(text).toContain("From agent sender-4:");
     expect(text).not.toContain("sender-0");
     const [, ...body] = text.split("\n");
+    // At least the newest message's label and its quoted line.
+    expect(body.length).toBeGreaterThanOrEqual(2);
     for (const line of body) expect(line).toMatch(/^(From agent sender-\d:|> .*|)$/u);
     // The first block kept starts with its own label.
     expect(body[0]).toMatch(/^From agent sender-\d:$/u);

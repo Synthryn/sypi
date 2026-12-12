@@ -735,6 +735,7 @@ describe("regional and plan providers", () => {
   it("ClinePass asks for the OpenAI answer shape and keeps the host's prefixed model ids", () => {
     const cline = byId("cline-pass");
     expect(cline.headers?.("acct")).toEqual({ "x-response-format": "openai" });
+    expect(cline.models.length).toBeGreaterThan(0);
     expect(cline.models.every((model) => model.id.startsWith("cline-pass/"))).toBe(true);
     expect(cline.modelsUrl).toBeNull();
   });

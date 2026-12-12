@@ -92,6 +92,8 @@ it("withholding sends no image data to any provider and names each image left ou
   const all = Object.values(imageParts).map((format) =>
     JSON.stringify(userContent(stored, format, () => "plain", { withhold: true })),
   );
+  // responses, messages, bedrock, generateContent and chat.
+  expect(all).toHaveLength(5);
   for (const body of all) {
     expect(body).not.toContain(image.data);
     expect(body).toContain("[image not sent: shot &quot;1&quot;.png]");

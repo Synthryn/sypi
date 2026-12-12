@@ -176,6 +176,7 @@ describe("registry providers as accounts", () => {
     expect(byId("ollama")).toMatchObject({ auth: "keyless", routable: true });
     expect(byId("vllm")).toMatchObject({ auth: "optional-key", envKeys: ["VLLM_API_KEY"] });
     expect(byId("coreweave")?.requires).toEqual(["team", "project"]);
+    expect(entries.length).toBeGreaterThanOrEqual(67);
     expect(entries.every((entry) => entry.routable)).toBe(true);
   });
 });

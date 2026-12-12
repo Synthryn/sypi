@@ -131,6 +131,8 @@ describe("colour vision", () => {
   it.each(["deuteranopia", "protanopia", "tritanopia"] as const)(
     "keeps every status colour apart for %s in every theme, and readable",
     (vision) => {
+      // Every built-in theme, the seven core ones at least.
+      expect(themes.length).toBeGreaterThanOrEqual(7);
       for (const theme of themes) {
         const shifted = colorVisionTheme(theme, vision);
         const { canvas } = shifted.colors;

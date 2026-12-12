@@ -74,7 +74,9 @@ it("mute ignores the microphone and the Stop control silences the reply", async 
 });
 
 it("cuts long text at spaces", () => {
-  expect(sentences("a ".repeat(10).trim(), 5).every((part) => part.length <= 5)).toBe(true);
+  const parts = sentences("a ".repeat(10).trim(), 5);
+  expect(parts).toHaveLength(4);
+  expect(parts.every((part) => part.length <= 5)).toBe(true);
 });
 
 it("refuses a non-loopback engine URL and allows the loopback ones", () => {

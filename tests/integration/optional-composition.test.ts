@@ -80,7 +80,8 @@ it(
       // One pass per file: any other package's folder or package name.
       const names = others.join("|"); // ids are [a-z0-9-], literal in a pattern
       const foreign = new RegExp(`plugins/(?:${names})/|sypi-(?:${names})(?![\\w-])`, "u");
-      for (const path of sources) expect(readFileSync(path, "utf8"), path).not.toMatch(foreign);
+      // `foreign` has no g/y flag, so test() keeps no lastIndex between files.
+      expect(sources.filter((path) => foreign.test(readFileSync(path, "utf8")))).toEqual([]);
       // The core imports and names no optional package; the host hands packages what they declare.
       expect(coreNames.get(entry.id) ?? []).toEqual([]);
       const artifact = resolve(".cache", "catalog", `sypi-${entry.id}-${entry.version}.tgz`);

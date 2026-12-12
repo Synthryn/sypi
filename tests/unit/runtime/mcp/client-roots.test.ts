@@ -259,6 +259,7 @@ it("asks a form field by field, naming the server, and returns the answers", asy
   expect(client.capabilities).toMatchObject({ elicitation: { form: {} } });
   const reply = await client.handle("elicitation/create", form, signal);
   expect(reply).toEqual({ result: { action: "accept", content: { repo: "sypi", count: 3 } } });
+  expect(run.asked).toHaveLength(4);
   expect(run.asked.every((entry) => entry.includes("Docs server"))).toBe(true);
   expect(run.asked[3]).toContain("whole number");
 });

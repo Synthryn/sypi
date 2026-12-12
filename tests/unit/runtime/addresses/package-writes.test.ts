@@ -130,6 +130,7 @@ describe("package address writes", () => {
       ).rejects.toBeInstanceOf(AddressError);
       expect(await runtime.read(makeRun(true), `@${kind}/a`)).toContain("ok");
     }
+    expect(invoked).toHaveLength(2);
     expect(invoked.every((call) => call.registrationId.endsWith("/address"))).toBe(true);
   });
 

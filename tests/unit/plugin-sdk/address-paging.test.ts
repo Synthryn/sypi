@@ -35,6 +35,7 @@ it("reassembles a large multi-byte text exactly across pages, never splitting a 
 it("keeps JSON-escaped pages within a frame", () => {
   const text = '"\n\u0001'.repeat(30_000);
   const pages = readAll(text);
+  expect(pages.length).toBeGreaterThan(1);
   expect(pages.join("")).toBe(text);
   for (const page of pages) expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(60_000);
 });

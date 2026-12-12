@@ -141,6 +141,7 @@ it("read and search take addresses, and @./name still reaches the file of that n
     });
     const effects = (await journal.readSubmission(scope))?.effects ?? [];
     expect(effects.filter((e) => ["r1", "s1"].includes(e.effectId))).toHaveLength(2);
+    expect(effects.length).toBeGreaterThanOrEqual(2);
     expect(effects.every((e) => e.outcome !== null)).toBe(true);
   } finally {
     await close();

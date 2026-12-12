@@ -38,14 +38,22 @@ describe.each(SHELLS)("%s script", (shell) => {
         : [shell === "fish" ? ` -s ${flag.short.slice(1)}` : flag.short]),
       ...(flag.negatable === true ? [`no-${flag.flag.slice(2)}`] : []),
     ]);
+    // Each visible flag offers at least its own name.
+    expect(wanted.length).toBeGreaterThanOrEqual(visible.length);
+    expect(wanted.length).toBeGreaterThan(0);
     for (const word of wanted) expect(text, word).toContain(word);
+    // --complete-values is hidden: the scripts call it themselves.
+    expect(hidden.length).toBeGreaterThanOrEqual(1);
     for (const flag of hidden) expect(offered(text), flag.flag).not.toContain(flag.flag.slice(2));
   });
 
   it("offers each enum's values", () => {
-    for (const flag of FLAGS.filter((entry) => entry.choices !== undefined)) {
-      for (const value of flag.choices ?? [])
-        expect(text, `${flag.flag} ${value}`).toContain(value);
+    const enums = FLAGS.filter((entry) => entry.choices !== undefined);
+    expect(enums.length).toBeGreaterThan(0);
+    for (const flag of enums) {
+      const choices = flag.choices ?? [];
+      expect(choices.length).toBeGreaterThan(0);
+      for (const value of choices) expect(text, `${flag.flag} ${value}`).toContain(value);
     }
   });
 

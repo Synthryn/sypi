@@ -55,6 +55,8 @@ describe("meta address grammar", () => {
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
     expect(parsed.unknownKind).toBe(true);
+    expect(META_KIND_NAMES).toEqual(expect.arrayContaining(["docs", "out", "jobs"]));
+    expect(META_KIND_NAMES.length).toBeGreaterThanOrEqual(3);
     for (const kind of META_KIND_NAMES) expect(parsed.error).toContain(kind);
     expect(parsed.error).toContain("@./nothing");
     expect(ok("@notion/page/x", [...META_KIND_NAMES, "notion"]).kind).toBe("notion");

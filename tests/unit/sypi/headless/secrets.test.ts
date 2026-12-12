@@ -100,6 +100,7 @@ it("lists signed-in accounts for sign-out without their key", async () => {
   expect(signedIn).toMatchObject({ type: "response", signedIn: true });
   const accounts = listed["accounts"] as Record<string, unknown>[];
   expect(accounts.some((account) => account["provider"] === "openrouter")).toBe(true);
+  expect(accounts).toHaveLength(1);
   for (const account of accounts)
     expect(Object.keys(account).toSorted()).toEqual([
       "accountId",

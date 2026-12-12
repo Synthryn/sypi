@@ -73,8 +73,9 @@ it("gives no value, and a refusal, for every sensitive or protected setting, so 
     (definition) => settingRefusal(definition.id, definition.sensitive) !== undefined,
   );
   expect(refused.length).toBeGreaterThan(0);
-  for (const definition of SETTINGS.definitions.filter((d) => d.sensitive))
-    expect(refused, definition.id).toContain(definition);
+  const sensitive = SETTINGS.definitions.filter((d) => d.sensitive);
+  expect(sensitive.length).toBeGreaterThan(0);
+  for (const definition of sensitive) expect(refused, definition.id).toContain(definition);
   for (const definition of refused)
     expect(
       catalog.find((entry) => entry.id === definition.id)?.value,

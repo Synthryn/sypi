@@ -83,6 +83,7 @@ describe("the live agent sessions", () => {
       for (const key of ["s0", "s1", "s2", "s3"]) busy.push(await ask(key));
       const fifth = await ask("s4");
       expect(fifth.connection.alive).toBe(true);
+      expect(busy).toHaveLength(4);
       expect(busy.every((session) => session.connection.alive)).toBe(true);
       fifth.end();
       for (const session of busy) session.end();
@@ -105,6 +106,7 @@ describe("the live agent sessions", () => {
       const first = await ask("s0");
       const rest = await Promise.all(["s1", "s2", "s3", "s4", "s5"].map(ask));
       expect(first.connection.alive).toBe(true);
+      expect(rest).toHaveLength(5);
       expect(rest.every((session) => session.connection.alive)).toBe(true);
       first.end();
       for (const session of rest) session.end();

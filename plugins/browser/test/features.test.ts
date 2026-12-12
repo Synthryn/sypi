@@ -238,9 +238,9 @@ describe("attaching to the person's browser", () => {
       expect(sent("launch")).toHaveLength(1);
       expect(sent("Target.createTarget")[0]?.params).toMatchObject({ background: true });
       // No browser-wide auto-attach, so the person's own windows are never touched.
-      expect(sent("Target.setAutoAttach").every((entry) => entry.sessionId !== undefined)).toBe(
-        true,
-      );
+      const autoAttach = sent("Target.setAutoAttach");
+      expect(autoAttach).toHaveLength(1);
+      expect(autoAttach.every((entry) => entry.sessionId !== undefined)).toBe(true);
       expect(await r.call("browser.close")).toEqual({ closed: true });
       expect(sent("Target.closeTarget")).toHaveLength(1);
       expect(sent("Browser.close")).toHaveLength(0);

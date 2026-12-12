@@ -155,13 +155,17 @@ describe("command-line parsing", () => {
   });
 
   it("names only registered settings", () => {
-    for (const flag of FLAGS.filter((entry) => entry.setting !== undefined)) {
+    const aliases = FLAGS.filter((entry) => entry.setting !== undefined);
+    expect(aliases.length).toBeGreaterThan(0);
+    for (const flag of aliases) {
       expect(SETTINGS.get(flag.setting ?? ""), flag.flag).toBeDefined();
     }
   });
 
   it("gives every flag that aliases a setting the choices the setting itself takes", () => {
-    for (const flag of FLAGS.filter((entry) => entry.setting !== undefined)) {
+    const aliases = FLAGS.filter((entry) => entry.setting !== undefined);
+    expect(aliases.length).toBeGreaterThan(0);
+    for (const flag of aliases) {
       expect(SETTINGS.get(flag.setting ?? "")?.options, flag.flag).toEqual(flag.choices);
     }
   });
@@ -169,12 +173,16 @@ describe("command-line parsing", () => {
 
 describe("every flag the table declares", () => {
   it("is accepted by the parser, and headless ones only with --print", () => {
-    for (const flag of FLAGS.filter((entry) => entry.headless === true)) {
+    const headless = FLAGS.filter((entry) => entry.headless === true);
+    expect(headless.length).toBeGreaterThan(0);
+    for (const flag of headless) {
       expect(() => parseArguments(sample(flag)), flag.flag).toThrowError(/headless/u);
     }
-    for (const flag of FLAGS.filter(
+    const interactive = FLAGS.filter(
       (entry) => entry.headless !== true && entry.mode === undefined && entry.flag !== "--print",
-    )) {
+    );
+    expect(interactive.length).toBeGreaterThan(0);
+    for (const flag of interactive) {
       const extra = flag.flag === "--fixture-scenario" ? ["--fixture-provider"] : [];
       expect(() => parseArguments([...sample(flag), ...extra]), flag.flag).not.toThrow();
     }
@@ -202,7 +210,9 @@ describe("dispatch", () => {
   it("prints help and version with status 0, even beside headless flags", async () => {
     const help = await capture(["--help"]);
     expect(help.code).toBe(0);
-    for (const flag of FLAGS.filter((entry) => entry.hidden !== true)) {
+    const shown = FLAGS.filter((entry) => entry.hidden !== true);
+    expect(shown.length).toBeGreaterThan(0);
+    for (const flag of shown) {
       expect(help.out).toContain(flag.flag);
     }
     expect((await capture(["--print", "--help"])).code).toBe(0);

@@ -37,6 +37,8 @@ describe("gem mark", () => {
       const half = (layout.shapes[0]?.strokeWidth ?? 0) / 2;
       expect(half).toBeGreaterThan(0);
       for (const shape of layout.shapes) {
+        // A facet is a move and at least two more points.
+        expect(shape.path.length).toBeGreaterThanOrEqual(3);
         for (const [letter, x = 0, y = 0] of shape.path as readonly (readonly [
           string,
           ...number[],

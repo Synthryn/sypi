@@ -12,9 +12,13 @@ describe("help text", () => {
   for (const width of [40, 80, 120]) {
     it(`fits ${width} columns and lists every visible flag in its section, in order`, () => {
       const text = at(width);
-      for (const line of text.split("\n")) expect(line.length).toBeLessThanOrEqual(width);
+      const lines = text.split("\n");
+      expect(lines.length).toBeGreaterThan(10);
+      for (const line of lines) expect(line.length).toBeLessThanOrEqual(width);
+      expect(SECTIONS.length).toBeGreaterThan(1);
       const starts = SECTIONS.map(({ title }) => text.indexOf(`\n${title}\n`));
       expect(starts).toEqual(starts.toSorted((x, y) => x - y));
+      expect(starts.length).toBeGreaterThan(1);
       expect(starts.every((start) => start > 0)).toBe(true);
       const ends = [...starts.slice(1), text.indexOf("\nEXAMPLES")];
       SECTIONS.forEach(({ id }, index) => {
@@ -78,6 +82,7 @@ describe("help text", () => {
         "--yes",
       ]),
     );
+    expect(own.length).toBeGreaterThanOrEqual(8);
     for (const flag of own) {
       expect(main, flag.flag).toContain(flag.flag);
       expect(main, flag.flag).toContain(flag.summary);

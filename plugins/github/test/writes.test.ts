@@ -326,7 +326,9 @@ describe("github.pr.checkout", () => {
       "checkout pr-7",
       `update-ref refs/sypi/pr-7-head ${NEW}`,
     ]);
-    expect(h.gitCalls().every((c) => realpathSync(c.cwd) === realpathSync(h.workspace))).toBe(true);
+    const calls = h.gitCalls();
+    expect(calls).toHaveLength(6);
+    expect(calls.every((c) => realpathSync(c.cwd) === realpathSync(h.workspace))).toBe(true);
     expect(lines(h).some((l) => l.startsWith("push"))).toBe(false);
   });
 

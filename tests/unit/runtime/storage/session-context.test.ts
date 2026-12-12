@@ -92,9 +92,11 @@ describe("context drop and clear", () => {
       true,
       true,
     ]);
-    expect(blocks.filter((block) => block.turn === "b").every((block) => !block.dropped)).toBe(
-      true,
-    );
+    const turnB = blocks.filter((block) => block.turn === "b");
+    expect(turnB).toHaveLength(2);
+    expect(turnB.every((block) => !block.dropped)).toBe(true);
+    // Turns a and b, and at least the user line of turn c.
+    expect(blocks.length).toBeGreaterThanOrEqual(5);
     expect(blocks.every((block) => block.tokens === Math.ceil(block.bytes / 4))).toBe(true);
   });
 

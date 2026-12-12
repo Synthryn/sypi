@@ -542,7 +542,9 @@ it("stopping a run stops its jobs unless the job limits say they outlive it", as
   const stopping = new JobManager();
   expect(start(stopping)).toBeDefined();
   await stopping.stopForRun("a");
-  expect(stopping.list("a").every((job) => job.status !== "running")).toBe(true);
+  const stopped = stopping.list("a");
+  expect(stopped).toHaveLength(1);
+  expect(stopped.every((job) => job.status !== "running")).toBe(true);
 
   const keeping = new JobManager({ stopWithRun: false });
   expect(start(keeping)).toBeDefined();

@@ -646,7 +646,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
           instructions,
           `cwd ${workspaceDirectory}`,
         ].map((part) => sentText.indexOf(part));
-        expect(order.every((at) => at >= 0)).toBe(true);
+        expect(order).not.toContain(-1);
         expect(order).toEqual(order.toSorted((a, b) => a - b));
         expect(secondBody).not.toHaveProperty("accountId");
         expect(JSON.stringify(secondBody)).not.toContain(`synthetic-key-${format}`);

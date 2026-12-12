@@ -317,6 +317,7 @@ it("decisions only grow as the conversation does, and with both settings off the
   ];
   const before = await prunedRecords(await unbound(), "s", first, { on: false, keep: 1 }, both);
   const after = await prunedRecords(await unbound(), "s", later, { on: false, keep: 1 }, both);
+  expect(before.changed.size).toBeGreaterThan(0);
   for (const seq of before.changed) expect(after.changed.has(seq)).toBe(true);
   expect(after.records.slice(0, first.length)).toEqual(before.records);
   const off = await prunedRecords(

@@ -30,6 +30,8 @@ it("detection probes loopback only and lists what answers", async () => {
     throw new Error("refused");
   }) as unknown as typeof fetch;
   const found = await detectLocalServers(fetcher);
+  // One probe per default port: Ollama, LM Studio and llama.cpp.
+  expect(urls).toHaveLength(3);
   expect(urls.every((u) => u.startsWith("http://127.0.0.1:"))).toBe(true);
   expect(found.map((s) => [s.name, s.models])).toEqual([
     ["Ollama", ["llama3"]],
