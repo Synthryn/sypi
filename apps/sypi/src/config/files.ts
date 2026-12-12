@@ -120,11 +120,22 @@ export function layerFiles(places: LayerPlaces, scope: FileScope): string[] {
 }
 
 /**
+ * How long after a folder's modification time a cached listing stays suspect: file systems stamp
+ * folders from a coarse clock (a kernel tick on Linux, whole seconds on some), so a file added in
+ * the same tick as the folder's last change leaves the stamp unchanged.
+ */
+const COARSE_CLOCK_MS = 2000;
+
+/**
  * Size, modification time and inode of every layer file; an atomic replace changes the inode.
- * A layer's folders are listed again only when one's own modification time moves (a file added or removed).
+ * A layer's folders are listed again when one's own modification time moves (a file added or removed),
+ * and on every stamp while that time is too recent to have caught every change.
  */
 export class LayerStamp {
-  readonly #listings = new Map<FileScope, { folder: string; files: readonly string[] }>();
+  readonly #listings = new Map<
+    FileScope,
+    { folder: string; settled: boolean; files: readonly string[] }
+  >();
 
   stamp(places: LayerPlaces): string {
     const parts: string[] = [];
@@ -144,10 +155,13 @@ export class LayerStamp {
   #listing(places: LayerPlaces, scope: FileScope): readonly string[] {
     const dir = layerDir(places, scope);
     const parents = scope === "project" ? (places.parents ?? []) : [];
+    const listedAt = Date.now();
+    let settled = true;
     const folder = (dir === undefined ? [] : [...parents, dir])
       .map((item) => {
         try {
           const stat = statSync(item);
+          if (stat.mtimeMs > listedAt - COARSE_CLOCK_MS) settled = false;
           return `${item}:${stat.mtimeMs}:${stat.ino}`;
         } catch {
           return `${item}:missing`;
@@ -155,9 +169,9 @@ export class LayerStamp {
       })
       .join("|");
     const cached = this.#listings.get(scope);
-    if (cached?.folder === folder) return cached.files;
+    if (cached?.settled === true && cached.folder === folder) return cached.files;
     const files = layerFiles(places, scope);
-    this.#listings.set(scope, { folder, files });
+    this.#listings.set(scope, { folder, settled, files });
     return files;
   }
 }
