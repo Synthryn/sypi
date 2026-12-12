@@ -122,7 +122,13 @@ describe("sypi --mode ndjson protocol 1", () => {
     expect(await session.finished).toBe(0);
     const dones = session.events.filter((e) => e["type"] === "done");
     expect(dones[0]).toMatchObject({ ok: false });
-    const after = session.events.slice(session.events.findIndex((e) => e["type"] === "done"));
+    // Runs that go back to back share one `done`, so the reply to the new message is looked for
+    // after the stopped run's refused tool call, not after the first `done`.
+    const stopped = session.events.findIndex(
+      (e) => e["type"] === "tool_finished" && e["status"] === "failed",
+    );
+    expect(stopped).toBeGreaterThan(-1);
+    const after = session.events.slice(stopped);
     expect(
       after
         .filter((e) => e["type"] === "text")
