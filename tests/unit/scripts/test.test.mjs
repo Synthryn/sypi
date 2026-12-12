@@ -751,7 +751,7 @@ async function s00Fixture() {
       "tests/consumer",
       "tests/platform",
       "tests/integration",
-      "bench",
+      "tests/unit/bench",
       "plugins/memory/test",
       "plugins/notifications/test",
     ]) {
@@ -896,7 +896,7 @@ void test("explicit S00 lanes preserve exact selection", async () => {
     "tests/consumer",
     "tests/platform",
     "tests/integration",
-    "bench",
+    "tests/unit/bench",
     "plugins/memory/test",
     "plugins/notifications/test",
   ];
