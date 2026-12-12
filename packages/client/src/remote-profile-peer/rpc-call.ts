@@ -12,6 +12,15 @@ import { wireParams, PrivateRuntimeRpcError, record, text } from "./wire.ts";
 import { editorState } from "./profile-views.ts";
 import type { PeerContext } from "./peer-context.ts";
 
+// A method may be listed only if its runtime handler is a pure reader; unlisted methods supersede.
+const PROFILE_READS: ReadonlySet<string> = new Set([
+  "client.profile.export",
+  "client.profile.pluginOrder.get",
+  "client.profile.pluginSettings.get",
+  "client.profile.instructions.preview",
+  "client.profile.grants.list",
+]);
+
 export function installRpcCall(ctx: PeerContext): void {
   ctx.decideMcpConsent = decideMcpConsent;
   ctx.call = call;
@@ -92,7 +101,9 @@ export function installRpcCall(ctx: PeerContext): void {
         : undefined;
     const epoch = ctx.peerEpoch;
     const profileEpoch = profileId === undefined ? undefined : (ctx.epochs.get(profileId) ?? 0);
-    if (profileId !== undefined) ctx.issued.set(profileId, sequence);
+    // A pure read is fenced only by later state-changing calls, so reads never supersede each other.
+    if (profileId !== undefined && !PROFILE_READS.has(method)) ctx.issued.set(profileId, sequence);
+    const profileFence = profileId === undefined ? undefined : ctx.issued.get(profileId);
     const cut = new Map(ctx.issued);
     const epochCut = new Map(ctx.epochs);
     const selectedAtIssue = ctx.selectedProfileId;
@@ -101,7 +112,7 @@ export function installRpcCall(ctx: PeerContext): void {
         epoch !== ctx.peerEpoch ||
         (workspaceRequest && ctx.workspaceIssued !== sequence) ||
         (profileId !== undefined &&
-          (ctx.issued.get(profileId) !== sequence ||
+          (ctx.issued.get(profileId) !== profileFence ||
             (ctx.epochs.get(profileId) ?? 0) !== profileEpoch))
       )
         throw new StaleProfileReply();
@@ -169,7 +180,7 @@ export function installRpcCall(ctx: PeerContext): void {
       epoch !== ctx.peerEpoch ||
       (workspaceRequest && ctx.workspaceIssued !== sequence) ||
       (profileId !== undefined &&
-        (ctx.issued.get(profileId) !== sequence ||
+        (ctx.issued.get(profileId) !== profileFence ||
           (ctx.epochs.get(profileId) ?? 0) !== profileEpoch))
     )
       throw new StaleProfileReply();
@@ -252,7 +263,12 @@ export function installRpcCall(ctx: PeerContext): void {
         ctx.summaryVersions.set(profileId, sequence);
       }
       if (profileId !== undefined) {
-        const fence = { profileId, sequence, epoch, profileEpoch: ctx.epochs.get(profileId) ?? 0 };
+        const fence = {
+          profileId,
+          sequence: profileFence,
+          epoch,
+          profileEpoch: ctx.epochs.get(profileId) ?? 0,
+        };
         ctx.replyFences.set(result, fence);
         ctx.replyFences.set(view, fence);
         if (record(result["snapshot"])) ctx.replyFences.set(result["snapshot"], fence);

@@ -401,6 +401,55 @@ it("saved sidebar refresh validates owner and producer cuts", async () => {
   expect(f.peer.getSavedSidebar?.("layout")?.state.status).toBe("ready");
 });
 
+const exported: ControlObject = {
+  status: "exported",
+  document: {
+    format: "sypi-core-profile",
+    version: 1,
+    appearance: { theme: "light" },
+    instructions: { text: "" },
+    skills: {},
+  },
+  warnings: [],
+  omittedPrivateFields: [],
+};
+const orderRead = (revision: string): ControlObject => ({
+  ...view("layout", "Original", revision),
+  executionOrder: { order: [], conflicts: [] },
+});
+
+it("an export preview and an editor open on one profile both settle when their replies cross", async () => {
+  const f = savedReaderHarness();
+  const editor = f.peer.openProfileEditor("layout");
+  const preview = f.peer.exportProfile("layout");
+  f.request(1).reply(exported);
+  f.request(0).reply(view("layout", "Original", "draft:editor"));
+  await expect(preview).resolves.toMatchObject({ document: { format: "sypi-core-profile" } });
+  await editor;
+  expect(f.peer.getProfileEditorState("layout")?.guard).toBeDefined();
+});
+
+it("an editor open issued while an export is in flight makes that export stale", async () => {
+  const f = savedReaderHarness();
+  const preview = f.peer.exportProfile("layout");
+  const editor = f.peer.openProfileEditor("layout");
+  f.request(0).reply(exported);
+  f.request(1).reply(view("layout", "Original", "draft:editor"));
+  await expect(preview).rejects.toMatchObject({ status: "stale" });
+  await editor;
+  expect(f.peer.getProfileEditorState("layout")?.guard).toBeDefined();
+});
+
+it("two plugin order reads on one profile both settle when answered out of order", async () => {
+  const f = savedReaderHarness();
+  const first = f.peer.getPluginExecutionOrder?.("layout");
+  const second = f.peer.getPluginExecutionOrder?.("layout");
+  f.request(1).reply(orderRead("draft:second"));
+  f.request(0).reply(orderRead("draft:first"));
+  await expect(first).resolves.toEqual({ order: [], conflicts: [] });
+  await expect(second).resolves.toEqual({ order: [], conflicts: [] });
+});
+
 it("saved sidebar refresh retires pending demand on close", async () => {
   const f = savedReaderHarness();
   const foreground = f.peer.openWorkspace();
