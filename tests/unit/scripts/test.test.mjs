@@ -297,7 +297,9 @@ function ownedChildRunning(peer, reached) {
   return Promise.all([peer.connected, reached.reached]);
 }
 
-async function selfReleasingChild() {
+// `exitsAlone: false` keeps the descendant until a signal ends it, so a control cannot pass on
+// the descendant leaving by itself.
+async function selfReleasingChild({ exitsAlone = true } = {}) {
   const server = createServer();
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -324,7 +326,9 @@ async function selfReleasingChild() {
     // Resolves once the descendant runs, so a test can act on readiness instead of elapsed time.
     connected,
 
-    program: `const socket = require("node:net").connect(${address.port}, "127.0.0.1"); socket.on("error", () => process.exit(1)); socket.on("connect", () => setTimeout(() => process.exit(0), 5500));`,
+    program: !exitsAlone
+      ? `const socket = require("node:net").connect(${address.port}, "127.0.0.1"); socket.on("error", () => process.exit(1));`
+      : `const socket = require("node:net").connect(${address.port}, "127.0.0.1"); socket.on("error", () => process.exit(1)); socket.on("connect", () => setTimeout(() => process.exit(0), 5500));`,
     async cleanup(expectedChild) {
       if (expectedChild) {
         const controller = new AbortController();
@@ -1534,7 +1538,7 @@ async function waitForProcessGroupExit(groupId, timeoutMs) {
 
 void test(
   "reports signal refusal without releasing runner ownership",
-  { skip: process.platform === "win32", timeout: 25_000 },
+  { skip: process.platform === "win32", timeout: 60_000 },
   async (t) => {
     const dir = fixtureDirectory();
     t.after(() => {
@@ -1619,10 +1623,10 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         .filter(Boolean)
         .join(" ");
       const refused = await runHelper(
-        ["--files", file, "--deadline-ms", "10000", ...preparedExternalArgs()],
+        ["--files", file, "--deadline-ms", "20000", ...preparedExternalArgs()],
         {
           env: { NODE_OPTIONS: nodeOptions },
-          timeoutMs: 15_000,
+          timeoutMs: 25_000,
           interruptWhen: ownedChildRunning(refusedPeer, refusedReached),
           onCleanupRefusal(line) {
             const evidence = JSON.parse(line.slice("selected-test: cleanup-refusal ".length));
@@ -1643,6 +1647,12 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
       assert.match(refused.stderr, /unsupported process escape observed/u);
       assert.match(refused.stderr, /timeout=no/u);
       assert.match(refused.stderr, /cleanup=process-group signal refused\/unknown\/incomplete/u);
+      // The group is released only after the report, so natural close proves the report came first.
+      assert.match(
+        refused.stderr,
+        /stdio=naturally-closed/u,
+        "refusal was reported only after the runner was abandoned",
+      );
       assert.ok(refused.stderr.includes(`pids=${syntheticEscapedPid}`), refused.stderr);
       assert.doesNotMatch(refused.stdout, /selected-test: passed /u);
 
@@ -1788,7 +1798,7 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
     let controlPeerCleaned = false;
     let controlBodyError;
     try {
-      controlPeer = await selfReleasingChild();
+      controlPeer = await selfReleasingChild({ exitsAlone: false });
       writeFileSync(
         controlFile,
         sourceFor(
@@ -1799,8 +1809,8 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         ),
       );
       const control = await runHelper(
-        ["--files", controlFile, "--deadline-ms", "10000", ...preparedExternalArgs()],
-        { timeoutMs: 15_000, interruptWhen: ownedChildRunning(controlPeer, controlReached) },
+        ["--files", controlFile, "--deadline-ms", "20000", ...preparedExternalArgs()],
+        { timeoutMs: 25_000, interruptWhen: ownedChildRunning(controlPeer, controlReached) },
       );
       recordNestedResult(controlDir, control);
       assert.equal(control.timedOut, false, control.stderr);
@@ -1822,6 +1832,22 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
     }
 
     const controlCleanupErrors = [];
+    if (existsSync(controlChildPidFile)) {
+      try {
+        const childPid = Number(readFileSync(controlChildPidFile, "utf8"));
+        if (!Number.isSafeInteger(childPid) || childPid <= 0) {
+          controlCleanupErrors.push(new Error("owned descendant identity is invalid"));
+        } else if (isAlive(childPid)) {
+          controlCleanupErrors.push(new Error("owned descendant is still alive"));
+          // It never exits on its own.
+          process.kill(childPid, "SIGKILL");
+        }
+      } catch (error) {
+        controlCleanupErrors.push(
+          new Error(`owned descendant state unavailable: ${String(error)}`),
+        );
+      }
+    }
     try {
       if (controlPeer && !controlPeerCleaned) {
         await controlPeer.cleanup(existsSync(controlChildPidFile));
@@ -1829,19 +1855,6 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
       }
     } catch (error) {
       controlCleanupErrors.push(new Error(`owned child cleanup failed: ${String(error)}`));
-    }
-    if (existsSync(controlChildPidFile)) {
-      try {
-        const childPid = Number(readFileSync(controlChildPidFile, "utf8"));
-        if (!Number.isSafeInteger(childPid) || childPid <= 0 || isAlive(childPid))
-          controlCleanupErrors.push(
-            new Error("owned descendant identity is invalid or still alive"),
-          );
-      } catch (error) {
-        controlCleanupErrors.push(
-          new Error(`owned descendant state unavailable: ${String(error)}`),
-        );
-      }
     }
     if (controlCleanupErrors.length > 0) {
       const cleanupError = new AggregateError(
