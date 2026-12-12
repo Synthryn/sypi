@@ -4,7 +4,7 @@ import { maskForDisplay, maskResultForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectToolCall } from "../../state/selectors.ts";
 import { ORIGINALS_OPEN, originalArgument } from "../originals/argument.ts";
-import { filePathOf, kindOf, parseCall, prettyJson } from "../tool-cards/model.ts";
+import { cardKind, filePathOf, parseCall, prettyJson } from "../tool-cards/model.ts";
 import type { MenuEntry, TargetRef } from "./registry.ts";
 import { fill } from "../../text/template.ts";
 
@@ -22,7 +22,7 @@ export function toolFacts(
 ): { readonly kind: ToolKind; readonly file: string; readonly name: string } | undefined {
   const call = selectToolCall(client.get(), target.payload.toolCallId);
   if (call === undefined) return undefined;
-  const kind = kindOf(call.name);
+  const kind = cardKind(call);
   return { kind, file: filePathOf(kind, parseCall(call.name, call.input)), name: call.name };
 }
 

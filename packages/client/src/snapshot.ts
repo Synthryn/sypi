@@ -38,6 +38,8 @@ export type RuntimeTranscriptEntry = (
   readonly tool?: string;
   /** The tool call's arguments as a JSON object string. */
   readonly input?: string;
+  /** The call never ran: a package, a permission rule or the person refused it. */
+  readonly refused?: true;
   /** A command's exit code. */
   readonly exitCode?: number;
   readonly durationMs?: number;

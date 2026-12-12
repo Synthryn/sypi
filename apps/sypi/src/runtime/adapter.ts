@@ -1,14 +1,14 @@
 import * as titles from "../../../../packages/protocol/src/blocked-session.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { RunActivityView } from "../../../../packages/client/src/run-activity.ts";
-import type { ApprovalDetail } from "../state/entities.ts";
+import type { ApprovalDetail, ToolCallEntity } from "../state/entities.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { UiEvent } from "../state/events.ts";
 import { activityEvents } from "./adapter-activity.ts";
 import { spentReply } from "./rounds.ts";
 
-/** A transcript row in the shape both the real client and the fixture produce. */
-export interface RuntimeEntry {
+/** A transcript row as the real client and the fixture produce it; `refused` and `original` are its tool call's. */
+export interface RuntimeEntry extends Pick<ToolCallEntity, "refused" | "original"> {
   readonly id: string;
   readonly kind: "user" | "assistant" | "reasoning" | "tool" | "system";
   readonly status: "queued" | "running" | "completed" | "failed" | "cancelled" | "unknown";
@@ -24,8 +24,6 @@ export interface RuntimeEntry {
   readonly durationMs?: number;
   /** A compaction marker's count of records its summary replaced. */
   readonly replaced?: number;
-  /** Where the runtime stored this tool call's full output, when it kept one. */
-  readonly original?: { readonly submissionId: string; readonly effectId: string };
 }
 
 /** What one runtime attachment knows; `RuntimeClientSnapshot` and the fixture snapshot both fit. */
@@ -175,6 +173,7 @@ export function createRuntimeAdapter(
               name: entry.tool ?? "tool",
               // Without a tool name the title is the call's id, which is nothing to read.
               input: entry.input ?? (entry.tool === undefined ? "" : (entry.title ?? "")),
+              ...(entry.refused === true ? { refused: true } : {}),
               ...(entry.original === undefined ? {} : { original: entry.original }),
             });
           }

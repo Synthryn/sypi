@@ -7,7 +7,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { filePathOf, kindOf, parseCall } from "../tool-cards/model.ts";
+import { cardKind, filePathOf, parseCall } from "../tool-cards/model.ts";
 import { fill } from "../../text/template.ts";
 import { announcePaneExit } from "../notifications/pane-exits.ts";
 import { builtinProgram, kindConfig, type PaneProgram } from "./programs.ts";
@@ -115,7 +115,7 @@ export function currentFile(client: ClientStore): string | undefined {
     for (const id of state.entities.messages[messageId]?.toolCallIds.toReversed() ?? []) {
       const call = state.entities.toolCalls[id];
       if (call === undefined) continue;
-      const path = filePathOf(kindOf(call.name), parseCall(call.name, call.input));
+      const path = filePathOf(cardKind(call), parseCall(call.name, call.input));
       if (path !== "") return path;
     }
   }

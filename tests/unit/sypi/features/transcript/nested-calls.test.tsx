@@ -139,6 +139,25 @@ describe("nested tool calls", () => {
     expect(frame).toContain("lone.txt");
   });
 
+  it("draws a refused child as the refusal card, not as the tool it named", async () => {
+    const frame = (
+      await mount(120, 30, () => [
+        call("p", "codemode__run", "{}"),
+        { ...call("p::0", "read", "Denied \u00b7 Read secret.txt"), refused: true },
+        {
+          sessionId: S,
+          seq: ++seq,
+          type: "toolcall.finished",
+          toolCallId: "p::0",
+          ok: false,
+        },
+      ])
+    ).view.frame();
+    const row = frame.split("\n").find((line) => line.includes("secret.txt")) ?? "";
+    expect(row).toMatch(/\bplugin +Denied · Read secret\.txt/iu);
+    expect(row).not.toMatch(/\bread +Denied/iu);
+  });
+
   it("opens a nested row on press", async () => {
     const m = await mount(120, 30, () => [
       call("p", "codemode__run", "{}"),

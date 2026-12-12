@@ -11,7 +11,7 @@ import { AgentStrip } from "../subagents/strip.tsx";
 import { Body } from "./body.tsx";
 import { useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
-import { kindOf, parseCall } from "./model.ts";
+import { cardKind, parseCall } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 
 const STATUS_TONE = {
@@ -55,7 +55,7 @@ function MinimalToolLine({
   );
   if (call === undefined || sessionId === undefined) return <></>;
 
-  const kind = kindOf(call.name);
+  const kind = cardKind(call);
   const parsed = parseCall(call.name, call.input);
   const failed = call.status === "failed";
   const open = config.chat.toolActivity === "concise" && !failed ? false : failed !== toggled;

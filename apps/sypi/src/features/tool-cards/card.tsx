@@ -14,7 +14,7 @@ import { useTicker } from "../ticker.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { callHeader } from "./header.ts";
-import { filePathOf, kindOf, parseCall } from "./model.ts";
+import { cardKind, filePathOf, parseCall } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
@@ -78,7 +78,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   );
   if (call === undefined || sessionId === undefined) return <></>;
 
-  const kind = fixed ?? kindOf(call.name);
+  const kind = cardKind(call, fixed);
   const parsed = parseCall(call.name, call.input);
   // A card that returned pictures starts open: the pictures are what the call is for.
   const file = filePathOf(kind, parsed);

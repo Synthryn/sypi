@@ -1,6 +1,6 @@
 import type { ToolKind } from "../../config/domains/tools.ts";
 import type { ApprovalEntity, Entities, ToolCallEntity } from "../../state/entities.ts";
-import { filePathOf, kindOf, parseCall } from "../tool-cards/model.ts";
+import { cardKind, filePathOf, parseCall } from "../tool-cards/model.ts";
 
 /** What a step of the timeline is; each kind can be filtered in or out. */
 export const EVENT_KINDS = ["message", "tool", "edit", "approval", "error"] as const;
@@ -30,7 +30,7 @@ const files = new WeakMap<ToolCallEntity, { tool: ToolKind; file: string }>();
 function describe(call: ToolCallEntity): { tool: ToolKind; file: string } {
   const known = files.get(call);
   if (known !== undefined) return known;
-  const tool = kindOf(call.name);
+  const tool = cardKind(call);
   const made = { tool, file: filePathOf(tool, parseCall(call.name, call.input)) };
   files.set(call, made);
   return made;

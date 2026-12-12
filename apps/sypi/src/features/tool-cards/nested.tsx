@@ -14,7 +14,7 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { formatElapsed } from "../intent/model.ts";
 import { Body } from "./body.tsx";
 import { useSpinner } from "./card.tsx";
-import { kindOf, parseCall, summarize } from "./model.ts";
+import { cardKind, parseCall, summarize } from "./model.ts";
 import { selectNested } from "./nested-model.ts";
 
 /** One nested call: a compact row (status, name, short argument summary) that opens to its body. */
@@ -44,7 +44,7 @@ function NestedRow({
     t.spinnerMs,
   );
   if (call === undefined || sessionId === undefined) return <></>;
-  const kind = kindOf(call.name);
+  const kind = cardKind(call);
   const parsed = parseCall(call.name, call.input);
   const status =
     call.status === "running"

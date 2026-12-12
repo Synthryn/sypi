@@ -83,6 +83,8 @@ interface RefusedCall {
   readonly callId: string;
   /** The package that refused it; absent when the person or a permission rule did. */
   readonly packageId: string | undefined;
+  /** The tool the model called, so the card and headless output name what was refused. */
+  readonly tool: string;
   /** What the card is headed with when no package refused it. */
   readonly headline?: "Denied" | "Stopped";
   /** What the call was, in words ("Edit README.md"). */
@@ -393,6 +395,7 @@ export class BatchActivity {
     this.#runTools.noteRefusal(this.#scope.submissionId, {
       callId,
       packageId,
+      tool: call?.kind ?? this.#tools.get(callId) ?? "tool",
       what: mask(this.#intents.get(callId) ?? `Run ${call?.kind ?? "tool"}`),
       message: mask(message),
       ...(headline === undefined ? {} : { headline }),

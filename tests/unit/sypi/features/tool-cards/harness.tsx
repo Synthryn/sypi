@@ -20,6 +20,8 @@ export interface Tool {
   /** The runtime could not confirm the outcome. */
   readonly unknown?: boolean;
   readonly exitCode?: number;
+  /** The call never ran: a package, a permission rule or the person refused it. */
+  readonly refused?: true;
 }
 
 const slotOf = (name: string): string =>
@@ -64,6 +66,7 @@ export async function mount(
       toolCallId: tool.id,
       name: tool.name,
       input: tool.input,
+      ...(tool.refused === true ? { refused: true } : {}),
     });
     if (tool.output !== undefined) {
       m.emit({

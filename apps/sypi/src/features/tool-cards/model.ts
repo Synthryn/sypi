@@ -51,6 +51,15 @@ export function kindOf(name: string): ToolKind {
   return KIND_SLUGS[id] ?? (/^mcp(-|$)/u.test(id) ? "mcp" : "other");
 }
 
+/**
+ * How a call draws: a refused call is the refusal card that says who stopped it, whatever tool it
+ * named or slot it was drawn in.
+ */
+export const cardKind = (
+  call: { readonly name: string; readonly refused?: true },
+  fixed?: ToolKind,
+): ToolKind => (call.refused === true ? "plugin" : (fixed ?? kindOf(call.name)));
+
 export type Args = Readonly<Record<string, unknown>>;
 
 export interface Call {

@@ -107,7 +107,7 @@ it("retains canonical message metadata without treating saved status rows as anc
   );
 });
 
-it("passes a tool entry's name, arguments, exit code and duration through and refuses misplaced ones", async () => {
+it("passes a tool entry's name, arguments, refusal, exit code and duration through and refuses misplaced ones", async () => {
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "profile" };
   const tool = {
     id: "tool-1",
@@ -121,6 +121,16 @@ it("passes a tool entry's name, arguments, exit code and duration through and re
     durationMs: 12,
   };
   const running = { ...tool, id: "shell-1", status: "running", tool: "shell", exitCode: undefined };
+  // A call that never ran keeps the tool it named and says it was refused.
+  const refused = {
+    id: "tool-s-refused-c1",
+    kind: "tool",
+    status: "failed",
+    title: "Denied · Read a.txt",
+    content: "You denied this request, so it did not run.",
+    tool: "read",
+    refused: true,
+  };
   const workspace = {
     frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
     profile: { id: "profile", label: "Work" },
@@ -133,7 +143,7 @@ it("passes a tool entry's name, arguments, exit code and duration through and re
       family: "responses",
       model: "offline",
     },
-    transcript: [tool, JSON.parse(JSON.stringify(running))],
+    transcript: [tool, JSON.parse(JSON.stringify(running)), refused],
   };
   const { peer, response } = scriptedRemotePeer(workspace);
   expect((await peer.openWorkspace()).runtime.transcript).toEqual(workspace.transcript);
@@ -143,6 +153,8 @@ it("passes a tool entry's name, arguments, exit code and duration through and re
     { ...tool, input: 7 },
     { ...tool, durationMs: -1 },
     { ...tool, kind: "assistant", status: "running" },
+    { ...refused, refused: false },
+    { ...refused, kind: "assistant" },
   ];
   // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid entries.
   for (const entry of misplaced) {

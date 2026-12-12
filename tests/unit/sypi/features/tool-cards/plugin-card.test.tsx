@@ -158,3 +158,33 @@ describe("a running parallel task card", () => {
     liveAgents.set([]);
   });
 });
+
+describe("a call that never ran", () => {
+  const denied = {
+    id: "r1",
+    name: "read",
+    input: "Denied \u00b7 Read a.txt",
+    output: "You denied this request, so it did not run.",
+    ok: false,
+    refused: true as const,
+  };
+  const guarded = {
+    id: "r2",
+    name: "command",
+    input: "lint-guard \u00b7 Refused: Run npm publish",
+    output: "Publishing is blocked in this workspace.",
+    ok: false,
+    refused: true as const,
+  };
+
+  it("draws as the refusal card that says who stopped it, whatever tool it named", async () => {
+    const m = await mount([denied, guarded]);
+    const frame = m.view.frame();
+    expect(rowWith(frame, "Denied")).toContain("Read a.txt");
+    expect(rowWith(frame, "Lint guard")).toContain("Refused: Run npm publish");
+    expect(frame).toContain("You denied this request, so it did not run.");
+    // Not drawn as the tool it named: no read title, no shell prompt echoing the heading.
+    expect(frame).not.toContain("read Denied");
+    expect(frame).not.toContain("$ lint-guard");
+  });
+});

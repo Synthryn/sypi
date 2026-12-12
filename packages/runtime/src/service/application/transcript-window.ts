@@ -205,7 +205,8 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         id: `tool-${scope.submissionId}-refused-${refused.callId}`,
         kind: "tool",
         status: "failed",
-        tool: "plugin",
+        tool: refused.tool,
+        refused: true,
         title:
           refused.packageId === undefined
             ? `${refused.headline ?? "Denied"} · ${refused.what}`

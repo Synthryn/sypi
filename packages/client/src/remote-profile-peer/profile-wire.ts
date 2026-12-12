@@ -100,10 +100,12 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
       const input = entry["input"];
       const exitCode = entry["exitCode"];
       const durationMs = entry["durationMs"];
+      const refused = entry["refused"];
       if (
         (status === "running" && kind !== "tool") ||
         (tool !== undefined && (!text(tool) || kind !== "tool")) ||
         (input !== undefined && (typeof input !== "string" || kind !== "tool")) ||
+        (refused !== undefined && (refused !== true || kind !== "tool")) ||
         (exitCode !== undefined &&
           (typeof exitCode !== "number" || !Number.isSafeInteger(exitCode) || kind !== "tool")) ||
         (durationMs !== undefined &&
@@ -153,6 +155,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
         ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
         ...(tool === undefined ? {} : { tool }),
         ...(input === undefined ? {} : { input }),
+        ...(refused === true ? { refused: true as const } : {}),
         ...(exitCode === undefined ? {} : { exitCode }),
         ...(durationMs === undefined ? {} : { durationMs }),
         ...(record(original)

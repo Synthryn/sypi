@@ -4,6 +4,7 @@ import type {
   Entities,
   JobEntity,
   TodoPhase,
+  ToolCallEntity,
   ToolOutcome,
 } from "./entities.ts";
 
@@ -40,9 +41,7 @@ export type UiEvent =
       readonly toolCallId: string;
       readonly name: string;
       readonly input: string;
-      /** Where the runtime stored the call's full output, when it kept one. */
-      readonly original?: { readonly submissionId: string; readonly effectId: string };
-    })
+    } & Pick<ToolCallEntity, "refused" | "original">)
   | (Base & {
       readonly type: "toolcall.output";
       readonly toolCallId: string;
@@ -254,6 +253,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             input: event.input,
             output: "",
             status: "running",
+            ...(event.refused === true ? { refused: true } : {}),
             ...(event.original === undefined ? {} : { original: event.original }),
           });
           const message = edit("messages", event.messageId);

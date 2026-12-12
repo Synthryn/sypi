@@ -55,6 +55,8 @@ export interface ToolCallEntity {
   readonly input: string;
   readonly output: string;
   readonly status: "running" | "done" | "failed" | "unknown";
+  /** The call never ran: a package, a permission rule or the person refused it. */
+  readonly refused?: true;
   /** A command's exit code, when the runtime reported one. */
   readonly exitCode?: number;
   /** Where the runtime stored the call's full output, when it kept one. */
