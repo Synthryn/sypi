@@ -65,7 +65,11 @@ async function install(session: RuntimeSession, root: string): Promise<void> {
   if (!done.ok) throw new Error(done.reason);
 }
 
-const GROQ_MODELS = [{ id: chatProvider("groq")?.defaultModel ?? "" }];
+// The stubbed listing below is what Groq offers; two models so each account saves a different one.
+const GROQ_MODELS = [
+  { id: chatProvider("groq")?.defaultModel ?? "" },
+  { id: "openai/gpt-oss-20b" },
+];
 
 it.each([
   [false, 0],

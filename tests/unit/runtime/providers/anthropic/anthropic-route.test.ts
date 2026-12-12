@@ -179,9 +179,35 @@ describe("anthropic subscription: models and limits", () => {
                 display_name: "Claude Opus 4.6",
                 type: "model",
                 max_input_tokens: 200000,
-                capabilities: { image_input: { supported: true } },
+                created_at: "2026-02-05T00:00:00Z",
+                lifecycle: "active",
+                capabilities: {
+                  image_input: { supported: true },
+                  effort: {
+                    supported: true,
+                    low: { supported: true },
+                    medium: { supported: true },
+                    high: { supported: true },
+                    xhigh: null,
+                    max: { supported: true },
+                  },
+                  thinking: {
+                    supported: true,
+                    types: { adaptive: { supported: true }, disabled: { supported: true } },
+                  },
+                },
               },
-              { id: "claude-3-haiku", display_name: "Claude 3 Haiku", type: "model" },
+              {
+                id: "claude-3-haiku",
+                display_name: "Claude 3 Haiku",
+                type: "model",
+                created_at: "1970-01-01T00:00:00Z",
+                lifecycle: "deprecated",
+                capabilities: {
+                  effort: { supported: false, max: { supported: true } },
+                  thinking: { supported: false, types: { disabled: { supported: true } } },
+                },
+              },
               { id: "bad id" },
             ],
           })
@@ -197,7 +223,11 @@ describe("anthropic subscription: models and limits", () => {
       source: "provider-list",
       reasoning: { efforts: ["low", "medium", "high", "max"], thinking: ["on", "off"] },
     });
+    expect(models[0]?.releaseDate).toBe("2026-02-05");
+    expect(models[0]?.deprecated).toBeUndefined();
     expect(models[1]?.reasoning).toBeNull();
+    expect(models[1]).toMatchObject({ deprecated: true });
+    expect(models[1]?.releaseDate).toBeUndefined();
     const request = box.seen[0];
     expect(request?.headers.get("authorization")).toBe("Bearer access-synthetic-1");
     expect(request?.headers.get("anthropic-beta")).toContain("oauth-2025-04-20");

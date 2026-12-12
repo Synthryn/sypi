@@ -353,20 +353,24 @@ describe("cache", () => {
     clock.t = 25 * HOUR;
     await c.resolve(request);
     await vi.waitFor(() => expect(rec.calls).toHaveLength(6));
-    expect(new Set(rec.calls.map((call) => call.url))).toEqual(
-      new Set([URLS["models.dev"], URLS["pi.dev"], URLS["openrouter"]]),
+    // Exactly one fresh and one revalidating request per catalog, each carrying only these headers.
+    const seen = rec.calls
+      .map((call) => ({
+        url: call.url,
+        headers: [...call.headers.keys()].toSorted(),
+        credentials: call.init?.credentials,
+      }))
+      .toSorted((a, b) => a.url.localeCompare(b.url) || a.headers.length - b.headers.length);
+    const urls = [URLS["models.dev"], URLS["pi.dev"], URLS["openrouter"]].toSorted();
+    expect(seen).toEqual(
+      urls.flatMap((url) => [
+        { url, headers: ["accept", "user-agent"], credentials: undefined },
+        { url, headers: ["accept", "if-none-match", "user-agent"], credentials: undefined },
+      ]),
     );
-    expect(rec.calls.some((call) => call.headers.has("if-none-match"))).toBe(true);
-    for (const call of rec.calls) {
-      expect(new URL(call.url).search).toBe("");
-      expect(call.init?.credentials).not.toBe("include");
-      const names = [...call.headers.keys()];
-      expect(names.every((name) => ["accept", "user-agent", "if-none-match"].includes(name))).toBe(
-        true,
-      );
-      for (const value of call.headers.values())
-        expect(value).not.toMatch(/sk-|Bearer|[A-Za-z0-9_-]{32,}/);
-    }
+    const values = rec.calls.flatMap((call) => [...call.headers.values()]);
+    expect(values).toHaveLength(15);
+    expect(values.filter((value) => /sk-|Bearer|[A-Za-z0-9_-]{32,}/.test(value))).toEqual([]);
   });
 
   it("does not retry an unreachable catalog until five minutes after the failure", async () => {

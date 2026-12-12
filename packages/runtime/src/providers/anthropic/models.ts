@@ -1,3 +1,4 @@
+import type { ModelReasoning } from "../../../../protocol/src/model-controls.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { finiteNumber, record } from "../_shared/limit-windows.ts";
 import { anthropicSubscription } from "./subscription.ts";
@@ -41,7 +42,36 @@ function info(id: string, name: string, extra: Partial<ProviderModelInfo>): Prov
   };
 }
 
-/** Models the plan lists; effort and thinking levels come from the catalogs. */
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+function supported(value: unknown): boolean {
+  return record(value)?.["supported"] === true;
+}
+
+/** Effort levels and thinking switches the listing reports for one model. */
+function reasoning(capabilities: Record<string, unknown> | undefined): ModelReasoning | null {
+  const effort = record(capabilities?.["effort"]);
+  const thinking = record(capabilities?.["thinking"]);
+  const types = record(thinking?.["types"]);
+  const efforts = supported(effort) ? EFFORTS.filter((level) => supported(effort?.[level])) : [];
+  const on =
+    supported(thinking) && (supported(types?.["adaptive"]) || supported(types?.["enabled"]));
+  const toggle: ("on" | "off")[] = on
+    ? supported(types?.["disabled"])
+      ? ["on", "off"]
+      : ["on"]
+    : [];
+  return efforts.length || toggle.length ? { efforts, thinking: toggle } : null;
+}
+
+/** RFC 3339 date part, unless the listing uses its epoch placeholder for an unknown date. */
+function releaseDate(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/u.test(value)) return undefined;
+  const day = value.slice(0, 10);
+  return day > "1970-01-01" ? day : undefined;
+}
+
+/** Models the plan lists, with the effort, thinking and lifecycle details the listing reports. */
 export function parseAnthropicModels(json: unknown): ProviderModelInfo[] | undefined {
   const data = record(json)?.["data"];
   if (!Array.isArray(data)) return undefined;
@@ -53,11 +83,15 @@ export function parseAnthropicModels(json: unknown): ProviderModelInfo[] | undef
     const name = entry["display_name"];
     const capabilities = record(entry["capabilities"]);
     const vision = record(capabilities?.["image_input"])?.["supported"];
+    const released = releaseDate(entry["created_at"]);
     models.push(
       info(id, typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : id, {
         contextWindow: finiteNumber(entry["max_input_tokens"]),
         maxOutputTokens: finiteNumber(entry["max_tokens"]),
         vision: typeof vision === "boolean" ? vision : null,
+        reasoning: reasoning(capabilities),
+        ...(released === undefined ? {} : { releaseDate: released }),
+        ...(entry["lifecycle"] === "deprecated" ? { deprecated: true as const } : {}),
       }),
     );
   }
