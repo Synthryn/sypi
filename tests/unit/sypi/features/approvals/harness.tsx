@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { ThemeProvider } from "sytui";
 import { render } from "sytui/testing";
-import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
+import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import type {
   ApprovalChoice,
   ApprovalReview,
@@ -84,7 +84,7 @@ export async function mount(
   const control = new FakeControl();
   const { feature, approvals } = approvalsFeature({ client, control });
   const slots = createSlotRegistry();
-  const actions = createActionRegistry();
+  const actions = shippedActionRegistry();
   feature.install({
     slots,
     client,
