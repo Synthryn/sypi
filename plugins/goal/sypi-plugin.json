@@ -31,8 +31,7 @@
       "id": "goal",
       "name": "goal",
       "description": "Set a goal the agent keeps working on until it is verified done",
-      "icon": "chart",
-      "aliases": ["objective"]
+      "icon": "chart"
     }
   ],
   "provides": [
