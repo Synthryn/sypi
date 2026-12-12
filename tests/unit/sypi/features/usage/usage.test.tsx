@@ -62,12 +62,12 @@ describe("usage and context view", () => {
       context: () => Promise.resolve(CONTEXT),
     });
     expect(m.view.frame()).not.toContain("TRANSCRIPT");
-    expect(m.line("Input tokens")).toMatch(/12,345\s+known\s+reported by the provider/u);
-    expect(m.line("Output tokens")).toMatch(/678\s+estimated\s+at least/u);
-    expect(m.line("Cost")).toMatch(/n\/a\s+unavailable\s+no provider reported a cost/u);
-    expect(m.line("Last request")).toMatch(/32,000\s+estimated\s+local byte estimate/u);
-    expect(m.line("Window allows")).toMatch(/128,000\s+known\s+model catalogue/u);
-    expect(m.line("Share used")).toMatch(/25%\s+estimated/u);
+    expect(m.line("Input tokens")).toMatch(/12,345\s+▐known▌\s+reported by the provider/u);
+    expect(m.line("Output tokens")).toMatch(/678\s+▐estimated▌\s+at least/u);
+    expect(m.line("Cost")).toMatch(/n\/a\s+▐unavailable▌\s+no provider reported a cost/u);
+    expect(m.line("Last request")).toMatch(/32,000\s+▐estimated▌\s+local byte estimate/u);
+    expect(m.line("Window allows")).toMatch(/128,000\s+▐known▌\s+model catalogue/u);
+    expect(m.line("Share used")).toMatch(/25%\s+▐estimated▌/u);
   });
 
   it("says when the runtime reports no usage and nothing was measured", async () => {
@@ -83,8 +83,8 @@ describe("usage and context view", () => {
     });
     m.config.set(testConfig({ usage: { estimated: "approx", missing: "--", output: "Out" } }));
     await m.settle();
-    expect(m.line("Out")).toMatch(/678\s+approx/u);
-    expect(m.line("Cost")).toMatch(/--\s+unavailable/u);
+    expect(m.line("Out")).toMatch(/678\s+▐approx▌/u);
+    expect(m.line("Cost")).toMatch(/--\s+▐unavailable▌/u);
     await m.view.user.keyboard("{Escape}");
     await m.settle();
     expect(m.view.frame()).toContain("TRANSCRIPT");
