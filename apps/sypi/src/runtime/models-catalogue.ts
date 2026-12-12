@@ -5,32 +5,13 @@ import type {
 } from "../../../../packages/protocol/src/provider-auth-contract.ts";
 import type { ModelEntry, SignInFlow } from "./models.ts";
 
-/** Subscription sign-ins the runtime offers besides the catalogue's hosts. */
-export const SUBSCRIPTIONS: readonly {
-  id: string;
-  label: string;
-  models: readonly { id: string; name: string }[];
-}[] = [
-  {
-    id: "anthropic",
-    label: "Anthropic subscription",
-    models: [
-      { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
-      { id: "claude-opus-4-6", name: "Claude Opus 4.6" },
-      { id: "claude-opus-4-5", name: "Claude Opus 4.5" },
-      { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
-      { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
-    ],
-  },
-  {
-    id: "openai-codex",
-    label: "OpenAI Codex subscription",
-    models: [
-      { id: "gpt-5.3-codex", name: "GPT-5.3 Codex" },
-      { id: "gpt-5.2-codex", name: "GPT-5.2 Codex" },
-      { id: "gpt-5.2", name: "GPT-5.2" },
-    ],
-  },
+/**
+ * Subscription sign-ins the runtime offers besides the catalogue's hosts. They carry no model list:
+ * the account starts on the provider's default and its own listing offers the rest once signed in.
+ */
+export const SUBSCRIPTIONS: readonly { id: string; label: string }[] = [
+  { id: "anthropic", label: "Anthropic subscription" },
+  { id: "openai-codex", label: "OpenAI Codex subscription" },
 ];
 
 export const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, SignInFlow> = {

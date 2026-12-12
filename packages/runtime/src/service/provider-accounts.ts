@@ -265,8 +265,14 @@ export class ProviderAccounts {
     const native = nativeProvider(input.provider);
     if (!subscription && !apiKeyProviders().includes(input.provider))
       throw new Error("Unsupported provider");
+    // A subscription is signed in to before it can list its models: it starts on the provider's one
+    // default, and the picker lists the rest afterwards.
+    const model =
+      subscription && input.model === ""
+        ? (modelTarget(input.provider)?.defaultModel ?? "")
+        : input.model;
     if (
-      ![input.accountId, input.model].every(
+      ![input.accountId, model].every(
         (value) => typeof value === "string" && /^[\x21-\x7e]{1,256}$/u.test(value),
       ) ||
       typeof input.optionsJson !== "string" ||
@@ -344,7 +350,7 @@ export class ProviderAccounts {
     const binding = {
       provider: input.provider,
       accountId: input.accountId,
-      model: input.model,
+      model,
       kind,
       ...(optionsJson === undefined ? {} : { optionsJson }),
     };

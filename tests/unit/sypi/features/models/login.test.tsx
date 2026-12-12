@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { copySink } from "../../../../../apps/sypi/src/features/tool-cards/copy.ts";
+import type { ModelsSource } from "../../../../../apps/sypi/src/runtime/models.ts";
 import { mountModels, seededSource } from "./harness.tsx";
 
-const open = async (source = seededSource(), settings = {}) => {
+const open = async (source: ModelsSource = seededSource(), settings = {}) => {
   const m = await mountModels(source, settings, { rows: 60 });
   await m.actions.run("provider.login");
   await m.settle();

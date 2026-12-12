@@ -8,6 +8,7 @@ import {
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { MODELS_CATALOG_SETTINGS, modelsCatalogConfig } from "./models-catalogs.ts";
+import { MODELS_SIGN_IN_TEXT, modelsSignInText } from "./models-signin.ts";
 import {
   MODEL_ROLES,
   type ModelRole,
@@ -350,6 +351,7 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   modelsCycleOrder,
   modelsDisabledProviders,
   ...MODELS_CATALOG_SETTINGS,
+  ...MODELS_SIGN_IN_TEXT,
   ...MODEL_TUNING_SETTINGS,
   ...MODEL_FALLBACK_SETTINGS,
   ...MODELS_CUSTOM_FILE_SETTINGS,
@@ -363,6 +365,7 @@ export const list = (value: string): string[] =>
 
 export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
   ReturnType<typeof modelsCatalogConfig> &
+  ReturnType<typeof modelsSignInText> &
   ModelTuningConfig &
   ModelFallbackConfig &
   ModelsCustomFileConfig & {
@@ -382,6 +385,7 @@ export const modelsExtraConfig = (
 ): ModelsExtraConfig => ({
   ...textValues(EXTRA_TEXT, get),
   ...modelsCatalogConfig(get),
+  ...modelsSignInText(get),
   ...modelTuningConfig(get),
   ...modelFallbackConfig(get),
   ...modelsCustomFileConfig(get),
@@ -391,7 +395,5 @@ export const modelsExtraConfig = (
   cycleOrder: list(get(modelsCycleOrder)) as ModelRole[],
   cycleFavourites: get(modelsCycleFavourites),
   maxResults: get(modelsMaxResults),
-  recentKeys: get(modelsRecent)
-    .split(",")
-    .filter((key) => key !== ""),
+  recentKeys: list(get(modelsRecent)),
 });

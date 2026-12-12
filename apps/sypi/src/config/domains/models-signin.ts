@@ -1,4 +1,20 @@
 import { intSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { textTable, textValues } from "../text-table.ts";
+
+const SIGN_IN_TEXT = textTable(
+  "models",
+  { group: "Models" },
+  {
+    modelAfterSignIn: [
+      "You choose a model after sign-in; {provider}'s default until then.",
+      "Subscription model note",
+      "Shown on a subscription's sign-in form in place of a model field; {provider} is the provider's name.",
+    ],
+  },
+);
+export const MODELS_SIGN_IN_TEXT: readonly SettingDefinition[] = Object.values(SIGN_IN_TEXT);
+export const modelsSignInText = (get: <T>(definition: SettingDefinition<T>) => T) =>
+  textValues(SIGN_IN_TEXT, get);
 
 /** `provider=value` pairs separated by commas, as the sign-in settings write them. */
 const pairs = (value: string): Record<string, string> =>
@@ -27,7 +43,7 @@ export const modelsSignInConfig = (get: <T>(definition: SettingDefinition<T>) =>
 
 export const modelsSignInModels = textSetting({
   id: "models.signInModels",
-  default: "anthropic=claude-sonnet-4-6",
+  default: "",
   empty: true,
   description:
     "Model the sign-in form starts with per provider, as provider=model pairs separated by commas.",

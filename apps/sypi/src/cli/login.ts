@@ -57,8 +57,10 @@ async function signIn(
   const agent = provider.flow === "agent";
   const accountId = chosen.account ?? config.signInAccounts[provider.id] ?? config.defaultAccount;
   let model = chosen.model ?? config.signInModels[provider.id] ?? provider.models?.[0]?.id ?? "";
-  if (model === "" && !agent) model = (await io.ask("Model: ")).trim();
-  if (model === "" && !agent) return config.modelRequired;
+  // A subscription starts on its provider's default; its own listing offers the rest afterwards.
+  const startsOnDefault = agent || provider.modelAfterSignIn === true;
+  if (model === "" && !startsOnDefault) model = (await io.ask("Model: ")).trim();
+  if (model === "" && !startsOnDefault) return config.modelRequired;
 
   let optionsJson = "";
   const named = routeSettingsOf(provider);

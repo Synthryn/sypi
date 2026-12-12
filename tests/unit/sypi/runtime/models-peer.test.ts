@@ -79,6 +79,95 @@ describe("signing in through the runtime", () => {
   });
 });
 
+/** A runtime with no catalogue hosts: a subscription account appears once `finish` completes. */
+function subscriptionRuntime(providerId: string) {
+  const begun: unknown[] = [];
+  let signedIn = false;
+  const listed = [
+    { id: "live-model-new", name: "Live New" },
+    { id: "live-model-old", name: "Live Old" },
+  ].map((model) => ({
+    ...model,
+    contextWindow: null,
+    maxOutputTokens: null,
+    tools: null,
+    vision: null,
+    reasoning: null,
+    pricing: null,
+  }));
+  const peer: ModelsPeer = {
+    providerAuth: (request: ProviderAuthRequest) => {
+      if (request.action === "begin") {
+        begun.push(request.account);
+        return Promise.resolve({
+          providers: [],
+          accounts: [],
+          challenge: {
+            loginId: "login-1",
+            url: "https://auth.example/authorize",
+            callbackListening: false,
+          },
+        });
+      }
+      if (request.action === "finish") signedIn = true;
+      return Promise.resolve({
+        providers: [],
+        catalogue: [],
+        accounts: signedIn
+          ? [
+              {
+                id: "cred-sub",
+                provider: providerId,
+                accountId: "main",
+                model: "live-model-new",
+                billing: "subscription" as const,
+              },
+            ]
+          : [],
+        ...(request.action === "models" && request.credentialId === "cred-sub"
+          ? { models: listed }
+          : {}),
+      });
+    },
+    listProviderBindings: () => Promise.resolve([]),
+    loadDraft: () => Promise.resolve({ sections: { authReferences: { values: {} } } }),
+    selectProviderBinding: () => Promise.resolve({}),
+    saveDraft: () => Promise.resolve({ status: "saved" }),
+    selectedSession: () => undefined,
+    selectSessionModel: () => Promise.resolve({}),
+    saveSessionModelDefault: () => Promise.resolve({}),
+  };
+  return { source: peerModels(peer, () => "profile-1"), begun };
+}
+describe("subscription sign-in", () => {
+  for (const id of ["anthropic", "openai-codex"]) {
+    it(`offers ${id}'s live-listed models once signed in, and no model list before`, async () => {
+      const { source, begun } = subscriptionRuntime(id);
+      const before = await source.providers();
+      if (!before.ok) throw new Error(before.reason);
+      const entries = before.providers.filter((entry) => entry.id === id);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const entry of entries) {
+        expect(entry.models).toBeUndefined();
+        expect(entry.modelAfterSignIn).toBe(true);
+      }
+      const [entry] = entries;
+      if (entry === undefined) throw new Error("no subscription entry");
+      const started = await source.begin(entry, { accountId: "main", model: "", optionsJson: "" });
+      expect(started.ok).toBe(true);
+      // The sign-in names no model; the runtime starts the account on the provider's default.
+      expect(begun).toEqual([expect.objectContaining({ provider: id, model: "" })]);
+      expect(await source.finish("login-1", "the-code")).toMatchObject({ ok: true });
+      const listing = await source.models();
+      if (!listing.ok) throw new Error(listing.reason);
+      expect(listing.models.map((model) => model.model)).toEqual([
+        "live-model-new",
+        "live-model-old",
+      ]);
+    });
+  }
+});
+
 describe("listing models", () => {
   it("includes the model an account is bound to when the host's listing omits it", async () => {
     const peer: ModelsPeer = {

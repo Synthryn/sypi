@@ -92,6 +92,8 @@ export interface ProviderEntry {
   readonly secretOptional: boolean;
   /** Models the provider offers before any account exists, best first; the sign-in starts from one. */
   readonly models?: readonly { readonly id: string; readonly name: string }[];
+  /** A subscription: signed in to before any model is named, it starts on the provider's default. */
+  readonly modelAfterSignIn?: true;
   /** Present when the runtime cannot create an account for this provider yet, and why. */
   readonly refusal?: string;
   /** Sign-in disclosures from the runtime (`WARNING: …` where prompts go, `HINT: …`); shown on the form. */

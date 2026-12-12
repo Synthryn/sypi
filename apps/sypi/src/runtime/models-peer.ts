@@ -241,7 +241,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           label: entry.label,
           requires: [],
           secretOptional: false,
-          models: entry.models,
+          modelAfterSignIn: true,
           accounts: accountsOf(entry.id, "subscription"),
         }));
         // The browser sign-in needs a browser on this machine; the device code does not.
@@ -254,7 +254,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
             label: `${codex.label} (device code)`,
             requires: [],
             secretOptional: false,
-            models: codex.models,
+            modelAfterSignIn: true,
             accounts: [],
           });
         for (const entry of catalogue) {

@@ -241,8 +241,14 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                     onSubmit={() => void login.submit()}
                   />
                 )}
+                {provider.modelAfterSignIn && (
+                  <span data-testid="login-model-after" className="text-subtle">
+                    {fill(text.modelAfterSignIn, { provider: provider.label })}
+                  </span>
+                )}
                 {flow !== "agent" &&
                   !listsAfter &&
+                  !provider.modelAfterSignIn &&
                   (provider.models !== undefined && provider.models.length > 0 ? (
                     <div className="flex flex-col">
                       <span className={theme.typography.footnote}>{text.modelLabel}</span>

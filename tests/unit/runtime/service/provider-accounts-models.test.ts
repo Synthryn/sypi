@@ -6,6 +6,8 @@ import {
   parseProviderAuthRequest,
   parseProviderAuthResult,
 } from "../../../../packages/protocol/src/provider-auth-contract.ts";
+import { ANTHROPIC_PLAN_MODEL } from "../../../../packages/runtime/src/providers/anthropic/models.ts";
+import { CODEX_PLAN_MODEL } from "../../../../packages/runtime/src/providers/openai/models.ts";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
 import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
 
@@ -48,6 +50,21 @@ describe("binding a stored credential to another model", () => {
     expect(() => box.useModel("credential-missing", second)).toThrow(
       "Credential is logged out or unavailable",
     );
+  });
+});
+
+describe("a subscription signed in to without a model", () => {
+  it("starts on the provider's default, while a keyed host still needs a model", () => {
+    const box = accounts();
+    for (const [provider, plan] of [
+      ["anthropic", ANTHROPIC_PLAN_MODEL],
+      ["openai-codex", CODEX_PLAN_MODEL],
+    ] as const) {
+      const bound = box.binding({ provider, accountId: "main", model: "", optionsJson: "" });
+      expect(bound.model).toBe(plan.defaultModel);
+      expect(bound.model).not.toBe("");
+    }
+    expect(() => box.binding({ ...input, model: "" })).toThrow("Invalid account/model metadata");
   });
 });
 

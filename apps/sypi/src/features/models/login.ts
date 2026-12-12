@@ -254,7 +254,8 @@ export function createLogin(deps: {
       const agent = provider.flow === "agent";
       const takesKey = provider.flow === "api-key" || provider.flow === "cloud";
       // A pasted key may leave the model open: the runtime starts on the first one the key lists.
-      if (model === "" && !agent && !takesKey) {
+      // A subscription starts on its provider's default.
+      if (model === "" && !agent && !takesKey && !provider.modelAfterSignIn) {
         patch({ error: config.modelRequired });
         return;
       }
