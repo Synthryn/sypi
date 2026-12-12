@@ -73,7 +73,8 @@ it("a call a hook refused leaves a card naming the package and its words, and is
       run.journal,
     );
     expect(run.runTools.refusedCalls("submission")).toEqual([
-      { callId: "call", packageId: "frozen", what: "Read a.txt", message: said },
+      // 2ec153ce2: the refusal keeps the tool the model called.
+      { callId: "call", packageId: "frozen", tool: "read", what: "Read a.txt", message: said },
     ]);
     expect(run.events.at(-1)).toMatchObject({ kind: "tool.finished", outcome: "denied" });
     expect(run.completions).toEqual([

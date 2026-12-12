@@ -259,6 +259,8 @@ it("profile activation is explicit and project disable still wins", async () => 
     expect(runtime.dispatcher.discover("profile").length).toBeGreaterThan(0);
     expect(runtime.dispatcher.discover("other")).toEqual([]);
     other.config = {
+      // e841cc628: an admission is read only for the profile it names.
+      profileId: "other",
       sections: {
         pluginConfiguration: {
           values: {

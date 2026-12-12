@@ -182,8 +182,11 @@ it("carries declared settings to the disclosed manifest and refuses a malformed 
     [{ id: "t", kind: "text", label: "T", maxLength: 0 }],
     [{ id: "apiToken", kind: "text", label: "Token" }],
     [one, one],
-    Array.from({ length: 33 }, (_, n) => ({ id: `k${n}`, kind: "boolean", label: "K" })),
+    // 56b02c776: at most 48 settings.
+    Array.from({ length: 49 }, (_, n) => ({ id: `k${n}`, kind: "boolean", label: "K" })),
     "limit",
   ])
     expect((await disclose({ settings: bad })).status).not.toBe("disclosed");
+  const most = Array.from({ length: 48 }, (_, n) => ({ id: `k${n}`, kind: "boolean", label: "K" }));
+  expect((await disclose({ settings: most })).status).toBe("disclosed");
 });

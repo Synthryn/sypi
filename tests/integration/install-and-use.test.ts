@@ -33,8 +33,27 @@ it("core metadata names optional packages but ships none of their implementation
     files: string[];
     dependencies: Record<string, string>;
   };
-  // The packed core is dist + README; plugins/ is never in it, so catalog entries are metadata only.
-  expect(root.files.toSorted()).toEqual(["README.md", "dist"]);
+  // The packed core is dist, README and docs (17967bd0f); plugins/ is never in it, so catalog
+  // entries are metadata only.
+  expect(root.files.toSorted()).toEqual(["README.md", "dist", "docs"]);
+  // docs ships prose and embedding examples only: no plugin code, and nothing reaching outside it.
+  const docs = readdirSync("docs", { recursive: true, withFileTypes: true }).filter(
+    (entry) => !entry.isDirectory(),
+  );
+  expect(docs).not.toHaveLength(0);
+  for (const entry of docs) {
+    const path = join(entry.parentPath, entry.name);
+    expect(entry.isFile(), path).toBe(true);
+    if (path.endsWith(".md")) continue;
+    expect(path, "only docs/examples may hold code").toMatch(/^docs\/examples\/[^/]+\.mjs$/u);
+    // Each example demonstrates the public embedding SDK and imports nothing else beyond node:.
+    const imports = [...readFileSync(path, "utf8").matchAll(/from\s+"([^"]+)"/gu)].map(
+      ([, from]) => from,
+    );
+    expect(imports, path).not.toHaveLength(0);
+    expect(imports, path).toContain("sypi/sdk/embed");
+    for (const from of imports) expect(from, path).toMatch(/^(?:node:[a-z/_]+|sypi\/sdk\/embed)$/u);
+  }
   const names = readdirSync("plugins", { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map(
