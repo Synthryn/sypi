@@ -119,7 +119,12 @@ export async function runNdjson(
     watch = watchRun(
       client,
       (event) => {
-        if (event.type === "approval_request" && options.allow.includes(event.tool)) {
+        // A critical command always goes to a person: the caller answers it, --allow or not.
+        if (
+          event.type === "approval_request" &&
+          options.allow.includes(event.tool) &&
+          event.critical === undefined
+        ) {
           approveUpFront(event.approvalId);
           return; // allowed up front: the caller is not asked
         }

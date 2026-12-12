@@ -17,9 +17,14 @@ type Approval = Extract<HeadlessEvent, { type: "approval_request" }>;
 export function approvalRefusal(approval: Approval): string {
   const first = approval.arguments.split("\n", 1)[0] ?? "";
   const detail = first === "" ? "" : ` (${first.length > 80 ? `${first.slice(0, 77)}...` : first})`;
+  if (approval.critical !== undefined)
+    return (
+      `critical command refused${detail}: it ${approval.critical}; a critical command always goes ` +
+      `to a person, so a headless run refuses it, --allow ${approval.tool} included`
+    );
   return (
     `approval needed for tool "${approval.tool}"${detail}; headless runs never approve for you: ` +
-    `grant it in the profile, or allow it once with --allow ${approval.tool}`
+    `give it permission in the profile, or allow it once with --allow ${approval.tool}`
   );
 }
 
@@ -111,7 +116,7 @@ export async function runPrint(
       } else if (event.type === "tool_finished") {
         tools.set(event.id, { id: event.id, name: event.name, status: event.status });
       } else if (event.type === "approval_request") {
-        if (options.allow.includes(event.tool)) {
+        if (options.allow.includes(event.tool) && event.critical === undefined) {
           void control
             .approve(event.approvalId, "once")
             .then((approved) =>

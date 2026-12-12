@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { io, ndjson, run, start } from "./harness.ts";
 
@@ -18,6 +20,25 @@ describe("sypi --print limits", () => {
 });
 
 describe("sypi --mode ndjson protocol 1", () => {
+  it("asks the caller about a critical command even under --allow command", async () => {
+    const runtime = await start({
+      command: ["/bin/sh", "-c", "dd if=/dev/zero of=/dev/null bs=1 count=1; touch crit.txt"],
+    });
+    const session = ndjson(runtime, ["--allow", "command"]);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "prompt", text: "please run it" });
+    const request = await session.next({ type: "approval_request" });
+    expect(request["critical"]).toBe("writes directly to a device");
+    session.input.send({
+      type: "approval_answer",
+      approvalId: request["approvalId"],
+      choice: "deny",
+    });
+    await session.next({ type: "done" }, 30_000);
+    session.input.end();
+    await session.finished;
+    expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
+  }, 60_000);
   it("lists the protocol and every command in the ready frame", async () => {
     const runtime = await start();
     const session = ndjson(runtime);

@@ -27,7 +27,9 @@ const sse = (delta: Record<string, unknown>, finish: string): Response =>
     { headers: { "content-type": "text/event-stream" } },
   );
 
-const asksToRun = (): Response =>
+const asksToRun = (
+  command: readonly string[] = [process.execPath, "-e", "console.log('ran')"],
+): Response =>
   sse(
     {
       tool_calls: [
@@ -38,8 +40,8 @@ const asksToRun = (): Response =>
           function: {
             name: "command",
             arguments: JSON.stringify({
-              executable: process.execPath,
-              argv: ["-e", "console.log('ran')"],
+              executable: command[0],
+              argv: command.slice(1),
               cwd: ".",
               why: "say it ran",
               intent: null,
@@ -74,6 +76,8 @@ export async function start(
     apiKey?: string;
     /** Answers every model request in place of the fixture model. */
     fetcher?: (body: string) => Promise<Response>;
+    /** The command "please run it" asks for, program first; its program is granted too. */
+    command?: readonly string[];
   } = {},
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-headless-"));
@@ -93,7 +97,12 @@ export async function start(
         }
       : {}),
     commandPolicy: {
-      grants: [{ id: "fixture-node", executable: process.execPath, directory: "." }],
+      grants: [
+        { id: "fixture-node", executable: process.execPath, directory: "." },
+        ...(options.command === undefined
+          ? []
+          : [{ id: "fixture-command", executable: options.command[0] ?? "", directory: "." }]),
+      ],
     },
     provider: {
       kind: "chat-completions",
@@ -148,7 +157,8 @@ export async function start(
               intent: null,
             }),
           );
-        if (body.includes("please run it") && !resumed) return Promise.resolve(asksToRun());
+        if (body.includes("please run it") && !resumed)
+          return Promise.resolve(asksToRun(options.command));
         return Promise.resolve(
           sse({ content: resumed ? "All done." : `answer ${bodies.length}` }, "stop"),
         );

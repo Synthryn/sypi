@@ -65,12 +65,16 @@ A headless run never approves anything on its own and never prompts (there may b
 
 - **Default:** the first approval the run needs fails it. The approval is denied, the run is stopped
   so nothing else is tried, and the exit message names the tool and the two ways forward:
-  `sypi: approval needed for tool "command" (command: npm test); headless runs never approve for you: grant it in the profile, or allow it once with --allow command`.
+  `sypi: approval needed for tool "command" (command: npm test); headless runs never approve for you: give it permission in the profile, or allow it once with --allow command`.
 - **Profile grants** (Settings -> Permissions, see [permissions](permissions.md)) apply as they do in
   the TUI: a granted request does not ask.
 - **`--allow <tool>`** allows every approval request of that tool, once each, for this run only. It
   is not saved as a grant. The tool name is the one in the failure message (`command`, a file
   operation, a package tool...).
+- **Critical commands** (see [permissions](permissions.md)) are never covered by `--allow`: a `--print`
+  run refuses one with the critical reason (`critical command refused (command: ...): it writes
+directly to a device; ...`), and `--mode ndjson` sends it to the caller as an `approval_request`
+  carrying `critical`, to be answered like any other.
 
 Security trade-off: `--allow command` lets the model run **any command the profile's command policy
 admits**, with no one watching, for the whole run; the model may be steered by the text you pipe in
@@ -172,6 +176,7 @@ from that session's next run.
 {"type":"thinking","blockId":"...","text":"a delta of reasoning (--print-thoughts only)"}
 {"type":"tool_started","id":"...","name":"command","input":"{...}"}
 {"type":"approval_request","approvalId":"...","tool":"command","arguments":"command: npm test","scope":"...","prompt":"..."}
+{"type":"approval_request","approvalId":"...","tool":"command","arguments":"command: git push --force origin main","scope":"...","prompt":"...","critical":"force-pushes git history"}
 {"type":"ask_request","askId":"...","question":"...","mode":"single","options":["Yes","No"]}
 {"type":"tool_finished","id":"...","name":"command","status":"done","exitCode":0,"output":"..."}
 {"type":"tool_update","id":"...","name":"command","output":"output since the last update"}

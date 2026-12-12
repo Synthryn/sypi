@@ -32,6 +32,8 @@ export type HeadlessEvent =
       readonly arguments: string;
       readonly scope: string;
       readonly prompt: string;
+      /** Why the command is critical: it always goes to a person, so --allow never answers it. */
+      readonly critical?: string;
     }
   | {
       readonly type: "ask_request";
@@ -177,6 +179,7 @@ export function watchRun(
         arguments: approval.detail.arguments,
         scope: approval.detail.scope,
         prompt: approval.prompt,
+        ...(approval.detail.critical === undefined ? {} : { critical: approval.detail.critical }),
       });
     }
     for (const ask of Object.values(entities.asks)) {

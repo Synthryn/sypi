@@ -1,4 +1,6 @@
 import { Readable } from "node:stream";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
 import { caller, io, run, start } from "./harness.ts";
@@ -88,6 +90,29 @@ describe("sypi --print", () => {
     expect(again.err).toContain("approval needed");
   }, 60_000);
 
+  it("refuses a critical command even under --allow command, and names why", async () => {
+    const shapes: readonly (readonly [string, string])[] = [
+      ["dd if=/dev/zero of=/dev/null bs=1 count=1; touch crit.txt", "writes directly to a device"],
+      ["git push --force ./x main; touch crit.txt", "force-pushes git history"],
+    ];
+    for (const [script, why] of shapes) {
+      const runtime = await start({ command: ["/bin/sh", "-c", script] });
+      const streams = io();
+      expect(await run(runtime, ["--print", "please run it", "--allow", "command"], streams)).toBe(
+        1,
+      );
+      expect(streams.err).toContain("critical command refused");
+      expect(streams.err).toContain(why);
+      expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
+    }
+    // Control: an ordinary dd into a file is not critical and --allow runs it.
+    const plain = await start({
+      command: ["/bin/sh", "-c", "dd if=/dev/zero of=out.bin bs=1 count=1"],
+    });
+    const streams = io();
+    expect(await run(plain, ["--print", "please run it", "--allow", "command"], streams)).toBe(0);
+    expect(existsSync(join(plain.workspace, "out.bin"))).toBe(true);
+  }, 90_000);
   it("fails the run when the runtime refuses an approval that --allow gave", async () => {
     const runtime = await start();
     const streams = io();
