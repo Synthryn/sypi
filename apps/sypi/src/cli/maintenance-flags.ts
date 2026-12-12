@@ -53,6 +53,14 @@ export const MAINTENANCE_FLAGS: readonly FlagSpec[] = [
     mode: MODES["credentials"],
   },
   {
+    flag: "--uninstall",
+    detail:
+      "Without --apply nothing is deleted: it only lists what would go. The SyPi program folder is never deleted; the last line prints the command for it.",
+    section: "maintenance",
+    summary: "Remove everything SyPi stored on this machine.",
+    mode: MODES["uninstall"],
+  },
+  {
     flag: "--pack",
     section: "maintenance",
     summary: "Write a session to a pack file.",

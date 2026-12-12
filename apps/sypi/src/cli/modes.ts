@@ -100,6 +100,26 @@ export const MODES = {
     globals: STATE_FLAGS,
     load: () => import("./credentials.ts"),
   },
+  uninstall: {
+    usage: [
+      "sypi --uninstall [--apply [--confirm uninstall]] [--include-workspaces]",
+      `Also: ${WHERE}, --state-directory <dir>`,
+    ],
+    flags: [
+      { flag: "--apply", summary: "Delete what the dry run lists, after you type uninstall." },
+      {
+        flag: "--confirm",
+        value: "word",
+        summary: "uninstall: confirm without a prompt, for scripts and non-terminals.",
+      },
+      {
+        flag: "--include-workspaces",
+        summary: "Also delete the .sypi folder in each workspace SyPi has opened.",
+      },
+    ],
+    globals: STATE_FLAGS,
+    load: () => import("./uninstall.ts"),
+  },
   pack: {
     usage: ["sypi --pack <session-id> <file>", `Also: ${WHERE}, --state-directory <dir>`],
     globals: STATE_FLAGS,

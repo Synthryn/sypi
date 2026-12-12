@@ -219,7 +219,7 @@ export async function attachOrStartRuntime(
  * Asks an idle runtime to exit so another can serve a different workspace; otherwise the reason it
  * refused (a run is active or queued, or another client is attached).
  */
-async function retireIdle(endpoint: RuntimeEndpoint): Promise<string | undefined> {
+export async function retireIdle(endpoint: RuntimeEndpoint): Promise<string | undefined> {
   // Not static imports: only a launch that meets another workspace's runtime needs a connection.
   const [{ connectPrivateLocalService }, { createExitPeer }] = await Promise.all([
     import("../../../../packages/client/src/local-connection.ts"),
