@@ -41,9 +41,9 @@ afterEach(() => {
 function recorder(
   serve: (url: string) => Response | Promise<Response> = (url) => new Response(FIXTURES[url]),
 ) {
-  const calls: { url: string; headers: Headers }[] = [];
+  const calls: { url: string; headers: Headers; init: RequestInit | undefined }[] = [];
   const fetcher = (async (target: string, init?: RequestInit) => {
-    calls.push({ url: target, headers: new Headers(init?.headers) });
+    calls.push({ url: target, headers: new Headers(init?.headers), init });
     return serve(target);
   }) as unknown as typeof fetch;
   return { calls, fetcher };
@@ -338,6 +338,36 @@ describe("cache", () => {
       expect(await offlineIds(dir)).toEqual(["claude-new"]);
     },
   );
+
+  it("sends no key, cookie or credential to any catalog, fresh or revalidating", async () => {
+    const dir = stateDirectory();
+    const clock = { t: 0 };
+    const rec = recorder((url) => new Response(FIXTURES[url], { headers: { etag: '"v1"' } }));
+    const c = createModelCatalogs({
+      stateDirectory: dir,
+      fetcher: rec.fetcher,
+      now: () => clock.t,
+    });
+    const request = input({ listed: undefined, sources: ALL });
+    await c.resolve(request);
+    clock.t = 25 * HOUR;
+    await c.resolve(request);
+    await vi.waitFor(() => expect(rec.calls).toHaveLength(6));
+    expect(new Set(rec.calls.map((call) => call.url))).toEqual(
+      new Set([URLS["models.dev"], URLS["pi.dev"], URLS["openrouter"]]),
+    );
+    expect(rec.calls.some((call) => call.headers.has("if-none-match"))).toBe(true);
+    for (const call of rec.calls) {
+      expect(new URL(call.url).search).toBe("");
+      expect(call.init?.credentials).not.toBe("include");
+      const names = [...call.headers.keys()];
+      expect(names.every((name) => ["accept", "user-agent", "if-none-match"].includes(name))).toBe(
+        true,
+      );
+      for (const value of call.headers.values())
+        expect(value).not.toMatch(/sk-|Bearer|[A-Za-z0-9_-]{32,}/);
+    }
+  });
 
   it("does not retry an unreachable catalog until five minutes after the failure", async () => {
     const clock = { t: 0 };
