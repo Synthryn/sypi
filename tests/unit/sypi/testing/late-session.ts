@@ -1,5 +1,6 @@
 import type { RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
 import type { RuntimeControl } from "../../../../apps/sypi/src/runtime/control.ts";
+import { unavailableModels } from "../../../../apps/sypi/src/runtime/models.ts";
 import { pendingSession } from "../../../../apps/sypi/src/runtime/pending.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
 
@@ -31,6 +32,7 @@ export function lateRuntime(
     ...pendingSession(workspace, new Promise<RuntimeSession>(() => undefined)).session,
     status: { profile: "Real profile", workspace },
     sessionId: "real-session",
+    models: unavailableModels(),
     control: {
       send: (text) => {
         sent.push(text);

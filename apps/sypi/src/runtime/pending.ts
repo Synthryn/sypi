@@ -5,7 +5,7 @@ import type { ExtensionsSource } from "./extensions.ts";
 import { unavailableGrants } from "./grants.ts";
 import { unavailableMcp } from "./mcp.ts";
 import { unavailableMemory } from "./memory.ts";
-import { unavailableModels } from "./models.ts";
+import type { ModelsSource } from "./models.ts";
 import { unavailableProfileEditor } from "./profile-editor.ts";
 import type { TransferSource } from "./profile-transfer.ts";
 import { noWorkQuit } from "./quit.ts";
@@ -38,6 +38,41 @@ function extensionsWhenReady(ready: Promise<RuntimeSession>): ExtensionsSource {
         (real) => real.extensions.resources?.() ?? [],
         () => [],
       ),
+  };
+}
+
+/**
+ * The models and accounts of the runtime that is still starting: a sign-in or an effort change made
+ * while it connects waits for it, so only a runtime that really manages none refuses. The provider's
+ * agent program and providers file stay absent: the screens ask for them after a listing answered,
+ * when the real session has replaced this one.
+ */
+function modelsWhenReady(ready: Promise<RuntimeSession>): ModelsSource {
+  const when = <T extends ControlResult | { ok: false; reason: string }>(
+    run: (real: ModelsSource) => Promise<T>,
+  ) =>
+    ready.then(
+      (real) => run(real.models),
+      (error: unknown) => failure(error),
+    );
+  const read = <T>(run: (real: ModelsSource) => Promise<T | undefined>) =>
+    ready.then(
+      (real) => run(real.models),
+      () => undefined,
+    );
+  return {
+    current: () => read((m) => m.current()),
+    models: () => when((m) => m.models()),
+    select: (entry, controls, asDefault) => when((m) => m.select(entry, controls, asDefault)),
+    saveAsDefault: () => when((m) => m.saveAsDefault()),
+    refs: (entry) => when((m) => m.refs(entry)),
+    controls: () => read((m) => m.controls()),
+    providers: () => when((m) => m.providers()),
+    begin: (provider, account) => when((m) => m.begin(provider, account)),
+    finish: (loginId, code) => when((m) => m.finish(loginId, code)),
+    cancel: (loginId) => when((m) => m.cancel(loginId)),
+    apiKey: (provider, account, key) => when((m) => m.apiKey(provider, account, key)),
+    signOut: (credentialId) => when((m) => m.signOut(credentialId)),
   };
 }
 
@@ -104,7 +139,7 @@ export function pendingSession(workspace: string, ready: Promise<RuntimeSession>
     mcp: unavailableMcp(),
     extensions: extensionsWhenReady(ready),
     skills: () => unavailableSkills(),
-    models: unavailableModels(),
+    models: modelsWhenReady(ready),
     admin: {
       editor: unavailableProfileEditor(),
       grants: unavailableGrants(),

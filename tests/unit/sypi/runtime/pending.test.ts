@@ -3,6 +3,7 @@ import { createClientStore } from "../../../../apps/sypi/src/state/client-store.
 import { lateRuntime } from "../testing/late-session.ts";
 import { inMemoryExtensions } from "../../../../apps/sypi/src/runtime/extensions.ts";
 import { inMemoryTransfer } from "../../../../apps/sypi/src/runtime/profile-transfer.ts";
+import { fixtureModels, inMemoryModels } from "../../../../apps/sypi/src/runtime/models-memory.ts";
 import { adoptSession, CONNECTING_SESSION } from "../../../../apps/sypi/src/runtime/pending.ts";
 import { createImageIntake } from "../../../../apps/sypi/src/features/images/intake.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
@@ -142,6 +143,81 @@ describe("a session whose runtime attaches after the screen was drawn", () => {
     const listing = t.switched.extensions.list();
     t.fail(new Error("the runtime did not start"));
     expect(await listing).toEqual({ ok: false, reason: "the runtime did not start" });
+  });
+
+  it("holds a sign-in and an effort change made before the attach and answers them from the runtime", async () => {
+    const t = lateRuntime("/w");
+    const catalogue = fixtureModels();
+    const listed = await catalogue.models();
+    const large = listed.ok
+      ? listed.models.find((entry) => entry.model === "demo-large")
+      : undefined;
+    const runtime = inMemoryModels({ models: listed.ok ? listed.models : [], providers: [] });
+    const providers = await catalogue.providers();
+    const demo = providers.ok ? providers.providers[0] : undefined;
+    expect(large).toBeDefined();
+    expect(demo).toBeDefined();
+    if (large === undefined || demo === undefined) return;
+    const answered: string[] = [];
+    const providing = t.switched.models.providers().then((answer) => {
+      answered.push("providers");
+      return answer;
+    });
+    const signing = t.switched.models.begin(demo, {
+      accountId: "work",
+      model: "demo-large",
+      optionsJson: "",
+    });
+    const choosing = t.switched.models.select(large, { effort: "high" }, false);
+    const effort = t.switched.models.controls();
+    const using = t.switched.models.current();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(answered).toEqual([]);
+    Object.assign(t.real, { models: runtime });
+    await t.attach();
+    expect(await providing).toEqual({ ok: true, providers: [], storageWarning: undefined });
+    expect(await signing).toEqual({
+      ok: true,
+      challenge: expect.objectContaining({ loginId: "login-1" }),
+    });
+    expect(await choosing).toEqual({ ok: true });
+    expect(runtime.selected).toEqual([
+      { entry: large, controls: { effort: "high" }, asDefault: false },
+    ]);
+    expect(await effort).toEqual({ effort: "high" });
+    expect(await using).toBe("demo-large");
+  });
+
+  it("answers a sign-in made before a failed attach with the reason, not a refusal", async () => {
+    const t = lateRuntime("/w");
+    const providers = await fixtureModels().providers();
+    const demo = providers.ok ? providers.providers[0] : undefined;
+    expect(demo).toBeDefined();
+    if (demo === undefined) return;
+    const signing = t.switched.models.begin(demo, {
+      accountId: "work",
+      model: "demo-large",
+      optionsJson: "",
+    });
+    const listing = t.switched.models.models();
+    const effort = t.switched.models.controls();
+    const using = t.switched.models.current();
+    t.fail(new Error("the runtime did not start"));
+    expect(await signing).toEqual({ ok: false, reason: "the runtime did not start" });
+    expect(await listing).toEqual({ ok: false, reason: "the runtime did not start" });
+    expect(await effort).toBeUndefined();
+    expect(await using).toBeUndefined();
+  });
+
+  it("refuses model and account calls only once the attached runtime manages none", async () => {
+    const t = lateRuntime("/w");
+    const listing = t.switched.models.providers();
+    await t.attach();
+    expect(await listing).toEqual({
+      ok: false,
+      reason: "this runtime does not manage models and accounts",
+    });
   });
 
   it("refuses to leave the runtime it has not reached yet", async () => {
