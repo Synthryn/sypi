@@ -155,6 +155,7 @@ void test("node lane selects every tracked node:test file except those needing p
     "tests/consumer/build-package.test.mjs",
     "tests/consumer/missing-native-asset.test.mjs",
     "tests/consumer/private-forward-reopen.test.mjs",
+    "tests/consumer/rust-peer.test.mjs",
     "tests/unit/bench/context-workload.test.mjs",
     "tests/unit/bench/history-reopen-workload.test.mjs",
     "tests/unit/bench/startup.test.mjs",

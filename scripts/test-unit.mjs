@@ -41,6 +41,7 @@ const nodeTestsNeedingPreparedInputs = new Map([
     "tests/unit/scripts/test.test.mjs",
     "reviewed supervisor input manifest; CI package job runs its named cases",
   ],
+  ["tests/consumer/rust-peer.test.mjs", "rustc on PATH; explicitly selected local cell"],
   ["tests/unit/bench/startup.test.mjs", "packed runtime workload inputs; measurement runs"],
   [
     "tests/unit/bench/context-workload.test.mjs",
