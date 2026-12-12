@@ -31,3 +31,11 @@ export const openaiSubscription = {
   accountNamespace: "https://api.openai.com/auth",
   accountClaim: "chatgpt_account_id",
 } as const;
+
+// The device-code sign-in for a ChatGPT subscription, for hosts without a browser.
+export const openaiDeviceLogin = {
+  userCode: "https://auth.openai.com/api/accounts/deviceauth/usercode",
+  token: "https://auth.openai.com/api/accounts/deviceauth/token",
+  redirect: "https://auth.openai.com/deviceauth/callback",
+  verify: "https://auth.openai.com/codex/device",
+} as const;

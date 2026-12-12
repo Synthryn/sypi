@@ -1,5 +1,5 @@
 import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
-import { openaiSubscription } from "../openai/subscription.ts";
+import { openaiDeviceLogin, openaiSubscription } from "../openai/subscription.ts";
 import {
   BROWSER_LOGINS,
   SUBSCRIPTIONS,
@@ -82,13 +82,6 @@ function deviceFailure(step: string, error: unknown): LoginFailure {
       : "unexpected response";
   return new LoginFailure(`${step} (${why}); login again`, { cause: error });
 }
-
-const CODEX_DEVICE = {
-  userCode: "https://auth.openai.com/api/accounts/deviceauth/usercode",
-  token: "https://auth.openai.com/api/accounts/deviceauth/token",
-  redirect: "https://auth.openai.com/deviceauth/callback",
-  verify: "https://auth.openai.com/codex/device",
-} as const;
 
 export class ProviderAuth {
   private readonly logins = new Map<string, Login>();
@@ -289,7 +282,7 @@ export class ProviderAuth {
     let device: DeviceChallenge;
     try {
       const json = await this.codexJson(
-        CODEX_DEVICE.userCode,
+        openaiDeviceLogin.userCode,
         { client_id: openaiSubscription.oauth.clientId },
         abort.signal,
       );
@@ -306,7 +299,7 @@ export class ProviderAuth {
       device = {
         deviceCode: authId,
         userCode,
-        verificationUrl: CODEX_DEVICE.verify,
+        verificationUrl: openaiDeviceLogin.verify,
         intervalSeconds: Number.isFinite(interval) && interval > 0 ? interval : 5,
         expiresInSeconds: 15 * 60,
       };
@@ -378,7 +371,7 @@ export class ProviderAuth {
         await this.sleep(interval * 1000, login.abort.signal);
         if (login.abort.signal.aborted) throw new Error("Login cancelled or expired");
         const json = await this.codexJson(
-          CODEX_DEVICE.token,
+          openaiDeviceLogin.token,
           { device_auth_id: device.deviceCode, user_code: device.userCode },
           login.abort.signal,
         ).catch((error: unknown) => {
@@ -404,7 +397,7 @@ export class ProviderAuth {
           grant_type: "authorization_code",
           code,
           client_id: openaiSubscription.oauth.clientId,
-          redirect_uri: CODEX_DEVICE.redirect,
+          redirect_uri: openaiDeviceLogin.redirect,
           code_verifier: verifier,
         },
         undefined,

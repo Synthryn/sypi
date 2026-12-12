@@ -113,11 +113,22 @@ void test("private user login persists opaque profile bindings without exporting
   const logs = [];
   const warning = (value) => logs.push(value.message);
   process.on("warning", warning);
+  // Sign-in checks a pasted key against the provider's model listing before saving it.
+  const keyChecks = [];
+  const originalFetch = globalThis.fetch;
   let app;
   let connection;
   let modelConnection;
   try {
+    globalThis.fetch = async (url, init) => {
+      keyChecks.push({
+        url: url instanceof Request ? url.url : String(url),
+        authorization: new Headers(init?.headers).get("authorization"),
+      });
+      return Response.json({ data: [{ id: "fixture-model" }] });
+    };
     app = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    globalThis.fetch = originalFetch;
     connection = await connectPrivateLocalService({
       socketPath: app.socketPath,
       credentialPath: app.credentialPaths.user,
@@ -144,6 +155,10 @@ void test("private user login persists opaque profile bindings without exporting
       optionsJson: "",
     };
     const result = await peer.providerAuth({ action: "api-key", account, apiKey: secret });
+    // The key check comes first; the account's model listing may follow. Nothing else is fetched.
+    assert.ok(keyChecks.length > 0);
+    assert.equal(keyChecks[0].authorization, `Bearer ${secret}`);
+    for (const check of keyChecks) assert.match(check.url, /\/models$/u);
     assert.equal(result.accounts.length, 1);
     assert.equal(result.accounts[0].billing, "API billing");
     const [binding] = await peer.listProviderBindings();
@@ -207,6 +222,7 @@ void test("private user login persists opaque profile bindings without exporting
     assert.deepEqual(await reopened.listProviderBindings(), []);
     assert.equal((await reopened.selectProfile(profileId)).nextDestination.status, "unavailable");
   } finally {
+    globalThis.fetch = originalFetch;
     await modelConnection?.close();
     await connection?.close();
     await app?.close();

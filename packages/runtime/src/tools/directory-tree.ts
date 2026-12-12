@@ -45,7 +45,7 @@ const sizeText = (bytes: number): string =>
 /** A name as one line of text: control characters never reach the model as they are. */
 function safeName(name: string): string {
   return name.replace(
-    // oxlint-disable-next-line no-control-regex
+    // oxlint-disable-next-line no-control-regex -- matches control characters to escape them
     /[\u0000-\u001f\u007f]/gu,
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );

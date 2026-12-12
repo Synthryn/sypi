@@ -49,8 +49,7 @@ export function useRevealedText(text: string, streaming: boolean): string {
     const elapsed = Math.min(2 * STEP_MS, Math.max(STEP_MS, now - last.current));
     last.current = now;
     setShown((current) => nextReveal(text, Math.min(current, text.length), elapsed));
-    // The text is read on each tick; a delta alone does not need a step.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the text is read on each tick; a delta alone does not need a step
   }, [tick, active]);
   return active ? text.slice(0, Math.min(shown, text.length)) : text;
 }

@@ -540,7 +540,8 @@ void test("provider definitions retain updateable protocol shape and own vendor 
     }
   }
   for (const source of sources) {
-    assert.doesNotMatch(source, /https?:\/\/|oauth-\d{4}/);
+    // A URL with a host is a vendor literal; a bare scheme check is not.
+    assert.doesNotMatch(source, /https?:\/\/[\w.-]|oauth-\d{4}/u);
   }
 });
 
