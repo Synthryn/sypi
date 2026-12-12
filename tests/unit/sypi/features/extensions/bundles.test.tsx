@@ -250,6 +250,14 @@ describe("extension manager bundles tab by keyboard", () => {
   });
 });
 
+/** Waits for the sheet's first frame: a fixed sleep raced a cold first render and drew nothing. */
+async function sheetDrawn(frame: () => string): Promise<void> {
+  const until = Date.now() + 10_000;
+  while (!frame().includes("Plugins") && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 describe("extension manager tab strip while the bundles load", () => {
   const open = async (from: ExtensionsSource) => {
     const m = await mountFeature(extensionsFeature({ source: from }), ["palette"], {
@@ -260,7 +268,7 @@ describe("extension manager tab strip while the bundles load", () => {
     unmount = () => m.view.unmount();
     // Not awaited: opening waits for the first listing, which the test holds back.
     void m.actions.run(EXTENSIONS_OPEN);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sheetDrawn(m.view.frame);
     return m;
   };
 

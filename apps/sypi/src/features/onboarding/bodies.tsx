@@ -177,6 +177,7 @@ export function ImportPreview({
 }): ReactElement | null {
   const { config } = useEnvironment();
   const text = config.onboarding.text;
+  const busy = useStore(page.state, (s) => s.busy);
   if (flow.preview === undefined) return null;
   const sections = [
     ["importTaken", flow.preview.mapped],
@@ -203,6 +204,7 @@ export function ImportPreview({
           testId="onboarding-import-confirm"
           variant="primary"
           label={text["importConfirm"] ?? ""}
+          pending={busy}
           onPress={() => void page.confirmImport()}
         />
         <Btn

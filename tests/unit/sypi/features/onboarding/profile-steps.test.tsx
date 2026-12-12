@@ -6,6 +6,11 @@ type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
 /** The frame's text with the card's edges and line wraps folded into single spaces. */
 const flat = (frame: string): string => frame.replace(/[▐▌\s]+/gu, " ");
 
+/** SyTUI draws this mark on a button whose action is still running. */
+const SPINNER = "\u25DC";
+const allowRow = (frame: string): string =>
+  frame.split("\n").find((row) => row.includes("Allow these")) ?? "";
+
 const forward = async (m: Mounted, times: number): Promise<void> => {
   for (let i = 0; i < times; i += 1) await m.keys("{ArrowRight}");
 };
@@ -138,6 +143,54 @@ describe("onboarding starter and permissions", () => {
     made.resolve();
     await until(m, "Created General");
     expect(nextRow()).not.toContain("\u25DC");
+  });
+
+  it("Allow these shows it is working while the runtime allows them, and a second c sends nothing more", async () => {
+    const admin = onboardingAdmin();
+    const allowed = gate();
+    const confirm = admin.grants.confirm.bind(admin.grants);
+    let calls = 0;
+    admin.grants.confirm = async (offer) => {
+      calls += 1;
+      await allowed.promise;
+      return confirm(offer);
+    };
+    const m = await mountOnboarding(freshRoot(), undefined, admin);
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 3);
+    expect(allowRow(m.frame())).not.toContain(SPINNER);
+    await m.keys("c");
+    expect(allowRow(m.frame())).toContain(SPINNER);
+    await m.keys("c");
+    expect(calls).toBe(1);
+    allowed.resolve();
+    await until(m, "General allowed.");
+    expect(calls).toBe(1);
+  });
+
+  it("choosing another preset on the permissions step shows it is working while its profile is made", async () => {
+    const admin = onboardingAdmin();
+    const start = admin.grants.start.bind(admin.grants);
+    const made = { held: false, gate: gate() };
+    admin.grants.start = async (name, starter) => {
+      if (made.held) await made.gate.promise;
+      return start(name, starter);
+    };
+    const m = await mountOnboarding(freshRoot(), undefined, admin);
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 3);
+    expect(m.frame()).toContain("● General");
+    made.held = true;
+    await m.keys("{ArrowDown} ");
+    expect(m.frame()).toContain(SPINNER);
+    made.gate.resolve();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).not.toContain("● General");
+    });
+    expect(m.frame()).not.toContain(SPINNER);
   });
 
   it("Customize switches a tool off, and the step then says it never runs", async () => {

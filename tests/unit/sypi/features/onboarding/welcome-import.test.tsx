@@ -286,6 +286,30 @@ describe("onboarding import: a tree of what other tools left", () => {
     expect(m.frame()).not.toContain(SPINNER);
   });
 
+  it("confirming an import shows it is working at once, and a second Enter imports nothing more", async () => {
+    const m = await mount();
+    const imported = gate();
+    const write = m.admin.transfer.confirmImport.bind(m.admin.transfer);
+    let calls = 0;
+    m.admin.transfer.confirmImport = async (preview, name) => {
+      calls += 1;
+      await imported.promise;
+      return write(preview, name);
+    };
+    await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
+    await m.keys("{Enter}");
+    await until(m, "Nothing committed");
+    expect(m.frame()).not.toContain(SPINNER);
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain(SPINNER);
+    await m.keys("{Enter}");
+    expect(calls).toBe(1);
+    imported.resolve();
+    await until(m, "Imported into the profile “Imported”.");
+    expect(calls).toBe(1);
+    expect(m.admin.transfer.imported).toHaveLength(1);
+  });
+
   it("a refused preview keeps its reason on screen, writes nothing, and keeps the picks", async () => {
     const m = await mount();
     m.admin.transfer.previewItems = () =>

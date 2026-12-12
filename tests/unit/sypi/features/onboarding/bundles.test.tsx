@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   inMemoryExtensions,
   type ExtensionsSource,
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
-import { bundleSource, freshRoot, mountOnboarding, pkg, type Mounted } from "./harness.tsx";
+import { bundleSource, freshRoot, gate, mountOnboarding, pkg, type Mounted } from "./harness.tsx";
 
 const press = (m: Mounted, text: RegExp) => m.view.user.press(m.view.getByText(text));
 const toBundles = (m: Mounted) => m.keys("{ArrowRight}".repeat(5));
@@ -40,6 +40,12 @@ const mount = (source: ExtensionsSource = bundleSource(), config = "[onboarding]
     columns: 100,
     rows: 120,
   });
+
+/** SyTUI draws this mark on a button whose action is still running. */
+const SPINNER = "\u25DC";
+/** The step's button row: Skip sits in it on the bundles step. */
+const footerRow = (frame: string): string =>
+  frame.split("\n").findLast((row) => row.includes("Skip")) ?? "";
 
 /** The nth place a word is drawn, as a press target: each card has its own Review button. */
 const drawnAt = (frame: string, word: string, nth: number) => {
@@ -141,6 +147,30 @@ describe("onboarding bundles step", () => {
     await m.keys("s");
     expect(m.frame()).toContain("Choose a theme");
     expect(await installedIds(source)).toEqual([]);
+  });
+
+  it("Next on picked bundles shows it is working while the plugins are read, then shows the review", async () => {
+    const base = bundleSource();
+    const read = gate();
+    const m = await mount({
+      ...base,
+      review: async (target) => {
+        await read.promise;
+        return base.review(target);
+      },
+    });
+    await toBundles(m);
+    await press(m, /Coding/u);
+    expect(footerRow(m.frame())).not.toContain(SPINNER);
+    await m.keys("{Enter}");
+    expect(m.frame()).not.toContain("Review 2 plugins");
+    expect(footerRow(m.frame())).toContain(SPINNER);
+    read.resolve();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Review 2 plugins");
+    });
+    expect(footerRow(m.frame())).not.toContain(SPINNER);
   });
 
   it("Next with nothing picked just goes on", async () => {
