@@ -22,22 +22,22 @@ export default [
           await app.resize(cols, rows);
           // The old frame's text lingers in the screen model until the client repaints: wait for the
           // product's frame at the new size and for its composer painted where that frame put it.
-          await app.waitFor(
+          const screen = await app.waitFor(
             (s) => {
               const frame = app.inspectFrame();
               const input = frame?.nodes.find((node) => node.testId === "composer-input");
-              return (
-                !s.live &&
+              return !s.live &&
                 frame?.cols === cols &&
                 frame.rows === rows &&
                 input !== undefined &&
                 s.text[input.bounds.row]?.includes("Message SyPi") &&
                 s.text.some((row) => row.includes("Fake model reply."))
-              );
+                ? s
+                : undefined;
             },
             { timeoutMs: 20000 },
           );
-          const screen = await app.screen();
+          // That same settled screen: a later read can land inside the next frame's sync block, rows cleared and not yet redrawn.
           expect(screen.cols === cols && screen.rows === rows, "driver size mismatch");
           expect(inkOf(screen) > 60, "screen is nearly blank after the resize");
         });

@@ -21,11 +21,14 @@ const sleepStep = {
   },
 };
 
-/** The slash menu's rows: the screen's lines between the box's top and bottom edges. */
+/** The slash menu's rows: the text between the box's side borders, on the lines between its top and bottom edges. */
 const menuRows = (screen) => {
   const top = screen.text.findIndex((line) => /╭/u.test(line));
   const bottom = screen.text.findIndex((line, i) => i > top && /╰/u.test(line));
-  return top < 0 || bottom < 0 ? [] : screen.text.slice(top + 1, bottom).map((l) => l.trim());
+  if (top < 0 || bottom < 0) return [];
+  return screen.text
+    .slice(top + 1, bottom)
+    .map((line) => line.slice(line.indexOf("│"), line.lastIndexOf("│") + 1));
 };
 
 export default [
@@ -42,8 +45,10 @@ export default [
         await app.expectStable(undefined, { ms: 400 });
         await t.step(`${cols}x${rows}: one row per command, each led by an icon`, async () => {
           await app.type("/");
-          await app.waitFor("/theme");
-          const lines = menuRows(await app.screen());
+          // A settled frame: the box's top and bottom edges and its first row are all painted.
+          const lines = await app.waitFor((s) =>
+            !s.live && menuRows(s).length >= 5 ? menuRows(s) : undefined,
+          );
           expect(lines.length >= 5, `only ${lines.length} rows in the menu`);
           for (const line of lines) {
             expect(/^│\s*\S\s{2}\/\S/u.test(line), `a row without an icon and a command: ${line}`);

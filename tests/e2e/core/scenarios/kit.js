@@ -93,14 +93,22 @@ export function composerRow(screen) {
 /** Number of requests the fake model has served. */
 export const modelRequests = (t) => (t.fixture.model.log().match(/^REQ /gmu) ?? []).length;
 
-/** The terminal cursor must sit where `target` ends on its row, plus `gap` cells (a mention inserts a trailing space). */
+/**
+ * The terminal cursor must sit where `target` ends on its row, plus `gap` cells (a mention inserts a trailing space).
+ * A controlled value the app replaced is painted first and its caret moved to the end in the next frame,
+ * so the cursor is judged on a settled screen, not on whichever frame the first poll catches.
+ */
 export async function expectCursorAfter(app, target, what, gap = 0) {
-  const [hit] = await app.find(target);
-  const { cursor } = await app.screen();
-  expect(hit !== undefined, `${what}: ${target} is not on screen`);
-  expect(
-    cursor.y === hit.row && cursor.x === hit.col + hit.width + gap,
-    `${what}: cursor is at col ${cursor.x} row ${cursor.y}, expected col ${hit.col + hit.width + gap} row ${hit.row}`,
+  const [first] = await app.find(target);
+  expect(first !== undefined, `${what}: ${target} is not on screen`);
+  await app.waitFor(
+    async ({ cursor, live }) => {
+      const [hit] = await app.find(target);
+      return (
+        !live && hit !== undefined && cursor.y === hit.row && cursor.x === hit.col + hit.width + gap
+      );
+    },
+    { timeoutMs: 5000 },
   );
 }
 

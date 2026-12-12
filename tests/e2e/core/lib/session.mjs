@@ -455,10 +455,21 @@ export function createSession(options) {
       const written = await driver.resize(width, height);
       // The client redraws only once it has seen the new size; a second resize before that is folded into
       // the first and leaves the screen model (which drops rows when it shrinks) out of step with the client.
-      if (changed && typeof written === "number")
+      if (changed && typeof written === "number") {
         await session.waitFor(async () => (await call("state")).out > written, {
           timeoutMs: 5000,
         });
+        // Any output past the reply counts above, an animation frame at the old size included: the
+        // client has taken the size only once it commits a frame laid out at it.
+        if (inspectTail !== undefined) {
+          const sized = () => {
+            const frame = inspectTail.latest();
+            return frame?.cols === width && frame.rows === height;
+          };
+          if (!(await poll(sized)))
+            await failWith(`the client never committed a frame at ${width}x${height}`);
+        }
+      }
     },
 
     /** Resolves with the matches (or the predicate's value) once the target is on screen. `target` may be a function of the screen. */
