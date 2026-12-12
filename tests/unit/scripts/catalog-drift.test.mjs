@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { archiveDrift, packEach, PinRefusal, report } from "../../../scripts/catalog-drift.mjs";
+import {
+  archiveDrift,
+  inlinedDrift,
+  packEach,
+  PinRefusal,
+  report,
+} from "../../../scripts/catalog-drift.mjs";
 
 const PIN = "sha256:aaaa";
 
@@ -89,4 +95,50 @@ test("archive drift without an inlined source change points at the toolchain", (
     archiveDrift(root, join(root, "plugins/p"), [bundle], PIN),
     `no inlined source changed since ${pinned}; check dependency and toolchain versions, then repack`,
   );
+});
+
+test("a cached archive is stale once a repository file it inlines changes after the pin", (t) => {
+  const { root, write, pinned, bundle } = repo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const texts = [readFileSync(bundle, "utf8")];
+  const cwd = join(root, "plugins/p");
+  // Uncommitted edits count: the warm cache must not outlive a working-tree change either.
+  write("packages/protocol/src/unused.ts", "export const b = 2;\n");
+  write("packages/protocol/src/shared.ts", "export const a = 2;\n");
+  assert.deepEqual(inlinedDrift(root, cwd, texts, PIN), {
+    pinned,
+    changed: ["packages/protocol/src/shared.ts"],
+  });
+});
+
+test("moving a repository file the archive inlines counts as a change to that file", (t) => {
+  const { root, git, pinned, bundle } = repo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  git("mv", "packages/protocol/src/shared.ts", "packages/protocol/src/moved.ts");
+  assert.deepEqual(
+    inlinedDrift(root, join(root, "plugins/p"), [readFileSync(bundle, "utf8")], PIN),
+    {
+      pinned,
+      changed: ["packages/protocol/src/shared.ts"],
+    },
+  );
+});
+
+test("a digest pinned again later is checked against its newest pin", (t) => {
+  const { root, write, git } = repo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  write("catalog/packages.json", JSON.stringify({ artifactSha256: "sha256:bbbb" }));
+  git("commit", "-qam", "other");
+  write("packages/protocol/src/shared.ts", "export const a = 2;\n");
+  write("catalog/packages.json", JSON.stringify({ artifactSha256: PIN }));
+  git("commit", "-qam", "shared changed and repinned");
+  const repinned = git("rev-parse", "--short", "HEAD");
+  assert.deepEqual(
+    inlinedDrift(root, join(root, "plugins/p"), ["// ../../packages/protocol/src/shared.ts"], PIN),
+    {
+      pinned: repinned,
+      changed: [],
+    },
+  );
+  assert.equal(inlinedDrift(root, join(root, "plugins/p"), [], "sha256:cccc").pinned, undefined);
 });

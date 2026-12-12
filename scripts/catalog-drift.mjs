@@ -44,35 +44,69 @@ export function report(refusals) {
 // Names the repository files a fresh bundle inlines that changed since the commit that recorded
 // the pinned digest; the pinned archive was packed from that tree.
 export function archiveDrift(root, cwd, bundles, artifactSha256) {
-  // -S also lists the commit that later replaced the digest; the pin is the latest one adding it.
-  const pinned = git(root, [
-    "log",
-    "--format=%h",
-    `-S${artifactSha256}`,
-    "--",
-    "catalog/packages.json",
-  ])
-    ?.split("\n")
-    .find((commit) =>
-      git(root, ["show", `${commit}:catalog/packages.json`])?.includes(artifactSha256),
-    );
-  if (!pinned) return "pinned digest not found in catalog history; repack";
-  const sources = new Set();
-  for (const bundle of bundles)
+  const drift = inlinedDrift(
+    root,
+    cwd,
+    bundles.map((bundle) => readFileSync(bundle, "utf8")),
+    artifactSha256,
+  );
+  if (!drift.pinned) return "pinned digest not found in catalog history; repack";
+  if (drift.changed === undefined)
+    return `could not diff inlined sources against ${drift.pinned}; repack`;
+  return drift.changed.length
+    ? `inlined ${drift.changed.join(", ")} changed since ${drift.pinned}; repack`
+    : `no inlined source changed since ${drift.pinned}; check dependency and toolchain versions, then repack`;
+}
+
+// The repository files inlined in `texts` (bundle sources) that differ from the commit that last
+// added `artifactSha256` to the catalog. `changed` is undefined when the diff fails.
+export function inlinedDrift(root, cwd, texts, artifactSha256) {
+  const pinned = pinCommits(root).get(artifactSha256);
+  if (!pinned) return { pinned: undefined, changed: undefined };
+  const changedSincePin = changedSince(root, pinned);
+  if (!changedSincePin) return { pinned, changed: undefined };
+  const changed = new Set();
+  for (const text of texts)
     // esbuild heads each inlined module with `// <path>` relative to the package directory.
-    for (const match of readFileSync(bundle, "utf8").matchAll(/^\/\/ (\S+\.[a-z]+)$/gmu)) {
+    for (const match of text.matchAll(/^\/\/ (\S+\.[a-z]+)$/gmu)) {
       const path = relative(root, resolve(cwd, match[1]));
-      // Paths outside the repository (the host archive install) would make git diff fail.
-      if (!path.startsWith("..")) sources.add(path);
+      if (changedSincePin.has(path)) changed.add(path);
     }
-  const changed = sources.size ? git(root, ["diff", "--name-only", pinned, "--", ...sources]) : "";
-  if (changed === undefined) return `could not diff inlined sources against ${pinned}; repack`;
-  return changed
-    ? `inlined ${changed.split("\n").join(", ")} changed since ${pinned}; repack`
-    : `no inlined source changed since ${pinned}; check dependency and toolchain versions, then repack`;
+  return { pinned, changed: [...changed].toSorted() };
+}
+
+// One history pass maps each catalog digest to the newest commit that added it, so checking every
+// package costs one git log instead of one search each.
+const pins = new Map();
+function pinCommits(root) {
+  let commits = pins.get(root);
+  if (commits) return commits;
+  commits = new Map();
+  pins.set(root, commits);
+  const log = git(root, ["log", "--format=@%h", "-p", "-U0", "--", "catalog/packages.json"]);
+  let commit;
+  for (const line of log?.split("\n") ?? []) {
+    if (line.startsWith("@") && !line.startsWith("@@")) commit = line.slice(1);
+    else if (line.startsWith("+") && !line.startsWith("+++"))
+      for (const [digest] of line.matchAll(/sha256:[0-9a-f]+/gu))
+        if (!commits.has(digest)) commits.set(digest, commit);
+  }
+  return commits;
+}
+
+const changes = new Map();
+// Without --no-renames a moved file is listed only under its new name, hiding the inlined path.
+function changedSince(root, commit) {
+  const key = `${root}\0${commit}`;
+  if (!changes.has(key)) {
+    const names = git(root, ["diff", "--name-only", "--no-renames", commit]);
+    changes.set(key, names === undefined ? undefined : new Set(names.split("\n").filter(Boolean)));
+  }
+  return changes.get(key);
 }
 
 function git(root, args) {
-  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  // The catalog history patch outgrows the default 1 MiB buffer, which would hide every pin.
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 30 });
   return result.status === 0 ? result.stdout.trim() : undefined;
 }

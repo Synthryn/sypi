@@ -12,9 +12,9 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { c } from "tar";
+import { c, t } from "tar";
 import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/manifest.ts";
-import { archiveDrift, packEach, PinRefusal, report } from "./catalog-drift.mjs";
+import { archiveDrift, inlinedDrift, packEach, PinRefusal, report } from "./catalog-drift.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -65,15 +65,25 @@ class BuildFailure extends PinRefusal {
 const failed = [];
 const refusals = packEach(entries, (entry) => {
   const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
-  // --stale keeps an archive that already matches its pin, so a warm cache costs one hash each.
-  if (stale && existsSync(artifact) && sha256Of(artifact) === entry.artifactSha256) return;
+  // --stale keeps an archive that matches its pin while the repository files it inlines are
+  // unchanged; a changed shared file would make a fresh pack differ, as verification reports.
+  if (
+    stale &&
+    existsSync(artifact) &&
+    sha256Of(artifact) === entry.artifactSha256 &&
+    inlinedDrift(root, join(root, "plugins", entry.id), scripts(artifact), entry.artifactSha256)
+      .changed?.length === 0
+  )
+    return;
   try {
     pack(entry, artifact);
   } catch (error) {
     // A build must not stop on one package under edit; the install refuses it with the reason.
     // A package that no longer builds is broken for everyone, so it still fails the build.
     if (!stale || error instanceof BuildFailure) throw error;
-    failed.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
+    failed.push(
+      `${entry.id}: ${error instanceof PinRefusal ? `${error.message}; ${error.fix}` : error instanceof Error ? error.message : String(error)}`,
+    );
   }
 });
 if (failed.length > 0)
@@ -83,6 +93,21 @@ if (refusals.length > 0) {
   process.exit(1);
 }
 if (update) writeFileSync(indexPath, `${JSON.stringify(catalog, null, 2)}\n`);
+
+function scripts(archive) {
+  const texts = [];
+  t({
+    file: archive,
+    sync: true,
+    onReadEntry(entry) {
+      if (!entry.path.endsWith(".js")) return entry.resume();
+      const chunks = [];
+      entry.on("data", (chunk) => chunks.push(chunk));
+      entry.on("end", () => texts.push(Buffer.concat(chunks).toString("utf8")));
+    },
+  });
+  return texts;
+}
 
 function sha256Of(file) {
   return `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`;
