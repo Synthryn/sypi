@@ -537,7 +537,17 @@ async function runProcess(
   try {
     child = spawn(
       session ? process.execPath : input.executable,
-      session ? ["-e", SESSION_ANCHOR, input.executable, ...input.argv] : [...input.argv],
+      session
+        ? // The anchor only spawns and relays exit: one V8 worker and no SIGUSR1 watchdog are enough.
+          [
+            "--v8-pool-size=1",
+            "--disable-sigusr1",
+            "-e",
+            SESSION_ANCHOR,
+            input.executable,
+            ...input.argv,
+          ]
+        : [...input.argv],
       {
         cwd: input.cwd,
         // The anchor must install its watchdog before plugin-controlled Node startup.
