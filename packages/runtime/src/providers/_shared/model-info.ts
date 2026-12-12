@@ -17,6 +17,10 @@ export interface ProviderModelInfo {
   } | null;
   /** USD per million tokens, when the provider publishes prices. */
   readonly pricing: { readonly input: number; readonly output: number } | null;
+  /** ISO date (`YYYY-MM-DD`) the model was released, when a source said. */
+  readonly releaseDate?: string;
+  /** Set when a source marks the model deprecated. */
+  readonly deprecated?: true;
   readonly source: "provider-list" | "built-in";
 }
 
