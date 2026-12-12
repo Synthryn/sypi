@@ -119,9 +119,14 @@ describe("vim preset", () => {
 });
 
 describe("emacs preset", () => {
-  it("ctrl-n/p, ctrl-v, alt-v scroll and ctrl-s finds, from the focused composer", async () => {
+  it("ctrl-n, ctrl-v, alt-v scroll, ctrl-s finds and ctrl-p stays the terminal's", async () => {
     const { m, ran } = await open({ preset: "emacs" });
-    await m.view.user.keyboard(ctrl("n") + ctrl("p") + ctrl("v") + alt("v") + ctrl("s"));
+    // Ctrl+P belongs to the terminal (docs/keyboard.md), so it runs nothing and Alt+Shift+Up scrolls up.
+    await m.view.user.keyboard(ctrl("n") + ctrl("p"));
+    expect(ran).toEqual([SCROLL_ACTIONS.lineDown]);
+    await m.view.user.keyboard(
+      "{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}" + ctrl("v") + alt("v") + ctrl("s"),
+    );
     expect(ran).toEqual([
       SCROLL_ACTIONS.lineDown,
       SCROLL_ACTIONS.lineUp,
