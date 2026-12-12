@@ -73,8 +73,12 @@ export interface SettingsPage {
   commitEdit(): void;
   cancelEdit(): void;
   resetSelected(): void;
+  /** Whether Reset would change anything: the selected setting has a value of its own or a staged change. */
+  canReset(): boolean;
   cycleTarget(): void;
   revert(): void;
+  /** Whether Revert would undo anything: a staged change, an edit or a chord capture. */
+  canRevert(): boolean;
   save(): void;
 }
 
@@ -287,6 +291,14 @@ export function createSettingsPage(
       const unset = effective.source.layer === "default";
       stage(definition, unset ? undefined : { kind: "reset", scope });
     },
+    canReset() {
+      const definition = selectedDefinition();
+      const scope = definition === undefined ? undefined : scopeOf(definition);
+      if (definition === undefined || scope === undefined) return false;
+      const pending = state.get().pending[definition.id];
+      if (settings.effective(definition).source.layer === "default") return pending !== undefined;
+      return pending?.kind !== "reset" || pending.scope !== scope;
+    },
     cycleTarget() {
       const definition = selectedDefinition();
       if (definition === undefined) return;
@@ -306,6 +318,10 @@ export function createSettingsPage(
         notice: undefined,
         confirmDiscard: false,
       }),
+    canRevert() {
+      const s = state.get();
+      return Object.keys(s.pending).length > 0 || s.editing !== undefined || s.capturing;
+    },
     save() {
       const s = state.get();
       if (s.editing !== undefined && editError(s) !== undefined) {

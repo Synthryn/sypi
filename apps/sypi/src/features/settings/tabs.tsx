@@ -98,14 +98,16 @@ export function PageActions({
   const { config } = useEnvironment();
   const ui = config.settingsUi;
   const refocus = useContext(Refocus);
+  // Re-read on every page change: a button with nothing to undo is disabled, never a press that does nothing.
+  useStore(page.state, (s) => s);
   const buttons = [
-    ["quiet", ui.reset, "reset", () => page.resetSelected()],
-    ["secondary", ui.revert, "revert", () => page.revert()],
-    ["primary", ui.save, "save", () => page.save()],
+    ["quiet", ui.reset, "reset", () => page.resetSelected(), !page.canReset()],
+    ["secondary", ui.revert, "revert", () => page.revert(), !page.canRevert()],
+    ["primary", ui.save, "save", () => page.save(), false],
   ] as const;
   return (
     <>
-      {buttons.map(([variant, label, id, run]) => (
+      {buttons.map(([variant, label, id, run, disabled]) => (
         <Button
           key={label}
           testId={`settings-${id}`}
@@ -113,6 +115,7 @@ export function PageActions({
           variant={variant}
           className={className}
           label={label}
+          disabled={disabled}
           onPress={() => {
             run();
             refocus();

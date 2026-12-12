@@ -34,6 +34,8 @@ const BASE: Readonly<Record<ButtonVariant, "primary" | "secondary" | "destructiv
 
 /** The colours a kit variant swaps into its base's classes (hover and pressed states included). */
 function recolor(classes: string, variant: ButtonVariant): string {
+  // A quiet button has no surface: disabled, its words dim but no muted pill appears out of nowhere.
+  if (BASE[variant] === "quiet") classes = classes.replace(/\bdata-\[disabled\]:bg-\S+/u, "");
   if (variant === "cancel")
     return classes
       .replaceAll(
