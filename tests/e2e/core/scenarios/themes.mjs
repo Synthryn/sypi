@@ -1,6 +1,6 @@
 // Themes: /theme with live preview, the theme studio, contrast and rounded surfaces, Appearance settings.
 import { expect } from "../lib/expect.mjs";
-import { tabTo } from "./settings.mjs";
+import { openSettings, tabTo } from "./settings.mjs";
 import { command, ready, textOf } from "./signin.mjs";
 
 const hex = (c) => (/^[0-9a-f]{6}$/iu.test(c ?? "") ? c : undefined);
@@ -118,7 +118,7 @@ export default [
     title: "Changing Density in Layout settings changes the live layout; Save writes it",
     async run(t) {
       const app = await ready(t);
-      await command(app, "/settings");
+      await openSettings(app);
       await tabTo(app, "Layout");
       const gap = async () =>
         (await app.find("Density"))[0].row - (await app.find("Spacing"))[0].row;

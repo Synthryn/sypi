@@ -256,8 +256,13 @@ export default [
       await pageTo(app, "Name, such as a connection");
       await t.step("paste, see it masked, save", async () => {
         await app.tap("Name, such as a connection");
+        // A press moves focus at the next frame, but a key goes to the old focus at once: type only once it is there.
+        const focusedIn = (prefix) => () =>
+          app.inspectFrame()?.focused?.startsWith(prefix) === true;
+        await app.waitFor(focusedIn("plugin-secret-name-"));
         await app.type("app");
         await app.press("Tab");
+        await app.waitFor(focusedIn("plugin-secret-value-"));
         await app.type("hunter2");
         await app.waitFor("•••••••");
         expect(!(await app.text()).includes("hunter2"), "the secret is shown while typed");
@@ -269,9 +274,13 @@ export default [
         await t.step(
           `${cols}x${rows}: the secret is listed as stored and never shown`,
           async () => {
+            const resized = app.size.cols !== cols;
             await app.resize(cols, rows);
+            // A resize keeps the selected setting in view, which scrolls the secrets out of the window. That
+            // reveal lands a beat after the relayout; wait for it, or it scrolls away what the paging below found.
+            if (resized) await app.waitFor("Plugin folder path");
             await app.expectStable(undefined, { ms: 500 });
-            // A resize keeps the selected setting in view, which can scroll the secrets out of the window: page back to them.
+            // Page back to the secrets.
             // "stored" alone also matches a package description ("stored originals").
             await pageTo(app, /app\s+stored/u);
             expect(!(await app.text()).includes("hunter2"), "the secret is shown after saving");

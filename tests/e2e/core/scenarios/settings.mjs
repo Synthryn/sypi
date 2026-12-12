@@ -28,7 +28,7 @@ export const TABS = [
   ["Labels", "Empty transcript"],
 ];
 
-async function openSettings(app, marker = "Search settings") {
+export async function openSettings(app, marker = "Search settings") {
   await command(app, "/settings");
   await app.waitFor(marker);
   await app.expectStable();
