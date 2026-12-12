@@ -233,7 +233,9 @@ it("installed language tools require separate consent, propose managed edits, an
     await management.approve("user", reviewed.reviewId, "profile");
     scope.generation = management.list().generation;
     const tools = select();
-    expect(tools).toHaveLength(19);
+    // `code.ask` registers only when the package's `ask` setting is on; this install keeps the default.
+    expect(tools).toHaveLength(18);
+    expect(tools.map((entry) => entry.plugin.key.contributionId)).not.toContain("code.ask");
     expect(serverPids(workspace)).toEqual([]);
     const tool = (id: string) => {
       const found = tools.find((entry) => entry.plugin.key.contributionId === `code.${id}`);
