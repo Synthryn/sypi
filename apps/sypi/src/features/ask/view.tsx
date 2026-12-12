@@ -258,7 +258,7 @@ function AskCard({
               );
             })}
           </div>
-          {more.below && <MoreBelow scroller={list} />}
+          <MoreBelow below={more.below} scroller={list} />
         </div>
       )}
       {typing && (
