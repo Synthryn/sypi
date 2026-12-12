@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
+import { cardKeys, type KeyEvent } from "./card-keys.ts";
 import { fill } from "../../text/template.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -18,13 +19,6 @@ import { useIntro, WelcomeArt } from "./intro.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
 import { Btn, OptionCard, RISK_TONE, StepDots } from "./parts.tsx";
-
-interface KeyEvent {
-  readonly key: string;
-  readonly modifiers: readonly string[];
-  preventDefault(): void;
-  stopPropagation(): void;
-}
 
 /** Rows around the step's list besides its body text: card padding, progress row, title and footer; gaps add two. */
 const CHROME_ROWS = 9;
@@ -65,6 +59,8 @@ export function OnboardingView({
   const { below, scroller: body, track } = useMoreBelow();
   const [hintRoom, setHintRoom] = useState(0);
   const card = useRef<DirectHandle>(null);
+  // The key field holds focus unless Tab put it on a button; only then does a list draw its cursor.
+  const [keysHere, setKeysHere] = useState(false);
   const cardFocus = useFocusManagerRef(card);
   useLayoutEffect(() => {
     field.current?.focus();
@@ -205,30 +201,12 @@ export function OnboardingView({
         isReadOnly
         className="h-[1rem] w-full"
         value=""
+        onFocusChange={setKeysHere}
         onKeyDown={onKeyDown}
       />
     </div>
   );
-  // Keys from a focused button: Tab and Shift+Tab go round the card's buttons and never leave it for
-  // the shell behind, and Escape does what it does on the key field.
-  const onCardKeyDown = (event: KeyEvent): void => {
-    // Terminals send Shift+Tab as backtab, which arrives as the key "Previous".
-    const back =
-      (event.key === "Previous" && event.modifiers.length === 0) ||
-      (event.key === "Tab" && event.modifiers.length === 1 && event.modifiers[0] === "shift");
-    if (back || (event.key === "Tab" && event.modifiers.length === 0)) {
-      // Tab skips the key field and its clickable box; the card's only text input is that field.
-      const accept = (handle: DirectHandle): boolean =>
-        handle.kind !== "input" && handle !== keyBox.current;
-      if (back) cardFocus.focusPrevious({ wrap: true, accept });
-      else cardFocus.focusNext({ wrap: true, accept });
-    } else if (event.key === "Escape" && event.modifiers.length === 0) {
-      onKeyDown(event);
-      return;
-    } else return;
-    event.preventDefault();
-    event.stopPropagation();
-  };
+  const keys = cardKeys(cardFocus, keyBox, field, onKeyDown);
   // Once something is picked, Next previews it: the import is one step, not a second button.
   const previewing = importing && flow.preview === undefined && flow.picked.length > 0;
   // An open preview asks one question, so its Confirm and Cancel are the only buttons in reach.
@@ -245,7 +223,7 @@ export function OnboardingView({
       <div
         ref={card}
         className={`flex flex-col flex-1 min-h-0 items-center justify-center px-1 bg-canvas text-ink ${theme.typography.body}`}
-        onKeyDown={onCardKeyDown}
+        {...keys}
       >
         <Card
           className={`min-h-0 w-[${config.onboarding.cardWidth}ch] h-[${cardRows}rem] max-w-full ${space}`}
@@ -341,7 +319,12 @@ export function OnboardingView({
                 </div>
               )}
               {id === "bundles" && (
-                <BundlesStep page={page} available={cardColumns - 6} compact={tight} />
+                <BundlesStep
+                  page={page}
+                  available={cardColumns - 6}
+                  compact={tight}
+                  focus={keysHere}
+                />
               )}
               {id === "grants" && <GrantsBody page={page} flow={flow} />}
               {importing && <ImportTree page={page} flow={flow} />}

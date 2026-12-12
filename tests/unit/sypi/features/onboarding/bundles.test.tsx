@@ -265,4 +265,35 @@ describe("onboarding bundles step", () => {
     ).toHaveLength(1);
     expect(m.frame()).toMatch(/Bundle 0 work[^\n]*\n[^\n]*tests[^\n]*…/u);
   });
+
+  it("keeps its keys from a Tab-focused button, and draws no card cursor while a button holds focus", async () => {
+    const source = inMemoryExtensions(
+      { "catalog:alpha": pkg("alpha") },
+      [],
+      [0, 1].map((n) => ({
+        id: `b${n}`,
+        title: `Bundle ${n}`,
+        icon: "code",
+        description: `Bundle ${n} work: git, editing, tests, review, refactors, docs and many more words that keep going to the zenith`,
+        plugins: ["alpha"],
+      })),
+    );
+    const m = await mountOnboarding(freshRoot("[onboarding]\n"), undefined, undefined, source, {
+      columns: 120,
+      rows: 40,
+    });
+    await toBundles(m);
+    const zenith = () => m.frame().match(/^.*zenith.*$/gmu) ?? [];
+    expect(zenith()).toHaveLength(1);
+    // Tab puts focus on a footer button: the card under the cursor stops looking focused.
+    await m.keys("{Tab}");
+    expect(zenith()).toEqual([]);
+    // Down from the button still moves the cursor, and the cursor shows again on the next card.
+    await m.keys("{ArrowDown}");
+    expect(m.frame()).toMatch(/Bundle 0 work[^\n]*\n[^\n]*tests[^\n]*…/u);
+    expect(zenith()).toHaveLength(1);
+    // S from a button skips the step as it does from the cards.
+    await m.keys("{Tab}s");
+    expect(m.frame()).not.toContain("Bundle 1 work");
+  });
 });

@@ -13,12 +13,15 @@ export function BundlesStep({
   page,
   available,
   compact,
+  focus,
 }: {
   readonly page: OnboardingPage;
   /** Columns the cards may use. */
   readonly available: number;
   /** A short screen: one row per card. */
   readonly compact: boolean;
+  /** The keys reach the grid, so it draws its cursor; a focused button takes the cue instead. */
+  readonly focus: boolean;
 }): ReactElement {
   const { bundles } = page;
   const { review, outcome, busy } = useStore(bundles.state, (s) => s);
@@ -32,7 +35,7 @@ export function BundlesStep({
   return (
     <>
       {outcome !== undefined && <BundleOutcomeNote outcome={outcome} />}
-      <BundleGrid bundles={bundles} available={available} focus compact={compact} />
+      <BundleGrid bundles={bundles} available={available} focus={focus} compact={compact} />
     </>
   );
 }
