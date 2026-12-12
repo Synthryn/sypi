@@ -68,7 +68,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2ca1617982f7b76732daf8e4ceac96f1d0256e1e/plugins/subagents",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e6bc702d91cfdd41235db26ca48017e500b7f15d/plugins/subagents",
       "manifestSha256": "sha256:c1b7d017519aa05386ac77fa0353f4fe08e32b483bec837ca55a774c38dd77e4",
       "artifactSha256": "sha256:92f8e137d72d536acfd69e179eb65fc5253302d1266ba15f29b77529dd0801f7"
     },
