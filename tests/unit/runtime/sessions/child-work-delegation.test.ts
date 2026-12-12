@@ -274,7 +274,11 @@ test("least-used counts a busy account's children from another turn of the sessi
   });
   try {
     // A detached child of the first turn keeps acct-1 busy after that turn ends.
-    await f.children.start({ ...f.start("a"), model: "cheap", detached: true }, caller, () => {});
+    const busy = await f.children.start(
+      { ...f.start("a"), model: "cheap", detached: true },
+      caller,
+      () => {},
+    );
     f.children.stop(f.parent.execution.runId, true);
     const later = await laterAdmission(f);
     await f.children.start(
@@ -288,6 +292,15 @@ test("least-used counts a busy account's children from another turn of the sessi
       caller,
       () => {},
     );
+    // join() leaves detached children running; the journal must outlive the one this test held.
+    hold.resolve();
+    const ended = await f.children.awaitChild(
+      later.execution.runId,
+      busy.child.execution.runId,
+      caller,
+      new AbortController().signal,
+    );
+    expect(ended.outcome).toBe("completed");
     await f.children.join(later.execution.runId);
     expect(seen).toEqual(["acct-1", "acct-2"]);
   } finally {
