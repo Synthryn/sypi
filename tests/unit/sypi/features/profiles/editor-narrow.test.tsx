@@ -57,3 +57,36 @@ describe("profile editor action buttons on a phone", () => {
     }
   });
 });
+
+type OpenReply = Awaited<ReturnType<ReturnType<typeof testAdmin>["editor"]["open"]>>;
+const NO_PROFILES = "The runtime holds no profiles.";
+const REFUSAL = "the runtime refused to open it";
+
+/** Runtime profiles listed, but the selected one's draft never opens: held for good, or refused. */
+function undrafted(refuse: boolean) {
+  const base = testAdmin();
+  return {
+    ...base,
+    editor: {
+      ...base.editor,
+      open: async (): Promise<OpenReply> =>
+        refuse ? { ok: false, reason: REFUSAL } : new Promise<OpenReply>(() => undefined),
+    },
+  } as typeof base;
+}
+
+describe("profile editor detail with profiles listed", () => {
+  it.each([
+    ["still opening", false],
+    ["refused", true],
+  ])("never says the runtime holds no profiles while the draft is %s", async (_, refuse) => {
+    const m = await mountProfiles(undrafted(refuse), { columns: 45, rows: 60 });
+    await m.actions.run("profile.pick");
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Alpha");
+      expect(m.frame().includes(REFUSAL)).toBe(refuse);
+    });
+    expect(m.frame()).not.toContain(NO_PROFILES);
+  });
+});

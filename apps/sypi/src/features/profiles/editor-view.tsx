@@ -296,7 +296,10 @@ export function RuntimeProfilesView({
           <PreviewPanel page={page} preview={state.preview} />
         ) : (
           <div className={`flex flex-col flex-1 min-h-0 ${pad}`} onWheel={onWheel}>
-            {draft === undefined && <span className="text-subtle">{text.noProfiles}</span>}
+            {/* A listed profile whose draft is opening or refused is not "no profiles": the notice explains. */}
+            {draft === undefined && state.profiles.length === 0 && (
+              <span className="text-subtle">{text.noProfiles}</span>
+            )}
             <Frame className="flex-1 min-h-0">
               <div
                 className="flex flex-col flex-1 min-h-0"
