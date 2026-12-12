@@ -132,21 +132,16 @@ export default [
         await app.waitFor(/runtime[^\n]*idle/u);
       });
       if (!wide) return;
-      await t.step(
-        "clicking the theme segment opens nothing (it is a label, not a control)",
-        async () => {
-          await app.expectStable(undefined, { ms: 300 });
-          await app.click(/Synthryn/u); // no id to click: it has no action
-          await app.expectStable(undefined, { ms: 300 });
-          const after = await app.screen();
-          expect(
-            /Synthryn/u.test(after.text[status.row] ?? ""),
-            "the status line lost its theme segment",
-          );
-          expect((await app.find("╭")).length === 0, "a menu or dialog opened");
-          expect(/Message SyPi/u.test(after.text.join("\n")), "the composer went away");
-        },
-      );
+      // df2998fd9 made the theme segment a control: it opens the theme picker.
+      await t.step("clicking the theme segment opens the theme picker; Esc returns", async () => {
+        await app.clickId("statusline-theme.set");
+        await app.waitFor("Search themes");
+        // The picker opens inside Settings: the first Esc backs out to Settings, the second closes it.
+        await app.press("Escape");
+        await app.waitFor("Search settings");
+        await app.press("Escape");
+        await app.waitFor("Message SyPi");
+      });
     },
   },
   {
