@@ -135,13 +135,11 @@ export function modelsFeature(deps: {
       });
       const undoPick = actions.provide({
         id: MODEL_PICK,
-        title: "Choose model",
         slash: ["model"],
         run: (query) => picker.open(undefined, query?.trim()),
       });
       const undoPreset = actions.provide({
         id: MODEL_PRESET,
-        title: "Switch model preset",
         // A name switches at once; none opens the model page, whose Presets list is the way to pick.
         run: (name) =>
           name?.trim() ? picker.applyPreset(name.trim()) : picker.open(undefined, ""),
@@ -153,17 +151,14 @@ export function modelsFeature(deps: {
       });
       const undoCycle = actions.provide({
         id: MODEL_CYCLE,
-        title: "Next model",
         run: () => picker.cycle(1),
       });
       const undoCycleBack = actions.provide({
         id: MODEL_CYCLE_BACK,
-        title: "Previous model",
         run: () => picker.cycle(-1),
       });
       const undoRole = actions.provide({
         id: MODEL_ROLE_PICK,
-        title: "Choose model for a role",
         palette: false,
         run: (id) =>
           (MODEL_ROLES as readonly string[]).includes(id ?? "")
@@ -172,7 +167,6 @@ export function modelsFeature(deps: {
       });
       const undoLogin = actions.provide({
         id: PROVIDER_LOGIN,
-        title: "Sign in to a provider",
         slash: ["login"],
         run: () => login.open(),
       });
@@ -183,7 +177,6 @@ export function modelsFeature(deps: {
       });
       const undoLevels = actions.provide({
         id: MODEL_LEVELS,
-        title: "Reasoning levels",
         run: () => picker.openLevels(),
       });
       const undoDetect = actions.provide({
@@ -201,7 +194,6 @@ export function modelsFeature(deps: {
       // /logout opens the sign-in sheet, whose first group is the accounts signed in to.
       const undoLogout = actions.provide({
         id: SESSION_LOGOUT,
-        title: "Sign out",
         run: () => login.open(),
       });
       return () => {
