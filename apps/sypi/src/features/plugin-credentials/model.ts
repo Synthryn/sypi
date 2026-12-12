@@ -31,7 +31,8 @@ export interface CredentialsState {
 
 export interface Credentials {
   readonly state: Store<CredentialsState>;
-  readonly refresh: () => Promise<void>;
+  /** Reads the list again; `notice` is shown once the read succeeds, so a pressed Refresh visibly answers. */
+  readonly refresh: (notice?: string) => Promise<void>;
   readonly open: () => Promise<void>;
   readonly close: () => void;
   /** The field of `reference` changed to `display` (secret characters drawn as the mask). */
@@ -67,7 +68,7 @@ export function createCredentials(
         .references.map((row) => (row.reference === reference ? { ...row, stored } : row)),
     });
   let requests = 0;
-  async function refresh(): Promise<void> {
+  async function refresh(notice?: string): Promise<void> {
     const mine = ++requests;
     patch({ status: "loading", error: undefined });
     const listing = await source.list();
@@ -110,6 +111,7 @@ export function createCredentials(
       status: refused === undefined ? "ready" : "failed",
       references: references.toSorted((a, b) => a.reference.localeCompare(b.reference)),
       error: refused !== undefined && !refused.ok ? refused.reason : undefined,
+      ...(notice !== undefined && refused === undefined ? { notice } : {}),
     });
   }
   const run = async (

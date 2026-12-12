@@ -106,7 +106,12 @@ export function PluginCredentials({
           </span>
         )}
         <div className="flex-1" />
-        {!empty && <Btn label={labels.refreshLabel} onClick={() => void credentials.refresh()} />}
+        {!empty && (
+          <Btn
+            label={labels.refreshLabel}
+            onClick={() => void credentials.refresh(labels.refreshed)}
+          />
+        )}
       </Row>
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.error !== undefined && (
@@ -121,7 +126,7 @@ export function PluginCredentials({
           text={labels.emptyHint}
           action={{
             label: labels.refreshLabel,
-            run: () => void credentials.refresh(),
+            run: () => void credentials.refresh(labels.refreshed),
           }}
         />
       )}

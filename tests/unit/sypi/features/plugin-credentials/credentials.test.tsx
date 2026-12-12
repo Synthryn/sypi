@@ -172,6 +172,18 @@ describe("plugin tokens", () => {
     expect(refused.view.frame()).toContain("does not keep plugin tokens");
   });
 
+  it("answers a pressed Refresh with a short notice, from the empty card and from the list", async () => {
+    const empty = await mount(inMemoryDestinations());
+    expect(empty.view.frame()).not.toContain("Up to date");
+    await press(empty, /^Refresh$/u);
+    expect(empty.view.frame()).toContain("Up to date");
+    await unmount?.();
+    const listed = await mount(await withDestination());
+    expect(listed.view.frame()).not.toContain("Up to date");
+    await press(listed, /^Refresh$/u);
+    expect(listed.view.frame()).toContain("Up to date");
+  });
+
   it("takes its mask, scheme and wording from the settings", async () => {
     const m = await mount(await withDestination(), {
       pluginCredentials: { maskGlyph: "*", defaultScheme: "Bearer", saveLabel: "Keep it" },

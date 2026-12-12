@@ -36,6 +36,7 @@ const labels = labelSettings("pluginCredentials", "Plugin tokens", {
     "Switches how the token is sent; {scheme} is token, Bearer, Bot, Token token=, plain (the bare token as the authorization value), X-API-Key (the bare token in an X-API-Key header), X-Subscription-Token (the bare token in that header, Brave Search) or basic.",
   ],
   closeLabel: ["Close button", "Close", "Closes the sheet."],
+  refreshed: ["Refreshed text", "Up to date", "Shown after Refresh read the list again."],
   saved: ["Saved text", "Token saved", "Shown after a token was stored."],
   cleared: ["Cleared text", "Token cleared", "Shown after a token was deleted."],
   failed: ["Failure text", "{reason}", "Shown when the runtime refuses; {reason} is its words."],
