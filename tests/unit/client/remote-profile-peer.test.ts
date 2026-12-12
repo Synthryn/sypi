@@ -7,6 +7,7 @@ import {
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
 import { privateRuntimeQueue } from "../../../packages/client/src/remote-profile-peer/queue-wire.ts";
+import { StaleProfileReply } from "../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import type { PrivateLocalConnection } from "../../../packages/client/src/local-connection.ts";
 
 const view = (profileId: string, name: string, revision: string): ControlObject => ({
@@ -480,6 +481,17 @@ it.each([
     await read;
   },
 );
+
+it("a discard issued while a plugin order read is in flight makes that read stale", async () => {
+  const f = savedReaderHarness();
+  const read = f.peer.getPluginExecutionOrder?.("layout");
+  const discarded = f.peer.discardDraft?.("layout");
+  // The read settles before the discard is answered: only the discard's issue can make it stale.
+  f.request(0).reply(orderRead("draft:read"));
+  await expect(read).rejects.toBeInstanceOf(StaleProfileReply);
+  f.request(1).reply({ ...view("layout", "Original", "saved:1"), discarded: true });
+  await expect(discarded).resolves.toBe(true);
+});
 
 it("an editor open issued while an export is in flight makes that export stale", async () => {
   const f = savedReaderHarness();
