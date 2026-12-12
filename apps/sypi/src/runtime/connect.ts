@@ -64,6 +64,7 @@ import {
   type RuntimePolicy,
   type RuntimeSession,
 } from "./connect-shared.ts";
+import { approvalDescriber } from "./describe-approvals.ts";
 export type { RuntimePolicy, RuntimeSession };
 
 /**
@@ -93,7 +94,7 @@ export async function connectRuntime(
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
     let pending: PrivateRuntimeApproval | undefined;
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
-    const asked = new Set<string>();
+    const approvals = approvalDescriber(() => resync());
     const commandPatternCache = new Map<string, CommandOffered>();
     let followedQueue: RuntimeClientSnapshot["queue"];
     const feed = (snapshot: RuntimeClientSnapshot): void => {
@@ -107,7 +108,7 @@ export async function connectRuntime(
       if (snapshot.queue !== followedQueue) queue.follow((followedQueue = snapshot.queue));
       adapter.ingest({
         ...snapshot,
-        projection: describedOnly(snapshot.projection, details, asked),
+        projection: describedOnly(snapshot.projection, details, approvals.asked),
         activity: session.activity,
         approvalDetails: details,
         // The user's own `!` commands wait in a control history, outside the projection.
@@ -115,12 +116,8 @@ export async function connectRuntime(
           pendingCommand === undefined || inProjection ? undefined : pendingCommand.approvalId,
         ),
       });
-      // A waiting approval the last read did not describe: read once more to learn what it asks.
-      for (const waiting of snapshot.projection.waitingApprovals) {
-        if (details[waiting.approvalId] !== undefined || asked.has(waiting.approvalId)) continue;
-        asked.add(waiting.approvalId);
-        void resync();
-      }
+      // A waiting approval the last read did not describe: read again until one does.
+      approvals.see(snapshot.projection.waitingApprovals, (id) => details[id] !== undefined);
     };
     const session = createClientSession(
       feed,
@@ -376,6 +373,7 @@ export async function connectRuntime(
           const retired = await createExitPeer(connection).retire();
           if (retired.status === "busy") return { ok: false, reason: retired.reason };
           stopListening();
+          approvals.stop();
           consent.dispose();
           await plugins?.close();
           stopOnDisconnect?.();
@@ -387,6 +385,7 @@ export async function connectRuntime(
       },
       close: () => {
         stopListening();
+        approvals.stop();
         consent.dispose();
         void plugins?.close();
         stopOnDisconnect?.();
