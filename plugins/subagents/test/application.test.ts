@@ -1091,3 +1091,66 @@ it("applying a child that does not exist is a plain tool error and the session g
     await f.close();
   }
 }, 20000);
+
+const detachedDelegation = {
+  delegation: "balanced",
+  structured: true,
+  maxBackground: 1,
+  maxDetached: 1,
+  revive: true,
+  directorMode: false,
+  allowedModels: [],
+  maxEffort: "medium",
+  isolatedCommands: "deny",
+  isolationBackend: "git-worktree",
+  ovnfsPath: "",
+  roleDirs: [],
+};
+const collectRejection = (error: unknown) => void unhandled.push(error);
+const unhandled: unknown[] = [];
+
+it("closing the runtime stops a running detached worker and records how it ended", async () => {
+  const f = await fixture(true, false, false, false, false, false, {
+    role: "review",
+    task: "Detached task",
+    detached: true,
+  });
+  unhandled.length = 0;
+  process.on("unhandledRejection", collectRejection);
+  try {
+    await f.rpc("client.runtime.policy.set", {
+      resumeJitterSeconds: 15,
+      redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
+      childWork: {
+        worktreeBase: "",
+        branchPrefix: "sypi/child-",
+        keepWorktrees: false,
+        isolation: false,
+        autoApply: false,
+        maxRuntimeSeconds: 0,
+      },
+      childDelegation: detachedDelegation,
+    });
+    const turn = await f.submit("Use child model tool");
+    await f.started.promise;
+    // The parent turn ends on its own; the detached worker is still waiting on its provider.
+    expect(await turn.terminal).toMatchObject({ params: { status: "completed" } });
+    await f.restart();
+    expect(f.aborted).toBe(1);
+    // A worker the old runtime let run on would finish now, against a closed journal.
+    f.release.resolve();
+    await new Promise((done) => setTimeout(done, 200));
+    expect(unhandled).toEqual([]);
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children).toEqual([
+      expect.objectContaining({
+        lifecycle: "terminal",
+        outcome: "interrupted",
+        retirement: "quiescent",
+      }),
+    ]);
+  } finally {
+    process.off("unhandledRejection", collectRejection);
+    await f.close();
+  }
+}, 30000);

@@ -1,7 +1,13 @@
 import { expect, test, vi } from "vitest";
 import type { ChildWorkSnapshot } from "../../../../packages/protocol/src/child-work-contract.ts";
 import { DEFAULT_CHILD_DELEGATION } from "../../../../packages/runtime/src/service/application/child-delegation-policy.ts";
-import type { ChildExecutionOutcome } from "../../../../packages/runtime/src/sessions/child-work.ts";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import {
+  CHILD_STOP_BUDGET_MS,
+  type ChildExecutionOutcome,
+} from "../../../../packages/runtime/src/sessions/child-work.ts";
 import { caller, fixture, gate, laterTurn, response } from "./child-work.fixture.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
@@ -293,5 +299,112 @@ test("an awaited revive ends with its caller's turn and is not delivered again; 
     await vi.waitFor(() => expect(delivered).toHaveLength(1));
   } finally {
     await f.close();
+  }
+});
+
+test("closing stops awaited and detached children at once and records them interrupted", async () => {
+  let running = 0;
+  const f = await fixture({
+    settings: settings(),
+    execute: async (_admitted, _role, signal) => {
+      running++;
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+      return interrupted;
+    },
+  });
+  try {
+    const worker = await f.children.start(detached(f), caller, () => {});
+    const awaited = await f.children.start(f.start("awaited"), caller, () => {});
+    await vi.waitFor(() => expect(running).toBe(2));
+    const began = performance.now();
+    await f.children.stopAll();
+    // Children that honour their stop must not make quitting wait anywhere near the budget.
+    expect(performance.now() - began).toBeLessThan(CHILD_STOP_BUDGET_MS / 5);
+    const stored = await f.journal.children.read(f.parent.execution.runId);
+    for (const id of [worker.child.execution.runId, awaited.child.execution.runId])
+      expect(stored.find((item) => item.child.execution.runId === id)).toMatchObject({
+        lifecycle: "terminal",
+        outcome: "interrupted",
+        retirement: "quiescent",
+      });
+  } finally {
+    await f.close();
+  }
+});
+
+test("a child that ignores its stop cannot hold closing past the budget and is recovered as unknown", async () => {
+  const release = gate<void>();
+  const started = gate<void>();
+  const f = await fixture({
+    settings: settings(),
+    execute: async () => {
+      started.resolve();
+      await release.promise;
+      return interrupted;
+    },
+  });
+  try {
+    const worker = await f.children.start(detached(f), caller, () => {});
+    await started.promise;
+    const began = performance.now();
+    await f.children.stopAll(300);
+    const took = performance.now() - began;
+    expect(took).toBeGreaterThanOrEqual(290);
+    expect(took).toBeLessThan(3_000);
+    await f.journal.close();
+    // The stuck child finishes after its journal closed; that must not surface as an unhandled rejection.
+    release.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const reopened = await openJournal(join(f.directory, "journal.sqlite"));
+    try {
+      expect(await reopened.children.read(f.parent.execution.runId)).toEqual([
+        expect.objectContaining({
+          child: expect.objectContaining({
+            execution: expect.objectContaining({ runId: worker.child.execution.runId }),
+          }),
+          lifecycle: "terminal",
+          outcome: "unknown",
+          retirement: "unknown",
+        }),
+      ]);
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    release.resolve();
+    rmSync(f.directory, { recursive: true, force: true });
+    rmSync(`${f.directory}-worktrees`, { recursive: true, force: true });
+  }
+});
+
+const unhandled: unknown[] = [];
+const collect = (error: unknown) => void unhandled.push(error);
+
+test("a detached child whose last journal write fails does not raise an unhandled rejection", async () => {
+  const release = gate<void>();
+  const started = gate<void>();
+  const f = await fixture({
+    settings: settings(),
+    execute: async () => {
+      started.resolve();
+      await release.promise;
+      return done;
+    },
+  });
+  unhandled.length = 0;
+  process.on("unhandledRejection", collect);
+  try {
+    // Nobody joins a detached child, so a failure recording its end has no one to report to.
+    await f.children.start(detached(f), caller, () => {});
+    await started.promise;
+    await f.journal.close();
+    release.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", collect);
+    release.resolve();
+    rmSync(f.directory, { recursive: true, force: true });
+    rmSync(`${f.directory}-worktrees`, { recursive: true, force: true });
   }
 });

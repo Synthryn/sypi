@@ -30,6 +30,8 @@ import type {
   ChildWorkOwnerOptions,
   Family,
 } from "./child-work-types.ts";
+/** How long closing the runtime waits for stopped children to record their end; later ones are recovered as unknown. */
+export const CHILD_STOP_BUDGET_MS = 5_000;
 /** Finished children kept per runtime for revival or a late question, oldest first out. */
 const RETAINED_MAX = 32;
 
@@ -499,6 +501,21 @@ export class RuntimeChildWork {
   stopSession(sessionId: string): void {
     for (const [runId, family] of this.families)
       if (family.parent.admission.scope.identity.sessionId === sessionId) this.stop(runId);
+  }
+  /**
+   * Closing the runtime: stops every child of every run, detached and kept ones included, and waits
+   * up to `budgetMs` for them to record how they ended. A child that ignores its stop is left to
+   * the next start's recovery, so closing never hangs on it.
+   */
+  async stopAll(budgetMs = CHILD_STOP_BUDGET_MS): Promise<void> {
+    for (const runId of this.families.keys()) this.stop(runId);
+    const settled = Promise.allSettled([...this.everyChild()].map((entry) => entry.done.promise));
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, budgetMs);
+    });
+    await Promise.race([settled, expired]);
+    clearTimeout(timer);
   }
   /** Detached children of every run that have not finished: the ones the user's cap counts. */
   private *everyChild(): Iterable<ChildEntry> {

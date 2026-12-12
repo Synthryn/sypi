@@ -174,6 +174,8 @@ export async function startChild(
     resolveDone = resolve;
     rejectDone = reject;
   });
+  // Nobody may join a detached child, and its last journal write can fail once the runtime closes.
+  promise.catch(() => {});
   const entry: ChildEntry = {
     snapshot,
     admitted,

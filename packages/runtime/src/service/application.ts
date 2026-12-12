@@ -179,6 +179,8 @@ export async function startPrivateRuntimeApplication(
       await step(() => ctx.updateIdle());
       await step(() => ctx.runTools.jobs.cancelAll());
       for (const consent of ctx.consentPrompts.keys()) await step(() => consent.abort());
+      // Before the journal closes, so stopped children record their end instead of failing to.
+      await step(() => ctx.childWork.stopAll());
       await step(() => ctx.accounts.auth.close());
       await step(() => ctx.usage.close());
       await step(() => ctx.accounts.closeAgents());
