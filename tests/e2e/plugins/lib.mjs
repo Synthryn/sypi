@@ -78,15 +78,44 @@ export async function connect(state, { approve = true } = {}) {
   const identity = replayEventProjection(new TextEncoder().encode(opened.frame), []).projection
     .identity;
   const plugins = createPluginClient(connection, portableContributionMode);
-  const subscribe = () =>
-    plugins.subscribeContributions(
-      { attachmentId: "qualify", identity, afterCursor: "0" },
-      () => {},
-      (error) => {
-        if (!String(error).includes("requires repair")) throw error;
-        void subscribe();
-      },
-    );
+  // Every profile save asks for a repair: read the registry again, as the app's plugin settle does.
+  // Once closed nothing is read again; a read that fails for any other reason while open is kept
+  // and reported by close(), never dropped.
+  let closed = false;
+  let generation = 0;
+  let unsubscribe;
+  const lost = [];
+  const subscribe = async () => {
+    const mine = ++generation;
+    await unsubscribe?.().catch(() => undefined);
+    unsubscribe = undefined;
+    for (let delayMs = 250, reads = 1; ; delayMs = Math.min(delayMs * 2, 4000), reads++) {
+      if (closed || mine !== generation) return;
+      try {
+        const stop = await plugins.subscribeContributions(
+          { attachmentId: "qualify", identity, afterCursor: "0" },
+          () => {},
+          (error) => {
+            if (closed || mine !== generation) return;
+            if (String(error).includes("requires repair")) repair();
+            else keep(error);
+          },
+        );
+        if (closed || mine !== generation) await stop().catch(() => undefined);
+        else unsubscribe = stop;
+        return;
+      } catch (error) {
+        if (closed || mine !== generation) return;
+        // The registry moved under every read: the save that moved it settles, so read again later.
+        if (!String(error).includes("kept changing") || reads >= 6) throw error;
+        await sleep(delayMs);
+      }
+    }
+  };
+  const keep = (error) => {
+    if (!closed) lost.push(error);
+  };
+  const repair = () => void subscribe().catch(keep);
   await subscribe();
   return {
     connection,
@@ -96,6 +125,12 @@ export async function connect(state, { approve = true } = {}) {
     approvals,
     profileId: opened.profile.id,
     parseRpcEnvelope,
+    /** Closes the connection; resolves to the subscription reads that failed while it was open. */
+    async close() {
+      closed = true;
+      await connection.close?.()?.catch?.(() => undefined);
+      return lost;
+    },
   };
 }
 
@@ -109,9 +144,10 @@ export async function startHome({ args = [], approve = false, scripts, modelEnv 
   const osHome = `${root}-os`;
   const run = await withProcessEnv(osEnv(osHome), () => startRuntime(root, args));
   const stops = [() => run.stop()];
+  let closing;
   try {
     const client = await connect(run.state, { approve });
-    stops.unshift(() => client.connection.close?.());
+    stops.unshift(() => (closing = client.close()));
     let model;
     if (scripts !== undefined) {
       // Another run can take a port between the probe and the listen: probe again until the model is up.
@@ -156,6 +192,9 @@ export async function startHome({ args = [], approve = false, scripts, modelEnv 
         spawnSync("chmod", ["-R", "u+w", root]);
         rmSync(root, { recursive: true, force: true });
         removeOsHome(osHome);
+        const lost = await closing;
+        if (lost.length > 0)
+          throw new AggregateError(lost, "the plugin subscription failed while connected");
       },
     };
   } catch (error) {

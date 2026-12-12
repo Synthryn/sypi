@@ -165,6 +165,7 @@ export async function packedPluginDir(id) {
  */
 export async function installPackedPlugins(state, ids, settings = {}) {
   const client = await connect(state, { approve: false });
+  let lost;
   try {
     for (const id of ids) {
       const dir = await packedPluginDir(id);
@@ -189,6 +190,8 @@ export async function installPackedPlugins(state, ids, settings = {}) {
     }
   } finally {
     // A failed review closed the connection already; its error, not this one, is the news.
-    await client.connection.close?.()?.catch?.(() => undefined);
+    lost = await client.close();
   }
+  if (lost.length > 0)
+    throw new AggregateError(lost, "the plugin subscription failed while connected");
 }
