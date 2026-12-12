@@ -78,3 +78,18 @@ it("keeps unsaved edits and refuses the package setting when the saved profile m
     draft: { dirty: true, instructions: "kept" },
   });
 });
+
+it("setting a package again replaces its earlier value rather than adding a second entry", async () => {
+  const client = await world();
+  const mine = await client();
+  expect(await mine.setPackage("profile", "o", "mine", '{"n":1}')).toMatchObject({ ok: true });
+  const set = await mine.setPackage("profile", "o", "mine", '{"n":2}');
+  expect(set.ok && set.draft.packages).toEqual([
+    { origin: "o", packageId: "mine", value: '{"n":2}' },
+  ]);
+  expect(await mine.save("profile")).toMatchObject({ ok: true });
+  const saved = await mine.savedPackages("profile");
+  expect(saved.ok && saved.packages).toEqual([
+    { origin: "o", packageId: "mine", value: '{"n":2}' },
+  ]);
+});
