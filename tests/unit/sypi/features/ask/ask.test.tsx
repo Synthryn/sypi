@@ -228,6 +228,11 @@ describe("question card settings", () => {
       expect(frame).toContain("sypi-goal");
       expect(frame).toContain("registry.example/goal");
       expect(frame).not.toContain("Submit");
+      // Words that fit give back the row the "More below" cue would take.
+      expect(frame).not.toContain("More below");
+      const rows = frame.split("\n");
+      const words = rows.findIndex((row) => row.includes("Allow another-package"));
+      expect(rows.findIndex((row) => /Deny.*Allow/u.test(row)) - words).toBe(3);
       // Typing for the composer right as the card appears answers nothing.
       await t.keys("x{Enter}");
       expect(t.control.answers).toEqual([]);
@@ -262,6 +267,7 @@ describe("question card settings", () => {
       expect(frame).toContain("Permission");
       expect(frame).toContain("Allow");
       expect(frame).not.toContain("detail-line-79");
+      expect(frame).toContain("More below");
       expect(frame.split("\n").filter((row) => row.trim() !== "").length).toBeLessThan(30);
     } finally {
       await t.view.unmount();
