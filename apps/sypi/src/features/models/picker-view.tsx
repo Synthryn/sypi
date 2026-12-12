@@ -194,13 +194,7 @@ export function PickerView({
       width={text.pickerWidth}
       detailsWidth={text.detailsWidth}
       sources={sources}
-      hints={
-        switching !== ""
-          ? switching
-          : listing.models.length > text.maxResults
-            ? fill(text.moreHint, { count: listing.models.length - text.maxResults })
-            : ""
-      }
+      hints={switching}
       onAction={(item, source) => {
         if (source.id === "roles") void picker.open(item.id as ModelRole);
         else if (source.id === "modeltier" && current !== undefined)

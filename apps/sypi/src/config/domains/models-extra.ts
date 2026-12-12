@@ -169,11 +169,6 @@ const EXTRA_TEXT = textTable(
       "Role entry",
       "Entry that chooses a role's model; {role} and {model} (or the unbound text).",
     ],
-    moreHint: [
-      "{count} more models: type to search",
-      "More-models hint",
-      "Shown under a list the picker cut; {count} is how many are left out.",
-    ],
     cycleNotice: ["Model: {model}", "Cycle notice", "Said after cycling to a model; {model}."],
     cycleNone: [
       "No other model to switch to.",

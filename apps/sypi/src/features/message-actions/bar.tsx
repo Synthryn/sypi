@@ -42,7 +42,7 @@ function shortLabel(item: ResolvedItem, ui: MessageActionsConfig, unpin: string)
 }
 
 /**
- * The row of small icon buttons under a message (each is named by its tooltip and accessible label). It is the context menu's own items, so each one does
+ * The row of small icon buttons under a message (each is named by its accessible label). It is the context menu's own items, so each one does
  * exactly what the menu item does, and a package's item can be added by id.
  */
 export function ActionBar({

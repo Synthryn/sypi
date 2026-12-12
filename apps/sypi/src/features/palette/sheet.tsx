@@ -12,6 +12,7 @@ import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
 import { clip } from "../../text/graphemes.ts";
+import { fill } from "../../text/template.ts";
 import { Icon } from "../../ui/icon.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -46,20 +47,30 @@ interface Result {
   readonly source: PaletteSource;
 }
 
-/** The entries of `sources` for `query`, in groups by title, at most `max` in all. */
+/** The id of the row that shows the next page; result keys always hold a colon. */
+const LOAD_MORE = "load-more";
+
+/** The entries of `sources` for `query`, in groups by title, at most `max` in all, and how many were left out. */
 function grouped(
   sources: readonly PaletteSource[],
   query: string,
   max: number,
-): readonly { readonly title: string; readonly results: readonly Result[] }[] {
+): {
+  readonly groups: readonly { readonly title: string; readonly results: readonly Result[] }[];
+  readonly left: number;
+} {
   const byTitle = new Map<string, Result[]>();
   const seen = new Set<string>();
   let count = 0;
+  let left = 0;
   for (const source of sources) {
     const found =
       typeof source.items === "function" ? source.items(query) : rank(source.items, query);
-    for (const item of found) {
-      if (count >= max) break;
+    for (const [index, item] of found.entries()) {
+      if (count >= max) {
+        left += found.length - index;
+        break;
+      }
       const title = item.group ?? source.title ?? "";
       const list = byTitle.get(title) ?? [];
       byTitle.set(title, list);
@@ -73,13 +84,14 @@ function grouped(
       count += 1;
     }
   }
-  return [...byTitle].map(([title, results]) => ({ title, results }));
+  return { groups: [...byTitle].map(([title, results]) => ({ title, results })), left };
 }
 
 /**
  * The searchable list sheet (command palette, model picker): the kit's sheet around a search field
  * with a search icon and rows that carry a command icon, the name, details and the shortcut as a
  * footnote. Enter runs the first entry; arrows move; Esc, the close icon or the scrim close it.
+ * A list longer than `maxResults` ends in a "Load more" row that adds the next page.
  */
 export function PaletteSheet({
   title,
@@ -98,6 +110,7 @@ export function PaletteSheet({
   readonly title: string;
   readonly placeholder: string;
   readonly sources: readonly PaletteSource[];
+  /** Entries a page shows; a new query starts again from one page. */
   readonly maxResults?: number;
   readonly emptyLabel: string;
   readonly hints?: string;
@@ -110,7 +123,7 @@ export function PaletteSheet({
   readonly onAction: (item: PaletteItem, source: PaletteSource) => void;
   readonly onClose: () => void;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const metrics = useMetrics();
   const narrow = useNarrow();
   const { rows, columns } = useRenderContext().viewport;
@@ -119,7 +132,10 @@ export function PaletteSheet({
   const room = (fullscreen ? columns : Math.min(width, columns - 2)) - SEARCH_CHROME;
   const aside = detailsWidth > 0 && !narrow;
   const [query, setQuery] = useState(initialQuery);
-  const groups = grouped(sources, query, maxResults);
+  const [pages, setPages] = useState({ query, count: 1 });
+  const shownPages = pages.query === query ? pages.count : 1;
+  const { groups, left } = grouped(sources, query, maxResults * shownPages);
+  const loadMore = fill(config.responsive.loadMoreLabel, { count: left });
   const results = groups.flatMap((group) => group.results);
   const run = (result: Result | undefined): void => {
     if (result === undefined || result.item.isDisabled === true) return;
@@ -213,7 +229,11 @@ export function PaletteSheet({
             shouldFocusOnHover
             className="flex flex-col overflow-y-auto"
             style={{ maxHeight: `${Math.max(4, rows - (narrow ? 9 : 16))}rem` }}
-            onAction={(key) => run(results.find((result) => result.key === String(key)))}
+            onAction={(key) =>
+              key === LOAD_MORE
+                ? setPages({ query, count: shownPages + 1 })
+                : run(results.find((result) => result.key === String(key)))
+            }
             renderEmptyState={() => <span className="px-2 text-subtle">{emptyLabel}</span>}
           >
             {groups.map((group) =>
@@ -227,6 +247,22 @@ export function PaletteSheet({
                   {group.results.map(row)}
                 </ListBoxSection>
               ),
+            )}
+            {left > 0 && (
+              <ListBoxItem
+                key={LOAD_MORE}
+                id={LOAD_MORE}
+                textValue={loadMore}
+                aria-label={loadMore}
+                data-testid="palette-load-more"
+                onHoverStart={() => typeAhead.release()}
+                className={`flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`}
+              >
+                <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
+                  <Icon name="more" />
+                </div>
+                <span className="flex-1 min-w-0 truncate">{loadMore}</span>
+              </ListBoxItem>
             )}
           </ListBox>
         </Autocomplete>
