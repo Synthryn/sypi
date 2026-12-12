@@ -1,6 +1,9 @@
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
-import type { ProfilePluginSettings } from "../../../../packages/runtime/src/profiles/plugin-packages.ts";
+import {
+  profilePluginSettings,
+  type ProfilePluginSettings,
+} from "../../../../packages/runtime/src/profiles/plugin-packages.ts";
 import type { PluginHostJson } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import { refreshDraft } from "./draft-refresh.ts";
 import { reread } from "./reread.ts";
@@ -59,8 +62,11 @@ export function peerProfileEditor(
       peer.getPluginConfigurationFollowSourceId(id),
     ),
   });
-  const draftOf = async (id: string): Promise<ProfileDraft> => {
-    const { sections } = peer.resolveDraft(id);
+  // Every edit, open and save reply carries the resolved draft, so it is read from the peer's cache
+  // rather than with another round trip.
+  const draftOf = (id: string): ProfileDraft => {
+    const resolved = peer.resolveDraft(id);
+    const { sections } = resolved;
     const references = sections.authReferences.values;
     const credential = references["credentialReference"];
     const model = references["modelReference"];
@@ -78,7 +84,7 @@ export function peerProfileEditor(
           ? { credential, model }
           : undefined,
       links: sources(id),
-      packages: ((await peer.getPluginSettings?.(id)) ?? []).map((entry) => ({
+      packages: profilePluginSettings(resolved).map((entry) => ({
         origin: entry.origin,
         packageId: entry.packageId,
         value: JSON.stringify(entry.value),
@@ -88,9 +94,7 @@ export function peerProfileEditor(
   const edit = async (id: string, work: () => Promise<unknown>): Promise<DraftResult> => {
     try {
       const bad = refusal(await work());
-      return bad === undefined
-        ? { ok: true, draft: await draftOf(id) }
-        : { ok: false, reason: bad };
+      return bad === undefined ? { ok: true, draft: draftOf(id) } : { ok: false, reason: bad };
     } catch (error) {
       return { ok: false, reason: reasonOf(error) };
     }
@@ -170,7 +174,7 @@ export function peerProfileEditor(
         return await reread(async () => {
           await peer.loadDraft(id);
           await peer.openProfileEditor(id);
-          return { ok: true, draft: await draftOf(id) } as const;
+          return { ok: true, draft: draftOf(id) } as const;
         });
       } catch (error) {
         return { ok: false, reason: reasonOf(error) };
@@ -221,16 +225,19 @@ export function peerProfileEditor(
         // runtime refuses the write. A draft without unsaved edits is re-read from the saved profile
         // and the write retried once; one holding edits keeps them and the refusal stands.
         const write = async (): Promise<unknown> => {
-          const current = await need(peer.getPluginSettings?.(id));
-          const next: ProfilePluginSettings[] = [
-            ...current.filter((entry) => entry.origin !== origin || entry.packageId !== packageId),
-            { origin, packageId, value: json },
-          ];
+          if (!peer.setPluginSettings) throw new Error(UNAVAILABLE);
+          // Opening returns the guard and the draft from one moment, so the merge needs no read of its own.
           await peer.openProfileEditor(id);
           const guard = peer.getProfileEditorState(id)?.guard;
           if (guard === null || guard === undefined)
             throw new Error("the profile is not open for editing");
-          return need(peer.setPluginSettings?.(id, next, guard));
+          const next: ProfilePluginSettings[] = [
+            ...profilePluginSettings(peer.resolveDraft(id)).filter(
+              (entry) => entry.origin !== origin || entry.packageId !== packageId,
+            ),
+            { origin, packageId, value: json },
+          ];
+          return peer.setPluginSettings(id, next, guard);
         };
         return write().catch(async (error: unknown) => {
           if (!reasonOf(error).includes("read back before editing") || peer.hasUnsavedChanges(id))
@@ -243,7 +250,7 @@ export function peerProfileEditor(
     async save(id) {
       try {
         const result = await peer.saveDraft(id);
-        if (result.status === "saved") return { ok: true, draft: await draftOf(id) };
+        if (result.status === "saved") return { ok: true, draft: draftOf(id) };
         return {
           ok: false,
           conflict: result.status === "conflict",
@@ -257,7 +264,7 @@ export function peerProfileEditor(
       try {
         await peer.discardDraft(id);
         await peer.loadDraft(id);
-        return { ok: true, draft: await draftOf(id) };
+        return { ok: true, draft: draftOf(id) };
       } catch (error) {
         return { ok: false, reason: reasonOf(error) };
       }

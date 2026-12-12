@@ -26,6 +26,7 @@ function peerSuperseding(superseded: number) {
         skills: section,
         instructions: section,
         context: section,
+        pluginConfiguration: section,
       },
     }),
     getDraftName: () => "Default",
