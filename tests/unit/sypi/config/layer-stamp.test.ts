@@ -51,6 +51,27 @@ describe("the layer stamp", () => {
     expect(after).toContain("added.toml");
   });
 
+  it("sees a file added in the same tick to the workspace folder beneath a settled parent", () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-stamp-"));
+    roots.push(root);
+    const parent = join(root, ".sypi");
+    const folder = join(root, "work", ".sypi");
+    mkdirSync(parent);
+    mkdirSync(folder, { recursive: true });
+    const old = Math.floor(Date.now() / 1000) - 10;
+    utimesSync(parent, old, old);
+    const tick = Math.floor(Date.now() / 1000);
+    utimesSync(folder, tick, tick);
+    const stamps = new LayerStamp();
+    const places = { home: join(root, "home"), workspace: join(root, "work"), parents: [parent] };
+    const before = stamps.stamp(places);
+    writeFileSync(join(folder, "added.toml"), "[labels]\ntitle = 'Added'\n");
+    utimesSync(folder, tick, tick);
+    const after = stamps.stamp(places);
+    expect(after).not.toBe(before);
+    expect(after).toContain("added.toml");
+  });
+
   it("stops listing a folder once its time is old enough to have caught every change", () => {
     const { folder, stamp, listings } = workspace();
     const settled = Math.floor(Date.now() / 1000) - 10;
