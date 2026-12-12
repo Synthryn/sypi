@@ -130,7 +130,19 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
       },
     );
     const review = await peer.reviewPlugin(artifact, digest);
-    expect(review.binding.manifest.requestedCapabilities).toEqual(["presentation.publish"]);
+    // Cells reach tools, agents and models (86128a3d7) and register jobs, so review shows each grant.
+    expect(review.binding.manifest.requestedCapabilities).toEqual([
+      "presentation.publish",
+      "job.register",
+      "tool.catalog",
+      "tool.nested",
+      "model.background",
+      "child.roles",
+      "child.start",
+      "child.await",
+      "child.status",
+      "child.cancel",
+    ]);
     expect((await peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
       state: "active",
     });
