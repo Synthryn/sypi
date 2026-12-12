@@ -267,13 +267,6 @@ describe("quitting", () => {
   });
 });
 
-const waitFor = async (t: Awaited<ReturnType<typeof mount>>, done: () => boolean) => {
-  for (let turn = 0; turn < 200 && !done(); turn += 1) {
-    await new Promise((tick) => setTimeout(tick, 5));
-    await t.settle();
-  }
-};
-
 describe("quitting while the runtime does not answer", () => {
   // A short wait keeps the tests fast; the setting is the only clock in play.
   const quick = { quit: { runtimeWaitMs: 200 } } as const;
@@ -281,8 +274,7 @@ describe("quitting while the runtime does not answer", () => {
   it("leaves when the runtime never says whether work runs", async () => {
     const t = await mount({ state: "silent" });
     t.config.set(configWith(quick));
-    void t.run("app.quit");
-    await waitFor(t, () => t.exits.length > 0);
+    await t.run("app.quit");
     expect(t.exits).toEqual(["exit"]);
     expect(t.log).toEqual([]);
   });
@@ -295,16 +287,17 @@ describe("quitting while the runtime does not answer", () => {
 
   it("leaves on a second quit while the first still waits, without waiting out the clock", async () => {
     const t = await mount({ state: "silent" });
-    void t.control.request();
+    t.config.set(configWith(quick));
+    const first = t.control.request();
     await t.control.request();
     expect(t.exits).toEqual(["exit"]);
+    await first;
   });
 
   it("says why when a remembered choice cannot be carried out, and stays", async () => {
     const t = await mount({ choice: "stop", hold: "forever" });
     t.config.set(configWith(quick));
-    void t.run("app.quit");
-    await waitFor(t, () => t.view.frame().includes("did not answer"));
+    await t.run("app.quit");
     expect(t.view.frame()).toContain("the runtime did not answer in 200 ms");
     expect(t.view.frame()).toContain("Quit with work running?");
     expect(t.exits).toEqual([]);
