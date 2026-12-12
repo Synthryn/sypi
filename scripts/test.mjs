@@ -568,6 +568,14 @@ async function stopProcessTree(child, graceMs) {
   };
 }
 
+// Report a refusal as soon as it happens: the retained group can hold the run open until the deadline.
+async function stopAndReport(child, budgetMs) {
+  const cleanup = await stopProcessTree(child, budgetMs);
+  if (cleanup.signalRefusal)
+    console.error(`selected-test: cleanup-refusal ${JSON.stringify(cleanup.signalRefusal)}`);
+  return cleanup;
+}
+
 async function runChild(command, args, { cwd, env, deadlineAt }) {
   const child = spawn(command, args, {
     cwd,
@@ -632,7 +640,7 @@ async function runChild(command, args, { cwd, env, deadlineAt }) {
   let forcedPipeClose = false;
   if (timedOut || interrupted) {
     const remaining = deadlineAt - performance.now() - 250;
-    cleanup = await stopProcessTree(
+    cleanup = await stopAndReport(
       child,
       interrupted ? Math.max(0, Math.min(2000, remaining)) : Math.max(0, remaining),
     );
@@ -653,7 +661,7 @@ async function runChild(command, args, { cwd, env, deadlineAt }) {
     }
   } else if (child.pid && process.platform !== "win32" && groupExists(child.pid)) {
     unexpectedDescendants = true;
-    cleanup = await stopProcessTree(child, Math.max(0, deadlineAt - performance.now() - 250));
+    cleanup = await stopAndReport(child, Math.max(0, deadlineAt - performance.now() - 250));
   } else {
     cleanup = {
       verified: process.platform !== "win32",
@@ -857,10 +865,6 @@ async function main() {
         deadlineAt,
       },
     );
-    if (child.cleanup.signalRefusal)
-      console.error(
-        `selected-test: cleanup-refusal ${JSON.stringify(child.cleanup.signalRefusal)}`,
-      );
     if (child.unsupportedEscape)
       fail(
         `unsupported process escape observed; timeout=${child.timedOut ? "yes" : "no"}; stdio=${child.stdioClosed ? "naturally-closed" : child.pipeHandlesClosed ? "forced-closed" : "open"}; cleanup=${cleanupSummary(child.cleanup)}; pids=${child.cleanup.escapedPids?.join(",") ?? "unknown"}`,

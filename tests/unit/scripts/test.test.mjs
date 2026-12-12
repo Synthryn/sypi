@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -31,6 +31,7 @@ function runHelper(
     helper = HELPER,
     cwd = ROOT,
     onCleanupRefusal,
+    interruptWhen,
   } = {},
 ) {
   return new Promise((resolve, reject) => {
@@ -40,6 +41,9 @@ function runHelper(
       env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
+    void interruptWhen?.then(
+      () => child.exitCode === null && child.signalCode === null && child.kill("SIGTERM"),
+    );
     let stdout = "";
     let stderr = "";
     let timedOut = false;
@@ -264,6 +268,35 @@ async function s00Fixture() {
   }
 }
 
+// Resolves when the test body reports, with its private token, that it reached the given point.
+async function bodyReached() {
+  const token = randomUUID();
+  let resolveReached;
+  const reached = new Promise((resolve) => (resolveReached = resolve));
+  const server = createServer((connection) => {
+    let received = "";
+    connection.setEncoding("utf8");
+    connection.on("data", (chunk) => (received += chunk));
+    connection.once("end", () => received === token && resolveReached());
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  return {
+    reached,
+    report: `connect(${address.port}, "127.0.0.1").end(${JSON.stringify(token)});`,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+// Interrupt only once the body recorded its child and that child runs: the deadline is a hang guard.
+function ownedChildRunning(peer, reached) {
+  return Promise.all([peer.connected, reached.reached]);
+}
+
 async function selfReleasingChild() {
   const server = createServer();
   await new Promise((resolve, reject) => {
@@ -274,9 +307,12 @@ async function selfReleasingChild() {
   assert.ok(address && typeof address === "object");
   let socket;
   let exitObserved = false;
+  let resolveConnected;
+  const connected = new Promise((resolve) => (resolveConnected = resolve));
   const closed = new Promise((resolve) =>
     server.once("connection", (connection) => {
       socket = connection;
+      resolveConnected();
       connection.once("close", () => {
         exitObserved = true;
         resolve();
@@ -285,6 +321,9 @@ async function selfReleasingChild() {
     }),
   );
   return {
+    // Resolves once the descendant runs, so a test can act on readiness instead of elapsed time.
+    connected,
+
     program: `const socket = require("node:net").connect(${address.port}, "127.0.0.1"); socket.on("error", () => process.exit(1)); socket.on("connect", () => setTimeout(() => process.exit(0), 5500));`,
     async cleanup(expectedChild) {
       if (expectedChild) {
@@ -1476,6 +1515,14 @@ function isAlive(pid) {
   }
 }
 
+function signalOwnedGroup(groupId) {
+  try {
+    process.kill(-groupId, "SIGKILL");
+  } catch (error) {
+    if (error?.code !== "ESRCH") throw error;
+  }
+}
+
 async function waitForProcessGroupExit(groupId, timeoutMs) {
   const deadline = performance.now() + timeoutMs;
   while (isAlive(-groupId)) {
@@ -1501,18 +1548,25 @@ void test(
     const preload = join(dir, "refuse-signal.mjs");
     const syntheticEscapedPid = 999_999_991;
     const syntheticEscapedPgid = 999_999_992;
-    const sourceFor = (peer, peerPidFile) =>
+    const sourceFor = (peer, peerPidFile, reached, settle) =>
       testSource(
-        `it("awaits its owned child", { timeout: 10000 }, async () => { const child = spawn(process.execPath, ["-e", ${JSON.stringify(peer.program)}], { stdio: "ignore" }); writeFileSync(${JSON.stringify(peerPidFile)}, String(child.pid)); await new Promise((resolve) => child.once("close", resolve)); });`,
+        `it("awaits its owned child", { timeout: 60000 }, async () => { const child = spawn(process.execPath, ["-e", ${JSON.stringify(peer.program)}], { stdio: "ignore" }); writeFileSync(${JSON.stringify(peerPidFile)}, String(child.pid)); ${reached.report} await ${settle}; });`,
+        `import { connect } from "node:net";`,
       );
 
     let refusedPeer;
+    const refusedReached = await bodyReached();
+    t.after(refusedReached.close);
     let refusedGroup;
     let refusedPeerCleaned = false;
     let refusalBodyError;
     try {
       refusedPeer = await selfReleasingChild();
-      writeFileSync(file, sourceFor(refusedPeer, childPidFile));
+      // The refused runner never settles on its own: the report must precede any owner release.
+      writeFileSync(
+        file,
+        sourceFor(refusedPeer, childPidFile, refusedReached, "new Promise(() => {})"),
+      );
       writeFileSync(
         preload,
         `import { writeFileSync } from "node:fs";
@@ -1565,21 +1619,21 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         .filter(Boolean)
         .join(" ");
       const refused = await runHelper(
-        ["--files", file, "--deadline-ms", "3500", ...preparedExternalArgs()],
+        ["--files", file, "--deadline-ms", "10000", ...preparedExternalArgs()],
         {
           env: { NODE_OPTIONS: nodeOptions },
-          timeoutMs: 10_000,
+          timeoutMs: 15_000,
+          interruptWhen: ownedChildRunning(refusedPeer, refusedReached),
           onCleanupRefusal(line) {
             const evidence = JSON.parse(line.slice("selected-test: cleanup-refusal ".length));
             const groupId = Number(evidence.ownedPgid);
             const groupIdValid = Number.isSafeInteger(groupId) && groupId > 0;
-            return {
-              evidence,
-              groupId,
-              groupIdValid,
-              groupLive: groupIdValid ? isAlive(-groupId) : null,
-              observedAt: performance.now(),
-            };
+            const groupLive = groupIdValid ? isAlive(-groupId) : null;
+            const observedAt = performance.now();
+            // The retained runner holds the helper open; release it once the receipt names it.
+            const attempts = JSON.parse(readFileSync(refusalFile, "utf8"));
+            if (groupLive && attempts[0]?.target === -groupId) signalOwnedGroup(groupId);
+            return { evidence, groupId, groupIdValid, groupLive, observedAt };
           },
         },
       );
@@ -1587,7 +1641,7 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
       assert.equal(refused.timedOut, false, refused.stderr);
       assert.notEqual(refused.code, 0, `${refused.stdout}\n${refused.stderr}`);
       assert.match(refused.stderr, /unsupported process escape observed/u);
-      assert.match(refused.stderr, /timeout=yes/u);
+      assert.match(refused.stderr, /timeout=no/u);
       assert.match(refused.stderr, /cleanup=process-group signal refused\/unknown\/incomplete/u);
       assert.ok(refused.stderr.includes(`pids=${syntheticEscapedPid}`), refused.stderr);
       assert.doesNotMatch(refused.stdout, /selected-test: passed /u);
@@ -1652,9 +1706,10 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         "runner group was not live at refusal report",
       );
 
+      signalOwnedGroup(refusedGroupId);
+      await waitForProcessGroupExit(refusedGroupId, 3_000);
       await refusedPeer.cleanup(true);
       refusedPeerCleaned = true;
-      await waitForProcessGroupExit(refusedGroupId, 3_000);
       assert.equal(evidence.status, "unknown", "later self-release upgraded refusal evidence");
     } catch (error) {
       refusalBodyError = error;
@@ -1679,6 +1734,7 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         attempts[1].target !== target
       )
         throw new Error("refusal receipt contains an unexpected signal attempt");
+      signalOwnedGroup(receiptGroup);
     } catch (error) {
       refusalCleanupErrors.push(
         new Error(`refusal identity unavailable or inconsistent: ${String(error)}`),
@@ -1727,21 +1783,31 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
     const controlFile = join(controlDir, "owned-control.test.ts");
     const controlChildPidFile = join(controlDir, "descendant.pid");
     let controlPeer;
+    const controlReached = await bodyReached();
+    t.after(controlReached.close);
     let controlPeerCleaned = false;
     let controlBodyError;
     try {
       controlPeer = await selfReleasingChild();
-      writeFileSync(controlFile, sourceFor(controlPeer, controlChildPidFile));
+      writeFileSync(
+        controlFile,
+        sourceFor(
+          controlPeer,
+          controlChildPidFile,
+          controlReached,
+          `new Promise((resolve) => child.once("close", resolve))`,
+        ),
+      );
       const control = await runHelper(
-        ["--files", controlFile, "--deadline-ms", "3500", ...preparedExternalArgs()],
-        { timeoutMs: 10_000 },
+        ["--files", controlFile, "--deadline-ms", "10000", ...preparedExternalArgs()],
+        { timeoutMs: 15_000, interruptWhen: ownedChildRunning(controlPeer, controlReached) },
       );
       recordNestedResult(controlDir, control);
       assert.equal(control.timedOut, false, control.stderr);
       assert.notEqual(control.code, 0, `${control.stdout}\n${control.stderr}`);
       assert.match(
         control.stderr,
-        /timed out after 3500ms.*cleanup=process group\/group-and-observed-descendants-stopped/u,
+        /interrupted by SIGTERM; cleanup=process group\/group-and-observed-descendants-stopped/u,
       );
       const descendantPid = Number(readFileSync(controlChildPidFile, "utf8"));
       assert.equal(
