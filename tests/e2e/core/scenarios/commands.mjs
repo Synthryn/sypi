@@ -5,6 +5,8 @@ import { sleep } from "../lib/session.mjs";
 
 const ALIASES_FILE = new URL("../../../../apps/sypi/src/actions/aliases.ts", import.meta.url);
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+/** A slash command as typed or offered: after a space, never inside a path such as the workspace's. */
+const typed = (name) => new RegExp(`(?:^|\\s)/${escape(name)}(?=\\s|$)`, "u");
 
 async function ready(t, opts) {
   const app = t.launch(opts);
@@ -69,20 +71,25 @@ export default [
       const absent = [];
       for (const [canonical, aliases] of Object.entries(aliasTable())) {
         // Commands that a package supplies are not core: skip them when the command itself is not offered.
+        // A quiet screen is no answer before the typing is drawn: wait for it, and for each clear to land.
         await app.type(`/${canonical}`);
+        await app.waitFor(typed(canonical));
         await app.expectStable(undefined, { ms: 250 });
         const offered = (await app.find(new RegExp(`/${escape(canonical)}\\b`, "u"))).length > 1;
         for (let i = 0; i <= canonical.length; i += 1) await app.press("Backspace");
+        await app.waitGone(typed(canonical));
         if (!offered) {
           absent.push(canonical);
           continue;
         }
         for (const alias of aliases) {
           await app.type(`/${alias}`);
+          await app.waitFor(typed(alias));
           await app.expectStable(undefined, { ms: 250 });
           const row = new RegExp(`/${escape(canonical)}\\b`, "u");
           if ((await app.find(row)).length === 0) missing.push(`/${alias} -> /${canonical}`);
           for (let i = 0; i <= alias.length; i += 1) await app.press("Backspace");
+          await app.waitGone(typed(alias));
         }
       }
       if (absent.length > 0)

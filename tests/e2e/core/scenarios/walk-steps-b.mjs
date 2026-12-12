@@ -52,9 +52,11 @@ export default [
             rows[0]?.includes(first),
             `first row is not ${first}:\n${rows.slice(0, 4).join("\n")}`,
           );
+          // Esc is a lone ESC: a Backspace read with it is Alt+Backspace, so wait for the menu to close first.
           await app.press("Esc");
-          for (let i = 0; i <= typed.length; i += 1) await app.press("Backspace");
           await app.waitGone(first);
+          for (let i = 0; i <= typed.length; i += 1) await app.press("Backspace");
+          await app.waitGone(`/${typed}`);
         });
       }
     },
