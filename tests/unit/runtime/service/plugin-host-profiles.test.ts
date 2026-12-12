@@ -89,6 +89,38 @@ it("a finished command holds no generation lease until its deadline", async () =
   });
 }, 30000);
 
+/** Ten times the slowest retire measured under load (about 2 s); reaching it means a host never retired. */
+const RETIRE_DEADLINE_MS = 20_000;
+
+/** Waits for the switch to start its host, then for every earlier host's process to finish retiring. */
+async function retirePrevious(
+  started: { mock: { calls: unknown[]; results: { value: unknown }[] } },
+  before: number,
+): Promise<void> {
+  await vi.waitFor(() => expect(started.mock.calls.length).toBeGreaterThan(before), {
+    timeout: RETIRE_DEADLINE_MS,
+  });
+  const hosts = await Promise.all(
+    started.mock.results.map(({ value }) => value as Promise<ProcessPluginHost>),
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(new Error(`an earlier plugin host did not retire within ${RETIRE_DEADLINE_MS} ms`)),
+      RETIRE_DEADLINE_MS,
+    );
+  });
+  try {
+    await Promise.race([
+      Promise.all(hosts.slice(0, -1).map(({ completed }) => completed)),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 it("new sessions keep one host per package and the plugin approvals of their profile", async () => {
   await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
     const stateDirectory = join(workspace, "..", "many-sessions");
@@ -138,8 +170,10 @@ it("new sessions keep one host per package and the plugin approvals of their pro
         })) as { result: { status: string; profile: { id: string } } };
         expect(copied.result.status).toBe("copied");
         current = copied.result.profile.id;
+        const before = started.mock.calls.length;
         await call("client.profile.select", { profileId: current, whileIdle: true });
-        await vi.waitFor(() => expect(instances()).toBe(1));
+        await retirePrevious(started, before);
+        expect(instances()).toBe(1);
       }
       expect(started.mock.calls.length).toBeGreaterThan(PLUGIN_HOST_MODEL_CAPACITY.instances);
       // The session at the end of the chain of copies can still use what the install approved.
