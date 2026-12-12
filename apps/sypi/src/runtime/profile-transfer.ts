@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import type { McpServerSetting } from "../../../../packages/runtime/src/mcp/settings.ts";
 import {
   previewExternalImport,
@@ -17,6 +18,7 @@ import type {
   ProfileTransferWarning,
 } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import type { CreateResult, ProfileSummary } from "./profile-editor.ts";
+import { reread } from "./reread.ts";
 
 export { unavailableTransfer } from "./profile-transfer-unavailable.ts";
 
@@ -99,6 +101,19 @@ export interface TransferSource {
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : "the runtime refused the request";
 
+/** Export is a pure read: an editor open of the same profile may supersede it, so it is read again. */
+async function exportRead(peer: Peer, profileId: string): Promise<ExportView> {
+  try {
+    return await reread(() => peer.exportProfile(profileId));
+  } catch (error) {
+    if (error instanceof StaleProfileReply)
+      throw new Error("the profile kept changing while it was exported; press Export again", {
+        cause: error,
+      });
+    throw error;
+  }
+}
+
 async function guarded<T>(work: () => Promise<T>): Promise<Reply<T>> {
   try {
     return { ok: true, value: await work() };
@@ -110,7 +125,7 @@ async function guarded<T>(work: () => Promise<T>): Promise<Reply<T>> {
 /** Profile transfer over the private peer; the outside file is read here, the profile is made there. */
 export function peerTransfer(peer: Peer, roots: ScanRoots = defaultRoots()): TransferSource {
   return {
-    exportPreview: (profileId) => guarded(() => peer.exportProfile(profileId)),
+    exportPreview: (profileId) => guarded(() => exportRead(peer, profileId)),
     scanSources: (folder) =>
       guarded(() => scanExternalSources(folder === undefined ? roots : folderRoots(folder, roots))),
     previewItems: (items) =>
