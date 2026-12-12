@@ -64,6 +64,10 @@ export function fixture() {
     return git(workspace, ["rev-parse", "HEAD"]);
   };
   git(workspace, ["init", "-q", "-b", "main"]);
+  // The plugin's own git runs (cherry-pick, revert) see the person's config, not this helper's
+  // variables; a repository identity keeps them from depending on the machine having one.
+  git(workspace, ["config", "user.name", "dana"]);
+  git(workspace, ["config", "user.email", "dana@example.test"]);
   const sha: Record<string, string> = {};
   sha["A"] = at(0, "alice", "Add a", { "a.txt": "one\ntwo\nthree\n" });
   git(workspace, ["branch", "clash"], "alice", 0);
