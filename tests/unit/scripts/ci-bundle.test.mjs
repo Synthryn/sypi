@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -212,21 +212,29 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     await writeFile(join(directory, path), content);
   }
   try {
+    await mkdir(join(directory, "scripts"));
+    await copyFile(
+      new URL("../../../scripts/test-inputs.mjs", import.meta.url),
+      join(directory, "scripts/test-inputs.mjs"),
+    );
     await file("node_modules/vitest/dist/index.js");
+    // pnpm layout: tar's dependencies sit beside tar in its store directory, not at the top.
+    const tarStore = "node_modules/.pnpm/tar@7.5.22/node_modules";
     for (const name of [
-      "yaml",
-      "eventsource-parser",
-      "tar",
-      "@isaacs/fs-minipass",
-      "chownr",
-      "minipass",
-      "minizlib",
-      "yallist",
+      "node_modules/yaml",
+      "node_modules/eventsource-parser",
+      `${tarStore}/tar`,
+      `${tarStore}/@isaacs/fs-minipass`,
+      `${tarStore}/chownr`,
+      `${tarStore}/minipass`,
+      `${tarStore}/minizlib`,
+      `${tarStore}/yallist`,
     ]) {
-      await file(`node_modules/${name}/index.js`);
-      await file(`node_modules/${name}/package.json`, "{}");
-      await file(`node_modules/${name}/unused.node`, "native");
+      await file(`${name}/index.js`);
+      await file(`${name}/package.json`, "{}");
+      await file(`${name}/unused.node`, "native");
     }
+    await symlink(join(directory, tarStore, "tar"), join(directory, "node_modules/tar"));
     const installed = "plugins/notifications/node_modules/sypi";
     await file(`${installed}/package.json`, "{}");
     for (const name of ["protocol", "host", "contributions"])
@@ -324,6 +332,12 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     assert.ok(inputs.some(({ id }) => id.endsWith("/subagents/dist/main.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/search-fetch/dist/main.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/lib.es2022.d.ts")));
+    assert.ok(inputs.some(({ id }) => id.endsWith(`/${tarStore}/tar/index.js`)));
+    assert.ok(inputs.some(({ id }) => id.endsWith(`/${tarStore}/@isaacs/fs-minipass/index.js`)));
+    assert.ok(inputs.some(({ id }) => id.endsWith(`/${tarStore}/yallist/index.js`)));
+    assert.ok(
+      !inputs.some(({ id }) => id.includes("/node_modules/tar/") && !id.includes("/.pnpm/")),
+    );
     assert.ok(inputs.some(({ id }) => id.endsWith("/.cache/catalog/sypi-search-fetch-0.1.0.tgz")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/reducer/dist/main.js")));
     assert.ok(

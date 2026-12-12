@@ -73,8 +73,9 @@ The portable panel reports current invocation status and results. The host queue
 
 ## Focused tests
 
-After building and packing this package, use the root canonical runner:
+After building and packing this package, write the prepared input list and use the root canonical runner:
 
 ```sh
+node scripts/test-inputs.mjs .cache/external-inputs.json --plugins
 node scripts/test.mjs --process-scope group --files plugins/subagents/test/application.test.ts --external-inputs .cache/external-inputs.json --deadline-ms 120000
 ```

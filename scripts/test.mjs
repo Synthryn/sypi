@@ -284,9 +284,7 @@ function inputCandidateStates(paths, deadlineAt) {
       if (left > right) return 1;
       return 0;
     });
-  if (repoPaths.length > 512) fail("candidate input closure exceeded 512 repository files");
   if (repoPaths.length === 0) return new Map();
-  const pathspecs = repoPaths.map((path) => `:(literal)${path}`);
   const attributes = gitOutput(
     "attributes",
     ["check-attr", "-z", "--stdin", "filter"],
@@ -303,17 +301,15 @@ function inputCandidateStates(paths, deadlineAt) {
   const tracked = new Set(
     gitOutput("tracked-inputs", ["ls-files", "-z"], deadlineAt).split("\0").filter(Boolean),
   );
+  // Whole-tree diffs, matched against the inputs below: a runtime boot imports hundreds of
+  // files, too many to pass to Git as pathspecs.
   const staged = new Set(
-    gitOutput(
-      "staged-inputs",
-      ["diff", "--cached", "--name-only", "-z", "--", ...pathspecs],
-      deadlineAt,
-    )
+    gitOutput("staged-inputs", ["diff", "--cached", "--name-only", "-z"], deadlineAt)
       .split("\0")
       .filter(Boolean),
   );
   const unstaged = new Set(
-    gitOutput("worktree-inputs", ["diff", "--name-only", "-z", "--", ...pathspecs], deadlineAt)
+    gitOutput("worktree-inputs", ["diff", "--name-only", "-z"], deadlineAt)
       .split("\0")
       .filter(Boolean),
   );

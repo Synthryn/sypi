@@ -493,6 +493,56 @@ void test("named native-tool route rejects staged candidate divergence before st
   }
 });
 
+void test("candidate states cover dirty imported inputs and ignore dirty files outside the closure", async () => {
+  const root = await s00Fixture();
+  const dir = "tests/unit/protocol";
+  const file = `${dir}/candidate-states.test.ts`;
+  const names = ["inside-staged", "inside-unstaged", "outside-staged", "outside-unstaged"];
+  try {
+    for (const name of [...names, "outside-split"])
+      writeFileSync(join(root, dir, `${name}.ts`), "export const value = 1;\n");
+    writeFileSync(
+      join(root, file),
+      testSource(
+        'it("reads both inside inputs",()=>{if(staged+unstaged!==4)throw new Error("stale input");});',
+        'import { value as staged } from "./inside-staged.ts"; import { value as unstaged } from "./inside-unstaged.ts";',
+      ),
+    );
+    gitIn(root, ["add", "--", dir]);
+    gitIn(root, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "base"]);
+    for (const name of [...names, "outside-split"])
+      writeFileSync(join(root, dir, `${name}.ts`), "export const value = 2;\n");
+    gitIn(root, [
+      "add",
+      "--",
+      `${dir}/inside-staged.ts`,
+      `${dir}/outside-staged.ts`,
+      `${dir}/outside-split.ts`,
+    ]);
+    // A split outside the closure would be refused if the whole-tree diffs were not intersected.
+    writeFileSync(join(root, dir, "outside-split.ts"), "export const value = 3;\n");
+
+    const result = await runHelper(["--files", file, "--deadline-ms", "20000"], {
+      helper: join(root, "scripts/test.mjs"),
+      cwd: root,
+      timeoutMs: 25000,
+    });
+    assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+    const receipt = result.stdout
+      .split("\n")
+      .find((line) => line.startsWith("selected-test: input-closure "));
+    const inputs = JSON.parse(receipt?.slice(receipt.indexOf(" inputs=") + 8) ?? "[]");
+    const states = new Map(inputs.map((item) => [relative(root, item.id), item.candidate]));
+    assert.equal(states.get(file), "head", receipt);
+    assert.equal(states.get(`${dir}/inside-staged.ts`), "staged", receipt);
+    assert.equal(states.get(`${dir}/inside-unstaged.ts`), "worktree", receipt);
+    for (const name of ["outside-staged", "outside-unstaged", "outside-split"])
+      assert.equal(states.has(`${dir}/${name}.ts`), false, receipt);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 void test("named native-tool route binds actual loader output to unchanged disk source", async () => {
   const root = await s00Fixture();
   const file = "tests/unit/protocol/loader-output.test.ts";
@@ -1178,6 +1228,33 @@ void test("requires reviewed external closure and fingerprints inner CommonJS in
     const unsupported = await runHelper(["--files", file, "--external-inputs", closure]);
     assert.notEqual(unsupported.code, 0);
     assert.match(unsupported.stderr, /native artifact requires a named direct runner/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("refuses a prepared closure over 5000 identities before running", async () => {
+  const dir = fixtureDirectory();
+  const file = join(dir, "capped.test.ts");
+  const marker = join(dir, "executed.marker");
+  const closure = join(dir, "external-inputs.json");
+  try {
+    writeFileSync(
+      file,
+      testSource(`it("runs", () => { writeFileSync(${JSON.stringify(marker)}, "ran"); });`),
+    );
+    const entry = (index) => ({ id: join(dir, `${index}.js`), sha256: "0".repeat(64) });
+    writeFileSync(
+      closure,
+      JSON.stringify(Array.from({ length: 5001 }, (_, index) => entry(index))),
+    );
+    const result = await runHelper(["--files", file, "--external-inputs", closure]);
+    assert.notEqual(result.code, 0);
+    assert.match(
+      result.stderr,
+      /prepared closure must contain between 1 and 5000 file identities/u,
+    );
+    assert.equal(existsSync(marker), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
