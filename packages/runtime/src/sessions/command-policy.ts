@@ -305,6 +305,22 @@ export function captureLimits(value: unknown): NormalizedLimits {
   return Object.freeze(limits as NormalizedLimits);
 }
 
+/**
+ * The real file an absolute executable path names. Distributions link common programs (merged-usr
+ * `/bin` -> `usr/bin`, `/bin/sh` -> `dash`), and the runner only starts canonical files, so a link is
+ * followed here and the program it reaches is what gets granted, asked about and run.
+ */
+export function canonicalExecutable(executable: string): string | { readonly why: string } {
+  let resolved: string;
+  try {
+    resolved = realpathSync(executable);
+  } catch {
+    return { why: `${executable} does not exist` };
+  }
+  if (!statSync(resolved).isFile()) return { why: `${executable} is not a file` };
+  return resolved;
+}
+
 export function captureGrants(value: unknown, workspaceRoot: string): readonly CapturedGrant[] {
   if (value === undefined) return Object.freeze([]);
   if (!Array.isArray(value) || value.length > MAX_COMMAND_GRANTS) {
@@ -324,11 +340,9 @@ export function captureGrants(value: unknown, workspaceRoot: string): readonly C
     ids.add(id);
     const executable = text(entry["executable"], "command executable", 8 * 1024);
     if (!isAbsolute(executable)) throw new TypeError("command executable must be absolute");
-    const resolvedExecutable = realpathSync(executable);
-    if (resolvedExecutable !== executable || !statSync(executable).isFile()) {
-      throw new TypeError("command executable must be a canonical file path");
-    }
-    accessSync(executable, fsConstants.X_OK);
+    const resolved = canonicalExecutable(executable);
+    if (typeof resolved !== "string") throw new TypeError(`command executable ${resolved.why}`);
+    accessSync(resolved, fsConstants.X_OK);
     const directory = checkedRelativePath(entry["directory"], "command grant directory");
     const resolvedDirectory = realpathSync(resolve(workspaceRoot, directory));
     if (
@@ -337,14 +351,20 @@ export function captureGrants(value: unknown, workspaceRoot: string): readonly C
     ) {
       throw new TypeError("command grant directory must resolve inside the workspace");
     }
-    const targetKey = JSON.stringify([executable, resolvedDirectory]);
+    const targetKey = JSON.stringify([resolved, resolvedDirectory]);
     if (exactTargets.has(targetKey)) throw new TypeError("command grant targets must be unique");
     exactTargets.add(targetKey);
     const requireUserApproval = entry["requireUserApproval"] ?? false;
     if (typeof requireUserApproval !== "boolean") {
       throw new TypeError("command grant approval requirement must be boolean");
     }
-    return Object.freeze({ id, executable, directory, requireUserApproval, resolvedDirectory });
+    return Object.freeze({
+      id,
+      executable: resolved,
+      directory,
+      requireUserApproval,
+      resolvedDirectory,
+    });
   });
   return Object.freeze(grants);
 }

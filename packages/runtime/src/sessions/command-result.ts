@@ -10,7 +10,12 @@ import type { OwnedCommandResult } from "../commands/process-runner.ts";
 import type { CommandToolCall, CommandToolResult } from "../agent/file-tool-prepare.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { AdmittedSubmission, CapturedGrant } from "./command-execution.ts";
-import { checkedRelativePath, isRecord, relativeWithin } from "./command-policy.ts";
+import {
+  canonicalExecutable,
+  checkedRelativePath,
+  isRecord,
+  relativeWithin,
+} from "./command-policy.ts";
 
 const MAX_USER_OUTPUT_BYTES = 256;
 export function copyExecution(
@@ -48,8 +53,9 @@ const REFUSED: CallAction = Object.freeze({ status: "refused" });
 export function actionForCall(call: CommandToolCall, workspaceRoot: string): CallAction {
   try {
     if (!isAbsolute(call.executable) || call.executable.includes("\0")) return REFUSED;
-    const executable = realpathSync(call.executable);
-    if (executable !== call.executable || !statSync(executable).isFile()) return REFUSED;
+    const executable = canonicalExecutable(call.executable);
+    if (typeof executable !== "string")
+      return { status: "refused", detail: `The executable ${executable.why}.` };
     accessSync(executable, fsConstants.X_OK);
     const cwd = commandCwd(call.cwd, workspaceRoot);
     if (typeof cwd !== "string") return cwd;
