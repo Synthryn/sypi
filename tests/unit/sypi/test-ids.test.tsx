@@ -53,6 +53,21 @@ async function frameIds(redraw: () => Promise<void>): Promise<string[]> {
   return [...seen.ids];
 }
 
+/**
+ * `frameIds` of a redraw that can be repeated, once two in a row draw the same list. A window
+ * also takes in any render an async load (onboarding's import scan) lands in, listing every element
+ * twice; the next window draws the surface once.
+ */
+async function steadyIds(redraw: () => Promise<void>): Promise<string[]> {
+  let ids = await frameIds(redraw);
+  for (let tries = 0; tries < 10; tries += 1) {
+    const next = await frameIds(redraw);
+    if (next.join("\n") === ids.join("\n")) return ids;
+    ids = next;
+  }
+  throw new Error(`no two renders in a row drew the same test ids: ${ids.join(", ")}`);
+}
+
 const duplicates = (ids: readonly string[]): string[] =>
   ids.filter((id, at) => ids.indexOf(id) !== at);
 
@@ -75,7 +90,7 @@ describe("data-testid", () => {
   it("is unique per frame on onboarding, step by step", async () => {
     const m = await mountOnboarding(freshRoot(), seededSource());
     for (let step = 0; step < 9; step += 1) {
-      const ids = await frameIds(m.settle);
+      const ids = await steadyIds(m.settle);
       expect(ids, `step ${step}`).toContain("onboarding-next");
       expect(duplicates(ids), `step ${step}`).toEqual([]);
       await m.keys("{ArrowRight}");
