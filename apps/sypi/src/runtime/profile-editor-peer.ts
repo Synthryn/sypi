@@ -7,6 +7,7 @@ import {
 import type { PluginHostJson } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import { refreshDraft } from "./draft-refresh.ts";
 import { reread } from "./reread.ts";
+import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import {
   type Link,
   type ProfileDraft,
@@ -272,6 +273,16 @@ export function peerProfileEditor(
     create: (name) => made(() => peer.createProfile(name)),
     copy: (id, name) => made(() => peer.saveDraftAsCopy(id, name)),
     remove: (id) => plain(() => peer.deleteProfile(id)),
-    activate: (id) => plain(() => peer.selectProfile(id)),
+    activate: (id) =>
+      plain(async () => {
+        try {
+          await peer.selectProfile(id);
+        } catch (error) {
+          if (!(error instanceof StaleProfileReply)) throw error;
+          throw new Error("the profile kept changing while it was switched; press Use again", {
+            cause: error,
+          });
+        }
+      }),
   };
 }

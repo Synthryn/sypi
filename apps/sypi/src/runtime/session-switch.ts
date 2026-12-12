@@ -10,6 +10,8 @@ import type { HandoffControl } from "./handoff-control.ts";
 import { failure, type LibrarySession, type SessionSwitch } from "./control.ts";
 import { sideOutcome } from "./side-control.ts";
 import { loadRecordedSession } from "./recorded.ts";
+import { reread } from "./reread.ts";
+import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 
 /** What the switch needs to know about the session the connection serves now. */
 export interface ActiveSession {
@@ -138,9 +140,19 @@ export function adoptingSelection<P extends RemoteProfilePeer>(
 ): P {
   return Object.assign(Object.create(peer) as P, {
     async selectProfile(id: string, options?: { whileIdle?: boolean }) {
-      const arrival = await peer.selectProfile(id, options);
+      let arrival: RemoteWorkspaceSnapshot;
+      let stale: StaleProfileReply | undefined;
+      try {
+        arrival = await peer.selectProfile(id, options);
+      } catch (error) {
+        if (!(error instanceof StaleProfileReply)) throw error;
+        // A selection is never sent twice: the screen follows what the runtime holds now instead.
+        stale = error;
+        arrival = await reread(() => peer.openWorkspace());
+      }
       await adopt(arrival);
       client.switchSession(arrival.runtime.projection.identity.sessionId);
+      if (stale !== undefined && arrival.runtime.profile.id !== id) throw stale;
       return arrival;
     },
   });
