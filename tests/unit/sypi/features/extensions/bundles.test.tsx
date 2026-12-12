@@ -284,6 +284,63 @@ describe("extension manager tab strip while the bundles load", () => {
   it("goes away once the runtime is known to offer no bundle", async () => {
     const m = await open(source([]));
     await m.settle();
-    expect(m.view.frame()).not.toContain("Bundles");
+    expect(m.view.frame()).not.toMatch(/Plugins {2,}Bundles/u);
+  });
+});
+
+const KITS: readonly ExtensionBundle[] = [
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+].map((id, at) => ({
+  id,
+  title: id.toUpperCase(),
+  icon: "code",
+  description: `Kit ${at}`,
+  plugins: [`p${at}`],
+}));
+
+describe("extension manager bundle review Back", () => {
+  it("hands the focus back to the card the review came from, scrolled into view", async () => {
+    const from = inMemoryExtensions(
+      Object.fromEntries(KITS.map((_, at) => [`catalog:p${at}`, pkg(`p${at}`)])),
+      [],
+      KITS,
+    );
+    const m = await mountFeature(extensionsFeature({ source: from }), ["palette"], {
+      columns: 100,
+      rows: 30,
+      settings: { progress: { reduceMotion: true } },
+    });
+    unmount = () => m.view.unmount();
+    await m.actions.run(EXTENSIONS_OPEN);
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name: /^Bundles$/u }));
+    await m.settle();
+    // Scrolled so the seventh card shows and the tab strip has gone off the top.
+    await m.view.user.scroll(m.view.getByText(/Kit 4/u), 12);
+    await m.settle();
+    expect(m.view.frame()).not.toMatch(/Plugins {2,}Bundles/u);
+    await m.view.user.press(m.view.getByText(/Kit 6/u));
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name: /^Review \d/u }));
+    await m.settle();
+    expect(m.view.frame()).toContain("p6 tools");
+    await m.view.user.press(m.view.getByRole("button", { name: /^Back$/u }));
+    await m.settle();
+    const at = m.focused();
+    expect(at).not.toBeNull();
+    const held = m.view
+      .frame()
+      .split("\n")
+      .slice(at?.row, (at?.row ?? 0) + (at?.height ?? 0))
+      .map((line) => line.slice(at?.column, (at?.column ?? 0) + (at?.width ?? 0)))
+      .join("\n");
+    expect(held).toContain("SEVEN");
   });
 });

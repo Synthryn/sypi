@@ -54,9 +54,27 @@ function BundleCard({
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
   const [open, setOpen] = useState(false);
+  const back = useStore(bundles.state, (s) => s.back === bundle.id);
   useEffect(() => {
     if (focused && node.current !== null) reveal(node.current);
   }, [focused, reveal]);
+  // Back from the review: the card the person came from takes the focus, so
+  // focus is not left to the sheet's repair, which picks the first thing drawn. The card has no place
+  // until its first layout, so it scrolls into view then.
+  const returning = useRef(false);
+  useEffect(() => {
+    if (!back) return;
+    bundles.state.set((s) => ({ ...s, back: undefined }));
+    // A key field keeps the focus and its cursor card is revealed already.
+    if (keyed) return refocus();
+    returning.current = true;
+    node.current?.focus();
+  }, [back, bundles, keyed, refocus]);
+  const placed = (): void => {
+    if (!returning.current || node.current === null) return;
+    returning.current = false;
+    reveal(node.current);
+  };
   const { done, total } = bundleCoverage(bundle, installed);
   const glyph = bundleGlyph(text, bundle.icon);
   const count = fill(text["bundleCount"] ?? "", { count: total });
@@ -80,6 +98,7 @@ function BundleCard({
     <Rounded
       ref={node}
       data-testid={`bundle-card-${bundle.id}`}
+      onLayoutChange={placed}
       fill={chosen ? "bg-selected" : "bg-surface"}
       outline={focused ? "border-ring" : chosen ? "border-accent" : "border-border"}
       radius="rounded-card"

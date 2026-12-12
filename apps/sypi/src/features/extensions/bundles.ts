@@ -40,6 +40,8 @@ export interface BundlesState {
   readonly outcome: BundleOutcome | undefined;
   /** The bundle whose removal waits for a yes. */
   readonly confirming: string | undefined;
+  /** The card Back from the review hands the focus to, so it is not left to whatever is drawn first. */
+  readonly back: string | undefined;
 }
 
 export interface Bundles {
@@ -70,6 +72,7 @@ const START: BundlesState = {
   review: undefined,
   outcome: undefined,
   confirming: undefined,
+  back: undefined,
 };
 
 /** What a review shows the person: the archive, anything downloaded, the version replaced and the package. */
@@ -175,7 +178,7 @@ export function createBundles(
       }
       patch({ busy: false, review: { reviews, failures } });
     },
-    cancelReview: () => patch({ review: undefined }),
+    cancelReview: () => patch({ review: undefined, back: state.get().chosen.at(-1) }),
     async installReviewed() {
       const { review, busy } = state.get();
       if (review === undefined || busy) return;
