@@ -112,6 +112,18 @@ it("a profile whose file is removed or tombstoned is never served from an earlie
   expect(displayNames(store)).toEqual(["A"]);
 });
 
+it("a cached profile rewritten as invalid JSON fails the next read, not the earlier record", () => {
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  expect(displayNames(store)).toEqual(["A", "B", "C"]);
+
+  writeFileSync(profileFile("profile-a"), "{not json");
+
+  expect(() => store.listProfiles()).toThrow(/JSON/u);
+  expect(() =>
+    store.save({ id: "profile-b", displayName: "B2", revision: "2", sections: {} }, []),
+  ).toThrow(/JSON/u);
+});
+
 it("profiles shared between reads are frozen all the way down", () => {
   const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
   store.loadProfiles();
