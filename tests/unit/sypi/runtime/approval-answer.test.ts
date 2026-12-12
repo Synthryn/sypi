@@ -5,6 +5,9 @@ import {
 } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
 import { commandPatterns } from "../../../../apps/sypi/src/runtime/approval-patterns.ts";
 import { createResync } from "../../../../apps/sypi/src/runtime/resync.ts";
+import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
+
+const SUPERSEDED = "the approval kept changing while it was answered; look at it again";
 
 const command = {
   approvalId: "c1",
@@ -247,5 +250,53 @@ describe("answering an approval while the workspace is re-read", () => {
     expect(await answered).toEqual({ ok: true });
     await reread;
     expect(most()).toBe(1);
+  });
+});
+
+describe("answering an approval whose read another profile call supersedes", () => {
+  /** A command approval whose fresh read is superseded `times` times before it is answered. */
+  function superseded(times: number) {
+    const fixture = setup([]);
+    let reads = 0;
+    const deps = {
+      ...fixture.deps,
+      read: async () => {
+        reads++;
+        if (reads <= times) throw new StaleProfileReply();
+        return [{ pendingApproval: undefined }, command];
+      },
+    } as unknown as ApprovalDeps;
+    return { deps, calls: fixture.calls, reads: () => reads };
+  }
+
+  it("reads again and answers the approval", async () => {
+    const f = superseded(2);
+    expect(await answerApproval(f.deps, "c1", "once")).toEqual({ ok: true });
+    expect(f.reads()).toBe(3);
+    expect(f.calls).toEqual([["decide", target, "allow-once"]]);
+  });
+
+  it("gives up after a bounded number of reads, in plain words, deciding nothing", async () => {
+    const f = superseded(Number.POSITIVE_INFINITY);
+    const answer = await answerApproval(f.deps, "c1", "once");
+    expect(answer).toEqual({ ok: false, reason: SUPERSEDED });
+    expect(f.reads()).toBe(5);
+    expect(f.calls).toEqual([]);
+  });
+
+  it("sends a superseded decision once and refuses in plain words", async () => {
+    const f = setup([]);
+    let decisions = 0;
+    const deps = {
+      ...f.deps,
+      peer: {
+        decideCommandApproval: async () => {
+          decisions++;
+          throw new StaleProfileReply();
+        },
+      },
+    } as unknown as ApprovalDeps;
+    expect(await answerApproval(deps, "c1", "deny")).toEqual({ ok: false, reason: SUPERSEDED });
+    expect(decisions).toBe(1);
   });
 });

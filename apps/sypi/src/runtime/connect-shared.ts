@@ -8,6 +8,8 @@ import type { ModelSource } from "../../../../packages/runtime/src/providers/_ca
 import type { RequestTuning } from "../../../../packages/protocol/src/model-controls.ts";
 import type { McpClientConfig } from "../config/domains/mcp-client.ts";
 import { commandPatterns } from "./approval-patterns.ts";
+import { reread } from "./reread.ts";
+import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import type { RuntimeStatus } from "../state/app-state.ts";
 import {
   failure,
@@ -287,8 +289,9 @@ export async function answerApproval(
   review?: ApprovalReview,
 ): Promise<ControlResult> {
   try {
-    // Always against a fresh read: only the approval that is pending right now can be answered.
-    const [workspaceRead, command] = await exclusive(read);
+    // Always against a fresh read: only the approval that is pending right now can be answered. Another
+    // profile call (a stop, a queued message) can supersede it, so it is read again; decisions are sent once.
+    const [workspaceRead, command] = await exclusive(() => reread(read));
     const target = workspaceRead.pendingApproval;
     if (command?.approvalId === approvalId) {
       const commandTarget = {
@@ -367,7 +370,9 @@ export async function answerApproval(
     void resync();
     return { ok: true };
   } catch (error) {
-    return failure(error);
+    return error instanceof StaleProfileReply
+      ? { ok: false, reason: "the approval kept changing while it was answered; look at it again" }
+      : failure(error);
   }
 }
 
