@@ -42,9 +42,12 @@ def now():
 ctl_in, ctl_out = sys.stdin.fileno(), sys.stdout
 if opt.mirror:
     # The control connection first (the harness connects once the window is up), then the real terminal in raw mode.
+    # The harness connects as soon as the path exists, and bind creates it before listen: bind a private
+    # name and move it into place once it accepts, or an early connect is refused.
     server = socket.socket(socket.AF_UNIX)
-    server.bind(opt.control)
+    server.bind(opt.control + ".bind")
     server.listen(1)
+    os.rename(opt.control + ".bind", opt.control)
     server.settimeout(60)
     conn, _ = server.accept()
     ctl_in, ctl_out = conn.fileno(), conn.makefile("w")
