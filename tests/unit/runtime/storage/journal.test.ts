@@ -1710,7 +1710,10 @@ it("reopens consistently after interrupting a reader-blocked WAL checkpoint", as
 const database = new DatabaseSync(${JSON.stringify(databasePath)});
 database.exec("PRAGMA busy_timeout = 10000");
 process.stdout.write("checkpoint-start\\n");
-const status = database.prepare("PRAGMA wal_checkpoint(RESTART)").get();
+// The parent probe briefly holds the checkpointer lock; losing that race returns log -1 at once.
+let status;
+do status = database.prepare("PRAGMA wal_checkpoint(RESTART)").get();
+while (status.busy === 1 && status.log === -1);
 process.stdout.write("checkpoint-finished " + JSON.stringify(status) + "\\n");
 database.close();
 `,
