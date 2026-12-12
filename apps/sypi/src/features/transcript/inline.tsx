@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { Scrollback, useApp } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AppStore } from "../../state/app-state.ts";
@@ -12,11 +12,53 @@ import { MessageItem } from "./message.tsx";
 
 const NO_MESSAGES: readonly string[] = [];
 
+/** A run of messages written into the scrollback in one go, and where its group stands. */
+interface Piece {
+  readonly group: Group;
+  readonly at: number;
+}
+
+/** What one list has written into the scrollback: each message once, in the order it was written. */
+interface Written {
+  readonly epoch: string;
+  readonly ids: Set<string>;
+  readonly pieces: Piece[];
+}
+
 /**
- * How far each client's scrollback is written. A page that takes the transcript's place unmounts
- * it; coming back must not write the same turns into the terminal again.
+ * What each client's scrollback holds. A page that takes the transcript's place unmounts it;
+ * coming back must not write the same turns into the terminal again.
  */
-const writtenUpTo = new WeakMap<ClientStore, { readonly epoch: string; readonly count: number }>();
+const writtenTo = new WeakMap<ClientStore, Written>();
+
+/**
+ * Adds the finished messages not written yet. Written rows cannot move, so a tool call that
+ * arrives ahead of a message already written (a refused call's row read back after the reply) is
+ * written as a further piece of its turn instead of being lost inside a group the terminal already
+ * holds. Late text needs no piece: a round's saved text takes over what already streamed.
+ */
+function record(
+  written: Written,
+  state: ClientState,
+  groups: readonly Group[],
+  finished: number,
+): void {
+  for (let at = 0; at < finished; at++) {
+    const group = groups[at] ?? [];
+    const fresh = group.filter((id) => !written.ids.has(id));
+    if (fresh.length === 0) continue;
+    for (const id of fresh) written.ids.add(id);
+    const late = fresh.filter((id) => (state.entities.messages[id]?.toolCallIds.length ?? 0) > 0);
+    if (fresh.length === group.length) written.pieces.push({ group, at });
+    else if (late.length > 0)
+      written.pieces.push({ group: Object.assign(late, { continued: true }), at });
+  }
+}
+
+/** A live group without the messages the scrollback already holds. */
+function unwritten(group: Group, ids: ReadonlySet<string>): Group {
+  return group.some((id) => ids.has(id)) ? group.filter((id) => !ids.has(id)) : group;
+}
 
 /** A piece of the turn that can no longer change: none of its tool calls is still running. */
 function settled(state: ClientState, group: Group): boolean {
@@ -73,25 +115,32 @@ export function InlineTranscript({
   // front starts over on a cleared screen, before anything of the new list is written.
   const epoch = `${sessionId ?? ""}\n${groups[0]?.[0] ?? ""}`;
   const [written, setWritten] = useState(epoch);
-  // What an earlier mount already wrote for this list; the `<Scrollback>` starts after it.
-  const [origin, setOrigin] = useState(() => writtenUpTo.get(client) ?? { epoch, count: 0 });
-  const from = origin.epoch === epoch ? origin.count : 0;
-  const upTo = Math.max(from, finished);
+  // What an earlier mount already wrote for this list; the `<Scrollback>` writes only the rest.
+  const [log, setLog] = useState((): Written => {
+    const prior = writtenTo.get(client);
+    return { epoch, ids: new Set(prior?.epoch === epoch ? prior.ids : []), pieces: [] };
+  });
+  // The screen is cleared for a new list: nothing of it is written yet.
+  if (log.epoch !== epoch) setLog({ epoch, ids: new Set(), pieces: [] });
+  const pieces = useMemo(() => {
+    if (log.epoch !== epoch) return [];
+    record(log, client.get(), groups, finished);
+    return [...log.pieces];
+  }, [client, log, epoch, groups, finished]);
   useEffect(() => {
-    if (written === epoch) writtenUpTo.set(client, { epoch, count: upTo });
-  }, [client, epoch, written, upTo]);
+    if (written === epoch && log.epoch === epoch) writtenTo.set(client, log);
+  }, [client, epoch, written, log]);
   useEffect(() => {
     if (written === epoch) return undefined;
-    let current = true;
-    setOrigin({ epoch: "", count: 0 }); // the screen is cleared: nothing of any list is written
+    let live = true;
     void terminal
       .clearScrollback()
       .catch(() => undefined) // a plain screen has no scrollback to clear
       .finally(() => {
-        if (current) setWritten(epoch);
+        if (live) setWritten(epoch);
       });
     return () => {
-      current = false;
+      live = false;
     };
   }, [terminal, epoch, written]);
   if (sessionId === undefined || groups.length === 0) {
@@ -104,23 +153,28 @@ export function InlineTranscript({
   return (
     <div className="flex flex-col min-h-0 w-full">
       {written === epoch && (
-        <Scrollback key={epoch} items={groups.slice(from, upTo)}>
-          {(group, at) => (
+        <Scrollback key={epoch} items={pieces}>
+          {({ group, at }) => (
             // Full width on the theme's background: the rows above the footer read as one surface.
             <div className="flex flex-col w-full bg-background">
               <div className="flex flex-col w-full" style={width}>
-                {item(group, from + at)}
+                {item(group, at)}
               </div>
             </div>
           )}
         </Scrollback>
       )}
       <div className="flex flex-col justify-end min-h-0 overflow-hidden w-full" style={width}>
-        {groups.slice(upTo).map((group, at) => (
-          <div key={group[0] ?? at} className="flex flex-col shrink-0">
-            {item(group, upTo + at)}
-          </div>
-        ))}
+        {groups.slice(finished).map((whole, at) => {
+          const group = unwritten(whole, log.ids);
+          return (
+            group.length > 0 && (
+              <div key={group[0] ?? at} className="flex flex-col shrink-0">
+                {item(group, finished + at)}
+              </div>
+            )
+          );
+        })}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { toolCards } from "../../../../../apps/sypi/src/features/tool-cards/index.tsx";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { mountFeature } from "../testing.tsx";
 
@@ -8,7 +9,7 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-/** The Minimal transcript as the app runs it: an inline footer under the terminal's scrollback. */
+/** The Minimal transcript (with its tool lines) as the app runs it: an inline footer under the terminal's scrollback. */
 async function open() {
   const m = await mountFeature(transcriptFeature, ["transcript"], {
     settings: { ui: { mode: "minimal" } },
@@ -17,6 +18,8 @@ async function open() {
     rows: 30,
   });
   mounted = m;
+  const { slots, client, app, config, actions } = m;
+  toolCards.install({ slots, client, app, config, actions });
   m.client.switchSession("s1");
   await m.settle();
   return m;
@@ -102,6 +105,53 @@ describe("inline minimal transcript", () => {
     await m.settle();
     expect(m.view.frame()).not.toContain("first question");
     expect(written(m)).toContain("first question");
+  });
+
+  it("writes a refused call that is read back after its turn was written, once", async () => {
+    const m = await open();
+    m.emit(run("r1"), ...message("u1", "user", "please run echo"));
+    m.emit(...message("a1", "assistant", "Echo finished."), run("r1", "done"));
+    await m.settle();
+    await m.settle();
+    expect(written(m)).toContain("Echo finished.");
+    // The refusal's row reaches the client after the reply, ahead of it in the turn.
+    m.emit(
+      {
+        sessionId: "s1",
+        seq: ++seq,
+        type: "message.started",
+        messageId: "t1",
+        role: "assistant",
+        before: "a1",
+      },
+      {
+        sessionId: "s1",
+        seq: ++seq,
+        type: "toolcall.started",
+        messageId: "t1",
+        toolCallId: "t1",
+        name: "command",
+        input: "",
+        refused: true,
+      },
+      {
+        sessionId: "s1",
+        seq: ++seq,
+        type: "toolcall.output",
+        toolCallId: "t1",
+        text: "You denied this request, so it did not run.",
+      },
+      { sessionId: "s1", seq: ++seq, type: "toolcall.finished", toolCallId: "t1", ok: false },
+    );
+    // A round's saved text read back late was already streamed in the reply.
+    const [started, delta] = message("seg1", "assistant", "Echo finished.");
+    m.emit({ ...started, before: "a1" }, delta);
+    await m.settle();
+    await m.settle();
+    expect(written(m).split("You denied this request")).toHaveLength(2);
+    expect(written(m).split("Echo finished.")).toHaveLength(2);
+    expect(written(m).split("please run echo")).toHaveLength(2);
+    expect(m.view.frame()).not.toContain("You denied this request");
   });
 
   it("shrinks the footer to its live content once the turn is written out", async () => {
