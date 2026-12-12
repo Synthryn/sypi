@@ -50,6 +50,7 @@ export async function runNdjson(
     send({ type: "error", message: error instanceof Error ? error.message : String(error) });
     return 1;
   }
+  for (const warning of prepared.warnings) send({ type: "warning", message: warning });
   let sessionId = prepared.sessionId;
   let active = false; // a message the caller sent is running
   let outstanding = 0; // runs the caller's messages still owe: the one going and those queued

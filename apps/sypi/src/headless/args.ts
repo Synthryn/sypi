@@ -13,6 +13,11 @@ export interface HeadlessOptions {
   readonly effort: string | undefined;
   readonly profile: string | undefined;
   readonly continue: string | undefined;
+  /** The session `--fork` starts a new one from. */
+  readonly fork: string | undefined;
+  /** Directories `--add-dir` adds to the workspace, as typed; `launchDirectory` resolves relative ones. */
+  readonly addDirs: readonly string[];
+  readonly launchDirectory: string;
   /** Tools whose approvals are allowed once, for this run only. */
   readonly allow: readonly string[];
   /** Seconds one run may last before it is stopped. */
@@ -39,6 +44,8 @@ const SHARED = new Set([
   "--effort",
   "--profile",
   "--continue",
+  "--fork",
+  "--add-dir",
   "--state-directory",
   "--workspace",
   "--config-file",
@@ -86,6 +93,12 @@ export function parseHeadless(
       "--profile and --continue cannot be combined: a session keeps its own profile",
     );
   }
+  const fork = textOf(parsed, "--fork");
+  if (fork !== undefined && (continued !== undefined || has(parsed, "--profile"))) {
+    throw new UsageError(
+      "--fork cannot be combined with --continue or --profile: a forked session keeps its own profile",
+    );
+  }
   const limits = new Map<string, number>();
   for (const flag of LIMIT_FLAGS) {
     const raw = textOf(parsed, flag);
@@ -108,8 +121,13 @@ export function parseHeadless(
     effort: textOf(parsed, "--effort"),
     profile:
       textOf(parsed, "--profile") ??
-      (continued === undefined ? env["SYPI_PROFILE"] || undefined : undefined),
+      (continued === undefined && fork === undefined
+        ? env["SYPI_PROFILE"] || undefined
+        : undefined),
     continue: continued === undefined ? undefined : continued === true ? "last" : String(continued),
+    fork,
+    addDirs: allOf(parsed, "--add-dir"),
+    launchDirectory: textOf(parsed, "--workspace") ?? env["INIT_CWD"] ?? process.cwd(),
     allow: allOf(parsed, "--allow"),
     maxTime: limits.get("--max-time"),
     maxCost: limits.get("--max-cost"),

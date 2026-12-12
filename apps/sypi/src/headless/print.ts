@@ -63,6 +63,7 @@ export async function runPrint(
       fail,
     );
   }
+  for (const warning of prepared.warnings) out.stderr(`sypi: warning: ${warning}\n`);
   let text = "";
   let separate = false;
   const tools = new Map<string, { id: string; name: string; status: string; refused?: true }>();
