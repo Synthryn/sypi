@@ -1,8 +1,12 @@
 import { expect, it } from "vitest";
-import { fitsContributionEnvelope } from "../../../packages/protocol/src/plugin-contribution-validation.ts";
+import {
+  fitsContributionEnvelope,
+  isContributionDescriptor,
+} from "../../../packages/protocol/src/plugin-contribution-validation.ts";
 import { type ContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import {
   captureContributionSnapshot,
+  captureContributionRecord,
   captureContributionSnapshotBase,
   decodeContributionSnapshot,
   encodeContributionSnapshot,
@@ -344,4 +348,43 @@ it("contribution snapshot capture refuses accessors without evaluating them", ()
   expect(captureContributionSnapshot(input, mode)).toBeUndefined();
   expect(accessed).toBe(false);
   expect(captureContributionSnapshot(snapshot(), mode)).toBeDefined();
+});
+
+it("a captured snapshot keeps its values when the caller later edits its own objects", () => {
+  const input = snapshot(2);
+  const captured = captureContributionSnapshot(input, mode);
+  const expected = structuredClone(input);
+  const first = input.records[0] as { descriptor: { fallback: { text: string } } };
+  first.descriptor.fallback.text = "Changed";
+  (input.records as ContributionRecord[]).pop();
+  (input.cursor as { sequence: string }).sequence = "9";
+  expect(captured).toEqual(expected);
+  const alone = record();
+  const capturedRecord = captureContributionRecord(alone, mode);
+  (alone.descriptor as { severity: string }).severity = "error";
+  expect(capturedRecord?.descriptor).toEqual(record().descriptor);
+});
+
+it("public checks refuse a descriptor whose value hides behind an accessor", () => {
+  const plain = record().descriptor;
+  expect(isContributionDescriptor(plain, mode)).toBe(true);
+  // A getter could answer the check with one value and the later read with another.
+  const fallback = Object.defineProperty({ kind: "text" }, "text", {
+    enumerable: true,
+    get: () => "Ready",
+  });
+  const hidden = { ...plain, fallback };
+  expect(isContributionDescriptor(hidden, mode)).toBe(false);
+  expect(captureContributionRecord({ ...record(), descriptor: hidden }, mode)).toBeUndefined();
+  expect(fitsContributionEnvelope({ id: "c:1", result: plain }, mode)).toBe(true);
+  expect(fitsContributionEnvelope({ id: "c:1", result: hidden }, mode)).toBe(false);
+});
+
+it("the envelope byte limit counts UTF-8 bytes and accepts exactly the limit", () => {
+  // Each "é" is one UTF-16 unit but two UTF-8 bytes; JSON keeps it unescaped.
+  const envelope = { id: "c:1", result: { text: "é".repeat(40) } };
+  const bytes = JSON.stringify(envelope).length + 40;
+  const limited = (frameBytes: number) => ({ ...mode, limits: { ...mode.limits, frameBytes } });
+  expect(fitsContributionEnvelope(envelope, limited(bytes))).toBe(true);
+  expect(fitsContributionEnvelope(envelope, limited(bytes - 1))).toBe(false);
 });

@@ -209,8 +209,9 @@ function reference(value: unknown): value is ContributionReference {
   );
 }
 export function isContributionConfigType(value: unknown): value is ContributionConfigType {
-  value = captureContributionData(value);
-  if (value === undefined) return false;
+  return configType(captureContributionData(value));
+}
+function configType(value: unknown): value is ContributionConfigType {
   if (!object(value)) return false;
   switch (value["kind"]) {
     case "boolean":
@@ -239,10 +240,11 @@ export function isContributionConfigValue(
   value: unknown,
   type: ContributionConfigType,
 ): value is ContributionConfigValue {
-  value = captureContributionData(value);
+  const data = captureContributionData(value);
   const typeData = captureContributionData(type);
-  if (value === undefined || !isContributionConfigType(typeData)) return false;
-  type = typeData;
+  return data !== undefined && configType(typeData) && configValue(data, typeData);
+}
+function configValue(value: unknown, type: ContributionConfigType): boolean {
   switch (type.kind) {
     case "boolean":
       return typeof value === "boolean";
@@ -260,23 +262,26 @@ function configField(value: unknown): value is ContributionConfigField {
     !keys(value, ["key", "label", "type", "default"]) ||
     !isPluginHostId(value["key"]) ||
     !text(value["label"], 1024) ||
-    !isContributionConfigType(value["type"]) ||
+    !configType(value["type"]) ||
     !object(value["default"])
   )
     return false;
+  const type = value["type"];
   const declared = value["default"];
   return declared["kind"] === "none"
     ? keys(declared, ["kind"])
     : declared["kind"] === "value" &&
         keys(declared, ["kind", "value"]) &&
-        isContributionConfigValue(declared["value"], value["type"]);
+        configValue(declared["value"], type);
 }
 
 export function fitsContributionEnvelope(input: unknown, mode: ContributionMode): boolean {
   const value = captureContributionData(input);
   const modeData = captureContributionData(mode);
-  if (value === undefined || modeData === undefined) return false;
-  mode = modeData;
+  return value !== undefined && modeData !== undefined && fitsCapturedEnvelope(value, modeData);
+}
+/** Only for a value and mode already returned by captureContributionData; reads without copying. */
+export function fitsCapturedEnvelope(value: unknown, mode: ContributionMode): boolean {
   const visit = (item: unknown, depth: number): boolean => {
     if (depth > mode.limits.nesting) return false;
     if (item === null || typeof item === "boolean") return true;
@@ -295,8 +300,7 @@ export function fitsContributionEnvelope(input: unknown, mode: ContributionMode)
     );
   };
   return (
-    visit(value, 0) &&
-    new TextEncoder().encode(JSON.stringify(value)).length <= mode.limits.frameBytes
+    visit(value, 0) && Buffer.byteLength(JSON.stringify(value), "utf8") <= mode.limits.frameBytes
   );
 }
 
@@ -322,15 +326,25 @@ export function isContributionDescriptor(
   mode: ContributionMode,
   requireActionHandler = false,
 ): value is ContributionDescriptor {
-  value = captureContributionData(value);
+  const data = captureContributionData(value);
   const modeData = captureContributionData(mode);
-  if (value === undefined || modeData === undefined) return false;
-  mode = modeData;
+  return (
+    data !== undefined &&
+    modeData !== undefined &&
+    isCapturedDescriptor(data, modeData, requireActionHandler)
+  );
+}
+/** Only for a value and mode already returned by captureContributionData; reads without copying. */
+export function isCapturedDescriptor(
+  value: unknown,
+  mode: ContributionMode,
+  requireActionHandler = false,
+): value is ContributionDescriptor {
   if (
     !object(value) ||
     !isPluginHostId(value["contributionId"]) ||
     typeof value["kind"] !== "string" ||
-    !fitsContributionEnvelope(value, mode)
+    !fitsCapturedEnvelope(value, mode)
   )
     return false;
   const feature = contributionFeatureForKind(value["kind"]);

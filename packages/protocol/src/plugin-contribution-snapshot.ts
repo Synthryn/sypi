@@ -5,8 +5,8 @@ import {
 import { oneOf } from "./value-guards.ts";
 import { captureContributionData } from "./plugin-contribution-guards.ts";
 import {
-  fitsContributionEnvelope,
-  isContributionDescriptor,
+  fitsCapturedEnvelope,
+  isCapturedDescriptor,
   negotiateContributions,
 } from "./plugin-contribution-validation.ts";
 import {
@@ -129,7 +129,8 @@ function target(value: unknown): value is PublicView["target"] {
     isPluginHostId(value["operationId"])
   );
 }
-function modeValid(mode: ContributionMode): boolean {
+// A fresh validated mode, so later checks never read the caller's mode object.
+function validMode(mode: ContributionMode): ContributionMode | undefined {
   const value = captureContributionData(mode);
   if (
     !object(value) ||
@@ -142,7 +143,7 @@ function modeValid(mode: ContributionMode): boolean {
     !Array.isArray(value["interactions"]) ||
     !value["interactions"].every(isPublicClientInteraction)
   )
-    return false;
+    return undefined;
   const selected = negotiateContributions(
     {
       protocols: [value["protocol"]],
@@ -155,11 +156,11 @@ function modeValid(mode: ContributionMode): boolean {
     value,
     "client",
   );
-  return (
-    selected.status === "selected" &&
+  return selected.status === "selected" &&
     selected.mode.features.length === value["features"].length &&
     selected.mode.features.includes("contribution.registry.v1")
-  );
+    ? selected.mode
+    : undefined;
 }
 function record(value: unknown, mode: ContributionMode): value is ContributionRecord {
   return (
@@ -170,7 +171,7 @@ function record(value: unknown, mode: ContributionMode): value is ContributionRe
     isPluginHostId(value["registrationId"]) &&
     isPluginHostId(value["revision"]) &&
     oneOf(["described", "eligible", "draining", "detached", "disposed"], value["state"]) &&
-    isContributionDescriptor(value["descriptor"], mode) &&
+    isCapturedDescriptor(value["descriptor"], mode) &&
     value["key"].origin === value["package"].origin &&
     value["key"].packageId === value["package"].id &&
     value["key"].contributionId === value["descriptor"].contributionId
@@ -271,11 +272,12 @@ function delivery(value: unknown): value is ContributionDelivery {
 function captured<T>(
   input: unknown,
   mode: ContributionMode,
-  validate: (value: unknown) => value is T,
+  validate: (value: unknown, mode: ContributionMode) => value is T,
 ): T | undefined {
-  if (!modeValid(mode)) return undefined;
+  const modeData = validMode(mode);
+  if (modeData === undefined) return undefined;
   const value = captureContributionData(input);
-  return value !== undefined && fitsContributionEnvelope(value, mode) && validate(value)
+  return value !== undefined && fitsCapturedEnvelope(value, modeData) && validate(value, modeData)
     ? value
     : undefined;
 }
@@ -291,7 +293,7 @@ export function captureContributionRecord(
   input: unknown,
   mode: ContributionMode,
 ): ContributionRecord | undefined {
-  return captured(input, mode, (value): value is ContributionRecord => record(value, mode));
+  return captured(input, mode, record);
 }
 export function isContributionRecord(
   input: unknown,
@@ -303,7 +305,7 @@ export function captureContributionDelivery(
   input: unknown,
   mode: ContributionMode,
 ): ContributionDelivery | undefined {
-  return modeValid(mode) && mode.features.includes("contribution.portable.v1")
+  return validMode(mode)?.features.includes("contribution.portable.v1")
     ? captured(input, mode, delivery)
     : undefined;
 }
@@ -402,7 +404,7 @@ export function captureContributionSnapshotBase(
   input: unknown,
   mode: ContributionMode,
 ): ContributionSnapshot | undefined {
-  return captured(input, mode, (value): value is ContributionSnapshot => snapshot(value, mode));
+  return captured(input, mode, snapshot);
 }
 export function captureContributionSnapshot(
   input: unknown,
@@ -431,7 +433,7 @@ export function decodeContributionSnapshot(
   frame: Uint8Array,
   mode: ContributionMode,
 ): ContributionSnapshot {
-  if (!modeValid(mode) || frame.byteLength > mode.limits.frameBytes)
+  if (validMode(mode) === undefined || frame.byteLength > mode.limits.frameBytes)
     throw new TypeError("invalid contribution snapshot");
   const value = captureContributionSnapshot(parseControlFrame(frame).value, mode);
   if (value === undefined) throw new TypeError("invalid contribution snapshot");

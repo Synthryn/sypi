@@ -238,6 +238,23 @@ it("closed contribution metadata preserves typed false defaults without acceptin
       mode,
     ),
   ).toBe(false);
+  // The value fits a boolean, so only the field's own type check can refuse this.
+  expect(
+    isContributionDescriptor(
+      {
+        ...configuration,
+        fields: [
+          {
+            key: "enabled",
+            label: "Enabled",
+            type: { kind: "boolean", extra: true },
+            default: { kind: "value", value: false },
+          },
+        ],
+      },
+      mode,
+    ),
+  ).toBe(false);
   expect(isContributionConfigValue(false, { kind: "boolean" })).toBe(true);
   expect(isContributionConfigValue(0, { kind: "integer", min: 0, max: 1 })).toBe(true);
   expect(isContributionConfigValue("", { kind: "text", maxBytes: 1 })).toBe(true);
