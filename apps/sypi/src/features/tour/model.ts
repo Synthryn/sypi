@@ -69,7 +69,7 @@ export function actionLabel(
     sendableKeys(shipped?.keys ?? [], enhanced)[0] ?? sendableKeys(spec?.keys ?? [], enhanced)[0];
   if (key !== undefined) return key;
   const slash = shipped?.slash[0] ?? spec?.slash?.[0];
-  return slash === undefined ? (spec?.title ?? id) : `/${slash}`;
+  return slash === undefined ? (shipped?.title ?? spec?.title ?? id) : `/${slash}`;
 }
 
 /** `{action.id}` in a text becomes that action's label. */

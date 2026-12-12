@@ -3,6 +3,7 @@ import { typeAhead } from "../../ui/type-ahead.ts";
 import { join } from "node:path";
 import type { ReactElement } from "react";
 import { shippedCatalog } from "../../actions/defaults.ts";
+import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { SETTINGS } from "../../config/definitions.ts";
 import type { SypiConfig } from "../../config/schema.ts";
@@ -143,17 +144,19 @@ export function paletteSources(
     },
     register("commands", palette.commandsTitle, (text) => {
       const chords = new Map(shippedCatalog(config).actions.map((a) => [a.id, a.keys]));
+      const listed = buildCatalog(actions.list(), config.actions).palette(); // user title, hidden
+      const resolved = new Map(listed.map((a) => [a.id, a.title]));
       const ranked = rank(
         actions
           .list()
-          .filter((action) => action.palette !== false && action.id !== PALETTE_OPEN)
+          .filter((action) => resolved.has(action.id) && action.id !== PALETTE_OPEN)
           .map((action) => {
             const key = chords.get(action.id)?.[0] ?? action.keys?.[0];
             const shortcut = key === undefined ? undefined : formatChord(key);
             const unavailable = actions.inapplicable(action);
             return {
               id: action.id,
-              label: action.title,
+              label: resolved.get(action.id) ?? action.title,
               ...(unavailable !== undefined
                 ? { description: unavailable, isDisabled: true }
                 : action.subtitle === undefined

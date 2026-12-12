@@ -166,7 +166,7 @@ aliases = ["go", "dir"]     # extra names
 hidden = true               # out of the list and the palette; still works when typed
 
 [actions.commands."session.compact"]
-title = "Shrink context"    # the palette title
+title = "Shrink context"    # its name in the palette, shortcut sheet, keymap and hints
 priority = 5                # ordering, and wins a name conflict
 ```
 
@@ -176,4 +176,5 @@ are settled like keys (see [keyboard](keyboard.md#conflicts)); the loser does no
 Key rebinding is `actions.keymap`.
 
 Where a surface draws a command's name (the completion list shows `/<canonical name>`), the
-renamed name is what shows.
+renamed name is what shows. This is the one place to rename a command: the palette, the shortcut
+sheet, the keymap panel and tour hints all show your `title`, and none of them list a `hidden` one.
