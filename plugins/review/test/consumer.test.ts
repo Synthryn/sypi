@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
@@ -237,14 +238,19 @@ describe("/review", () => {
   });
 
   it("outside a repository says so", async () => {
-    const lone = new ReviewConsumer(
-      instance,
-      request,
-      { registrationId: "r", revision: "v0" },
-      "/private/tmp",
-    );
-    await lone.command("occ", scope, "", 100_000);
-    expect(node("status")?.text).toMatch(/not inside a git repository/u);
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "sypi-review-")));
+    try {
+      const lone = new ReviewConsumer(
+        instance,
+        request,
+        { registrationId: "r", revision: "v0" },
+        outside,
+      );
+      await lone.command("occ", scope, "", 100_000);
+      expect(node("status")?.text).toMatch(/not inside a git repository/u);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 

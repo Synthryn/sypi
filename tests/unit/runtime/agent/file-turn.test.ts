@@ -679,23 +679,12 @@ it("admitted file writes require scoped approval and unchanged targets", async (
   const unknownFile = join(allowed, "unknown.txt");
   const wrongFile = join(allowed, "wrong-approval.txt");
   const wrongClaimFile = join(allowed, "claimed-principal.txt");
-  const aliasFile = join(allowed, "Note.txt");
-  const caseAliasFile = join(allowed, "note.txt");
   let journal: OpenJournal | undefined;
   try {
     mkdirSync(allowed, { recursive: true });
     writeFileSync(existingFile, "leave this file\n");
     writeFileSync(replacementFile, "before replace\n");
     writeFileSync(staleFile, "before stale approval\n");
-    writeFileSync(aliasFile, "before alias\n");
-    const aliasIdentity = lstatSync(aliasFile, { bigint: true });
-    const caseAliasIdentity = lstatSync(caseAliasFile, { bigint: true });
-    if (
-      aliasIdentity.dev !== caseAliasIdentity.dev ||
-      aliasIdentity.ino !== caseAliasIdentity.ino
-    ) {
-      throw new Error("alias race proof requires a case-insensitive temporary filesystem");
-    }
     const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
     journal = openedJournal;
     const journalWithUnknownWrite = new Proxy(openedJournal, {
@@ -718,29 +707,9 @@ it("admitted file writes require scoped approval and unchanged targets", async (
     }) as OpenJournal;
 
     const approvals: ManagedFileWriteApprovalRequest[] = [];
-    const aliasApprovals: ManagedFileWriteApprovalRequest[] = [];
-    let aliasApprovalRequest: ManagedFileWriteApprovalRequest | undefined;
-    let signalAliasApproval!: () => void;
-    let releaseAliasApproval!: (approval: ManagedFileWriteApproval | undefined) => void;
-    const aliasApprovalEntered = new Promise<void>((resolve) => (signalAliasApproval = resolve));
-    const aliasApprovalDecision = new Promise<ManagedFileWriteApproval | undefined>(
-      (resolve) => (releaseAliasApproval = resolve),
-    );
     const owner: ManagedFileOwnerPort = {
       requestEdit: async () => undefined,
       requestWrite: async (request) => {
-        if (request.callId.startsWith("call-write-alias-")) {
-          aliasApprovals.push(request);
-          if (request.callId === "call-write-alias-first") {
-            aliasApprovalRequest = request;
-            signalAliasApproval();
-            return aliasApprovalDecision;
-          }
-          return {
-            approvalId: `approval-${request.callId}`,
-            approvalBinding: request.approvalBinding,
-          };
-        }
         approvals.push(request);
         if (request.callId === "call-write-stale") writeFileSync(staleFile, "external change\n");
         return {
@@ -942,123 +911,6 @@ it("admitted file writes require scoped approval and unchanged targets", async (
     expect(approvals).toHaveLength(5);
     expect(readFileSync(unknownFile, "utf8")).toBe("effect receipt unavailable\n");
 
-    const aliasSubmit = createClientSubmitHandler({
-      runtime,
-      trusted: {
-        identity: { ...identity, sessionId: "session-write-alias" },
-        clientId: "client-write",
-        execution,
-      },
-    });
-    const aliasSubmitted = await aliasSubmit(
-      submitFrame(
-        "submission-write-alias",
-        "replace the aliased target",
-        "session-write-alias",
-        "client-write",
-      ),
-    );
-    if (!aliasSubmitted.admitted) throw new Error("alias race probe was not admitted");
-    await startAdmitted(journalWithUnknownWrite, aliasSubmitted.admitted);
-    const aliasWrite = aliasSubmitted.admitted.tools.write;
-    if (!aliasWrite) throw new Error("alias probe did not receive its write grant");
-    const aliasRevision = revision("before alias\n");
-    const firstAliasWrite = aliasWrite({
-      callId: "call-write-alias-first",
-      path: "allowed/Note.txt",
-      mode: "replace",
-      expectedRevision: aliasRevision,
-      content: "first alias replacement\n",
-    });
-    await aliasApprovalEntered;
-    if (!aliasApprovalRequest) throw new Error("first alias approval omitted its target");
-
-    const secondAliasApprovals: ManagedFileWriteApprovalRequest[] = [];
-    let aliasRevocationChecks = 0;
-    let secondAliasEnteredLock = false;
-    let signalSecondAliasIdentity!: () => void;
-    const secondAliasIdentityCaptured = new Promise<void>(
-      (resolve) => (signalSecondAliasIdentity = resolve),
-    );
-    const secondAliasOwner: ManagedFileOwnerPort = {
-      requestEdit: async () => undefined,
-      requestWrite: async (request) => {
-        secondAliasApprovals.push(request);
-        return { approvalId: "approval-alias-second", approvalBinding: request.approvalBinding };
-      },
-      isRevoked: () => {
-        aliasRevocationChecks += 1;
-        if (aliasRevocationChecks === 2) signalSecondAliasIdentity();
-        if (aliasRevocationChecks === 3) secondAliasEnteredLock = true;
-        return false;
-      },
-      isRevokedNow: () => false,
-    };
-    const secondAliasRuntime = new RuntimeFileExecutionOwner({
-      workspaceRoot: workspace,
-      policy: {
-        grants: [{ id: "write-only", directory: "allowed", operations: ["write"] }],
-      },
-      owner: secondAliasOwner,
-      profiles: profiles(),
-      journal: journalWithUnknownWrite,
-    });
-    const secondAliasSubmit = createClientSubmitHandler({
-      runtime: secondAliasRuntime,
-      trusted: {
-        identity: { ...identity, sessionId: "session-write-alias-second" },
-        clientId: "client-write-alias-second",
-        execution,
-      },
-    });
-    const secondAliasSubmitted = await secondAliasSubmit(
-      submitFrame(
-        "submission-write-alias-second",
-        "replace the stale alias",
-        "session-write-alias-second",
-        "client-write-alias-second",
-      ),
-    );
-    if (!secondAliasSubmitted.admitted) throw new Error("second alias probe was not admitted");
-    await startAdmitted(journalWithUnknownWrite, secondAliasSubmitted.admitted);
-    const secondAliasTool = secondAliasSubmitted.admitted.tools.write;
-    if (!secondAliasTool) throw new Error("second alias probe did not receive its write grant");
-    const secondAliasWrite = secondAliasTool({
-      callId: "call-write-alias-second",
-      path: "allowed/note.txt",
-      mode: "replace",
-      expectedRevision: aliasRevision,
-      content: "stale alias replacement\n",
-    });
-    await secondAliasIdentityCaptured;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const secondEnteredBeforeRelease = secondAliasEnteredLock;
-    const secondApprovalCountBeforeRelease = secondAliasApprovals.length;
-    releaseAliasApproval({
-      approvalId: "approval-call-write-alias-first",
-      approvalBinding: aliasApprovalRequest.approvalBinding,
-    });
-    const [firstAliasResult, secondAliasResult] = await Promise.all([
-      firstAliasWrite,
-      secondAliasWrite,
-    ]);
-    expect(aliasApprovals).toHaveLength(1);
-    expect(secondEnteredBeforeRelease).toBe(false);
-    expect(secondApprovalCountBeforeRelease).toBe(0);
-    expect(firstAliasResult).toMatchObject({ status: "completed", operation: "write" });
-    expect(secondAliasResult).toMatchObject({ status: "stale" });
-    expect(secondAliasEnteredLock).toBe(true);
-    expect(secondAliasApprovals).toEqual([]);
-    expect(aliasApprovals).toHaveLength(1);
-    expect(aliasApprovals[0]).toMatchObject({
-      callId: "call-write-alias-first",
-      path: "allowed/Note.txt",
-      expectedRevision: aliasRevision,
-      replacement: "first alias replacement\n",
-    });
-    expect(readFileSync(aliasFile, "utf8")).toBe("first alias replacement\n");
-    expect(readFileSync(caseAliasFile, "utf8")).toBe("first alias replacement\n");
-
     const selfClaimSubmit = createClientSubmitHandler({
       runtime,
       trusted: {
@@ -1175,6 +1027,192 @@ it("admitted file writes require scoped approval and unchanged targets", async (
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+/** Whether the temporary filesystem folds case, so `Note.txt` and `note.txt` name one file. */
+function caseInsensitiveTemporary(): boolean {
+  const probe = mkdtempSync(join(realpathSync(tmpdir()), "sypi-case-probe-"));
+  try {
+    writeFileSync(join(probe, "Probe"), "");
+    const upper = lstatSync(join(probe, "Probe"), { bigint: true });
+    const lower = lstatSync(join(probe, "probe"), { bigint: true, throwIfNoEntry: false });
+    return lower !== undefined && upper.dev === lower.dev && upper.ino === lower.ino;
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+}
+
+// Two spellings of one file can only race on a case-insensitive filesystem (macOS, Windows).
+it.runIf(caseInsensitiveTemporary())(
+  "a write to a case alias waits for the first approval and is then stale",
+  async () => {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-alias-writes-"));
+    const workspace = join(temporary, "workspace");
+    const allowed = join(workspace, "allowed");
+    const aliasFile = join(allowed, "Note.txt");
+    const caseAliasFile = join(allowed, "note.txt");
+    let journal: OpenJournal | undefined;
+    try {
+      mkdirSync(allowed, { recursive: true });
+      writeFileSync(aliasFile, "before alias\n");
+      const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+      journal = openedJournal;
+
+      const aliasApprovals: ManagedFileWriteApprovalRequest[] = [];
+      let aliasApprovalRequest: ManagedFileWriteApprovalRequest | undefined;
+      let signalAliasApproval!: () => void;
+      let releaseAliasApproval!: (approval: ManagedFileWriteApproval | undefined) => void;
+      const aliasApprovalEntered = new Promise<void>((resolve) => (signalAliasApproval = resolve));
+      const aliasApprovalDecision = new Promise<ManagedFileWriteApproval | undefined>(
+        (resolve) => (releaseAliasApproval = resolve),
+      );
+      const owner: ManagedFileOwnerPort = {
+        requestEdit: async () => undefined,
+        requestWrite: async (request) => {
+          aliasApprovals.push(request);
+          if (request.callId === "call-write-alias-first") {
+            aliasApprovalRequest = request;
+            signalAliasApproval();
+            return aliasApprovalDecision;
+          }
+          return {
+            approvalId: `approval-${request.callId}`,
+            approvalBinding: request.approvalBinding,
+          };
+        },
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      };
+      const runtime = new RuntimeFileExecutionOwner({
+        workspaceRoot: workspace,
+        policy: {
+          grants: [{ id: "write-only", directory: "allowed", operations: ["write"] }],
+        },
+        owner,
+        profiles: profiles(),
+        journal: openedJournal,
+      });
+      const aliasSubmit = createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId: "session-write-alias" },
+          clientId: "client-write",
+          execution,
+        },
+      });
+      const aliasSubmitted = await aliasSubmit(
+        submitFrame(
+          "submission-write-alias",
+          "replace the aliased target",
+          "session-write-alias",
+          "client-write",
+        ),
+      );
+      if (!aliasSubmitted.admitted) throw new Error("alias race probe was not admitted");
+      await startAdmitted(openedJournal, aliasSubmitted.admitted);
+      const aliasWrite = aliasSubmitted.admitted.tools.write;
+      if (!aliasWrite) throw new Error("alias probe did not receive its write grant");
+      const aliasRevision = revision("before alias\n");
+      const firstAliasWrite = aliasWrite({
+        callId: "call-write-alias-first",
+        path: "allowed/Note.txt",
+        mode: "replace",
+        expectedRevision: aliasRevision,
+        content: "first alias replacement\n",
+      });
+      await aliasApprovalEntered;
+      if (!aliasApprovalRequest) throw new Error("first alias approval omitted its target");
+
+      const secondAliasApprovals: ManagedFileWriteApprovalRequest[] = [];
+      let aliasRevocationChecks = 0;
+      let secondAliasEnteredLock = false;
+      let signalSecondAliasIdentity!: () => void;
+      const secondAliasIdentityCaptured = new Promise<void>(
+        (resolve) => (signalSecondAliasIdentity = resolve),
+      );
+      const secondAliasOwner: ManagedFileOwnerPort = {
+        requestEdit: async () => undefined,
+        requestWrite: async (request) => {
+          secondAliasApprovals.push(request);
+          return { approvalId: "approval-alias-second", approvalBinding: request.approvalBinding };
+        },
+        isRevoked: () => {
+          aliasRevocationChecks += 1;
+          if (aliasRevocationChecks === 2) signalSecondAliasIdentity();
+          if (aliasRevocationChecks === 3) secondAliasEnteredLock = true;
+          return false;
+        },
+        isRevokedNow: () => false,
+      };
+      const secondAliasRuntime = new RuntimeFileExecutionOwner({
+        workspaceRoot: workspace,
+        policy: {
+          grants: [{ id: "write-only", directory: "allowed", operations: ["write"] }],
+        },
+        owner: secondAliasOwner,
+        profiles: profiles(),
+        journal: openedJournal,
+      });
+      const secondAliasSubmit = createClientSubmitHandler({
+        runtime: secondAliasRuntime,
+        trusted: {
+          identity: { ...identity, sessionId: "session-write-alias-second" },
+          clientId: "client-write-alias-second",
+          execution,
+        },
+      });
+      const secondAliasSubmitted = await secondAliasSubmit(
+        submitFrame(
+          "submission-write-alias-second",
+          "replace the stale alias",
+          "session-write-alias-second",
+          "client-write-alias-second",
+        ),
+      );
+      if (!secondAliasSubmitted.admitted) throw new Error("second alias probe was not admitted");
+      await startAdmitted(openedJournal, secondAliasSubmitted.admitted);
+      const secondAliasTool = secondAliasSubmitted.admitted.tools.write;
+      if (!secondAliasTool) throw new Error("second alias probe did not receive its write grant");
+      const secondAliasWrite = secondAliasTool({
+        callId: "call-write-alias-second",
+        path: "allowed/note.txt",
+        mode: "replace",
+        expectedRevision: aliasRevision,
+        content: "stale alias replacement\n",
+      });
+      await secondAliasIdentityCaptured;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const secondEnteredBeforeRelease = secondAliasEnteredLock;
+      const secondApprovalCountBeforeRelease = secondAliasApprovals.length;
+      releaseAliasApproval({
+        approvalId: "approval-call-write-alias-first",
+        approvalBinding: aliasApprovalRequest.approvalBinding,
+      });
+      const [firstAliasResult, secondAliasResult] = await Promise.all([
+        firstAliasWrite,
+        secondAliasWrite,
+      ]);
+      expect(aliasApprovals).toHaveLength(1);
+      expect(secondEnteredBeforeRelease).toBe(false);
+      expect(secondApprovalCountBeforeRelease).toBe(0);
+      expect(firstAliasResult).toMatchObject({ status: "completed", operation: "write" });
+      expect(secondAliasResult).toMatchObject({ status: "stale" });
+      expect(secondAliasEnteredLock).toBe(true);
+      expect(secondAliasApprovals).toEqual([]);
+      expect(aliasApprovals).toHaveLength(1);
+      expect(aliasApprovals[0]).toMatchObject({
+        callId: "call-write-alias-first",
+        path: "allowed/Note.txt",
+        expectedRevision: aliasRevision,
+        replacement: "first alias replacement\n",
+      });
+      expect(readFileSync(aliasFile, "utf8")).toBe("first alias replacement\n");
+      expect(readFileSync(caseAliasFile, "utf8")).toBe("first alias replacement\n");
+    } finally {
+      await journal?.close();
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  },
+);
 
 it("admitted Responses loops preserve tool pairs across multiple rounds", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-responses-loop-"));

@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -238,7 +246,7 @@ describe("@jobs streams and stdin", () => {
       label: "cat",
       sink: undefined,
       interactive: true,
-      command: { executable: "/bin/cat", argv: [], cwd: state, env: {} },
+      command: { executable: realpathSync("/bin/cat"), argv: [], cwd: state, env: {} },
     });
     if (job === undefined) throw new Error("job did not start");
     const run = makeRun({ writes: true });
@@ -262,7 +270,12 @@ describe("@jobs streams and stdin", () => {
       label: "cat; sleep",
       sink: undefined,
       interactive: true,
-      command: { executable: "/bin/sh", argv: ["-c", "cat; sleep 5"], cwd: state, env: {} },
+      command: {
+        executable: realpathSync("/bin/sh"),
+        argv: ["-c", "cat; sleep 5"],
+        cwd: state,
+        env: {},
+      },
     });
     if (job === undefined) throw new Error("job did not start");
     const run = makeRun({ writes: true });

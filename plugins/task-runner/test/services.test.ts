@@ -72,6 +72,8 @@ describe("services", () => {
     expect(listed["rows"]).toEqual([
       ["dev", "daemon", job, expect.stringMatching(/^running/), "another session"],
     ]);
+    // The pid file is written before the task prints, so wait for the line to arrive.
+    await until(() => box.reports.some((r) => r.jobId === job && r.append?.includes("daemon up")));
     const output = await two.call("tasks.output", { job: "dev" });
     expect(output).toMatchObject({ status: "running", refused: false });
     expect(output["stdout"]).toContain("daemon up");

@@ -113,7 +113,7 @@ it("a job a killed runtime left running is reaped by the next runtime, and a reu
       `
 import { runOwnedCommand } from ${JSON.stringify(new URL("../../../../packages/runtime/src/commands/process-runner.ts", import.meta.url).href)};
 void runOwnedCommand({
-  executable: "/bin/sh",
+  executable: ${JSON.stringify(realpathSync("/bin/sh"))},
   argv: ["-c", "echo $$ > " + ${JSON.stringify(JSON.stringify(pidFile))} + "; exec sleep 600"],
   cwd: ${JSON.stringify(root)},
   env: {},
