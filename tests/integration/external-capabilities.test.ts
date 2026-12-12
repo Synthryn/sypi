@@ -425,11 +425,9 @@ it("external capabilities compose across compaction and recovery without re-exec
     assert.equal(notesOriginal["status"], "available");
     const range = await peer.getSessionOriginalRange?.("turn-1", "notes-call", 0, 8192);
     assert(range?.["status"] === "available");
-    assert(
-      Buffer.from(range["base64"] as string, "base64")
-        .toString()
-        .includes(noteText),
-    );
+    const base64 = range["base64"];
+    assert(typeof base64 === "string");
+    assert(Buffer.from(base64, "base64").toString().includes(noteText));
     assert((await peer.getMcpContextOriginal?.(read.target))?.status === "available");
     assert.equal(requests.length, 4);
     assert.equal(serverCalls.length, 1);
