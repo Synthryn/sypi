@@ -173,13 +173,26 @@ export async function createFixture(
     // Every helper is stopped even when a session fails to close.
     await Promise.allSettled(sessions.map(async (session) => session.close()));
     await Promise.allSettled(cleanups.map(async (stop) => stop()));
-    for (const left of await processesOf(root, 0)) {
-      try {
-        process.kill(left.pid, "SIGKILL");
-      } catch {
-        // gone
-      }
-    }
+    // Kill until none is left: a client killed in the same pass may have started a fresh runtime, and deleting
+    // the state under a live runtime leaves it running with nothing to tell it to stop.
+    await until(
+      async () => {
+        const left = await processesOf(root, 0);
+        for (const { pid } of left) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // gone
+          }
+        }
+        return left.length === 0;
+      },
+      10000,
+      async () =>
+        `the scenario's processes to exit; still running:\n${(await processesOf(root, 0))
+          .map((p) => `${p.pid} ${p.command}`)
+          .join("\n")}`,
+    );
     if (!keep) {
       removeTree(root);
       removeOsHome(fixture.osHome);

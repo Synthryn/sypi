@@ -185,14 +185,24 @@ export default [
     timeoutMs: 150000,
     async run(t) {
       const app = await ready(t);
+      // Wheels the page one notch at a time until `shown()` holds: a fixed run of notches overshoots or falls
+      // short when the form above it changes height (the refusal is printed over the form).
+      const scrollUntil = async (anchor, dir, shown) => {
+        for (let notch = 0; notch < 20 && !(await shown()); notch += 1) {
+          await app.scroll(anchor, dir, 1);
+          await app.waitFor(shown, { timeoutMs: 400 }).catch(() => {});
+        }
+        await app.waitFor(shown, { timeoutMs: 8000 });
+      };
+      const onScreen = (id) => async () => Boolean((await app.waitId(id)).bounds);
+      // Buttons by test id: a tap waits for the button to be wired and to hold still, not just for its text.
       const addForm = async () => {
-        await app.tap("Add destination");
+        await app.tapId("button-add-destination");
         await app.waitFor("Destination id", { timeoutMs: 8000 });
       };
       const pressSave = async () => {
-        if ((await app.find("Save destination")).length === 0)
-          await app.scroll("Method: POST", "down", 6);
-        await app.tap("Save destination");
+        await scrollUntil("Method: POST", "down", onScreen("button-save-destination"));
+        await app.tapId("button-save-destination");
       };
       await openSettings(app);
       for (const [cols, rows] of SIZES) {
@@ -203,13 +213,14 @@ export default [
           await app.waitFor(cols === 150 ? "No destinations" : "Add destination");
           await addForm();
           await pressSave();
-          await app.expectStable(undefined, { ms: 400 });
-          if ((await app.find("invalid destination")).length === 0)
-            await app.scroll("Save destination", "up", 6);
-          await app.waitFor("invalid destination", { timeoutMs: 8000 });
-          if ((await app.find("Cancel")).length === 0)
-            await app.scroll("invalid destination", "down", 6);
-          await app.tap("Cancel");
+          // The refusal is printed above the form, which a phone has scrolled past to reach Save.
+          await scrollUntil(
+            "Method: POST",
+            "up",
+            async () => (await app.find("invalid destination")).length > 0,
+          );
+          await scrollUntil("Method: POST", "down", onScreen("button-cancel"));
+          await app.tapId("button-cancel");
           await app.waitGone("Destination id", { timeoutMs: 8000 });
         });
         if (cols === 150)
