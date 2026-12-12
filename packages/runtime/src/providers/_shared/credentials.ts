@@ -200,6 +200,11 @@ function validateStored(record: unknown): asserts record is StoredCredential {
   } else throw new Error("Invalid credential storage");
 }
 
+/** The prefix of every OS-store account of the credential file at `authFile`. */
+export function credentialScope(authFile: string): string {
+  return createHash("sha256").update(authFile).digest("hex").slice(0, 16);
+}
+
 /** One probe per process and mode: the stores of the provider accounts and of MCP share it. */
 const probed = new Map<string, ResolvedStorage>();
 function shared(): ResolvedStorage {
@@ -230,7 +235,7 @@ export class CredentialStore {
     // The OS store is probed (several `security`/`secret-tool` runs) on first use, not at start;
     // a store the person demanded (`keychain`) still fails here when it is not there.
     this.resolved = storage ?? (credentialStoreMode(process.env) === "auto" ? undefined : shared());
-    this.scope = createHash("sha256").update(this.path).digest("hex").slice(0, 16);
+    this.scope = credentialScope(this.path);
     this.stored();
     this.migrate();
   }
@@ -347,6 +352,7 @@ export class CredentialStore {
     backend.write(
       this.account(record.id, record.revision),
       Buffer.from(JSON.stringify(record.secret), "utf8").toString("base64url"),
+      this.path,
     );
     this.secrets.set(`${record.id}:${record.revision}`, record.secret);
     const { secret: _secret, ...rest } = record;

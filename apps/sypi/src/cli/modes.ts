@@ -84,6 +84,22 @@ export const MODES = {
     globals: STATE_FLAGS,
     load: () => import("./gc.ts"),
   },
+  credentials: {
+    usage: [
+      "sypi --credentials prune [--apply [--include-unlabeled]]",
+      `Also: ${WHERE}, --state-directory <dir>`,
+    ],
+    words: ["prune"],
+    flags: [
+      { flag: "--apply", summary: "Delete the orphaned credentials the dry run lists." },
+      {
+        flag: "--include-unlabeled",
+        summary: "With --apply: also delete credentials saved before SyPi recorded their home.",
+      },
+    ],
+    globals: STATE_FLAGS,
+    load: () => import("./credentials.ts"),
+  },
   pack: {
     usage: ["sypi --pack <session-id> <file>", `Also: ${WHERE}, --state-directory <dir>`],
     globals: STATE_FLAGS,

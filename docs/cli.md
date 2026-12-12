@@ -109,6 +109,7 @@ Each mode flag takes the rest of the command line as its own arguments; see [Mod
 | `--login`            | Signs in to a provider.                                                                             |
 | `--logout`           | Signs out of a provider.                                                                            |
 | `--gc`               | Lists stored files and old sessions past their keep time; cleans up on request.                     |
+| `--credentials`      | Finds stored credentials of SyPi homes that no longer exist; removes them on request.               |
 | `--models [search]`  | Lists the models you can use, one per line.                                                         |
 | `--update [--check]` | Looks for a newer SyPi and shows the upgrade command; runs it only if you answer yes at the prompt. |
 | `--pack`             | Writes one session to a pack file.                                                                  |
@@ -163,6 +164,7 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 | `sypi --debug auth`                                                  | Sign-in state of every provider, without any credential.                                                               |
 | `sypi --debug bundle [--out <file>]`                                 | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                     |
 | `sypi --gc [--apply]`                                                | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                  |
+| `sypi --credentials prune [--apply [--include-unlabeled]]`           | Lists keychain credentials whose SyPi home is gone. Nothing is deleted until you add `--apply`. See below.             |
 | `sypi --pack <session-id> <file>`                                    | Writes a session, and the files it read or edited, to a tar file.                                                      |
 | `sypi --unpack <file> [--yes]`                                       | Shows what a pack holds, asks, then imports it as a new session.                                                       |
 | `sypi --login [provider] [--account <name>] [--model <id>]`          | Signs in to a provider from the terminal, as the sign-in sheet does.                                                   |
@@ -172,17 +174,19 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 
 Each mode's own flags:
 
-| Flag               | Mode            | Does                                                                             |
-| ------------------ | --------------- | -------------------------------------------------------------------------------- |
-| `--scope <scope>`  | `--config`      | `set`: which settings file to write: `global` (default), `project` or `profile`. |
-| `--changed`        | `--config`      | `list`: only the settings that differ from their default.                        |
-| `--all`            | `--debug`       | `config`: include settings left at their default.                                |
-| `--out <file>`     | `--debug`       | `bundle`: write the bundle to this file.                                         |
-| `--account <name>` | `--login`       | Name the account to sign in to.                                                  |
-| `--apply`          | `--gc`          | Delete what the dry run lists.                                                   |
-| `--yes`            | `--unpack`      | Import without asking.                                                           |
-| `--install`        | `--completions` | Write the script to the shell's completion directory.                            |
-| `--yes`            | `--completions` | With `--install`: write without asking.                                          |
+| Flag                  | Mode            | Does                                                                             |
+| --------------------- | --------------- | -------------------------------------------------------------------------------- |
+| `--scope <scope>`     | `--config`      | `set`: which settings file to write: `global` (default), `project` or `profile`. |
+| `--changed`           | `--config`      | `list`: only the settings that differ from their default.                        |
+| `--all`               | `--debug`       | `config`: include settings left at their default.                                |
+| `--out <file>`        | `--debug`       | `bundle`: write the bundle to this file.                                         |
+| `--account <name>`    | `--login`       | Name the account to sign in to.                                                  |
+| `--apply`             | `--gc`          | Delete what the dry run lists.                                                   |
+| `--apply`             | `--credentials` | Delete the orphaned credentials the dry run lists.                               |
+| `--include-unlabeled` | `--credentials` | With `--apply`: also delete credentials saved before SyPi recorded their home.   |
+| `--yes`               | `--unpack`      | Import without asking.                                                           |
+| `--install`           | `--completions` | Write the script to the shell's completion directory.                            |
+| `--yes`               | `--completions` | With `--install`: write without asking.                                          |
 
 A mode takes its flags spaced or joined with `=` (`--out=bundle.json`, `--scope=project`), and
 the global flags it accepts the same way, before the mode flag or after it
@@ -263,6 +267,23 @@ Storage):
   `gc.coldArchiveAfterDays` (default 30). Pinned sessions and sessions with unfinished work are
   skipped, and so is a session SyPi has no activity record for, since its age is unknown. Archived
   sessions stay in the library.
+
+## Removing credentials of deleted homes
+
+With the OS keychain (macOS Keychain or the Secret Service on Linux), a SyPi home's credentials
+stay in the keychain after its folder is deleted, as happens with temporary homes made for tests.
+`sypi --credentials prune` lists them and changes nothing; `--apply` removes them.
+
+- **Orphaned**: SyPi records which home each credential was saved for. A credential whose home
+  is gone, or whose home no longer lists it, is orphaned and `--apply` removes it.
+- **Unlabeled**: credentials saved by an earlier SyPi have no record of their home, so nothing
+  tells whether that home still exists. They stay unless you add `--include-unlabeled`; another
+  home on this machine whose credentials are among them would then have to sign in again.
+- **Kept**: the credentials of this home (`SYPI_HOME`, and the `--state-directory` given) are
+  never removed, nor are those of a home whose credential list cannot be read.
+
+With `SYPI_CREDENTIAL_STORE=file` credentials live inside each home and leave with it, so there is
+nothing to prune and the command refuses.
 
 ## Resuming after you quit
 

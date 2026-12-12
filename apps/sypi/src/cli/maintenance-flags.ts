@@ -45,6 +45,14 @@ export const MAINTENANCE_FLAGS: readonly FlagSpec[] = [
     mode: MODES["gc"],
   },
   {
+    flag: "--credentials",
+    detail:
+      "prune lists keychain credentials whose SyPi home is gone; nothing is deleted without --apply. This home's credentials are always kept.",
+    section: "maintenance",
+    summary: "Find and remove stored credentials of SyPi homes that no longer exist.",
+    mode: MODES["credentials"],
+  },
+  {
     flag: "--pack",
     section: "maintenance",
     summary: "Write a session to a pack file.",

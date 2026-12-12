@@ -9,12 +9,23 @@ export interface CredentialProtection {
   readonly warning?: string;
 }
 
-/** Synchronous OS secret store. Accounts are opaque ASCII names chosen by the caller. */
-interface SecretBackend {
+/** One stored credential as listed: its account and the auth.json it was saved for, when recorded. */
+export interface SecretItem {
+  readonly account: string;
+  readonly store: string | undefined;
+}
+
+/**
+ * Synchronous OS secret store. Accounts are opaque ASCII names chosen by the caller. `store` is the
+ * auth.json path a secret belongs to, recorded beside it so `sypi --credentials prune` can tell
+ * whether its home still exists; `list` never returns secret bytes.
+ */
+export interface SecretBackend {
   readonly kind: Exclude<CredentialStorageKind, "file">;
   read(account: string): string | undefined;
-  write(account: string, value: string): void;
+  write(account: string, value: string, store?: string): void;
   remove(account: string): void;
+  list(): SecretItem[];
 }
 
 const KEYCHAIN_SERVICE = "sypi-credentials";
@@ -47,6 +58,35 @@ const MACOS_CHUNK = 2_800;
 const MACOS_NOT_FOUND = 44;
 const SAFE_ACCOUNT = /^[A-Za-z0-9._/#-]{1,200}$/u;
 const SAFE_VALUE = /^[A-Za-z0-9_-]*$/u;
+// A chunk, the command and this label must fit one `security -i` line; a longer path is left
+// unrecorded, which only makes the item unlabeled (never pruned without --include-unlabeled).
+const MAX_LABEL = 1_000;
+const LIST_BUFFER = 67_108_864;
+const PROBE_ACCOUNT = "probe/availability";
+
+/** Paths go into the store as base64url: no spaces or quotes for `security -i` to split on. */
+function encodeStore(store: string | undefined): string | undefined {
+  if (store === undefined) return undefined;
+  const label = Buffer.from(store, "utf8").toString("base64url");
+  return label.length <= MAX_LABEL ? label : undefined;
+}
+
+function decodeStore(label: string | undefined): string | undefined {
+  if (label === undefined || label === "" || !SAFE_VALUE.test(label)) return undefined;
+  return Buffer.from(label, "base64url").toString("utf8");
+}
+
+/** Keeps SyPi's own accounts, folding macOS chunks (`name#0`, `name#1`) into one item. */
+function items(found: readonly { account: string; label: string | undefined }[], chunked: boolean) {
+  const byAccount = new Map<string, SecretItem>();
+  for (const { account: name, label } of found) {
+    const base = chunked ? name.replace(/#\d+$/u, "") : name;
+    if (!SAFE_ACCOUNT.test(base) || base === PROBE_ACCOUNT) continue;
+    const store = byAccount.get(base)?.store ?? decodeStore(label);
+    byAccount.set(base, { account: base, store });
+  }
+  return [...byAccount.values()];
+}
 
 function account(value: string): string {
   if (!SAFE_ACCOUNT.test(value)) throw new Error("Invalid secret-store account");
@@ -59,12 +99,13 @@ function run(
   command: string,
   args: readonly string[],
   input?: string,
+  maxBuffer = 4_194_304,
 ) {
   const result = spawn(command, args, {
     encoding: "utf8",
     env,
     timeout: TIMEOUT_MS,
-    maxBuffer: 4_194_304,
+    maxBuffer,
     stdio: ["pipe", "pipe", "pipe"],
     ...(input === undefined ? {} : { input }),
   });
@@ -112,14 +153,16 @@ function macosKeychain(spawn: Spawn, env: NodeJS.ProcessEnv): SecretBackend {
       }
       return parts.length === 0 ? undefined : parts.join("");
     },
-    write(name, value) {
+    write(name, value, store) {
       if (!SAFE_VALUE.test(value) || value.length === 0)
         throw new Error("Secret-store value must be base64url");
+      const label = encodeStore(store);
+      const comment = label === undefined ? "" : `-j ${label} `;
       let count = 0;
       for (let offset = 0; offset < value.length; offset += MACOS_CHUNK) {
         const command =
           `add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${chunkName(name, count)} ` +
-          `-w ${value.slice(offset, offset + MACOS_CHUNK)}\n`;
+          `${comment}-w ${value.slice(offset, offset + MACOS_CHUNK)}\n`;
         const result = security(["-i"], command);
         if (result.status !== 0 || /\bsecurity: /u.test(result.stderr))
           throw new Error("OS keychain write failed");
@@ -130,6 +173,19 @@ function macosKeychain(spawn: Spawn, env: NodeJS.ProcessEnv): SecretBackend {
     },
     remove(name) {
       for (let index = 0; removeChunk(name, index); index += 1);
+    },
+    list() {
+      // Without -d the dump holds attributes only, never a password.
+      const result = run(spawn, env, "security", ["dump-keychain"], undefined, LIST_BUFFER);
+      if (result.status !== 0) throw new Error("OS keychain list failed");
+      const found = result.stdout.split(/^keychain: /mu).flatMap((block) => {
+        const attribute = (name: string) =>
+          new RegExp(`^\\s+"${name}"<blob>="([^"]*)"$`, "mu").exec(block)?.[1];
+        const name = attribute("acct");
+        if (!/^class: "genp"$/mu.test(block) || attribute("svce") !== KEYCHAIN_SERVICE) return [];
+        return name === undefined ? [] : [{ account: name, label: attribute("icmt") }];
+      });
+      return items(found, true);
     },
   };
 }
@@ -147,22 +203,51 @@ export function libsecret(spawn: Spawn, env: NodeJS.ProcessEnv): SecretBackend {
       if (result.status === 1 && result.stderr.trim() === "") return undefined;
       throw new Error("OS secret store read failed");
     },
-    write(name, value) {
+    write(name, value, store) {
       if (!SAFE_VALUE.test(value) || value.length === 0)
         throw new Error("Secret-store value must be base64url");
-      const result = tool(["store", "--label=SyPi credential", ...attributes(name)], value);
+      const label = encodeStore(store);
+      const result = tool(
+        [
+          "store",
+          "--label=SyPi credential",
+          ...attributes(name),
+          ...(label === undefined ? [] : ["store", label]),
+        ],
+        value,
+      );
       if (result.status !== 0) throw new Error("OS secret store write failed");
     },
     remove(name) {
       const result = tool(["clear", ...attributes(name)]);
       if (result.status !== 0 && result.status !== 1) throw new Error("OS secret store failed");
     },
+    list() {
+      const result = run(
+        spawn,
+        env,
+        "secret-tool",
+        ["search", "--all", "service", KEYCHAIN_SERVICE],
+        undefined,
+        LIST_BUFFER,
+      );
+      if (result.status === 1 && result.stdout.trim() === "") return [];
+      if (result.status !== 0) throw new Error("OS secret store list failed");
+      // The search prints each secret too (`secret = ...`); only attribute lines are read.
+      const found = result.stdout.split(/^\[/mu).flatMap((block) => {
+        const attribute = (name: string) =>
+          new RegExp(`^attribute\\.${name} = (.*)$`, "mu").exec(block)?.[1];
+        const name = attribute("account");
+        return name === undefined ? [] : [{ account: name, label: attribute("store") }];
+      });
+      return items(found, false);
+    },
   };
 }
 
 /** Reads alone succeed on a locked or non-interactive keychain; only a write round trip proves use. */
 function probe(backend: SecretBackend): boolean {
-  const name = "probe/availability";
+  const name = PROBE_ACCOUNT;
   try {
     backend.write(name, "cHJvYmU");
     const ok = backend.read(name) === "cHJvYmU";
