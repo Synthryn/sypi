@@ -436,11 +436,12 @@ export default [
       const file = join(t.fixture.workspace, "out.txt");
       expect(readFileSync(file, "utf8").includes("hello from model"), "file was not written");
       await command(app, "/changes");
-      await app.waitFor("out.txt");
+      // The sidebar already names out.txt; the page is open once its change card shows.
+      await app.waitFor("Change 1 of 1");
       await t.step("r reverts the change", async () => {
         await app.press("r");
-        await app.expectStable(undefined, { ms: 300 });
-        await app.press("r"); // revert asks to be pressed a second time to confirm
+        await app.waitFor("Revert this change"); // revert asks to be pressed a second time to confirm
+        await app.press("r");
         await app.waitFor(async () => {
           try {
             readFileSync(file);

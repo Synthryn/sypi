@@ -192,6 +192,17 @@ describe("revert", () => {
     expect(m.flat()).toMatch(/Change 1 of 2 ▐Reverted▌/u);
   });
 
+  it("asks on the first Revert click and writes the file on the second", async () => {
+    mounted = await mountReview(EDITS, { files: { "docs/readme.md": "after text\nmore" } });
+    await mounted.open("docs/readme.md");
+    const revert = mounted.view.getByRole("button", { name: "Revert" });
+    await mounted.view.user.press(revert);
+    expect(mounted.flat()).toContain("Press r again to write the file");
+    expect(mounted.file("docs/readme.md")).toBe("after text\nmore");
+    await mounted.view.user.press(revert);
+    expect(mounted.file("docs/readme.md")).toBe("before text");
+  });
+
   it("reverting the last remaining change restores the file as it was", async () => {
     const m = await mount({}, { files: { "src/app.ts": APP } });
     await m.keys("r");

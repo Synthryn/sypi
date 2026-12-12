@@ -127,6 +127,9 @@ export function createReview(deps: {
       patch({ open: false, notice: "" });
     },
     select(path, hunk) {
+      const now = state.get();
+      // A card's buttons select their change before acting: reselecting the asked change keeps the question.
+      if (now.path === path && now.hunk === hunk) return;
       asked = undefined;
       patch({ path, hunk, notice: "" });
     },
