@@ -47,6 +47,8 @@ export interface EditorState {
   readonly previewLoading: boolean;
   /** The export preview is being read: its button shows that it is busy. */
   readonly exporting: boolean;
+  /** A profile is being created or copied: the one shown is still the old one, so it cannot be used. */
+  readonly creating: boolean;
   readonly notice: string | undefined;
 }
 
@@ -68,5 +70,6 @@ export const START: EditorState = {
   preview: undefined,
   previewLoading: false,
   exporting: false,
+  creating: false,
   notice: undefined,
 };

@@ -159,7 +159,7 @@ export function createEditorPage(deps: {
     if (bound.ok) await editor.save(id);
   };
 
-  const commit = async (): Promise<void> => {
+  const commitInput = async (): Promise<void> => {
     const s = state.get();
     const input = s.input;
     const draft = draftOf(s);
@@ -237,9 +237,16 @@ export function createEditorPage(deps: {
     }
   };
 
+  // While a profile is being made the old one is still shown, so it cannot be used.
+  const commit = async (): Promise<void> => {
+    const target = state.get().input?.target;
+    if (target !== "new" && target !== "copy") return commitInput();
+    patch({ creating: true });
+    await commitInput().finally(() => patch({ creating: false }));
+  };
   const activate = async (): Promise<void> => {
-    const { selected } = state.get();
-    if (selected === "") return;
+    const { selected, creating } = state.get();
+    if (selected === "" || creating) return;
     const done = await editor.activate(selected);
     if (!done.ok) return refused(done.reason);
     await readList(selected);

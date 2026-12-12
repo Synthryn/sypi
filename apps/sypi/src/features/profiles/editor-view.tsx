@@ -335,6 +335,7 @@ export function RuntimeProfilesView({
               variant="primary"
               className="w-full"
               label={text.useLabel}
+              disabled={state.creating}
               onPress={press(() => page.use())}
             />
             <div className={`flex flex-row ${gap(1)}`}>
@@ -367,6 +368,7 @@ export function RuntimeProfilesView({
               testId="profile-use"
               variant="primary"
               label={text.useLabel}
+              disabled={state.creating}
               onPress={press(() => page.use())}
             />
             {edits.map(([id, label, run]) => (
