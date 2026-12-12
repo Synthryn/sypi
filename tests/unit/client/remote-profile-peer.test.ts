@@ -430,6 +430,39 @@ it("an export preview and an editor open on one profile both settle when their r
 });
 
 it.each([
+  [
+    "plugin settings",
+    (f: ReturnType<typeof savedReaderHarness>) => f.peer.getPluginSettings?.("layout"),
+    { ...view("layout", "Original", "draft:settings"), settings: [] },
+    [],
+  ],
+  [
+    "instruction preview",
+    (f: ReturnType<typeof savedReaderHarness>) => f.peer.previewInstructions?.("layout"),
+    { status: "unavailable" },
+    { status: "unavailable" },
+  ],
+  [
+    "grant list",
+    (f: ReturnType<typeof savedReaderHarness>) => f.peer.listProfileGrants?.("layout"),
+    { profileId: "layout", incarnation: "i1", epoch: 0, grants: [], legacySources: [] },
+    { profileId: "layout", incarnation: "i1", epoch: 0, grants: [], legacySources: [] },
+  ],
+] as const)(
+  "two %s reads on one profile both settle when answered out of order",
+  async (_, read, reply, settled) => {
+    const f = savedReaderHarness();
+    const first = read(f);
+    const second = read(f);
+    expect(f.requests).toHaveLength(2);
+    f.request(1).reply(reply);
+    f.request(0).reply(reply);
+    await expect(first).resolves.toEqual(settled);
+    await expect(second).resolves.toEqual(settled);
+  },
+);
+
+it.each([
   ["answers before", [1, 0]],
   ["answers after", [0, 1]],
 ] as const)(

@@ -12,7 +12,8 @@ import { wireParams, PrivateRuntimeRpcError, record, text } from "./wire.ts";
 import { editorState } from "./profile-views.ts";
 import type { PeerContext } from "./peer-context.ts";
 
-// A method may be listed only if its runtime handler is a pure reader; unlisted methods supersede.
+// A method may be listed only if its runtime handler is a pure read or an idempotent draft open
+// (the plugin order and settings reads open a draft when none exists); unlisted methods supersede.
 const PROFILE_READS: ReadonlySet<string> = new Set([
   "client.profile.export",
   "client.profile.pluginOrder.get",
@@ -101,7 +102,7 @@ export function installRpcCall(ctx: PeerContext): void {
         : undefined;
     const epoch = ctx.peerEpoch;
     const profileEpoch = profileId === undefined ? undefined : (ctx.epochs.get(profileId) ?? 0);
-    // A pure read is fenced only by later state-changing calls, so reads never supersede each other.
+    // A listed read is fenced only by later state-changing calls, so reads never supersede each other.
     if (profileId !== undefined && !PROFILE_READS.has(method)) ctx.issued.set(profileId, sequence);
     const profileFence = profileId === undefined ? undefined : ctx.issued.get(profileId);
     const cut = new Map(ctx.issued);
