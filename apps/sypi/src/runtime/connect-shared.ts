@@ -331,7 +331,7 @@ export async function answerApproval(
       return { ok: false, reason: "that approval is no longer pending" };
     }
     if (choice === "session") {
-      return { ok: false, reason: "a session grant is only available for commands" };
+      return { ok: false, reason: "allowing for the session is only available for commands" };
     }
     if (review !== undefined) {
       if (choice !== "once")
@@ -350,7 +350,7 @@ export async function answerApproval(
       if (offer === undefined || offer.highRisk) {
         return {
           ok: false,
-          reason: "a lasting grant for this needs confirming in the full client",
+          reason: "a lasting permission for this needs confirming in the full client",
         };
       }
       await peer.decideApproval(target, "always-workspace", {

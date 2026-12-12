@@ -22,17 +22,22 @@ function offer(id: string, mode: string, scope: string, highRisk = false) {
   return { id, selector: { family: "command", mode }, scope: { kind: scope }, highRisk };
 }
 
-function setup(offers: unknown[], unavailable: string | null = null) {
+function setup(offers: unknown[], unavailable: string | null = null, pending?: object) {
   const calls: unknown[][] = [];
   const displayed = { offers, persistentUnavailableReason: unavailable };
   const peer = {
     allowCommandForSession: async (...args: unknown[]) => void calls.push(["session", ...args]),
     getCommandApprovalOffers: async () => displayed,
     decideCommandApproval: async (...args: unknown[]) => void calls.push(["decide", ...args]),
+    getApprovalOffers: async () => displayed,
+    decideApproval: async (...args: unknown[]) => void calls.push(["decide", ...args]),
   };
   const deps = {
     peer,
-    read: async () => [{ pendingApproval: undefined }, command],
+    read: async () =>
+      pending === undefined
+        ? [{ pendingApproval: undefined }, command]
+        : [{ pendingApproval: pending }],
     resync: async () => undefined,
   } as unknown as ApprovalDeps;
   return { deps, calls, displayed };
@@ -173,5 +178,17 @@ describe("answering a file approval with a change-by-change selection", () => {
       ok: false,
     });
     expect(calls).toEqual([]);
+  });
+
+  it("refuses session and wide lasting answers for other approvals in permission words", async () => {
+    const pending = { approvalId: "w1" };
+    const wide = setup([offer("wide", "exact", "workspace", true)], null, pending);
+    const session = await answerApproval(wide.deps, "w1", "session");
+    const always = await answerApproval(wide.deps, "w1", "always");
+    expect([session, always]).toEqual([
+      { ok: false, reason: "allowing for the session is only available for commands" },
+      { ok: false, reason: "a lasting permission for this needs confirming in the full client" },
+    ]);
+    expect(wide.calls).toEqual([]);
   });
 });

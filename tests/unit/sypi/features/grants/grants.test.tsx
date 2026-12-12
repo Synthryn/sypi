@@ -160,7 +160,7 @@ describe("effective grants", () => {
     if (!listing.ok) throw new Error("no list");
     await source.revoke(listing.view, COMMAND);
     await press(m, /^Revoke src\/note$/u);
-    expect(m.view.frame()).toContain("Permission change unconfirmed: the grants changed");
+    expect(m.view.frame()).toContain("Permission change unconfirmed: the permissions changed");
     expect(source.revoked).toEqual(["grant-8"]);
     await press(m, /Refresh permissions/u);
     await press(m, /^Revoke src\/note$/u);

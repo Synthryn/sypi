@@ -198,7 +198,7 @@ export function createPluginConsent(deps: {
           if (offer === undefined || offer.highRisk)
             return {
               ok: false,
-              reason: "a lasting grant for this needs confirming in the full client",
+              reason: "a lasting permission for this needs confirming in the full client",
             };
           await peer.decidePluginApproval(approval, "always-workspace", {
             displayed,

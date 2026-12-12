@@ -185,7 +185,10 @@ export function inMemoryGrants(options: {
         return Promise.resolve({ ok: false, reason });
       }
       if (displayed.epoch !== view.epoch)
-        return Promise.resolve({ ok: false, reason: "the grants changed; refresh and try again" });
+        return Promise.resolve({
+          ok: false,
+          reason: "the permissions changed; refresh and try again",
+        });
       revoked.push(grant.id);
       view = {
         ...view,

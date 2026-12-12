@@ -37,7 +37,7 @@ const approval = (
     },
   }) as unknown as PluginApproval;
 
-function setup() {
+function setup(highRisk = false) {
   let ask: ((value: PluginApproval) => void) | undefined;
   let frame: ((bytes: Uint8Array) => void) | undefined;
   const decided: unknown[][] = [];
@@ -54,7 +54,7 @@ function setup() {
     },
     getPluginApprovalOffers: async () => ({
       persistentUnavailableReason: null,
-      offers: [{ id: "workspace", scope: { kind: "workspace" }, highRisk: false }],
+      offers: [{ id: "workspace", scope: { kind: "workspace" }, highRisk }],
     }),
   };
   const consent = createPluginConsent({
@@ -260,6 +260,17 @@ describe("package consent requests", () => {
     }
     ask(request("n5", "POST", "merge_requests/12/notes"));
     expect(consent.owns("n5")).toBe(true);
+  });
+
+  it("a high-risk lasting offer is refused, sending the person to the full client", async () => {
+    const { consent, ask, decided } = setup(true);
+    ask(approval("a1"));
+    expect(await consent.answer("a1", "always")).toEqual({
+      ok: false,
+      reason: "a lasting permission for this needs confirming in the full client",
+    });
+    expect(decided).toEqual([]);
+    expect(consent.owns("a1")).toBe(true);
   });
 
   it("always allow takes the workspace offer, and a request the runtime ended is withdrawn", async () => {
