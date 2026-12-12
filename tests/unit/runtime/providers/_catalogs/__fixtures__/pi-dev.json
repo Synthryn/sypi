@@ -1,0 +1,74 @@
+{
+  "anthropic": {
+    "claude-opus-4-6": {
+      "id": "claude-opus-4-6",
+      "name": "Claude Opus 4.6",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "cost": { "input": 5, "output": 25 },
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "thinkingLevelMap": { "max": "max" }
+    }
+  },
+  "openai-codex": {
+    "gpt-5.6-luna": {
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "cost": { "input": 0.2, "output": 1.2 },
+      "contextWindow": 272000,
+      "maxTokens": 128000,
+      "thinkingLevelMap": { "xhigh": "xhigh", "max": "max", "minimal": "low" }
+    },
+    "gpt-5.6-sol": {
+      "id": "gpt-5.6-sol",
+      "name": "GPT-5.6 Sol",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "cost": { "input": 4, "output": 20 },
+      "contextWindow": 272000,
+      "maxTokens": 128000,
+      "thinkingLevelMap": { "xhigh": "xhigh", "max": "max", "minimal": "low" }
+    }
+  },
+  "fireworks": {
+    "accounts/fireworks/models/deepseek-v4p1-flash": {
+      "id": "accounts/fireworks/models/deepseek-v4p1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "cost": { "input": 0.3, "output": 1.2 },
+      "contextWindow": 1048576,
+      "maxTokens": 384000,
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      }
+    },
+    "accounts/fireworks/models/deepseek-v4p1-flash-1017": {
+      "id": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+      "name": "DeepSeek V4.1 Flash 1017",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "cost": { "input": 0.3, "output": 1.2 },
+      "contextWindow": 1048576,
+      "maxTokens": 384000,
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      }
+    }
+  }
+}
