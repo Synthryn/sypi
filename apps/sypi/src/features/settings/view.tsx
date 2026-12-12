@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
-import {
-  useFocusManagerRef,
-  useRenderContext,
-  VirtualFeed,
-  type DirectHandle,
-  type VirtualFeedHandle,
-} from "sytui";
+import { useFocusManagerRef, useRenderContext, VirtualFeed, type DirectHandle } from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
@@ -18,6 +12,7 @@ import { IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf, gapY, px } from "../../ui/space.ts";
 import { slug } from "./model.ts";
+import { useReveal } from "./reveal.ts";
 import { EditField, SettingCard, SettingDetail } from "./row.tsx";
 import { PageActions, Sidebar, TabStepper } from "./tabs.tsx";
 import { chordOf, pressed } from "./panels/chords.ts";
@@ -70,57 +65,21 @@ export function SettingsView({
   const refocus = useCallback(() => (field.current ?? search.current)?.focus(), []);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => refocus(), [editing, refocus]);
-  /** The list's box, for the room the selected row must fit in. */
-  const body = useRef<DirectHandle>(null);
-  const feed = useRef<VirtualFeedHandle>(null);
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);
-  const selectedRow = useRef<DirectHandle>(null);
-  // Scroll the selected row into view once per move or when its field or error line grows it; an unmounted one is asked for.
-  const pending = useRef(true);
-  const asked = useRef("");
-  const revealKey = `${state.tab}:${state.query}:${state.selected}`;
-  // A tab opens at its top: its first setting may sit below a long panel and must not pull the list down.
-  const atTop = list[0]?.id === state.selected;
-  const shownTab = useRef(state.tab);
-  useEffect(() => {
-    pending.current = shownTab.current === state.tab || !atTop;
-    shownTab.current = state.tab;
-  }, [revealKey, state.tab, atTop, editing, error]);
-  const reveal = (): void => {
-    const box = body.current?.getRect();
-    if (!pending.current || !box) return;
-    const row = selectedRow.current?.getRect();
-    if (!row) {
-      const at = items.findIndex((item) => !item.section && item.rows.some((d) => d === selected));
-      if (at >= 0 && asked.current !== revealKey) {
-        asked.current = revealKey;
-        feed.current?.scrollToIndex(at, "start");
-      }
-      return;
-    }
-    const top = row.row - box.row;
-    const overflow = row.row + row.height - (box.row + box.height);
-    const delta = top < 0 || row.height > box.height ? top : Math.max(0, overflow);
-    // Done only once the row is in place: a rect read while an earlier scroll is still landing is stale, and the next layout checks again.
-    if (delta === 0) pending.current = false;
-    else feed.current?.scrollBy(delta, "row");
-  };
-  const revealNow = useRef(reveal);
-  revealNow.current = reveal;
-  const revealKeyNow = useRef(revealKey);
-  revealKeyNow.current = revealKey;
-  // A row that grew (its field opened, an error line came) is revealed again, as the effect that asked
-  // read its rect before the new lines were laid out; heights compare within one selection only.
-  const placed = useRef({ key: "", height: 0 });
-  const onPlaced = useCallback(() => {
-    const height = selectedRow.current?.getRect()?.height ?? 0;
-    const key = revealKeyNow.current;
-    if (placed.current.key === key && height > placed.current.height) pending.current = true;
-    placed.current = { key, height };
-    revealNow.current();
-  }, []);
-  useEffect(reveal);
+  const {
+    body,
+    feed,
+    row: selectedRow,
+    onPlaced,
+  } = useReveal({
+    tab: state.tab,
+    move: `${state.tab}:${state.query}:${state.selected}`,
+    form: `${editing}:${error ?? ""}`,
+    atTop: list[0]?.id === state.selected,
+    indexOf: () =>
+      items.findIndex((item) => !item.section && item.rows.some((d) => d === selected)),
+  });
 
   const onKeyDown = (event: KeyEvent): void => {
     const consume = (): void => {
@@ -354,14 +313,13 @@ export function SettingsView({
             </span>
           )}
           {narrow && !searching && <TabStepper page={page} />}
-          {!narrow && !searching ? (
-            <div className={`flex flex-row flex-1 min-h-0 ${gapOf(2)} ${pad}`}>
-              <Sidebar page={page} />
-              {content}
-            </div>
-          ) : (
-            content
-          )}
+          {/* One wrapper in every layout: a remounted list would open at its head, away from where the user scrolled. */}
+          <div
+            className={`flex flex-row flex-1 min-h-0 ${!narrow && !searching ? `${gapOf(2)} ${pad}` : ""}`}
+          >
+            {!narrow && !searching && <Sidebar page={page} />}
+            {content}
+          </div>
           {shownPanel === undefined && selected !== undefined && (
             <div className={`flex flex-col ${pad}`}>
               <SettingDetail page={page} definition={selected} />
