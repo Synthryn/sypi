@@ -13,6 +13,7 @@ const MANIFEST = {
   requestedCapabilities: [],
   commands: [],
   tools: [],
+  ui: { portable: true, surfaces: [] },
 };
 
 /** What the runtime lists for one installed package. */

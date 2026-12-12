@@ -29,6 +29,7 @@ describe("a package whose process stopped", () => {
                   commands: [],
                   tools: [],
                   requestedCapabilities: [],
+                  ui: { portable: true, surfaces: [] },
                 },
               },
               enabled: true,
