@@ -51,6 +51,18 @@ describe("onboarding public model catalogs", () => {
     expect(m.written()).not.toContain("sources");
   });
 
+  it("with a profile open the catalogs are turned on and off in that profile, not for every profile", async () => {
+    const m = await atProvider();
+    m.settings.useProfile("work");
+    await m.keys("m");
+    expect(m.settings.get(modelsSources)).toBe(ALL);
+    expect(m.settings.get(modelsSources, "profile")).toBe(ALL);
+    expect(m.written()).not.toContain("sources");
+    await m.keys("m");
+    expect(m.settings.get(modelsSources, "profile")).toBe("provider");
+    expect(m.written()).not.toContain("sources");
+  });
+
   it("on a phone the text wraps whole, the label names no key, and a tap turns the catalogs on", async () => {
     const m = await atProvider("", 45);
     const words = m
