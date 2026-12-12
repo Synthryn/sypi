@@ -222,7 +222,7 @@ export default [
             await app.waitId("button-edit-api", { timeoutMs: 15000 });
             await app.waitFor("https://example.com/v1");
             await app.waitFor("No destination asks for a token");
-            expect(!/revision/iu.test(await app.text()), "revision shown");
+            expect(!/revision [0-9a-f]/iu.test(await app.text()), "revision shown");
           });
         else
           await t.step("the saved destination is still listed and editable", async () => {

@@ -188,10 +188,6 @@ export default [
     async run(t) {
       const app = await ready(t);
       await openSettings(app);
-      await t.step("choice: Right changes Density and marks it unsaved", async () => {
-        await settled(app, "Down", "Down", "Down", "Right");
-        await app.waitFor(unsaved("Compact"), { timeoutMs: 5000 });
-      });
       await t.step("toggle: Enter flips Show hint line and marks it unsaved", async () => {
         await app.press("Tab", "Tab");
         await app.waitFor("Show hint line");
@@ -212,11 +208,19 @@ export default [
           { timeoutMs: 5000 },
         );
       });
+      await t.step("choice: Right changes Density and marks it unsaved", async () => {
+        // Density is the first row of the Layout page, two tabs on from Composer
+        for (let i = 0; i < 2; i += 1) await app.press("Tab");
+        await app.waitFor(TABS.find(([tab]) => tab === "Layout")[1]);
+        await app.expectStable();
+        await settled(app, "Right");
+        await app.waitFor(unsaved("Compact"), { timeoutMs: 5000 });
+      });
       await t.step("number: an out-of-range value is refused with its range", async () => {
-        // From Composer to Runtime, counted on the tab list so a merged or added tab keeps the count.
+        // From Layout to Runtime, counted on the tab list so a merged or added tab keeps the count.
         const steps =
           TABS.findIndex(([tab]) => tab === "Runtime") -
-          TABS.findIndex(([tab]) => tab === "Composer");
+          TABS.findIndex(([tab]) => tab === "Layout");
         for (let i = 0; i < steps; i += 1) await app.press("Tab");
         await app.waitFor("Parallel reads");
         await app.expectStable();

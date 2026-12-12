@@ -387,6 +387,8 @@ export default [
         await app.waitFor((s) => !s.text.join("\n").includes("DeepSeek"));
         await app.press("Backspace", "Backspace", "Backspace", "Backspace");
         await app.waitFor("DeepSeek");
+        // the signed-in row returns with the list and moves every row under it; aim only after it is back
+        await app.waitFor("Sign out of LM Studio");
       });
       await t.step("hovering a row moves the highlight to it", async () => {
         const hit = await app.locate("DeepSeek");
