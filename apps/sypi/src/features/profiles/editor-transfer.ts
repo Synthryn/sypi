@@ -41,10 +41,15 @@ export function createTransferActions(deps: {
     patch({ preview: { ...preview, ...next } });
     return true;
   };
+  let exports = 0;
   const startExport = async () => {
     const { selected } = state.get();
     if (selected === "") return;
-    const view = await reading(() => transfer.exportPreview(selected));
+    const mine = ++exports;
+    patch({ exporting: true });
+    const view = await reading(() => transfer.exportPreview(selected)).finally(() => {
+      if (mine === exports) patch({ exporting: false });
+    });
     if (view === undefined) return;
     if (!view.ok) return refused(view.reason);
     patch({

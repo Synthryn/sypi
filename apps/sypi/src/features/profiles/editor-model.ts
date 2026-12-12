@@ -90,7 +90,10 @@ export function createEditorPage(deps: {
   const openDraft = async (id: string): Promise<void> => {
     if (id === "") return;
     const result = await editor.open(id);
-    if (state.get().selected === id) applied(result);
+    // Choosing a profile clears the notice, so one still showing is about this profile: an open answering late keeps it.
+    if (state.get().selected !== id) return;
+    if (result.ok) keep(result.draft, state.get().notice);
+    else refused(result.reason);
   };
   const select = async (id: string): Promise<void> => {
     cancelRead();

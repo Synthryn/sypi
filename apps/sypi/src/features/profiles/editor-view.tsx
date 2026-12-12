@@ -167,6 +167,9 @@ export function RuntimeProfilesView({
   const tools = profileTools(page, text);
   const room = Math.max(1, columns - 2 * metrics.page);
   const toolLines = packTools(tools, room);
+  // Escape cancels the read at once (previewLoading drops), before the export's reply clears `exporting`.
+  const busy = (id: string): boolean =>
+    id === "profile-export" && state.exporting && state.previewLoading;
   const showHints = !typing && state.preview === undefined;
   // The list's own height as laid out: whatever sits above or below it is already accounted for.
   const shown = Math.max(1, Math.min(text.visibleRows, listRows));
@@ -248,6 +251,7 @@ export function RuntimeProfilesView({
                 size="compact"
                 variant="quiet"
                 label={label}
+                pending={busy(id)}
                 onPress={press(run)}
               />
             ))}
@@ -349,6 +353,7 @@ export function RuntimeProfilesView({
                     className="grow"
                     {...(variant === undefined ? {} : { variant })}
                     label={label}
+                    pending={busy(id)}
                     onPress={press(run)}
                   />
                 ))}

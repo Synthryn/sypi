@@ -45,6 +45,8 @@ export interface EditorState {
   readonly preview: Preview | undefined;
   /** A preview is being read from the runtime: Escape cancels it instead of leaving the page. */
   readonly previewLoading: boolean;
+  /** The export preview is being read: its button shows that it is busy. */
+  readonly exporting: boolean;
   readonly notice: string | undefined;
 }
 
@@ -65,5 +67,6 @@ export const START: EditorState = {
   confirmDelete: undefined,
   preview: undefined,
   previewLoading: false,
+  exporting: false,
   notice: undefined,
 };

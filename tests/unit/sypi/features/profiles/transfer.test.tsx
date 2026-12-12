@@ -149,6 +149,130 @@ describe("portable export preview", () => {
   });
 });
 
+const SPINNER = "\u25DC";
+const PHONE = { columns: 45, rows: 60 } as const;
+
+/** Profile opens and export previews that wait until the test answers them, one gate per call. */
+function heldAdmin(exports: Parameters<typeof testAdmin>[0] = {}) {
+  const base = testAdmin(exports);
+  const opens: { id: string; answer: () => void }[] = [];
+  const reads: (() => void)[] = [];
+  const scans: (() => void)[] = [];
+  let holdOpens = false;
+  const admin = {
+    ...base,
+    editor: {
+      ...base.editor,
+      open: async (id: string) => {
+        if (holdOpens) await new Promise<void>((answer) => opens.push({ id, answer }));
+        return base.editor.open(id);
+      },
+    },
+    transfer: {
+      ...base.transfer,
+      exportPreview: async (id: string) => {
+        await new Promise<void>((answer) => reads.push(answer));
+        return base.transfer.exportPreview(id);
+      },
+      scanSources: async (folder?: string) => {
+        await new Promise<void>((answer) => scans.push(answer));
+        return base.transfer.scanSources(folder);
+      },
+    },
+  } as typeof base;
+  return { admin, opens, reads, scans, hold: () => (holdOpens = true) };
+}
+/** The frame line holding the export button's label: its glyph shows whether the read is pending. */
+const exportLine = (m: Mounted): string =>
+  m
+    .frame()
+    .split("\n")
+    .find((line) => line.includes("Portable export preview")) ?? "";
+
+describe("export preview on a phone", () => {
+  it("a refusal stays on screen when the editor's open answers after it, and the button stops spinning", async () => {
+    const held = heldAdmin();
+    held.hold();
+    const m = await mountProfiles(held.admin, PHONE);
+    await m.actions.run("profile.pick");
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(held.opens).toHaveLength(1);
+    });
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    held.reads[0]?.();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("profile main not found");
+    });
+    expect(exportLine(m)).not.toContain(SPINNER);
+    held.opens[0]?.answer();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Be brief.");
+    });
+    expect(m.frame()).toContain("profile main not found");
+  });
+
+  it("a pending export shows on its button until the preview opens, and Escape stops it at once", async () => {
+    const held = heldAdmin({
+      exports: {
+        main: { document: portable("Be brief."), warnings: [], omittedPrivateFields: [] },
+      },
+    });
+    const m = await mountProfiles(held.admin, PHONE);
+    await openPage(m);
+    expect(exportLine(m)).not.toContain(SPINNER);
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    held.reads[0]?.();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Review export document");
+    });
+    await m.keys("{Escape}");
+    expect(m.frame()).not.toContain("Review export document");
+    expect(exportLine(m)).not.toContain(SPINNER);
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    await m.keys("{Escape}");
+    expect(exportLine(m)).not.toContain(SPINNER);
+    held.reads[1]?.();
+    await m.settle();
+    expect(m.frame()).not.toContain("Review export document");
+    expect(exportLine(m)).not.toContain(SPINNER);
+    // Another sheet's read is not the export's: its button stays still while that one loads.
+    await m.view.user.press(m.view.getByRole("button", { name: /Find other tools/u }));
+    await m.keys("{Enter}");
+    await vi.waitFor(() => expect(held.scans).toHaveLength(1));
+    expect(exportLine(m)).not.toContain(SPINNER);
+    held.scans[0]?.();
+  });
+
+  it("a refusal for one profile does not follow the user to another", async () => {
+    const held = heldAdmin();
+    const m = await mountProfiles(held.admin, PHONE);
+    await openPage(m);
+    held.hold();
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    held.reads[0]?.();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("profile main not found");
+    });
+    await m.keys("{ArrowDown}");
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(held.opens.map((open) => open.id)).toEqual(["alpha"]);
+    });
+    expect(m.frame()).not.toContain("profile main not found");
+    held.opens[0]?.answer();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toMatch(/Skills +lint/u);
+    });
+    expect(m.frame()).not.toContain("profile main not found");
+  });
+});
+
 function scratch(files: Record<string, string>): Record<string, string> {
   const root = mkdtempSync(join(tmpdir(), "sypi-import-"));
   roots.push(root);
