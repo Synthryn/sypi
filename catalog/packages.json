@@ -48,7 +48,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Consented host notifications",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/notifications",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/11ef7af48d5e064feae8ee869a99a9de6deecc86/plugins/notifications",
       "manifestSha256": "sha256:303131fd35d596ca72f34ee036b79db70b78ff51b04513e5461990e30f7678c2",
       "artifactSha256": "sha256:ad9957ed98d4000967471fa7d8ed3d75351f22841b1b6aaff46a208f59039bcb"
     },
