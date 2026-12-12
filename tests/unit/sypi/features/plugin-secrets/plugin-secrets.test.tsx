@@ -135,4 +135,16 @@ describe("package secrets", () => {
     const m = await mount(inMemoryPluginSecrets([]));
     expect(m.view.frame()).toContain("No package asks for a secret");
   });
+
+  it("answers a pressed Refresh with a short notice, from the empty card and from the list", async () => {
+    const empty = await mount(inMemoryPluginSecrets([]));
+    expect(empty.view.frame()).not.toContain("Up to date");
+    await press(empty, /^Refresh$/u);
+    expect(empty.view.frame()).toContain("Up to date");
+    await unmount?.();
+    const listed = await mount(inMemoryPluginSecrets([TOKEN]));
+    expect(listed.view.frame()).not.toContain("Up to date");
+    await press(listed, /^Refresh$/u);
+    expect(listed.view.frame()).toContain("Up to date");
+  });
 });

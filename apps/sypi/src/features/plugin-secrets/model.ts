@@ -23,7 +23,8 @@ export interface SecretsState {
 
 export interface PluginSecrets {
   readonly state: Store<SecretsState>;
-  readonly refresh: () => Promise<void>;
+  /** Reads the list again; `notice` is shown once the read succeeds, so a pressed Refresh visibly answers. */
+  readonly refresh: (notice?: string) => Promise<void>;
   /** The secret field of `key` changed to `display` (typed characters drawn as the mask). */
   readonly editValue: (key: string, display: string) => void;
   readonly editName: (key: string, name: string) => void;
@@ -64,14 +65,14 @@ export function createPluginSecrets(
   let requests = 0;
   return {
     state,
-    async refresh() {
+    async refresh(notice) {
       const mine = ++requests;
       patch({ status: "loading", error: undefined });
       const listing = await source.list();
       // A slower, older answer must not replace the newest one.
       if (mine !== requests) return;
       if (!listing.ok) return patch({ status: "failed", rows: [], error: listing.reason });
-      patch({ status: "ready", rows: listing.rows });
+      patch({ status: "ready", rows: listing.rows, ...(notice === undefined ? {} : { notice }) });
     },
     editValue(key, display) {
       const kept = state.get().values[key] ?? "";

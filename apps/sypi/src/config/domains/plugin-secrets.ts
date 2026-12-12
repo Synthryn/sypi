@@ -31,6 +31,7 @@ const labels = labelSettings("pluginSecrets", "Package secrets", {
   replaceLabel: ["Replace button", "Replace secret", "Stores a new secret over the saved one."],
   clearLabel: ["Clear button", "Clear", "Deletes the saved secret."],
   refreshLabel: ["Refresh button", "Refresh", "Reads the packages and what is saved again."],
+  refreshed: ["Refreshed text", "Up to date", "Shown after Refresh read the list again."],
   saved: ["Saved text", "Secret saved", "Shown after a secret was stored."],
   cleared: ["Cleared text", "Secret cleared", "Shown after a secret was deleted."],
   needName: [

@@ -116,7 +116,9 @@ export function PluginSecretsSection({
           {labels.title}
         </span>
         <div className="flex-1" />
-        {!empty && <Btn label={labels.refreshLabel} onClick={() => void secrets.refresh()} />}
+        {!empty && (
+          <Btn label={labels.refreshLabel} onClick={() => void secrets.refresh(labels.refreshed)} />
+        )}
       </Row>
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.error !== undefined && (
@@ -131,7 +133,7 @@ export function PluginSecretsSection({
           text={labels.emptyHint}
           action={{
             label: labels.refreshLabel,
-            run: () => void secrets.refresh(),
+            run: () => void secrets.refresh(labels.refreshed),
           }}
         />
       )}
