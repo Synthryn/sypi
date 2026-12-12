@@ -137,7 +137,7 @@ describe("portable export preview", () => {
       "Instructions were omitted because they contain a known secret or private path. The exported instruction text is empty.",
       "Skills need rebinding after import; selected names do not install or enable Skills.",
       "Plugin and MCP dependencies are not included in the portable profile. Review and configure them separately.",
-      "Permissions and approval authority are not copied. Review and grant permissions separately.",
+      "Permissions and approval authority are not copied. Review and set permissions separately.",
     ])
       expect(frame).toContain(phrase);
     m.config.set((c) => ({

@@ -297,7 +297,7 @@ const grantsListLimit = intSetting({
   default: 50,
   min: 1,
   max: 1000,
-  description: 'Most grants listed before "and more".',
+  description: 'Most permissions listed before "and more".',
   ui: { tab: "Permissions", group: "Permissions", label: "List length" },
 });
 const grantsShowRevoked = boolSetting({

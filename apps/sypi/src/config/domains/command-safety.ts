@@ -19,7 +19,7 @@ const commandDeny = sensitive(
     empty: true,
     pattern: LIST,
     expect: EXPECT,
-    description: `Commands the agent is always refused, even where a grant or Approve all would allow them. Each entry is the start of a command: a program and its first arguments, such as "git push" or "rm -rf"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece.${RESTART}`,
+    description: `Commands the agent is always refused, even where a permission or Approve all would allow them. Each entry is the start of a command: a program and its first arguments, such as "git push" or "rm -rf"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece.${RESTART}`,
     ui: { tab: "Permissions", group: "Command rules", label: "Commands always refused" },
     ...knob,
   }),
@@ -61,7 +61,7 @@ const commandSplitAnd = sensitive(
   boolSetting({
     id: "runtime.commandSplitAnd",
     default: false,
-    description: `Check "sh -c 'a && b'" (also bash and zsh) piece by piece: it runs without asking when a remembered grant covers every piece. Any piece without a grant, and any script with ;, |, a redirection, $( ), a backtick, a variable or a wildcard, asks as one command.${RESTART}`,
+    description: `Check "sh -c 'a && b'" (also bash and zsh) piece by piece: it runs without asking when a remembered permission covers every piece. Any piece without one, and any script with ;, |, a redirection, $( ), a backtick, a variable or a wildcard, asks as one command.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Check chained commands piece by piece" },
     ...knob,
   }),

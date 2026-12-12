@@ -363,7 +363,7 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profile edito
   ],
   warnPermissions: [
     "Permissions warning",
-    "Permissions and approval authority are not copied. Review and grant permissions separately.",
+    "Permissions and approval authority are not copied. Review and set permissions separately.",
     "Warning about permissions.",
   ],
   importTitle: ["Import title", "External configuration preview", "Heading of the import preview."],
