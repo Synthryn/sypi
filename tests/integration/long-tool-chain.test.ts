@@ -7,6 +7,7 @@ import {
   type PrivateLocalConnection,
 } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import { StaleProfileReply } from "../../packages/client/src/remote-profile-peer/peer-state.ts";
 import {
   BLOCKED_SESSION_TITLE,
   TURN_LIMIT_TITLE,
@@ -70,14 +71,28 @@ async function start(stateRoot?: string, stepMs?: number) {
     return reply.result as ControlObject;
   };
   const peer = createRemoteProfilePeer(control);
-  // Each search asks to read the workspace; the person allows it once per step.
+  let closing = false;
+  const handlerErrors: unknown[] = [];
+  const allowPending = async () => {
+    // A newer workspace read (the test's own) supersedes this one; read again, as the app does.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const pending = (await peer.openWorkspace()).pendingApproval;
+        if (pending) await peer.decideApproval(pending, "allow-once");
+        return;
+      } catch (error) {
+        if (!(error instanceof StaleProfileReply) || attempt === 3) throw error;
+      }
+    }
+  };
+  // Each search asks to read the workspace; the person allows it once per step, one at a time.
+  let approvals = Promise.resolve();
   client.onFrame((frame) => {
     const envelope = parseRpcEnvelope(frame);
     if (envelope.kind !== "notification" || envelope.method !== "runtime.approval.pending") return;
-    void (async () => {
-      const pending = (await peer.openWorkspace()).pendingApproval;
-      if (pending) await peer.decideApproval(pending, "allow-once");
-    })();
+    approvals = approvals.then(allowPending).catch((error: unknown) => {
+      if (!closing) handlerErrors.push(error);
+    });
   });
   const opened = await rpc(client, "client.runtime.open");
   const profileId = (opened["profile"] as ControlObject)["id"] as string;
@@ -93,12 +108,14 @@ async function start(stateRoot?: string, stepMs?: number) {
     return terminal;
   };
   const closeAll = async () => {
+    closing = true;
     for (const connection of clients) await connection.close();
     await app.close();
   };
   cleanup.push(async () => {
     await closeAll().catch(() => undefined);
     rmSync(root, { recursive: true, force: true });
+    expect(handlerErrors).toEqual([]);
   });
   return { root, bodies, peer, profileId, submit, closeAll };
 }
