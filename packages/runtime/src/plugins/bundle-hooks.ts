@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { runOwnedCommand } from "../commands/process-runner.ts";
 import { sandboxed, sandboxRefusal, type SandboxMode } from "../commands/sandbox.ts";
 import type { BundleHook, BundleHookEvent } from "./bundle-dirs.ts";
@@ -28,7 +29,12 @@ export async function runBundleHooks(
   const input = JSON.stringify({ event, cwd: where.workspace, ...payload });
   const results: BundleHookRun[] = [];
   for (const hook of hooks.filter((h) => h.event === event)) {
-    const plain = { executable: "/bin/sh", argv: ["-c", hook.command], cwd: where.workspace };
+    // The runner takes only canonical paths; merged-usr Linux links /bin to usr/bin.
+    const plain = {
+      executable: realpathSync("/bin/sh"),
+      argv: ["-c", hook.command],
+      cwd: where.workspace,
+    };
     const refusal = where.sandbox === "off" ? undefined : sandboxRefusal(where.sandbox);
     if (refusal !== undefined) {
       results.push({ command: hook.command, ok: false, detail: refusal });

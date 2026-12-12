@@ -13,6 +13,9 @@ export const MARK = "\u0000SYPI-END:";
 export const PYTHON_DRIVER = String.raw`
 import sys, os, io, json, ast, base64, signal, time, traceback, linecache, threading
 
+# The command tool takes only canonical paths; merged-usr Linux links /bin to usr/bin.
+_SH = os.path.realpath("/bin/sh")
+
 _rd = os.fdopen(3, "r", encoding="utf-8", newline="\n")
 _wr = os.fdopen(os.dup(3), "w", encoding="utf-8", newline="\n")
 _PNG = b"\x89PNG\r\n\x1a\n"
@@ -152,7 +155,7 @@ def _tool(name, **arguments):
 
 def sh(command, timeout=None):
     # Same call as tool.command: the grant and approval of the session's command tool apply.
-    return _tool("command", executable="/bin/sh", argv=["-c", command], cwd=".", why="cell sh()", background=None, interactive=None, timeoutSeconds=timeout, nonInteractive=None)
+    return _tool("command", executable=_SH, argv=["-c", command], cwd=".", why="cell sh()", background=None, interactive=None, timeoutSeconds=timeout, nonInteractive=None)
 
 
 def read(path, offset=0, limit=None):
@@ -256,6 +259,8 @@ const net = require("net");
 const vm = require("vm");
 const util = require("util");
 const { createRequire } = require("module");
+// The command tool takes only canonical paths; merged-usr Linux links /bin to usr/bin.
+const SH = require("fs").realpathSync("/bin/sh");
 const sock = new net.Socket({ fd: 3, readable: true, writable: true });
 sock.setEncoding("utf8");
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -329,7 +334,7 @@ const bridges = {
   tool,
   // Same calls as tool.command, read, write and wait; offset and limit are bytes.
   sh: (command, opts = {}) =>
-    runTool("command", { executable: "/bin/sh", argv: ["-c", command], cwd: ".", why: "cell sh()", background: null, interactive: null, timeoutSeconds: opts.timeout ?? null, nonInteractive: null }),
+    runTool("command", { executable: SH, argv: ["-c", command], cwd: ".", why: "cell sh()", background: null, interactive: null, timeoutSeconds: opts.timeout ?? null, nonInteractive: null }),
   read: (path, opts = {}) => {
     const { offset = 0, limit } = opts;
     return runTool("read", { path, range: offset === 0 && limit === undefined ? null : { offset, length: limit ?? 65536 } });

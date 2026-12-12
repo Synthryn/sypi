@@ -238,7 +238,7 @@ describe("cell helpers sh, read, write, output and wait", () => {
     {
       name: "command",
       args: {
-        executable: "/bin/sh",
+        executable: realpathSync("/bin/sh"),
         argv: ["-c", "ls"],
         cwd: ".",
         why: "cell sh()",
