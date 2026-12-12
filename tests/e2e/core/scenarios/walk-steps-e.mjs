@@ -210,14 +210,22 @@ const forms = FORMS.map(([id, heading, fields]) => ({
               const hit = await app.locate(rowOf(f.options));
               const line = (await app.screen()).text[hit.row];
               await app.click({ col: line.indexOf(value, hit.col), row: hit.row });
-              await app.expectStable(undefined, { ms: 400 });
+              // Wait for the switch itself, not for a quiet screen: on a loaded machine the selection
+              // is drawn more than 400 ms after the press shows.
               const looks = new Map();
-              for (const o of f.options) looks.set(o, await optionStyle(app, f.options, o));
-              expect(
-                looks.get(value) === defaultLook &&
-                  f.options.every((o) => o === value || looks.get(o) !== defaultLook),
-                `${id}: ${f.label} did not switch to ${value}`,
-              );
+              const switched = async () => {
+                for (const o of f.options) looks.set(o, await optionStyle(app, f.options, o));
+                return (
+                  looks.get(value) === defaultLook &&
+                  f.options.every((o) => o === value || looks.get(o) !== defaultLook)
+                );
+              };
+              await app.waitFor(switched, { timeoutMs: 8000 }).catch((error) => {
+                const why = String(error.message).split("\n")[0];
+                throw new Error(
+                  `${id}: ${f.label} did not switch to ${value} (${why}); default ${defaultLook}; ${JSON.stringify([...looks])}`,
+                );
+              });
             } else {
               await scrollTo(app, row(shown.get(f.label)));
               await app.click(row(shown.get(f.label)));
