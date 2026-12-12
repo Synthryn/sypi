@@ -104,7 +104,8 @@ function rebase(repo, onto, oldBase) {
     "--no-fork-point",
     "--no-autosquash",
     "--reapply-cherry-picks",
-    "--empty=stop",
+    // "ask" is the pre-2.45 spelling of "stop", which later releases still accept.
+    "--empty=ask",
     "--onto",
     onto,
     oldBase,
