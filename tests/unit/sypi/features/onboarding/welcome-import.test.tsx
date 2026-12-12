@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { inMemoryTransfer } from "../../../../../apps/sypi/src/runtime/profile-transfer.ts";
-import { freshRoot, mountOnboarding, onboardingAdmin, type Mounted } from "./harness.tsx";
+import { freshRoot, gate, mountOnboarding, onboardingAdmin, type Mounted } from "./harness.tsx";
 
 const scratch: string[] = [];
 afterEach(() => {
@@ -21,6 +21,8 @@ const previewFooter = (m: Mounted): string =>
     .frame()
     .split("\n")
     .find((row) => row.includes("Preview import")) ?? "";
+/** SyTUI draws this mark on a button whose action is still running. */
+const SPINNER = "\u25DC";
 const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
 
@@ -245,6 +247,43 @@ describe("onboarding import: a tree of what other tools left", () => {
         "\u2590 Back \u258c",
       ]);
     }
+  });
+
+  it("says it is looking while the scan is out, then shows what it found", async () => {
+    const transfer = inMemoryTransfer({}, undefined, machine());
+    const scan = gate();
+    const read = transfer.scanSources.bind(transfer);
+    transfer.scanSources = async () => {
+      await scan.promise;
+      return read();
+    };
+    const m = await mountOnboarding(freshRoot(), undefined, { ...onboardingAdmin(), transfer });
+    await m.keys("{ArrowRight}{ArrowRight}");
+    expect(m.frame()).toContain("Looking for settings on this computer…");
+    scan.resolve();
+    await until(m, "Import everything from .codex and .claude");
+    expect(m.frame()).not.toContain("Looking for settings");
+  });
+
+  it("Preview import shows it is working at once, and a second Enter sends nothing more", async () => {
+    const m = await mount();
+    const preview = gate();
+    const read = m.admin.transfer.previewItems.bind(m.admin.transfer);
+    let calls = 0;
+    m.admin.transfer.previewItems = async (items) => {
+      calls += 1;
+      await preview.promise;
+      return read(items);
+    };
+    await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
+    expect(previewFooter(m)).not.toContain(SPINNER);
+    await m.keys("{Enter}");
+    expect(previewFooter(m)).toContain(SPINNER);
+    await m.keys("{Enter}");
+    expect(calls).toBe(1);
+    preview.resolve();
+    await until(m, "Nothing committed");
+    expect(m.frame()).not.toContain(SPINNER);
   });
 
   it("a refused preview keeps its reason on screen, writes nothing, and keeps the picks", async () => {

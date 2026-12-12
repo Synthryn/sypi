@@ -187,8 +187,10 @@ export function ImportTree({
   readonly flow: Flow;
 }): ReactElement | null {
   const { config } = useEnvironment();
-  if (flow.preview !== undefined || flow.found === undefined) return null;
+  if (flow.preview !== undefined) return null;
   const words = config.onboarding.text;
+  if (flow.found === undefined)
+    return <span className="text-subtle text-center break-words">{words["importScanning"]}</span>;
   const rows = rowsOf(flow, config.onboarding.foundRows);
   if (rows.length === 0)
     return <span className="text-subtle text-center break-words">{words["importNoneFound"]}</span>;

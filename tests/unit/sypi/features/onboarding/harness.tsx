@@ -207,3 +207,10 @@ export async function mountOnboarding(
     written: () => (existsSync(file) ? readFileSync(file, "utf8") : ""),
   };
 }
+
+/** A promise held open until `resolve`, standing in for a slow runtime call. */
+export function gate(): { readonly promise: Promise<void>; readonly resolve: () => void } {
+  const box: { open?: () => void } = {};
+  const promise = new Promise<void>((done) => (box.open = done));
+  return { promise, resolve: () => box.open?.() };
+}

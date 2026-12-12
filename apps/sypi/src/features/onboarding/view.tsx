@@ -49,7 +49,7 @@ export function OnboardingView({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
-  const { step, steps, notice, flow, firstRun } = useStore(page.state, (s) => s);
+  const { step, steps, notice, flow, firstRun, busy } = useStore(page.state, (s) => s);
   const intro = useIntro();
   const id = steps[step] ?? "";
   const last = step === steps.length - 1;
@@ -364,6 +364,7 @@ export function OnboardingView({
                 testId="onboarding-next"
                 variant={signInFirst ? "secondary" : "primary"}
                 label={nextLabel}
+                pending={busy}
                 onPress={() => void (previewing ? page.previewImport() : page.next())}
               />
             )}

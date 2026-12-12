@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { freshRoot, mountOnboarding, onboardingAdmin } from "./harness.tsx";
+import { freshRoot, gate, mountOnboarding, onboardingAdmin } from "./harness.tsx";
 
 type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
 
@@ -113,6 +113,31 @@ describe("onboarding starter and permissions", () => {
     // Allowed: choosing a preset again keeps it, and nothing more is deleted.
     await m.keys("{ArrowUp} ");
     expect(m.admin.grants.discarded).toEqual(["General", "Planning"]);
+  });
+
+  it("Next on a starter shows it is working while the profile is made, then moves on", async () => {
+    const admin = onboardingAdmin();
+    const made = gate();
+    const start = admin.grants.start.bind(admin.grants);
+    admin.grants.start = async (name, starter) => {
+      await made.promise;
+      return start(name, starter);
+    };
+    const m = await mountOnboarding(freshRoot(), undefined, admin);
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    const nextRow = (): string =>
+      m
+        .frame()
+        .split("\n")
+        .find((row) => row.includes("Next")) ?? "";
+    expect(nextRow()).not.toContain("\u25DC");
+    await forward(m, 1);
+    expect(m.frame()).toContain("Choose a starter");
+    expect(nextRow()).toContain("\u25DC");
+    made.resolve();
+    await until(m, "Created General");
+    expect(nextRow()).not.toContain("\u25DC");
   });
 
   it("Customize switches a tool off, and the step then says it never runs", async () => {

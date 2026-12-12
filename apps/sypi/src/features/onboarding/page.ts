@@ -39,6 +39,8 @@ export interface PageState {
   readonly firstRun: boolean;
   /** What the starter, import and grants steps hold. */
   readonly flow: Flow;
+  /** A runtime call the flow waits on is out: its button shows it, and a second press does nothing. */
+  readonly busy: boolean;
 }
 
 export interface OnboardingPage {
@@ -120,8 +122,23 @@ export function createOnboardingPage(deps: {
     notice: undefined,
     firstRun: false,
     flow: START_FLOW,
+    busy: false,
   });
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
+  let inFlight = 0;
+  /** Marks the page busy while `work` is out; calls overlap only through typed-ahead Nexts. */
+  const track = async <T>(work: Promise<T>): Promise<T> => {
+    if (inFlight++ === 0) patch({ busy: true });
+    try {
+      return await work;
+    } finally {
+      if (--inFlight === 0) patch({ busy: false });
+    }
+  };
+  /** `work`, unless a call is already out: a second press of the same button sends nothing. */
+  const once = async (work: () => Promise<void>): Promise<void> => {
+    if (inFlight === 0) await track(work());
+  };
   const themeColumns = (): readonly [ThemeChoice[], ThemeChoice[]] => {
     const all = deps.themes();
     const chosen = deps.config().onboarding.themes;
@@ -222,14 +239,14 @@ export function createOnboardingPage(deps: {
     if (!s.open) return;
     const id = s.steps[s.step];
     if (id === "bundles") {
-      const settled = await bundlesNext();
+      const settled = await track(bundlesNext());
       if (settled.stay) return;
       bundles.clear();
       go(s.step + 1);
       if (settled.notice !== undefined) patch({ notice: settled.notice });
       return;
     }
-    const started = id === "starter" ? await flow.start() : { ok: true };
+    const started = id === "starter" ? await track(flow.start()) : { ok: true };
     if (!started.ok) return;
     go(s.step + 1);
     if ("notice" in started) patch({ notice: started.notice });
@@ -331,13 +348,13 @@ export function createOnboardingPage(deps: {
       flow.movePerm(at - state.get().flow.permCursor, rowsOfPerms().length);
       if (row.kind === "customize") return flow.toggleCustomize(at);
       if (row.kind === "tool") return tools.toggle(row.tool);
-      const used = await flow.useStarter(row.starter);
+      const used = await track(flow.useStarter(row.starter));
       if (used.ok) await flow.readGrants();
     },
-    previewImport: () => flow.preview(),
-    confirmImport: () => flow.confirmImport(),
+    previewImport: () => once(() => flow.preview()),
+    confirmImport: () => once(() => flow.confirmImport()),
     cancelImport: () => flow.cancelImport(),
-    confirmStarter: () => flow.confirmStarter(),
+    confirmStarter: () => once(() => flow.confirmStarter()),
     async act(action) {
       if (actions.get(action) === undefined) {
         patch({ notice: deps.config().onboarding.text["unavailable"] });

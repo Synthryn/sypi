@@ -25,6 +25,7 @@ export function GrantsBody({
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
   const { on } = useStore(page.tools.state, (s) => s);
+  const busy = useStore(page.state, (s) => s.busy);
   const rows = page.permRows();
   const reveal = useContext(Reveal);
   // A keyboard presses these with c and d, which the labels name; a phone taps them.
@@ -133,6 +134,7 @@ export function GrantsBody({
               size="compact"
               variant="primary"
               label={text[keyed ? "grantsConfirmKeyed" : "grantsConfirm"] ?? ""}
+              pending={busy}
               onPress={() => void page.confirmStarter()}
             />
           )}

@@ -204,6 +204,11 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
     "Import everything from .codex and .claude",
     "First row of the import tree; picks every importable item of both folders.",
   ],
+  importScanning: [
+    "Looking for settings text",
+    "Looking for settings on this computer…",
+    "Shown while the import step reads what other tools left.",
+  ],
   importNoneFound: [
     "Nothing found text",
     "Nothing from other tools on this computer; go on to the next step.",

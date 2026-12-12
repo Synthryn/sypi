@@ -38,9 +38,11 @@ export function useIntro(): Intro {
   const answered = useProbed();
   const [waited, setWaited] = useState(false);
   useEffect(() => {
+    // Nothing to wait for once the terminal answered or there is no motion to hold back.
+    if (ms <= 0 || answered) return undefined;
     const timer = setTimeout(() => setWaited(true), PROBE_GRACE_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [ms, answered]);
   const go = ms <= 0 || ended || answered || waited;
   const p = useTransition(go ? 1 : 0, ended ? 0 : ms, "out", ms > 0 ? 0 : 1);
   return {
