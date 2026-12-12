@@ -19,8 +19,8 @@ export const PRESSED = `active:${PRESSED_FILL}`;
 /** `PRESSED` for a plain element on a raised card (a tool card, a `Card`) or a selected row, where the page's pressed fill is the card itself. */
 export const PRESSED_ON_CARD = `active:${PRESSED_ON_CARD_FILL}`;
 
-/** The states of a row that is itself the click surface (not a button): the selection tint under the pointer, a step on every ground, and the pressed fill while held. */
-export const ROW_SURFACE = `hover:bg-selected ${PRESSED}`;
+/** The states of a row that is itself the click surface (not a button): the selection tint under the pointer and under keyboard focus, a step on every ground, and the pressed fill while held. */
+export const ROW_SURFACE = `hover:bg-selected focus-visible:bg-selected ${PRESSED}`;
 
 /**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own:

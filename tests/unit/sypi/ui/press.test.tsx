@@ -5,7 +5,7 @@ import { MINIMUM_LAYER_STEP } from "../../../../apps/sypi/src/theme/derive.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { Capped } from "../../../../apps/sypi/src/ui/rounded.tsx";
-import { PRESSED, PRESSED_ON_CARD } from "../../../../apps/sypi/src/ui/surfaces.tsx";
+import { PRESSED, PRESSED_ON_CARD, ROW_SURFACE } from "../../../../apps/sypi/src/ui/surfaces.tsx";
 import { mountKit } from "./testing.tsx";
 
 /** The round ends of a filled cell-route row; a quiet row at rest keeps their cells blank. */
@@ -76,6 +76,39 @@ describe("the pressed fill of a plain click surface", () => {
       expect(contrast(onCard, card), `${theme.id} on a card`).toBeGreaterThanOrEqual(
         MINIMUM_LAYER_STEP,
       );
+    }
+  });
+});
+
+const indented = (frame: string, label: string): boolean =>
+  frame.split("\n").some((line) => line.startsWith(`  ${label}`));
+
+describe("a row that is itself the click surface", () => {
+  // The frame shows text, not colour: the tint's states are probed with an indent in its place.
+  const probe = ROW_SURFACE.replaceAll("bg-selected", "pl-4");
+
+  it("takes the selection tint while keyboard focus is on it, and only then", async () => {
+    const t = await mountKit(
+      <div className="flex flex-col">
+        <button className={probe} onClick={() => undefined}>
+          Alpha
+        </button>
+        <button className={probe} onClick={() => undefined}>
+          Beta
+        </button>
+      </div>,
+      {},
+    );
+    try {
+      await delay(30);
+      expect(indented(t.view.frame(), "Beta")).toBe(false);
+      // The first button holds focus from the start; Tab moves it, by keyboard, to the second.
+      await t.view.user.keyboard("{Tab}");
+      await delay(30);
+      expect(indented(t.view.frame(), "Beta")).toBe(true);
+      expect(indented(t.view.frame(), "Alpha")).toBe(false);
+    } finally {
+      await t.view.unmount();
     }
   });
 });
