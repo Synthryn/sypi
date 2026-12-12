@@ -14,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { c } from "tar";
 import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/manifest.ts";
+import { archiveDrift, packEach, PinRefusal, report } from "./catalog-drift.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -55,13 +56,17 @@ if (selected !== undefined && entries.length === 0)
 const { name, version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const hostArchive = join(root, ".cache/package", `${name}-${version}.tgz`);
 const hostSha256 = existsSync(hostArchive) ? sha256Of(hostArchive) : undefined;
-class BuildFailure extends Error {}
+class BuildFailure extends PinRefusal {
+  constructor(message) {
+    super("build", message, message);
+  }
+}
 
 const failed = [];
-for (const entry of entries) {
+const refusals = packEach(entries, (entry) => {
   const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
   // --stale keeps an archive that already matches its pin, so a warm cache costs one hash each.
-  if (stale && existsSync(artifact) && sha256Of(artifact) === entry.artifactSha256) continue;
+  if (stale && existsSync(artifact) && sha256Of(artifact) === entry.artifactSha256) return;
   try {
     pack(entry, artifact);
   } catch (error) {
@@ -70,9 +75,13 @@ for (const entry of entries) {
     if (!stale || error instanceof BuildFailure) throw error;
     failed.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
   }
-}
+});
 if (failed.length > 0)
   console.warn(`Not rebuilt (installs refuse these):\n  ${failed.join("\n  ")}`);
+if (refusals.length > 0) {
+  console.error(report(refusals));
+  process.exit(1);
+}
 if (update) writeFileSync(indexPath, `${JSON.stringify(catalog, null, 2)}\n`);
 
 function sha256Of(file) {
@@ -85,13 +94,19 @@ function pack(entry, artifact) {
     /\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u,
   );
   if (entry.provenance !== "official" || !revision || revision[2] !== entry.id)
-    throw new Error(`Not a pinned in-repository package: ${entry.id}`);
+    throw new PinRefusal(
+      "entry",
+      "not a pinned in-repository package",
+      "pin source to a commit of plugins/<id>",
+    );
   const manifest = JSON.parse(readFileSync(join(cwd, "sypi-plugin.json"), "utf8"));
   // The installer refuses a manifest the host validator rejects; never list one.
   const graph = validatePluginManifestGraph([manifest], [manifest.identity]);
   if (graph.status !== "disclosed")
-    throw new Error(
-      `Manifest refused by the host validator: ${entry.id}: ${JSON.stringify(graph)}`,
+    throw new PinRefusal(
+      "manifest",
+      "refused by the host validator",
+      `fix the manifest the host validator refuses: ${JSON.stringify(graph)}`,
     );
   const diff = spawnSync("git", ["diff", "--exit-code", revision[1], "--", `plugins/${entry.id}`], {
     cwd: root,
@@ -103,7 +118,11 @@ function pack(entry, artifact) {
     { cwd: root, encoding: "utf8" },
   );
   if (diff.status !== 0 || untracked.status !== 0 || untracked.stdout.trim())
-    throw new Error(`Package sources differ from catalog commit: ${entry.id}`);
+    throw new PinRefusal(
+      "source",
+      "sources differ from the catalog commit",
+      `plugins/${entry.id} changed after ${revision[1].slice(0, 9)}; commit it, point source at its latest commit and review manifestSha256`,
+    );
   const digest = `sha256:${createHash("sha256").update(JSON.stringify(manifest)).digest("hex")}`;
   if (
     manifest.identity.id !== entry.id ||
@@ -111,8 +130,10 @@ function pack(entry, artifact) {
     manifest.identity.version !== entry.version ||
     digest !== entry.manifestSha256
   )
-    throw new Error(
-      `Catalog source pin changed: ${entry.id}; review source/version before regenerating`,
+    throw new PinRefusal(
+      "manifest",
+      "manifest differs from the entry",
+      "review identity, version and manifestSha256 against sypi-plugin.json before regenerating",
     );
   install(cwd, entry.id);
   rmSync(join(cwd, "dist"), { recursive: true, force: true });
@@ -147,8 +168,15 @@ function pack(entry, artifact) {
   );
   const sha256 = sha256Of(artifact);
   if (!update && entry.artifactSha256 !== sha256)
-    throw new Error(
-      `Archive differs from catalog pin: ${entry.id}; do not install it as the catalog package`,
+    throw new PinRefusal(
+      "archive",
+      "archive differs from the catalog pin",
+      archiveDrift(
+        root,
+        cwd,
+        files.filter((file) => file.endsWith(".js")).map((file) => join(cwd, file)),
+        entry.artifactSha256,
+      ),
     );
   entry.artifactSha256 = sha256;
   console.log(`${entry.id}@${entry.version}: ${sha256}`);
