@@ -7,7 +7,9 @@ import {
 } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 import { hostSelectionsOf } from "../../../../packages/runtime/src/profiles/plugin-tool-selection.ts";
 import type { PluginOrderEntry } from "../../../../packages/runtime/src/profiles/plugin-order.ts";
+import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import { failure, type ControlResult } from "./control.ts";
+import { reread } from "./reread.ts";
 
 export type { PluginOrderEntry };
 
@@ -69,7 +71,11 @@ export function pendingPluginProfile(): PluginProfileSource {
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
 
 const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+  error instanceof StaleProfileReply
+    ? "the profile kept changing while it was read; open Settings again to retry"
+    : error instanceof Error
+      ? error.message
+      : String(error);
 
 /** The plugin choices of the runtime's active profile, edited through the profile draft. */
 export function peerPluginProfile(
@@ -84,13 +90,17 @@ export function peerPluginProfile(
     const profileId = profile();
     if (profileId === undefined) return { ok: false, reason: "no profile is open" };
     try {
-      let opening = opened.get(profileId);
-      if (opening === undefined) {
-        opening = peer.openDraft(profileId);
-        opened.set(profileId, opening);
-        opening.catch(() => opened.delete(profileId));
-      }
-      await opening;
+      // A newer read of the profile (another page, a restart's re-read) can supersede a reply, so
+      // reads are made again; writes are not, a superseded write reply is shown as a refusal.
+      await reread(() => {
+        let opening = opened.get(profileId);
+        if (opening === undefined) {
+          opening = peer.openDraft(profileId);
+          opened.set(profileId, opening);
+          opening.catch(() => opened.delete(profileId));
+        }
+        return opening;
+      });
       return await work(profileId);
     } catch (error) {
       return { ok: false, reason: reasonOf(error) };
@@ -111,7 +121,7 @@ export function peerPluginProfile(
       : { ok: false, reason: "the profile holds invalid plugin tool selections" };
   };
   const order = async (profileId: string): Promise<DraftResult<ResolvedOrder>> => {
-    const resolved = await peer.getPluginExecutionOrder?.(profileId);
+    const resolved = await reread(async () => peer.getPluginExecutionOrder?.(profileId));
     return resolved === undefined ? { ok: false, reason: UNAVAILABLE } : { ok: true, ...resolved };
   };
   return {
