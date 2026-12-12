@@ -200,17 +200,21 @@ export default [
       await t.step("click +", async () => {
         await app.clickId("composer-plus");
       });
+      let choice;
       await t.step("an attach choice opens", async () => {
         await app.waitFor(async (screen) => screen.text.join("\n") !== before);
         await app.expectStable(undefined, { ms: 300 });
-        const after = (await app.screen()).text.filter((line) => !before.includes(line)).join("\n");
+        const after = (await app.screen()).text.filter((line) => !before.includes(line));
+        choice = after.find((line) => /attach|file|image|photo|upload|browse|add/iu.test(line));
         expect(
-          /attach|file|image|photo|upload|browse|add/iu.test(after),
-          `the + button shows no attach choice. New rows:\n${after}`,
+          choice !== undefined,
+          `the + button shows no attach choice. New rows:\n${after.join("\n")}`,
         );
       });
       await t.step("Esc leaves it and the composer still takes text", async () => {
         await app.press("Esc");
+        // Esc is a lone ESC byte: a key sent before it lands reads as Alt+key.
+        await app.waitGone(choice.trim());
         await app.type("still typing");
         await app.waitFor("still typing");
       });
