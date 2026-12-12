@@ -23,8 +23,9 @@ import {
 const catalog = buildCatalog(builtinThemes());
 
 /** The shell with a focusable button in the header and the transcript; the composer's focus is a recorded action. */
-async function mount() {
-  const config = testConfig();
+async function mount(mode: "full" | "minimal" = "full") {
+  const base = testConfig();
+  const config = { ...base, ui: { ...base.ui, mode } };
   const store = createAppStore({
     themeId: config.theme.id,
     runtime: { profile: "Default", workspace: "/work" },
@@ -67,6 +68,24 @@ async function mount() {
 }
 
 describe("F6 region focus", () => {
+  it("in Minimal F6 walks between the conversation and the composer", async () => {
+    const m = await mount("minimal");
+    try {
+      expect(m.view.frame()).not.toContain("header-button");
+      await m.actions.run(FOCUS_NEXT);
+      expect(m.log.at(-1)).toBe("composer");
+      const composer = () => m.log.filter((entry) => entry === "composer").length;
+      const before = composer();
+      // No header or sidebars: the next stop is the conversation, not the composer again.
+      expect(await m.actions.run(FOCUS_NEXT)).toEqual({ ok: true });
+      expect(composer()).toBe(before);
+      await m.actions.run(FOCUS_PREVIOUS);
+      expect(composer()).toBe(before + 1);
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
   it("F6 leaves the composer for the header and Shift+F6 comes back to it", async () => {
     const m = await mount();
     try {

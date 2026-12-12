@@ -87,6 +87,13 @@ describe("empty transcript", () => {
     expect(t.view.frame()).not.toContain("{settings.open}");
   });
 
+  it("Minimal leaves out the sidebar hint, which only the Full interface answers", async () => {
+    const t = await open({ emptyState: { suggestions: FOUR }, ui: { mode: "minimal" } });
+    const frame = t.view.frame();
+    expect(frame).toContain("ctrl+s settings");
+    expect(frame).not.toContain("sidebar");
+  });
+
   it("the words, suggestions and hints are settings", async () => {
     const t = await open({
       emptyState: {

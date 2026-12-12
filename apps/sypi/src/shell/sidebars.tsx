@@ -9,6 +9,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "../ui/button.tsx";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { regionsFor } from "./regions.ts";
+import { answeredInMinimal } from "./full-only.ts";
 
 export type Side = "left" | "right";
 export const SIDEBAR_TOGGLE: Readonly<Record<Side, string>> = {
@@ -44,6 +45,10 @@ export const sidebarsFeature: Feature = {
   id: "sidebars",
   install({ app, config, actions, slots }) {
     const flip = (side: Side) => (): void => {
+      if (
+        answeredInMinimal(app, config, side === "left" ? "The left sidebar" : "The right sidebar")
+      )
+        return;
       const { layout } = config.get();
       const min = side === "left" ? layout.leftSidebarMinColumns : layout.rightSidebarMinColumns;
       const fits = seen.columns >= min;

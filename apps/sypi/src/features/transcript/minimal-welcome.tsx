@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { version } from "../../cli/version.ts";
+import { FULL_ONLY_ACTIONS } from "../../shell/full-only.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
@@ -16,10 +17,15 @@ export function MinimalWelcome({ app, actions }: HomeProps): ReactElement {
   const text = config.emptyState;
   const runtime = useStore(app, (s) => s.runtime);
   const model = runtime?.model;
-  // The palette stays on its keys; the welcome does not advertise it.
+  // The palette stays on its keys; the welcome does not advertise it, nor what only Full answers (the sidebar).
   const paletteKeys = actions.get("palette.open")?.keys ?? [];
   const hint = parseHints(text.hints)
-    .filter(([key]) => key !== "{palette.open}" && !paletteKeys.includes(key))
+    .filter(
+      ([key]) =>
+        key !== "{palette.open}" &&
+        !paletteKeys.includes(key) &&
+        !FULL_ONLY_ACTIONS.some((id) => key === `{${id}}`),
+    )
     .map(([key, meaning]) => fillActions(`${key} ${meaning}`.trim(), label))
     .join(" · ");
   return (

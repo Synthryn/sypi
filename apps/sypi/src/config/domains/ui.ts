@@ -154,6 +154,14 @@ const launchResumeLast = boolSetting({
   ui: { tab: "Appearance", group: "Launch", label: "Resume last session" },
 });
 
+const fullOnlyToast = textSetting({
+  id: "ui.fullOnlyToast",
+  default: "{action} is part of the Full interface. /ui switches to it.",
+  description:
+    "Toast for a key or command that only the Full interface has (zen mode, the sidebars), pressed in Minimal; {action} names it.",
+  ui: ui("Full-only notice"),
+});
+
 const printOnExit = boolSetting({
   id: "ui.printOnExit",
   default: false,
@@ -191,6 +199,7 @@ export const UI_SETTINGS = [
   launchMs,
   launchResumeLast,
   launchQuiet,
+  fullOnlyToast,
   printOnExit,
 ] as const;
 
@@ -212,6 +221,7 @@ export interface UiConfig {
   readonly attachLabel: string;
   readonly modelLabel: string;
   readonly motionScale: number;
+  readonly fullOnlyToast: string;
   readonly printOnExit: boolean;
 }
 
@@ -241,6 +251,7 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
     attachLabel: get(attachLabel),
     modelLabel: get(modelLabel),
     motionScale: get(motionScale),
+    fullOnlyToast: get(fullOnlyToast),
     printOnExit: get(printOnExit),
   };
 }
