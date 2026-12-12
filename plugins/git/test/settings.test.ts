@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { configure, settingsOf } from "../src/config.ts";
 import { runTool } from "../src/git.ts";
 import { checkMessage, compose, prompt } from "../src/message.ts";
-import { makeRepo, write, type TestRepo } from "./repo.ts";
+import { makeRepo, write, type TestRepo } from "../../../tests/helpers/git-repo.ts";
 
 let repo: TestRepo;
 beforeEach(() => {

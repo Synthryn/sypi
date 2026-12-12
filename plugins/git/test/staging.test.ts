@@ -5,7 +5,7 @@ import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
 import { CommitConsumer, type Request } from "../src/commit.ts";
 import { configure } from "../src/config.ts";
 import { operate, parseSelection, readFileDiff, selectionPatch } from "../src/staging.ts";
-import { makeRepo, sh, write, type TestRepo } from "./repo.ts";
+import { makeRepo, sh, write, type TestRepo } from "../../../tests/helpers/git-repo.ts";
 
 const ORIGINAL = Array.from({ length: 10 }, (_, at) => `l${at + 1}`);
 /** One hunk with five changed lines: -l2 (1) +L2 (2) +new5 (3) -l9 (4) +L9 (5). */

@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { write } from "../../git/test/repo.ts";
-import { advisorApp, reply, type Script } from "./harness.ts";
+import { write } from "../../../tests/helpers/git-repo.ts";
+import { advisorApp, type Script } from "./harness.ts";
+import { reply } from "../../../tests/helpers/messages-reply.ts";
 
 const SECRET = "sk-abcdefghijklmnopqrstuv";
 const consultTool = (body: { tools: { name: string; description: string }[] }) => {

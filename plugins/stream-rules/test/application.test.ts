@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { write } from "../../git/test/repo.ts";
+import { write } from "../../../tests/helpers/git-repo.ts";
 import { reply, rulesApp, type Script } from "./harness.ts";
 
 const SECRET = "sk-abcdefghijklmnopqrstuv";

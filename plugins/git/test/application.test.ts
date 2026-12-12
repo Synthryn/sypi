@@ -30,7 +30,7 @@ import type { ControlObject } from "../../../packages/protocol/src/session-contr
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
-import { makeRepo, sh, write } from "./repo.ts";
+import { makeRepo, sh, write } from "../../../tests/helpers/git-repo.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const PROPOSAL = { type: "feat", scope: "files", subject: "update a and add b", body: "Because." };

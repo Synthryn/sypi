@@ -22,7 +22,7 @@ import type { ControlObject } from "../../../packages/protocol/src/session-contr
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
-import { makeRepo } from "../../git/test/repo.ts";
+import { makeRepo } from "../../../tests/helpers/git-repo.ts";
 
 const ORIGIN = "local:sypi-plan";
 const PANEL = "plan-panel";

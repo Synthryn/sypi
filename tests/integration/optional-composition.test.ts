@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
@@ -24,22 +24,31 @@ const catalogFile: { packages: CatalogEntry[] } = JSON.parse(
 );
 const catalog = catalogFile.packages;
 
+// A relative module specifier in an import, export, side-effect import, dynamic import or require.
+const relativeSpecifier = /(?:\bfrom|\bimport\s*\(?|\brequire\s*\()\s*["'](\.\.?\/[^"']*)["']/gu;
+
 /** Source files under `directory`, without descending into installed dependencies. */
-function sourceFiles(directory: string): string[] {
+function sourceFiles(directory: string, withTests = false): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name !== "node_modules") found.push(...sourceFiles(path));
+      if (entry.name !== "node_modules") found.push(...sourceFiles(path, withTests));
     } else if (
       entry.isFile() &&
       /\.(?:ts|tsx|mjs|js)$/u.test(entry.name) &&
-      !/\.(?:test|native-test)\.[a-z]+$/u.test(entry.name)
+      (withTests || !/\.(?:test|native-test)\.[a-z]+$/u.test(entry.name))
     )
       found.push(path);
   }
   return found;
 }
+
+// "<path under plugins>:<other package id>" a package's files may name: a journey test that
+// installs the other package's packed archive, importing nothing from its source.
+const CROSS_PACKAGE_JOURNEYS: ReadonlySet<string> = new Set([
+  "subagents/test/application.test.ts:notifications", // a child's alert reaching the notifications command
+]);
 
 it(
   "every official package is independently installable and absent from the core closure",
@@ -72,16 +81,34 @@ it(
       });
       // No package depends on another: any subset of the families installs on its own.
       expect(manifest.dependencies).toEqual([]);
-      const sources = sourceFiles(resolve("plugins", entry.id));
+      const sources = sourceFiles(resolve("plugins", entry.id), true);
       const others = ids.filter((id) => id !== entry.id);
       expect(others.length).toBeGreaterThan(0);
       // A package whose code is a bundled client module ships a manifest only.
-      expect(manifest.clientSurfaces?.module !== undefined || sources.length > 0).toBe(true);
-      // One pass per file: any other package's folder or package name.
+      expect(
+        manifest.clientSurfaces?.module !== undefined ||
+          sourceFiles(resolve("plugins", entry.id)).length > 0,
+      ).toBe(true);
+      // Every other package a file names by folder or package name, or reaches by a relative
+      // specifier that resolves into its folder. Tests count: they are not independent either.
       const names = others.join("|"); // ids are [a-z0-9-], literal in a pattern
-      const foreign = new RegExp(`plugins/(?:${names})/|sypi-(?:${names})(?![\\w-])`, "u");
-      // `foreign` has no g/y flag, so test() keeps no lastIndex between files.
-      expect(sources.filter((path) => foreign.test(readFileSync(path, "utf8")))).toEqual([]);
+      const foreign = new RegExp(`plugins/(${names})/|sypi-(${names})(?![\\w-])`, "gu");
+      const reached: string[] = [];
+      for (const path of sources) {
+        const text = readFileSync(path, "utf8");
+        const found = new Set(
+          [...text.matchAll(foreign)].map((match) => match[1] ?? match[2] ?? ""),
+        );
+        for (const match of text.matchAll(relativeSpecifier)) {
+          const target = resolve(dirname(path), match[1] ?? "");
+          for (const id of others)
+            if (target.startsWith(resolve("plugins", id) + sep)) found.add(id);
+        }
+        const file = path.slice(resolve("plugins").length + 1);
+        for (const id of found)
+          if (!CROSS_PACKAGE_JOURNEYS.has(`${file}:${id}`)) reached.push(`${file}:${id}`);
+      }
+      expect(reached).toEqual([]);
       // The core imports and names no optional package; the host hands packages what they declare.
       expect(coreNames.get(entry.id) ?? []).toEqual([]);
       const artifact = resolve(".cache", "catalog", `sypi-${entry.id}-${entry.version}.tgz`);
@@ -125,6 +152,7 @@ const ORDINARY: readonly string[] = [
   "features/changes-review/view.tsx:revert", // a hunk action name
   "features/plan-mode/model.ts:review", // a plan phase
   "features/profiles/editor-model.ts:export", // a preview kind
+  "features/profiles/editor-reads.ts:export", // a preview kind
   "features/profiles/editor-state.ts:export", // a preview kind
   "features/profiles/transfer-view.tsx:export", // a preview kind
   "features/explorer/fixture.ts:git", // the git executable
@@ -144,6 +172,7 @@ const ORDINARY: readonly string[] = [
   "client-modules/stats/index.tsx:stats", // the bundled client half of the usage-stats module: its page id and the runtime's `stats` readback
   "config/domains/command-safety.ts:git", // prose about the git binary
   "config/domains/goal.ts:goal", // the client feature's own status segment
+  "config/domains/model-roles.ts:subagents", // prose in a model-role description
   "config/domains/multiplexers.ts:panes", // a multiplexer setting key for programs in panes
   "config/domains/stats.ts:stats", // the text table of the client's stats page
   "features/cheatsheet/model.ts:panes", // a shortcut area named by the action id prefix

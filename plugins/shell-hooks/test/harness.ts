@@ -23,7 +23,7 @@ import type { ControlObject } from "../../../packages/protocol/src/session-contr
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
-import { makeRepo, write } from "../../git/test/repo.ts";
+import { makeRepo, write } from "../../../tests/helpers/git-repo.ts";
 
 const ORIGIN = "local:sypi-shell-hooks";
 const PANEL = "hooks-panel";

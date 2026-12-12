@@ -2,7 +2,7 @@ import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GitError, runTool } from "../src/git.ts";
-import { makeRepo, sh, write, type TestRepo } from "./repo.ts";
+import { makeRepo, sh, write, type TestRepo } from "../../../tests/helpers/git-repo.ts";
 
 let repo: TestRepo;
 beforeEach(() => {

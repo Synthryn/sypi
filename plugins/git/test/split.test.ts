@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { commitGroups, readChanges } from "../src/split-apply.ts";
 import { checkPlan, mergeUp, move, parsePlan, splitLast, type Group } from "../src/split.ts";
-import { makeRepo, sh, write, type TestRepo } from "./repo.ts";
+import { makeRepo, sh, write, type TestRepo } from "../../../tests/helpers/git-repo.ts";
 
 const byNumber = (a: number, b: number) => a - b;
 

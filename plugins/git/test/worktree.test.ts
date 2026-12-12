@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { configure } from "../src/config.ts";
 import { runTool } from "../src/git.ts";
 import { repoFor, worktreeCommand } from "../src/worktree.ts";
-import { makeRepo, sh, type TestRepo } from "./repo.ts";
+import { makeRepo, sh, type TestRepo } from "../../../tests/helpers/git-repo.ts";
 
 let repo: TestRepo;
 beforeEach(() => {

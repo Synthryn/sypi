@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { write } from "../../git/test/repo.ts";
+import { write } from "../../../tests/helpers/git-repo.ts";
 import { grantOf } from "../src/config.ts";
 import { hooksApp, reply, type Script } from "./harness.ts";
 

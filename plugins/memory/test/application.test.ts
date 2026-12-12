@@ -16,7 +16,7 @@ import type { ControlObject } from "../../../packages/protocol/src/session-contr
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
-import { reply } from "../../advisor/test/harness.ts";
+import { reply } from "../../../tests/helpers/messages-reply.ts";
 
 const ORIGIN = "local:sypi-memory";
 const PANEL = "memory-panel";
