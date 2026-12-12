@@ -26,7 +26,7 @@ const DIALOGS = [
   ["/status", "Connections"],
   ["/model", "Search models"],
   ["/login", "Search providers"],
-  ["/keys", "Hotkeys"],
+  ["/keys", "Search shortcuts"], // not "Hotkeys": the slash menu row says that too
   ["/permissions", "Permissions"],
   ["/settings", "Search settings"],
 ];

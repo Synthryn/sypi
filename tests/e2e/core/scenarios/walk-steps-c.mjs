@@ -100,9 +100,8 @@ export default [
           await app.clickId("settings-row-modelRoles.fast");
           await app.press("Enter");
           await app.waitFor("Model for Fast", { timeoutMs: 8000 });
-          await app.expectStable(undefined, { ms: 400 });
-          await app.press("Down");
-          await app.press("Enter");
+          // By id, not by position: since 1bad4ccfd the list is ordered by release date.
+          await app.clickId("model-row-lm-studio/fake-model");
           // Choosing writes the binding at once: the row names the model and its source.
           await app.waitFor(/Fast\s+fake-model/u, { timeoutMs: 8000 });
           await app.waitFor(flat(/modelRoles\.fast \| set in global settings\.toml/u), {

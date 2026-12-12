@@ -187,8 +187,13 @@ export default [
         await app.waitFor("Message SyPi");
       });
       await t.step("/model with a name narrows the picker to it", async () => {
+        // The first Enter takes the completion, the model's name (llama-3-8b since 1135926a1); the second runs it.
         await slash(app, "/model llama");
-        await app.waitFor("Llama 3 8B");
+        await app.waitFor("/model llama-3-8b");
+        await app.expectStable(undefined, { ms: 300 });
+        await app.press("Enter");
+        await app.waitFor("Choose model");
+        await app.waitFor("◇ llama-3-8b");
         await app.waitGone("Sign in to xAI", { timeoutMs: 5000 });
       });
     },
