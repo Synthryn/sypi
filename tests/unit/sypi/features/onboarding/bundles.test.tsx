@@ -266,6 +266,32 @@ describe("onboarding bundles step", () => {
     expect(m.frame()).toMatch(/Bundle 0 work[^\n]*\n[^\n]*tests[^\n]*…/u);
   });
 
+  it("picks a clicked card without taking focus from the keys, so the card keeps its shape under the pointer", async () => {
+    const source = inMemoryExtensions(
+      { "catalog:alpha": pkg("alpha") },
+      [],
+      [0, 1].map((n) => ({
+        id: `b${n}`,
+        title: `Bundle ${n}`,
+        icon: "code",
+        description: `Bundle ${n} work: git, editing, tests, review, refactors, docs and many more words that keep going to the zenith`,
+        plugins: ["alpha"],
+      })),
+    );
+    const m = await mountOnboarding(freshRoot("[onboarding]\n"), undefined, undefined, source, {
+      columns: 120,
+      rows: 40,
+    });
+    await toBundles(m);
+    // The cursor card shows its whole description; a press that moved focus onto the card would
+    // drop that cue and fold the card while the button was still down, so the release missed it.
+    await m.view.user.press(drawnAt(m.frame(), "zenith", 0));
+    expect(m.frame().match(/^.*zenith.*$/gmu) ?? []).toHaveLength(1);
+    expect(m.frame()).toMatch(/Bundle 0[^\n]*●/u);
+    await m.keys("{ArrowDown} ");
+    expect(m.frame()).toMatch(/Bundle 1[^\n]*●/u);
+  });
+
   it("keeps its keys from a Tab-focused button, and draws no card cursor while a button holds focus", async () => {
     const source = inMemoryExtensions(
       { "catalog:alpha": pkg("alpha") },

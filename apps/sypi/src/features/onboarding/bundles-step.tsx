@@ -35,7 +35,7 @@ export function BundlesStep({
   return (
     <>
       {outcome !== undefined && <BundleOutcomeNote outcome={outcome} />}
-      <BundleGrid bundles={bundles} available={available} focus={focus} compact={compact} />
+      <BundleGrid bundles={bundles} available={available} focus={focus} compact={compact} keyed />
     </>
   );
 }

@@ -33,6 +33,7 @@ function BundleCard({
   confirming,
   removable,
   compact,
+  keyed,
 }: {
   readonly bundle: ExtensionBundle;
   readonly bundles: Bundles;
@@ -44,6 +45,8 @@ function BundleCard({
   readonly removable: boolean;
   /** One row inside the card, for a short screen. */
   readonly compact: boolean;
+  /** A key field drives the grid, so the card answers the pointer only. */
+  readonly keyed: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
@@ -83,10 +86,17 @@ function BundleCard({
       pad={compact ? "px-2" : "px-2 py-row-1"}
       cellPad={compact ? "px-1" : "px-1"}
       className="flex flex-col flex-1 min-w-0 gap-1"
-      onClick={() => {
-        bundles.toggle(bundle.id);
-        refocus();
-      }}
+      // With a key field driving the grid, a pointer handler, not `onClick`: a clickable card takes
+      // focus on the press, which drops the field's cursor cue and folds the card under the pointer
+      // before the release, so the click misses. Elsewhere Tab reaches the card as a button.
+      {...(keyed
+        ? { onPointerDown: () => bundles.toggle(bundle.id) }
+        : {
+            onClick: () => {
+              bundles.toggle(bundle.id);
+              refocus();
+            },
+          })}
     >
       {compact ? (
         <div className="flex flex-row items-center gap-2">
@@ -155,12 +165,15 @@ export function BundleGrid({
   focus = false,
   removable = false,
   compact = false,
+  keyed = false,
 }: {
   readonly bundles: Bundles;
   readonly available: number;
   readonly focus?: boolean;
   readonly removable?: boolean;
   readonly compact?: boolean;
+  /** A key field moves the cursor and picks; the cards never take focus from it. */
+  readonly keyed?: boolean;
 }): ReactElement {
   const { config } = useEnvironment();
   const text = config.onboarding.text;
@@ -196,6 +209,7 @@ export function BundleGrid({
                 confirming={state.confirming === bundle.id}
                 removable={removable && bundleCoverage(bundle, state.installed).done > 0}
                 compact={compact}
+                keyed={keyed}
               />
             </div>
           ))}
