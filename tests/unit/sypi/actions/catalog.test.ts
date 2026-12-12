@@ -146,6 +146,11 @@ describe("familiar aliases", () => {
     expect(catalog.complete("").map((c) => c.name)).not.toContain("exit");
   });
 
+  it("opens the core goal under /objective, the name the goal package also offers", () => {
+    const catalog = buildCatalog([meta("goal.run", { slash: ["goal"] })]);
+    expect(catalog.bySlash("objective")?.id).toBe("goal.run");
+  });
+
   it("never takes a name another action declares", () => {
     const catalog = buildCatalog([meta("a", { slash: ["new"] }), meta("b", { slash: ["clear"] })]);
     expect(catalog.bySlash("clear")?.id).toBe("b");

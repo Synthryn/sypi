@@ -30,4 +30,5 @@ export const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   changes: ["diff"],
   rewind: ["restore"],
   plugins: ["extensions", "marketplace"],
+  goal: ["objective"],
 };
