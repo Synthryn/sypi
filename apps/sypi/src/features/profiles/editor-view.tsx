@@ -192,6 +192,8 @@ export function RuntimeProfilesView({
     void run();
     refocus();
   };
+  // While a profile is made the one shown is still the old one: nothing may act on it.
+  const act = (run: () => unknown) => ({ disabled: state.creating, onPress: press(run) });
   const secondary: readonly (readonly [string, string, () => unknown])[] = [
     ["profile-new", text.newLabel, () => page.startInput("new")],
     ["profile-copy", text.copyLabel, () => page.startInput("copy")],
@@ -250,6 +252,7 @@ export function RuntimeProfilesView({
                 variant="quiet"
                 label={label}
                 pending={busy(id)}
+                disabled={state.creating}
                 onPress={press(run)}
               />
             ))}
@@ -340,7 +343,7 @@ export function RuntimeProfilesView({
             />
             <div className={`flex flex-row ${gap(1)}`}>
               {edits.map(([id, label, run]) => (
-                <Button key={id} testId={id} className="grow" label={label} onPress={press(run)} />
+                <Button key={id} testId={id} className="grow" label={label} {...act(run)} />
               ))}
             </div>
             {/* Words, not bare glyphs: a touch window has no hover to name an icon. Two to a row when the words fit. */}
@@ -356,6 +359,7 @@ export function RuntimeProfilesView({
                     {...(variant === undefined ? {} : { variant })}
                     label={label}
                     pending={busy(id)}
+                    disabled={state.creating}
                     onPress={press(run)}
                   />
                 ))}
@@ -372,13 +376,14 @@ export function RuntimeProfilesView({
               onPress={press(() => page.use())}
             />
             {edits.map(([id, label, run]) => (
-              <Button key={id} testId={id} label={label} onPress={press(run)} />
+              <Button key={id} testId={id} label={label} {...act(run)} />
             ))}
             <div className="flex-1" />
             <Button
               testId="profile-delete"
               variant="destructive"
               label={text.deleteLabel}
+              disabled={state.creating}
               onPress={press(() => page.requestDelete())}
             />
           </div>

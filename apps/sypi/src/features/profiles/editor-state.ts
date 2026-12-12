@@ -3,6 +3,7 @@ import type { ExportView, ImportView } from "../../runtime/profile-transfer.ts";
 import type { ImportTreeState } from "../onboarding/import-tree.ts";
 import type { StarterOffer } from "../../runtime/grants.ts";
 import type { Target } from "./editor-rows.ts";
+import type { EditorPage } from "./editor-page.ts";
 
 export type Preview =
   | {
@@ -73,3 +74,25 @@ export const START: EditorState = {
   creating: false,
   notice: undefined,
 };
+
+/** What acts on the selected profile, or starts another one: the selection is old while one is made. */
+const SELECTED_ACTIONS = [
+  "use",
+  "enter",
+  "startInput",
+  "link",
+  "save",
+  "discard",
+  "requestDelete",
+  "startExport",
+] as const;
+
+/** The page whose selected-profile actions do nothing while `creating`; the view disables them too. */
+export function idleWhileCreating(creating: () => boolean, page: EditorPage): EditorPage {
+  const guarded: Record<string, unknown> = { ...page };
+  for (const key of SELECTED_ACTIONS) {
+    const run: (...args: never[]) => unknown = page[key];
+    guarded[key] = (...args: never[]) => (creating() ? undefined : run(...args));
+  }
+  return guarded as unknown as EditorPage;
+}

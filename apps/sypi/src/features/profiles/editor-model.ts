@@ -3,7 +3,7 @@ import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { DraftResult, ProfileDraft, SectionId } from "../../runtime/profile-editor.ts";
 import type { Starter } from "../../runtime/grants.ts";
 import { createStore } from "../../state/create-store.ts";
-import { draftOf, START, type EditorState } from "./editor-state.ts";
+import { draftOf, idleWhileCreating, START, type EditorState } from "./editor-state.ts";
 import {
   CONTEXT_CHOICES,
   contextChange,
@@ -237,7 +237,6 @@ export function createEditorPage(deps: {
     }
   };
 
-  // While a profile is being made the old one is still shown, so it cannot be used.
   const commit = async (): Promise<void> => {
     const target = state.get().input?.target;
     if (target !== "new" && target !== "copy") return commitInput();
@@ -245,8 +244,8 @@ export function createEditorPage(deps: {
     await commitInput().finally(() => patch({ creating: false }));
   };
   const activate = async (): Promise<void> => {
-    const { selected, creating } = state.get();
-    if (selected === "" || creating) return;
+    const { selected } = state.get();
+    if (selected === "") return;
     const done = await editor.activate(selected);
     if (!done.ok) return refused(done.reason);
     await readList(selected);
@@ -274,7 +273,7 @@ export function createEditorPage(deps: {
     cancelRead(),
     patch({ preview: undefined, ...closedNotice(state.get().preview, text(), nameOf) })
   );
-  return {
+  return idleWhileCreating(() => state.get().creating, {
     state,
     rows,
     draft: () => draftOf(state.get()),
@@ -396,5 +395,5 @@ export function createEditorPage(deps: {
       const { input } = state.get();
       if (input?.target === "new") state.set((s) => ({ ...s, input: { ...input, starter: at } }));
     },
-  };
+  });
 }

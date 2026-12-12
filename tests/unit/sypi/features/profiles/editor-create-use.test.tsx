@@ -62,3 +62,42 @@ it.each([
     expect(switched).toEqual(["bound"]);
   },
 );
+
+it.each([
+  [
+    "the Delete button",
+    (m: Awaited<ReturnType<typeof mountProfiles>>) =>
+      m.view.user.press(m.view.getByRole("button", { name: "Delete" })),
+  ],
+  ["the Delete key", (m: Awaited<ReturnType<typeof mountProfiles>>) => m.keys("{Delete}")],
+])(
+  "%s while a new profile is being created deletes nothing; the profile in use stays",
+  async (_, remove) => {
+    const { admin, held } = heldCreate();
+    const removed: string[] = [];
+    const editor = admin.editor;
+    admin.editor = Object.assign(Object.create(editor) as typeof editor, {
+      remove(id: string) {
+        removed.push(id);
+        return editor.remove(id);
+      },
+    });
+    const m = await mountProfiles(admin, { columns: 45, rows: 60 });
+    await startCreate(m);
+    expect(m.view.getByRole("button", { name: "Delete", disabled: true })).toBeTruthy();
+    // Twice: the second press is the one that would confirm a delete.
+    await remove(m);
+    await remove(m);
+    await m.settle();
+    held.resolve();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Created Bound");
+    });
+    expect(removed).toEqual([]);
+    const listed = await admin.editor.list();
+    expect(listed.ok && listed.profiles.map((p) => p.id)).toEqual(
+      expect.arrayContaining(["main", "alpha", "bound"]),
+    );
+  },
+);
