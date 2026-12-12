@@ -295,8 +295,13 @@ describe("effective grants", () => {
 
   it("offers nothing to forget when no approval is in force, and the button is a setting", async () => {
     const empty = await mount(inMemoryGrants({ profile: "main", grants: [GONE] }));
+    const forget = { name: /Forget all remembered approvals/u };
+    expect(empty.view.queryByRole("button", { ...forget, disabled: true })).not.toBeNull();
     await press(empty, /Forget all remembered approvals/u);
     expect(empty.view.frame()).not.toContain("Forget all 0 remembered");
+    await unmount?.();
+    const some = await mount(inMemoryGrants({ profile: "main", grants: [FILE] }));
+    expect(some.view.queryByRole("button", { ...forget, disabled: false })).not.toBeNull();
     await unmount?.();
     const hidden = await mount(inMemoryGrants({ profile: "main", grants: [FILE] }), {
       grants: { allowForgetAll: false },

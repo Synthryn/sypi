@@ -150,6 +150,8 @@ export function GrantsManager({
               variant="destructive"
               iconOnly={false}
               refocus
+              // Nothing in force: nothing to forget, so the button says so instead of doing nothing.
+              disabled={!all.some((grant) => grant.status === "active")}
               label={labels.forgetAllLabel}
               onPress={grants.requestForget}
             />
