@@ -128,7 +128,9 @@ export function Chip({
       pad="px-chip-x"
       capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
       className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${inkClasses.join(" ")} ${theme.typography.chrome}`}
-      {...(onPress === undefined ? {} : { onClick: onPress })}
+      // A pointer shortcut, not a Tab stop: the keyboard reaches the same action by its own key, and a
+      // focusable chip in the header would take the launch focus from the transcript.
+      {...(onPress === undefined ? {} : { onClick: onPress, tabIndex: -1 })}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       {tail === undefined || tail === "" ? (
