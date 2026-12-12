@@ -6,8 +6,10 @@ export const DEFAULT_MASK = "[redacted]";
 const PRIVATE_KEY =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
 const VALUE = String.raw`(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)`;
+// Any scheme word (Basic, Bearer, Digest…) goes with the credential after it; spaces only, so a bare
+// scheme at the end of a line never pulls in the next line.
 const AUTHORIZATION = new RegExp(
-  String.raw`\b(authorization)\b(["']?\s*[:=]\s*)(?:Bearer\s+)?${VALUE}`,
+  String.raw`\b(authorization)\b(["']?\s*[:=]\s*)(?:[A-Za-z][\w.+-]*[ \t]+(?=[^\s,;&]))?${VALUE}`,
   "giu",
 );
 const ASSIGNED = new RegExp(
