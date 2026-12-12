@@ -85,6 +85,13 @@ const textsOf = (client: ClientStore, sessionId: string): string[] => {
   );
 };
 
+const runsOf = (client: ClientStore, sessionId: string): string[] => {
+  client.flush();
+  return Object.values(client.get().entities.runs)
+    .filter((run) => run.sessionId === sessionId)
+    .map((run) => run.status);
+};
+
 describe("/cd between two real runtimes", () => {
   it("serves sends, MCP, models and subscription pauses from the runtime it moved to", async () => {
     // The second runtime's signed-in account is rate limited by its provider.
@@ -147,6 +154,8 @@ describe("/cd between two real runtimes", () => {
     if (before === undefined) throw new Error("no session opened");
     expect(await switched.control.send("hello one")).toEqual({ ok: true });
     await vi.waitFor(() => expect(textsOf(client, before)).toContain("first 1"));
+    // The reply's text lands before the run's end; a session is left only once its run is over.
+    await vi.waitFor(() => expect(runsOf(client, before)).toEqual(["done"]), { timeout: 8000 });
     expect(await listed()).toEqual({ servers: [], providers: [] });
 
     expect(await switched.control.changeDirectory?.(second.workspace)).toMatchObject({ ok: true });
@@ -157,6 +166,7 @@ describe("/cd between two real runtimes", () => {
     // Sends go to the second runtime.
     expect(await switched.control.send("hello two")).toEqual({ ok: true });
     await vi.waitFor(() => expect(textsOf(client, after)).toContain("second 1"));
+    await vi.waitFor(() => expect(runsOf(client, after)).toEqual(["done"]), { timeout: 8000 });
     expect(first.requests).toHaveLength(1);
     expect(second.requests).toHaveLength(1);
 
