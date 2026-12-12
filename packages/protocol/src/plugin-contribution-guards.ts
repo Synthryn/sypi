@@ -10,7 +10,7 @@ export function captureContributionData(value: unknown): unknown {
     if (item === null || typeof item === "boolean") return item;
     if (typeof item === "number" && Number.isSafeInteger(item)) return item;
     if (typeof item === "string" && text(item, 65536)) {
-      remaining -= new TextEncoder().encode(item).length;
+      remaining -= Buffer.byteLength(item, "utf8");
       if (remaining < 0) throw new TypeError("invalid contribution data");
       return item;
     }
@@ -53,7 +53,7 @@ export function captureContributionData(value: unknown): unknown {
     for (const name of names) {
       if (typeof name !== "string" || !text(name, 256))
         throw new TypeError("invalid contribution data");
-      remaining -= new TextEncoder().encode(name).length;
+      remaining -= Buffer.byteLength(name, "utf8");
       if (remaining < 0) throw new TypeError("invalid contribution data");
       const descriptor = descriptors[name];
       if (descriptor === undefined || !Object.hasOwn(descriptor, "value") || !descriptor.enumerable)
@@ -64,7 +64,7 @@ export function captureContributionData(value: unknown): unknown {
   };
   try {
     const result = capture(value, 0);
-    return new TextEncoder().encode(JSON.stringify(result)).length <= 65536 ? result : undefined;
+    return Buffer.byteLength(JSON.stringify(result), "utf8") <= 65536 ? result : undefined;
   } catch {
     return undefined;
   }
@@ -84,12 +84,12 @@ export function integer(value: unknown, min: number, max: number): value is numb
   return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 }
 export function text(value: unknown, max: number): value is string {
-  if (typeof value !== "string" || new TextEncoder().encode(value).length > max) return false;
+  if (typeof value !== "string") return false;
   for (const character of value) {
     const point = character.codePointAt(0);
     if (point !== undefined && point >= 0xd800 && point <= 0xdfff) return false;
   }
-  return true;
+  return Buffer.byteLength(value, "utf8") <= max;
 }
 export function oneOf<T extends string>(value: unknown, options: readonly T[]): value is T {
   return typeof value === "string" && options.some((option) => option === value);

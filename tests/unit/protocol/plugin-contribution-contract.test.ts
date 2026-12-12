@@ -5,6 +5,10 @@ import {
   negotiateContributions,
 } from "../../../packages/protocol/src/plugin-contribution-validation.ts";
 import {
+  captureContributionData,
+  text,
+} from "../../../packages/protocol/src/plugin-contribution-guards.ts";
+import {
   type ContributionDescriptor,
   type ContributionHandshake,
   type ContributionMode,
@@ -566,4 +570,35 @@ it("only a message.committed observer may ask for the committed text, and only w
   expect(
     isContributionDescriptor({ ...observer, phase: "run.settled", includeText: true }, mode),
   ).toBe(false);
+});
+
+const nest = (levels: number): unknown => (levels === 0 ? 0 : [nest(levels - 1)]);
+
+it("contribution text limits count UTF-8 bytes, not UTF-16 units, up to the exact budget", () => {
+  // Byte widths: "a" U+0061 = 1, "é" U+00E9 = 2, "€" U+20AC = 3, "😀" U+1F600 = 4 (two UTF-16 units).
+  const cases: [string, number][] = [
+    ["a".repeat(8), 8],
+    ["é".repeat(5), 10],
+    ["€".repeat(4), 12],
+    ["😀".repeat(3), 12],
+    ["aé€😀", 10],
+  ];
+  for (const [value, bytes] of cases) {
+    expect(text(value, bytes)).toBe(true);
+    expect(text(value, bytes - 1)).toBe(false);
+  }
+  for (const lone of ["\ud800", "a\udc00", "😀\ud83d"]) expect(text(lone, 64)).toBe(false);
+
+  // A captured string also pays its two JSON quotes against the 65536-byte frame budget:
+  // 16383 × 4 + 2 = 65534 bytes of text + 2 quotes = exactly 65536.
+  const atLimit = `${"😀".repeat(16383)}é`;
+  expect(captureContributionData(atLimit)).toBe(atLimit);
+  expect(captureContributionData(`${atLimit}a`)).toBeUndefined();
+  // 21845 × 3 = 65535 bytes but only 21845 UTF-16 units: over budget once counted in bytes.
+  expect(captureContributionData("€".repeat(21845))).toBeUndefined();
+  expect(captureContributionData({ k: "\ud800" })).toBeUndefined();
+
+  // Depth counts from the root at 0: a number nested in 32 arrays sits at depth 32, the limit.
+  expect(captureContributionData(nest(32))).toEqual(nest(32));
+  expect(captureContributionData(nest(33))).toBeUndefined();
 });
