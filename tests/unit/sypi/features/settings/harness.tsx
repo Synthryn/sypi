@@ -17,6 +17,8 @@ import {
 } from "../../../../../apps/sypi/src/features/settings/index.tsx";
 
 const cleanups: (() => Promise<void> | void)[] = [];
+/** Renders a settle may take before the page counts as never settling. */
+const SETTLE_LIMIT = 5;
 afterEach(async () => {
   for (const undo of cleanups.splice(0)) await undo();
 });
@@ -87,10 +89,21 @@ export async function mountSettings(
     await mounted.view.unmount();
     rmSync(root, { recursive: true, force: true });
   });
-  /** Two renders: the first places the rows, the second scrolls the selected one into view. */
+  /**
+   * Renders until two in a row draw the same frame: rows are placed, then the selected one is
+   * scrolled into view, which can take more than one pass on a page of wrapping rows. A page that
+   * never stops changing is a fault, so it throws instead of handing a test a frame mid-move.
+   */
   const settled = async (): Promise<void> => {
     await mounted.settle();
-    await mounted.settle();
+    let last = mounted.view.frame();
+    for (let pass = 0; pass < SETTLE_LIMIT; pass++) {
+      await mounted.settle();
+      const now = mounted.view.frame();
+      if (now === last) return;
+      last = now;
+    }
+    throw new Error(`settings page still changing after ${SETTLE_LIMIT} renders`);
   };
   const open = async (id?: string): Promise<void> => {
     await mounted.actions.run(SETTINGS_OPEN, id);
