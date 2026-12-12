@@ -12,6 +12,12 @@ const over = (trigger: ContextView["trigger"] = "warning"): ContextView => ({
   trigger,
 });
 
+/** Closes on the real clock: unmounting may wait on the renderer's own timers, which a frozen fake clock never runs. */
+async function release(t: Awaited<ReturnType<typeof mount>>): Promise<void> {
+  vi.useRealTimers();
+  await t.close();
+}
+
 /** Reports a readback, then lets the idle clock run `minutes` with only microtasks in between. */
 async function idle(
   t: Awaited<ReturnType<typeof mount>>,
@@ -32,7 +38,7 @@ describe("idle compaction", () => {
       await vi.advanceTimersByTimeAsync(MINUTE);
       expect(t.control.compactions).toEqual([{}]);
     } finally {
-      await t.close();
+      await release(t);
     }
   });
 
@@ -42,7 +48,7 @@ describe("idle compaction", () => {
       await idle(t, 10, over("none"));
       expect(t.control.compactions).toEqual([]);
     } finally {
-      await t.close();
+      await release(t);
     }
   });
 
@@ -52,7 +58,7 @@ describe("idle compaction", () => {
       await idle(t, 600);
       expect(t.control.compactions).toEqual([]);
     } finally {
-      await t.close();
+      await release(t);
     }
   });
 
@@ -63,15 +69,14 @@ describe("idle compaction", () => {
       await idle(below, 10, over("warning"));
       expect(below.control.compactions).toEqual([]);
     } finally {
-      await below.close();
+      await release(below);
     }
-    vi.useRealTimers();
     const at = await mount({ context: { idleCompactMinutes: 5, idleCompactTokens: 1000 } });
     try {
       await idle(at, 5, over("none"));
       expect(at.control.compactions).toEqual([{}]);
     } finally {
-      await at.close();
+      await release(at);
     }
   });
 
@@ -82,7 +87,7 @@ describe("idle compaction", () => {
       await idle(t, 5, { ...over("none"), ratio: null });
       expect(t.control.compactions).toEqual([{}]);
     } finally {
-      await t.close();
+      await release(t);
     }
   });
 
@@ -93,7 +98,7 @@ describe("idle compaction", () => {
       await idle(t, 16);
       expect(t.control.compactions).toEqual([]);
     } finally {
-      await t.close();
+      await release(t);
     }
   });
 
@@ -107,7 +112,7 @@ describe("idle compaction", () => {
       await vi.advanceTimersByTimeAsync(5 * MINUTE);
       expect(t.control.compactions).toEqual([{}]);
     } finally {
-      await t.close();
+      await release(t);
     }
   });
 
@@ -122,7 +127,7 @@ describe("idle compaction", () => {
       await vi.advanceTimersByTimeAsync(MINUTE);
       expect(t.control.compactions).toEqual([{}]);
     } finally {
-      await t.close();
+      await release(t);
     }
   });
 });
