@@ -272,8 +272,11 @@ export function Composer(props: ComposerProps): ReactElement {
         setDismissedFor(draft);
         return;
       }
+      // A command typed before the plugin lists load may be one of theirs: Enter sends it as typed and
+      // resolveSlash waits for them, instead of completing it to a built-in that happens to match.
+      const typed = trigger?.kind === "slash" && actions.loading();
       const exact = matches[selected]?.exact === true;
-      if (event.key === "Tab" || (event.key === "Enter" && !exact)) {
+      if (event.key === "Tab" || (event.key === "Enter" && !exact && !typed)) {
         consume();
         accept();
         return;

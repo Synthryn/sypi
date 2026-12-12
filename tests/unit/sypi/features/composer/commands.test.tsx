@@ -108,6 +108,48 @@ describe("composer slash commands", () => {
     }
   });
 
+  it("Enter on a command typed before the plugin lists load runs the plugin's, not a built-in it begins", async () => {
+    const m = await mount();
+    try {
+      let finish!: () => void;
+      m.actions.hold(new Promise<void>((done) => void (finish = done)));
+      await m.view.user.keyboard("/pr");
+      expect(m.view.frame()).toContain("/preferences");
+      await m.view.user.keyboard("{Enter}");
+      await m.settle();
+      // Sent as typed (and held until the lists are in), not completed to /preferences.
+      expect(["", "/pr"]).toContain(selectDraft(m.client.get(), ""));
+      const ran: string[] = [];
+      m.actions.provide({
+        id: "github.pr",
+        title: "Pull requests",
+        slash: ["pr"],
+        run: () => void ran.push("pr"),
+      });
+      finish();
+      for (let i = 0; i < 5 && ran.length === 0; i += 1) await m.settle();
+      expect(ran).toEqual(["pr"]);
+      // Once the lists are in, Enter completes a partial name again.
+      await m.view.user.keyboard("/profil{Enter}");
+      await m.settle();
+      expect(selectDraft(m.client.get(), "").trim()).toBe("/profile");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
+  it("Tab still completes a command while the plugin lists load", async () => {
+    const m = await mount();
+    try {
+      m.actions.hold(new Promise<void>(() => undefined));
+      await m.view.user.keyboard("/profil{Tab}");
+      await m.settle();
+      expect(selectDraft(m.client.get(), "").trim()).toBe("/profile");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
   it("a command that refuses empties the composer and shows why", async () => {
     const m = await mount();
     try {

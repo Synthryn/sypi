@@ -69,6 +69,8 @@ export interface ActionRegistry {
    */
   hold(source: Promise<unknown>): void;
   settled(): Promise<void>;
+  /** True while a held source has not finished. */
+  loading(): boolean;
   /** Remove every action a plugin registered; returns how many went. */
   unregisterOwner(owner: ActionOwner): number;
   /** Give each listed action the chords of a changed key setting; ids that are not registered are skipped. */
@@ -100,10 +102,17 @@ export function createActionRegistry(
   const actions = new Map<string, ActionSpec>();
   const title = (action: ActionMeta): string => titleOf(action.id) ?? action.title;
   let pending: Promise<unknown>[] = [];
+  let unfinished = 0;
   return {
     hold(source) {
       pending.push(source);
+      unfinished += 1;
+      void source.then(
+        () => void (unfinished -= 1),
+        () => void (unfinished -= 1),
+      );
     },
+    loading: () => unfinished > 0,
     async settled() {
       while (pending.length > 0) {
         const waiting = pending;
