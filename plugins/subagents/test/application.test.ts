@@ -1067,7 +1067,7 @@ it("an isolated child needs a git workspace and works in its own worktree there"
     ).terminal;
     expect(repo.childMessages).toHaveLength(1);
     expect(repo.messages.at(-1)).toContain("[1/1 Chosen reviewer: completed]");
-    expect(repo.messages.at(-1)).toContain("the child changed no files");
+    expect(repo.messages.at(-1)).toContain("no files changed; dropped with this call");
   } finally {
     await repo.close();
   }
