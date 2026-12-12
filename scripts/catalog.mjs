@@ -50,6 +50,13 @@ const entries =
     : catalog.packages.filter((entry) => entry.id === selected);
 if (selected !== undefined && entries.length === 0)
   throw new Error(`Unknown catalog package: ${selected}`);
+// Plugins bundle SDK code from their installed copy of this package, so every archive must be
+// built against the archive `node scripts/build.mjs` packed from these sources.
+const { name, version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const hostArchive = join(root, ".cache/package", `${name}-${version}.tgz`);
+const hostSha256 = existsSync(hostArchive) ? sha256Of(hostArchive) : undefined;
+class BuildFailure extends Error {}
+
 const failed = [];
 for (const entry of entries) {
   const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
@@ -58,8 +65,9 @@ for (const entry of entries) {
   try {
     pack(entry, artifact);
   } catch (error) {
-    // A build must not stop on one package (one under edit, say); the install refuses it with the reason.
-    if (!stale) throw error;
+    // A build must not stop on one package under edit; the install refuses it with the reason.
+    // A package that no longer builds is broken for everyone, so it still fails the build.
+    if (!stale || error instanceof BuildFailure) throw error;
     failed.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
@@ -106,10 +114,11 @@ function pack(entry, artifact) {
     throw new Error(
       `Catalog source pin changed: ${entry.id}; review source/version before regenerating`,
     );
+  install(cwd, entry.id);
   rmSync(join(cwd, "dist"), { recursive: true, force: true });
   const build = spawnSync("pnpm", ["run", "build"], { cwd, stdio: "inherit" });
   if (build.error) throw build.error;
-  if (build.status !== 0) throw new Error(`pnpm run build failed in plugins/${entry.id}`);
+  if (build.status !== 0) throw new BuildFailure(`pnpm run build failed in plugins/${entry.id}`);
   const metadata = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
   const files = [
     ...new Set([
@@ -143,4 +152,24 @@ function pack(entry, artifact) {
     );
   entry.artifactSha256 = sha256;
   console.log(`${entry.id}@${entry.version}: ${sha256}`);
+}
+
+// Installs a package's dependencies unless they were installed against the current host archive.
+function install(cwd, id) {
+  const metadata = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+  const usesHost = metadata.devDependencies?.[name] !== undefined;
+  if (usesHost && hostSha256 === undefined)
+    throw new BuildFailure(`${hostArchive} is missing; run node scripts/build.mjs first`);
+  const stamp = join(cwd, "node_modules", ".sypi-host-sha256");
+  const want = usesHost ? hostSha256 : "none";
+  if (existsSync(stamp) && readFileSync(stamp, "utf8") === want) return;
+  rmSync(join(cwd, "node_modules"), { recursive: true, force: true });
+  const result = spawnSync(
+    "pnpm",
+    ["install", "--ignore-workspace", "--ignore-scripts", "--lockfile=false"],
+    { cwd, stdio: "inherit" },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new BuildFailure(`pnpm install failed in plugins/${id}`);
+  writeFileSync(stamp, want);
 }
