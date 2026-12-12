@@ -72,7 +72,10 @@ export function inlinedDrift(root, cwd, texts, artifactSha256) {
       const path = relative(root, resolve(cwd, match[1]));
       if (changedSincePin.has(path)) changed.add(path);
     }
-  return { pinned, changed: [...changed].toSorted() };
+  return {
+    pinned,
+    changed: [...changed].toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0)),
+  };
 }
 
 // One history pass maps each catalog digest to the newest commit that added it, so checking every
