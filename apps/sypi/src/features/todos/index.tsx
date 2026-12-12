@@ -39,13 +39,11 @@ export const todos: Feature = {
     const undo = [
       actions.provide({
         id: "todos.toggle",
-        title: "Collapse or expand the todo list",
         run: () =>
           flipDrawer(client, COLLAPSED) ? undefined : { ok: false, reason: "No active session." },
       }),
       actions.provide({
         id: "todos.togglePhase",
-        title: "Collapse or expand the current todo phase",
         run(name) {
           const phases = selectPhases(client.get());
           const phase =

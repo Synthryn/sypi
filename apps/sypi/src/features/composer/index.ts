@@ -60,12 +60,10 @@ export const createComposerFeature = (
     undo.push(
       context.actions.provide({
         id: COMPOSER_INTERRUPT,
-        title: "Clear draft, or quit when empty",
         run: () => interruptKey(exit),
       }),
       context.actions.provide({
         id: COMPOSER_EOF,
-        title: "Quit when the draft is empty",
         run: () => eofKey(exit),
       }),
     );

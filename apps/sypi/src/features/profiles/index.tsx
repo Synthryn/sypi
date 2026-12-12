@@ -95,7 +95,6 @@ export function profilesFeature(deps: {
       ];
       const undo = actions.provide({
         id: PROFILE_PICK,
-        title: "Choose profile",
         run: (name) => {
           if (name === undefined || name === "") void editor.open();
           else page.switchTo(name);

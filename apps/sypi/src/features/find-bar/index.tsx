@@ -29,7 +29,6 @@ export const findBarFeature: Feature = {
     });
     const undo = actions.provide({
       id: FIND_OPEN,
-      title: "Find in conversation",
       run() {
         if (!config.get().find.enabled) return { ok: false, reason: "The find bar is turned off." };
         finder.open();

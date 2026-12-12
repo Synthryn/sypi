@@ -100,7 +100,6 @@ export const notificationCenter: Feature = {
     const undo = [
       actions.provide({
         id: CENTER_OPEN,
-        title: "Notification center",
         slash: ["inbox"],
         owner: "core",
         run: () => {

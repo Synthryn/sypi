@@ -16,7 +16,6 @@ export const zenFeature: Feature = {
     if (config.get().zen.startOn) app.set((state) => ({ ...state, zen: true }));
     const undo = actions.provide({
       id: ZEN_TOGGLE,
-      title: "Zen mode",
       run() {
         if (answeredInMinimal(app, config, "Zen mode")) return;
         const on = app.get().zen !== true;

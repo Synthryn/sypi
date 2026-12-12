@@ -71,7 +71,6 @@ export function createContextMenuFeature(
         ...deriveRefs(refs).map(({ kind, derive }) => menus.registry.derive(kind, derive)),
         actions.provide({
           id: CONTEXT_MENU_OPEN,
-          title: "Open context menu",
           run() {
             const ui = config.get().contextMenu;
             if (!ui.enabled) return { ok: false, reason: ui.disabled };
@@ -80,7 +79,6 @@ export function createContextMenuFeature(
         }),
         actions.provide({
           id: "message.retryLast",
-          title: "Retry last request",
           async run() {
             const state = client.get();
             const sessionId = state.activeSessionId ?? "";
@@ -98,7 +96,6 @@ export function createContextMenuFeature(
         }),
         actions.provide({
           id: PINS_OPEN,
-          title: "Pinned messages",
           run: () => pinsOpen.set(true),
         }),
       ];

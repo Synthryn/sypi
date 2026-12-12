@@ -243,7 +243,6 @@ export function planModeFeature(deps: {
       // The key does what the package's own command does: `/plan` starts plan mode, `/plan off` leaves it.
       const undoToggle = actions.provide({
         id: PLAN_TOGGLE,
-        title: "Toggle plan mode",
         run() {
           const command = actions.get(commandActionId("plan", "plan"));
           if (command === undefined)
@@ -253,7 +252,6 @@ export function planModeFeature(deps: {
       });
       const undoFresh = actions.provide({
         id: PLAN_FRESH,
-        title: "Continue the approved plan in a fresh session",
         run: startFresh,
       });
       const stops = [

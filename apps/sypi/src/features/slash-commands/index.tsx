@@ -158,7 +158,6 @@ export function slashCommandsFeature(deps: {
       const undo = [
         actions.provide({
           id: SLASH_ACTIONS.copy,
-          title: "Copy last reply",
           run(argument) {
             const state = client.get();
             const ids = state.entities.sessions[state.activeSessionId ?? ""]?.messageIds ?? [];
@@ -182,7 +181,6 @@ export function slashCommandsFeature(deps: {
         }),
         actions.provide({
           id: SLASH_ACTIONS.copyPrompt,
-          title: "Copy last prompt",
           run() {
             const state = client.get();
             const ids = state.entities.sessions[state.activeSessionId ?? ""]?.messageIds ?? [];
@@ -195,7 +193,6 @@ export function slashCommandsFeature(deps: {
         }),
         actions.provide({
           id: SLASH_ACTIONS.status,
-          title: "Status",
           async run() {
             const t = text();
             const runtime = app.get().runtime;
@@ -228,7 +225,6 @@ export function slashCommandsFeature(deps: {
         }),
         actions.provide({
           id: SLASH_ACTIONS.bug,
-          title: "Report a bug",
           run() {
             const runtime = app.get().runtime;
             sheet.set({

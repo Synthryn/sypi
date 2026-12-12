@@ -1,10 +1,8 @@
 import { useMemo, type ReactElement } from "react";
 import { type FocusManager, type StyleEnvironment, ThemeProvider, useFocusManager } from "sytui";
 import { render } from "sytui/testing";
-import {
-  createActionRegistry,
-  type ActionRegistry,
-} from "../../../../apps/sypi/src/actions/registry.ts";
+import type { ActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
+import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import { createSlotRegistry, type SlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
 import { Slot, SlotsProvider, UiModeProvider } from "../../../../apps/sypi/src/slots/slot.tsx";
@@ -58,7 +56,7 @@ export async function mountFeature(
     themeId: config.get().theme.id,
     runtime: { profile: "Default", workspace: options.workspace ?? "/work/project" },
   });
-  const actions = createActionRegistry();
+  const actions = shippedActionRegistry();
   options.before?.({ slots, actions });
   feature.install({ slots, client, app, config, actions });
   const base = catalog.get(config.get().theme.id);

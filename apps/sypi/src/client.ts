@@ -223,15 +223,15 @@ async function main(): Promise<void> {
     const stopPolicy = followRuntimePolicy(session, configStore, client, settingsCatalog);
     void settingsCatalog.refresh();
     const subagents = subagentsFeature({ source: session.subagents, addresses: control });
-    const actions = createActionRegistry(() => {
-      const phase = runControl.run.view().phase;
-      return {
+    const actions = createActionRegistry(
+      () => ({
         activeSessionId: client.get().activeSessionId,
         overlayOpen: approvals.approvals.menuOpen.current,
         approvalPending: selectApprovalQueue(client.get()).current !== undefined,
-        running: phase === "running" || phase === "stopping" || phase === "stopFailed",
-      };
-    });
+        running: !["idle", "stopped"].includes(runControl.run.view().phase),
+      }),
+      (id) => configStore.get().actions.commands[id]?.title,
+    );
     const profileStore = new ProfileStore(home, SETTINGS);
     let handle!: SytuiHandle;
     // SyTUI reports a commit before the frame is written, and `whenIdle` cannot be awaited from
@@ -315,7 +315,7 @@ async function main(): Promise<void> {
     // A changed binding replaces the running keymap; changed terminal options or presentation remount the app; the stores outlive it.
     let mounted = mountKey(config);
     let rebinding = false;
-    actions.provide({ id: "app.redraw", title: "Redraw screen", run: redraw });
+    actions.provide({ id: "app.redraw", run: redraw });
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
       const keys = keysKey(next);

@@ -26,7 +26,6 @@ export const toolCards: Feature = {
     declareCards(slots, client);
     return actions.provide({
       id: "tool.expandLast",
-      title: "Expand last tool card",
       keys: ["ctrl+e"],
       run() {
         const state = client.get();

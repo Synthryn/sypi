@@ -59,9 +59,10 @@ export interface ActionRegistry {
   register(action: ActionSpec): () => void;
   /**
    * Give an action its handler: a declared action keeps its title, keys and slash names and gains
-   * `action.run`; an unknown one is registered whole. The returned function undoes exactly that.
+   * `action.run`; an unknown one is registered whole, so it needs a title. The returned function
+   * undoes exactly that.
    */
-  provide(action: ActionSpec): () => void;
+  provide(action: ProvidedAction): () => void;
   /**
    * Declares that more actions are on their way (a plugin list still being read); `settled`
    * resolves once every held source is done, whether it worked or not.
@@ -73,6 +74,8 @@ export interface ActionRegistry {
   /** Give each listed action the chords of a changed key setting; ids that are not registered are skipped. */
   rekey(keys: ReadonlyMap<string, readonly string[]>): void;
   get(id: string): ActionSpec | undefined;
+  /** The name to show for `action`: the user's `commands.<id>.title`, else its own. */
+  title(action: ActionMeta): string;
   list(): readonly ActionSpec[];
   /** The reason `action` does not apply now (see `ActionMeta.applies`); undefined when it does. */
   inapplicable(action: ActionMeta): string | undefined;
@@ -80,14 +83,22 @@ export interface ActionRegistry {
   run(id: string, argument?: string): ActionResult | Promise<ActionResult>;
 }
 
+/** What `provide` takes: the title only matters for an action nothing declared. */
+export type ProvidedAction = Omit<ActionSpec, "title"> & { readonly title?: string };
+
 const OK: ActionResult = { ok: true };
 
 function normalize(result: ActionResult | void): ActionResult {
   return result ?? OK;
 }
 
-export function createActionRegistry(getContext: () => ActionContext = () => ({})): ActionRegistry {
+export function createActionRegistry(
+  getContext: () => ActionContext = () => ({}),
+  /** The user's title for an id (`commands.<id>.title`), read when a name is shown. */
+  titleOf: (id: string) => string | undefined = () => undefined,
+): ActionRegistry {
   const actions = new Map<string, ActionSpec>();
+  const title = (action: ActionMeta): string => titleOf(action.id) ?? action.title;
   let pending: Promise<unknown>[] = [];
   return {
     hold(source) {
@@ -108,8 +119,11 @@ export function createActionRegistry(getContext: () => ActionContext = () => ({}
     provide(action) {
       const declared = actions.get(action.id);
       if (declared === undefined) {
-        actions.set(action.id, action);
-        return () => void (actions.get(action.id) === action && actions.delete(action.id));
+        const { title: own } = action;
+        if (own === undefined) throw new Error(`action not declared: ${action.id}`);
+        const whole: ActionSpec = { ...action, title: own };
+        actions.set(action.id, whole);
+        return () => void (actions.get(action.id) === whole && actions.delete(action.id));
       }
       const provided: ActionSpec = { ...declared, run: action.run };
       actions.set(action.id, provided);
@@ -133,17 +147,18 @@ export function createActionRegistry(getContext: () => ActionContext = () => ({}
       }
     },
     get: (id) => actions.get(id),
+    title,
     list: () => [...actions.values()],
     inapplicable: (action) =>
       action.applies === undefined || action.applies(getContext())
         ? undefined
-        : (action.notApplicable ?? `${action.title} does not apply now`),
+        : (action.notApplicable ?? `${title(action)} does not apply now`),
     run(id, argument) {
       const action = actions.get(id);
       if (action === undefined) throw new Error(`unknown action: ${id}`);
       const context = getContext();
       if (action.when !== undefined && !action.when(context)) {
-        return { ok: false, reason: action.whyNot ?? `${action.title} is not available now` };
+        return { ok: false, reason: action.whyNot ?? `${title(action)} is not available now` };
       }
       const result = action.run(argument, context);
       return result instanceof Promise ? result.then(normalize) : normalize(result);

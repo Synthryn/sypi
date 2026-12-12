@@ -18,6 +18,7 @@ export function usePasteImage(view: {
   const { actions, client, sessionId, intake, receive, setNotice } = view;
   useEffect(
     () =>
+      // The composer mounts over registries that declare nothing too (previews), so it names itself.
       actions.provide({
         id: COMPOSER_PASTE_IMAGE,
         title: "Paste image from clipboard",

@@ -68,7 +68,6 @@ export function mcpFeature(deps: {
             });
       const undo = actions.provide({
         id: MCP_OPEN,
-        title: "MCP servers",
         // `/mcp <server>` opens that server's form.
         run: async (argument) => {
           await mcp.open();

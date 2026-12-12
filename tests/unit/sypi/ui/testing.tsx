@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { ThemeProvider, type StyleEnvironment } from "sytui";
 import { render } from "sytui/testing";
-import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
+import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import { applyAppearance } from "../../../../apps/sypi/src/theme/appearance.ts";
 import { applyIconPack } from "../../../../apps/sypi/src/theme/icons/apply.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
@@ -28,7 +28,7 @@ export async function mountKit(
     catalog.iconPacks,
   );
   const { theme, config } = applyAppearance(iconed.theme, iconed.config);
-  const actions = createActionRegistry();
+  const actions = shippedActionRegistry();
   const wrap = (child: ReactElement) => (
     <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
       <EnvironmentProvider value={{ theme, config, actions, graphics: false }}>

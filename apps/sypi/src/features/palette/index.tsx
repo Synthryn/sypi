@@ -363,7 +363,6 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
       });
       const undoClear = actions.provide({
         id: PALETTE_CLEAR_RECENTS,
-        title: "Clear palette recents",
         run: () => recents.clear(profile()),
       });
       // Keys typed right after the opening key belong to the search field, which mounts a frame later.
@@ -377,13 +376,11 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
       );
       const undoOpen = actions.provide({
         id: PALETTE_OPEN,
-        title: "Command palette",
         run: show,
       });
       // Help is the searchable list of every command with its keys.
       const undoHelp = actions.provide({
         id: "help.open",
-        title: "Help",
         run: show,
       });
       return () => {

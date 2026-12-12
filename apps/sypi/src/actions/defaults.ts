@@ -315,7 +315,7 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
       registry.register({ ...meta, run: handler });
       continue;
     }
-    registry.register({ ...meta, run: () => unavailable(meta.title) });
+    registry.register({ ...meta, run: () => unavailable(registry.title(meta)) });
   }
 }
 

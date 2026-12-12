@@ -106,7 +106,6 @@ export function settingsFeature(deps: {
       const stop = page.state.subscribe(sync);
       const undo = actions.provide({
         id: SETTINGS_OPEN,
-        title: "Settings",
         // The id is a setting to select, or a panel (`themes`, `keymap`...) to open in front of the list.
         run: (id) => {
           const panel = panels.all.find((p) => p.id === id);

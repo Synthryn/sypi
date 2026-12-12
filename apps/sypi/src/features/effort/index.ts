@@ -23,7 +23,6 @@ export function effortFeature(deps: {
     install({ actions, app, config }) {
       const undo = actions.provide({
         id: MODEL_EFFORT,
-        title: "Reasoning effort",
         run: async (argument) => {
           const asked = (argument ?? "").trim();
           const previous = await deps.source.controls();
@@ -68,7 +67,6 @@ export function effortFeature(deps: {
       });
       const cycle = actions.provide({
         id: MODEL_EFFORT_CYCLE,
-        title: "Next reasoning effort",
         run: async () => {
           const listing = await deps.source.models();
           if (!listing.ok) return { ok: false, reason: listing.reason };

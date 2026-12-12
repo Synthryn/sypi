@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { ThemeProvider } from "sytui";
 import { render } from "sytui/testing";
 import { describe, expect, it } from "vitest";
-import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
+import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { Slot, SlotsProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
@@ -54,7 +54,7 @@ const thinking = (messageId: string, text: string): UiEvent => ({
 
 function Surface({ config }: { config: Store<SypiConfig> }) {
   const current = useStore(config, (c) => c);
-  const env = { theme, config: current, actions: createActionRegistry(), graphics: false };
+  const env = { theme, config: current, actions: shippedActionRegistry(), graphics: false };
   return (
     <EnvironmentProvider value={env}>
       <Slot id="transcript" />
@@ -78,7 +78,7 @@ async function mount(
   // The jump is instant here; the glide has its own test.
   const config = createStore(testConfig({ ...settings, progress: { smoothJump: false } }));
   const slots = createSlotRegistry();
-  const actions = createActionRegistry();
+  const actions = shippedActionRegistry();
   const undo = installFeatures(
     {
       slots,

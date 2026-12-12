@@ -11,7 +11,6 @@ export function SuspendKey({ actions }: { readonly actions: ActionRegistry }): n
     () =>
       actions.provide({
         id: APP_SUSPEND,
-        title: "Suspend to shell",
         run: () => {
           if (process.platform === "win32")
             return { ok: false, reason: "Windows terminals have no job control to suspend to." };

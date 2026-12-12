@@ -30,7 +30,6 @@ export function keyTogglesFeature(deps: { readonly settings: Settings }): Featur
       const undo = [
         actions.provide({
           id: THINKING_TOGGLE,
-          title: "Show or hide thinking",
           run() {
             const hide = !config.get().transcript.thinkingHidden;
             write(transcriptThinkingHidden, hide);
@@ -39,7 +38,6 @@ export function keyTogglesFeature(deps: { readonly settings: Settings }): Featur
         }),
         actions.provide({
           id: TOOL_ACTIVITY_CYCLE,
-          title: "Cycle tool activity",
           run() {
             const levels = toolActivity.options ?? [];
             const now = config.get().chat.toolActivity;

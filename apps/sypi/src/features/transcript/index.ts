@@ -112,7 +112,6 @@ export function createTranscriptFeature(
           ),
           actions.provide({
             id: SCROLL_ACTIONS.top,
-            title: "Scroll to the first message",
             palette: false,
             run: () => control.top(),
           }),
@@ -121,7 +120,6 @@ export function createTranscriptFeature(
       const undo = [
         actions.provide({
           id: JUMP_ACTION,
-          title: "Jump to live tail",
           keys: ["ctrl+end"],
           run: () => control.jump(),
         }),
@@ -141,12 +139,10 @@ export function createTranscriptFeature(
         }),
         actions.provide({
           id: PREVIOUS_TURN_ACTION,
-          title: "Previous turn",
           run: () => control.turn(-1),
         }),
         actions.provide({
           id: NEXT_TURN_ACTION,
-          title: "Next turn",
           run: () => control.turn(1),
         }),
         ...scrollActions(),

@@ -70,7 +70,6 @@ export const sidebarsFeature: Feature = {
     const undo = (["left", "right"] as const).map((side) =>
       actions.provide({
         id: SIDEBAR_TOGGLE[side],
-        title: side === "left" ? "Toggle left sidebar" : "Toggle right sidebar",
         run: flip(side),
       }),
     );

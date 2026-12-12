@@ -28,7 +28,7 @@ export const toastsFeature: Feature = {
       hub.show(request);
       return undefined;
     };
-    const undoAction = actions.provide({ id: TOAST_SHOW, title: "Show a toast", run: show });
+    const undoAction = actions.provide({ id: TOAST_SHOW, run: show });
     const undoCopy = copyObservers.add(() => {
       const text = config.get().toasts.copied;
       if (text !== "") hub.show({ tone: "success", text });

@@ -1,7 +1,7 @@
 import { ThemeProvider } from "sytui";
 import { render } from "sytui/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
+import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { Slot, SlotsProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
@@ -49,7 +49,7 @@ async function mount(columns: number, rows: number, later: () => UiEvent[]) {
       client,
       app: createAppStore({ themeId: theme.id, runtime: undefined }),
       config,
-      actions: createActionRegistry(),
+      actions: shippedActionRegistry(),
     },
     [transcriptFeature, toolCards],
   );
@@ -80,7 +80,7 @@ async function mount(columns: number, rows: number, later: () => UiEvent[]) {
           value={{
             theme,
             config: config.get(),
-            actions: createActionRegistry(),
+            actions: shippedActionRegistry(),
             graphics: false,
           }}
         >

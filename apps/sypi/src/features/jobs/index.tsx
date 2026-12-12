@@ -93,7 +93,6 @@ export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature
       const undo = [
         actions.provide({
           id: JOB_ACTIONS.open,
-          title: "Open a background job",
           run(ref) {
             const job = findJob(selectJobs(client.get()), ref, isRunning);
             if (job === undefined) return jobs.open(ref);
@@ -102,12 +101,10 @@ export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature
         }),
         actions.provide({
           id: JOB_ACTIONS.close,
-          title: "Close the job view",
           run: () => jobs.close(),
         }),
         actions.provide({
           id: JOB_ACTIONS.cancel,
-          title: "Cancel a background job",
           run: (ref) => jobs.cancel(ref),
         }),
       ];

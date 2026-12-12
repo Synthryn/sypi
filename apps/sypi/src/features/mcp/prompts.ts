@@ -118,7 +118,6 @@ export function createMcpPrompts(deps: {
     if (send === undefined) return () => undefined;
     return actions.provide({
       id: SEND,
-      title: send.title,
       async run(argument, context) {
         const text = argument ?? "";
         const hold = (): string | undefined =>

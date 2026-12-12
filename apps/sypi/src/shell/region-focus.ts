@@ -80,12 +80,10 @@ export const regionFocusFeature: Feature = {
     const undo = [
       actions.provide({
         id: FOCUS_NEXT,
-        title: "Focus next region",
         run: step(1),
       }),
       actions.provide({
         id: FOCUS_PREVIOUS,
-        title: "Focus previous region",
         run: step(-1),
       }),
     ];

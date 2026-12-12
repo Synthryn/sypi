@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import { render } from "sytui/testing";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
-import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
@@ -10,6 +9,7 @@ import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
+import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
@@ -32,7 +32,7 @@ export async function mountShell(
     runtime: { profile: "Default", workspace: "/work" },
   });
   const client = createClientStore({ schedule: () => () => undefined });
-  const actions = createActionRegistry();
+  const actions = shippedActionRegistry();
   registerDefaultActions(actions, { store: app, catalog, exit: () => undefined });
   const slots = createSlotRegistry();
   slots.declare("transcript", label("TRANSCRIPT"));

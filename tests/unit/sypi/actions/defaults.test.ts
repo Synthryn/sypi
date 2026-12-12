@@ -71,7 +71,10 @@ describe("a declared slash command", () => {
   });
 
   it("refuses until a feature provides its handler", async () => {
-    const registry = createActionRegistry(() => ({ activeSessionId: "s1" }));
+    const registry = createActionRegistry(
+      () => ({ activeSessionId: "s1" }),
+      (id) => (id === "context.open" ? "Token map" : undefined),
+    );
     registerDefaultActions(registry, {
       store: createAppStore({ themeId: "synthryn", runtime: undefined }),
       catalog: buildCatalog(builtinThemes()),
@@ -81,10 +84,13 @@ describe("a declared slash command", () => {
       ok: false,
       reason: "Help is not available yet",
     });
+    expect(await registry.run("context.open")).toEqual({
+      ok: false,
+      reason: "Token map is not available yet",
+    });
     const opened: (string | undefined)[] = [];
     registry.provide({
       id: "extensions.open",
-      title: "Extensions",
       run: (argument) => void opened.push(argument),
     });
     expect(await registry.run("extensions.open", "arg")).toEqual({ ok: true });

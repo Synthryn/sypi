@@ -34,7 +34,6 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
       const undo = [
         actions.provide({
           id: STOP_CONTINUE,
-          title: "Stop and continue queue",
           run: () => control.stopContinue(),
         }),
         actions.provide({

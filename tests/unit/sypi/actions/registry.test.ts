@@ -8,10 +8,11 @@ describe("action registry provide", () => {
     const actions = createActionRegistry();
     actions.register({ id: "tail", title: "Jump", keys: ["end"], run: refuse });
     let jumped = 0;
-    const undo = actions.provide({ id: "tail", title: "ignored", run: () => void (jumped += 1) });
+    const undo = actions.provide({ id: "tail", run: () => void (jumped += 1) });
     expect(await actions.run("tail")).toEqual({ ok: true });
     expect(jumped).toBe(1);
     expect(actions.get("tail")?.keys).toEqual(["end"]);
+    expect(actions.get("tail")?.title).toBe("Jump");
     undo();
     expect(await actions.run("tail")).toEqual({ ok: false, reason: "not yet" });
   });
@@ -22,6 +23,36 @@ describe("action registry provide", () => {
     expect(actions.get("fresh")?.title).toBe("Fresh");
     undo();
     expect(actions.get("fresh")).toBeUndefined();
+  });
+
+  it("refuses an untitled action nobody declared, and registers nothing", () => {
+    const actions = createActionRegistry();
+    expect(() => actions.provide({ id: "ghost", run: () => undefined })).toThrow(
+      "action not declared: ghost",
+    );
+    expect(actions.get("ghost")).toBeUndefined();
+  });
+});
+
+describe("action registry title", () => {
+  it("names an action as the user renamed it, in its refusals too, else by its own title", async () => {
+    const renamed: Record<string, string> = { "run.stop": "Halt" };
+    const actions = createActionRegistry(
+      () => ({}),
+      (id) => renamed[id],
+    );
+    actions.register({ id: "run.stop", title: "Stop", when: () => false, run: () => undefined });
+    actions.register({ id: "run.go", title: "Go", applies: () => false, run: () => undefined });
+    expect(actions.title({ id: "run.stop", title: "Stop" })).toBe("Halt");
+    expect(await actions.run("run.stop")).toEqual({
+      ok: false,
+      reason: "Halt is not available now",
+    });
+    expect(actions.inapplicable({ id: "run.go", title: "Go", applies: () => false })).toBe(
+      "Go does not apply now",
+    );
+    renamed["run.go"] = "Begin";
+    expect(actions.title({ id: "run.go", title: "Go" })).toBe("Begin");
   });
 });
 

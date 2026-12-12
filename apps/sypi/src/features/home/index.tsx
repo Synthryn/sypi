@@ -79,7 +79,6 @@ export function homeFeature(deps: {
       });
       const undo = actions.provide({
         id: HOME_FOCUS,
-        title: "Focus the home dashboard",
         // The dashboard is the empty conversation's: from a conversation with messages, home is a fresh session.
         run: async () => {
           // A page over the conversation (Settings) is left first; an empty conversation then shows home.

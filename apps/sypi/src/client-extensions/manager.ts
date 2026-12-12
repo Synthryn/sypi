@@ -112,7 +112,7 @@ export function createClientExtensions(deps: {
             owner,
             run: async () => ({
               ok: false,
-              reason: `${meta.title} is unavailable in the ${mode === "minimal" ? "Minimal" : "Full"} interface`,
+              reason: `${actions.title(meta)} is unavailable in the ${mode === "minimal" ? "Minimal" : "Full"} interface`,
             }),
           }),
         );
@@ -125,7 +125,7 @@ export function createClientExtensions(deps: {
         await entry.activate();
         const now = actions.get(meta.id);
         if (now === undefined || now.run === run)
-          return { ok: false, reason: `${meta.title} is not available` };
+          return { ok: false, reason: `${actions.title(meta)} is not available` };
         return now.run(argument);
       };
       undo.push(actions.provide({ ...meta, owner, run }));

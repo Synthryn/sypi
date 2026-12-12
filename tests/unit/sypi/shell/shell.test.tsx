@@ -2,7 +2,7 @@ import { useState, type ReactElement } from "react";
 import { render } from "sytui/testing";
 import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
-import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
+import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import { ScrollBox } from "../../../../apps/sypi/src/features/plugin-views/scroll-box.tsx";
@@ -67,7 +67,7 @@ async function mount(
     themeId: config.theme.id,
     runtime: { profile: "Default", workspace: "/work" },
   });
-  const actions = createActionRegistry();
+  const actions = shippedActionRegistry();
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
   const slots = createSlotRegistry();
   slots.declare("transcript", label("TRANSCRIPT"));
@@ -200,7 +200,7 @@ describe("Shell compositions", () => {
         store={store}
         catalog={catalog}
         config={createStore(config)}
-        actions={createActionRegistry()}
+        actions={shippedActionRegistry()}
       />,
       { columns: 120, rows: 36, tailwind: { theme: tailwindThemeCss(first) } },
     );

@@ -35,18 +35,15 @@ const BUTTONS: ReadonlySet<SessionActionId> = new Set([
   SESSION_ACTIONS.sideDismiss,
 ]);
 
-const TITLES: Readonly<Record<SessionActionId, string>> = {
-  [SESSION_ACTIONS.cd]: "Change working directory",
+/** Titles of the actions defaults.ts does not declare (`/cd`, `/clear`, `/compact` and `/side` it does). */
+const TITLES: Readonly<Partial<Record<SessionActionId, string>>> = {
   [SESSION_ACTIONS.cdConfirm]: "Confirm moving the session",
   [SESSION_ACTIONS.cdCancel]: "Cancel moving the session",
-  [SESSION_ACTIONS.clear]: "Clear context",
   [SESSION_ACTIONS.clearConfirm]: "Confirm clearing the context",
   [SESSION_ACTIONS.clearCancel]: "Keep the context",
-  [SESSION_ACTIONS.compact]: "Compact context",
   [SESSION_ACTIONS.compactCancel]: "Cancel queued compaction",
   [SESSION_ACTIONS.compactAllow]: "Allow compaction",
   [SESSION_ACTIONS.compactDecline]: "Decline compaction",
-  [SESSION_ACTIONS.side]: "Side question",
   [SESSION_ACTIONS.sideStop]: "Stop side question",
   [SESSION_ACTIONS.sideDismiss]: "Dismiss side panel",
 };
@@ -72,8 +69,8 @@ export function sessionCommandsFeature(deps: {
       const undo = (Object.values(SESSION_ACTIONS) as SessionActionId[]).map((id) =>
         actions.provide({
           id,
-          title: TITLES[id],
           run: commands.handlers[id],
+          ...(TITLES[id] === undefined ? {} : { title: TITLES[id] }),
           ...(BUTTONS.has(id) ? { palette: false } : {}),
         }),
       );

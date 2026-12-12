@@ -25,14 +25,14 @@ export const keyPresetsFeature: Feature = {
     const mode = (normal: boolean) => () =>
       app.set((state) => (state.vimNormal === normal ? state : { ...state, vimNormal: normal }));
     const own = [
-      [VIM_NORMAL, "Vim: normal mode", mode(true)],
-      [VIM_INSERT, "Vim: insert mode", mode(false)],
-      [VIM_APPEND, "Vim: append (insert mode)", mode(false)],
+      [VIM_NORMAL, mode(true)],
+      [VIM_INSERT, mode(false)],
+      [VIM_APPEND, mode(false)],
     ] as const;
     const undo = [
-      ...own.map(([id, title, run]) => actions.provide({ id, title, palette: false, run })),
+      ...own.map(([id, run]) => actions.provide({ id, palette: false, run })),
       ...Object.entries(VIM_RUNS).map(([id, target]) =>
-        actions.provide({ id, title: id, palette: false, run: () => actions.run(target) }),
+        actions.provide({ id, palette: false, run: () => actions.run(target) }),
       ),
     ];
     slots.declare("statusline.segment.mode", modeSegment);

@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { ThemeProvider } from "sytui";
 import { render } from "sytui/testing";
 import { afterEach } from "vitest";
-import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
+import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import type {
   ApprovalChoice,
   Certainty,
@@ -131,7 +131,7 @@ export async function mount(
   const client = createClientStore({ schedule: () => () => undefined });
   const control = new FakeControl();
   const slots = createSlotRegistry();
-  const actions = createActionRegistry();
+  const actions = shippedActionRegistry();
   const app = createAppStore({ themeId: "synthryn", runtime: { profile: "Work", workspace } });
   const undo = sessionCommandsFeature({ client, control }).install({
     slots,

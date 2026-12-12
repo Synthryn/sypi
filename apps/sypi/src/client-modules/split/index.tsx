@@ -31,10 +31,9 @@ export function splitFeature(deps: {
           split.close();
           if (drawn.ok) drawn.registration.dispose();
         },
-        actions.provide({ id: "split.toggle", title: "Split view", run: () => split.toggle() }),
+        actions.provide({ id: "split.toggle", run: () => split.toggle() }),
         actions.provide({
           id: "split.pick",
-          title: "Split view: choose a session",
           run: (id) => {
             if (id === undefined || id === "") split.choose();
             else return split.show(id);
@@ -43,17 +42,14 @@ export function splitFeature(deps: {
         }),
         actions.provide({
           id: "split.wider",
-          title: "Split view: wider",
           run: () => split.resize(config.get().split.step),
         }),
         actions.provide({
           id: "split.narrower",
-          title: "Split view: narrower",
           run: () => split.resize(-config.get().split.step),
         }),
         actions.provide({
           id: "split.swap",
-          title: "Split view: continue the other session",
           run: () => split.swap(),
         }),
       ];

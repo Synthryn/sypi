@@ -24,12 +24,10 @@ export const panesModule: ClientModule = {
     const undo = [
       actions.provide({
         id: PANES_LAZYGIT,
-        title: "Open lazygit",
         run: () => terminals.open("lazygit"),
       }),
       actions.provide({
         id: PANES_NVIM,
-        title: "Open Neovim",
         run(argument) {
           const given = argument?.trim() ?? "";
           if (given === "") return terminals.open("nvim", { path: currentFile(client) });
@@ -42,13 +40,11 @@ export const panesModule: ClientModule = {
       }),
       actions.provide({
         id: PANES_FULLSCREEN,
-        title: "Pane: toggle full screen",
         run: () => terminals.toggleFullscreen(),
       }),
-      actions.provide({ id: PANES_NEXT, title: "Pane: next tab", run: () => terminals.next() }),
+      actions.provide({ id: PANES_NEXT, run: () => terminals.next() }),
       actions.provide({
         id: PANES_CLOSE,
-        title: "Pane: close",
         run() {
           const active = terminals.active();
           if (active === undefined) return noPane;
@@ -58,7 +54,6 @@ export const panesModule: ClientModule = {
       }),
       actions.provide({
         id: PANES_RESTART,
-        title: "Pane: restart",
         run() {
           const active = terminals.active();
           if (active === undefined) return noPane;
@@ -66,7 +61,7 @@ export const panesModule: ClientModule = {
           return undefined;
         },
       }),
-      actions.provide({ id: PANE_ESCAPE, title: "Leave pane focus", run: () => terminals.leave() }),
+      actions.provide({ id: PANE_ESCAPE, run: () => terminals.leave() }),
     ];
     const stopSplit = splitFeature({ control, owner: `plugin:${pkg.id}` }).install(context);
     return () => {

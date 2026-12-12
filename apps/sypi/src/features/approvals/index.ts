@@ -27,7 +27,6 @@ export function approvalsFeature(deps: {
       const undo = (["once", "session", "always", "deny"] as const).map((choice) =>
         actions.provide({
           id: APPROVAL_ACTIONS[choice],
-          title: choice,
           run: approvals.handlers[choice],
         }),
       );
@@ -41,7 +40,6 @@ export function approvalsFeature(deps: {
         undo.push(
           actions.provide({
             id,
-            title: id,
             run: () => approvals.scrollBy(direction, unit, config.get().approvals.smoothScroll),
           }),
         );

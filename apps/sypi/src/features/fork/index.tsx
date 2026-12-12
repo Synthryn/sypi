@@ -284,28 +284,24 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         unwatch,
         actions.provide({
           id: SESSION_BRANCH_PREVIOUS,
-          title: "Previous branch",
           run: () => moveBranch(-1),
         }),
         actions.provide({
           id: SESSION_BRANCH_NEXT,
-          title: "Next branch",
           run: () => moveBranch(1),
         }),
         actions.provide({
           id: SESSION_FORK,
-          title: "Fork session",
           run(argument) {
             const word = argument?.trim() ?? "";
             if (word === "") return fork();
             return word === words().pickWord ? pick() : fork(word);
           },
         }),
-        actions.provide({ id: SESSION_FORK_PICK, title: "Fork from a message", run: pick }),
-        actions.provide({ id: SESSION_TREE, title: "Session tree", run: tree }),
+        actions.provide({ id: SESSION_FORK_PICK, run: pick }),
+        actions.provide({ id: SESSION_TREE, run: tree }),
         actions.provide({
           id: SESSION_FORK_SUMMARY,
-          title: "Summarize the branch left behind",
           run: summarizeLeft,
         }),
       ];

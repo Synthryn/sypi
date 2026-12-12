@@ -40,24 +40,20 @@ export function promptHistoryFeature(deps: { readonly control: RuntimeControl })
       const undo = [
         actions.provide({
           id: PROMPT_SEARCH,
-          title: "Search prompt history",
           run: () => recall.toggle(),
         }),
         actions.provide({
           id: MESSAGE_EDIT,
-          title: "Edit a message",
           palette: false,
           run: (id) => editing.start(id),
         }),
         actions.provide({
           id: MESSAGE_EDIT_LAST,
-          title: "Edit last message",
           run: () => editing.start(undefined),
         }),
-        actions.provide({ id: MESSAGE_EDIT_CANCEL, title: "Cancel editing", run: editing.cancel }),
+        actions.provide({ id: MESSAGE_EDIT_CANCEL, run: editing.cancel }),
         actions.provide({
           id: MESSAGE_RESEND,
-          title: "Resend edited message",
           palette: false,
           run: (text) => editing.resend(text),
         }),

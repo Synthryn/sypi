@@ -77,7 +77,6 @@ export function projectsFeature(
       });
       const undo = actions.provide({
         id: PROJECTS_OPEN,
-        title: "Projects",
         run: () => projects.open(),
       });
       return () => {

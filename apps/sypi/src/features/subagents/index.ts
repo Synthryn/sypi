@@ -116,7 +116,6 @@ export function subagentsFeature(deps: {
       const undo = [
         actions.provide({
           id: AGENT_ACTIONS.open,
-          title: "Agents",
           run(ref) {
             // Alone it is the picker (empty when there are none), unless there is only one agent to look at.
             if (ref === undefined && deps.source.agents.get().length !== 1)
@@ -128,12 +127,10 @@ export function subagentsFeature(deps: {
         }),
         actions.provide({
           id: AGENT_ACTIONS.close,
-          title: "Close the agent view",
           run: () => subagents.close(),
         }),
         actions.provide({
           id: AGENT_ACTIONS.stop,
-          title: "Stop an agent",
           run: (ref) => subagents.stop(ref),
         }),
       ];

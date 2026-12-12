@@ -37,7 +37,6 @@ export function grantsFeature(deps: {
       const undo = [
         actions.provide({
           id: GRANTS_OPEN,
-          title: "Permissions",
           run: (profileId) => grants.open(profileId === "" ? undefined : profileId),
         }),
         actions.provide({

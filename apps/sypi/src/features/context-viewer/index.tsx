@@ -52,7 +52,6 @@ export function contextViewerFeature(deps: {
       });
       const undo = actions.provide({
         id: CONTEXT_OPEN,
-        title: "Context viewer",
         run: () => {
           pruner.reset();
           return viewer.open();

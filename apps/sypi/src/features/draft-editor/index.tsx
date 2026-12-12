@@ -46,7 +46,6 @@ export function draftEditorFeature(): Feature {
       }
       const undo = actions.provide({
         id: EDIT_DRAFT,
-        title: "Edit draft in editor",
         run() {
           const session = client.get().activeSessionId;
           if (session === undefined) return { ok: false, reason: "no session is open" };

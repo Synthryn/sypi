@@ -150,16 +150,14 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
       const undo = [
         actions.provide({
           id: SESSION_RENAME,
-          title: "Rename session",
           run: (argument) => {
             const name = argument?.trim() ?? "";
             return rename(name === "" ? undefined : name);
           },
         }),
-        actions.provide({ id: LIBRARY_OPEN, title: "Session library", run: () => library.open() }),
+        actions.provide({ id: LIBRARY_OPEN, run: () => library.open() }),
         actions.provide({
           id: SESSION_NEW,
-          title: "New session",
           async run() {
             if (control.newSession === undefined) {
               return fail(words().newFailed, "this runtime cannot start another session");

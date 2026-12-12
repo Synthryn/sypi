@@ -50,7 +50,6 @@ export const cheatsheetFeature: Feature = {
     });
     const undo = actions.provide({
       id: CHEATSHEET_OPEN,
-      title: "Hotkeys",
       run: () => open.set(true),
     });
     return () => {

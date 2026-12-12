@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
+import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import type { RuntimeControl, SideOutcome } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { mount } from "./harness.tsx";
@@ -147,7 +147,7 @@ describe("a runtime without these abilities", () => {
         approve: t.control.approve,
         shell: t.control.shell,
       };
-      const other = createActionRegistry();
+      const other = shippedActionRegistry();
       sessionCommandsFeature({ client: t.client, control: bare }).install({
         slots: createSlotRegistry(),
         client: t.client,
