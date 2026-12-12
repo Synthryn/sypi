@@ -69,6 +69,7 @@ function ValueChip({
   readonly selected: boolean;
 }): ReactElement {
   const { config } = useEnvironment();
+  const refocus = useContext(Refocus);
   const tone =
     value === true
       ? "bg-success-soft text-ink"
@@ -83,6 +84,13 @@ function ValueChip({
       capPad={LESS_ONE_CELL["px-chip-x"] ?? ""}
       frame="max-w-1/2"
       className="min-w-0 truncate"
+      data-testid={`settings-value-${definition.id}`}
+      // The value is the control: a click does what Enter does on its row.
+      onClick={() => {
+        page.select(definition.id);
+        page.activate();
+        refocus();
+      }}
     >
       {page.nameOf(definition, value) ??
         bindingName(value, config.modelRoles.unbound) ??

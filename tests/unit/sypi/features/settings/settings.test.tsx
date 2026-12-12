@@ -49,8 +49,23 @@ describe("settings page", () => {
     await m.open();
     await m.view.user.press(m.view.getByText("Hotkeys"));
     await m.settle();
+    await m.view.user.press(m.view.getByText("Quit"));
+    await m.settle();
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+  });
+
+  it("a click on a key's value captures a chord; Escape drops the capture, then leaves", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 40 });
+    await m.open();
+    await m.view.user.press(m.view.getByText("Hotkeys"));
+    await m.settle();
     await m.view.user.press(m.view.getByText(/^▐?ctrl\+q▌?$/u));
     await m.settle();
+    expect(m.frame()).toContain("Press the new key");
+    await m.keys("{Escape}");
+    expect(m.frame()).not.toContain("Press the new key");
+    expect(m.frame()).not.toContain("TRANSCRIPT");
     await m.keys("{Escape}");
     expect(m.frame()).toContain("TRANSCRIPT");
   });
