@@ -232,9 +232,13 @@ const forms = FORMS.map(([id, heading, fields]) => ({
           if (last !== undefined) {
             await app.click(row(shown.get(last.label)));
             await app.press("Enter");
+            await app.waitFor("Settings saved", { timeoutMs: 8000 });
           }
           await app.expectStable(undefined, { ms: 1500 });
           await app.clickId("button-close");
+          // Fail here, not after the restart, when the close does not land.
+          await app.waitGone("Search settings", { timeoutMs: 8000 });
+          await app.waitFor("Message SyPi", { timeoutMs: 8000 });
           await app.expectStable(undefined, { ms: 400 });
         },
       );
