@@ -9,7 +9,7 @@ import {
   unavailableSkills,
 } from "../../../../../apps/sypi/src/runtime/skill-settings.ts";
 import { listSkills } from "../../../../../apps/sypi/src/runtime/skills.ts";
-import { configWith, mountFeature } from "../testing.tsx";
+import { attachPoint, configWith, liveSource, mountFeature } from "../testing.tsx";
 import { SKILLS_OPEN, skillsFeature } from "../../../../../apps/sypi/src/features/skills/index.tsx";
 import { createSkills } from "../../../../../apps/sypi/src/features/skills/model.ts";
 
@@ -56,43 +56,46 @@ const press = async (m: Mounted, name: RegExp) => {
   await m.settle();
 };
 
-/** A session's attach hook: `fire` stands in for the runtime coming up behind a session that started without it. */
-function attachPoint() {
-  const listeners = new Set<() => void>();
-  return {
-    onAttach: (listener: () => void) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    fire: () => {
-      for (const listener of listeners) listener();
-    },
-  };
+/** Skills opened on `initial`, behind an attach hook the test fires. */
+async function openAttached(initial: ReturnType<typeof unavailableSkills>) {
+  const live = liveSource(initial);
+  const attach = attachPoint();
+  const m = await mountFeature(
+    skillsFeature({ source: live.source, onAttach: attach.onAttach }),
+    ["palette"],
+    { columns: 110 },
+  );
+  unmount = () => m.view.unmount();
+  await m.actions.run(SKILLS_OPEN);
+  await m.settle();
+  return { live, m, attach };
 }
 
 describe("skills settings", () => {
   it("a list the starting runtime refused is read again once the runtime attaches", async () => {
-    let current = unavailableSkills();
-    const attach = attachPoint();
-    // Stands in for the session's source, which always forwards to the runtime attached now.
-    const source = new Proxy(current, {
-      get: (_target, key) => Reflect.get(current, key, current) as unknown,
-    });
-    const m = await mountFeature(
-      skillsFeature({ source, onAttach: attach.onAttach }),
-      ["palette"],
-      {
-        columns: 110,
-      },
-    );
-    unmount = () => m.view.unmount();
-    await m.actions.run(SKILLS_OPEN);
-    await m.settle();
+    const { live, m, attach } = await openAttached(unavailableSkills());
     expect(m.view.frame()).not.toContain("Review a change");
-    current = inMemorySkills([REVIEW], FILES);
+    live.attach(inMemorySkills([REVIEW], FILES));
     attach.fire();
     await m.settle();
     expect(m.view.frame()).toContain("Review a change");
+  });
+
+  it("a list already shown is not read again when a runtime attaches", async () => {
+    const { live, m, attach } = await openAttached(inMemorySkills([REVIEW], FILES));
+    const before = live.reads();
+    attach.fire();
+    await m.settle();
+    expect(live.reads()).toBe(before);
+  });
+
+  it("stops following attaches once uninstalled", async () => {
+    const { live, m, attach } = await openAttached(unavailableSkills());
+    const before = live.reads();
+    m.uninstall();
+    attach.fire();
+    await m.settle();
+    expect(live.reads()).toBe(before);
   });
 
   it("lists skills with description, scope and source path", async () => {

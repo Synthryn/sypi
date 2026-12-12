@@ -82,4 +82,13 @@ describe("approvals waiting without details", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(reads.count).toBe(after);
   });
+
+  it("schedules no read for an approval seen after the session closed", async () => {
+    const { reads, describer } = runtime(Number.POSITIVE_INFINITY, false);
+    describer.stop();
+    describer.see(waiting("a1"), () => false);
+    const after = reads.count;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reads.count).toBe(after);
+  });
 });

@@ -58,7 +58,7 @@ export async function mountFeature(
   });
   const actions = shippedActionRegistry();
   options.before?.({ slots, actions });
-  feature.install({ slots, client, app, config, actions });
+  const uninstall = feature.install({ slots, client, app, config, actions });
   const base = catalog.get(config.get().theme.id);
   if (base === undefined) throw new Error("theme missing");
   const theme = applyOverrides(base, {});
@@ -113,7 +113,47 @@ export async function mountFeature(
   const settle = () => view.rerender(<Harness />);
   /** The cells of the element holding focus, null when nothing does. */
   const focused = () => focus?.getFocused()?.getRect() ?? null;
-  return { view, slots, client, app, config, actions, emit, settle, focused };
+  return { view, slots, client, app, config, actions, emit, settle, focused, uninstall };
+}
+
+/** A session's attach hook: `fire` stands in for the runtime coming up behind a session that started without it. */
+export function attachPoint() {
+  const listeners = new Set<() => void>();
+  return {
+    onAttach: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    fire: () => {
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+/**
+ * Stands in for a session's source, which always forwards to the runtime attached now: `attach`
+ * swaps the runtime behind it, and `reads` counts the lists asked of it.
+ */
+export function liveSource<T extends object>(initial: T) {
+  let current = initial;
+  let reads = 0;
+  const source = new Proxy(initial, {
+    get: (_target, key) => {
+      const value = Reflect.get(current, key, current) as unknown;
+      if (key !== "list" || typeof value !== "function") return value;
+      return (...args: unknown[]): unknown => {
+        reads++;
+        return Reflect.apply(value, current, args) as unknown;
+      };
+    },
+  });
+  return {
+    source,
+    reads: () => reads,
+    attach: (next: T) => {
+      current = next;
+    },
+  };
 }
 
 export const configWith = (values: Values): SypiConfig => testConfig(values);

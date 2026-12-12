@@ -4,12 +4,13 @@ import type { SettingDefinition } from "../../../../../apps/sypi/src/config/regi
 import {
   inMemoryGrants,
   type GrantRecord,
+  type GrantsSource,
   type InMemoryGrants,
 } from "../../../../../apps/sypi/src/runtime/grants.ts";
 import { grantsConfig } from "../../../../../apps/sypi/src/config/domains/grants.ts";
 import { createGrants } from "../../../../../apps/sypi/src/features/grants/model.ts";
 import { toolSwitches } from "./switches.ts";
-import { mountFeature } from "../testing.tsx";
+import { attachPoint, liveSource, mountFeature } from "../testing.tsx";
 import {
   GRANTS_FORGET,
   GRANTS_OPEN,
@@ -106,19 +107,59 @@ const press = async (m: Mounted, name: RegExp) => {
   await m.settle();
 };
 
-/** A session's attach hook: `fire` stands in for the runtime coming up behind a session that started without it. */
-function attachPoint() {
-  const listeners = new Set<() => void>();
-  return {
-    onAttach: (listener: () => void) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    fire: () => {
-      for (const listener of listeners) listener();
-    },
-  };
+/** Grants opened on `initial`, behind an attach hook the test fires. */
+async function openAttached(initial: GrantsSource) {
+  const live = liveSource(initial);
+  const attach = attachPoint();
+  const m = await mountFeature(
+    grantsFeature({ source: live.source, tools: toolSwitches().tools, onAttach: attach.onAttach }),
+    ["palette"],
+    { columns: 110, rows: 70 },
+  );
+  unmount = () => m.view.unmount();
+  await m.actions.run(GRANTS_OPEN);
+  await m.settle();
+  return { live, m, attach };
 }
+
+/** A runtime that serves the profile but refuses to list its grants. */
+const refusing = (source: GrantsSource): GrantsSource => ({
+  ...source,
+  list: () => Promise.resolve({ ok: false, reason: "the starting runtime refused" }),
+});
+
+describe("grants and an attaching runtime", () => {
+  it("a list the starting runtime refused is read again once the runtime attaches", async () => {
+    const real = inMemoryGrants({ profile: "main", grants: [FILE] });
+    const { live, m, attach } = await openAttached(refusing(real));
+    expect(m.view.frame()).not.toContain("read files exact src/note");
+    live.attach(real);
+    attach.fire();
+    await m.settle();
+    expect(m.view.frame()).toContain("read files exact src/note");
+  });
+
+  it("a list already shown is not read again when a runtime attaches", async () => {
+    const { live, m, attach } = await openAttached(
+      inMemoryGrants({ profile: "main", grants: [FILE] }),
+    );
+    const before = live.reads();
+    attach.fire();
+    await m.settle();
+    expect(live.reads()).toBe(before);
+  });
+
+  it("stops following attaches once uninstalled", async () => {
+    const { live, m, attach } = await openAttached(
+      refusing(inMemoryGrants({ profile: "main", grants: [FILE] })),
+    );
+    const before = live.reads();
+    m.uninstall();
+    attach.fire();
+    await m.settle();
+    expect(live.reads()).toBe(before);
+  });
+});
 
 describe("effective grants", () => {
   it("opened before the runtime serves a profile, waits and lists once it attaches", async () => {

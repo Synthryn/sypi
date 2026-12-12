@@ -5,7 +5,7 @@ import {
   type McpServerView,
 } from "../../../../../apps/sypi/src/runtime/mcp.ts";
 import { peerMcp } from "../../../../../apps/sypi/src/runtime/mcp-peer.ts";
-import { mountFeature } from "../testing.tsx";
+import { attachPoint, liveSource, mountFeature } from "../testing.tsx";
 import { MCP_OPEN, mcpFeature } from "../../../../../apps/sypi/src/features/mcp/index.tsx";
 
 let unmount: (() => Promise<void>) | undefined;
@@ -54,40 +54,46 @@ const next = async (m: Mounted, times = 1) => {
   await m.settle();
 };
 
-/** A session's attach hook: `fire` stands in for the runtime coming up behind a session that started without it. */
-function attachPoint() {
-  const listeners = new Set<() => void>();
-  return {
-    onAttach: (listener: () => void) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    fire: () => {
-      for (const listener of listeners) listener();
-    },
-  };
+/** MCP opened on `initial`, behind an attach hook the test fires. */
+async function openAttached(initial: ReturnType<typeof unavailableMcp>) {
+  const live = liveSource(initial);
+  const attach = attachPoint();
+  const m = await mountFeature(
+    mcpFeature({ source: live.source, onAttach: attach.onAttach }),
+    ["palette"],
+    { columns: 110, rows: 50 },
+  );
+  unmount = () => m.view.unmount();
+  await m.actions.run(MCP_OPEN);
+  await m.settle();
+  return { live, m, attach };
 }
 
 describe("mcp before the runtime attaches", () => {
   it("a list the starting runtime refused is read again once the runtime attaches", async () => {
-    let current = unavailableMcp();
-    const attach = attachPoint();
-    // Stands in for the session's source, which always forwards to the runtime attached now.
-    const source = new Proxy(current, {
-      get: (_target, key) => Reflect.get(current, key, current) as unknown,
-    });
-    const m = await mountFeature(mcpFeature({ source, onAttach: attach.onAttach }), ["palette"], {
-      columns: 110,
-      rows: 50,
-    });
-    unmount = () => m.view.unmount();
-    await m.actions.run(MCP_OPEN);
-    await m.settle();
+    const { live, m, attach } = await openAttached(unavailableMcp());
     expect(m.view.frame()).not.toContain("Keyed");
-    current = inMemoryMcp([KEYED]);
+    live.attach(inMemoryMcp([KEYED]));
     attach.fire();
     await m.settle();
     expect(m.view.frame()).toContain("Keyed");
+  });
+
+  it("a list already shown is not read again when a runtime attaches", async () => {
+    const { live, m, attach } = await openAttached(inMemoryMcp([KEYED]));
+    const before = live.reads();
+    attach.fire();
+    await m.settle();
+    expect(live.reads()).toBe(before);
+  });
+
+  it("stops following attaches once uninstalled", async () => {
+    const { live, m, attach } = await openAttached(unavailableMcp());
+    const before = live.reads();
+    m.uninstall();
+    attach.fire();
+    await m.settle();
+    expect(live.reads()).toBe(before);
   });
 });
 

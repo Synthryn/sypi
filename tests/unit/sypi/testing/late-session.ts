@@ -4,7 +4,12 @@ import { pendingSession } from "../../../../apps/sypi/src/runtime/pending.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
 
 /** A runtime that attaches when the test says so; `real` records what reaches it. */
-export function lateRuntime(workspace: string, capabilities: Partial<RuntimeControl> = {}) {
+export function lateRuntime(
+  workspace: string,
+  capabilities: Partial<RuntimeControl> = {},
+  /** Sources the real session serves in place of the stand-in's unavailable ones. */
+  sources: Partial<Pick<RuntimeSession, "mcp" | "skills" | "admin">> = {},
+) {
   const sent: string[] = [];
   const stopped: string[] = [];
   const policies: unknown[] = [];
@@ -44,6 +49,7 @@ export function lateRuntime(workspace: string, capabilities: Partial<RuntimeCont
       return Promise.resolve({ ok: true });
     },
     close: () => Promise.resolve(),
+    ...sources,
   };
   return {
     switched,
