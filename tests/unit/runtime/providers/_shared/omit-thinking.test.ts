@@ -16,7 +16,17 @@ async function thinkingSent(model: string, own: boolean, tuning: unknown): Promi
   };
   if (own) uploadScopes.set(fetcher, "account@1");
   const bound = withModelControls(
-    { kind: "messages", selection: { model }, fetcher } as unknown as PrivateRuntimeProvider,
+    {
+      kind: "messages",
+      selection: { model },
+      fetcher,
+      // What the listing reports for a model with extended thinking; controls must fit it.
+      modelReasoning: () => ({
+        efforts: [],
+        thinking: ["on", "off"],
+        budget: { min: 1024, max: 64000 },
+      }),
+    } as unknown as PrivateRuntimeProvider,
     { thinking: "on", budget: 2048 },
   );
   await withRequestTuning(bound, parseRequestTuning(tuning)).fetcher("https://fixture.invalid", {
