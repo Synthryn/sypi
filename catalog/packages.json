@@ -100,7 +100,7 @@
       "description": "Export a session to a styled HTML or Markdown file",
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/export",
       "manifestSha256": "sha256:2c4ff61129bceb13afe8b098c1185c2e4c45a6872fa0f6cf3c4ac587b5217eae",
-      "artifactSha256": "sha256:f05534635859cd0a5fa5d3b881cd96d6095c9129021d0570216d47946e7315c5"
+      "artifactSha256": "sha256:3411ee936ebfe4290c999545a783b16cd4081644ffceee7adfa5237b2da4fd43"
     },
     {
       "id": "git",
@@ -660,7 +660,7 @@
       "description": "Suggest your next message as dimmed text in the empty box; Tab accepts it; off until you turn it on",
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/820ec0c6550abcbe1f0e08c4879802e83bb612b2/plugins/prompt-suggest",
       "manifestSha256": "sha256:f2f10cdacb87b448dbe0fd50b9b68967d7a32f7249e7d22eae282f139a819f8d",
-      "artifactSha256": "sha256:dcdae4febad6664f86f6b2653fb3487fc9464f07731ce6d7654a29c336000fad"
+      "artifactSha256": "sha256:4f09e4aec9f04dc76c1f1bda55850d2162fb1404c00003fbb082df8a3a953363"
     },
     {
       "id": "otel",
