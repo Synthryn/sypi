@@ -7,30 +7,41 @@ the set of defaults, so there is nothing the client draws that cannot be changed
 
 ## The slots
 
-| Slot id                                                                                         | Surface                                                                                               |
-| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `header`                                                                                        | Title bar with the brand gem                                                                          |
-| `transcript`                                                                                    | The conversation feed                                                                                 |
-| `message.user`, `message.assistant`, `message.thinking`                                         | One message of each kind                                                                              |
-| `message.user.actions`                                                                          | The row under one of your messages (the Edit button); receives `{ messageId }`                        |
-| `tool.card.<kind>`                                                                              | A tool call: `read`, `search`, `edit`, `write`, `bash`, `mcp`, `web`, `skill`, `har`, `todo`, `other` |
-| `todos`                                                                                         | The plan above the composer                                                                           |
-| `intent`                                                                                        | What the agent is doing now                                                                           |
-| `approval`                                                                                      | The approvals dock                                                                                    |
-| `composer`, `composer.attachments`, `composer.attachments.har`, `composer.attachments.annotate` | The message box and its attachment trays                                                              |
-| `composer.banner`                                                                               | The line inside the composer card above the input (the editing banner)                                |
-| `stop`                                                                                          | The stop line and banners over the composer (subscription pause)                                      |
-| `session.dock`                                                                                  | Dock for `/cd`, `/compact` and `/side`                                                                |
-| `statusline`                                                                                    | The status row                                                                                        |
-| `statusline.segment.<id>`                                                                       | One segment of it (see [status line](statusline.md))                                                  |
-| `sidebar.left`, `sidebar.right`                                                                 | The sidebars (todos, subagents, goal, changes, package modules)                                       |
-| `panes`, `pane.<id>`                                                                            | The pane area and one pane (`pane.goal`, terminal panes)                                              |
-| `palette`                                                                                       | The command palette and the sheets opened from it                                                     |
-| `search`                                                                                        | Search                                                                                                |
-| `settings.section.<tab>`                                                                        | Extra content in a tab of the settings page                                                           |
-| `onboarding.step.<id>`                                                                          | A step of the first-run flow                                                                          |
-| `plugin.views`                                                                                  | The frame where packages' forms, choices, tables and notices draw                                     |
-| `restore-default-layout`                                                                        | The control that undoes every contribution                                                            |
+| Slot id                                                                                         | Surface                                                                                                       |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `header`                                                                                        | Title bar with the brand gem                                                                                  |
+| `transcript`                                                                                    | The conversation feed                                                                                         |
+| `message.user`, `message.assistant`, `message.thinking`                                         | One message of each kind                                                                                      |
+| `message.user.actions`                                                                          | The row under one of your messages (the Edit button); receives `{ messageId }`                                |
+| `message.actions`                                                                               | The bar under a hovered or focused message (copy, retry, fork, quote, pin); receives `{ ids, visible, role }` |
+| `message.branch`                                                                                | `‹ 2/3 ›` under a message whose branches differ; receives `{ ids }`                                           |
+| `tool.card.<kind>`                                                                              | A tool call: `read`, `search`, `edit`, `write`, `bash`, `mcp`, `web`, `skill`, `har`, `todo`, `other`         |
+| `todos`                                                                                         | The plan above the composer                                                                                   |
+| `intent`                                                                                        | What the agent is doing now                                                                                   |
+| `approval`                                                                                      | The approvals dock                                                                                            |
+| `approval.sheet`                                                                                | The approvals dock drawn over an open sheet or dialog                                                         |
+| `ask`                                                                                           | The dock for questions the model asks mid-run                                                                 |
+| `composer`, `composer.attachments`, `composer.attachments.har`, `composer.attachments.annotate` | The message box and its attachment trays                                                                      |
+| `composer.banner`                                                                               | The line inside the composer card above the input (the editing banner)                                        |
+| `stop`                                                                                          | The stop line and banners over the composer (subscription pause)                                              |
+| `session.dock`                                                                                  | Dock for `/cd`, `/compact` and `/side`                                                                        |
+| `home`                                                                                          | What an empty conversation shows (the welcome card, or the home dashboard)                                    |
+| `home.card.<id>`                                                                                | A card on the home dashboard (`home.card.projects`, package cards in `home.card.plugins`)                     |
+| `hero`, `hero.below`                                                                            | The landing artwork and what sits under the composer on the landing                                           |
+| `empty.tip`                                                                                     | The tip line on an empty conversation                                                                         |
+| `launch`                                                                                        | The first-open intro                                                                                          |
+| `statusline`                                                                                    | The status row                                                                                                |
+| `statusline.segment.<id>`                                                                       | One segment of it (see [status line](statusline.md))                                                          |
+| `sidebar.left`, `sidebar.right`                                                                 | The sidebars (todos, subagents, goal, changes, package modules)                                               |
+| `panes`, `pane.<id>`                                                                            | The pane area and one pane (`pane.goal`, terminal panes)                                                      |
+| `palette`                                                                                       | The command palette and the sheets opened from it                                                             |
+| `split`                                                                                         | The read-only pane beside the conversation showing another session                                            |
+| `toasts`                                                                                        | The stack of transient notifications over the shell                                                           |
+| `search`                                                                                        | Search                                                                                                        |
+| `settings.section.<tab>`                                                                        | Extra content in a tab of the settings page                                                                   |
+| `onboarding.step.<id>`                                                                          | A step of the first-run flow                                                                                  |
+| `plugin.views`                                                                                  | The frame where packages' forms, choices, tables and notices draw                                             |
+| `restore-default-layout`                                                                        | The control that undoes every contribution                                                                    |
 
 ## Operations
 
@@ -48,9 +59,10 @@ A contribution handle (`Registration`) can `update` what it draws, `dispose` its
 async callbacks so they do nothing after it ended or was superseded: a button of a withdrawn
 package never fires.
 
-Four slots are _protected_: `search`, `approval`, `stop` and `restore-default-layout` cannot be
-removed or moved away, so finding things, approving, stopping and getting the default layout back
-always stay reachable. `restoreDefaultLayout` drops every contribution at once and all surfaces
+Five slots are _protected_: `search`, `approval`, `approval.sheet`, `stop` and
+`restore-default-layout` cannot be removed or moved away, so finding things, approving (also over
+an open sheet), stopping and getting the default layout back always stay reachable.
+`restoreDefaultLayout` drops every contribution at once and all surfaces
 draw their defaults again.
 
 ## What packages can do
