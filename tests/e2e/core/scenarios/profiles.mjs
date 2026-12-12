@@ -23,9 +23,9 @@ export default [
         await app.type("Reviewer");
         await app.waitFor("Reviewer");
         await app.press("Enter");
-        await app.waitFor(async () => (await app.find("Reviewer")).length > 0, {
-          timeoutMs: 15000,
-        });
+        // "Reviewer" is already on screen as typed; the notice marks the create done. Until then Use is a
+        // no-op (125b65429), even when the frame before the create began still drew it enabled.
+        await app.waitFor("Created Reviewer", { timeoutMs: 15000 });
       });
       await t.step("Use switches to the new profile (visible in the picker)", async () => {
         await app.clickId("profile-use");
