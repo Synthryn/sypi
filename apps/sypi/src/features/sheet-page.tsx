@@ -3,7 +3,7 @@ import type { DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { revealIn } from "./extensions/reveal.ts";
 import { HintLine } from "./hint-line.tsx";
-import { ModalSheet } from "./modal-sheet.tsx";
+import { ModalSheet, scrollKey } from "./modal-sheet.tsx";
 import { Leave, Reveal } from "../ui/page-focus.ts";
 
 /**
@@ -40,6 +40,13 @@ export function SheetPage({
       onClose={onClose}
       width={width}
       scrollRef={body}
+      onKeyDown={(event) => {
+        // Focus can land on a button (the close icon, a footer action) once the control that held
+        // it goes away; the page keys still page the body. Arrows stay with the focused control.
+        const page = event.key === "PageDown" || event.key === "PageUp";
+        if (page && event.modifiers.length === 0 && scrollKey(body.current, event.key))
+          event.preventDefault();
+      }}
       footer={
         <div className="flex flex-col flex-1 min-w-0">
           {footer}

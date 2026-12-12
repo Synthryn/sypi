@@ -1,5 +1,10 @@
 import { useCallback, useState, type ReactElement, type ReactNode, type Ref } from "react";
-import { useRenderContext, type DirectHandle, type DirectLayoutEvent } from "sytui";
+import {
+  useRenderContext,
+  type DirectHandle,
+  type DirectLayoutEvent,
+  type DirectScrollEvent,
+} from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
@@ -26,6 +31,7 @@ export function SheetFrame({
   fullscreen = false,
   scrollRef = null,
   closeTestId = "modal-close",
+  onScroll,
   children,
 }: {
   readonly title: string;
@@ -36,6 +42,8 @@ export function SheetFrame({
   readonly scrollRef?: Ref<DirectHandle>;
   /** Two sheets can be open at once (a review over a manager): the upper one names its own close. */
   readonly closeTestId?: string;
+  /** Told when the content box scrolls, whatever moved it (keys, the wheel, a reveal). */
+  readonly onScroll?: (box: DirectHandle | null) => void;
   readonly children: ReactNode;
 }): ReactElement {
   const { theme, config } = useEnvironment();
@@ -57,6 +65,10 @@ export function SheetFrame({
   const minimum = fullscreen || held.rows !== rows ? 0 : held.height;
   const track = {
     ...more.track,
+    onScroll: (event: DirectScrollEvent): void => {
+      more.track.onScroll(event);
+      onScroll?.(scroller.current);
+    },
     onLayoutChange: (event: DirectLayoutEvent): void => {
       more.track.onLayoutChange(event);
       const height = event.contentRect.height;

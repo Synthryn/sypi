@@ -102,6 +102,7 @@ export function ModalSheet({
       title={title}
       onClose={onClose}
       fullscreen={fullscreen}
+      onScroll={scrolled}
       {...(scrollRef === undefined ? {} : { scrollRef })}
       {...(closeTestId === undefined ? {} : { closeTestId })}
       {...(footer === undefined ? {} : { footer })}
