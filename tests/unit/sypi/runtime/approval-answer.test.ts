@@ -170,10 +170,11 @@ describe("answering a file approval with a change-by-change selection", () => {
     ]);
   });
 
-  it("decides nothing when the runtime refuses the selection", async () => {
+  it("decides nothing when the runtime refuses the selection, and says why in its words", async () => {
     const { deps, calls } = fileSetup(new Error("the hunk selection does not match this change"));
-    expect(await answerApproval(deps, "f1", "once", undefined, selection)).toMatchObject({
+    expect(await answerApproval(deps, "f1", "once", undefined, selection)).toEqual({
       ok: false,
+      reason: "the hunk selection does not match this change",
     });
     expect(calls.map(([name]) => name)).toEqual(["review"]);
   });
