@@ -282,6 +282,8 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
     reason !== undefined &&
     reason !== "policy" &&
     reason !== "revoked" &&
+    reason !== "approval" &&
+    reason !== "stopped" &&
     reason !== "spawn-error" &&
     reason !== "runner-rejected" &&
     reason !== "result-unavailable" &&
@@ -301,7 +303,12 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
         cleanup === undefined ||
         decision === undefined)) ||
     (value["status"] === "failed" && reason !== "spawn-error" && reason !== "runner-rejected") ||
-    (value["status"] === "denied" && reason !== "policy" && reason !== "revoked") ||
+    // Mirrors the runtime's denied reasons: the user refused it, or a stop ended it first.
+    (value["status"] === "denied" &&
+      reason !== "policy" &&
+      reason !== "revoked" &&
+      reason !== "approval" &&
+      reason !== "stopped") ||
     (value["status"] === "reconcile" && reason === undefined)
   ) {
     throw new Error("private runtime returned inconsistent command result fields");

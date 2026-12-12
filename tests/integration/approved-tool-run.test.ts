@@ -172,7 +172,18 @@ it("public client reads edits and approves commands under policy without replay"
           assert.ok(Array.isArray(tools));
           assert.deepEqual(
             tools.map((tool: unknown) => object(tool)["name"]),
-            ["read", "edit", "search", "command", "workspace_search", "todo", "har", "ask", "wait"],
+            [
+              "read",
+              "edit",
+              "search",
+              "command",
+              "workspace_search",
+              "glob",
+              "todo",
+              "har",
+              "ask",
+              "wait",
+            ],
             "optional package tools must remain absent",
           );
           assert.ok(
@@ -339,7 +350,7 @@ it("public client reads edits and approves commands under policy without replay"
     assert.equal(editOriginal["status"], "available");
     const denied = await run("denied-sequence", "deny", deniedScript);
     assert.equal(denied.status, "denied");
-    assert.equal(denied.reason, "policy");
+    assert.equal(denied.reason, "approval");
     assert.equal(existsSync(deniedMarker), false);
     assert.equal(readFileSync(marker, "utf8"), "once\n");
     assert.equal(requests, 4);
