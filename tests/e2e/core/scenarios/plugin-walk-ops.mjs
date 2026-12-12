@@ -363,9 +363,10 @@ const scenarios = WALKS.map(({ plugin, commands, tools }) => ({
         });
       }
       if (plugin === "port-manager") {
-        // The table lists the whole machine, real paths included: end on a fresh chat.
+        // The table lists the whole machine, real paths included: end on a fresh chat. The runtime
+        // answers /new later than the screen goes quiet, so wait for the old cards to go.
         await command(app, "/new");
-        await app.expectStable(undefined, { ms: 800 });
+        await app.waitGone(/Port manager ·/u, { timeoutMs: 20000 });
       }
     }
   },
