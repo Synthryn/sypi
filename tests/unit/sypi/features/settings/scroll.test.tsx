@@ -91,6 +91,29 @@ describe("settings page scrolling", () => {
     }
   });
 
+  it("leaves the list alone when a narrower width makes the mounted selected row taller", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 30, still: true });
+    // The last setting of the first card: opened, it shows at the foot of the list, below the tab's panel.
+    const run = firstTab.findIndex((d) => d.ui.group !== firstTab[0]?.ui.group);
+    const end = firstTab[run - 1]?.ui.label ?? "?";
+    await m.open(firstTab[run - 1]?.id);
+    const row = (text: string): number =>
+      m
+        .frame()
+        .split("\n")
+        .findIndex((line) => line.includes(text));
+    const panel = row("Status line");
+    expect(panel).toBeGreaterThan(0);
+    expect(row(`\u276F ${end}`)).toBeGreaterThan(panel);
+    // Narrower rows wrap its description past the list's foot: a reflow of a row on screen, not a move.
+    await m.view.user.resize(70, 30);
+    await m.settle();
+    await m.settle();
+    // Still at the tab's top: the panel shows and the grown row sits below the foot, not scrolled to.
+    expect(row("Status line")).toBeGreaterThan(0);
+    expect(m.frame()).not.toContain("\u276F");
+  });
+
   it("brings the selected row back when the user moves the selection or opens its field", async () => {
     const m = await mountSettings({}, [], { columns: 120, rows: 30, still: true });
     await m.open(firstTab[0]?.id);
