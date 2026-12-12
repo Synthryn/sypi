@@ -225,6 +225,8 @@ export function SettingsView({
                 <div
                   ref={section}
                   className={`flex flex-col mb-row-1 ${gapY(1)}`}
+                  // A click on the section's text blurs everything; the keys go back to the page, as from a row.
+                  onClick={refocus}
                   onKeyDown={(event) => {
                     // A panel's field has no use for the page keys: they scroll the page, as from a row.
                     if (event.key.startsWith("Page")) return keys.current(event);
