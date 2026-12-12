@@ -6,6 +6,7 @@ import {
   listPrivateJsonFiles,
   openPrivateSubdirectory,
   readPrivateJson,
+  readPrivateUtf8,
   withPrivateFileLock,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
@@ -255,6 +256,27 @@ function sortedIds(ids: Iterable<string>): readonly string[] {
   return [...new Set(ids)].toSorted();
 }
 
+interface CachedProfile {
+  readonly text: string;
+  readonly record: StoredProfile;
+  readonly entry: ProfileEntry;
+}
+
+function parseProfile(path: string, text: string): CachedProfile {
+  const { id, state, entry } = validateRecord(path, JSON.parse(text));
+  const record: StoredProfile = Object.freeze(
+    state.status === "deleted"
+      ? { schemaVersion: 1, id, status: "deleted", revision: state.revision }
+      : {
+          schemaVersion: 1,
+          id,
+          status: "available",
+          definition: (entry as Extract<ProfileEntry, { status: "available" }>).definition,
+        },
+  );
+  return { text, record, entry };
+}
+
 interface PrivateProfileStoreOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
@@ -264,6 +286,8 @@ export class PrivateProfileStore {
   readonly #directory: string;
   #observed: Map<string, StoredProfileState> | undefined;
   #catalogObserved = false;
+  /** Parsed, frozen records by path, reused only while the file's text is unchanged. */
+  #parsed = new Map<string, CachedProfile>();
 
   constructor(options: PrivateProfileStoreOptions) {
     this.#directory = openPrivateSubdirectory(
@@ -305,7 +329,7 @@ export class PrivateProfileStore {
         if (!this.#observed.has(id)) this.#observed.set(id, stateOf(record));
       this.#catalogObserved = true;
     }
-    return new Map([...records].map(([id, record]) => [id, this.#entry(record)]));
+    return new Map([...this.#parsed.values()].map(({ record, entry }) => [record.id, entry]));
   }
 
   savedProfileReadMap(): ReadonlyMap<string, ProfileEntry> {
@@ -408,40 +432,27 @@ export class PrivateProfileStore {
     }
   }
 
+  /** Every listed profile; the parse is reused while the text matches, so the cost stays in the read. */
   #readAll(): Map<string, StoredProfile> {
     const records = new Map<string, StoredProfile>();
+    const parsed = new Map<string, CachedProfile>();
     for (const path of listPrivateJsonFiles(this.#directory)) {
       const name = path.split(/[\\/]/u).at(-1);
       if (!name || !/^[a-f0-9]{64}\.json$/u.test(name))
         throw new TypeError(`private profile file name is invalid: ${path}`);
-      const parsed = readPrivateJson(path, PROFILE_FILE_LIMIT);
-      const validated = validateRecord(path, parsed);
-      const { id, state } = validated;
-      const record: StoredProfile =
-        state.status === "deleted"
-          ? {
-              schemaVersion: 1,
-              id,
-              status: "deleted",
-              revision: state.revision,
-            }
-          : {
-              schemaVersion: 1,
-              id,
-              status: "available",
-              definition: (validated.entry as Extract<ProfileEntry, { status: "available" }>)
-                .definition,
-            };
+      // Text identity, not stat: a same-size rewrite within the timestamp resolution must show.
+      const text = readPrivateUtf8(path, PROFILE_FILE_LIMIT);
+      if (text === undefined) throw new TypeError(`private profile file is malformed: ${path}`);
+      const prior = this.#parsed.get(path);
+      const current = prior?.text === text ? prior : parseProfile(path, text);
+      const { id } = current.record;
       if (records.has(id)) throw new TypeError(`duplicate private profile identity: ${id}`);
-      records.set(id, record);
+      records.set(id, current.record);
+      parsed.set(path, current);
     }
+    // Replacing the map drops profiles whose files left the listing.
+    this.#parsed = parsed;
     return records;
-  }
-
-  #entry(record: StoredProfile): ProfileEntry {
-    if (record.status === "deleted") return Object.freeze({ status: "deleted" });
-    const definition = validateDefinition(record.definition, record.id);
-    return freezeTree({ status: "available" as const, definition });
   }
 
   #availableRecord(profile: ProfileDefinition): StoredProfile {
