@@ -8,6 +8,9 @@ import {
 import { inMemoryProfileEditor } from "../../../../../apps/sypi/src/runtime/profile-editor-memory.ts";
 import { pluginSettingsFeature } from "../../../../../apps/sypi/src/features/plugin-settings/index.tsx";
 import { mountFeature } from "../testing.tsx";
+import { mountSettings } from "../settings/harness.tsx";
+import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
+import { tabsOf } from "../../../../../apps/sypi/src/features/settings/model.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -17,7 +20,12 @@ afterEach(async () => {
 
 /** The settings the plugin's own manifest declares, as the client receives them. */
 function shipped(plugin: string) {
-  const manifest = JSON.parse(readFileSync(`plugins/${plugin}/sypi-plugin.json`, "utf8")) as {
+  const manifest = JSON.parse(
+    readFileSync(
+      new URL(`../../../../../plugins/${plugin}/sypi-plugin.json`, import.meta.url),
+      "utf8",
+    ),
+  ) as {
     settings: unknown;
   };
   const fields = parsePluginSettings(manifest.settings);
@@ -25,8 +33,8 @@ function shipped(plugin: string) {
   return fields;
 }
 
-/** `without`: older fields that would share a button or placeholder with the one under test. */
-async function mount(plugin: string, columns: number, without: readonly string[] = []) {
+/** One installed package declaring its shipped settings, in a profile that has it on. */
+async function installed(plugin: string, without: readonly string[]) {
   const details: ExtensionDetails = {
     id: plugin,
     name: plugin,
@@ -55,14 +63,16 @@ async function mount(plugin: string, columns: number, without: readonly string[]
     ],
     active: "main",
   });
-  const m = await mountFeature(
-    pluginSettingsFeature({ extensions, editor }),
-    ["settings.section.plugins"],
-    {
-      columns,
-      rows: 120,
-    },
-  );
+  return { details, feature: pluginSettingsFeature({ extensions, editor }), editor };
+}
+
+/** `without`: older fields that would share a button or placeholder with the one under test. */
+async function mount(plugin: string, columns: number, without: readonly string[] = []) {
+  const { details, feature, editor } = await installed(plugin, without);
+  const m = await mountFeature(feature, ["settings.section.plugins"], {
+    columns,
+    rows: 120,
+  });
   unmount = () => m.view.unmount();
   await m.settle();
   const press = async (name: RegExp) => {
@@ -74,27 +84,72 @@ async function mount(plugin: string, columns: number, without: readonly string[]
     await m.view.user.keyboard(text);
     await m.settle();
   };
+  /** The cell of `text` in the field headed `label`: below its label and above the next field's. */
+  const within = (label: string, text: string) => {
+    const lines = m.view.frame().split("\n");
+    const start = m.view.getByText(label).row;
+    if (start === null) throw new Error(`${label} is not on screen`);
+    const fields = details.settings ?? [];
+    const next = fields[fields.findIndex((f) => f.label === label) + 1];
+    const end =
+      next === undefined ? lines.length : (m.view.getByText(next.label).row ?? lines.length);
+    for (let row = start + 1; row < end; row += 1) {
+      const column = lines[row]?.indexOf(text) ?? -1;
+      if (column >= 0) return { row, column };
+    }
+    throw new Error(`no "${text}" in the ${label} field`);
+  };
+  const pressIn = async (label: string, text: string) => {
+    await m.view.user.pointer({ ...within(label, text), action: "click" });
+    await m.settle();
+  };
+  const typeIn = async (label: string, placeholder: string, text: string) => {
+    await pressIn(label, placeholder);
+    await m.view.user.keyboard(text);
+    await m.settle();
+  };
   const saved = () =>
     JSON.parse(editor.saved("main")?.packages[0]?.value ?? "null") as Record<string, unknown>;
-  return { m, press, type, saved, fields: details.settings ?? [] };
+  return { m, press, type, pressIn, typeIn, saved, fields: details.settings ?? [] };
 }
 
 describe.each([45, 100])("settings the shipped plugins declare, at %i columns", (columns) => {
   it.each(["plan", "advisor", "memory", "stream-rules", "git"])(
     "%s shows every declared field with its label",
     async (plugin) => {
-      const { m, fields } = await mount(plugin, columns);
-      const frame = m.view.frame().replace(/\s+/gu, " ");
-      for (const field of fields) expect(frame).toContain(field.label.split(" ")[0]);
-      expect(m.view.getByRole("button", { name: /Save settings/u })).toBeDefined();
+      const { details, feature } = await installed(plugin, []);
+      const fields = details.settings ?? [];
+      const m = await mountSettings({}, [feature], { columns, rows: 120, still: true });
+      await m.open();
+      await m.keys("{Tab}".repeat(tabsOf(SETTINGS.definitions).indexOf("Plugins")));
+      // What a person sees scrolling the Plugins tab down to the form's Save button.
+      let seen = m.frame();
+      const save = () => m.view.getByRole("button", { name: /Save settings/u });
+      // The wheel over the middle of the page, where the tab's content is.
+      const middle = {
+        nodeId: null,
+        role: null,
+        name: null,
+        text: "",
+        column: columns >> 1,
+        row: 60,
+      };
+      for (let notch = 0; save().row === null && notch < 40; notch += 1) {
+        await m.view.user.scroll(middle, 5);
+        await m.settle();
+        seen += `\n${m.frame()}`;
+      }
+      expect(save().row).not.toBeNull();
+      const words = seen.replace(/\s+/gu, " ");
+      for (const field of fields) expect(words).toContain(field.label.split(" ")[0]);
     },
   );
 });
 
 describe("editing the shipped plugin settings", () => {
   it("plan: a toggle and a blank-able folder are saved, and blank removes the folder again", async () => {
-    const { press, type, saved } = await mount("plan", 100, ["startInPlanMode"]);
-    await press(/^On$/u);
+    const { press, pressIn, type, saved } = await mount("plan", 100);
+    await pressIn("Save plans to a file", "On");
     await type(/Folder for saved plans/u, "notes/plans");
     await press(/Save settings/u);
     expect(saved()).toMatchObject({ autosave: true, autosaveDir: "notes/plans" });
@@ -104,9 +159,9 @@ describe("editing the shipped plugin settings", () => {
   });
 
   it("advisor: the cadence choice and the bounded integers are saved; out of range is refused", async () => {
-    const { m, press, type, saved } = await mount("advisor", 100);
+    const { m, press, typeIn, type, saved } = await mount("advisor", 100);
     await press(/^every-n-turns$/u);
-    await type(/^default 3$/u, "5");
+    await typeIn("Turns between consults", "default 3", "5");
     await press(/Save settings/u);
     expect(saved()).toMatchObject({ cadence: "every-n-turns", everyN: 5 });
     await type(/^default 1$/u, "9");
