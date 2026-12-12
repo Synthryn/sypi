@@ -141,22 +141,26 @@ it("session catalogue orders and searches300 sessions without loading transcript
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalogue-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
-    for (let index = 0; index < 300; index++) {
-      const target = scope(
-        `session-${String(index).padStart(3, "0")}`,
-        index % 2 ? "profile-b" : "profile-a",
-      );
-      await save(journal, target);
-      expect(
-        (
-          await journal.updateSessionMetadata(collection, target.identity, "0", {
-            title: `Topic ${String(index).padStart(3, "0")}`,
-            pinned: [1, 150, 299].includes(index),
-            archived: index === 20 || index === 21,
-          })
-        ).status,
-      ).toBe("updated");
-    }
+    // One chain per session, all in flight: the worker drains its queue back to back instead of
+    // waiting on a round trip per write, so a loaded runner times the catalogue, not the seeding.
+    await Promise.all(
+      Array.from({ length: 300 }, async (_, index) => {
+        const target = scope(
+          `session-${String(index).padStart(3, "0")}`,
+          index % 2 ? "profile-b" : "profile-a",
+        );
+        await save(journal, target);
+        expect(
+          (
+            await journal.updateSessionMetadata(collection, target.identity, "0", {
+              title: `Topic ${String(index).padStart(3, "0")}`,
+              pinned: [1, 150, 299].includes(index),
+              archived: index === 20 || index === 21,
+            })
+          ).status,
+        ).toBe("updated");
+      }),
+    );
     const query = { ...DEFAULT_SESSION_CATALOG_QUERY, order: "title" as const };
     const rows = await collect(journal, query);
     const pinned = [1, 150, 299];
