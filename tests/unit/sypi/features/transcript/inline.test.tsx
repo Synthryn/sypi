@@ -143,7 +143,11 @@ describe("inline minimal transcript", () => {
       },
       { sessionId: "s1", seq: ++seq, type: "toolcall.finished", toolCallId: "t1", ok: false },
     );
-    // A round's saved text read back late was already streamed in the reply.
+    await m.settle();
+    await m.settle();
+    expect(written(m)).toContain("You denied this request");
+    // A round's saved text read back late was already streamed in the reply; writing again must
+    // not repeat the refusal.
     const [started, delta] = message("seg1", "assistant", "Echo finished.");
     m.emit({ ...started, before: "a1" }, delta);
     await m.settle();
