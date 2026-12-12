@@ -208,7 +208,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run granted shell commands on agent events: before and after tool calls, on prompts and at turn end",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/549f1ae6351cc8f05738d932418f4a8179cf23e8/plugins/shell-hooks",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6e8ef4039fb08ce51152788944dc222b4dfdda77/plugins/shell-hooks",
       "manifestSha256": "sha256:976d8736a568ebc51cdf9a55e87b223688548c03f6ab876a242ab44e0947bf63",
       "artifactSha256": "sha256:5a3c4204af55583533f0217d925fd5d9b6e9c415376a6d08d18670556a0749c3"
     },
