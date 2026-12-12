@@ -13,6 +13,7 @@ import {
   rowsOf,
   slash,
 } from "./minimal-kit.js";
+import { approval, echoStep, send } from "./kit.js";
 
 const WS = /\/ws\b/u;
 
@@ -126,6 +127,34 @@ export default [
         const screen = await app.screen();
         expect(countRows(screen, "first question") === 1, "the first question was written again");
         expect(countRows(screen, REPLY) === 2, "a reply was written twice");
+        expectFooter(screen);
+      });
+    },
+  },
+  {
+    id: "minimal.deny",
+    area: "minimal",
+    title:
+      "A denied command never runs, its refusal is written once into the transcript, and the composer works after",
+    fixture: { scripts: { "run echo": { steps: [echoStep], final: "Echo finished." } } },
+    async run(t) {
+      const app = await ready(t);
+      await send(app, "please run echo");
+      await approval(app);
+      await app.press("Ctrl+X");
+      await t.step("the refusal is written once and the command never ran", async () => {
+        await app.waitFor("You denied this request", { timeoutMs: 20000 });
+        await app.waitFor((s) => !s.live && countRows(s, "You denied this request") === 1, {
+          timeoutMs: 20000,
+        });
+        await app.expectStable(undefined, { ms: 800 });
+        const screen = await app.screen();
+        expect(
+          countRows(screen, "You denied this request") === 1,
+          "the refusal is not written once",
+        );
+        expect(!rowsOf(screen).some((row) => row.includes("exit 0")), "the denied command ran");
+        expect(!rowsOf(screen).some((row) => /Allow once/u.test(row)), "the card is still asking");
         expectFooter(screen);
       });
     },

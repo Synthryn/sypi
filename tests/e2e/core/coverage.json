@@ -2078,9 +2078,9 @@
       "id": "minimal.transcript",
       "area": "minimal",
       "kind": "core",
-      "title": "Minimal turns are written once into the scrollback, without message buttons",
+      "title": "Minimal turns, a denied tool's refusal included, are written once into the scrollback, without message buttons",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": ["minimal.turn-once"]
+      "scenarios": ["minimal.turn-once", "minimal.deny"]
     },
     {
       "id": "minimal.ui-toggle",
