@@ -155,14 +155,27 @@ describe("status line segments from packages", () => {
     // Mount on the real clock: the engine's start-up awaits timers of its own, which a loaded
     // machine can leave pending long enough to hit a frozen fake clock.
     const { m, fake } = await mount();
+    // Only the minute wake rides the fake clock. The renderer arms short timers through the same
+    // globals, and a settle waiting on one of those would wait on a clock nobody advances.
+    const realArm = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    // Only the long waits matter: rendering schedules short ones of its own.
-    const wakes: number[] = [];
     const arm = globalThis.setTimeout;
+    const clear = globalThis.clearTimeout;
+    const wakes: number[] = [];
+    const real = new Set<unknown>();
     vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
-      if ((ms ?? 0) >= 1_000) wakes.push(ms ?? 0);
+      if ((ms ?? 0) < 1_000) {
+        const handle = realArm(fn, ms);
+        real.add(handle);
+        return handle;
+      }
+      wakes.push(ms ?? 0);
       return arm(fn, ms);
     }) as never);
+    vi.spyOn(globalThis, "clearTimeout").mockImplementation(((
+      handle: ReturnType<typeof setTimeout> | undefined,
+    ) => (real.delete(handle) ? realClear(handle) : clear(handle))) as never);
     try {
       vi.setSystemTime(new Date(2026, 10, 28, 14, 5, 30));
       fake.set({ deliveries: [line("plain")] });
