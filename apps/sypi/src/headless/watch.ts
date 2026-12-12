@@ -23,6 +23,8 @@ export type HeadlessEvent =
       readonly name: string;
       readonly status: "done" | "failed" | "unknown";
       readonly exitCode?: number;
+      /** The call never ran: a package, a permission rule or the person refused it. */
+      readonly refused?: true;
       readonly output: string;
     }
   | {
@@ -158,6 +160,7 @@ export function watchRun(
             id: call.id,
             name: call.name,
             status: call.status,
+            ...(call.refused === true ? { refused: true } : {}),
             ...(call.exitCode === undefined ? {} : { exitCode: call.exitCode }),
             output: call.output,
           });

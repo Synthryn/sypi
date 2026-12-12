@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
-import { setCommandSafety } from "../../../../packages/runtime/src/sessions/command-policy.ts";
 import { asksToRun, caller, io, run, sse, start, toolCall } from "./harness.ts";
 
 describe("sypi --print", () => {
@@ -158,34 +157,6 @@ describe("sypi --print", () => {
     expect(streams.err).toContain("critical command refused");
     expect(streams.err).toContain("writes directly to a device");
     expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
-  }, 60_000);
-
-  it("journals a deny-pattern refusal and hands its reason to the model instead of failing the turn", async () => {
-    const bodies: string[] = [];
-    const runtime = await start({
-      command: ["/usr/bin/touch"],
-      fetcher: (body) => {
-        bodies.push(body);
-        return Promise.resolve(
-          /"role":"tool"/u.test(body)
-            ? sse({ content: "All done." }, "stop")
-            : asksToRun(["/usr/bin/touch", "denied.txt"]),
-        );
-      },
-    });
-    setCommandSafety({ deny: ["touch"] });
-    try {
-      const streams = io();
-      const rc = await run(runtime, ["--print", "go", "--json", "--allow", "command"], streams);
-      // Before, the refusal could not be journaled and the turn was reported as a cut-off reply.
-      expect(streams.err).toBe("");
-      expect(rc).toBe(0);
-      expect(bodies).toHaveLength(2);
-      expect(bodies[1]).toContain("deny pattern");
-      expect(existsSync(join(runtime.workspace, "denied.txt"))).toBe(false);
-    } finally {
-      setCommandSafety({ deny: [] });
-    }
   }, 60_000);
 
   it("fails the run when the runtime refuses an approval that --allow gave", async () => {

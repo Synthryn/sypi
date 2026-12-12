@@ -65,7 +65,9 @@ export async function runPrint(
   }
   let text = "";
   let separate = false;
-  const tools = new Map<string, { id: string; name: string; status: string }>();
+  const tools = new Map<string, { id: string; name: string; status: string; refused?: true }>();
+  /** The first call that never ran: a run that was refused something did not do what was asked. */
+  let refusal: string | undefined;
   let settle!: (outcome: { ok: boolean; error?: string }) => void;
   const settled = new Promise<{ ok: boolean; error?: string }>((done) => {
     settle = done;
@@ -114,7 +116,14 @@ export async function runPrint(
       } else if (event.type === "tool_update") {
         separate = true; // streamed output is for hosts; print shows the final text only
       } else if (event.type === "tool_finished") {
-        tools.set(event.id, { id: event.id, name: event.name, status: event.status });
+        tools.set(event.id, {
+          id: event.id,
+          name: event.name,
+          status: event.status,
+          ...(event.refused === true ? { refused: true } : {}),
+        });
+        if (event.refused === true)
+          refusal ??= `tool call refused: ${event.name}: ${event.output.split("\n", 1)[0] ?? ""}`;
       } else if (event.type === "approval_request") {
         if (options.allow.includes(event.tool) && event.critical === undefined) {
           void control
@@ -184,7 +193,9 @@ export async function runPrint(
     return { ok: false as const, reason: guard.breach() ?? "" };
   });
   if (!sent.ok) settle({ ok: false, error: guard.breach() ?? sent.reason });
-  const outcome = await settled;
+  const settledOutcome = await settled;
+  const outcome =
+    settledOutcome.ok && refusal !== undefined ? { ok: false, error: refusal } : settledOutcome;
   guard.end();
   watch.stop();
   if (thinking) out.stderr("\n");

@@ -75,6 +75,11 @@ A headless run never approves anything on its own and never prompts (there may b
   run refuses one with the critical reason (`critical command refused (command: ...): it writes
 directly to a device; ...`), and `--mode ndjson` sends it to the caller as an `approval_request`
   carrying `critical`, to be answered like any other.
+- **Refused calls:** a call the profile's policy, a deny pattern or a package refused never ran. The
+  model is told why and the run goes on, but a `--print` run then exits `1` with
+  `sypi: tool call refused: command: ...`; `--mode ndjson` marks the call's `tool_finished` with
+  `"refused":true` and leaves the exit status as it is. A command that ran and exited non-zero is
+  not a refusal: it does not change the exit status.
 
 Security trade-off: `--allow command` lets the model run **any command the profile's command policy
 admits**, with no one watching, for the whole run; the model may be steered by the text you pipe in
