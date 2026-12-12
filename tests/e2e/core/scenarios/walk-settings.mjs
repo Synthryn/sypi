@@ -275,14 +275,27 @@ export default [
           `${cols}x${rows}: the secret is listed as stored and never shown`,
           async () => {
             const resized = app.size.cols !== cols;
-            await app.resize(cols, rows);
-            // A resize keeps the selected setting in view, which scrolls the secrets out of the window. That
-            // reveal lands a beat after the relayout; wait for it, or it scrolls away what the paging below found.
-            if (resized) await app.waitFor("Plugin folder path");
-            await app.expectStable(undefined, { ms: 500 });
-            // Page back to the secrets.
             // "stored" alone also matches a package description ("stored originals").
-            await pageTo(app, /app\s+stored/u);
+            const secret = /app\s+stored/u;
+            if (resized)
+              expect(secret.test(await app.text()), "the secret was out of view before the resize");
+            await app.resize(cols, rows);
+            await app.expectStable(undefined, { ms: 500 });
+            if (resized) {
+              // A new width rewraps the list and puts its first visible card, the plugin panel, back at the
+              // top (SyTUI's feed cannot hold an offset inside a card it rewrapped). It is not a request
+              // to see the selected setting, "Confirm removal" below the panel: the list must not scroll to it.
+              const text = await app.text();
+              expect(
+                text.includes("Plugin folder path"),
+                "the plugin panel is not at the top after the resize",
+              );
+              expect(
+                !text.includes("Confirm removal"),
+                "a resize scrolled the list to the selected setting",
+              );
+            }
+            await pageTo(app, secret);
             expect(!(await app.text()).includes("hunter2"), "the secret is shown after saving");
           },
         );
