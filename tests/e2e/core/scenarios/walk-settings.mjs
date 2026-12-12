@@ -277,18 +277,23 @@ export default [
             const resized = app.size.cols !== cols;
             // "stored" alone also matches a package description ("stored originals").
             const secret = /app\s+stored/u;
+            const before = await app.text();
             if (resized)
-              expect(secret.test(await app.text()), "the secret was out of view before the resize");
+              expect(secret.test(before), "the secret was out of view before the resize");
             await app.resize(cols, rows);
             await app.expectStable(undefined, { ms: 500 });
             if (resized) {
-              // A new width rewraps the list and puts its first visible card, the plugin panel, back at the
-              // top (SyTUI's feed cannot hold an offset inside a card it rewrapped). It is not a request
-              // to see the selected setting, "Confirm removal" below the panel: the list must not scroll to it.
+              // A new width rewraps the list but keeps the reader's place inside the tall plugin panel
+              // (SyTUI fb3867100): a panel top above the view stays above it. It is not a request to see
+              // the selected setting, "Confirm removal" below the panel: the list must not scroll to it.
               const text = await app.text();
               expect(
-                text.includes("Plugin folder path"),
-                "the plugin panel is not at the top after the resize",
+                !before.includes("Plugin folder path"),
+                "the panel top was in view before the resize",
+              );
+              expect(
+                !text.includes("Plugin folder path"),
+                "a resize moved the plugin panel back to its top",
               );
               expect(
                 !text.includes("Confirm removal"),
