@@ -12,6 +12,11 @@ import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
 import { createToolSwitches, type ToolSwitches } from "../grants/tool-switches.ts";
 import { permRows, type PermRow } from "./permission-lines.ts";
+import { modelSources, modelsSources } from "../../config/domains/models-catalogs.ts";
+import {
+  DEFAULT_MODEL_SOURCES,
+  RECOMMENDED_MODEL_SOURCES,
+} from "../../../../../packages/runtime/src/providers/_catalogs/types.ts";
 import { buildCatalog, type ResolvedAction } from "../../actions/catalog.ts";
 
 /** A titled group on the key basics step: its actions with their current keys. */
@@ -99,6 +104,8 @@ export interface OnboardingPage {
   confirmImport(): Promise<void>;
   cancelImport(): void;
   confirmStarter(): Promise<void>;
+  /** All the public model catalogs on, or all off when every one already is. */
+  toggleCatalogs(): void;
 }
 
 /** The first-run flow's logic: steps, the live theme preview and writing `onboarding.done`. */
@@ -355,6 +362,14 @@ export function createOnboardingPage(deps: {
     confirmImport: () => once(() => flow.confirmImport()),
     cancelImport: () => flow.cancelImport(),
     confirmStarter: () => once(() => flow.confirmStarter()),
+    toggleCatalogs() {
+      const on = modelSources(settings.get(modelsSources));
+      const all = RECOMMENDED_MODEL_SOURCES.every((source) => on.includes(source));
+      const next = (all ? DEFAULT_MODEL_SOURCES : RECOMMENDED_MODEL_SOURCES).join(",");
+      // The scope the model picker's Turn on catalogs writes, so one turns off what the other turned on.
+      const scope = settings.profile === undefined ? "global" : "profile";
+      if (!settings.set(modelsSources, next, scope).ok) settings.set(modelsSources, next, "live");
+    },
     async act(action) {
       if (actions.get(action) === undefined) {
         patch({ notice: deps.config().onboarding.text["unavailable"] });

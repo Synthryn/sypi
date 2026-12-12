@@ -10,7 +10,17 @@ export interface KeyEvent {
 }
 
 /** The step's own keys besides Enter, Space, Tab and Escape, which a focused button answers itself. */
-const STEP_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "s", "a", "c", "d"]);
+const STEP_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "s",
+  "a",
+  "c",
+  "d",
+  "m",
+]);
 
 /**
  * The onboarding card's key handlers, spread on its root. `onKey` is the key field's handler and

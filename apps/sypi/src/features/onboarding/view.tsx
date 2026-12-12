@@ -12,6 +12,7 @@ import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { BundlesStep } from "./bundles-step.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
+import { CatalogsRow } from "./catalogs-row.tsx";
 import { KeyBasics } from "./keys-step.tsx";
 import { GrantsBody, ImportPreview } from "./bodies.tsx";
 import { ImportTree } from "./import-step.tsx";
@@ -116,6 +117,7 @@ export function OnboardingView({
           ArrowLeft: () => page.back(),
           s: () => (last ? undefined : page.skipStep()),
           a: () => (action === undefined ? undefined : void page.act(action)),
+          m: () => (id === "provider" ? page.toggleCatalogs() : undefined),
           c: () => (id === "grants" ? void page.confirmStarter() : undefined),
           d: () => (id === "grants" ? page.toggleDetails() : undefined),
           " ": pressSpace,
@@ -288,6 +290,7 @@ export function OnboardingView({
                   {fill(text["modelChosenTitle"] ?? "", { model: modelChosen })}
                 </span>
               )}
+              {id === "provider" && <CatalogsRow page={page} phone={phone} />}
               {id === "theme" && <ThemeColumns page={page} current={current} />}
               {id === "keys" && <KeyBasics page={page} columns={cardColumns} tight={tight} />}
               {id === "starter" && (

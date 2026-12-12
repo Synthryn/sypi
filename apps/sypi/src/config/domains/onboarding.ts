@@ -131,6 +131,30 @@ const onboardingModelChosenTitle = text(
   "Chosen-model title",
   "Shown on the provider step once the sign-in started a model; {model} is its name.",
 );
+const onboardingCatalogsLabel = text(
+  "catalogsLabel",
+  "Public model catalogs",
+  "Catalogs label",
+  "Label of the provider step's switch that turns on the public model catalogs.",
+);
+const onboardingCatalogsLabelKeyed = text(
+  "catalogsLabelKeyed",
+  "Public model catalogs (m)",
+  "Catalogs label with its key",
+  "The catalogs switch on a keyboard, naming the key that flips it.",
+);
+const onboardingCatalogsBody = text(
+  "catalogsBody",
+  "For more accurate model lists, turn on the public model catalogs (models.dev, pi.dev, OpenRouter). No keys are sent. Recommended: all 3.",
+  "Catalogs text",
+  "Under the catalogs switch on the provider step.",
+);
+const onboardingCatalogsPartial = text(
+  "catalogsPartial",
+  "On: {count} of {total}",
+  "Catalogs partly on",
+  "Beside the catalogs switch when only some catalogs are on; {count} of {total}. Flipping it turns on all of them.",
+);
 const onboardingThemeTitle = text(
   "themeTitle",
   "Choose a theme",
@@ -238,7 +262,7 @@ const onboardingHints = text(
 );
 const onboardingProviderHints = text(
   "providerHints",
-  "Esc skip all",
+  "m catalogs  Esc skip all",
   "Provider key hints",
   "Hint line of the provider step, whose sign-in button names its own key.",
 );
@@ -258,6 +282,10 @@ const TEXTS = [
   onboardingProviderButton,
   onboardingProviderButtonKeyed,
   onboardingModelChosenTitle,
+  onboardingCatalogsLabel,
+  onboardingCatalogsLabelKeyed,
+  onboardingCatalogsBody,
+  onboardingCatalogsPartial,
   onboardingThemeTitle,
   onboardingThemeBody,
   onboardingThemeDarkHeading,
