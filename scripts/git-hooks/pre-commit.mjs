@@ -4,8 +4,11 @@ import { accessSync, constants, existsSync, mkdtempSync, symlinkSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-const deadline = performance.now() + 25_000;
-const CLEANUP_TIMEOUT_MS = 3_000;
+const started = performance.now();
+// Checks stop 3 s before the default limit so cleanup always has time left; cleanup then
+// gets whatever remains, because deleting the snapshot slows down sharply under load.
+const deadline = started + 25_000;
+const HOOK_LIMIT_MS = Math.min(Number(process.env["SYPI_PRE_COMMIT_LIMIT_MS"]) || 28_000, 28_000);
 let snapshot;
 
 function run(command, args, options = {}) {
@@ -128,12 +131,16 @@ try {
         "require('node:fs').rmSync(process.argv[1], { recursive: true, force: true })",
         snapshot,
       ],
-      { encoding: "utf8", maxBuffer: 100_000, timeout: CLEANUP_TIMEOUT_MS },
+      {
+        encoding: "utf8",
+        maxBuffer: 100_000,
+        timeout: Math.max(1, Math.floor(started + HOOK_LIMIT_MS - performance.now())),
+      },
     );
     if (cleanup.error || cleanup.status !== 0 || existsSync(snapshot)) {
       const reason = cleanup.error?.code ?? `exit ${cleanup.status}`;
       console.error(
-        `pre-commit: snapshot cleanup incomplete (${reason}); residual path: ${snapshot}`,
+        `pre-commit: could not delete the staged snapshot (${reason}); remove it with: rm -rf ${snapshot}`,
       );
       process.exitCode = 1;
     }

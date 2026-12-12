@@ -147,41 +147,51 @@ void test("pre-commit refuses local agent guides", () => {
   }
 });
 
-void test("pre-commit fails and reports a residual snapshot when cleanup times out", () => {
+function commitWithSlowCleanup(dir, stallMs, extraEnv = {}) {
+  initHookRepo(dir);
+  writeFileSync(join(dir, "src", "index.mjs"), "export const value = 2;\n");
+  git(dir, ["add", "src/index.mjs"]);
+  const preload = join(dir, "stall-cleanup.cjs");
+  writeFileSync(
+    preload,
+    [
+      'const fs = require("node:fs");',
+      'const { basename, dirname } = require("node:path");',
+      'const { tmpdir } = require("node:os");',
+      "const remove = fs.rmSync;",
+      "fs.rmSync = function (path, ...args) {",
+      '  if (dirname(String(path)) === tmpdir() && basename(String(path)).startsWith("sypi-pre-commit-")) {',
+      `    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${stallMs});`,
+      "  }",
+      "  return remove.call(fs, path, ...args);",
+      "};",
+    ].join("\n"),
+  );
+  const nodeOptions = [process.env.NODE_OPTIONS, `--require=${JSON.stringify(preload)}`]
+    .filter(Boolean)
+    .join(" ");
+  return preCommit(dir, { ...process.env, NODE_OPTIONS: nodeOptions, ...extraEnv });
+}
+
+void test("pre-commit succeeds when deleting its snapshot takes several seconds", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-cleanup-slow-"));
+  try {
+    const result = commitWithSlowCleanup(dir, 4_000);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stderr, /could not delete the staged snapshot/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("pre-commit fails and names the leftover snapshot when deleting it outlasts the hook time limit", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-cleanup-timeout-"));
   let residual;
   try {
-    initHookRepo(dir);
-    writeFileSync(join(dir, "src", "index.mjs"), "export const value = 2;\n");
-    git(dir, ["add", "src/index.mjs"]);
-    const preload = join(dir, "stall-cleanup.cjs");
-    writeFileSync(
-      preload,
-      [
-        'const fs = require("node:fs");',
-        'const { basename, dirname } = require("node:path");',
-        'const { tmpdir } = require("node:os");',
-        "const remove = fs.rmSync;",
-        "fs.rmSync = function (path, ...args) {",
-        '  if (process.env.SYPI_TEST_CLEANUP_STALL === "1" && dirname(String(path)) === tmpdir() && basename(String(path)).startsWith("sypi-pre-commit-")) {',
-        "    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000);",
-        "  }",
-        "  return remove.call(fs, path, ...args);",
-        "};",
-      ].join("\n"),
-    );
-
-    const nodeOptions = [process.env.NODE_OPTIONS, `--require=${JSON.stringify(preload)}`]
-      .filter(Boolean)
-      .join(" ");
-    const result = preCommit(dir, {
-      ...process.env,
-      NODE_OPTIONS: nodeOptions,
-      SYPI_TEST_CLEANUP_STALL: "1",
-    });
+    const result = commitWithSlowCleanup(dir, 10_000, { SYPI_PRE_COMMIT_LIMIT_MS: "1000" });
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /snapshot cleanup incomplete \(ETIMEDOUT\)/u);
-    residual = result.stderr.match(/residual path: ([^\r\n]+)/u)?.[1];
+    assert.match(result.stderr, /could not delete the staged snapshot \(ETIMEDOUT\)/u);
+    residual = result.stderr.match(/remove it with: rm -rf ([^\r\n]+)/u)?.[1];
     assert.ok(residual);
     assert.equal(existsSync(residual), true);
   } finally {
