@@ -99,6 +99,8 @@ export async function mount(
     runtime: { profile: "Default", workspace },
   });
   const client = createClientStore({ schedule: () => () => undefined });
+  // The runtime above is already attached, so the session is named too; a later switch is a real one.
+  client.switchSession("s1");
   const actions = createActionRegistry();
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
   const slots = createSlotRegistry();
