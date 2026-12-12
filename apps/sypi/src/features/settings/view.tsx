@@ -67,6 +67,8 @@ export function SettingsView({
   useEffect(() => refocus(), [editing, refocus]);
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);
+  // Whether focus is inside the managed section, from its focus-within events.
+  const sectionHolds = useRef(false);
   const {
     body,
     feed,
@@ -226,9 +228,14 @@ export function SettingsView({
                   ref={section}
                   className={`flex flex-col mb-row-1 ${gapY(1)}`}
                   // A click on the section's text blurs everything; the keys go back to the page, as from a row.
+                  // A press on a control inside has focused it by now (the host syncs focus first) and keeps it.
                   // A pointer handler, not onClick: a pressable wrapper is a focus target, so Up from the first
                   // setting would land on it instead of the panel's first control.
-                  onPointerDown={refocus}
+                  onFocusWithin={() => (sectionHolds.current = true)}
+                  onBlurWithin={() => (sectionHolds.current = false)}
+                  onPointerDown={() => {
+                    if (!sectionHolds.current) refocus();
+                  }}
                   onKeyDown={(event) => {
                     // A panel's field has no use for the page keys: they scroll the page, as from a row.
                     if (event.key.startsWith("Page")) return keys.current(event);
