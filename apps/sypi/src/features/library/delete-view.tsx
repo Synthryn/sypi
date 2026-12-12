@@ -1,4 +1,6 @@
 import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
+import { useEnvironment } from "../../theme/context.tsx";
 import type { LibraryConfig } from "../../config/domains/library.ts";
 import type { LibrarySession } from "../../runtime/control.ts";
 import { fill } from "../../text/template.ts";
@@ -27,6 +29,10 @@ export function SelectionButtons({
       ? list.filter((session) => state.marked.has(session.id))
       : list.filter((session) => session.id === state.selected);
   const allPinned = chosen.length > 0 && chosen.every((session) => session.pinned);
+  // The hint line cuts its delete-all entry before the window is very wide, so the button names its
+  // key; a phone has no keys to name.
+  const { config } = useEnvironment();
+  const phone = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   return (
     <>
       <IconButton
@@ -58,7 +64,7 @@ export function SelectionButtons({
           testId="library-delete-all"
           variant="quiet"
           tabStop={false}
-          label={ui.deleteAllLabel}
+          label={phone ? ui.deleteAllLabel : fill(ui.deleteAllKeyed, { key: ui.keyDeleteAll })}
           onPress={() => {
             library.requestDeleteAll();
             refocus();

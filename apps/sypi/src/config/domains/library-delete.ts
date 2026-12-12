@@ -46,6 +46,11 @@ export const LIBRARY_DELETE_TEXT = textTable("library", UI, {
     "Delete all button",
     "Label of the button that deletes every listed session.",
   ],
+  deleteAllKeyed: [
+    "Delete all ({key})",
+    "Delete all button with its key",
+    "The delete-all button on a keyboard, naming the key that presses it; {key} is that key.",
+  ],
   deleteOne: [
     "Delete {title}? Its saved messages and helper-agent records are removed for good. Stored outputs, such as saved tool results, stay until they expire.",
     "Delete question",

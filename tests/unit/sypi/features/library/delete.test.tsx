@@ -60,6 +60,15 @@ describe("library delete", () => {
     expect(m.rows().join("\n")).toContain("Session 004");
   });
 
+  it("names the delete-all key on its button, which the cut hint line no longer shows", async () => {
+    const library = new FakeLibrary(fixture(5));
+    const m = await mountLibrary(library, { library: { keyDeleteAll: "alt+z" } });
+    await m.open();
+    expect(m.frame()).toContain("Delete all (alt+z)");
+    await m.keys(ALT("z"));
+    expect(m.frame()).toContain("Delete the 5 listed sessions?");
+  });
+
   it("refuses the open session; another one is deleted at once when confirming is off", async () => {
     const library = new FakeLibrary(fixture(3));
     const m = await mountLibrary(library, { library: { confirmDelete: false } });
