@@ -604,7 +604,7 @@ export const loadConfiguredRuleFiles = (
       ? {}
       : {
           userFile: join(
-            sypiHome !== undefined && sypiHome !== "" ? sypiHome : join(homedir(), ".sypi"),
+            sypiHome !== undefined && isAbsolute(sypiHome) ? sypiHome : join(homedir(), ".sypi"),
             settings.ruleUserFile,
           ),
         }),

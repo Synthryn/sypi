@@ -51,7 +51,7 @@ export function sypiState(stateDirectory: string | undefined, env: NodeJS.Proces
   const sypiHome = env["SYPI_HOME"];
   return [
     ...(stateDirectory === undefined ? [] : [real(stateDirectory)]),
-    real(sypiHome !== undefined && sypiHome !== "" ? sypiHome : join(home, ".sypi")),
+    real(sypiHome !== undefined && isAbsolute(sypiHome) ? sypiHome : join(home, ".sypi")),
     real(join(home, ".sypi")),
   ];
 }
