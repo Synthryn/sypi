@@ -15,17 +15,22 @@ export function previewReads(
   let latest = 0;
   const cancelRead = (): void => {
     latest++;
-    if (state.get().previewLoading) patch({ previewLoading: false });
+    const { previewLoading, exporting } = state.get();
+    if (previewLoading || exporting) patch({ previewLoading: false, exporting: false });
   };
-  /** Run a preview read; `undefined` when it was cancelled meanwhile (a reply is never `undefined`). */
-  const reading = async <T>(work: () => Promise<T>): Promise<T | undefined> => {
+  /**
+   * Run a preview read; `undefined` when it was cancelled meanwhile (a reply is never `undefined`).
+   * Only the latest read is shown as pending, so `exporting` follows it: Escape, another read or
+   * the export's own reply (or failure) all end it.
+   */
+  const reading = async <T>(work: () => Promise<T>, exporting = false): Promise<T | undefined> => {
     const mine = ++latest;
-    patch({ previewLoading: true });
+    patch({ previewLoading: true, exporting });
     try {
       const value = await work();
       return mine === latest ? value : undefined;
     } finally {
-      if (mine === latest) patch({ previewLoading: false });
+      if (mine === latest) patch({ previewLoading: false, exporting: false });
     }
   };
   return { cancelRead, reading };

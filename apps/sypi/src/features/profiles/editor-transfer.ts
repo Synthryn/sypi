@@ -28,7 +28,7 @@ export function createTransferActions(deps: {
   readonly readList: (prefer?: string) => Promise<boolean>;
   readonly openDraft: (id: string) => Promise<void>;
   /** Run a preview read; `undefined` when Escape cancelled it before it answered. */
-  readonly reading: <T>(work: () => Promise<T>) => Promise<T | undefined>;
+  readonly reading: <T>(work: () => Promise<T>, exporting?: boolean) => Promise<T | undefined>;
 }) {
   const { transfer, grants } = deps.admin;
   const { state, patch, text, folderRows, refused, nameOf, readList, openDraft, reading } = deps;
@@ -41,15 +41,10 @@ export function createTransferActions(deps: {
     patch({ preview: { ...preview, ...next } });
     return true;
   };
-  let exports = 0;
   const startExport = async () => {
     const { selected } = state.get();
     if (selected === "") return;
-    const mine = ++exports;
-    patch({ exporting: true });
-    const view = await reading(() => transfer.exportPreview(selected)).finally(() => {
-      if (mine === exports) patch({ exporting: false });
-    });
+    const view = await reading(() => transfer.exportPreview(selected), true);
     if (view === undefined) return;
     if (!view.ok) return refused(view.reason);
     patch({

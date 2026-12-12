@@ -1,4 +1,5 @@
 import { expect, vi } from "vitest";
+import type { ExportView } from "../../../../../apps/sypi/src/runtime/profile-transfer.ts";
 import type { mountProfiles } from "./harness.tsx";
 
 export type Mounted = Awaited<ReturnType<typeof mountProfiles>>;
@@ -10,6 +11,18 @@ export async function openPage(m: Mounted): Promise<void> {
     expect(m.frame()).toContain("Instructions");
   });
 }
+/** Presses the button, then waits until `effect` holds: what the press causes, not a pause. */
+export const press = async (
+  m: Mounted,
+  name: string | RegExp,
+  effect: () => void,
+): Promise<void> => {
+  await m.view.user.press(m.view.getByRole("button", { name }));
+  await vi.waitFor(async () => {
+    await m.settle();
+    effect();
+  });
+};
 /** Focus the rows and move to row `n` (0 is the name). */
 export async function row(m: Mounted, n: number): Promise<void> {
   await m.keys("{Tab}");
@@ -29,3 +42,11 @@ export const ACCOUNTS = 4;
 export const PLUGINS = 5;
 export const COMPACTION = 6;
 export const WARNING = 7;
+
+export const portable = (text: string): ExportView["document"] => ({
+  format: "sypi-core-profile",
+  version: 1,
+  appearance: { theme: "dark" },
+  instructions: { text },
+  skills: {},
+});
