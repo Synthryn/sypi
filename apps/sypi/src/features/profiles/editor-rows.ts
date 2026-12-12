@@ -253,7 +253,7 @@ export function rowsOf(
       contextRow("supersedeReads", labels.rowSupersedeReads, "cycle", false),
       contextRow("dropUseless", labels.rowDropUseless, "cycle", false),
     ],
-    grants: () => [
+    permissions: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },
     ],
     transfer: () => [

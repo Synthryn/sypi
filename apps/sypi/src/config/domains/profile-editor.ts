@@ -16,17 +16,29 @@ const profileEditorRenamedNote = textSetting({
     "Added to the delete question when the profile has an unsaved rename; {pending} is the new name.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Unsaved rename note" },
 });
-const profileEditorRows = textSetting({
+const ROW_NAMES =
+  "name|instructions|skills|provider|accounts|plugins|packages|context|permissions|grants|transfer";
+const rowsText = textSetting({
   id: "profileEditor.rows",
-  default: "name,instructions,skills,provider,accounts,plugins,packages,context,grants,transfer",
+  default:
+    "name,instructions,skills,provider,accounts,plugins,packages,context,permissions,transfer",
   empty: true,
-  pattern:
-    /^\s*(name|instructions|skills|provider|accounts|plugins|packages|context|grants|transfer)(\s*,\s*(name|instructions|skills|provider|accounts|plugins|packages|context|grants|transfer))*\s*$|^\s*$/u,
+  pattern: new RegExp(`^\\s*(${ROW_NAMES})(\\s*,\\s*(${ROW_NAMES}))*\\s*$|^\\s*$`, "u"),
   expect:
-    "a comma-separated list of rows: name, instructions, skills, provider, accounts, plugins, packages, context, grants, transfer",
+    "a comma-separated list of rows: name, instructions, skills, provider, accounts, plugins, packages, context, permissions, transfer",
   description: "Rows the selected profile shows, in order.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Rows" },
 });
+/** Configs saved before the rename say `grants`; it loads, and is written back, as `permissions`. */
+const profileEditorRows: SettingDefinition<string> = {
+  ...rowsText,
+  parse: (value) => {
+    const checked = rowsText.parse(value);
+    return "error" in checked
+      ? checked
+      : { value: checked.value.replace(/\bgrants\b/gu, "permissions") };
+  },
+};
 const profileEditorInstructionLines = intSetting({
   id: "profileEditor.instructionLines",
   default: 3,
