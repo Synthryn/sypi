@@ -20,6 +20,7 @@ import {
   cancelEarlyLaunch,
   takeEarlyLaunch,
 } from "../../../../apps/sypi/src/runtime/attach.ts";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 
 // Real forks, observed: afterEach ends every runtime a test started.
 vi.mock("node:child_process", async (importOriginal) => {
@@ -86,13 +87,51 @@ describe("attaching to the runtime", () => {
     );
   });
 
-  it("attaches only to a live runtime serving the requested workspace", async () => {
+  it("attaches to a live runtime serving the requested workspace", async () => {
     await listen();
     recordRuntimeWorkspace(state, first);
-    await expect(attachOrStartRuntime(state, second, [], RUNTIME)).rejects.toThrowError(
-      `serves ${first}; quit that session`,
-    );
     await expect(attachOrStartRuntime(state, first, [], RUNTIME)).resolves.toEqual(endpoint());
+    expect(vi.mocked(fork)).not.toHaveBeenCalled();
+  });
+
+  const serving = (workspace: string) => [
+    "--state-directory",
+    state,
+    "--workspace",
+    workspace,
+    "--idle-timeout-ms",
+    "60000",
+  ];
+
+  it("replaces an idle runtime a finished run left serving another workspace", async () => {
+    await attachOrStartRuntime(state, first, serving(first), RUNTIME);
+    await expect(attachOrStartRuntime(state, second, serving(second), RUNTIME)).resolves.toEqual(
+      endpoint(),
+    );
+    expect(runtimeWorkspace(state)).toBe(realpathSync(second));
+    expect(vi.mocked(fork)).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps another workspace's runtime a client is attached to, and says why without a quit hint", async () => {
+    await attachOrStartRuntime(state, first, serving(first), RUNTIME);
+    const attached = await connectPrivateLocalService({
+      socketPath: endpoint().socketPath,
+      credentialPath: endpoint().userCredentialPath,
+    });
+    try {
+      const refused = await attachOrStartRuntime(state, second, serving(second), RUNTIME).then(
+        () => undefined,
+        (error: unknown) => String(error),
+      );
+      expect(refused).toContain(
+        `serves ${first} and cannot switch to ${second} because another client is attached`,
+      );
+      expect(refused).not.toContain("quit that session");
+      expect(runtimeWorkspace(state)).toBe(first);
+      expect(vi.mocked(fork)).toHaveBeenCalledOnce();
+    } finally {
+      await attached.close();
+    }
   });
 
   it("refuses a live runtime that does not report its workspace", async () => {
@@ -163,7 +202,7 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
     expect(buildStamp(rebuilt)).not.toBe(stamp);
   });
 
-  it("a launcher that loses the lease to another workspace's runtime reports that mismatch", async () => {
+  it("a launcher that loses the lease to another workspace's runtime leaves it to its launcher", async () => {
     const args = (workspace: string) => [
       "--state-directory",
       state,
@@ -181,7 +220,10 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
       "rejected",
     ]);
     const rejected = results.find((result) => result.status === "rejected");
-    expect(String(rejected?.reason)).toMatch(/serves .+; quit that session/u);
+    expect(String(rejected?.reason)).toMatch(
+      /was just started for .+; choose another --state-directory/u,
+    );
+    expect(vi.mocked(fork)).toHaveBeenCalledOnce();
   });
 });
 
