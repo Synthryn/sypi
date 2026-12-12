@@ -103,10 +103,9 @@ export function retainContribution(store: SessionViewStore, item: PresentationDe
 const FRAME_OVERHEAD = 4096;
 
 interface Plan {
-  readonly identity: PublicIdentity;
+  /** Every snapshot field besides the cursor and the paged lists; each page copies it whole. */
+  readonly head: Pick<ContributionSnapshot, "identity" | "registryRevision" | "configRevision">;
   readonly cursor: ContributionSnapshot["cursor"];
-  readonly registryRevision: string;
-  readonly configRevision: string;
   readonly records: ContributionSnapshot["records"];
   readonly layout: readonly PluginSlotSelection[];
   readonly deliveries: readonly PresentationDelivery[];
@@ -115,6 +114,11 @@ interface Plan {
   /** Parallel to `deliveries`; absent for a notification, which has no controls. */
   readonly bindings: readonly (PublicViewBinding | undefined)[];
   readonly pages: readonly Page[];
+  /**
+   * The head and the paged lists as the frame serializes them, with handles reduced to present or
+   * absent: two plans with one key send a client the same replacement but for cursor and handles.
+   */
+  readonly key: string;
 }
 
 interface Attachment {
@@ -128,13 +132,24 @@ interface Attachment {
   richKinds: readonly "table"[];
   /** What the last first page read; later pages are cut from it. */
   plan: Plan | undefined;
+  /** The key of the last replacement this subscription received whole, if its handles still hold. */
+  sent: string | undefined;
 }
 
-/** The bytes a value takes in a frame, with its separator. */
-const size = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? "") + 1;
+const json = (value: unknown): string => JSON.stringify(value) ?? "";
+/** The bytes a serialized value takes in a frame, with its separator. */
+const bytes = (text: string): number => Buffer.byteLength(text) + 1;
+/** Keys a binding by which controls are live, not by its one-use handles. */
+const handles = (key: string, value: unknown): unknown =>
+  key === "handle" ? value !== null : value;
 
 /** Live handles never enter persistence or replay; each replacement fences its predecessor. */
 export class AttachmentContributions {
+  private readonly context: {
+    readonly protocol: { readonly major: 1; readonly minor: 1 };
+    readonly features: readonly ["plugin.contributions.v1"];
+    readonly contributionMode: ContributionMode;
+  };
   private readonly attachments = new Map<string, Attachment>();
   private readonly streamId = randomUUID();
   private sequence = 0n;
@@ -160,6 +175,11 @@ export class AttachmentContributions {
     this.mode = mode;
     this.configRevision = configRevision;
     this.layout = layout;
+    this.context = {
+      protocol: { major: 1, minor: 1 },
+      features: ["plugin.contributions.v1"],
+      contributionMode: mode,
+    };
     const changed = () => this.changed();
     this.unsubscribe = [
       dispatcher.registry.subscribe(changed),
@@ -196,6 +216,7 @@ export class AttachmentContributions {
         deliveries: [],
         richKinds: [],
         plan: undefined,
+        sent: undefined,
       });
   }
   private attachment(connectionId: string, attachmentId: string) {
@@ -282,35 +303,48 @@ export class AttachmentContributions {
     );
     const layout = this.layout(connectionId, entry.profileId);
     const projected = deliveries.map(({ deliveryId, delivery }) => ({ deliveryId, delivery }));
-    return {
+    const head = {
       identity: entry.identity,
-      cursor: { streamId: this.streamId, sequence: String(this.sequence) },
       registryRevision: this.dispatcher.registry.revision,
       configRevision: this.configRevision(connectionId, entry.profileId),
+    };
+    // Each list is serialized once: its text both sizes the pages and makes up the key.
+    const recordTexts = records.map(json);
+    const projectedTexts = projected.map(json);
+    const layoutText = json(layout);
+    return {
+      head,
+      cursor: { streamId: this.streamId, sequence: String(this.sequence) },
       records,
       layout,
       deliveries,
       projected,
       bindings: perDelivery,
       pages: planPages(
-        records.map(size),
-        projected.map((item, index) => size(item) + size(perDelivery[index])),
+        recordTexts.map(bytes),
+        projectedTexts.map((text, index) => bytes(text) + bytes(json(perDelivery[index]))),
         {
           bytes: this.mode.limits.frameBytes - FRAME_OVERHEAD,
           entries: this.mode.limits.collectionEntries,
-          firstReserve: size(layout),
+          firstReserve: bytes(layoutText),
         },
       ),
+      key: [
+        json(head),
+        layoutText,
+        String(records.length),
+        ...recordTexts,
+        ...projectedTexts,
+        JSON.stringify(perDelivery, handles),
+      ].join("\n"),
     };
   }
   /** One page of a plan as a complete replacement: the first carries the layout. */
   private page(plan: Plan, index: number) {
     const part = plan.pages[index] ?? { records: [], deliveries: [] };
     const snapshot: ContributionSnapshot = {
-      identity: plan.identity,
+      ...plan.head,
       cursor: plan.cursor,
-      registryRevision: plan.registryRevision,
-      configRevision: plan.configRevision,
       records: part.records.map(
         (at) => plan.records[at] as ContributionSnapshot["records"][number],
       ),
@@ -320,14 +354,13 @@ export class AttachmentContributions {
       ),
     };
     const viewBindings = part.deliveries.flatMap((at) => plan.bindings[at] ?? []);
-    const replacement = { snapshot, viewBindings };
-    // Validate the whole page before installing even one new handle.
-    encodePublicResult("client.contributions.snapshot", "snapshot", replacement, undefined, {
-      protocol: { major: 1, minor: 1 },
-      features: ["plugin.contributions.v1"],
-      contributionMode: this.mode,
-    });
-    return replacement;
+    return { snapshot, viewBindings };
+  }
+  /** Installs every handle of `plan`, fencing the ones before it. */
+  private install(entry: Attachment, plan: Plan) {
+    entry.plan = plan;
+    entry.deliveries = plan.deliveries;
+    entry.bindings = plan.bindings.flatMap((binding) => binding ?? []);
   }
   /**
    * Page `page` of the registry. Page 0 reads it fresh and installs every handle of the plan, so
@@ -336,20 +369,29 @@ export class AttachmentContributions {
   snapshot(connectionId: string, attachmentId: string, richKinds?: readonly "table"[], page = 0) {
     const entry = this.attachment(connectionId, attachmentId);
     if (richKinds) entry.richKinds = [...richKinds];
+    const plan = page === 0 ? this.plan(connectionId, entry) : entry.plan;
+    if (!plan) throw new Error("stale-target");
+    const replacement = this.page(plan, page);
+    // Validate the whole page before installing even one new handle.
+    encodePublicResult(
+      "client.contributions.snapshot",
+      "snapshot",
+      replacement,
+      undefined,
+      this.context,
+    );
     if (page === 0) {
-      const plan = this.plan(connectionId, entry);
-      const replacement = this.page(plan, 0);
-      entry.plan = plan;
-      entry.deliveries = plan.deliveries;
-      entry.bindings = plan.bindings.flatMap((binding) => binding ?? []);
-      return replacement;
+      this.install(entry, plan);
+      // Fresh handles fence the ones a notification gave; the caller may not be what shows them.
+      entry.sent = undefined;
     }
-    if (!entry.plan) throw new Error("stale-target");
-    return this.page(entry.plan, page);
+    return replacement;
   }
   subscribe(connectionId: string, attachmentId: string) {
     const entry = this.attachment(connectionId, attachmentId);
     entry.subscriptionId = randomUUID();
+    // Only a subscription is sent to, so a repaired or dropped client starts again from here.
+    entry.sent = undefined;
     return { subscriptionId: entry.subscriptionId, identity: entry.identity, cursor: "0" };
   }
   unsubscribeConnection(connectionId: string, subscriptionId: string) {
@@ -382,6 +424,8 @@ export class AttachmentContributions {
       throw new Error("stale-target");
     matchPublicAction(action, action.attachmentId, item.delivery.view, binding);
     // Consume synchronously before the first plugin/transport wait, including failed callbacks.
+    // The client now holds a spent handle, so the next replacement goes out even if unchanged.
+    entry.sent = undefined;
     entry.bindings = entry.bindings.map((local) =>
       local !== binding
         ? local
@@ -397,29 +441,29 @@ export class AttachmentContributions {
   }
   changed() {
     this.sequence++;
-    for (const [attachmentId, entry] of this.attachments) {
+    for (const entry of this.attachments.values()) {
       if (!entry.subscriptionId) continue;
       try {
-        const replacement = this.snapshot(entry.connectionId, attachmentId);
+        const plan = this.plan(entry.connectionId, entry);
+        // The client holds this replacement already; sending it again would only mint handles.
+        if (plan.key === entry.sent) continue;
         // A registry of several pages is not a notification: the client reads it page by page.
-        if ((entry.plan?.pages.length ?? 0) > 1) throw new Error("replacement spans pages");
+        if (plan.pages.length > 1) throw new Error("replacement spans pages");
+        // Encoding validates the whole replacement, so no handle is installed for a refused one.
         const frame = encodePublicNotification(
           {
             jsonrpc: "2.0",
             method: "runtime.contributions.changed",
-            params: {
-              subscriptionId: entry.subscriptionId,
-              ...replacement,
-            },
+            params: { subscriptionId: entry.subscriptionId, ...this.page(plan, 0) },
           },
           undefined,
-          {
-            protocol: { major: 1, minor: 1 },
-            features: ["plugin.contributions.v1"],
-            contributionMode: this.mode,
-          },
+          this.context,
         );
-        if (entry.send(frame)) continue;
+        this.install(entry, plan);
+        if (entry.send(frame)) {
+          entry.sent = plan.key;
+          continue;
+        }
       } catch {
         /* A whole replacement failed; no partial handles survive. */
       }
