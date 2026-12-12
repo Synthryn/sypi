@@ -26,7 +26,8 @@ import {
 // feed a long session, the user approves compaction, originals are read back without running
 // anything again, and one capability is removed while the session is recovered after restart.
 const summaryPrompt = "Preserve the unique acceptance task and decisions.";
-const longReply = "Older factual conversation. ".repeat(500);
+// Numbered so the reply fills the context without tripping the repetition guard (0a713cf87).
+const longReply = Array.from({ length: 500 }, (_, n) => `Older fact ${n}. `).join("");
 const skillText = "Check the lookup value against the notes before answering.";
 const unusedSkillText = "Unused skill guidance that must never reach the model.";
 const noteText = "Quarterly figure: 4242 units.";
@@ -366,7 +367,10 @@ it("external capabilities compose across compaction and recovery without re-exec
     assert.equal(mcpApprovals, 1);
     assert(requests[1]?.includes(guideText) && requests[1].includes(noteText));
     assert(requests[1]?.includes("2026-07-28"), "MCP result missing from the continuation");
-    const contributors = await peer.getSessionContributors(profileId, "turn-1");
+    // Sessions are keyed by their own id, not the profile's (3849ed939).
+    const sessionId = object(object(first.params)["identity"])["sessionId"];
+    assert(typeof sessionId === "string");
+    const contributors = await peer.getSessionContributors(sessionId, "turn-1");
     assert.equal(contributors.status, "available");
     const kinds = new Set<string>(
       contributors.requests.flatMap((entry) => entry.contributors.map((c) => c.redacted.kind)),
@@ -480,7 +484,7 @@ it("external capabilities compose across compaction and recovery without re-exec
       (await peer2.getSessionOriginal?.("turn-1", "notes-call"))?.["status"],
       "available",
     );
-    assert.equal((await peer2.getSessionContributors(profileId, "turn-1")).status, "available");
+    assert.equal((await peer2.getSessionContributors(sessionId, "turn-1")).status, "available");
 
     // The recovered session keeps its checkpoint. The user declines the tool call: the server is
     // not contacted, yet the read in the same round still runs and the model gets one coherent
