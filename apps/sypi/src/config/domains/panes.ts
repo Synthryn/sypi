@@ -158,6 +158,7 @@ const panesOnExit = choiceSetting({
   id: "panes.onExit",
   default: "closeOnSuccess",
   options: ["keep", "close", "closeOnSuccess"] as const,
+  labels: { closeOnSuccess: "Close if it succeeded" },
   description:
     "What happens to a pane whose program ended: keep its tab with the exit state, close it, or close it only when the exit code is 0.",
   ui: ui("Panes", "When a program exits"),

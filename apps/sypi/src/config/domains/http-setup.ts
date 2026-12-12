@@ -118,6 +118,8 @@ const httpSetupScheme = choiceSetting({
     "X-Subscription-Token",
     "basic",
   ] as const,
+  // Header names, shown as typed.
+  labels: { "X-API-Key": "X-API-Key", "X-Subscription-Token": "X-Subscription-Token" },
   description: "How the token is sent until the person switches it in the form.",
   ui: { tab: "Destinations", group: "HTTP API setup", label: "Token scheme" },
 });

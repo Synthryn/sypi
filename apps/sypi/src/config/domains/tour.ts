@@ -22,10 +22,14 @@ const TOUR_STEP_IDS = [
   "settings",
   "extensions",
 ] as const;
-const IDS = new RegExp(
-  `^(\\s*(${TOUR_STEP_IDS.join("|")})\\s*(,\\s*(${TOUR_STEP_IDS.join("|")})\\s*)*)?$`,
-  "u",
-);
+type StepId = (typeof TOUR_STEP_IDS)[number];
+/** A step as `tour.steps` names it: `sidebarLeft` is written `sidebar-left`. */
+const tokenOf = (id: string): string => id.replace(/[A-Z]/gu, (c) => `-${c.toLowerCase()}`);
+const STEP_TOKENS = TOUR_STEP_IDS.map(tokenOf);
+const STEP_BY_TOKEN = new Map(TOUR_STEP_IDS.map((id) => [tokenOf(id), id]));
+// Configs saved before the rename say `sidebarLeft`; it still loads.
+const ACCEPTED = [...new Set([...STEP_TOKENS, ...TOUR_STEP_IDS])].join("|");
+const IDS = new RegExp(`^(\\s*(${ACCEPTED})\\s*(,\\s*(${ACCEPTED})\\s*)*)?$`, "u");
 
 const TOUR_TIP_MODES = ["daily", "launch", "first"] as const;
 
@@ -37,15 +41,25 @@ export const tourDone = boolSetting({
     "The guided tour was finished or skipped. It is not offered again once true; /tour runs it again.",
   ui: ui("Guided tour", "Tour done"),
 });
-const tourSteps = textSetting({
+const stepsText = textSetting({
   id: "tour.steps",
-  default: TOUR_STEP_IDS.join(","),
+  default: STEP_TOKENS.join(","),
   empty: true,
   pattern: IDS,
-  expect: `a comma-separated list of steps: ${TOUR_STEP_IDS.join(", ")}`,
+  expect: `a comma-separated list of steps: ${STEP_TOKENS.join(", ")}`,
   description: "Callouts of the tour, in order; a step left out is not shown.",
   ui: ui("Guided tour", "Steps"),
 });
+/** An old camelCase step loads, and is written back, as its kebab-case name. */
+const tourSteps: SettingDefinition<string> = {
+  ...stepsText,
+  parse: (value) => {
+    const checked = stepsText.parse(value);
+    return "error" in checked
+      ? checked
+      : { value: checked.value.replace(/\b[a-z]+[A-Z]\w*/gu, tokenOf) };
+  },
+};
 const tourWidth = intSetting({
   id: "tour.width",
   default: 54,
@@ -227,7 +241,7 @@ export const TOUR_SETTINGS = [
 
 export interface TourConfig {
   readonly done: boolean;
-  readonly steps: readonly (typeof TOUR_STEP_IDS)[number][];
+  readonly steps: readonly StepId[];
   readonly width: number;
   readonly centerBelowColumns: number;
   readonly centerBelowRows: number;
@@ -244,10 +258,7 @@ export function tourConfig(get: <T>(definition: SettingDefinition<T>) => T): Tou
     done: get(tourDone),
     steps: get(tourSteps)
       .split(",")
-      .map((part) => part.trim())
-      .filter((part): part is (typeof TOUR_STEP_IDS)[number] =>
-        (TOUR_STEP_IDS as readonly string[]).includes(part),
-      ),
+      .flatMap((part) => STEP_BY_TOKEN.get(part.trim()) ?? []),
     width: get(tourWidth),
     centerBelowColumns: get(tourCenterBelow),
     centerBelowRows: get(tourCenterBelowRows),

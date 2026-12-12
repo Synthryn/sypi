@@ -162,6 +162,7 @@ const tierAnthropic = sensitive(
     id: "models.tierAnthropic",
     default: "unset",
     options: ["unset", "auto", "standard_only"],
+    labels: { unset: "Not set", standard_only: "Standard only" },
     description: "Service tier of Anthropic requests. Unset sends nothing.",
     ui: { tab: "Models", group: "Routing", label: "Anthropic tier" },
   }),

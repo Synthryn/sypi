@@ -60,6 +60,8 @@ const pluginCredentialsScheme = choiceSetting({
     "X-Subscription-Token",
     "basic",
   ] as const,
+  // Header names, shown as typed.
+  labels: { "X-API-Key": "X-API-Key", "X-Subscription-Token": "X-Subscription-Token" },
   description:
     "How a new token is sent: in the authorization header with a prefix, as the bare authorization value (plain), bare in an X-API-Key or X-Subscription-Token header, or basic (user and token).",
   ui: { tab: "Destinations", group: "Plugin tokens", label: "Token scheme" },

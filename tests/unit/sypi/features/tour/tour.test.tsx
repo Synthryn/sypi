@@ -108,20 +108,20 @@ describe("guided tour", () => {
 
   it("points at the sidebar beside it, or centres with a note when it is not on screen", async () => {
     const wide = await mountTour(freshRoot(), { rows: 30, columns: 150, drawn: ["sidebar.left"] });
-    await wide.set("tour.steps", "sidebarLeft");
+    await wide.set("tour.steps", "sidebar-left");
     await wide.actions.run("tour.run");
     await wide.settle();
     expect(colOf(wide.frame(), "The left sidebar")).toBeGreaterThanOrEqual(28);
     expect(wide.frame()).not.toContain("Not visible");
 
     const empty = await mountTour(freshRoot(), { rows: 30, columns: 150 });
-    await empty.set("tour.steps", "sidebarLeft");
+    await empty.set("tour.steps", "sidebar-left");
     await empty.actions.run("tour.run");
     await empty.settle();
     expect(empty.frame()).toContain("Not visible at this window size");
 
     const small = await mountTour(freshRoot(), { rows: 30, columns: 90 });
-    await small.set("tour.steps", "sidebarLeft");
+    await small.set("tour.steps", "sidebar-left");
     await small.actions.run("tour.run");
     await small.settle();
     expect(small.frame()).toContain("Not visible at this window size");

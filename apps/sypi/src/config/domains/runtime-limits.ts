@@ -241,6 +241,11 @@ const reviewerProvider = sensitive(
     id: "runtime.commandReviewerProvider",
     default: "off",
     options: ["off", "anthropic-messages", "google-generate-content", "openai-responses"],
+    labels: {
+      "anthropic-messages": "Anthropic messages",
+      "google-generate-content": "Google generate content",
+      "openai-responses": "OpenAI responses",
+    },
     description: `A model that rates each command's risk before the approval runs; needs a model and a credential below.${RESTART}`,
     ui: { tab: knob.tab, group: "Command review", label: "Reviewer provider" },
     scopes: knob.scopes,
