@@ -124,6 +124,7 @@ it(
 const ORDINARY: readonly string[] = [
   "client.ts:subagents", // fixture scenario name
   "cli/table.ts:subagents", // fixture scenario name, a choice of --fixture-scenario
+  "cli/uninstall-plan.ts:git", // the git executable
   "runtime/launch-args.ts:subagents", // fixture scenario name
   "runtime/fixture-scenario.ts:subagents", // fixture scenario name and the scenario's own package install, which is the point of the scenario
   "state/app-state.ts:review", // a plan phase
