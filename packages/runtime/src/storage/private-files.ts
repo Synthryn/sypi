@@ -333,8 +333,13 @@ export function acquirePrivateFileLock(path: string, onDeadOwner?: () => void): 
 
   return {
     release() {
-      const bytes = readPrivateBytes(lock, 256);
-      if (bytes?.toString("utf8") === token) unlinkSync(lock);
+      try {
+        const bytes = readPrivateBytes(lock, 256);
+        if (bytes?.toString("utf8") === token) unlinkSync(lock);
+      } catch (error) {
+        // A lock whose file or folder is gone is already released, and nothing waits on it.
+        if (errno(error) !== "ENOENT") throw error;
+      }
     },
   };
 }

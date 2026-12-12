@@ -197,6 +197,26 @@ it("a runtime started with --background outlives its idle timeout and leaves onl
   }
 }, 30_000);
 
+it("a runtime whose state folder was removed still exits on SIGTERM", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-state-gone-"));
+  const state = join(root, "state");
+  const workspace = join(root, "workspace");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(workspace);
+  const started = await start(state, workspace, ["--fixture-provider", "--background"]);
+  try {
+    await rpc(started.client, "client.runtime.open", {});
+    await started.client.close();
+    rmSync(state, { recursive: true, force: true });
+    started.child.kill("SIGTERM");
+    expect(await exitWithin(started, 12_000)).toEqual({ code: 0, signal: null });
+  } finally {
+    started.child.kill("SIGKILL");
+    await started.closed;
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
 it("a runtime whose last client leaves a run waiting for approval exits on its idle timeout", async () => {
   expect(
     await idleRuntime(["--fixture-provider"], async (started, opened) => {

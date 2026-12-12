@@ -163,37 +163,51 @@ export async function startPrivateRuntimeApplication(
     },
     async close(): Promise<void> {
       if (!ctx.service) return;
+      const service = ctx.service;
       ctx.closing = true;
-      ctx.cancelMcpConnectionRequests();
-      ctx.updateIdle();
-      await ctx.runTools.jobs.cancelAll();
-      for (const consent of ctx.consentPrompts.keys()) consent.abort();
-      ctx.accounts.auth.close();
-      ctx.usage.close();
-      ctx.accounts.closeAgents();
-      ctx.mcpOAuth.close();
-      await ctx.mcpConnections.close();
+      // Every step runs even when one before it fails: a skipped journal close leaves its worker
+      // holding the process open with no socket, so the runtime would never exit.
+      const errors: unknown[] = [];
+      const step = async (action: () => unknown): Promise<void> => {
+        try {
+          await action();
+        } catch (error) {
+          errors.push(error);
+        }
+      };
+      await step(() => ctx.cancelMcpConnectionRequests());
+      await step(() => ctx.updateIdle());
+      await step(() => ctx.runTools.jobs.cancelAll());
+      for (const consent of ctx.consentPrompts.keys()) await step(() => consent.abort());
+      await step(() => ctx.accounts.auth.close());
+      await step(() => ctx.usage.close());
+      await step(() => ctx.accounts.closeAgents());
+      await step(() => ctx.mcpOAuth.close());
+      await step(() => ctx.mcpConnections.close());
       clearInterval(retentionTimer);
-      await retentionPending;
-      await ctx.originalCollector.close();
+      await step(() => retentionPending);
+      await step(() => ctx.originalCollector.close());
       for (const controller of ctx.modelCatalogueControllers) controller.abort();
-      ctx.clearDetachTimer();
-      await ctx.service.waitForActiveDispatches("client.provider.models.list");
-      await ctx.service.close();
-      closeAllWarmers();
+      await step(() => ctx.clearDetachTimer());
+      await step(() => service.waitForActiveDispatches("client.provider.models.list"));
+      await step(() => service.close());
+      await step(() => closeAllWarmers());
       for (const sessionId of ctx.pluginSessions.keys())
-        ctx.sessionPluginEvent(sessionId, "session.closed");
+        await step(() => ctx.sessionPluginEvent(sessionId, "session.closed"));
       ctx.pluginSessions.clear();
       ctx.service = undefined;
       for (const entry of ctx.queue.values()) {
-        entry.lease?.release();
-        entry.releaseCustomization?.();
+        await step(() => entry.lease?.release());
+        await step(() => entry.releaseCustomization?.());
       }
-      ctx.releaseChildOwner?.();
-      for (const pending of ctx.pendingPluginApprovals.values()) pending.settle(false);
-      await ctx.settleSessionHosts();
-      await ctx.managedPlugins?.close();
-      await ctx.journal.close();
+      await step(() => ctx.releaseChildOwner?.());
+      for (const pending of ctx.pendingPluginApprovals.values())
+        await step(() => pending.settle(false));
+      await step(() => ctx.settleSessionHosts());
+      await step(() => ctx.managedPlugins?.close());
+      await step(() => ctx.journal.close());
+      if (errors.length > 0)
+        throw new AggregateError(errors, "could not cleanly close the runtime");
     },
   };
 }

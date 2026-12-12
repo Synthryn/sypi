@@ -240,3 +240,23 @@ it("reconciles a dead publisher lock without replaying publication and refuses l
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("releases a lock whose folder was removed while held, and still refuses other release failures", () => {
+  const { root, path } = createPrivateDirectory();
+  try {
+    expect(
+      withPrivateFileLock(join(path, "notes.json"), () => rmSync(path, { recursive: true })),
+    ).toBe(undefined);
+    // Any failure besides a missing lock is still reported: a lock folder turned group-readable.
+    const { root: other, path: open } = createPrivateDirectory();
+    try {
+      expect(() =>
+        withPrivateFileLock(join(open, "notes.json"), () => chmodSync(open, 0o755)),
+      ).toThrow("must be owner-owned and mode 0700");
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
