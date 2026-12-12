@@ -68,7 +68,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1aae9d540f20f8953e31c1fd2a5f194b14cc7089/plugins/subagents",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2ca1617982f7b76732daf8e4ceac96f1d0256e1e/plugins/subagents",
       "manifestSha256": "sha256:c1b7d017519aa05386ac77fa0353f4fe08e32b483bec837ca55a774c38dd77e4",
       "artifactSha256": "sha256:92f8e137d72d536acfd69e179eb65fc5253302d1266ba15f29b77529dd0801f7"
     },
@@ -458,7 +458,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Visual commit history with branch lanes, commit detail and diffs, approved checkout/cherry-pick/revert, /graph",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/git-graph",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0b13c328cfd9ec2590224e82aeb68bfaa4f768c5/plugins/git-graph",
       "manifestSha256": "sha256:1ea3f4e4633e32508791ec656ed244146a8902a2f3fc7bb667f35d7e827c1e89",
       "artifactSha256": "sha256:9af9a3f12b9dd10096e01741e6fde004fa5083674f68b8946e0dcb1dffad7751"
     },
