@@ -1,4 +1,4 @@
-import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, renamesWord, textSetting, type SettingDefinition } from "../registry.ts";
 import { profileEditorContextLabels as contextLabels } from "./profile-editor-context-labels.ts";
 import { profileEditorLabels as labels } from "./profile-editor-labels.ts";
 import { profileEditorPruneLabels as pruneLabels } from "./profile-editor-prune-labels.ts";
@@ -29,16 +29,7 @@ const rowsText = textSetting({
   description: "Rows the selected profile shows, in order.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Rows" },
 });
-/** Configs saved before the rename say `grants`; it loads, and is written back, as `permissions`. */
-const profileEditorRows: SettingDefinition<string> = {
-  ...rowsText,
-  parse: (value) => {
-    const checked = rowsText.parse(value);
-    return "error" in checked
-      ? checked
-      : { value: checked.value.replace(/\bgrants\b/gu, "permissions") };
-  },
-};
+const profileEditorRows = renamesWord(rowsText, "grants", "permissions");
 const profileEditorInstructionLines = intSetting({
   id: "profileEditor.instructionLines",
   default: 3,

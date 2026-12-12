@@ -2,6 +2,7 @@ import {
   boolSetting,
   choiceSetting,
   intSetting,
+  renamesWord,
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
@@ -50,16 +51,11 @@ const stepsText = textSetting({
   description: "Callouts of the tour, in order; a step left out is not shown.",
   ui: ui("Guided tour", "Steps"),
 });
-/** An old camelCase step loads, and is written back, as its kebab-case name. */
-const tourSteps: SettingDefinition<string> = {
-  ...stepsText,
-  parse: (value) => {
-    const checked = stepsText.parse(value);
-    return "error" in checked
-      ? checked
-      : { value: checked.value.replace(/\b[a-z]+[A-Z]\w*/gu, tokenOf) };
-  },
-};
+const tourSteps = renamesWord(
+  renamesWord(stepsText, "sidebarLeft", "sidebar-left"),
+  "sidebarRight",
+  "sidebar-right",
+);
 const tourWidth = intSetting({
   id: "tour.width",
   default: 54,

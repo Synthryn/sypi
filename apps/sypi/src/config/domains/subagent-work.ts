@@ -55,7 +55,7 @@ export const subagentsWorktreeOnExit = choiceSetting({
   options: ["settled-removed", "keep-all"] as const,
   labels: { "settled-removed": "Remove when the run ends", "keep-all": "Keep all" },
   description:
-    "settled-removed: an isolated copy nobody applied is deleted when the run that started it ends. keep-all: it is kept; the next start offers one that holds changes to apply or discard and leaves unchanged ones in place.",
+    "Remove when the run ends: an isolated copy nobody applied is deleted when the run that started it ends. Keep all: it is kept; the next start offers one that holds changes to apply or discard and leaves unchanged ones in place.",
   ui: ui("Isolation", "Unapplied copies"),
 });
 
