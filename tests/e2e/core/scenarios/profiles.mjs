@@ -29,8 +29,12 @@ export default [
       });
       await t.step("Use switches to the new profile (visible in the picker)", async () => {
         await app.clickId("profile-use");
-        await app.waitFor(/Reviewer/u);
-        expect(!/could not|failed|superseded/iu.test(await app.text()), "profile switch failed");
+        // The list names Reviewer whichever profile is in use: only its "in use" mark proves the switch.
+        const settled = /Reviewer\s+in use|could not|failed|superseded/iu;
+        await app.waitFor(async () => settled.test(await app.text()), { timeoutMs: 15000 });
+        const screen = await app.text();
+        expect(!/could not|failed|superseded/iu.test(screen), `profile switch failed:\n${screen}`);
+        expect(/Reviewer\s+in use/u.test(screen), `Use left another profile in use:\n${screen}`);
       });
       await t.step("Esc leaves the picker and the composer works", async () => {
         await app.press("Esc");
