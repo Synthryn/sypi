@@ -53,6 +53,9 @@ describe("action registry title", () => {
     );
     renamed["run.go"] = "Begin";
     expect(actions.title({ id: "run.go", title: "Go" })).toBe("Begin");
+    expect(actions.inapplicable({ id: "run.go", title: "Go", applies: () => false })).toBe(
+      "Begin does not apply now",
+    );
   });
 });
 
