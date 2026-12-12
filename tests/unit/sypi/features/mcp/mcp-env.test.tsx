@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { inMemoryMcp, type McpServerView } from "../../../../../apps/sypi/src/runtime/mcp.ts";
+import {
+  inMemoryMcp,
+  unavailableMcp,
+  type McpServerView,
+} from "../../../../../apps/sypi/src/runtime/mcp.ts";
 import { peerMcp } from "../../../../../apps/sypi/src/runtime/mcp-peer.ts";
 import { mountFeature } from "../testing.tsx";
 import { MCP_OPEN, mcpFeature } from "../../../../../apps/sypi/src/features/mcp/index.tsx";
@@ -49,6 +53,43 @@ const next = async (m: Mounted, times = 1) => {
   for (let i = 0; i < times; i += 1) await m.view.user.keyboard("{Tab}");
   await m.settle();
 };
+
+/** A session's attach hook: `fire` stands in for the runtime coming up behind a session that started without it. */
+function attachPoint() {
+  const listeners = new Set<() => void>();
+  return {
+    onAttach: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    fire: () => {
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+describe("mcp before the runtime attaches", () => {
+  it("a list the starting runtime refused is read again once the runtime attaches", async () => {
+    let current = unavailableMcp();
+    const attach = attachPoint();
+    // Stands in for the session's source, which always forwards to the runtime attached now.
+    const source = new Proxy(current, {
+      get: (_target, key) => Reflect.get(current, key, current) as unknown,
+    });
+    const m = await mountFeature(mcpFeature({ source, onAttach: attach.onAttach }), ["palette"], {
+      columns: 110,
+      rows: 50,
+    });
+    unmount = () => m.view.unmount();
+    await m.actions.run(MCP_OPEN);
+    await m.settle();
+    expect(m.view.frame()).not.toContain("Keyed");
+    current = inMemoryMcp([KEYED]);
+    attach.fire();
+    await m.settle();
+    expect(m.view.frame()).toContain("Keyed");
+  });
+});
 
 describe("MCP environment variables", () => {
   it("adds a variable with a masked value and hands name and value to the source on save", async () => {

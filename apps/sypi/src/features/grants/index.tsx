@@ -17,6 +17,8 @@ export const GRANTS_FORGET = "grants.forget";
 export function grantsFeature(deps: {
   readonly source: GrantsSource;
   readonly tools: ToolSwitches;
+  /** Called when a runtime is attached: the first one after a slow start, or another workspace's. */
+  readonly onAttach?: (listener: () => void) => () => void;
 }): Feature {
   return {
     id: "grants",
@@ -35,6 +37,12 @@ export function grantsFeature(deps: {
         render: () => createElement(GrantsSheet, { grants, tools: deps.tools }),
       });
       const undo = [
+        // A list read before the runtime served a profile (or that it refused) is read again from the one now attached.
+        deps.onAttach?.(() => {
+          const { status, profileId } = grants.state.get();
+          if (status === "failed" || (status === "loading" && profileId === undefined))
+            void grants.refresh();
+        }) ?? (() => undefined),
         actions.provide({
           id: GRANTS_OPEN,
           run: (profileId) => grants.open(profileId === "" ? undefined : profileId),

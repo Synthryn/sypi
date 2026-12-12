@@ -22,6 +22,8 @@ export const MCP_OPEN = "mcp.open";
 export function mcpFeature(deps: {
   readonly source: McpSource;
   readonly context?: McpContextSource;
+  /** Called when a runtime is attached: the first one after a slow start, or another workspace's. */
+  readonly onAttach?: (listener: () => void) => () => void;
 }): Feature {
   return {
     id: "mcp",
@@ -89,7 +91,13 @@ export function mcpFeature(deps: {
         known = servers;
         void prompts?.reload();
       });
+      // A list the starting runtime could not give is read again from the one now attached.
+      const stopAttach =
+        deps.onAttach?.(() => {
+          if (mcp.state.get().status === "failed") void mcp.refresh();
+        }) ?? (() => undefined);
       return () => {
+        stopAttach();
         stop();
         unguard?.();
         prompts?.dispose();

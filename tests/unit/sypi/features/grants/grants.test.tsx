@@ -106,7 +106,46 @@ const press = async (m: Mounted, name: RegExp) => {
   await m.settle();
 };
 
+/** A session's attach hook: `fire` stands in for the runtime coming up behind a session that started without it. */
+function attachPoint() {
+  const listeners = new Set<() => void>();
+  return {
+    onAttach: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    fire: () => {
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
 describe("effective grants", () => {
+  it("opened before the runtime serves a profile, waits and lists once it attaches", async () => {
+    const real = inMemoryGrants({ profile: "main", grants: [FILE] });
+    let served = false;
+    const attach = attachPoint();
+    const m = await mountFeature(
+      grantsFeature({
+        source: { ...real, profile: () => (served ? real.profile() : undefined) },
+        tools: toolSwitches().tools,
+        onAttach: attach.onAttach,
+      }),
+      ["palette"],
+      { columns: 110, rows: 70 },
+    );
+    unmount = () => m.view.unmount();
+    await m.actions.run(GRANTS_OPEN);
+    await m.settle();
+    expect(m.view.frame()).not.toContain("no profile is open");
+    expect(m.view.frame()).not.toContain("read files exact src/note");
+    served = true;
+    attach.fire();
+    await m.settle();
+    expect(m.view.frame()).toContain("read files exact src/note");
+    expect(m.view.frame()).toContain("Profile main");
+  });
+
   it("stays ready while a loaded page reads the list again", async () => {
     const grants = createGrants(inMemoryGrants({ profile: "main", grants: [FILE] }), () =>
       grantsConfig((definition) => definition.default),

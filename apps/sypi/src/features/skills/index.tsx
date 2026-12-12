@@ -12,7 +12,11 @@ export const SKILLS_OPEN = "skills.open";
  * `settings.section.skills`) and in the palette behind `skills.open`. The `$` mention in the
  * composer picks from the same skills.
  */
-export function skillsFeature(deps: { readonly source: SkillsSource }): Feature {
+export function skillsFeature(deps: {
+  readonly source: SkillsSource;
+  /** Called when a runtime is attached: the first one after a slow start, or another workspace's. */
+  readonly onAttach?: (listener: () => void) => () => void;
+}): Feature {
   return {
     id: "skills",
     install({ slots, actions, config }) {
@@ -30,7 +34,13 @@ export function skillsFeature(deps: { readonly source: SkillsSource }): Feature 
         render: () => createElement(SkillsSheet, { skills }),
       });
       const undo = actions.provide({ id: SKILLS_OPEN, title: "Skills", run: () => skills.open() });
+      // A list the starting runtime could not give is read again from the one now attached.
+      const stopAttach =
+        deps.onAttach?.(() => {
+          if (skills.state.get().status === "failed") void skills.refresh();
+        }) ?? (() => undefined);
       return () => {
+        stopAttach();
         undo();
         skills.close();
         for (const result of [section, sheet]) if (result.ok) result.registration.dispose();

@@ -6,6 +6,7 @@ import {
   inMemorySkills,
   peerSkills,
   type SkillEntry,
+  unavailableSkills,
 } from "../../../../../apps/sypi/src/runtime/skill-settings.ts";
 import { listSkills } from "../../../../../apps/sypi/src/runtime/skills.ts";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -55,7 +56,45 @@ const press = async (m: Mounted, name: RegExp) => {
   await m.settle();
 };
 
+/** A session's attach hook: `fire` stands in for the runtime coming up behind a session that started without it. */
+function attachPoint() {
+  const listeners = new Set<() => void>();
+  return {
+    onAttach: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    fire: () => {
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
 describe("skills settings", () => {
+  it("a list the starting runtime refused is read again once the runtime attaches", async () => {
+    let current = unavailableSkills();
+    const attach = attachPoint();
+    // Stands in for the session's source, which always forwards to the runtime attached now.
+    const source = new Proxy(current, {
+      get: (_target, key) => Reflect.get(current, key, current) as unknown,
+    });
+    const m = await mountFeature(
+      skillsFeature({ source, onAttach: attach.onAttach }),
+      ["palette"],
+      {
+        columns: 110,
+      },
+    );
+    unmount = () => m.view.unmount();
+    await m.actions.run(SKILLS_OPEN);
+    await m.settle();
+    expect(m.view.frame()).not.toContain("Review a change");
+    current = inMemorySkills([REVIEW], FILES);
+    attach.fire();
+    await m.settle();
+    expect(m.view.frame()).toContain("Review a change");
+  });
+
   it("lists skills with description, scope and source path", async () => {
     const m = await mount();
     const frame = m.view.frame();

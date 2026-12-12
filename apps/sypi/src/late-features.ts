@@ -100,6 +100,8 @@ export function lateFeatures(deps: {
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
   const bundles = createAppBundleHost(settings, session.mcp);
+  const attached =
+    session.onAttach === undefined ? {} : { onAttach: session.onAttach.bind(session) };
   return [
     ...DEFERRED.map((feature) => {
       if (feature.id === "prompts")
@@ -123,13 +125,12 @@ export function lateFeatures(deps: {
     themeStudioFeature({ catalog }),
     themeSchemeFeature({ catalog }),
     printOnExitFeature(),
-    profilesFeature({
-      settings,
-      home,
-      admin: session.admin,
-      ...(session.onAttach === undefined ? {} : { onAttach: session.onAttach.bind(session) }),
+    profilesFeature({ settings, home, admin: session.admin, ...attached }),
+    grantsFeature({
+      source: session.admin.grants,
+      tools: createToolSwitches(settings),
+      ...attached,
     }),
-    grantsFeature({ source: session.admin.grants, tools: createToolSwitches(settings) }),
     destinationsFeature({ source: session.admin.destinations }),
     pluginCredentialsFeature({ source: session.admin.destinations }),
     pluginEditorFeature({ control }),
@@ -186,6 +187,7 @@ export function lateFeatures(deps: {
     mcpFeature({
       source: session.mcp,
       ...(session.mcpContext === undefined ? {} : { context: session.mcpContext }),
+      ...attached,
     }),
     ...(session.pluginViews === undefined
       ? []
@@ -205,6 +207,7 @@ export function lateFeatures(deps: {
       source: session.skills(() =>
         listSkills(session.status.workspace, skillRoots(config.get().composer.skillRoots)),
       ),
+      ...attached,
     }),
     effortFeature({ source: session.models, once: deps.effortOnce }),
     modelsFeature({
