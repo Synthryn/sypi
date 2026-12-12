@@ -11,7 +11,7 @@ import { Button } from "../../ui/button.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { SectionHeader } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
-import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
+import { ModalSheet, scrollKey, scrolled } from "../modal-sheet.tsx";
 import {
   applyFilter,
   cycle,
@@ -193,6 +193,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
         {filters}
         <div
           ref={body}
+          onScroll={() => scrolled(body.current)}
           className="flex flex-col gap-1 overflow-y-auto"
           style={{ maxHeight: `${Math.max(4, rows - (narrow ? 20 : 16))}rem` }}
         >
