@@ -11,7 +11,8 @@ function launch(dirs, extra = [], env = {}) {
   const args = ["--state-directory", dirs.state, "--workspace", dirs.workspace, ...extra];
   return startPty([NODE, ...NODE_FLAGS, CLIENT, ...args], {
     cwd: ROOT,
-    env: { SYPI_HOME: dirs.home, ...env },
+    // A scratch home must not leave credentials in the OS keychain after it is deleted.
+    env: { SYPI_HOME: dirs.home, SYPI_CREDENTIAL_STORE: "file", ...env },
   });
 }
 
