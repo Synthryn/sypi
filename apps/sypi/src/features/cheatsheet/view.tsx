@@ -6,7 +6,7 @@ import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { actionIconId as actionIcon } from "../../actions/action-icons.ts";
-import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
+import { ModalSheet, scrollKey, scrolled } from "../modal-sheet.tsx";
 import { columns, sections, type Entry, type Section } from "./model.ts";
 
 const CLIP = "overflow-hidden whitespace-nowrap text-ellipsis";
@@ -159,6 +159,7 @@ export function CheatsheetView({
         />
         <div
           ref={body}
+          onScroll={() => scrolled(body.current)}
           className="flex flex-row items-start gap-3 overflow-y-auto"
           style={{ maxHeight: `${room}rem` }}
         >

@@ -60,6 +60,20 @@ describe("shortcut sheet scrolling from the search box", () => {
     expect(m.view.frame()).not.toContain("Action 39");
   });
 
+  it("goes on from where the wheel left the list, not from the last key", async () => {
+    const m = await openSheet();
+    await m.view.user.keyboard("{PageDown}{PageDown}{PageDown}");
+    await m.settle();
+    expect(m.view.frame()).toContain("Action 30");
+    await m.view.user.scroll(m.view.getByText(/Action 30/u), -20);
+    await m.settle();
+    expect(m.view.frame()).toContain("Action 10");
+    await m.view.user.keyboard("{ArrowDown}");
+    await m.settle();
+    expect(m.view.frame()).toContain("Action 15");
+    expect(m.view.frame()).not.toContain("Action 30");
+  });
+
   it("still types into the search box after scrolling", async () => {
     const m = await openSheet();
     await m.view.user.keyboard("{PageDown}");

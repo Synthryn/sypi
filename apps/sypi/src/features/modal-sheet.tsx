@@ -153,10 +153,10 @@ export function ModalSheet({
 }
 
 /**
- * Where each box was last sent, and from which offset. The box reports its offset as of the
- * last drawn frame, so keys pressed before the next one go on from the target instead.
+ * Where each box was last sent by a key. The box reports its offset as of the last accepted
+ * frame, so keys pressed before the next one go on from this target instead.
  */
-const sent = new WeakMap<DirectHandle, { readonly from: number; readonly to: number }>();
+const sent = new WeakMap<DirectHandle, number>();
 
 /** Scrolls `box` for an arrow or page key pressed in a search field; false when the key is not one. */
 export function scrollKey(box: DirectHandle | null, key: string): boolean {
@@ -164,12 +164,16 @@ export function scrollKey(box: DirectHandle | null, key: string): boolean {
   const at = box?.getScroll();
   const rect = box?.getRect();
   if (!box || !at || !rect) return true;
-  const last = sent.get(box);
-  const from = last !== undefined && last.from === at.offset.row ? last.to : at.offset.row;
   const page = Math.max(1, rect.height - 1);
   const step = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : key === "PageDown" ? page : -page;
+  const from = sent.get(box) ?? at.offset.row;
   const to = Math.min(Math.max(0, at.extent.height - rect.height), Math.max(0, from + step));
-  sent.set(box, { from: at.offset.row, to });
+  sent.set(box, to);
   box.scrollTo(to, { smooth: false });
   return true;
+}
+
+/** The box's `onScroll`: its offset is current again, whatever moved it (keys, wheel, a reveal). */
+export function scrolled(box: DirectHandle | null): void {
+  if (box) sent.delete(box);
 }
