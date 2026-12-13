@@ -205,6 +205,7 @@ it("a pinned catalog package installs live without network, refuses changed byte
 
     // Every official archive the catalog pins must be reviewable by the host, not only goal.
     expect(readBundledPackageCatalog().packages.length).toBeGreaterThan(0);
+    const starts: Record<string, string | undefined> = {};
     for (const pinned of readBundledPackageCatalog().packages) {
       const archive = resolve(".cache", "catalog", `sypi-${pinned.id}-${pinned.version}.tgz`);
       const { platforms } = JSON.parse(
@@ -223,7 +224,21 @@ it("a pinned catalog package installs live without network, refuses changed byte
           ? "reviewed"
           : "review refused: invalid plugin: unsupported-platform",
       );
+      // Review only reads the archive; these once failed only when the host started them.
+      if (outcome === "reviewed" && ["secrets", "computer"].includes(pinned.id)) {
+        const started = await plugins.approvePlugin(
+          (await plugins.reviewPlugin(archive, pinned.artifactSha256)).reviewId,
+        );
+        starts[pinned.id] = started.packages.find(
+          ({ binding }) => binding.manifest.identity.id === pinned.id,
+        )?.state;
+      }
     }
+    expect(starts).toEqual(
+      hostPlatform.startsWith("darwin-")
+        ? { secrets: "active", computer: "active" }
+        : { secrets: "active" },
+    );
   } finally {
     await client.close();
     await app.waitForActiveDispatches();
