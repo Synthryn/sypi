@@ -125,6 +125,8 @@ const guard = async (work: () => Promise<void>): Promise<ControlResult> => {
 export interface ExtensionsOptions {
   readonly checkout: Checkout | undefined;
   readonly policy: () => ExtensionPolicy;
+  /** Whether the person skips approval for delegation tools; read on each request. */
+  readonly autoApprove?: () => boolean;
   /** Called after an install, enable, disable or removal went through. */
   readonly refresh?: () => Promise<void>;
 }

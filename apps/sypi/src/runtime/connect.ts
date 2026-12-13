@@ -91,6 +91,10 @@ export async function connectRuntime(
       peer,
       sessionId: () => session.snapshot?.projection.identity.sessionId ?? "",
       changed: () => session.snapshot !== undefined && feed(session.snapshot),
+      autoApprove: extensions?.autoApprove,
+      delegationPin: extensions?.checkout?.catalog.packages.find(
+        ({ id, provenance }) => id === "subagents" && provenance === "official",
+      ),
     });
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
     let pending: PrivateRuntimeApproval | undefined;

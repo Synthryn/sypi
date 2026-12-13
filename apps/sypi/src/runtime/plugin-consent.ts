@@ -3,6 +3,7 @@ import type {
   PluginApproval,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import type { CatalogEntry } from "../../../../packages/runtime/src/plugins/catalog.ts";
 import { changePreview } from "../../../../packages/runtime/src/service/approval-preview.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { isRecord } from "../config/files.ts";
@@ -26,6 +27,36 @@ const parseEffect = (operation: string): unknown => {
 const everyCall = (approval: PluginApproval): boolean => {
   const effect = parseEffect(approval.operation);
   return isRecord(effect) && effect["everyCall"] === true;
+};
+
+const DELEGATION_TOOLS: Record<string, true> = {
+  "delegate-tool": true,
+  "agent-message": true,
+  "agent-revive": true,
+  "agent-collect": true,
+};
+
+/**
+ * The subagents package's tools that spawn, message or read children. Matched by the catalog's
+ * pinned official package (origin, id and archive digest), tool and capability. `delegate-apply` (merges into the person's files) and every-call
+ * tools are never included.
+ */
+const delegationAutoApproved = (
+  approval: PluginApproval,
+  pinned: CatalogEntry | undefined,
+): boolean => {
+  const { origin, packageId, digest, capability, targetId } = approval.selector;
+  // The selector's digest is the archive hash the runtime verified at install, so only the
+  // catalog's pinned archive matches it; the origin and id the package declares are not trusted alone.
+  return (
+    pinned !== undefined &&
+    capability === "tool.invoke" &&
+    origin === pinned.origin &&
+    digest === pinned.artifactSha256 &&
+    packageId === pinned.id &&
+    DELEGATION_TOOLS[targetId] === true &&
+    !everyCall(approval)
+  );
 };
 
 /** The lines of what an effect asks to do: a tool call's arguments, else its flat fields. */
@@ -119,6 +150,10 @@ export function createPluginConsent(deps: {
   readonly sessionId: () => string;
   /** The held requests changed: read `waiting` again. */
   readonly changed: () => void;
+  /** Whether delegation tools skip the dock; read on each request. */
+  readonly autoApprove?: (() => boolean) | undefined;
+  /** The catalog entry of the official subagents package; without it nothing is skipped. */
+  readonly delegationPin?: CatalogEntry | undefined;
 }) {
   const { connection, peer, sessionId, changed } = deps;
   const held = new Map<string, PluginApproval>();
@@ -145,6 +180,10 @@ export function createPluginConsent(deps: {
     }
   };
   const stop = peer.onPluginApproval((approval) => {
+    if (deps.autoApprove?.() === true && delegationAutoApproved(approval, deps.delegationPin)) {
+      void allowOnce(approval);
+      return;
+    }
     if (!everyCall(approval) && granted.has(grantKey(sessionId(), approval))) {
       void allowOnce(approval);
       return;

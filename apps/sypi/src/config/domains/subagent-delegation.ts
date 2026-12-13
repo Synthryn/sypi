@@ -166,6 +166,14 @@ export const subagentsDelegation = choiceSetting({
   ui: ui("Pool", "Delegation"),
 });
 
+export const subagentsAutoApprove = boolSetting({
+  id: "subagents.autoApprove",
+  default: false,
+  description:
+    "Skip the approval prompt when the model delegates, messages, revives or collects agents (delegate-tool, agent-message, agent-revive, agent-collect). Each helper is model-billed. Applying a helper's changes (delegate-apply) and anything that asks on every call still ask. Agents' own file, command and MCP approvals still ask. Read on each request, so turning it off prompts again at once; an \"allow for the session\" answer already given lasts until that session ends.",
+  ui: ui("Pool", "Skip approval for delegation"),
+});
+
 export const SUBAGENT_DELEGATION_SETTINGS = [
   subagentsRolesDirs,
   subagentsAllowedModels,
@@ -179,6 +187,7 @@ export const SUBAGENT_DELEGATION_SETTINGS = [
   subagentsDirectorMode,
   subagentsStructured,
   subagentsDelegation,
+  subagentsAutoApprove,
 ] as const;
 
 export interface DelegationConfig {
@@ -194,6 +203,7 @@ export interface DelegationConfig {
   readonly directorMode: boolean;
   readonly structured: boolean;
   readonly delegation: "low" | "balanced" | "high";
+  readonly autoApprove: boolean;
 }
 
 export function delegationConfig(
@@ -212,5 +222,6 @@ export function delegationConfig(
     directorMode: get(subagentsDirectorMode),
     structured: get(subagentsStructured),
     delegation: get(subagentsDelegation),
+    autoApprove: get(subagentsAutoApprove),
   };
 }

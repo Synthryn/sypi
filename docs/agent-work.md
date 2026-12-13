@@ -193,6 +193,11 @@ with their own roles (a role is a model, instructions, tools and limits you bind
 - **Director mode.** `subagents.directorMode` (off) adds a paragraph to the delegate tool's description that tells
   the model to coordinate: assign work with `detached` delegation, steer with `agent-message`, gather with
   `agent-collect`, and do the small work itself. It changes the model's instructions only; every limit above still applies.
+- **Skip approval.** `subagents.autoApprove` (off) answers the tool approval for `delegate-tool`, `agent-message`,
+  `agent-revive` and `agent-collect` without asking; each helper is model-billed. `delegate-apply` and any tool that
+  asks on every call always ask, and an agent's own file, command and MCP approvals still surface. It is read on every
+  request, so turning it off asks again at once; an "allow for the session" answer already given lasts until the
+  session ends.
 - **Role files.** Markdown files with a `---` header in `.sypi/agents`, the `agents` folder of the SyPi home and
   `subagents.rolesDirs` add roles that narrow a profile role's tools; they never widen it.
 - **Isolated commands and copy method.** `subagents.isolatedCommands` (`deny` by default) set to `ask` lets an isolated

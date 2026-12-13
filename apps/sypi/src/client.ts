@@ -45,6 +45,7 @@ import { createComposerFeature } from "./features/composer/index.ts";
 import { withPlanRole } from "./features/plan-mode/role.ts";
 import { composerSendChain } from "./features/composer/send-chain.ts";
 import { catalogSource, followRuntimePolicy } from "./runtime/policy.ts";
+import { extensionOptions } from "./runtime/extension-options.ts";
 import { createHarIntake, harFeature } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
 import { createImageIntake, imagesFeature, localImageSource } from "./features/images/index.tsx";
@@ -124,13 +125,7 @@ async function main(): Promise<void> {
       client,
       config.runtime.toolHeartbeatMs,
       config.runtime.access,
-      {
-        // Read when an action runs, so a changed setting applies without reconnecting.
-        policy: () => {
-          const { enableScope, settleMode, purgeOnRemove } = configStore.get().extensions;
-          return { enableScope, settleMode, purgeOnRemove };
-        },
-      },
+      extensionOptions(configStore),
       (entry) => systemEntryText(configStore.get().session, entry),
     );
   // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.

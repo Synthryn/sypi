@@ -70,6 +70,7 @@ The portable panel reports current invocation status and results. The host queue
 - `agent-revive` (`agent`, optional `text`): resume a finished or stopped agent from its saved transcript, on its original role and grants, as a new run with a new id. Needs `subagents.revive` (default on); only the person or the model asks, never automatically. Isolated agents cannot be revived.
 - `agent-collect` (`agents`, `wait`): the state and, once finished, the result of named agents; results are untrusted context.
 - `subagents.directorMode` (off) adds coordination guidance to the `delegate-tool` description.
+- `subagents.autoApprove` (off) skips the tool approval for `delegate-tool`, `agent-message`, `agent-revive` and `agent-collect`; each helper is model-billed. `delegate-apply` and any tool that asks on every call always ask.
 
 ## Focused tests
 
