@@ -138,8 +138,10 @@ export async function handleRuntimeRequest(
       return response(call, { status: behavior === "stop" ? "stopped" : "continuing" });
     }
     case "client.runtime.policy.set": {
+      // Parsed strings can be slices of the request text, and this policy is kept: one kept slice
+      // would hold the whole frame (1.2 MB with 40 plugins). The clone's strings are its own.
       const params = objectParamsWithOptional(
-        call.params,
+        structuredClone(call.params),
         ["resumeJitterSeconds", "redaction"],
         [
           "childFallbacks",

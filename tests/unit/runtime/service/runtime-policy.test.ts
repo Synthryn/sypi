@@ -1,5 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { notification } from "../../../helpers/service-provider-rpc.ts";
@@ -155,7 +157,7 @@ async function start() {
     const transcript = (await peer.openWorkspace()).runtime.transcript;
     return transcript.filter((entry) => entry.kind === "assistant").at(-1)?.content ?? "";
   }
-  return { call, another, say, send, profileId, sessionId, peer, workspace };
+  return { call, another, say, send, profileId, sessionId, peer, workspace, client };
 }
 
 const modelWritesEntry = (value: string): ControlObject => ({
@@ -931,4 +933,79 @@ it("lists a session its own connection did not mark private, whatever another wi
   const found = await run.call("client.address.read", { address: "@session?query=plan" });
   expect(JSON.stringify(found)).toContain(run.sessionId);
   await privateWindow.close();
+});
+
+const densityEntry = (value: string, extra: ControlObject = {}): ControlObject => ({
+  id: "ui.density",
+  type: "enum",
+  description: "Row spacing.",
+  options: ["roomy", "tight"],
+  value,
+  ...extra,
+});
+
+it("answers from the catalog a later policy sent, never from the one it replaced", async () => {
+  const run = await start();
+  const read = async () =>
+    JSON.stringify(await run.call("client.address.read", { address: "@settings/ui.density" }));
+  await run.call(
+    "client.runtime.policy.set",
+    policy({ addresses: { modelWrites: false, ...wholeCatalog(densityEntry("roomy")) } }),
+  );
+  expect(await read()).toContain("ui.density = roomy");
+  await run.call(
+    "client.runtime.policy.set",
+    policy({
+      addresses: {
+        modelWrites: false,
+        settingCatalog: {
+          revision: "r2",
+          entries: [densityEntry("tight", { description: "Gaps." })],
+        },
+      },
+    }),
+  );
+  const replaced = await read();
+  expect(replaced).toContain("ui.density = tight");
+  expect(replaced).toContain("Gaps.");
+  expect(replaced).not.toContain("Row spacing.");
+});
+
+// A kept piece of a parsed frame can hold the whole frame text: with 40 plugins, 1.2 MB a window.
+it("keeps the catalog a policy sent without holding the frame it came in", async () => {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const run = await start();
+  const body = policy({
+    addresses: {
+      modelWrites: false,
+      ...wholeCatalog({
+        id: "ui.density",
+        type: "enum",
+        description: "Row spacing between transcript entries.",
+        options: ["roomy", "tight"],
+        value: "roomy",
+      }),
+    },
+  });
+  const used = () => {
+    collect();
+    return process.memoryUsage().heapUsed;
+  };
+  await run.call("client.runtime.policy.set", body);
+  const before = used();
+  // The same policy in a frame padded by a 900 KB request ID, which the runtime only echoes.
+  // Only the status is kept: the reply echoes the ID.
+  const status = Object.keys(
+    parseRpcEnvelope(
+      await run.client.sendFrame(
+        encodeRpcRequest("client.runtime.policy.set", `padded-${"x".repeat(900_000)}`, body),
+      ),
+    ),
+  );
+  expect(status).toContain("result");
+  expect(
+    JSON.stringify(await run.call("client.address.read", { address: "@settings/ui.density" })),
+  ).toContain("ui.density = roomy");
+  expect(used() - before).toBeLessThan(400_000);
 });
