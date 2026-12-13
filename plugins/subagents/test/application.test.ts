@@ -686,7 +686,7 @@ it("managed delegate runs only the chosen child and records its handoff for the 
         packageId: "subagents",
         mode: "drain",
       }),
-    ).toMatchObject({ status: "removed" });
+    ).toEqual({ status: "removed", remaining: [] });
   } finally {
     await f.close();
   }

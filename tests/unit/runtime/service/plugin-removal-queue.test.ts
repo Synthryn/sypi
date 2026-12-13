@@ -223,7 +223,7 @@ it.each([
       const removal = fixture.management.remove("fixture", "route", mode, true);
       expect(fixture.dispatcher.discover("profile")).toEqual([]);
       if (mode === "drain") release();
-      expect(await removal).toMatchObject({ status: "removed" });
+      expect(await removal).toEqual({ status: "removed", remaining: [] });
       const after = await rpc("client.queue.snapshot");
       const rows = after["rows"];
       if (!Array.isArray(rows)) throw new Error("queue rows missing");
