@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 import type {
@@ -25,15 +25,34 @@ const MAX_PENDING_STDIN_BYTES = 131072;
 const bootstrap = new URL("./worker-bootstrap.ts", import.meta.url);
 const node = realpathSync(process.execPath);
 
-/** Whether `pgid` still has a member that can run; a zombie-only group (EPERM on macOS) has none. */
+/** Whether `pgid` still has a member that can run; a zombie-only group has none. */
 const groupLive = (pgid: number): boolean => {
   try {
     process.kill(-pgid, 0);
-    return true;
   } catch {
+    // macOS refuses a signal to a zombie-only group with EPERM.
     return false;
   }
+  // Linux signals a zombie-only group successfully, so its members' states decide.
+  return process.platform !== "linux" || linuxGroupRuns(pgid);
 };
+/** Whether a process in group `pgid` is neither a zombie nor dead, read from /proc. */
+const linuxGroupRuns = (pgid: number): boolean => {
+  for (const name of readdirSync("/proc")) {
+    if (!/^\d+$/u.test(name)) continue;
+    let stat: string;
+    try {
+      stat = readFileSync(`/proc/${name}/stat`, "utf8");
+    } catch {
+      continue; // Exited since the listing.
+    }
+    // "pid (comm) state ppid pgrp ...": comm may hold spaces and parentheses.
+    const [state, , pgrp] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    if (Number(pgrp) === pgid && state !== "Z" && state !== "X") return true;
+  }
+  return false;
+};
+
 const signalGroup = (pgid: number, signal: NodeJS.Signals): boolean => {
   try {
     process.kill(-pgid, signal);
@@ -147,11 +166,15 @@ function startThread(
     const deadline = Date.now() + settings.cleanupBudgetMs;
     const left = () => Math.max(0, deadline - Date.now());
     const grace = Math.min(settings.terminationGraceMs, settings.cleanupBudgetMs);
-    // Children signalled while the thread lives are reaped by it; after it ends they stay zombies
+    // Children that end while the thread lives are reaped by it; after it ends they stay zombies
     // until the runtime exits.
     for (const pgid of children.keys()) if (signalGroup(pgid, "SIGTERM")) signalSent ??= "SIGTERM";
     const graced = await Promise.race([exited.then(() => true), delay(grace, false)]);
     if (!graced) {
+      // Killed first, so a thread that is not stuck reaps them before it is ended.
+      for (const pgid of children.keys()) if (signalGroup(pgid, "SIGKILL")) signalSent = "SIGKILL";
+      const reapBy = Date.now() + Math.min(settings.terminationGraceMs, left());
+      while (children.size > 0 && Date.now() < reapBy) await delay(10);
       signalSent = "SIGKILL";
       void worker.terminate();
     }

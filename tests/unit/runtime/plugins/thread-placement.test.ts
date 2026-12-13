@@ -200,9 +200,37 @@ it("a child that ignores SIGTERM is killed with its group once the grace runs ou
   const pid = Number(await line(/child:(\d+)/));
   const result = await session.stop();
   expect(result.cleanup).toMatchObject({ status: "complete", signalSent: "SIGKILL" });
-  // Killed after the thread ended, the child stays an unreaped zombie (accepted while threads are
-  // opt-in): its group is left with no member that can run, which on macOS reads as EPERM.
-  expect(() => process.kill(-pid, 0)).toThrow(/ESRCH|EPERM/);
+  // Killed while the thread still ran, the child was reaped by it: no zombie is left behind.
+  expect(() => process.kill(-pid, 0)).toThrow(/ESRCH/);
+});
+
+/** Whether `pid` can no longer run: gone, or a zombie (EPERM to its group on macOS, Z on Linux). */
+const cannotRun = (pid: number): boolean => {
+  try {
+    process.kill(-pid, 0);
+  } catch {
+    return true;
+  }
+  return process.platform === "linux" && /\) Z /u.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+};
+
+it("a stuck thread's SIGTERM-ignoring child is killed and cleanup completes within the budget", async () => {
+  const { session, line } = plugin(`
+    import { spawn } from "node:child_process";
+    const child = spawn("sh", ["-c", 'trap "" TERM; echo up; while :; do sleep 1; done'], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    child.stdout.once("data", () => process.stdout.write("child:" + child.pid + "\\n"));
+    // Never yields again, so the thread cannot reap the child.
+    process.on("SIGTERM", () => { for (;;) {} });
+    setInterval(() => {}, 1000);
+  `);
+  const pid = Number(await line(/child:(\d+)/));
+  const started = Date.now();
+  const result = await session.stop();
+  expect(result.cleanup).toMatchObject({ status: "complete", signalSent: "SIGKILL" });
+  expect(Date.now() - started).toBeLessThan(1000);
+  expect(cannotRun(pid)).toBe(true);
 });
 
 it("after a runtime crash the next runtime's census reaps a registered child", async () => {
