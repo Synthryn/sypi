@@ -343,8 +343,10 @@ export default [
       });
       await t.step("Ctrl+E toggles the last card", async () => {
         await app.press("Ctrl+E");
-        await app.expectStable(undefined, { ms: 300 });
+        await app.waitGone("exit 0");
         await app.waitFor(/bash \S*\/bin\/echo/u);
+        await app.press("Ctrl+E");
+        await app.waitFor("exit 0");
       });
     },
   },
