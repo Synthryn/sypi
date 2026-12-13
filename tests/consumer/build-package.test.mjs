@@ -5,6 +5,7 @@ import fs, {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -267,6 +268,15 @@ void test("private pack admits a profile from its runtime closure", async () => 
     });
     assert.ok(existsSync(join(packageRoot, "dist/apps/sypi/src/main.js")));
     assert.ok(existsSync(join(packageRoot, "dist/packages/client/src/session.js")));
+    // V8 keeps a whole script source two bytes per character once it holds one character past
+    // U+00FF, so every bundled client script stays within Latin-1.
+    const client = join(packageRoot, "dist/apps/sypi/src");
+    const wide = readdirSync(client, { recursive: true, encoding: "utf8" }).filter(
+      (file) =>
+        file.endsWith(".js") &&
+        /[^\p{ASCII}\u0080-\u00ff]/u.test(readFileSync(join(client, file), "utf8")),
+    );
+    assert.deepEqual(wide, [], "client scripts holding characters past U+00FF");
 
     const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
     assert.deepEqual(

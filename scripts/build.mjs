@@ -93,6 +93,9 @@ async function bundleClient() {
   await bundle.write({
     dir: out,
     format: "esm",
+    // Escaped strings and no doc comments keep each script one byte per character in V8, ~3 MB less.
+    charset: "ascii",
+    comments: { jsdoc: false },
     sourcemap: true,
     entryFileNames: "[name].js",
     chunkFileNames: "chunks/[name]-[hash].js",
