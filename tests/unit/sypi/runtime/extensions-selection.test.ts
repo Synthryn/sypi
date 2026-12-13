@@ -99,6 +99,7 @@ async function world() {
     sessionId: () => "",
     live: () => undefined,
     client: { withdraw: () => undefined },
+    reread: async () => {},
   });
   /** A message sent as the composer sends it; resolves once the reply landed. */
   const send = async () => {

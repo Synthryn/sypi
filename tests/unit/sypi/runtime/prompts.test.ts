@@ -82,7 +82,11 @@ async function open(
     await connection.close();
     await application.close();
   };
-  return { connection, peer: createRemoteProfilePeer(connection), close };
+  const endpoint = {
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  };
+  return { connection, peer: createRemoteProfilePeer(connection), close, endpoint };
 }
 
 it("a session with its own model sends after its profile's default model went away", async () => {
@@ -119,6 +123,7 @@ it("a session with its own model sends after its profile's default model went aw
     sessionId: () => "s",
     live: (turn) => shown.push(`+${turn.submissionId}:${turn.user}`),
     client: { withdraw: (_session, id) => shown.push(`-${id.replace(/^user-/u, "")}`) },
+    reread: async () => {},
   });
   const shown: string[] = [];
   const done = notification(second.connection, "runtime.session.terminal");
@@ -137,4 +142,55 @@ it("a session with its own model sends after its profile's default model went aw
   expect(refused.ok).toBe(false);
   const id = shown[0]?.slice(1).split(":")[0];
   expect(shown).toEqual([`+${id}:lost`, `-${id}`]);
+}, 60000);
+
+it("a send after another window switched the profile says so and names the profile", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prompts-")));
+  mkdirSync(join(root, "workspace"));
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const requests: string[] = [];
+  const first = await open(root, binding("a", "model", requests), []);
+  cleanups.push(first.close);
+  const opened = await first.peer.openWorkspace();
+  let profileId = opened.runtime.profile.id;
+  await first.peer.loadDraft(profileId);
+
+  // A second window on the same runtime makes and selects another profile.
+  const other = await connectPrivateLocalService({
+    ...first.endpoint,
+    clientInstanceId: "other-window",
+  });
+  cleanups.push(() => other.close());
+  const otherPeer = createRemoteProfilePeer(other);
+  await otherPeer.openWorkspace();
+  const created = await otherPeer.createProfile("Review");
+  if (created.status !== "created") throw new Error(created.error);
+  await otherPeer.selectProfile(created.profile.id);
+
+  const shown: string[] = [];
+  const control = promptControl({
+    connection: first.connection,
+    peer: first.peer,
+    profileId: () => profileId,
+    sessionId: () => "s",
+    live: (turn) => shown.push(`+${turn.submissionId}:${turn.user}`),
+    client: { withdraw: (_session, id) => shown.push(`-${id.replace(/^user-/u, "")}`) },
+    reread: async () => {
+      profileId = (await first.peer.openWorkspace()).runtime.profile.id;
+    },
+  });
+  expect(await control.send("stale")).toEqual({
+    ok: false,
+    reason:
+      "Another SyPi window switched this workspace to Review; your message wasn't sent. Use /profile to choose one.",
+  });
+  // Both profiles use one model, so the send retried once under a fresh token; no bubble stays.
+  const ids = shown
+    .filter((line) => line.startsWith("+"))
+    .map((line) => line.slice(1, -":stale".length));
+  expect(ids.length).toBeGreaterThan(0);
+  expect(shown).toEqual(ids.flatMap((id) => [`+${id}:stale`, `-${id}`]));
+  expect(profileId).toBe(created.profile.id);
+  expect(requests).toEqual([]);
 }, 60000);

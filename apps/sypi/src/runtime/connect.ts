@@ -249,6 +249,7 @@ export async function connectRuntime(
         sessionId: () => session.snapshot?.projection.identity.sessionId ?? "",
         live: (turn) => adapter.live(turn),
         client,
+        reread: resync,
       }),
       async stop(): Promise<ControlResult> {
         try {

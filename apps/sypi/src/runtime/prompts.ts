@@ -23,6 +23,8 @@ export interface PromptDeps {
   readonly live: (turn: LiveTurn) => void;
   /** Takes back a message the runtime then did not take. */
   readonly client: Pick<ClientStore, "withdraw">;
+  /** Reads the workspace again, so `profileId` and the header show what the runtime serves now. */
+  readonly reread: () => Promise<void>;
 }
 
 /** Sends to whichever session the runtime serves at the moment of the call. */
@@ -108,6 +110,18 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
         }
         if (status !== "admitted") {
           unsend();
+          if (status === "conflict") {
+            // Another window may have switched the runtime's one session to another profile.
+            await deps.reread();
+            const now = deps.profileId();
+            if (now !== undefined && now !== profileId) {
+              const label = peer.listProfiles().find((profile) => profile.id === now)?.label ?? now;
+              return {
+                ok: false,
+                reason: `Another SyPi window switched this workspace to ${label}; your message wasn't sent. Use /profile to choose one.`,
+              };
+            }
+          }
           return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
         }
         return { ok: true };
