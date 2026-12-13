@@ -11,6 +11,9 @@ import { Chip } from "../ui/surfaces.tsx";
 import { GemMark } from "./gem-mark.tsx";
 import { PanelsButton } from "./sidebars.tsx";
 
+// Indexed by the page padding; literals, because the build collects the stylesheet from them.
+const HEADER_PAD = ["pl-0 pr-0", "pl-2 pr-0", "pl-4 pr-2", "pl-6 pr-4", "pl-8 pr-6"] as const;
+
 /**
  * The header: the mark and the title at the left, the session and model as chips and the menu,
  * panels and settings icon buttons at the right, every part centred on one line. Three rows tall
@@ -41,7 +44,7 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
   const title = `${theme.typography.body} ${theme.typography.strong}`;
   return (
     <div
-      className={`flex flex-row items-center shrink-0 ${gap(1)} pl-${metrics.page * 2} pr-${Math.max(0, metrics.page - 1) * 2}`}
+      className={`flex flex-row items-center shrink-0 ${gap(1)} ${HEADER_PAD[metrics.page]}`}
       style={{ minHeight: `${metrics.headerRows}rem` }}
     >
       {config.header.showMark && (

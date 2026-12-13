@@ -51,19 +51,21 @@ export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory 
   const sytuiDirectory = dirname(fileURLToPath(import.meta.resolve("sytui")));
   // The default layout's numbers and a control's minimum width (wide window and phone) are part
   // of the first frame but not of any string literal.
-  const classes = [
-    ...new Set([
-      ...classesIn(clientDirectory),
-      ...classesIn(sytuiDirectory),
-      ...shell.layoutClasses(
-        config.layout,
-        config.ask.minRows,
-        config.ask.maxRows,
-        config.pluginViews.maxRows,
-      ),
-      ...[200, 1].map((columns) => `min-w-[${metricsFor(config, columns, 60).minColumns}ch]`),
-    ]),
-  ];
+  const found = new Set([
+    ...classesIn(clientDirectory),
+    ...classesIn(sytuiDirectory),
+    ...shell.layoutClasses(
+      config.layout,
+      config.ask.minRows,
+      config.ask.maxRows,
+      config.pluginViews.maxRows,
+    ),
+    ...[200, 1].map((columns) => `min-w-[${metricsFor(config, columns, 60).minColumns}ch]`),
+  ]);
+  // A rounded fill draws its caps and corners in its own colour (ui/rounded.tsx): `bg-x` or
+  // `border-x` becomes `text-x`.
+  const tones = [...found].flatMap((word) => /^(?:bg|border)-(.+)$/u.exec(word)?.slice(1) ?? []);
+  const classes = [...new Set([...found, ...tones.map((tone) => `text-${tone}`)])];
   const out = join(clientDirectory, "tailwind");
   mkdirSync(out, { recursive: true });
   const theme = buildCatalog(builtinThemes()).get(DEFAULT_THEME_ID);
