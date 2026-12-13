@@ -32,6 +32,7 @@ import {
   processPlacement,
 } from "./placement.ts";
 import { performance } from "node:perf_hooks";
+import { AwakeClock } from "./awake-clock.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { realpath, mkdir } from "node:fs/promises";
@@ -133,6 +134,8 @@ export class ProcessPluginHost {
   private readonly leases = new Map<string, GenerationLease>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private timerDelay = QUIET_TICK_MS;
+  /** The host's own time: deadlines, receipts, pings and idle windows leave runtime freezes out. */
+  private readonly clock = new AwakeClock();
   private ended = false;
   private stopping: Promise<OwnedCommandResult> | undefined;
   private shutdownSent = false;
@@ -231,17 +234,13 @@ export class ProcessPluginHost {
     reviewed: readonly ContributionDescriptor[] | undefined,
   ): Launch {
     const { input } = this;
-    const model = new PluginHostStateModel(
-      input.ledger,
-      input.instance,
-      Math.floor(performance.now()),
-    );
-    const core = new HostCore(input, model, {
+    const model = new PluginHostStateModel(input.ledger, input.instance, this.clock.now());
+    const core = new HostCore(input, model, this.clock, {
       fail: (error) => this.fail(error),
       settle: () => this.settle(),
       write: (frame, responseMethod) => this.write(frame, responseMethod),
-      retainOccurrence: (key, id, deadline, subscriptionId) =>
-        this.retainOccurrence(key, id, deadline, subscriptionId),
+      retainOccurrence: (key, id, remainingMs, subscriptionId) =>
+        this.retainOccurrence(key, id, remainingMs, subscriptionId),
       closeOccurrence: (key) => this.closeOccurrence(key),
       closeFinishedOccurrence: (key) => this.closeFinishedOccurrence(key),
       callback: (method, params) => this.callback(method, params),
@@ -276,11 +275,11 @@ export class ProcessPluginHost {
         onStdout: (chunk) => receiveFrames(core, chunk),
       });
     } catch (error) {
-      model.fail(Math.floor(performance.now()));
+      model.fail(this.clock.now());
       this.retire(model);
       throw error;
     }
-    this.lastBusy = Math.floor(performance.now());
+    this.lastBusy = this.clock.now();
     void session.exited.then(() => this.fail(new Error("plugin exited")));
     void session.completed.then((result) => {
       const stopped =
@@ -341,7 +340,7 @@ export class ProcessPluginHost {
   }
   private tick(): void {
     try {
-      const now = Math.floor(performance.now());
+      const now = this.clock.now();
       for (const [invocation, occurrence] of this.core.occurrences) {
         if (now < occurrence.deadline) continue;
         this.closeOccurrence(invocation);
@@ -404,15 +403,14 @@ export class ProcessPluginHost {
   channelOccurrence(ms: number): string | undefined {
     if (this.core.failed || this.core.fenced || !this.input.effects || !this.input.captureChannel)
       return undefined;
-    const deadline = performance.now() + ms;
-    const id = this.input.effects.issue(this.input.captureChannel(deadline));
+    const id = this.input.effects.issue(this.input.captureChannel(performance.now() + ms));
     this.wake();
-    this.core.occurrences.set(`channel:${id}`, { id, deadline });
+    this.core.occurrences.set(`channel:${id}`, { id, deadline: this.clock.now() + ms });
     return id;
   }
   private send(request: PluginHostRequest): void {
     this.wake();
-    const outgoing = this.model.markSent(request.id, Math.floor(performance.now()));
+    const outgoing = this.model.markSent(request.id, this.clock.now());
     this.core.correlations.set(outgoing.id, outgoing.method);
     this.write(outgoing);
   }
@@ -448,14 +446,14 @@ export class ProcessPluginHost {
   private retainOccurrence(
     key: string,
     id: string,
-    deadline: number,
+    remainingMs: number,
     subscriptionId?: string,
   ): void {
     const lease = this.input.generations?.acquire(this.input.instance.generation, "resource", key);
     this.wake();
     this.core.occurrences.set(key, {
       id,
-      deadline,
+      deadline: this.clock.now() + remainingMs,
       ...(lease ? { lease } : {}),
       ...(subscriptionId ? { subscriptionId } : {}),
     });
@@ -479,7 +477,7 @@ export class ProcessPluginHost {
     const request = this.model.callback(
       method,
       params,
-      Math.floor(performance.now()),
+      this.clock.now(),
       method === "plugin.observe.cancel" ? 65536 : 65536 - this.pendingNormalBytes,
     );
     const waiter = deferred<PluginHostSuccess["result"]>();
@@ -562,7 +560,7 @@ export class ProcessPluginHost {
           sessionId: scope.sessionId,
         },
       });
-      this.retainOccurrence(invocationId, occurrenceId, deadline);
+      this.retainOccurrence(invocationId, occurrenceId, remainingMs);
     }
     let request: PluginHostRequest;
     try {
@@ -580,7 +578,7 @@ export class ProcessPluginHost {
         validators,
         remainingMs,
         invocationId,
-        Math.floor(performance.now()),
+        this.clock.now(),
         occurrenceId,
         () => {
           // Validators can reenter; sample wire and byte capacity only after validation.
@@ -605,7 +603,7 @@ export class ProcessPluginHost {
     return waiter.promise;
   }
   cancel(invocationId: string, scope: PluginHostScope): void {
-    const request = this.model.cancel(invocationId, scope, "user", Math.floor(performance.now()));
+    const request = this.model.cancel(invocationId, scope, "user", this.clock.now());
     this.closeOccurrence(invocationId);
     if (request) this.send(request);
     this.settle();
@@ -640,7 +638,7 @@ export class ProcessPluginHost {
     this.input.events?.closeConnection(this.input.instance.instanceId, "disposed");
     for (const callback of this.core.callbacks.values()) callback.reject(error);
     this.core.callbacks.clear();
-    this.model.fail(Math.floor(performance.now()));
+    this.model.fail(this.clock.now());
     this.input.effects?.closeInstance(this.input.instance.instanceId);
     for (const key of this.core.occurrences.keys()) this.closeOccurrence(key);
     this.input.events?.lifecycle(this.input.instance, "deactivated");
@@ -696,14 +694,14 @@ export class ProcessPluginHost {
       return this.stopping;
     }
     this.input.events?.closeConnection(this.input.instance.instanceId, "disabled");
-    this.model.drain(reason, Math.floor(performance.now()));
+    this.model.drain(reason, this.clock.now());
     this.input.events?.lifecycle(this.input.instance, "deactivated");
     this.stopping = (async () => {
       if (reason === "drained") {
         await Promise.all([...this.waiters.values()].map((waiter) => waiter.promise));
         if (this.core.failed) return this.session.stop();
       } else {
-        this.model.fail(Math.floor(performance.now()));
+        this.model.fail(this.clock.now());
         this.settle();
       }
       this.input.effects?.closeInstance(this.input.instance.instanceId);
@@ -714,7 +712,7 @@ export class ProcessPluginHost {
   }
   /** Asks the package to stop, then makes sure its process tree is gone. */
   private async exitProcess(reason: "drained" | "failed"): Promise<OwnedCommandResult> {
-    const request = this.model.shutdown(reason, Math.floor(performance.now()));
+    const request = this.model.shutdown(reason, this.clock.now());
     this.send(request);
     this.shutdownSent = true;
     const timeout = deferred<void>();
@@ -740,7 +738,7 @@ export class ProcessPluginHost {
   private park(): void {
     if (this.asleep() || this.ended || this.closing || this.live.core.fenced) return;
     if (this.live.core.failed || this.busy()) return;
-    this.model.drain("drained", Math.floor(performance.now()));
+    this.model.drain("drained", this.clock.now());
     this.parking = deferred<void>();
     this.live.core.parking = true;
     clearTimeout(this.timer);

@@ -49,7 +49,12 @@ export async function observeEvent(
           }
         : {}),
     });
-    host.ops.retainOccurrence(params.observationId, occurrenceId, deadline, params.subscriptionId);
+    host.ops.retainOccurrence(
+      params.observationId,
+      occurrenceId,
+      params.remainingMs,
+      params.subscriptionId,
+    );
     const occurrence = host.occurrences.get(params.observationId);
     if (occurrence) occurrence.event = structuredClone(params.event);
     const capturedId = occurrenceId;
@@ -119,7 +124,7 @@ export async function viewAction(
       },
       purpose: "client-action",
     });
-    host.ops.retainOccurrence(params.invocationId, occurrenceId, deadline);
+    host.ops.retainOccurrence(params.invocationId, occurrenceId, params.remainingMs);
     const result = await host.ops.callback("plugin.view.action", {
       ...params,
       occurrenceId,

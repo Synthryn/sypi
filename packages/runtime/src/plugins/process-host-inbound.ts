@@ -1,6 +1,5 @@
 import type { HostCore } from "./process-host-state.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
-import { performance } from "node:perf_hooks";
 import { answerHostRequest } from "./process-host-requests.ts";
 import type { PluginHostRequest } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ChannelFrame } from "./channels.ts";
@@ -23,7 +22,7 @@ export function receiveFrames(host: HostCore, bytes: Uint8Array): void {
       const value = parseControlFrame(raw).value as { id?: string };
       const method = value?.id ? host.correlations.get(value.id) : undefined;
       if (host.contributionMode && judgeView(host, value, host.contributionMode)) {
-        host.lastTraffic = Math.floor(performance.now());
+        host.lastTraffic = host.clock.now();
         continue;
       }
       const [frame] = host.framer.push(raw, {
@@ -34,7 +33,7 @@ export function receiveFrames(host: HostCore, bytes: Uint8Array): void {
         ...(method ? { responseMethod: method } : {}),
       });
       if (!frame) throw new Error("missing plugin frame");
-      const now = Math.floor(performance.now());
+      const now = host.clock.now();
       if (host.model.phase === "starting") {
         const response = host.model.handshake(
           raw,

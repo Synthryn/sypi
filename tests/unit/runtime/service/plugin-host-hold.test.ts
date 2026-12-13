@@ -29,19 +29,23 @@ const identity = { runtimeId: "runtime", historyId: "history", sessionId: "sessi
 const instanceOf = (host: ProcessPluginHost) =>
   (host as unknown as { input: { instance: PluginHostInstance } }).input.instance;
 const noop = (): void => undefined;
+// A host's own awake clock; a raw clock jump would count as a runtime freeze and be left out.
+const clockOf = (host: ProcessPluginHost) =>
+  (host as unknown as { clock: { now: () => number } }).clock;
 
 it("an open panel keeps the host from parking; closing it lets the host park", async () => {
   const hosts: ProcessPluginHost[] = [];
   const real = ProcessPluginHost.start.bind(ProcessPluginHost);
+  // The shortest setting is a minute; the hosts' awake clocks skip it instead of the test waiting.
+  let skipped = 0;
   const started = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (input) => {
     const host = await real(input);
+    const clock = clockOf(host);
+    const awake = clock.now.bind(clock);
+    vi.spyOn(clock, "now").mockImplementation(() => awake() + skipped);
     hosts.push(host);
     return host;
   });
-  // The shortest setting is a minute; the hosts' clock skips it instead of the test waiting.
-  const clock = performance.now.bind(performance);
-  let skipped = 0;
-  const now = vi.spyOn(performance, "now").mockImplementation(() => clock() + skipped);
   const idleMinutePasses = async () => {
     skipped += 61_000;
     await new Promise((resolve) => setTimeout(resolve, 2500));
@@ -136,7 +140,6 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
       }
     });
   } finally {
-    now.mockRestore();
     started.mockRestore();
   }
 }, 60000);

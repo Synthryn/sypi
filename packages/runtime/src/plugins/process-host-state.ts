@@ -15,7 +15,7 @@ import type {
 import type { PluginHostStateModel } from "./host-state.ts";
 import type { GenerationLease } from "./generations.ts";
 import { PluginCallbackGuard } from "./hooks.ts";
-import { performance } from "node:perf_hooks";
+import type { AwakeClock } from "./awake-clock.ts";
 import type {
   PluginInvocationResult,
   ProcessPluginHostInput,
@@ -44,7 +44,7 @@ export interface HostOps {
   fail(error: unknown): void;
   settle(): void;
   write(frame: PluginHostEnvelope, responseMethod?: PluginHostMethod): void;
-  retainOccurrence(key: string, id: string, deadline: number, subscriptionId?: string): void;
+  retainOccurrence(key: string, id: string, remainingMs: number, subscriptionId?: string): void;
   closeOccurrence(key: string): void;
   closeFinishedOccurrence(key: string): void;
   callback<M extends "plugin.observe" | "plugin.observe.cancel" | "plugin.view.action">(
@@ -91,7 +91,7 @@ export class HostCore {
   partial: number[] = [];
   reviewed: readonly ContributionDescriptor[];
   contributionMode: ContributionMode | undefined;
-  lastTraffic = Math.floor(performance.now());
+  lastTraffic: number;
   failed = false;
   fenced = false;
   /** Until the package has described its contributions an idle stop would cut its registration short. */
@@ -106,11 +106,20 @@ export class HostCore {
   readonly input: ProcessPluginHostInput;
   readonly model: PluginHostStateModel;
   readonly ops: HostOps;
+  /** The owning host's clock, shared by every launch so receipts and deadlines agree. */
+  readonly clock: AwakeClock;
 
-  constructor(input: ProcessPluginHostInput, model: PluginHostStateModel, ops: HostOps) {
+  constructor(
+    input: ProcessPluginHostInput,
+    model: PluginHostStateModel,
+    clock: AwakeClock,
+    ops: HostOps,
+  ) {
     this.input = input;
     this.model = model;
+    this.clock = clock;
     this.ops = ops;
+    this.lastTraffic = clock.now();
     this.reviewed = input.contributions?.reviewed ?? [];
   }
 }
