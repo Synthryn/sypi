@@ -193,8 +193,12 @@ and before anything is saved.
 | Enter, Left/Right               | Edit a value, adjust a choice                                   |
 | Ctrl+S (`settingsUi.keySave`)   | Write the staged changes                                        |
 | Ctrl+R (`settingsUi.keyReset`)  | Stage the selected setting's default                            |
-| Ctrl+U (`settingsUi.keyRevert`) | Drop every staged change                                        |
+| Ctrl+U (`settingsUi.keyRevert`) | Drop every staged change (also the Revert button)               |
 | Ctrl+L (`settingsUi.keyScope`)  | Switch the selected setting between the global and project file |
+
+While a search field has focus, the readline keys (Ctrl+A/E/K/U/W, Alt+B/F, Ctrl/Alt+Backspace
+and Ctrl/Alt+Delete) edit its text, so a page action bound to one of those chords, such as Ctrl+U
+Revert or a custom binding, only fires with focus outside the field.
 
 Each row shows the layer and file the value comes from (`settingsUi.setIn`); a value read from a
 project folder above the workspace names the whole path of that file, and the line under the list

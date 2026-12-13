@@ -80,7 +80,7 @@ interface (nothing is kept until Enter), and Left and Right change the options b
 (density, ASCII mode, high contrast). The row says `selected` for the staged theme, `edited` for a
 built-in you changed and `yours` for a theme you made.
 
-Any theme edits in the theme studio: **Edit theme** (Ctrl+E) opens the theme under the cursor.
+Any theme edits in the theme studio: **Edit theme** (Alt+Shift+I) opens the theme under the cursor.
 Editing a built-in saves your copy as `<themes folder>/<id>.json` with the built-in's own id and
 `"extends"` set to that id; the file holds only the tokens you changed, so the rest keeps following
 the built-in, and the picker marks the theme `edited`. **Reset to built-in** in the studio (press
