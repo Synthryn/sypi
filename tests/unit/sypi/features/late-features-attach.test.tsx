@@ -8,6 +8,8 @@ import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { createEffortOnce } from "../../../../apps/sypi/src/features/effort/once.ts";
 import { GRANTS_OPEN } from "../../../../apps/sypi/src/features/grants/index.tsx";
 import { MCP_OPEN } from "../../../../apps/sypi/src/features/mcp/index.tsx";
+import type { Notice } from "../../../../apps/sypi/src/features/notifications/notifier.ts";
+import { observeNotices } from "../../../../apps/sypi/src/features/notifications/observers.ts";
 import { SKILLS_OPEN } from "../../../../apps/sypi/src/features/skills/index.tsx";
 import { lateFeatures } from "../../../../apps/sypi/src/late-features.ts";
 import { inMemoryGrants, type GrantRecord } from "../../../../apps/sypi/src/runtime/grants.ts";
@@ -118,4 +120,20 @@ describe("late features and a runtime that attaches after the screen is up", () 
     await runtime.attach();
     await expect.poll(async () => (await m.settle(), m.view.frame())).toContain(shows);
   });
+});
+
+it("tells once of a run this window sent that ended in a session it does not show", async () => {
+  const { runtime, feature } = lateApp();
+  // The master switch keeps the desktop and terminal quiet; every raised notice is still heard.
+  const m = await mountFeature(feature("notifications"), [], {
+    settings: { notifications: { enabled: false } },
+  });
+  cleanups.push(() => m.view.unmount());
+  const heard: Notice[] = [];
+  cleanups.push(observeNotices(m.app, (notice) => void heard.push(notice)));
+  runtime.switched.queue.outside.set({
+    ended: [{ runId: "run-1", sessionId: "elsewhere", state: "failed", ranMs: 60_000 }],
+    approvalSessions: {},
+  });
+  expect(heard.map((n) => [n.event, n.sessionId])).toEqual([["error", "elsewhere"]]);
 });
