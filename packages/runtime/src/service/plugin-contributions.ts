@@ -126,6 +126,8 @@ interface Attachment {
   identity: PublicIdentity;
   profileId: string;
   subscriptionId: string | null;
+  /** The subscription a repair ended: its client still unsubscribes it, which frees the entry. */
+  repaired: string | null;
   send: (frame: Uint8Array) => boolean;
   bindings: PublicViewBinding[];
   deliveries: readonly PresentationDelivery[];
@@ -212,6 +214,7 @@ export class AttachmentContributions {
         profileId,
         send,
         subscriptionId: null,
+        repaired: null,
         bindings: [],
         deliveries: [],
         richKinds: [],
@@ -390,15 +393,21 @@ export class AttachmentContributions {
   subscribe(connectionId: string, attachmentId: string) {
     const entry = this.attachment(connectionId, attachmentId);
     entry.subscriptionId = randomUUID();
+    entry.repaired = null;
     // Only a subscription is sent to, so a repaired or dropped client starts again from here.
     entry.sent = undefined;
     return { subscriptionId: entry.subscriptionId, identity: entry.identity, cursor: "0" };
   }
+  /**
+   * Ends a subscription and forgets its attachment: a client attaches anew for each session it
+   * shows and every repair, so a kept entry would hold its whole last plan for the connection's
+   * life. A later request naming the attachment attaches it again, without the old handles.
+   */
   unsubscribeConnection(connectionId: string, subscriptionId: string) {
-    for (const entry of this.attachments.values()) {
-      if (entry.connectionId !== connectionId || entry.subscriptionId !== subscriptionId) continue;
-      entry.subscriptionId = null;
-      entry.bindings = [];
+    for (const [id, entry] of this.attachments) {
+      if (entry.connectionId !== connectionId) continue;
+      if (entry.subscriptionId !== subscriptionId && entry.repaired !== subscriptionId) continue;
+      this.attachments.delete(id);
       return { status: "unsubscribed" as const };
     }
     return { status: "already-unsubscribed" as const };
@@ -479,6 +488,7 @@ export class AttachmentContributions {
           },
         }),
       );
+      entry.repaired = entry.subscriptionId;
       entry.subscriptionId = null;
     }
   }

@@ -216,3 +216,70 @@ it("serves an empty page past the end and refuses a later page before a first re
   joiner.snapshot("connection", "attachment");
   expect(joiner.snapshot("connection", "attachment", undefined, 5).snapshot.records).toEqual([]);
 });
+
+// A client attaches anew for each session it shows and after each repair; a runtime that kept an
+// ended attachment held its whole plan (about 0.4 MB at 40 plugins) until the connection closed.
+it("frees an attachment's plan when its subscription ends, also after a repair", () => {
+  const records = Array.from({ length: 80 }, (_, index) => record("big", index));
+  const { joiner, sent, changed } = serve(records, [panel(0)]);
+  // Every request attaches first, as the runtime's dispatch does.
+  const attach = (attachmentId: string) =>
+    joiner.attach("connection", attachmentId, identity, "profile", (frame) => {
+      sent.push(frame);
+      return true;
+    });
+  // One long-lived connection switching sessions: each switch reads a plan, then ends it.
+  const switches = Array.from({ length: 20 }, (_, index) => `switch-${index}`);
+  for (const attachmentId of switches) {
+    attach(attachmentId);
+    const { subscriptionId } = joiner.subscribe("connection", attachmentId);
+    joiner.snapshot("connection", attachmentId);
+    expect(joiner.snapshot("connection", attachmentId, undefined, 1).snapshot.records).not.toEqual(
+      [],
+    );
+    expect(joiner.unsubscribeConnection("connection", subscriptionId).status).toBe("unsubscribed");
+  }
+  for (const attachmentId of switches)
+    expect(() => joiner.snapshot("connection", attachmentId, undefined, 1)).toThrow(
+      "attachment is not authorized",
+    );
+
+  const repaired = joiner.subscribe("connection", "attachment");
+  joiner.snapshot("connection", "attachment");
+  changed();
+  expect(parsePublicNotification(sent.at(-1) as Uint8Array, undefined, context).method).toBe(
+    "runtime.session.repair",
+  );
+  expect(joiner.unsubscribeConnection("connection", repaired.subscriptionId).status).toBe(
+    "unsubscribed",
+  );
+  expect(() => joiner.snapshot("connection", "attachment", undefined, 1)).toThrow(
+    "attachment is not authorized",
+  );
+  expect(joiner.unsubscribeConnection("connection", repaired.subscriptionId).status).toBe(
+    "already-unsubscribed",
+  );
+});
+
+// The protocol lets a client subscribe the same attachment again after a repair; the ended
+// subscription's late unsubscribe must not free the attachment the new one now reads.
+it("keeps a resubscribed attachment when the repaired subscription unsubscribes late", () => {
+  const records = Array.from({ length: 80 }, (_, index) => record("big", index));
+  const { joiner, sent, changed } = serve(records, [panel(0)]);
+  const ended = joiner.subscribe("connection", "attachment");
+  joiner.snapshot("connection", "attachment");
+  changed();
+  expect(parsePublicNotification(sent.at(-1) as Uint8Array, undefined, context).method).toBe(
+    "runtime.session.repair",
+  );
+  const live = joiner.subscribe("connection", "attachment");
+  expect(joiner.unsubscribeConnection("connection", ended.subscriptionId).status).toBe(
+    "already-unsubscribed",
+  );
+  expect(joiner.snapshot("connection", "attachment", undefined, 1).snapshot.records).not.toEqual(
+    [],
+  );
+  expect(joiner.unsubscribeConnection("connection", live.subscriptionId).status).toBe(
+    "unsubscribed",
+  );
+});
