@@ -297,6 +297,30 @@ async function fixture(
       .catch((error: unknown) => errors.push(error));
   });
   let serial = 0;
+  const others: Awaited<ReturnType<typeof connectPrivateLocalService>>[] = [];
+  /** A second window bound to its own folder, with every queue change it hears. */
+  async function otherWindow() {
+    const folder = join(root, `other-${others.length}`);
+    mkdirSync(folder);
+    const connection = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+      clientInstanceId: `other-${others.length}`,
+    });
+    others.push(connection);
+    const pushes: ControlObject[] = [];
+    connection.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind === "notification" && notice.method === "runtime.queue.changed")
+        pushes.push(notice.params as ControlObject);
+    });
+    const call = async (method: string, params: ControlObject = {}) =>
+      parseRpcEnvelope(
+        await connection.sendFrame(encodeRpcRequest(method, `other-${++serial}`, params)),
+      );
+    await call("client.runtime.open", { workspace: folder });
+    return { call, pushes };
+  }
   async function rpc(method: string, params: ControlObject = {}) {
     const response = parseRpcEnvelope(
       await client.sendFrame(encodeRpcRequest(method, `child-${++serial}`, params)),
@@ -335,6 +359,7 @@ async function fixture(
     peer,
     plugin,
     rpc,
+    otherWindow,
     submit,
     release,
     childrenStarted,
@@ -369,6 +394,7 @@ async function fixture(
     async close() {
       release.resolve();
       detach();
+      for (const other of others) await other.close();
       await client.close();
       await app.close();
       await plugin.close();
@@ -590,6 +616,57 @@ it("application single connection answers child consent during plugin drain", as
     expect(await f.rpc("client.plugins.list")).toMatchObject({
       packages: [expect.objectContaining({ enabled: false })],
     });
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+/** The error part of a response, which must be the same for another window's child and an unknown one. */
+function refusal(envelope: ReturnType<typeof parseRpcEnvelope>) {
+  return envelope.kind === "response" && "error" in envelope ? envelope.error : envelope;
+}
+function runIdOf(entry: ControlObject): string {
+  return ((entry["child"] as ControlObject)["execution"] as ControlObject)["runId"] as string;
+}
+
+it("another folder's window cannot see, read, stop or revive this window's subagents", async () => {
+  const f = await fixture();
+  try {
+    const other = await f.otherWindow();
+    const opened = await other.call("client.queue.snapshot");
+    const start =
+      opened.kind === "response" && "result" in opened ? (opened.result as ControlObject) : {};
+    await other.call("client.queue.follow", { epoch: start["epoch"], cursor: start["cursor"] });
+    const { terminal } = await f.submit();
+    await f.childrenStarted.promise;
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children).toHaveLength(2);
+    const [first, second] = children.map(runIdOf);
+    const theirs = await other.call("client.queue.snapshot");
+    expect(theirs).toMatchObject({ result: { children: [] } });
+    for (const method of ["client.child.entries", "client.child.stop", "client.child.revive"]) {
+      const unknown = refusal(await other.call(method, { childRunId: "no-such-run" }));
+      expect(unknown).toMatchObject({ code: -32008 });
+      expect(refusal(await other.call(method, { childRunId: first as string }))).toEqual(unknown);
+    }
+    expect(f.aborted).toBe(0);
+    // The window that started them still reads and stops them.
+    expect(
+      (await f.rpc("client.child.entries", { childRunId: first as string }))["entries"],
+    ).toBeDefined();
+    expect(await f.rpc("client.child.stop", { childRunId: first as string })).toEqual({
+      status: "ok",
+    });
+    await vi.waitFor(() => expect(f.aborted).toBe(1));
+    f.release.resolve();
+    await terminal;
+    expect(await f.rpc("client.child.revive", { childRunId: first as string })).toEqual({
+      status: "ok",
+    });
+    expect(other.pushes.length).toBeGreaterThan(0);
+    expect(JSON.stringify(other.pushes)).not.toContain(first as string);
+    expect(JSON.stringify(other.pushes)).not.toContain(second as string);
+    expect(f.errors).toEqual([]);
   } finally {
     await f.close();
   }

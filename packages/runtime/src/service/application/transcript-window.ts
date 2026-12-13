@@ -599,7 +599,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             ),
           }
         : {}),
-      queue: ctx.queueSnapshot(),
+      queue: ctx.queueSnapshot(profileDraftClientId),
     };
   }
 }

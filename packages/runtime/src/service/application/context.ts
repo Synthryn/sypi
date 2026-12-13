@@ -383,9 +383,14 @@ export interface RuntimeContext {
       receipt?: JournalApprovalReceipt;
     }
   >;
-  queueReplay: { cursor: string; frame: Uint8Array }[];
+  queueReplay: { cursor: string; snapshot: NonNullable<PrivateRuntimeSnapshot["queue"]> }[];
   serializeQueue: <T>(operation: () => Promise<T>) => Promise<T>;
-  queueSnapshot: () => NonNullable<PrivateRuntimeSnapshot["queue"]>;
+  queueSnapshot: (connectionId: string) => NonNullable<PrivateRuntimeSnapshot["queue"]>;
+  /** A queue change as the window on `connectionId` may see it. */
+  queueFrame: (
+    snapshot: NonNullable<PrivateRuntimeSnapshot["queue"]>,
+    connectionId: string,
+  ) => Uint8Array;
   fanout: (frame: Uint8Array) => boolean;
   publishQueue: () => void;
   trustedSelection: (

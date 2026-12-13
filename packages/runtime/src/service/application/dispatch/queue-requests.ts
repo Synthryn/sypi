@@ -25,7 +25,11 @@ import { queueRow } from "../queue.ts";
 import { providerBindingIdentity, providerBindingFor } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
 import { ownersToResume } from "../folder-owners.ts";
+import { windowChild } from "../child-scope.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+// The same answer as for a run ID the runtime never had, so another window's subagent stays unseen.
+const UNKNOWN_CHILD = new EffectRefusal("stale-scope", "that agent is not kept any more");
 
 export async function handleQueueRequest(
   ctx: RuntimeContext,
@@ -64,7 +68,7 @@ export async function handleQueueRequest(
   switch (call.method) {
     case "client.queue.snapshot": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      return response(call, queueSnapshot());
+      return response(call, queueSnapshot(connectionId));
     }
     case "client.subscription.state": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
@@ -73,7 +77,10 @@ export async function handleQueueRequest(
     case "client.child.entries": {
       const childRunId = objectParams(call.params, ["childRunId"])?.["childRunId"];
       if (typeof childRunId !== "string") return rpcError(call, -32602, "invalid parameters");
-      const entries = await childEntries(childRunId);
+      const entries =
+        windowChild(ctx, connectionId, childRunId) === undefined
+          ? undefined
+          : await childEntries(childRunId);
       return entries === undefined
         ? rpcError(call, -32008, "that subagent is unknown")
         : response(call, { entries });
@@ -81,7 +88,8 @@ export async function handleQueueRequest(
     case "client.child.stop": {
       const childRunId = objectParams(call.params, ["childRunId"])?.["childRunId"];
       if (typeof childRunId !== "string") return rpcError(call, -32602, "invalid parameters");
-      return childWork.stopChild(childRunId)
+      return windowChild(ctx, connectionId, childRunId) !== undefined &&
+        childWork.stopChild(childRunId)
         ? response(call, { status: "ok" })
         : rpcError(call, -32008, "that subagent is not running");
     }
@@ -89,6 +97,7 @@ export async function handleQueueRequest(
       const childRunId = objectParams(call.params, ["childRunId"])?.["childRunId"];
       if (typeof childRunId !== "string") return rpcError(call, -32602, "invalid parameters");
       try {
+        if (windowChild(ctx, connectionId, childRunId) === undefined) throw UNKNOWN_CHILD;
         await childWork.reviveByUser(childRunId);
         return response(call, { status: "ok" });
       } catch (error) {
@@ -159,12 +168,12 @@ export async function handleQueueRequest(
         (oldest && cursor < BigInt(oldest.cursor) - 1n)
       ) {
         queueFollowers.delete(connectionId);
-        return response(call, { status: "resync-required", snapshot: queueSnapshot() });
+        return response(call, { status: "resync-required", snapshot: queueSnapshot(connectionId) });
       }
       const channel = savedNoticeChannels.get(connectionId);
       if (!channel) return rpcError(call, -32004, "notice channel unavailable");
       for (const entry of queueReplay) {
-        if (BigInt(entry.cursor) > cursor && !channel(entry.frame))
+        if (BigInt(entry.cursor) > cursor && !channel(ctx.queueFrame(entry.snapshot, connectionId)))
           return rpcError(call, -32004, "notice channel unavailable");
       }
       queueFollowers.add(connectionId);
@@ -190,7 +199,7 @@ export async function handleQueueRequest(
         ctx.queueMode = mode;
         ctx.queueController = typeof controller === "string" ? controller : null;
         publishQueue();
-        return response(call, queueSnapshot());
+        return response(call, queueSnapshot(connectionId));
       });
     }
     case "client.queue.continue": {
@@ -213,7 +222,7 @@ export async function handleQueueRequest(
         resumeFileTurnSessions(ctx.journal, target);
         publishQueue();
         promoteQueue();
-        return response(call, queueSnapshot());
+        return response(call, queueSnapshot(connectionId));
       });
     }
     case "client.queue.remove":

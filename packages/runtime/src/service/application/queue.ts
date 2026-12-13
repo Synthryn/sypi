@@ -21,7 +21,10 @@ import {
 import { isRecord, controlValue, digest, asJsonFrame, notify } from "./rpc-frames.ts";
 import { admitForSession, initialSession, pauseKey, appendEvent } from "./session-state.ts";
 import { childProgress } from "./child-progress.ts";
+import { childInWindow } from "./child-scope.ts";
 import type { RuntimeContext } from "./context.ts";
+
+type QueueSnapshot = NonNullable<PrivateRuntimeSnapshot["queue"]>;
 
 // Provider capacity is global even though foreground ordering is per session.
 const MAX_ACTIVE_SESSIONS = 1;
@@ -42,6 +45,7 @@ export function queueRow(receipt: JournalQueueReceipt) {
 export function installQueue(ctx: RuntimeContext): void {
   ctx.serializeQueue = serializeQueue;
   ctx.queueSnapshot = queueSnapshot;
+  ctx.queueFrame = queueFrame;
   ctx.fanout = fanout;
   ctx.publishQueue = publishQueue;
   ctx.trustedSelection = trustedSelection;
@@ -65,7 +69,7 @@ export function installQueue(ctx: RuntimeContext): void {
     }
   >(() => ctx.updateIdle());
   ctx.approvalRecords = approvalRecords;
-  const queueReplay: { cursor: string; frame: Uint8Array }[] = [];
+  const queueReplay: { cursor: string; snapshot: QueueSnapshot }[] = [];
   ctx.queueReplay = queueReplay;
   function serializeQueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = ctx.arbitration.then(async () => {
@@ -83,7 +87,27 @@ export function installQueue(ctx: RuntimeContext): void {
     );
     return result;
   }
-  function queueSnapshot(): NonNullable<PrivateRuntimeSnapshot["queue"]> {
+  /** The queue as the window on `connectionId` sees it: only subagents its session started. */
+  function queueSnapshot(connectionId: string): QueueSnapshot {
+    return queueFor(wholeQueue(), connectionId);
+  }
+  function queueFor(snapshot: QueueSnapshot, connectionId: string): QueueSnapshot {
+    if (snapshot.children === undefined) return snapshot;
+    return {
+      ...snapshot,
+      children: snapshot.children.filter((entry) => {
+        const child = ctx.childSnapshots.get(entry.child.execution.runId);
+        return child !== undefined && childInWindow(ctx, connectionId, child);
+      }),
+    };
+  }
+  function queueFrame(snapshot: QueueSnapshot, connectionId: string): Uint8Array {
+    return encodeRpcNotification(
+      "runtime.queue.changed",
+      controlValue(queueFor(snapshot, connectionId)) as ControlObject,
+    );
+  }
+  function wholeQueue(): QueueSnapshot {
     const receipts = [...ctx.visibleQueue.values(), ...ctx.recentTerminal.values()].toSorted(
       (a, b) => (BigInt(a.admissionSequence) < BigInt(b.admissionSequence) ? -1 : 1),
     );
@@ -172,15 +196,12 @@ export function installQueue(ctx: RuntimeContext): void {
   }
   function publishQueue(): void {
     ctx.queueCursor++;
-    const frame = encodeRpcNotification(
-      "runtime.queue.changed",
-      controlValue(queueSnapshot()) as ControlObject,
-    );
-    queueReplay.push({ cursor: ctx.queueCursor.toString(), frame });
+    const snapshot = wholeQueue();
+    queueReplay.push({ cursor: ctx.queueCursor.toString(), snapshot });
     if (queueReplay.length > 64) queueReplay.shift();
     for (const id of queueFollowers) {
       try {
-        if (ctx.savedNoticeChannels.get(id)?.(frame)) continue;
+        if (ctx.savedNoticeChannels.get(id)?.(queueFrame(snapshot, id))) continue;
       } catch {
         /* A dead client cannot roll back a queue commit. */
       }
