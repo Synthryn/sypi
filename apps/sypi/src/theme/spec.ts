@@ -33,7 +33,7 @@ const SECTION_KEYS: Record<string, readonly string[]> = {
   componentSpace: COMPONENT_SPACE_KEYS,
   modal: MODAL_KEYS,
   elevation: ["card", "popover", "modal"],
-  motion: ["message", "card", "popover", "drawer", "micro", "standard", "large"],
+  motion: ["micro", "standard", "large"],
   colors: COLOR_ROLES,
   icons: ICON_IDS,
 };

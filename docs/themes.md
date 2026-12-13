@@ -38,7 +38,7 @@ the built-in instead (what editing a built-in saves).
   "extends": "midnight",
   "colors": { "accent": "#e0a458", "canvas": "#14151b" },
   "icons": { "prompt": ">" },
-  "motion": { "message": 0 }
+  "motion": { "standard": 0 }
 }
 ```
 
@@ -59,7 +59,7 @@ Fields (anything else is refused, with the file name in the message):
 | `componentSpace`  | CSS lengths that split a kind off the scale: `buttonX`, `buttonCompactX`, `buttonY`, `chipX`, `fieldX`, `fieldY`. Each follows its step of `space` until stated                        |
 | `modal`           | Standard modal widths: `sm`, `md`, `lg`, `xl` in `ch` (columns), and `full` (`100%`, used on phones and narrow windows). A dialog gets the smallest that holds what it asked for       |
 | `elevation`       | `card`, `popover`, `modal`                                                                                                                                                             |
-| `motion`          | Milliseconds (0 turns a transition off): `message`, `card`, `popover`, `drawer`                                                                                                        |
+| `motion`          | Milliseconds (0 turns a transition off): `micro` (a press), `standard` (a panel), `large` (a page); each is then scaled by `ui.motionScale`                                            |
 | `icons`           | Glyphs: `gem`, `session`, `user`, `assistant`, `tool`, `success`, `warning`, `danger`, `info`, `prompt`                                                                                |
 
 Colour roles: `canvas`, `surface`, `raised`, `ink`, `subtle`, `border`, `accent`, `onAccent`,

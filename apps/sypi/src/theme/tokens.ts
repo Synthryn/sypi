@@ -230,10 +230,6 @@ export interface Elevation {
 
 /** Milliseconds; 0 disables the transition. */
 export interface Motion {
-  readonly message: number;
-  readonly card: number;
-  readonly popover: number;
-  readonly drawer: number;
   /** The three durations every transition picks from: a press, a panel, a page. */
   readonly micro: number;
   readonly standard: number;
@@ -312,10 +308,6 @@ export const BASE_DESIGN = {
   modal: { sm: "56ch", md: "72ch", lg: "90ch", xl: "120ch", full: "100%" },
   elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-xl" },
   motion: {
-    message: 150,
-    card: 180,
-    popover: 120,
-    drawer: 200,
     micro: 120,
     standard: 220,
     large: 400,
