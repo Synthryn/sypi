@@ -158,6 +158,8 @@ export interface RuntimeContext {
   }>;
   fileGrantIds: Set<string>;
   revokedFileGrantIds: Set<string>;
+  /** Configured command sources the user revoked during this runtime; a folder built later starts with them revoked. */
+  revokedCommandSources: Set<string>;
   detachSettings: { behavior: "continue" | "stop"; graceMs: number };
   providers: PrivateRuntimeProvider[];
   stateDirectory: string;

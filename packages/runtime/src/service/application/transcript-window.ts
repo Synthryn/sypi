@@ -34,6 +34,7 @@ import {
   withCompactionMarkers,
 } from "./transcript.ts";
 import type { RuntimeContext } from "./context.ts";
+import { folderShowing, ownersOfAdmitted } from "./folder-owners.ts";
 
 export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void> {
   ctx.childEntries = childEntries;
@@ -132,6 +133,14 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   ): Promise<PrivateRuntimeSnapshot["transcript"]> {
     const submission = await ctx.journal.readSubmission(scope);
     const results: PrivateRuntimeSnapshot["transcript"][number][] = [];
+    // Recorded calls are read against the folder their run worked in.
+    const folder =
+      submission && submission.effects.length > 0
+        ? await ownersOfAdmitted(
+            ctx,
+            (await ctx.journal.readQueue(scope))?.enqueue.frozenSelection,
+          ).catch(() => undefined)
+        : undefined;
     // The journal lists effects by ID; the transcript shows them in the order the agent ran them.
     const ran = (submission?.effects ?? []).toSorted((left, right) => {
       const difference = BigInt(left.intentSequence) - BigInt(right.intentSequence);
@@ -152,13 +161,13 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
           scope,
           journal: ctx.journal,
         }).read(effect);
-        if (isRecord(value)) {
+        if (folder && isRecord(value)) {
           const shared = {
             value,
             effect,
             scope,
             profileId: scope.profileId,
-            root: realpathSync(ctx.workspaceDirectory),
+            root: realpathSync(folder.workspace.directory),
             policy: ctx.filePolicy,
           };
           const edit =
@@ -173,7 +182,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             typeof result["removed"] === "number"
           )
             content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
-          call = retainedCall(ctx.commandExecution, shared);
+          call = retainedCall(folder.commands, shared);
           if (effect.outcome !== "completed" && call?.reason === undefined) call = undefined;
           if (call?.output !== undefined) content = call.output;
         }
@@ -505,7 +514,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       viewStore,
       configuredProviders,
       profileDraftClientId,
-      ctx.workspaceDirectory,
+      folderShowing(ctx, session).directory,
       { epoch: ctx.savedEpoch, sequence: ctx.savedSequence },
       pendingApproval,
       activeStop,

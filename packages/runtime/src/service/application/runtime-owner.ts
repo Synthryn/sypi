@@ -212,8 +212,9 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       if (!ctx.childWork.retains(parentRunId)) ctx.childFamilies.delete(parentRunId);
     },
     worktrees: childWorktrees,
+    ownerOf: async (parent) =>
+      (await ownersOfAdmitted(ctx, parent.admission.frozenSelection)).files,
     // Worktrees are made from the launch folder, so only its children can be isolated.
-    runtime,
     isolates: async (parent) =>
       (await ownersOfAdmitted(ctx, parent.admission.frozenSelection)).files === runtime,
     validateRole: (role) => assertChildProviderBinding(role, ctx.providers),

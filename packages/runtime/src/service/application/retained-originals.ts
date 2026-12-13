@@ -10,6 +10,7 @@ import {
 } from "../../tools/managed-files/retained.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { ownersOfAdmitted } from "./folder-owners.ts";
 
 export function installRetainedOriginals(ctx: RuntimeContext): void {
   const readRetainedOriginal = async (
@@ -36,12 +37,18 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
       journal: ctx.journal,
     }).read(effect);
     if (!current() || value === undefined) return undefined;
+    // The original is checked against the folder its run worked in, under that folder's grants.
+    const folder = await ownersOfAdmitted(
+      ctx,
+      (await ctx.journal.readQueue(scope))?.enqueue.frozenSelection,
+    ).catch(() => undefined);
+    if (!current() || folder === undefined) return undefined;
     const retainedInput = {
       value,
       effect,
       scope,
       profileId: profileId,
-      root: realpathSync(ctx.workspaceDirectory),
+      root: realpathSync(folder.workspace.directory),
       policy: ctx.filePolicy,
     };
     const workspace = retainedWorkspaceSearchOriginal(retainedInput);
@@ -65,7 +72,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
         const consent = source.operation["grantId"];
         const claim =
           typeof consent === "string" && consent.startsWith("consent:")
-            ? await ctx.grantService.enforcement.retained(
+            ? await folder.grants.enforcement.retained(
                 {
                   profileId,
                   runId: source.operation["runId"] as string,
@@ -100,7 +107,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
       retainedFileEditOriginal(retainedInput);
     const command = retained
       ? undefined
-      : ctx.commandExecution.retainedOriginal({
+      : folder.commands.retainedOriginal({
           value,
           effect,
           profileId: profileId,
@@ -109,7 +116,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
     const consentBound = typeof retainedId === "string" && retainedId.startsWith("consent:");
     const consentClaim =
       retained && consentBound
-        ? await ctx.grantService.enforcement.retained(
+        ? await folder.grants.enforcement.retained(
             {
               profileId: profileId,
               runId: retained.operation["runId"] as string,

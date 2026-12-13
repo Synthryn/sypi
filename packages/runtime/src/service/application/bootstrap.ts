@@ -85,6 +85,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.fileGrantIds = fileGrantIds;
   const revokedFileGrantIds = new Set<string>();
   ctx.revokedFileGrantIds = revokedFileGrantIds;
+  ctx.revokedCommandSources = new Set();
   const detachSettings = lastUserDetachSettings(ctx.options);
   ctx.detachSettings = detachSettings;
   const provider = captureProvider(ctx.options.provider);

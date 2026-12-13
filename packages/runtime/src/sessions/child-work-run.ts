@@ -54,7 +54,7 @@ async function readmit(
     execution: { ...snapshot.child.execution, runId: randomUUID() },
   };
   host.childRuns.add(child.execution.runId);
-  return host.input.runtime.admitChild({
+  return (await host.input.ownerOf(family.parent)).admitChild({
     parent: family.parent,
     role: snapshot.role,
     binding,

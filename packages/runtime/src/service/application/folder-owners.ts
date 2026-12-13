@@ -8,6 +8,7 @@ import { resolveAddedRoots } from "../../tools/added-roots.ts";
 import type { GrantEnforcement, GrantService } from "../grants.ts";
 import { restrictGrants } from "../unattended-grants.ts";
 import type { RuntimeContext } from "./context.ts";
+import type { SessionContext } from "./runtime-state.ts";
 import { digest } from "./rpc-frames.ts";
 import type { WorkspaceContext } from "./workspace-context.ts";
 
@@ -75,6 +76,19 @@ export function ownersOfAdmitted(
   );
 }
 
+/**
+ * The folder the session works in: the one its first run recorded when this runtime has it open,
+ * else the folder of a window showing it, else the launch folder.
+ */
+export function folderShowing(ctx: RuntimeContext, session: SessionContext): WorkspaceContext {
+  const { cwd } = session.state;
+  for (const workspace of ctx.workspaces.values())
+    if (workspace.directory === cwd) return workspace;
+  for (const window of ctx.windows.values())
+    if (window.session === session && window.workspace) return window.workspace;
+  return ctx.launchWorkspace;
+}
+
 /** Where a folder's configured command sources are recorded. */
 export function legacyProfileIdOf(identity: string): string {
   return `legacy-command:${digest(identity)}`;
@@ -98,13 +112,14 @@ export async function commandOwnerIn(
   const legacySources = (await ctx.journal.grants.read(legacyProfileId)).legacySources;
   for (const grant of commands.settingsSummary({}).grants) {
     const old = legacySources.find((source) => source.sourceId === grant.id);
+    const revoked = ctx.revokedCommandSources.has(grant.id);
     if (!old)
       await ctx.journal.grants.recordLegacy(legacyProfileId, {
         sourceId: grant.id,
         executable: grant.executable,
         directory: grant.directory,
         requireUserApproval: grant.requireUserApproval,
-        status: "configured",
+        status: revoked ? "revoked" : "configured",
       });
     else if (
       old.executable !== grant.executable ||
@@ -112,9 +127,33 @@ export async function commandOwnerIn(
       old.requireUserApproval !== grant.requireUserApproval
     )
       throw new Error("legacy configured command source changed; choose a new source id");
-    else if (old.status !== "configured") commands.revokeGrant(grant.id);
+    else if (old.status === "configured" && revoked)
+      await ctx.journal.grants.recordLegacy(legacyProfileId, { ...old, status: "revoked" });
+    if (revoked || (old !== undefined && old.status !== "configured"))
+      commands.revokeGrant(grant.id);
   }
   return commands;
+}
+
+/**
+ * Revokes a configured command source in every folder: the ones built now stop running it and
+ * record the revoke, and a folder built later starts with it revoked.
+ */
+export async function revokeCommandSource(ctx: RuntimeContext, sourceId: string): Promise<void> {
+  ctx.revokedCommandSources.add(sourceId);
+  for (const built of ctx.folderOwners.values()) {
+    const folder = await built.catch(() => undefined);
+    if (!folder) continue;
+    folder.commands.revokeGrant(sourceId);
+    const source = (await ctx.journal.grants.read(folder.legacyProfileId)).legacySources.find(
+      (candidate) => candidate.sourceId === sourceId,
+    );
+    if (source?.status === "configured")
+      await ctx.journal.grants.recordLegacy(folder.legacyProfileId, {
+        ...source,
+        status: "revoked",
+      });
+  }
 }
 
 /** The physical roots added to the folder, read fresh each time. */

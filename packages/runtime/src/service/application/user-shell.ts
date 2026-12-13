@@ -7,6 +7,7 @@ import { notify } from "./rpc-frames.ts";
 import { initialSession, appendEvent } from "./session-state.ts";
 import type { PrivateRuntimeSnapshot } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
+import { approveCommandsIn, ownersOf, type FolderOwners } from "./folder-owners.ts";
 
 const refusedShell = (reason: string) => ({ status: "refused" as const, reason });
 
@@ -51,6 +52,13 @@ export function installUserShell(ctx: RuntimeContext): void {
       return refusedShell("that is not a valid shell command");
     if (ctx.options.commandPolicy === undefined || process.platform === "win32")
       return refusedShell("this runtime does not run commands");
+    // The line runs in the window's folder, under that folder's grants.
+    let folder: FolderOwners;
+    try {
+      folder = await ownersOf(ctx, ctx.workspaceOf(connectionId));
+    } catch (error) {
+      return refusedShell(error instanceof Error ? error.message : String(error));
+    }
     if (ctx.userShellRun !== undefined) return refusedShell("a shell command is already running");
     const current = ctx.windowOf(connectionId).session;
     const profileId = current.profile.id;
@@ -78,7 +86,7 @@ export function installUserShell(ctx: RuntimeContext): void {
       const admitted = {
         admission: result.admission,
         execution,
-        grantAuthority: await ctx.grantService.enforcement.capture(profileId),
+        grantAuthority: await folder.grants.enforcement.capture(profileId),
       };
       const conversation = { ...scope, profileId };
       await ctx.journal.conversation.appendRecord({
@@ -110,13 +118,13 @@ export function installUserShell(ctx: RuntimeContext): void {
       const denyPending = () => denyPendingApprovals(execution.runId);
       signal.addEventListener("abort", denyPending, { once: true });
       const decoder = new TextDecoder();
-      const executor = ctx.commandExecution.createTurnExecutor({
+      const executor = folder.commands.createTurnExecutor({
         admitted,
         journal: ctx.journal,
         approval: ctx.commandApprovalOptionsFor(profileId),
-        grants: ctx.grantService.enforcement,
+        grants: folder.grants.enforcement,
         ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
-        requestUserApproval: ctx.requestCommandApproval,
+        requestUserApproval: approveCommandsIn(ctx, folder),
         isCurrentOperation: () => !signal.aborted,
         session: {
           maxPendingStdinBytes: 1,

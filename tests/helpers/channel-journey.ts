@@ -129,6 +129,8 @@ export interface JourneyOptions {
   senders?: string;
   /** `chatApprovers`; defaults to U1. */
   approvers?: string;
+  /** A folder beside the launch workspace for the watching client's window to work in. */
+  folder?: string;
 }
 
 /** A runtime with the channel package installed, its fake chat server and a client watching. */
@@ -138,6 +140,7 @@ export async function channelJourney(options: JourneyOptions) {
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory);
+  if (options.folder) mkdirSync(join(root, options.folder));
   const marker = join(root, "fired.txt");
   const server = await fakeChatServer();
   openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(
@@ -173,6 +176,12 @@ export async function channelJourney(options: JourneyOptions) {
       stateDirectory,
       workspaceDirectory,
       channelLoopbackDevelopment: true,
+      ...(options.folder
+        ? {
+            // A grant is relative to the folder a turn works in, so this one covers either folder.
+            grants: [{ id: "folder", directory: ".", operations: ["read" as const] }],
+          }
+        : {}),
       ...(options.commands
         ? {
             commandPolicy: {
@@ -212,7 +221,7 @@ export async function channelJourney(options: JourneyOptions) {
     });
     connections.push(client);
     const peer = createRemoteProfilePeer(client);
-    await peer.openWorkspace();
+    await peer.openWorkspace(options.folder && join(root, options.folder));
     await peer.selectProfile("profile");
     return { client, peer, plugins: createPluginClient(client, portableContributionMode) };
   };

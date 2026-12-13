@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { startWakes } from "../../packages/runtime/src/wake/start.ts";
@@ -228,3 +228,36 @@ it("quitting and relaunching with the package installed starts the runtime and r
     await j.close();
   }
 }, 40_000);
+
+it("a channel message for a session that works in another folder runs its turn in that folder", async () => {
+  const j = await channelJourney({
+    folder: "b",
+    respond: (call) =>
+      call === 1
+        ? modelReply({ type: "tool_use", id: "read-1", name: "read", input: { path: "f.txt" } })
+        : modelReply({ type: "text", text: "Read it." }),
+  });
+  try {
+    writeFileSync(join(j.workspaceDirectory, "f.txt"), "launch folder");
+    writeFileSync(join(j.root, "b", "f.txt"), "folder b");
+    // A new session made in the window's folder works there.
+    await j.peer.createSession("profile", {});
+    await j.server.next((frame) => frame["kind"] === "hello");
+    j.server.push(inbound("U1", "read it"));
+    const offer = await j.server.next((frame) => frame["kind"] === "offer");
+    j.server.push({
+      kind: "answer",
+      sender: "U1",
+      conversation: "D1",
+      approvalId: offer["approvalId"],
+      nonce: offer["nonce"],
+      decision: "approve",
+    });
+    await j.server.next((frame) => said(frame) && frame["text"] === "Read it.");
+    const result = JSON.stringify(j.bodies[1]?.["messages"]);
+    expect(result).toContain("folder b");
+    expect(result).not.toContain("launch folder");
+  } finally {
+    await j.close();
+  }
+}, 30_000);

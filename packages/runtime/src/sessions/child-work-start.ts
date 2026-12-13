@@ -151,7 +151,9 @@ export async function startChild(
   }
   let admitted: Admitted;
   try {
-    admitted = await host.input.runtime.admitChild({
+    admitted = await (
+      await host.input.ownerOf(family.parent)
+    ).admitChild({
       parent: family.parent,
       role,
       ...(tree ? { workspaceRoot: tree.root } : {}),

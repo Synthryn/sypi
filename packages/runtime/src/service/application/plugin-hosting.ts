@@ -39,6 +39,7 @@ import { CLIENT_ID } from "./runtime-state.ts";
 import { providerBindingFor } from "./provider-binding.ts";
 import type { PrivateRuntimeProvider } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
+import { folderShowing } from "./folder-owners.ts";
 import { backgroundModelPorts } from "./background-model.ts";
 import { sessionReadPorts } from "./plugin-session-reads.ts";
 
@@ -327,7 +328,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
         ctx.windows.set(connectionId, {
           session: current,
           generation: ++ctx.historySelectionGeneration,
-          workspace: undefined,
+          workspace: folderShowing(ctx, current),
         });
         started(submissionId);
         let settle!: () => void;

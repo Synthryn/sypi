@@ -6,6 +6,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { objectParams, rpcError, response, notify, identifier, digest } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
+import { ownersOf, revokeCommandSource } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleGrantRequest(
@@ -20,9 +21,6 @@ export async function handleGrantRequest(
     pendingCommandApprovalSnapshot,
     commandModes,
     profileCatalog,
-    workspaceIdentity,
-    legacyProfileId,
-    commandExecution,
     grantService,
     fanout,
     serializeQueue,
@@ -82,6 +80,9 @@ export async function handleGrantRequest(
       const selector = params["selector"] as GrantSelector;
       const scope = params["scope"] as GrantScope;
       try {
+        // A source is migrated in the folder of the window that asks.
+        const folder = await ownersOf(ctx, ctx.workspaceOf(connectionId));
+        const workspaceIdentity = folder.workspace.identity;
         validateGrantSelector(selector, scope);
         if (
           selector.family !== "command" ||
@@ -92,7 +93,7 @@ export async function handleGrantRequest(
           throw new Error("migration selector or risk changed");
         const approvalId = randomUUID();
         await ctx.journal.grants.migrate({
-          legacyProfileId,
+          legacyProfileId: folder.legacyProfileId,
           sourceId: params["sourceId"],
           choice: scope.kind,
           createdAt: new Date().toISOString(),
@@ -114,7 +115,7 @@ export async function handleGrantRequest(
             highRiskConfirmed: params["highRiskConfirmed"],
           },
         });
-        commandExecution.revokeGrant(params["sourceId"]);
+        folder.commands.revokeGrant(params["sourceId"]);
         const authority = await grantService.read(params["profileId"]);
         notify(fanout, "runtime.grants.changed", {
           profileId: params["profileId"],
@@ -134,12 +135,7 @@ export async function handleGrantRequest(
       const before = commandApprovalSettingsSnapshot(profileId);
       const grant = before.grants.find((candidate) => candidate.id === grantId);
       if (!grant) return rpcError(call, -32004, "command grant is unavailable");
-      if (!grant.revoked) commandExecution.revokeGrant(grantId);
-      const source = (await ctx.journal.grants.read(legacyProfileId)).legacySources.find(
-        (candidate) => candidate.sourceId === grantId,
-      );
-      if (source?.status === "configured")
-        await ctx.journal.grants.recordLegacy(legacyProfileId, { ...source, status: "revoked" });
+      await revokeCommandSource(ctx, grantId);
       await serializeQueue(async () => {
         for (const [approvalId, pending] of pendingCommandApprovals) {
           if (pending.request.grantId !== grantId) continue;

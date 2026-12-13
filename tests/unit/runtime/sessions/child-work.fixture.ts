@@ -233,7 +233,7 @@ export async function fixture(
   const permits = new ProviderPermits(2);
   const published: ChildWorkSnapshot[] = [];
   const children = new RuntimeChildWork({
-    runtime,
+    ownerOf: () => Promise.resolve(runtime),
     isolates: () => Promise.resolve(true),
     journal,
     publish: (snapshot) => void published.push(snapshot),

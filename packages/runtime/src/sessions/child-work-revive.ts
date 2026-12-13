@@ -62,7 +62,9 @@ export async function reviveChild(
   delete (fresh as { handoffs?: unknown }).handoffs;
   const key = `revive:${attempt.execution.runId}`;
   host.childRuns.add(attempt.execution.runId);
-  const admitted = await host.input.runtime.admitChild({
+  const admitted = await (
+    await host.input.ownerOf(family.parent)
+  ).admitChild({
     parent: family.parent,
     role: snapshot.role,
     scope: {

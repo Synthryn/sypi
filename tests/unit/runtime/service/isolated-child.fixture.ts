@@ -27,6 +27,7 @@ import {
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application/types.ts";
 
 const node = realpathSync(process.execPath);
 
@@ -71,6 +72,13 @@ const touch = (name: string): ControlObject => ({
     cwd: ".",
     why: "leave a marker",
   },
+});
+/** A read of `path`, relative to the folder the run works in. */
+const read = (path: string): ControlObject => ({
+  type: "tool_use",
+  id: `read-${path}`,
+  name: "read",
+  input: { path },
 });
 /** True when the latest message is the plain user text `text`, not a tool result. */
 const asks = (body: ControlObject, text: string) => {
@@ -151,8 +159,11 @@ export async function fixture({ isolation = true } = {}) {
                     modelReference: "child-model",
                     effort: null,
                     instructions: "Run the one command you are given",
-                    fileGrantIds: [],
-                    tools: [{ kind: "core", id: "command" }],
+                    fileGrantIds: ["workspace-read"],
+                    tools: [
+                      { kind: "core", id: "command" },
+                      { kind: "core", id: "read" },
+                    ],
                   },
                 ],
                 limits: { providerRequests: 4, active: 1, queued: 1, total: 4 },
@@ -165,10 +176,12 @@ export async function fixture({ isolation = true } = {}) {
     ),
   ).toEqual([]);
 
-  // What the parent and the child each ask their model to run next.
+  // What the child asks its model to run next: a command, or a read named after "read:".
   let childCommand = "never";
   /** The tool results the parent's model was handed, oldest first. */
   const toolResults: string[] = [];
+  /** The tool results the child's model was handed, oldest first. */
+  const childResults: string[] = [];
   const provider = {
     kind: "messages" as const,
     label: "Offline parent",
@@ -193,6 +206,7 @@ export async function fixture({ isolation = true } = {}) {
           : reply({ type: "text", text: "No child tool selected" });
       }
       if (asks(body, "Run directly")) return reply(touch("direct"));
+      if (asks(body, "Read note.txt")) return reply(read("note.txt"));
       return reply({ type: "text", text: "Parent completed" });
     },
   };
@@ -203,9 +217,12 @@ export async function fixture({ isolation = true } = {}) {
     modelReference: "child-model",
     fetcher: async (_url: unknown, init?: RequestInit) => {
       const body = JSON.parse(init?.body as string) as ControlObject;
-      return asks(body, "Review child")
-        ? reply(touch(childCommand))
-        : reply({ type: "text", text: "Child done" });
+      const last = JSON.stringify((body["messages"] as unknown[]).at(-1));
+      if (last.includes("tool_result")) childResults.push(last);
+      if (!asks(body, "Review child")) return reply({ type: "text", text: "Child done" });
+      return reply(
+        childCommand.startsWith("read:") ? read(childCommand.slice(5)) : touch(childCommand),
+      );
     },
   };
   const app = await startPrivateRuntimeApplication({
@@ -213,6 +230,7 @@ export async function fixture({ isolation = true } = {}) {
     workspaceDirectory,
     provider,
     additionalProviders: [childProvider],
+    grants: [{ id: "workspace-read", directory: ".", operations: ["read"] }],
     commandPolicy: {
       limits: {
         deadlineMs: 10_000,
@@ -303,10 +321,19 @@ export async function fixture({ isolation = true } = {}) {
     return { raised, target, terminal };
   }
   /**
-   * Runs `text` from a new window working in `folder`, and returns how the run ended. With
-   * `allow`, the one command approval it raises is allowed once and returned.
+   * Runs `text` from a new window working in `folder`, and returns how the run ended, with the
+   * first command approval it raised and the files its file approvals named. Command approvals are
+   * allowed once or for the session as `answer.command` says, file approvals once or for the
+   * folder as `answer.files` says; either kind is denied when its answer is not given.
    */
-  async function runIn(folder: string, text: string, allow = false) {
+  async function runIn(
+    folder: string,
+    text: string,
+    answer: {
+      command?: "allow-once" | "session";
+      files?: "allow-once" | "always-workspace";
+    } = {},
+  ) {
     const other = await connectPrivateLocalService({
       socketPath: app.socketPath,
       credentialPath: app.credentialPaths.user,
@@ -324,6 +351,17 @@ export async function fixture({ isolation = true } = {}) {
         return response.result as ControlObject;
       };
       const opened = await ask("client.runtime.open", { workspace: folder });
+      const filesAsked: string[] = [];
+      const answering: Promise<unknown>[] = [];
+      const otherPeer = createRemoteProfilePeer(other);
+      const unhear = other.onFrame((frame) => {
+        const envelope = parseRpcEnvelope(frame);
+        if (envelope.kind !== "notification" || envelope.method !== "runtime.approval.pending")
+          return;
+        const approval = envelope.params as unknown as PrivateRuntimeApproval;
+        filesAsked.push(approval.resourcePath);
+        answering.push(answerFile(otherPeer, approval, answer.files));
+      });
       const sequenceId = `submission-${++serial}`;
       const terminal = notification(
         other,
@@ -331,31 +369,42 @@ export async function fixture({ isolation = true } = {}) {
         (notice) => (notice.params as ControlObject)["submissionId"] === sequenceId,
         20_000,
       );
-      const pending = allow
-        ? notification(other, "runtime.command.approval.pending", () => true, 15_000)
-        : undefined;
+      const pending =
+        answer.command === undefined
+          ? undefined
+          : notification(other, "runtime.command.approval.pending", () => true, 15_000);
       await ask("client.session.submit", {
         sequenceId,
         selectionRevision: opened["selectionRevision"],
         payload: { text },
       });
       const raised = pending && ((await pending).params as ControlObject);
+      let offers: ControlObject | undefined;
       if (raised) {
         const bindings = raised["bindings"] as ControlObject;
-        await ask("client.command.approval.decide", {
-          target: {
-            approvalId: raised["approvalId"],
-            callId: raised["callId"],
-            execution: raised["execution"],
-            binding: bindings["decision"],
-          },
-          decision: "allow-once",
-        });
+        const target = {
+          approvalId: raised["approvalId"],
+          callId: raised["callId"],
+          execution: raised["execution"],
+          binding: bindings["decision"],
+        };
+        if (answer.command === "session") {
+          offers = await ask("client.command.approval.offers.get", { target });
+          await ask("client.command.approval.session", {
+            target,
+            offerId: offers["defaultOfferId"],
+            revision: offers["revision"],
+            expectedEpoch: offers["epoch"],
+            highRiskConfirmed: false,
+          });
+        } else await ask("client.command.approval.decide", { target, decision: "allow-once" });
       }
       const ended = (await terminal).params as ControlObject;
+      unhear();
+      await Promise.all(answering);
       // What the user's window shows of the run: its status and its transcript.
       const transcript = (ended["snapshot"] as ControlObject)["transcript"];
-      return { status: ended["status"], transcript, raised };
+      return { status: ended["status"], transcript, raised, offers, filesAsked };
     } finally {
       stop();
       await other.close();
@@ -365,6 +414,7 @@ export async function fixture({ isolation = true } = {}) {
     peer,
     call,
     toolResults,
+    childResults,
     runIn,
     rpc,
     send,
@@ -381,6 +431,22 @@ export async function fixture({ isolation = true } = {}) {
       rmSync(root, { recursive: true, force: true });
     },
   };
+}
+
+/** Answers a file approval once or for the folder, or denies it when no answer is given. */
+async function answerFile(
+  peer: ReturnType<typeof createRemoteProfilePeer>,
+  approval: PrivateRuntimeApproval,
+  answer: "allow-once" | "always-workspace" | undefined,
+): Promise<void> {
+  if (answer !== "always-workspace") return peer.decideApproval(approval, answer ?? "deny");
+  const displayed = await peer.getApprovalOffers(approval);
+  const offer = displayed.offers.find((entry) => entry.scope.kind === "workspace");
+  return peer.decideApproval(approval, answer, {
+    displayed,
+    offerId: offer?.id ?? "none offered",
+    highRiskConfirmed: false,
+  });
 }
 
 export const sessionAllow = async (

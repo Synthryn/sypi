@@ -127,7 +127,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const commandExecutor = (() => {
       if (!admitted.commandAuthorityAvailable) return undefined;
       // An isolated child's commands run in its own copy and are always asked.
-      const childRoot = isolatedCommandRoot(admitted, ctx.workspaceDirectory);
+      const childRoot = isolatedCommandRoot(admitted, folder.workspace.directory);
       const owned = folder.commands.createTurnExecutor({
         admitted,
         ...(childRoot === undefined ? {} : { isolatedRoot: childRoot }),
@@ -167,7 +167,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
                 call: input.call,
                 execution: actualExecution,
                 result,
-                workspaceRoot: ctx.workspaceDirectory,
+                workspaceRoot: folder.workspace.directory,
               }),
             );
           } catch {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -54,7 +55,7 @@ export interface Fixture {
 }
 
 // Every message asks to read the path it names after "read:", to create the file it names after
-// "write:", or to run a command that leaves the marker it names after "run:", then ends once a
+// "write:", to replace a folder's f.txt it names after "edit:", to search the folder for the word it names after "find:", to message the session it names after "send:", or to run a command that leaves the marker it names after "run:", then ends once a
 // result came back. A message that only attaches files ends at once.
 function model(body: string, results: string[]): Response {
   const request = JSON.parse(body) as { messages: { content: unknown }[] };
@@ -71,9 +72,45 @@ function model(body: string, results: string[]): Response {
       name: "command",
       input: {
         executable: realpathSync(process.execPath),
-        argv: ["-e", `require("fs").writeFileSync("${marker}.txt", "ran")`],
+        argv: [
+          "-e",
+          `require("fs").writeFileSync("${marker}.txt", "ran"); process.stdout.write(process.cwd())`,
+        ],
         cwd: ".",
         why: "leave a marker",
+      },
+    });
+  const peer = /send:([\w-]+)/.exec(last)?.[1];
+  if (peer !== undefined)
+    return reply({
+      type: "tool_use",
+      id: `send-${results.length}`,
+      name: "write",
+      input: {
+        path: `@agents/peers/${peer}`,
+        mode: "create",
+        expectedRevision: "target-absent",
+        content: "read:f.txt",
+      },
+    });
+  const query = /find:(\w+)/.exec(last)?.[1];
+  if (query !== undefined)
+    return reply({
+      type: "tool_use",
+      id: `find-${results.length}`,
+      name: "workspace_search",
+      input: { query, excludes: [], maxFiles: 10, maxBytes: 4096, maxResults: 10 },
+    });
+  const edited = /edit:([ab])/.exec(last)?.[1];
+  if (edited !== undefined)
+    return reply({
+      type: "tool_use",
+      id: `edit-${results.length}`,
+      name: "edit",
+      input: {
+        path: "f.txt",
+        expectedRevision: `sha256:${createHash("sha256").update(`text of folder ${edited}\n`).digest("hex")}`,
+        replacement: "edited\n",
       },
     });
   const created = /write:([\w.]+)/.exec(last)?.[1];
@@ -154,7 +191,7 @@ export async function withFolders(
         workspaceDirectory: launch,
         grants: [
           { id: "root", directory: readGrant(folders), operations: ["read"] },
-          { id: "writes", directory: ".", operations: ["write"] },
+          { id: "writes", directory: ".", operations: ["write", "edit"] },
         ],
         commandPolicy: {
           limits: { deadlineMs: 10_000 },

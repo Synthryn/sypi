@@ -3,6 +3,7 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc
 import type { WakeResult } from "../../addresses/kinds-session.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import type { RuntimeContext } from "./context.ts";
+import { folderShowing } from "./folder-owners.ts";
 
 /** The prefix of the connection a wake is submitted under: no screen needs to be attached. */
 const WAKE_CONNECTION = "agent-wake";
@@ -35,7 +36,7 @@ export async function wakeSession(
   ctx.windows.set(connectionId, {
     session: current,
     generation: ++ctx.historySelectionGeneration,
-    workspace: undefined,
+    workspace: folderShowing(ctx, current),
   });
   let submitted: Uint8Array | undefined;
   try {

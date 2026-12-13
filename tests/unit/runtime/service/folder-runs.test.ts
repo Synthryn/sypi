@@ -220,3 +220,64 @@ it("a run queued in another folder is not resumed in the launch folder after a r
     expect(f.model.asked).toBe(1);
   });
 }, 60_000);
+
+it("a message from another session wakes a session shown in another folder, and its turn reads that folder", async () => {
+  await withFolders(async ({ folders, asked, window }) => {
+    const a = await window("window-a", folders.a);
+    const b = await window("window-b", folders.b);
+    const profileId = (a.opened["profile"] as ControlObject)["id"];
+    const created = await b.rpc("client.session.create", { profileId });
+    await a.rpc("client.runtime.policy.set", {
+      resumeJitterSeconds: 15,
+      redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
+      addresses: { modelWrites: true },
+    });
+    // The new session and the changed policy both move the window's selection on.
+    Object.assign(a.opened, await a.rpc("client.runtime.open"));
+    await expect(
+      a.run("send:" + ((created["session"] as ControlObject)["id"] as string)),
+    ).resolves.toBe("completed");
+    await vi.waitFor(() => expect([...asked.values()]).toEqual([join(folders.b, "f.txt")]), {
+      timeout: 10_000,
+    });
+  });
+}, 30_000);
+
+it("a new chat in another folder shows that folder before its first run", async () => {
+  await withFolders(async ({ folders, window }) => {
+    await window("window-a", folders.a);
+    const b = await window("window-b", folders.b);
+    const profileId = (b.opened["profile"] as ControlObject)["id"];
+    await b.rpc("client.session.create", { profileId });
+    expect((await b.rpc("client.runtime.open"))["session"]).toMatchObject({ cwd: folders.b });
+  });
+}, 30_000);
+
+it("a message wakes a session in the folder its first run worked in, while a window of another folder also shows it", async () => {
+  await withFolders(async ({ folders, asked, window }) => {
+    const a = await window("window-a", folders.a);
+    const c = await window("window-c", folders.a);
+    const b = await window("window-b", folders.b);
+    const profileId = (a.opened["profile"] as ControlObject)["id"];
+    const created = (await b.rpc("client.session.create", { profileId }))[
+      "session"
+    ] as ControlObject;
+    Object.assign(b.opened, await b.rpc("client.runtime.open"));
+    await expect(b.run("read:f.txt")).resolves.toBe("completed");
+    await c.rpc("client.session.open", { sessionId: created["id"] });
+    await a.rpc("client.runtime.policy.set", {
+      resumeJitterSeconds: 15,
+      redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
+      addresses: { modelWrites: true },
+    });
+    Object.assign(a.opened, await a.rpc("client.runtime.open"));
+    await expect(a.run("send:" + (created["id"] as string))).resolves.toBe("completed");
+    await vi.waitFor(
+      () =>
+        expect([...asked.values()]).toEqual([join(folders.b, "f.txt"), join(folders.b, "f.txt")]),
+      {
+        timeout: 10_000,
+      },
+    );
+  });
+}, 30_000);
