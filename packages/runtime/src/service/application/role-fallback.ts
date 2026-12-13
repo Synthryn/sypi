@@ -18,8 +18,13 @@ export async function askRoleChain(
   profile: ResolvedProfile,
   role: ModelRole | undefined,
   ask: (provider: PrivateRuntimeProvider) => Promise<SideAnswer>,
+  /** The session asking, when there is one: the account it would turn on. */
+  sessionKey?: string,
 ): Promise<SideAnswer> {
-  const own = ctx.providerForRole(profile, role, undefined, { peek: true });
+  const own = ctx.providerForRole(profile, role, undefined, {
+    ...(sessionKey === undefined ? {} : { key: sessionKey }),
+    peek: true,
+  });
   if (!own)
     return {
       status: "failed",

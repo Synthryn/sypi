@@ -13,9 +13,7 @@ export function prewarmSession(ctx: RuntimeContext, session: SessionContext): vo
         ctx.profileCatalog.resolveSaved(session.profile.id),
         undefined,
         undefined,
-        {
-          peek: true,
-        },
+        { key: session.identity.sessionId, peek: true },
       );
   if (provider) void prewarmConnection(provider);
 }

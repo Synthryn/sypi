@@ -79,3 +79,13 @@ it("the policy takes role chains of known roles and refuses an unknown role or a
     parseTransportPolicy({ modelFallback: { ...base, roleChains: { fast: [{ model: "x" }] } } }),
   ).toBe("invalid model fallback");
 });
+
+it("looks up its first model read-only, under the asking session's key", async () => {
+  const lookups: unknown[][] = [];
+  const ctx = {
+    ...(context(policy) as object),
+    providerForRole: (...args: unknown[]) => (lookups.push(args), names[0]),
+  } as never;
+  await askRoleChain(ctx, {} as never, "fast", failing({}).ask, "s1");
+  expect(lookups[0]?.[3]).toEqual({ key: "s1", peek: true });
+});

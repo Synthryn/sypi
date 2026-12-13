@@ -214,6 +214,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       typeof prompt["text"] === "string" &&
       userImages(prompt["text"]) !== undefined;
     const asked = isModelRole(requestedRole) ? requestedRole : undefined;
+    const sessionKey = current.identity.sessionId;
     const turnRole = turnRoleFor({
       submitted: submitted?.role,
       asked,
@@ -221,13 +222,13 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       visionBound: rolesOf(admittedProfile).vision !== undefined,
       askedReadsImages: () =>
         ctx.accounts.readsImages(
-          ctx.providerForRole(admittedProfile, asked)?.selection.model ?? "",
+          ctx.providerForRole(admittedProfile, asked, undefined, { key: sessionKey, peek: true })
+            ?.selection.model ?? "",
         ),
     });
-    const rolled = ctx.providerForRole(admittedProfile, turnRole, serviceTier);
+    const rolled = ctx.providerForRole(admittedProfile, turnRole, serviceTier, { key: sessionKey });
     const fallback = ctx.modelFallback;
     const submissionKey = admitted.admission.scope.submissionId;
-    const sessionKey = current.identity.sessionId;
     const run = fallback.runs.get(sessionKey);
     const resent = run?.submissionId === submissionKey ? run : undefined;
     const captured = admittedFallback(

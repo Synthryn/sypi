@@ -545,10 +545,10 @@ bound to) picks the account before each turn instead of after a failure. A turn 
 account serving the profile's own model with, in this order: a short usage window (five-hour or primary)
 under 85% used, the lowest `priority`, measured usage before unmeasured, then the lowest weekly usage
 (seven-day or secondary), then the lowest short-window usage. Disabled accounts and accounts within the
-reserve are never picked. A profile stays on its account while that account is allowed and under 85%
+reserve are never picked. A conversation stays on its account while that account is allowed and under 85%
 short-window use, so the prompt cache stays warm; it moves only when the account fails that. The account
-is remembered in memory per profile, so every conversation of a profile shares it and a restart picks
-again. A role-pinned turn (for example `plan` bound to its own model) is not moved, and the profile's model
+is remembered in memory per conversation, so two conversations of a profile can sit on different
+accounts, and a restart picks again. A role-pinned turn (for example `plan` bound to its own model) is not moved, and the profile's model
 controls travel with the new account. `headroom` also turns on the reserve and priority skipping used after
 a failed turn, as `models.accountRouting` does.
 

@@ -92,7 +92,10 @@ function session(model?: { credentialReference: string; modelReference: string }
     providerForRole: () => provider,
     profileCatalog: { resolveSaved: () => ({}) },
   };
-  return { ctx, session: { state: { model }, profile: { id: "p" } } };
+  return {
+    ctx,
+    session: { state: { model }, profile: { id: "p" }, identity: { sessionId: "s1" } },
+  };
 }
 
 test("a session warms its connection only while the setting is on, for its own or the profile's model", async () => {
@@ -119,4 +122,21 @@ test("a session warms its connection only while the setting is on, for its own o
   };
   prewarmSession(own.ctx as never, own.session as never);
   expect(fetched).toHaveBeenCalledTimes(2);
+});
+
+test("prewarm asks for the profile's model under the session's own key without remembering it", () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(null, { status: 401 })),
+  );
+  resetPrewarmForTesting();
+  const { ctx, session: held } = session();
+  ctx.requestTuning = { connectionPrewarm: true };
+  const asked = vi.fn<(...args: unknown[]) => unknown>(() => ctx.providers[0]);
+  ctx.providerForRole = asked as never;
+  prewarmSession(ctx as never, held as never);
+  expect(asked).toHaveBeenCalledWith(expect.anything(), undefined, undefined, {
+    key: "s1",
+    peek: true,
+  });
 });

@@ -84,6 +84,7 @@ export async function handleSideRequest(
               : {}),
           });
         },
+        params["sessionId"],
       );
       return response(call, answer);
     } finally {
