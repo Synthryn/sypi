@@ -212,6 +212,8 @@ export interface PrivateRuntimeSnapshot {
     readonly waitingApprovals: readonly {
       readonly approvalId: string;
       readonly target: ControlValue;
+      /** The session whose run waits. */
+      readonly identity?: EventHistoryIdentity;
     }[];
     readonly children?: readonly ChildWorkStatus[];
     readonly rows: readonly {

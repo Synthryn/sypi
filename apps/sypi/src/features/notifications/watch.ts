@@ -3,6 +3,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
+import type { QueueOutside } from "../../runtime/queue.ts";
 import type { Notice } from "./notifier.ts";
 import { observePaneExits } from "./pane-exits.ts";
 
@@ -28,14 +29,17 @@ export interface WatchDeps {
   readonly app: AppStore;
   readonly config: Store<SypiConfig>;
   readonly send: (notice: Notice) => void;
+  /** Runs this window sent and approvals waiting, in any session; absent without a runtime. */
+  readonly outside?: Store<QueueOutside>;
   readonly now?: () => number;
 }
 
 /**
  * Turns what the stores report into notices: a run that finished (after the configured minimum
  * duration), a failed run, a new approval request, a new question from the agent, a plan reaching review, a subscription pausing or resuming, a
- * background job ending (a cancelled one is the person's own doing and says nothing). Whatever
- * already existed when it started is not announced.
+ * background job ending (a cancelled one is the person's own doing and says nothing), and a run
+ * this window sent ending in a session it does not show (one this window stopped says nothing).
+ * Whatever already existed when it started is not announced.
  */
 export function watchEvents(deps: WatchDeps): () => void {
   const now = deps.now ?? Date.now;
@@ -43,6 +47,7 @@ export function watchEvents(deps: WatchDeps): () => void {
   const approvals = new Set<string>();
   const asks = new Set<string>();
   const jobs = new Map<string, string>();
+  const outside = deps.outside;
   let paused = (deps.app.get().subscription?.length ?? 0) > 0;
   let plan = deps.app.get().planMode;
   const say = (event: NotificationEvent, state?: string, sessionId?: string) =>
@@ -71,13 +76,15 @@ export function watchEvents(deps: WatchDeps): () => void {
         run.status === "done" &&
         now() - startedAt >= deps.config.get().notifications.minRunSeconds * 1000
       ) {
-        say("runFinished", undefined, run.sessionId);
+        say("runFinished", "finished", run.sessionId);
       }
     }
     for (const approval of Object.values(entities.approvals)) {
       if (approvals.has(approval.id)) continue;
       approvals.add(approval.id);
-      if (approval.status === "pending") say("approval", undefined, approval.sessionId);
+      // One waiting in a session this window does not show names that session.
+      const sessionId = outside?.get().approvalSessions[approval.id] ?? approval.sessionId;
+      if (approval.status === "pending") say("approval", undefined, sessionId);
     }
     for (const ask of Object.values(entities.asks)) {
       if (asks.has(ask.id)) continue;
@@ -96,6 +103,16 @@ export function watchEvents(deps: WatchDeps): () => void {
       say("jobFinished", job.status === "exited" && job.exitCode === 0 ? "finished" : "failed");
     }
   };
+  const onOutside = (latest: QueueOutside) => {
+    const minMs = deps.config.get().notifications.minRunSeconds * 1000;
+    for (const run of latest.ended) {
+      // The shown session's runs are told from its projection.
+      if (run.sessionId === deps.client.get().activeSessionId) continue;
+      if (run.state === "failed") say("error", undefined, run.sessionId);
+      else if (run.state === "stopped") say("runFinished", "stopped", run.sessionId);
+      else if (run.ranMs >= minMs) say("runFinished", "finished", run.sessionId);
+    }
+  };
   const onApp = () => {
     const phase = deps.app.get().planMode;
     if (phase !== plan) {
@@ -111,6 +128,7 @@ export function watchEvents(deps: WatchDeps): () => void {
     deps.client.subscribe(onClient),
     deps.client.subscribe(onJobs),
     deps.app.subscribe(onApp),
+    outside?.subscribe(() => onOutside(outside.get())) ?? (() => undefined),
     // A pane program that ended on its own; a pane the person closed never reaches here.
     observePaneExits(deps.app, (exit) =>
       say("paneFinished", exit.code === 0 ? "finished" : "failed"),

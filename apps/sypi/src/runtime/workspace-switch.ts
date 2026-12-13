@@ -88,6 +88,7 @@ export function withWorkspaceSwitch(options: {
   const pauses = createStore(current.subscription.pauses.get());
   const agents = createStore(current.subagents.agents.get());
   const queued = createStore(current.queue.view.get());
+  const outside = createStore(current.queue.outside.get());
   const leftoverItems = createStore<readonly LeftoverView[]>(current.leftovers?.items.get() ?? []);
   let unmirror: (() => void)[] = [];
   const mirror = (next: RuntimeSession): void => {
@@ -102,6 +103,7 @@ export function withWorkspaceSwitch(options: {
       next.subscription.pauses.subscribe(() => pauses.set(next.subscription.pauses.get())),
       next.subagents.agents.subscribe(() => agents.set(next.subagents.agents.get())),
       next.queue.view.subscribe(() => queued.set(next.queue.view.get())),
+      next.queue.outside.subscribe(() => outside.set(next.queue.outside.get())),
     ];
   };
   mirror(current);
@@ -124,6 +126,7 @@ export function withWorkspaceSwitch(options: {
   };
   const queue: QueueSource = {
     view: queued,
+    outside,
     follow: (rows) => current.queue.follow(rows),
     followNotice: (params) => current.queue.followNotice(params),
     remove: (id) => current.queue.remove(id),

@@ -95,7 +95,7 @@ export function installQueue(ctx: RuntimeContext): void {
       mode: ctx.queueMode,
       approvals: [...committedApprovals.values()],
       waitingApprovals: [...approvalRecords].flatMap(([approvalId, entry]) =>
-        entry.receipt ? [] : [{ approvalId, target: entry.target }],
+        entry.receipt ? [] : [{ approvalId, target: entry.target, identity: entry.scope.identity }],
       ),
       controller: ctx.queueController,
       children: [...ctx.childSnapshots.values()].map((snapshot) => {

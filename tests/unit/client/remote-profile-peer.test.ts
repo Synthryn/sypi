@@ -1198,6 +1198,30 @@ it("validates shared queue ownership and preserves cancelled terminal rows", () 
   ).toThrow("invalid queue");
 });
 
+it("keeps the session an approval waits in, with or without one named, and refuses a broken one", () => {
+  const queue = {
+    epoch: "epoch",
+    cursor: "1",
+    providerCapacity: 1,
+    pausedSessions: [],
+    mode: "single-controller",
+    controller: "client",
+    approvals: [],
+    rows: [],
+  };
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "elsewhere" };
+  const named = { ...queue, waitingApprovals: [{ approvalId: "a", target: null, identity }] };
+  expect(privateRuntimeQueue(named).waitingApprovals).toEqual([
+    { approvalId: "a", target: null, identity },
+  ]);
+  const bare = { ...queue, waitingApprovals: [{ approvalId: "a", target: null }] };
+  expect(privateRuntimeQueue(bare).waitingApprovals).toEqual([{ approvalId: "a", target: null }]);
+  const broken = { approvalId: "a", target: null, identity: { ...identity, sessionId: 7 } };
+  expect(() => privateRuntimeQueue({ ...queue, waitingApprovals: [broken] })).toThrow(
+    "invalid queue",
+  );
+});
+
 it("grant decisions and revocations preserve displayed offer identity", async () => {
   const selector = {
     family: "file" as const,

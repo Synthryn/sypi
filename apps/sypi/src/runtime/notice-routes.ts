@@ -18,8 +18,10 @@ export interface NoticeRoutes {
   readonly plugin: (method: string, params: Record<string, unknown> | undefined) => void;
 }
 
-/** Tool results, shell output, a deleted profile's fallback and command approvals arrive with the readback. */
+/** Tool results, shell output, a deleted profile's fallback and approvals arrive with the readback. */
 const READBACK: Readonly<Record<string, true>> = {
+  "runtime.approval.pending": true,
+  "runtime.approval.resolved": true,
   "runtime.session.terminal": true,
   "runtime.shell.updated": true,
   "runtime.window.moved": true,

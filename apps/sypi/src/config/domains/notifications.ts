@@ -39,7 +39,7 @@ const EVENT_LABELS: Record<NotificationEvent, string> = {
   planReady: "a plan is ready for your approval",
 };
 const TITLES: Record<NotificationEvent, readonly [string, string]> = {
-  runFinished: ["SyPi: run finished", "The agent is done."],
+  runFinished: ["SyPi: run {state}", "The agent's run {state}."],
   approval: ["SyPi: approval needed", "A tool is waiting for your answer."],
   subscription: ["SyPi: subscription {state}", "The provider usage window is {state}."],
   error: ["SyPi: run failed", "The run ended with an error."],
@@ -70,7 +70,7 @@ const eventText = (event: NotificationEvent, part: "title" | "body") =>
   textSetting({
     id: `notifications.text${cap(event)}${cap(part)}`,
     default: TITLES[event][part === "title" ? 0 : 1],
-    description: `The ${part} of the ${event} notification; {state} is filled in for subscription, job and pane events. Never include secrets.`,
+    description: `The ${part} of the ${event} notification; {state} is filled in for run, subscription, job and pane events. Never include secrets.`,
     ui: ui(`${event} ${part}`, "Labels"),
   });
 

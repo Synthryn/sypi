@@ -65,6 +65,8 @@ import {
 } from "./connect-shared.ts";
 import { approvalDescriber } from "./describe-approvals.ts";
 export type { RuntimePolicy, RuntimeSession };
+/** This window to the runtime, the same across its reconnects: the queue rows it sends carry it. */
+const WINDOW_ID = randomUUID();
 /**
  * Authenticate to the runtime, open the workspace and keep `client` current: the opening snapshot
  * and every later event frame go through the client projection into the one `UiEvent` adapter. A
@@ -80,6 +82,7 @@ export async function connectRuntime(
   const connection = await connectPrivateLocalService({
     socketPath: endpoint.socketPath,
     credentialPath: endpoint.userCredentialPath,
+    clientInstanceId: WINDOW_ID,
   });
   try {
     const peer = createRemoteProfilePeer(connection);
@@ -109,10 +112,12 @@ export async function connectRuntime(
         projection: describedOnly(snapshot.projection, details, approvals.asked),
         activity: session.activity,
         approvalDetails: details,
-        // The user's own `!` commands wait in a control history, outside the projection.
-        ...consent.elsewhere(
-          pendingCommand === undefined || inProjection ? undefined : pendingCommand.approvalId,
-        ),
+        // The user's own `!` commands wait in a control history, and another session's file approval
+        // outside this projection: both are answered here.
+        ...consent.elsewhere([
+          ...(pendingCommand === undefined || inProjection ? [] : [pendingCommand.approvalId]),
+          ...(pending === undefined ? [] : [pending.approvalId]),
+        ]),
       });
       // A waiting approval the last read did not describe: read again until one does.
       approvals.see(snapshot.projection.waitingApprovals, (id) => details[id] !== undefined);
@@ -177,7 +182,7 @@ export async function connectRuntime(
     const subscription = createSubscriptionSource(call);
     const leftovers = peerLeftovers(call, request, client);
     const subagents = createSubagentSource(call, childEntries(request));
-    const queue = peerQueue(peer, subagents, () => activeTarget());
+    const queue = peerQueue(peer, subagents, () => activeTarget(), { clientId: WINDOW_ID });
     const [opened, openCommand] = await read();
     if (opened.runtime.selectionRevision !== undefined)
       await peer.loadDraft(opened.runtime.profile.id);

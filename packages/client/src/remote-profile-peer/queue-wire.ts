@@ -11,6 +11,9 @@ export interface RemoteActiveStopTarget {
   readonly status: "active" | "stopping";
 }
 
+const historyIdentity = (value: unknown): boolean =>
+  record(value) && ["runtimeId", "historyId", "sessionId"].every((key) => text(value[key]));
+
 export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSnapshot["queue"]> {
   if (
     !record(value) ||
@@ -30,6 +33,12 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     !Array.isArray(value["rows"]) ||
     !Array.isArray(value["approvals"]) ||
     !Array.isArray(value["waitingApprovals"]) ||
+    // The session an approval waits in, when the runtime names it.
+    value["waitingApprovals"].some(
+      (waiting: unknown) =>
+        !record(waiting) ||
+        (waiting["identity"] !== undefined && !historyIdentity(waiting["identity"])),
+    ) ||
     (value["children"] !== undefined &&
       (!Array.isArray(value["children"]) || !value["children"].every(isChildWorkStatus))) ||
     value["rows"].some((row: unknown) => {
@@ -52,7 +61,7 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     })
   )
     throw new Error("private runtime returned an invalid queue");
-  // Funnel kept: rows are checked in `.some` callbacks, which cannot narrow; approvals and waitingApprovals are checked only as arrays.
+  // Funnel kept: rows are checked in `.some` callbacks, which cannot narrow; approvals are checked only as an array and waitingApprovals only for their identity.
   return checkedAs<NonNullable<RuntimeClientSnapshot["queue"]>>(value);
 }
 

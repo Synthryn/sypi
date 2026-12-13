@@ -25,6 +25,31 @@ export interface QueueView {
   readonly pausedSessions: readonly string[];
 }
 
+/** A run this window sent that ended; its session may not be the one shown. */
+export interface EndedRun {
+  /** The queue row's id. */
+  readonly id: string;
+  readonly sessionId: string;
+  /** Stopped by anything but this window: another window, a removal, the runtime shutting down. */
+  readonly state: "completed" | "failed" | "stopped";
+  /** How long it ran, from when this window first saw it running. */
+  readonly ranMs: number;
+}
+
+/** What the queue tells about sessions beyond the one shown. */
+export interface QueueOutside {
+  /** The runs of this window's that the latest queue read saw end. */
+  readonly ended: readonly EndedRun[];
+  /** The session each waiting approval belongs to, by approval id. */
+  readonly approvalSessions: Readonly<Record<string, string>>;
+}
+
+/** The window the queue belongs to: rows it sent carry its `clientId`. */
+export interface QueueWindow {
+  readonly clientId: string;
+  readonly now?: () => number;
+}
+
 /** The runtime calls the queue needs; the fixture has none. */
 export interface QueuePort {
   mutate(action: "remove" | "resume", row: RuntimeRow): Promise<RuntimeQueue>;
@@ -37,6 +62,7 @@ export interface QueuePort {
 /** The queued messages and what a person can do with them. */
 export interface QueueSource {
   readonly view: Store<QueueView>;
+  readonly outside: Store<QueueOutside>;
   /** Replaces the view with a readback or notification; an older one than already seen is ignored. */
   follow(queue: RuntimeQueue | undefined): void;
   /** Same for a notification's raw params; a malformed one is dropped and the next readback restores the list. */
@@ -50,7 +76,19 @@ export interface QueueSource {
   stopAndContinue(): Promise<ControlResult>;
 }
 
+/** The queue as its owner holds it. */
+export interface OwnedQueue extends QueueSource {
+  /** This window stopped that run: its end is the person's own doing and is not reported. */
+  stopping(sessionId: string, submissionId: string): void;
+}
+
 const EMPTY: QueueView = { rows: [], pausedSessions: [] };
+const NOTHING_OUTSIDE: QueueOutside = { ended: [], approvalSessions: {} };
+const ENDED: Readonly<Record<string, EndedRun["state"]>> = {
+  completed: "completed",
+  failed: "failed",
+  cancelled: "stopped",
+};
 const NOT_CONNECTED: ControlResult = { ok: false, reason: "no runtime is connected" };
 const LIVE: readonly string[] = ["queued", "running", "suspended"];
 
@@ -63,14 +101,45 @@ export function createQueueSource(
   observe?: (queue: RuntimeQueue) => void,
   /** Reads a queue notice's parameters; without it (the fixture) notices are dropped. */
   parseNotice?: (params: unknown) => RuntimeQueue,
-): QueueSource {
+  self?: QueueWindow,
+): OwnedQueue {
   const view = createStore<QueueView>(EMPTY);
+  const outside = createStore<QueueOutside>(NOTHING_OUTSIDE);
+  const now = self?.now ?? Date.now;
+  // This window's rows seen queued or running, with when each was first seen running.
+  const sent = new Map<string, number | undefined>();
+  const stopped = new Set<string>();
   let known = new Map<string, RuntimeRow>();
   let paused = new Map<string, EventHistoryIdentity>();
   let seen: { readonly epoch: string; readonly cursor: bigint } | undefined;
 
-  const source: QueueSource = {
+  const endedRuns = (queue: RuntimeQueue): EndedRun[] => {
+    const ended: EndedRun[] = [];
+    for (const row of queue.rows) {
+      if (row.scope.clientId !== self?.clientId) continue;
+      const id = rowId(row);
+      const since = sent.get(id);
+      if (LIVE.includes(row.state)) {
+        if (since === undefined) sent.set(id, row.state === "running" ? now() : undefined);
+        continue;
+      }
+      if (!sent.has(id)) continue;
+      sent.delete(id);
+      const state = ENDED[row.state];
+      const stop = `${row.scope.identity.sessionId}\n${row.scope.submissionId}`;
+      if (state === undefined || (state === "stopped" && stopped.delete(stop))) continue;
+      const sessionId = row.scope.identity.sessionId;
+      ended.push({ id, sessionId, state, ranMs: since === undefined ? 0 : now() - since });
+    }
+    return ended;
+  };
+
+  const source: OwnedQueue = {
     view,
+    outside,
+    stopping(sessionId, submissionId) {
+      stopped.add(`${sessionId}\n${submissionId}`);
+    },
     follow(queue) {
       if (queue === undefined) return;
       const cursor = BigInt(queue.cursor);
@@ -80,6 +149,16 @@ export function createQueueSource(
       const live = queue.rows.filter((row) => LIVE.includes(row.state));
       known = new Map(live.map((row) => [rowId(row), row]));
       paused = new Map(queue.pausedSessions.map((identity) => [identity.sessionId, identity]));
+      outside.set({
+        ended: endedRuns(queue),
+        approvalSessions: Object.fromEntries(
+          queue.waitingApprovals.flatMap((waiting) =>
+            waiting.identity === undefined
+              ? []
+              : [[waiting.approvalId, waiting.identity.sessionId]],
+          ),
+        ),
+      });
       view.set({
         pausedSessions: [...paused.keys()],
         rows: live.map((row) => ({

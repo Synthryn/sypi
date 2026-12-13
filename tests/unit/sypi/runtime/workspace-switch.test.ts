@@ -14,6 +14,14 @@ import { unavailableModels } from "../../../../apps/sypi/src/runtime/models.ts";
 import { unavailableDestinations } from "../../../../apps/sypi/src/runtime/destinations.ts";
 import { unavailableGrants } from "../../../../apps/sypi/src/runtime/grants.ts";
 import { unavailableProfileEditor } from "../../../../apps/sypi/src/runtime/profile-editor.ts";
+import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
+import { watchEvents } from "../../../../apps/sypi/src/features/notifications/watch.ts";
+import type { Notice } from "../../../../apps/sypi/src/features/notifications/notifier.ts";
+import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
+import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
+import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
+import { queueOf, queuedRow } from "../testing/queue.ts";
 import { unavailableTransfer } from "../../../../apps/sypi/src/runtime/profile-transfer.ts";
 
 const pause = (key: string) => ({ key }) as never;
@@ -42,7 +50,7 @@ function fakeSession(workspace: string, sessionId: string) {
     control,
     subscription: createSubscriptionSource(),
     subagents: createSubagentSource(),
-    queue: createQueueSource(),
+    queue: createQueueSource(undefined, undefined, undefined, { clientId: "me" }),
     exit: noWorkQuit(),
     memory: unavailableMemory(),
     mcp: unavailableMcp(),
@@ -88,6 +96,12 @@ function setup(failOpen?: string) {
     },
   });
   return { first, switched, opened, made, released: () => released };
+}
+
+/** A row this window ("me") sent. */
+function mine(state: "running" | "failed") {
+  const row = queuedRow(0, state);
+  return { ...row, scope: { ...row.scope, clientId: "me" } };
 }
 
 describe("withWorkspaceSwitch", () => {
@@ -195,5 +209,25 @@ describe("withWorkspaceSwitch", () => {
     expect(t.switched.subscription.pauses.get()).toEqual([pause("b")]);
     t.first.session.subscription.pauses.set([pause("stale")]);
     expect(t.switched.subscription.pauses.get()).toEqual([pause("b")]);
+  });
+
+  it("tells of this window's run ending in the runtime it moved to, and no longer the old one's", async () => {
+    const t = setup();
+    const sent: Notice[] = [];
+    watchEvents({
+      client: createClientStore({ schedule: () => () => undefined }),
+      app: createAppStore({ themeId: "x", runtime: undefined }),
+      config: createStore<SypiConfig>(testConfig({})),
+      outside: t.switched.queue.outside,
+      send: (notice) => void sent.push(notice),
+    });
+    t.first.session.queue.follow(queueOf([mine("running")], 1));
+    await t.switched.control.changeDirectory?.("/b");
+    t.first.session.queue.follow(queueOf([mine("failed")], 2));
+    expect(sent).toEqual([]);
+    const moved = t.made.get("/b")?.session.queue;
+    moved?.follow(queueOf([mine("running")], 1));
+    moved?.follow(queueOf([mine("failed")], 2));
+    expect(sent.map((notice) => notice.event)).toEqual(["error"]);
   });
 });

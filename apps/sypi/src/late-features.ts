@@ -6,6 +6,7 @@ import { DEFERRED } from "./features/deferred.ts";
 import { bundlesFeature } from "./features/bundles/index.tsx";
 import { createAppBundleHost } from "./features/bundles/host.ts";
 import { createPromptsFeature } from "./features/prompts/index.tsx";
+import { createNotificationsFeature } from "./features/notifications/index.tsx";
 import { directoriesFeature } from "./features/directories/index.tsx";
 import { lazyAddresses, lazyHandoff, lazyOriginals, lazyReplay } from "./features/lazy-features.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
@@ -110,6 +111,8 @@ export function lateFeatures(deps: {
         return createPromptsFeature({ bundleDirs: () => bundles.promptDirectories() });
       if (feature.id === "palette") return createPaletteFeature({ profiles: deps.profiles, home });
       if (feature.id === "context-menu") return createContextMenuFeature({ home });
+      if (feature.id === "notifications")
+        return createNotificationsFeature({ outside: session.queue.outside });
       return feature;
     }),
     launchFeature({ settings }),

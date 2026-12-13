@@ -175,9 +175,9 @@ export function createPluginConsent(deps: {
           describePluginApproval(approval),
         ]),
       ),
-    /** What waits outside the projection: `commandId` (a user command) and the held requests, with each one's run. */
-    elsewhere: (commandId?: string) => ({
-      waitingElsewhere: [...(commandId === undefined ? [] : [commandId]), ...held.keys()],
+    /** What waits outside the projection: `ids` and the held requests, with each one's run. */
+    elsewhere: (ids: readonly string[]) => ({
+      waitingElsewhere: [...ids, ...held.keys()],
       approvalRuns: Object.fromEntries(
         [...held.values()].map((a) => [a.approvalId, a.execution.runId ?? ""]),
       ),
