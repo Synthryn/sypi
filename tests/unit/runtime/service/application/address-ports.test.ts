@@ -67,6 +67,21 @@ function fakeContext(input: {
         : { status: "denied" as const };
     },
   };
+  const connections = {
+    references: () => ({ "mcp:files": "binding" }),
+    pageContexts: async (_profile: string, _server: string, cursor?: string) => {
+      input.fetched?.push(cursor ?? "first");
+      const at = cursor === undefined ? 1 : Number(cursor);
+      return {
+        profileId: "p",
+        serverId: "files",
+        binding: "b",
+        entries: at === 1 ? [entry] : [],
+        ...(at < (input.pages ?? 1) ? { nextCursor: String(at + 1) } : {}),
+      };
+    },
+    selectContext: () => selected,
+  };
   return {
     runTools: {
       sinkFor: () => input.sink,
@@ -74,21 +89,9 @@ function fakeContext(input: {
       addresses: { settingApprovalSeconds: 90 },
     },
     activeTurns: new Map(),
-    mcpConnections: {
-      references: () => ({ "mcp:files": "binding" }),
-      pageContexts: async (_profile: string, _server: string, cursor?: string) => {
-        input.fetched?.push(cursor ?? "first");
-        const at = cursor === undefined ? 1 : Number(cursor);
-        return {
-          profileId: "p",
-          serverId: "files",
-          binding: "b",
-          entries: at === 1 ? [entry] : [],
-          ...(at < (input.pages ?? 1) ? { nextCursor: String(at + 1) } : {}),
-        };
-      },
-      selectContext: () => selected,
-    },
+    // As startup builds it: the launch folder's connections, found by its identity.
+    launchWorkspace: { identity: "/launch" },
+    folderMcp: new Map([["/launch", connections]]),
   } as unknown as RuntimeContext;
 }
 
