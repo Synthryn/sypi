@@ -17,6 +17,36 @@ export const selectSessionUi = (s: ClientState, sessionId: string): SessionUi =>
 export const selectDraft = (s: ClientState, sessionId: string): string =>
   selectSessionUi(s, sessionId).draft;
 
+/**
+ * True while an approval or a question waits on the user, for a whole session or one tool call:
+ * what waits on a person holds still instead of animating at full speed.
+ */
+export function selectWaiting(
+  s: ClientState,
+  scope: { readonly sessionId: string } | { readonly toolCallId: string },
+): boolean {
+  const { approvals, asks } = s.entities;
+  if ("toolCallId" in scope) {
+    const id = scope.toolCallId;
+    for (const a of Object.values(approvals))
+      if (a.status === "pending" && a.toolCallId === id) return true;
+    for (const a of Object.values(asks)) if (a.status === "pending" && a.callId === id) return true;
+    return false;
+  }
+  const id = scope.sessionId;
+  for (const a of Object.values(approvals))
+    if (a.status === "pending" && a.sessionId === id) return true;
+  for (const a of Object.values(asks))
+    if (a.status === "pending" && a.sessionId === id) return true;
+  return false;
+}
+
+/** True while the session a message belongs to waits on the user. */
+export function selectMessageWaiting(s: ClientState, messageId: string): boolean {
+  const sessionId = s.entities.messages[messageId]?.sessionId;
+  return sessionId !== undefined && selectWaiting(s, { sessionId });
+}
+
 /** Pending approvals of a session; pair with `shallowEqualArray` so an unchanged list keeps identity. */
 export function selectPendingApprovals(
   s: ClientState,

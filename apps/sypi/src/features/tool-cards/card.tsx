@@ -1,7 +1,12 @@
 import type { ReactElement } from "react";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { selectMessage, selectSessionUi, selectToolCall } from "../../state/selectors.ts";
+import {
+  selectMessage,
+  selectSessionUi,
+  selectToolCall,
+  selectWaiting,
+} from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
@@ -55,11 +60,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const call = useStore(client, (s) => selectToolCall(s, toolCallId));
   const timing = useStore(client, (s) => s.entities.toolTimings[toolCallId]);
   // A call whose approval is still in the panel has no outcome yet; saying so beats "outcome unknown".
-  const waiting = useStore(client, (s) =>
-    Object.values(s.entities.approvals).some(
-      (approval) => approval.status === "pending" && approval.toolCallId === toolCallId,
-    ),
-  );
+  const waiting = useStore(client, (s) => selectWaiting(s, { toolCallId }));
   const sessionId = useStore(
     client,
     (s) => selectMessage(s, call?.messageId ?? "")?.sessionId ?? s.activeSessionId,

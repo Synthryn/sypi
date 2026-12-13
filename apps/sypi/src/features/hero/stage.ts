@@ -3,7 +3,7 @@ import { onFrame } from "../../state/frame.ts";
 import type { AppStore, Stage } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
-import { selectMessageIds } from "../../state/selectors.ts";
+import { selectMessageIds, selectWaiting } from "../../state/selectors.ts";
 import type { Store } from "../../state/create-store.ts";
 import { ease } from "./easing.ts";
 
@@ -45,9 +45,7 @@ export function runStage(deps: StageDeps): () => void {
   const waiting = (): boolean => {
     const state = client.get();
     const id = state.activeSessionId;
-    const asking = (items: Readonly<Record<string, { sessionId: string; status: string }>>) =>
-      Object.values(items).some((item) => item.sessionId === id && item.status === "pending");
-    return asking(state.entities.approvals) || asking(state.entities.asks);
+    return id !== undefined && selectWaiting(state, { sessionId: id });
   };
 
   const publish = (): void => {

@@ -1,7 +1,12 @@
 import type { ReactElement } from "react";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { selectMessage, selectSessionUi, selectToolCall } from "../../state/selectors.ts";
+import {
+  selectMessage,
+  selectSessionUi,
+  selectToolCall,
+  selectWaiting,
+} from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
@@ -33,11 +38,7 @@ function MinimalToolLine({
   const t = config.tools;
   const call = useStore(client, (s) => selectToolCall(s, toolCallId));
   const timing = useStore(client, (s) => s.entities.toolTimings[toolCallId]);
-  const waiting = useStore(client, (s) =>
-    Object.values(s.entities.approvals).some(
-      (approval) => approval.status === "pending" && approval.toolCallId === toolCallId,
-    ),
-  );
+  const waiting = useStore(client, (s) => selectWaiting(s, { toolCallId }));
   const sessionId = useStore(
     client,
     (s) => selectMessage(s, call?.messageId ?? "")?.sessionId ?? s.activeSessionId,

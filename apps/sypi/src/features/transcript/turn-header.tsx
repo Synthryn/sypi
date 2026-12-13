@@ -72,6 +72,7 @@ export function TurnHeader({
   id,
   role,
   live,
+  waiting = false,
   lead = true,
   hideTime = false,
 }: {
@@ -79,6 +80,8 @@ export function TurnHeader({
   readonly id: string;
   readonly role: "user" | "assistant";
   readonly live: boolean;
+  /** The turn waits on the user (an approval or a question): its clock steps at the slow waiting tick. */
+  readonly waiting?: boolean;
   /** Beside a name: a separator leads. Alone, as a footnote under a bubble: it does not. */
   readonly lead?: boolean;
   /** The time is left out (`chat.timestampWhen` hover, pointer away). */
@@ -88,7 +91,10 @@ export function TurnHeader({
   const narrow = useNarrow();
   const meta = useStore(metas, (all) => all[id]);
   const ticking = live && meta?.endedAt === undefined && !config.progress.reduceMotion;
-  useTicker(ticking && config.turns.duration, config.progress.tickMs);
+  useTicker(
+    ticking && config.turns.duration,
+    waiting ? config.progress.waitingTickMs : config.progress.tickMs,
+  );
   if (meta === undefined) return null;
   const parts = headerParts(meta, role, config, Date.now(), ticking, narrow, hideTime);
   if (parts.length === 0) return null;

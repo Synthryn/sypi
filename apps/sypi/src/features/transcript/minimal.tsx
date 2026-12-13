@@ -5,6 +5,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import {
   selectBlock,
   selectMessage,
+  selectMessageWaiting,
   selectSessionUi,
   selectToolCall,
 } from "../../state/selectors.ts";
@@ -101,7 +102,8 @@ export function minimalAssistantMessage(
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     const streaming = useStore(client, (s) => isStreaming(s, ids.at(-1) ?? messageId));
     const items = useItems(client, ids);
-    const turn = { metas, id: messageId, live: streaming };
+    const waiting = useStore(client, (s) => selectMessageWaiting(s, messageId));
+    const turn = { metas, id: messageId, live: streaming, waiting };
     if (failed) {
       return (
         <MinimalFrame role="assistant" turn={turn} continued={continued}>

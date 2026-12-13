@@ -18,7 +18,12 @@ export function MinimalFrame({
   children,
 }: {
   role: "user" | "assistant";
-  turn: { readonly metas: Store<TurnMetas>; readonly id: string; readonly live: boolean };
+  turn: {
+    readonly metas: Store<TurnMetas>;
+    readonly id: string;
+    readonly live: boolean;
+    readonly waiting?: boolean;
+  };
   /** A later piece of a long turn: no author or time line of its own. */
   continued?: boolean;
   children: ReactNode;
@@ -61,6 +66,7 @@ export function MinimalFrame({
             id={turn.id}
             role={role}
             live={turn.live}
+            waiting={turn.waiting === true}
             lead={false}
             hideTime={config.chat.timestampWhen === "hover"}
           />

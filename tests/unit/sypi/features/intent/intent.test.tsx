@@ -201,4 +201,28 @@ describe("intent line", () => {
     await settle();
     expect(view.frame()).toContain("bash 0.0s");
   });
+
+  it("holds the counter still between slow ticks while the model waits on a question", async () => {
+    const { view, emit, settle } = await mount({ progress: { tickMs: 50, waitingTickMs: 10_000 } });
+    emit(
+      { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
+      { type: "tool.started", sessionId: "s1", seq: 2, callId: "c1", tool: "ask", startedAt: 1 },
+      {
+        type: "ask.requested",
+        sessionId: "s1",
+        seq: 3,
+        askId: "q1",
+        callId: "c1",
+        mode: "single",
+        question: "Which one?",
+        options: [{ label: "yes", description: "" }],
+        recommended: [],
+        deadline: null,
+      },
+    );
+    await settle();
+    await new Promise((done) => setTimeout(done, 300));
+    await settle();
+    expect(view.frame()).toContain("ask 0.0s");
+  });
 });

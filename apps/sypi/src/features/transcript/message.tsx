@@ -2,7 +2,7 @@ import { memo, useEffect, useState, type ReactElement, type ReactNode } from "re
 import { isStreaming } from "./streaming.ts";
 import { Slot, useUiMode } from "../../slots/slot.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
-import { selectBlock, selectMessage } from "../../state/selectors.ts";
+import { selectBlock, selectMessage, selectMessageWaiting } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTicker } from "../ticker.ts";
 import { MessageMarkdown } from "./code-toolbar.tsx";
@@ -67,11 +67,12 @@ function Frame({
   children,
 }: {
   role: "user" | "assistant";
-  /** The message the header speaks for, and whether its reply is still streaming. */
+  /** The message the header speaks for, whether it streams, and whether it waits on the user. */
   turn?: {
     readonly metas: Store<TurnMetas>;
     readonly id: string;
     readonly live: boolean;
+    readonly waiting?: boolean;
   };
   /** A failed turn: the bubble takes the danger tint. */
   failed?: boolean;
@@ -86,7 +87,7 @@ function Frame({
   const t = config.transcript;
   const { padCard, gap } = theme.spacing[config.density];
   const { reduceMotion, livePulse, pulseMs } = config.progress;
-  const live = turn?.live === true && livePulse !== "off" && !reduceMotion;
+  const live = turn?.live === true && turn.waiting !== true && livePulse !== "off" && !reduceMotion;
   const beat = useTicker(live, pulseMs);
   const [over, setOver] = useState(false);
   const [tapped, setTapped] = useState(false);
@@ -116,6 +117,7 @@ function Frame({
         id={turn.id}
         role={role}
         live={turn.live}
+        waiting={turn.waiting === true}
         lead={lead}
         hideTime={hideTime}
       />
@@ -307,13 +309,14 @@ export function assistantMessage(
     );
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     const live = useStore(client, (state) => isStreaming(state, ids.at(-1) ?? messageId));
+    const waiting = useStore(client, (s) => selectMessageWaiting(s, messageId));
     return (
       <Frame
         role="assistant"
         wide={hasTools}
         failed={failed}
         continued={continued}
-        turn={{ metas, id: messageId, live }}
+        turn={{ metas, id: messageId, live, waiting }}
       >
         {failed ? (
           <>

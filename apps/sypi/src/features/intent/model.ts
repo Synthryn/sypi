@@ -1,11 +1,12 @@
 import type { IntentConfig } from "../../config/domains/intent.ts";
 import type { ClientState } from "../../state/client-store.ts";
+import { selectWaiting } from "../../state/selectors.ts";
 
 export interface IntentModel {
   readonly intent: string;
   readonly tool: string | undefined;
   readonly elapsedMs: number;
-  /** An approval for this session is waiting: nothing runs until the person answers. */
+  /** An approval or a question for this session is waiting: nothing runs until the person answers. */
   readonly waiting: boolean;
 }
 
@@ -32,9 +33,7 @@ export function selectIntent(state: ClientState): IntentModel | undefined {
     if (timing.sessionId !== sessionId || timing.status !== "running") continue;
     if (tool === undefined || timing.startedAt >= tool.startedAt) tool = timing;
   }
-  const waiting = Object.values(entities.approvals).some(
-    (approval) => approval.sessionId === sessionId && approval.status === "pending",
-  );
+  const waiting = selectWaiting(state, { sessionId });
   if (tool !== undefined) return { intent, tool: tool.tool, elapsedMs: tool.elapsedMs, waiting };
   const runIds = entities.sessions[sessionId]?.runIds ?? [];
   const last = runIds.at(-1);
