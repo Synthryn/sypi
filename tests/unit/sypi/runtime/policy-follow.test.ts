@@ -82,6 +82,7 @@ it("sends each session's approvals under its own id, once, so another session's 
     open().config,
     createClientStore({ schedule: () => () => undefined }),
     { read: () => [], subscribe: () => () => undefined },
+    undefined,
     approvals,
   );
   await stop.settled();
@@ -176,4 +177,64 @@ it("shows saved package settings, not the draft, and leaves the draft alone", as
   await editor.save("p");
   await catalog.refresh();
   expect(text()).toBe("draft");
+});
+
+it("holds the first policy until the screen is drawn, and settled waits for it", async () => {
+  const { config } = open();
+  const client = createClientStore({ schedule: () => () => undefined });
+  const sent: RuntimePolicy[] = [];
+  let drawn!: () => void;
+  const stop = followRuntimePolicy(
+    {
+      setPolicy: (policy) => {
+        sent.push(policy);
+        return Promise.resolve({ ok: true });
+      },
+    },
+    config,
+    client,
+    { read: () => [], subscribe: () => () => undefined },
+    new Promise<void>((resolve) => {
+      drawn = resolve;
+    }),
+  );
+  let settled = false;
+  const done = stop.settled().then(() => (settled = true));
+  await Promise.resolve();
+  expect(sent).toHaveLength(0);
+  expect(settled).toBe(false);
+  drawn();
+  await done;
+  expect(settled).toBe(true);
+  expect(sent).toHaveLength(1);
+  stop();
+});
+
+it("sends nothing when stopped before the screen is drawn, and settled does not wait", async () => {
+  const { config } = open();
+  const sent: RuntimePolicy[] = [];
+  let drawn!: () => void;
+  const stop = followRuntimePolicy(
+    {
+      setPolicy: (policy) => {
+        sent.push(policy);
+        return Promise.resolve({ ok: true });
+      },
+    },
+    config,
+    createClientStore({ schedule: () => () => undefined }),
+    { read: () => [], subscribe: () => () => undefined },
+    new Promise<void>((resolve) => {
+      drawn = resolve;
+    }),
+  );
+  stop();
+  let settled = false;
+  const done = stop.settled().then(() => (settled = true));
+  await Promise.resolve();
+  expect(settled).toBe(true);
+  drawn();
+  await done;
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(sent).toHaveLength(0);
 });

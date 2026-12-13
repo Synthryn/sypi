@@ -248,7 +248,8 @@ export function catalogSource(
  * goes whole once, then only the values that changed; the runtime says when it lacks the catalog a
  * delta is for (a new runtime after a workspace switch, a restart), and it is sent whole again. A
  * policy the runtime refuses is reported and sent again with the next change, since the runtime
- * still holds the old one.
+ * still holds the old one. The first push waits for `begin` when given (the catalog is large to
+ * build, and the first frame should not wait for it); `settled` covers that wait.
  */
 export function followRuntimePolicy(
   session: {
@@ -258,6 +259,7 @@ export function followRuntimePolicy(
   config: Store<SypiConfig>,
   client: ClientStore,
   catalog: CatalogSource,
+  begin?: Promise<unknown>,
   approvals: helpers.HelperApprovals = helpers.helperApprovals,
 ): (() => void) & { settled(): Promise<void> } {
   const sentApprovals = helpers.approvalSync(approvals, 16);
@@ -267,6 +269,7 @@ export function followRuntimePolicy(
   /** Counts attached runtimes, so a reply from one that was left is not taken for the new one's. */
   let attached = 0;
   let sending = false;
+  let waitingToBegin = true;
   let changedWhileSending = false;
   let waiters: (() => void)[] = [];
   /** Wakes whoever waits for the runtime to hold the latest policy. */
@@ -341,7 +344,13 @@ export function followRuntimePolicy(
       push();
     }
   };
-  push();
+  const start = (): void => {
+    if (!waitingToBegin) return; // stopped while waiting
+    waitingToBegin = false;
+    push();
+  };
+  if (begin === undefined) start();
+  else void begin.then(start, start);
   const stopValues = config.subscribe(push);
   const stopCatalog = catalog.subscribe(push);
   const stopApprovals = approvals.subscribe(push);
@@ -358,11 +367,12 @@ export function followRuntimePolicy(
     stopCatalog();
     stopApprovals();
     stopAttach?.();
+    waitingToBegin = false;
     flush();
   };
   return Object.assign(stop, {
     settled: (): Promise<void> => {
-      if (!sending) return Promise.resolve();
+      if (!sending && !waitingToBegin) return Promise.resolve();
       return new Promise<void>((resolve) => waiters.push(resolve));
     },
   });

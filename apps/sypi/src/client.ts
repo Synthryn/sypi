@@ -220,7 +220,7 @@ async function main(): Promise<void> {
       extensions: session.extensions,
       editor: session.admin.editor,
     });
-    const stopPolicy = followRuntimePolicy(session, configStore, client, settingsCatalog);
+    const stopPolicy = followRuntimePolicy(session, configStore, client, settingsCatalog, drawn);
     void settingsCatalog.refresh();
     const subagents = subagentsFeature({ source: session.subagents, addresses: control });
     const actions = createActionRegistry(
@@ -240,6 +240,7 @@ async function main(): Promise<void> {
       .then(() => handle.whenIdle())
       .catch(() => undefined) // a closed app has nothing left to wait for
       .then(() => setImmediate(startConnecting));
+    void committed.then(() => setTimeout(loadStately, 50).unref()); // after the first frame; before any approval
     // Defaults first: features then give declared actions their handlers with `provide`.
     registerDefaultActions(actions, {
       store,
@@ -290,7 +291,6 @@ async function main(): Promise<void> {
         ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
       }),
     );
-    loadStately(); // the first approval would otherwise load it while a key waits
     const inspect = inspectWriter(process.env);
     const mount = (): SytuiHandle => {
       const current = configStore.get();
