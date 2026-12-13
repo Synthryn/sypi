@@ -59,6 +59,7 @@ export interface HostOps {
     observationId: string,
     reason: "overflow" | "revoked" | "disabled" | "deadline" | "disposed",
   ): void;
+  wake(): Promise<void>;
 }
 
 export interface HostOccurrence {

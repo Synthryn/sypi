@@ -35,18 +35,33 @@ export interface ObserverConnection {
   cancel(observationId: string, reason: Closed): void;
   fence(subscriptionId: string): void;
   closed(params: Extract<PluginHostNotification, { method: "host.events.closed" }>["params"]): void;
+  /** Starts a parked worker; rejects when it cannot be woken. Absent when the host never sleeps. */
+  wake?(): Promise<void>;
+  /** The worker is stopping for idleness; what it subscribes to now is kept for the next worker. */
+  readonly parking?: boolean;
   reserve(id: string, bytes: number): void;
   release(id: string): void;
 }
 interface Subscription {
   readonly id: string;
   readonly streamId: string;
-  readonly connection: ObserverConnection;
+  connection: ObserverConnection;
   readonly record: ContributionRecord;
-  readonly queue: { value: CommittedPluginEvent; allocation: string; release?: () => void }[];
+  readonly queue: {
+    value: CommittedPluginEvent;
+    allocation: string;
+    bytes: number;
+    release?: () => void;
+  }[];
   sequence: bigint;
   active?: string;
   closed: boolean;
+  /**
+   * The worker is stopped for idleness. The subscription and its queue are kept, unreserved in
+   * the ledger (a parked instance has no reservation), until the woken worker subscribes again.
+   */
+  parked: boolean;
+  waking: boolean;
 }
 
 /** Publish only committed transitions, after the owner releases its transition lock. No replay. */
@@ -172,8 +187,17 @@ export class PluginEventPublisher {
     if (record.descriptor.kind !== "observer" && record.descriptor.kind !== "session-event")
       throw new EffectRefusal("undeclared-contribution");
     if (this.subscriptions.size >= 128) throw new EffectRefusal("limit-exceeded");
+    const kept = [...this.subscriptions.values()].find(
+      (entry) =>
+        entry.parked &&
+        entry.connection.instance.instanceId === connection.instance.instanceId &&
+        JSON.stringify(entry.record.key) === JSON.stringify(record.key),
+    );
+    if (kept) return connection.parking ? this.receipt(kept) : this.rebind(kept, connection);
     const id = randomUUID();
-    connection.reserve(id, 256);
+    // A startup subscription can reach a host that has begun to park; it is kept like the others.
+    const parked = connection.parking === true;
+    if (!parked) connection.reserve(id, 256);
     const subscription: Subscription = {
       id,
       streamId: randomUUID(),
@@ -182,14 +206,37 @@ export class PluginEventPublisher {
       queue: [],
       sequence: 0n,
       closed: false,
+      parked,
+      waking: false,
     };
     this.subscriptions.set(id, subscription);
+    return this.receipt(subscription);
+  }
+  private receipt(subscription: Subscription) {
     return {
-      instanceId: connection.instance.instanceId,
-      subscriptionId: id,
+      instanceId: subscription.connection.instance.instanceId,
+      subscriptionId: subscription.id,
       streamId: subscription.streamId,
       sequence: "0" as const,
     };
+  }
+  /** The woken worker subscribed again: it takes over the kept stream and its queued events. */
+  private rebind(kept: Subscription, connection: ObserverConnection) {
+    kept.connection = connection;
+    kept.parked = false;
+    // The new worker counts from the start of the stream it has just been given.
+    kept.sequence = 0n;
+    try {
+      connection.reserve(kept.id, 256);
+      for (const pending of kept.queue) connection.reserve(pending.allocation, pending.bytes);
+    } catch {
+      this.close(kept, "overflow");
+      throw new EffectRefusal("limit-exceeded");
+    }
+    queueMicrotask(() => {
+      void this.drain();
+    });
+    return this.receipt(kept);
   }
   unsubscribe(instanceId: string, subscriptionId: string) {
     const subscription = this.subscriptions.get(subscriptionId);
@@ -216,7 +263,7 @@ export class PluginEventPublisher {
             JSON.stringify(pending.value.event.context) === JSON.stringify(value.event.context)
           ) {
             subscription.queue.splice(index, 1);
-            subscription.connection.release(pending.allocation);
+            this.unreserve(subscription, pending.allocation);
             pending.release?.();
           }
         }
@@ -251,36 +298,80 @@ export class PluginEventPublisher {
         continue;
       }
       const allocation = randomUUID();
+      const bytes = Buffer.byteLength(JSON.stringify(value));
       try {
-        connection.reserve(allocation, Buffer.byteLength(JSON.stringify(value)));
+        if (!subscription.parked) connection.reserve(allocation, bytes);
       } catch {
         this.close(subscription, "overflow");
         continue;
       }
       try {
         const release = connection.retain?.(value);
-        subscription.queue.push({ value, allocation, ...(release ? { release } : {}) });
+        subscription.queue.push({ value, allocation, bytes, ...(release ? { release } : {}) });
       } catch {
-        connection.release(allocation);
+        this.unreserve(subscription, allocation);
         this.close(subscription, "disabled");
         continue;
       }
       // Dispatch after commit; one drain preserves captured order across asynchronous observers.
-      queueMicrotask(() => {
-        void this.drain();
-      });
+      if (subscription.parked) this.wakeParked(subscription);
+      else
+        queueMicrotask(() => {
+          void this.drain();
+        });
     }
+  }
+  /** Events for a stopped worker start its wake at once; if it cannot wake, they are dropped. */
+  private wakeParked(subscription: Subscription): void {
+    const { connection } = subscription;
+    if (subscription.waking || !connection.wake) return;
+    subscription.waking = true;
+    void connection
+      .wake()
+      .catch(() => {
+        for (const entry of this.subscriptions.values())
+          if (
+            entry.parked &&
+            entry.connection.instance.instanceId === connection.instance.instanceId
+          )
+            this.close(entry, "disposed");
+      })
+      .finally(() => {
+        subscription.waking = false;
+      });
+  }
+  /** The worker stopped for idleness: keep its subscriptions, and close any it never renewed. */
+  parkConnection(instanceId: string): void {
+    for (const subscription of this.subscriptions.values()) {
+      if (subscription.connection.instance.instanceId !== instanceId) continue;
+      if (subscription.parked) {
+        this.close(subscription, "disposed");
+        continue;
+      }
+      for (const pending of subscription.queue) subscription.connection.release(pending.allocation);
+      subscription.connection.release(subscription.id);
+      subscription.parked = true;
+      if (subscription.queue.length) this.wakeParked(subscription);
+    }
+  }
+  private unreserve(subscription: Subscription, id: string): void {
+    if (!subscription.parked) subscription.connection.release(id);
   }
   private async drain(): Promise<void> {
     if (this.draining) return;
     this.draining = true;
     try {
       for (;;) {
-        const next = [...this.subscriptions.values()].find((entry) => entry.queue.length)?.queue[0];
+        const next = [...this.subscriptions.values()].find(
+          (entry) => entry.queue.length && !entry.parked,
+        )?.queue[0];
         if (!next) break;
         const order = capturedPluginExecutionOrder(next.value.admittedConfig);
         const subscriptions = [...this.subscriptions.values()]
-          .filter((entry) => entry.queue[0]?.value.event.eventId === next.value.event.eventId)
+          .filter(
+            (entry) =>
+              !entry.parked && entry.queue[0]?.value.event.eventId === next.value.event.eventId,
+          )
           .toSorted(
             (a, b) =>
               pluginExecutionRank(order, a.record.key.origin, a.record.key.packageId) -
@@ -317,7 +408,7 @@ export class PluginEventPublisher {
     );
   }
   private async deliver(subscription: Subscription): Promise<void> {
-    if (subscription.closed || subscription.active) return;
+    if (subscription.closed || subscription.active || subscription.parked) return;
     const next = subscription.queue.shift();
     if (!next) return;
     const { connection, record } = subscription;
@@ -388,16 +479,17 @@ export class PluginEventPublisher {
     subscription.closed = true;
     this.subscriptions.delete(subscription.id);
     for (const pending of subscription.queue) {
-      subscription.connection.release(pending.allocation);
+      this.unreserve(subscription, pending.allocation);
       pending.release?.();
     }
     subscription.queue.length = 0;
-    subscription.connection.release(subscription.id);
-    subscription.connection.fence(subscription.id);
+    this.unreserve(subscription, subscription.id);
+    // A kept subscription has no worker to fence, cancel or tell.
+    if (!subscription.parked) subscription.connection.fence(subscription.id);
     if (subscription.active) subscription.connection.cancel(subscription.active, reason);
     this.wake();
     this.settleIfIdle(subscription.connection.instance.instanceId);
-    if (notify)
+    if (notify && !subscription.parked)
       subscription.connection.closed({
         instanceId: subscription.connection.instance.instanceId,
         subscriptionId: subscription.id,

@@ -246,6 +246,7 @@ export class ProcessPluginHost {
       callback: (method, params) => this.callback(method, params),
       observe: (params, admittedConfig) => this.observe(params, admittedConfig),
       cancelObservation: (id, reason) => this.cancelObservation(id, reason),
+      wake: () => this.wakeForEvent(),
     });
     // Callers may await startup after scheduling other hosts; keep failure observed in the meantime.
     void core.readyGate.promise.catch(() => {});
@@ -742,12 +743,24 @@ export class ProcessPluginHost {
     this.parking = deferred<void>();
     this.live.core.parking = true;
     clearTimeout(this.timer);
-    this.input.events?.closeConnection(this.input.instance.instanceId, "disposed");
+    this.input.events?.parkConnection(this.input.instance.instanceId);
     const stopping = this.exitProcess("drained");
     this.stopping = stopping;
     stopping.catch(() => {
       void this.session.stop();
     });
+  }
+  /** An observer event arrived for a stopped worker: wake it now, and say so if that fails. */
+  private async wakeForEvent(): Promise<void> {
+    if (!this.asleep()) return;
+    try {
+      await this.resume();
+    } catch (error) {
+      process.stderr.write(
+        `sypi runtime: plugin ${this.input.instance.package.id} could not be woken; its queued observer events were dropped: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      throw error;
+    }
   }
   /** Starts a parked package again; concurrent callers share one start. */
   private resume(): Promise<void> {

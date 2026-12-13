@@ -72,7 +72,10 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
   const admitted = host.model.admitPeerRequest(request.id, control);
   try {
     if (!admitted) throw new EffectRefusal("limit-exceeded");
-    if ((host.fenced || host.parking) && !control) throw new EffectRefusal("stale-instance");
+    // A worker told to park may still be making its startup subscriptions; those are kept.
+    const keepable = request.method === "host.events.subscribe";
+    if (!control && (host.fenced || (host.parking && !keepable)))
+      throw new EffectRefusal("stale-instance");
     if (
       !("instanceId" in request.params) ||
       request.params.instanceId !== host.input.instance.instanceId
@@ -179,6 +182,8 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
           },
           observe: (params, admittedConfig) => host.ops.observe(params, admittedConfig),
           cancel: (id, reason) => host.ops.cancelObservation(id, reason),
+          wake: () => host.ops.wake(),
+          parking: host.parking,
           fence: (id) => {
             for (const [key, occurrence] of host.occurrences)
               if (occurrence.subscriptionId === id) host.ops.closeOccurrence(key);
