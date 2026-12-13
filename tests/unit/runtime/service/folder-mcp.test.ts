@@ -1,7 +1,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -58,6 +58,37 @@ it("a run sees the servers connected in its own folder, not the launch folder's"
       expect(results.at(-1)).toContain("b-only");
       await expect(a.run("read:%40mcp")).resolves.toBe("completed");
       expect(results.at(-1)).not.toContain("b-only");
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+it("a run in another folder starts that folder's idle-stopped servers again", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, results, window }) => {
+      await window("window-a", folders.a);
+      const b = await window("window-b", folders.b);
+      await mcpPolicy(b, { idleStopMinutes: 1 });
+      // Only the idle stop's clock is faked; real time still drives everything else.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+      try {
+        await connectIn(b, "b-idle", fixture.endpoint, "project", "2024-11-05");
+        expect(fixture.streams).toBe(1);
+        await vi.advanceTimersByTimeAsync(61_000);
+        await expect.poll(() => fixture.streams).toBe(0);
+        Object.assign(b.opened, await b.rpc("client.runtime.open"));
+        // The message wakes the server, which moves the selection; like the app, read it again
+        // and send once more.
+        await b.submit("read:%40mcp");
+        Object.assign(b.opened, await b.rpc("client.runtime.open"));
+        await expect(b.run("read:%40mcp")).resolves.toBe("completed");
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(fixture.streams).toBe(1);
+      expect(results.at(-1)).toContain("b-idle");
     });
   } finally {
     await fixture.close();
