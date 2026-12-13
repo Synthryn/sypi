@@ -5,7 +5,7 @@ import { bursts, CLIENT, percentile, ROOT, sample, scratch, sleep, stopRuntimes 
 const COMPOSER = "Message SyPi";
 const NODE = process.execPath;
 // What the launcher (the `bin` shebang and `pnpm run start`) passes to node.
-const NODE_FLAGS = ["--no-memory-reducer"];
+const NODE_FLAGS = ["--no-memory-reducer", "--max-semi-space-size=1"];
 
 function launch(dirs, extra = [], env = {}) {
   const args = ["--state-directory", dirs.state, "--workspace", dirs.workspace, ...extra];

@@ -87,6 +87,30 @@ describe("attaching to the runtime", () => {
     );
   });
 
+  it("starts the runtime with a capped young generation", async () => {
+    // A start-up-sized allocation burst, then the committed new space, sent back as the startup
+    // failure receipt: V8 grows new space to 32 MB unless the fork caps the young generation.
+    const probe = join(root, "probe.mjs");
+    writeFileSync(
+      probe,
+      `import { getHeapSpaceStatistics } from "node:v8";
+const keep = [];
+for (let i = 0; i < 400000; i++) {
+  keep.push({ i, s: "x" + i, a: [i, i + 1] });
+  if (keep.length > 200000) keep.splice(0, 1000);
+}
+const space = getHeapSpaceStatistics().find((entry) => entry.space_name === "new_space");
+process.send({ kind: "runtime-failed", message: \`new space \${space.space_size}\` });
+`,
+    );
+    const failure = await attachOrStartRuntime(state, first, [], pathToFileURL(probe)).then(
+      () => "started",
+      (error: unknown) => String(error),
+    );
+    const size = Number(/new space (\d+)/u.exec(failure)?.[1]);
+    expect(size, failure).toBeLessThanOrEqual(4 * 1024 * 1024);
+  }, 20_000);
+
   it("attaches to a live runtime serving the requested workspace", async () => {
     await listen();
     recordRuntimeWorkspace(state, first);

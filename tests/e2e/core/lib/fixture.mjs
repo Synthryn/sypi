@@ -143,6 +143,7 @@ export async function createFixture(
       command: [
         process.execPath,
         "--no-memory-reducer",
+        "--max-semi-space-size=1",
         ENTRY,
         "--state-directory",
         fixture.state,

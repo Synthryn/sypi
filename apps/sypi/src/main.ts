@@ -1,10 +1,12 @@
-#!/usr/bin/env -S node --no-memory-reducer
+#!/usr/bin/env -S node --no-memory-reducer --max-semi-space-size=1
 // The published entry. It sets up the process before the client's module graph loads (a static
 // import would load the graph first): React and its reconciler load their production builds (a
 // development build checks every render and is several times slower) unless the environment
 // already chose, V8's compile cache lets a repeat launch skip recompiling the graph, and V8
 // allocates a function's type feedback on its first call instead of its second (a start runs
 // thousands of functions a few times each; measured about 10 ms off the start to the composer).
+// The young-generation cap must be on the command line (the heap exists before any code runs):
+// without it the start-up allocation burst leaves 32 MB of new space committed for the session.
 import { mkdirSync } from "node:fs";
 import { enableCompileCache } from "node:module";
 import { join } from "node:path";

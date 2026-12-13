@@ -88,7 +88,9 @@ function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string
   const child = fork(entry, [...args], {
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
-    execArgv: ["--no-memory-reducer"], // no heap-shrinking collections while idle
+    // No heap-shrinking collections while idle; a capped young generation keeps the start-up burst
+    // from leaving 32 MB of new space committed (measured ~30 MB off the idle runtime).
+    execArgv: ["--no-memory-reducer", "--max-semi-space-size=1"],
     // The runtime loads the same kind of module graph: the client's compile cache saves it a quarter of its start.
     env: { ...process.env, ...(cache === undefined ? {} : { NODE_COMPILE_CACHE: cache }) },
   });

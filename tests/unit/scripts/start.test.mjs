@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 
 function sandbox(action) {
@@ -91,4 +91,54 @@ void test("the `--` that pnpm forwards before the options is not passed to the c
       "--theme",
       "no-such-theme",
     ]);
+  }));
+
+// A start-up-sized allocation burst, then the committed new space: V8 grows it to 32 MB unless
+// the launching command line caps the young generation.
+const YOUNG_GENERATION_PROBE = `import { getHeapSpaceStatistics } from "node:v8";
+const keep = [];
+for (let i = 0; i < 400000; i++) {
+  keep.push({ i, s: "x" + i, a: [i, i + 1] });
+  if (keep.length > 200000) keep.splice(0, 1000);
+}
+const space = getHeapSpaceStatistics().find((entry) => entry.space_name === "new_space");
+process.stdout.write(String(space.space_size));
+`;
+const YOUNG_GENERATION_LIMIT = 4 * 1024 * 1024;
+
+void test("the published entry's shebang caps the client's young generation", () =>
+  sandbox((root) => {
+    const entry = readFileSync(join(import.meta.dirname, "../../../apps/sypi/src/main.ts"), "utf8");
+    const probe = join(root, "probe.mjs");
+    writeFileSync(probe, `${entry.slice(0, entry.indexOf("\n"))}\n${YOUNG_GENERATION_PROBE}`, {
+      mode: 0o755,
+    });
+    const result = spawnSync(probe, {
+      encoding: "utf8",
+      timeout: 20_000,
+      env: { ...process.env, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(Number(result.stdout) <= YOUNG_GENERATION_LIMIT, result.stdout);
+  }));
+
+void test("`pnpm run start` caps the client's young generation", () =>
+  sandbox((root) => {
+    const launcher = stubLauncher(root);
+    writeFileSync(
+      join(root, "repo", "dist", "apps", "sypi", "src", "main.js"),
+      YOUNG_GENERATION_PROBE,
+    );
+    const manifest = JSON.parse(readFileSync(join(scripts, "..", "package.json"), "utf8"));
+    const [node, ...words] = manifest.scripts.start.split(" ");
+    assert.equal(node, "node");
+    const flags = words.slice(0, words.indexOf("scripts/start.mjs"));
+    const result = spawnSync(process.execPath, [...flags, launcher], {
+      encoding: "utf8",
+      timeout: 20_000,
+      input: "",
+      env: { ...process.env, SYPI_HOME: join(root, "home"), XDG_STATE_HOME: join(root, "xdg") },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(Number(result.stdout) <= YOUNG_GENERATION_LIMIT, result.stdout);
   }));
