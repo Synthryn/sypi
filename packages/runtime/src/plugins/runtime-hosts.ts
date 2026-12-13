@@ -14,6 +14,7 @@ import { effectCapabilities, effectLedger } from "./runtime-authority.ts";
 import { managedRuntimeEnvironment } from "../provisioning/catalog.ts";
 import { hostValueEnvironment } from "./host-values.ts";
 import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
+import { reviewedKey } from "./reviewed-record.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 
 // A process that died on its own is started again; one that keeps dying stops being restarted
@@ -365,6 +366,18 @@ export function createHostSupervisor(
         ctx.settingsNotices.delete(
           packageKey(binding.instance.package.origin, binding.instance.package.id),
         );
+        const idleHeld = () =>
+          dispatcher.retainsLoop(binding.instance.instanceId) ||
+          restarting.has(
+            packageKey(binding.instance.package.origin, binding.instance.package.id),
+          ) ||
+          (input.holdsHost?.(binding.instance.instanceId) ?? false);
+        const reviewed = reviewedKey(
+          input.build ?? "",
+          binding.instance,
+          portableContributionMode,
+          workspaceId,
+        );
         const host = await resources.retainHost(
           ProcessPluginHost.start({
             executable,
@@ -421,16 +434,11 @@ export function createHostSupervisor(
             scrub: (value) =>
               scrubber.scrub(binding.instance.package.origin, binding.instance.package.id, value),
             childWork: true,
-            idle: {
-              minutes: () => input.idleStopMinutes?.() ?? 0,
-              held: () =>
-                dispatcher.retainsLoop(binding.instance.instanceId) ||
-                restarting.has(
-                  packageKey(binding.instance.package.origin, binding.instance.package.id),
-                ) ||
-                (input.holdsHost?.(binding.instance.instanceId) ?? false),
-            },
+            idle: { minutes: () => input.idleStopMinutes?.() ?? 0, held: idleHeld },
             wakeEnv: () => ({ SYPI_PLUGIN_REGISTRY_REVISION: registry.revision }),
+            ...(reviewed
+              ? { record: { key: reviewed, dormant: !manifest.channels && !idleHeld() } }
+              : {}),
             events,
             generations,
             contributionMode: portableContributionMode,

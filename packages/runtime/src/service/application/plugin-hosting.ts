@@ -20,6 +20,7 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc
 import type { ProfileDraftCatalog } from "../../profiles/drafts.ts";
 import type { ProfileAdmissionSnapshot } from "../../profiles/drafts/types.ts";
 import type { ResolvedProfile } from "../../profiles/resolve.ts";
+import { buildStamp } from "../runtime-workspace.ts";
 import { resolveEffectiveSkillSettings } from "../../skills/settings.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import { composeInstructions } from "../../context/request-context.ts";
@@ -432,6 +433,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           managedRuntimes: runtimeProvisioner,
           runtimeId: sessionIdentity(ctx.stateDirectory, "").runtimeId,
           idleStopMinutes: () => ctx.pluginIdleStopMinutes,
+          build: buildStamp(process.argv[1] ?? ""),
           holdsHost: (instanceId) => ctx.portable?.holdsInstance(instanceId) ?? false,
           enableProfile: (profileId, origin, packageId, captureRestore, manifest) =>
             setProfilePackage(profileId, origin, packageId, true, captureRestore, manifest),

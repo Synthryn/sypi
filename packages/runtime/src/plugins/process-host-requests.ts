@@ -176,12 +176,15 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
         host.input.generations.freeze(host.input.instance, descriptors);
         registerHandlers(host, reviewedHandlers(descriptors));
         host.reviewed = structuredClone(descriptors);
+        host.input.recorder?.described(host.reviewed);
       }
       const changed = () => {
-        if (host.resumed)
+        if (host.resumed) {
+          host.input.recorder?.invalidate();
           host.registrationGate.reject(
             new Error("its contributions changed since they were reviewed"),
           );
+        }
         return new EffectRefusal("undeclared-contribution");
       };
       if (host.resumed && !sameContributions(host.reviewed, request.params.mutations))
@@ -220,6 +223,7 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
         observerConnection(host, subscriptionRecord),
         subscriptionRecord,
       );
+      host.input.recorder?.subscribed(subscriptionRecord.descriptor.contributionId);
     } else if (request.method === "host.events.unsubscribe") {
       if (!host.input.events) throw new EffectRefusal("unavailable");
       result = host.input.events.unsubscribe(

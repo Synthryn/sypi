@@ -20,6 +20,20 @@ import type {
   ContributionMode,
   ContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
+import {
+  instanceStateKey,
+  readReviewedRecord,
+  reviewedRecorder,
+  type ReviewedKey,
+  type ReviewedRecord,
+  type ReviewedRecorder,
+} from "./reviewed-record.ts";
+import {
+  notStartedResult,
+  notStartedSession,
+  publishDormant,
+  restDormant,
+} from "./dormant-host.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import { reviewedHandlers, registerHandlers } from "./process-host-requests.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
@@ -33,7 +47,7 @@ import {
 } from "./placement.ts";
 import { performance } from "node:perf_hooks";
 import { AwakeClock } from "./awake-clock.ts";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { realpath, mkdir } from "node:fs/promises";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
@@ -99,6 +113,13 @@ export interface ProcessPluginHostInput {
   readonly idle?: { minutes(): number; held(): boolean };
   /** Environment values that must be fresh when a stopped package is started again. */
   readonly wakeEnv?: () => Readonly<Record<string, string>>;
+  /**
+   * What the package's reviewed contributions are recorded against. Given, the host records them
+   * as it learns them; `dormant` also lets a valid record stand in for the worker until first use.
+   */
+  readonly record?: { readonly key: ReviewedKey; readonly dormant: boolean };
+  /** Set by `start` from `record`. */
+  readonly recorder?: ReviewedRecorder;
 }
 export interface PluginInvocationResult {
   readonly status: "completed" | "cancelled" | "failed" | "unknown";
@@ -170,18 +191,7 @@ export class ProcessPluginHost {
   }
 
   static async start(input: ProcessPluginHostInput): Promise<ProcessPluginHost> {
-    const key = createHash("sha256")
-      .update(
-        JSON.stringify([
-          input.instance.runtimeId,
-          input.instance.profileId,
-          input.instance.package.origin,
-          input.instance.package.id,
-          input.instance.stateNamespace,
-        ]),
-      )
-      .digest("hex");
-    const directory = join(await realpath(input.stateRoot), key);
+    const directory = join(await realpath(input.stateRoot), instanceStateKey(input.instance));
     const writer = input.generations?.acquire(
       input.instance.generation,
       "state-writer",
@@ -190,7 +200,18 @@ export class ProcessPluginHost {
     );
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const host = new ProcessPluginHost(input, await realpath(directory));
+      const real = await realpath(directory);
+      const { record, contributionMode } = input;
+      const stored =
+        record && contributionMode
+          ? readReviewedRecord(real, record.key, contributionMode)
+          : undefined;
+      const recorder = record ? reviewedRecorder(real, record.key, stored) : undefined;
+      const host = new ProcessPluginHost(
+        { ...input, ...(recorder ? { recorder } : {}) },
+        real,
+        record?.dormant ? stored : undefined,
+      );
       void host.completed.then((result) => {
         if (result.cleanup.status === "complete" || result.cleanup.status === "not_started")
           writer?.release();
@@ -203,11 +224,15 @@ export class ProcessPluginHost {
     }
   }
   private readonly input: ProcessPluginHostInput;
-  private constructor(input: ProcessPluginHostInput, directory: string) {
+  private constructor(
+    input: ProcessPluginHostInput,
+    directory: string,
+    dormant: ReviewedRecord | undefined,
+  ) {
     this.input = { ...input, instance: structuredClone(input.instance) };
     this.stateDirectory = directory;
     this.completed = this.done.promise;
-    this.live = this.launch(input.env, undefined);
+    this.live = dormant ? this.rest(dormant) : this.launch(input.env, undefined);
     this.ready = this.live.core.readyGate.promise;
     this.registered = this.live.core.registrationGate.promise;
     void this.registered.catch(() => {});
@@ -230,11 +255,8 @@ export class ProcessPluginHost {
     });
     this.arm(BUSY_TICK_MS);
   }
-  /** Starts one worker with its own protocol state; a woken package gets a fresh one. */
-  private launch(
-    env: Readonly<Record<string, string>>,
-    reviewed: readonly ContributionDescriptor[] | undefined,
-  ): Launch {
+  /** A worker's protocol state, before any worker. */
+  private open(): { model: PluginHostStateModel; core: HostCore } {
     const { input } = this;
     const model = new PluginHostStateModel(input.ledger, input.instance, this.clock.now());
     const core = new HostCore(input, model, this.clock, {
@@ -258,6 +280,31 @@ export class ProcessPluginHost {
       () => (core.registering = false),
       () => {},
     );
+    return { model, core };
+  }
+  /**
+   * Stands a package up from its recorded contributions with no worker: the state a host has
+   * after parking, so the first call or event wakes it.
+   */
+  private rest(record: ReviewedRecord): Launch {
+    const { model, core } = this.open();
+    core.reviewed = record.descriptors;
+    restDormant(core);
+    const outcome = publishDormant(core, record);
+    model.drain("drained", this.clock.now());
+    this.retire(model);
+    if (outcome !== "published")
+      return this.launch(this.input.env, outcome === "frozen" ? record.descriptors : undefined);
+    this.parked = notStartedResult();
+    return { model, core, session: notStartedSession() };
+  }
+  /** Starts one worker with its own protocol state; a woken package gets a fresh one. */
+  private launch(
+    env: Readonly<Record<string, string>>,
+    reviewed: readonly ContributionDescriptor[] | undefined,
+  ): Launch {
+    const { input } = this;
+    const { model, core } = this.open();
     let session: PlacedSession;
     try {
       for (const item of input.handlers) {

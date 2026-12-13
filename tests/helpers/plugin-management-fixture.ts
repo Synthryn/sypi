@@ -77,6 +77,7 @@ export async function managedFixture(
   runtimeOptions: {
     idleStopMinutes?: () => number;
     holdsHost?: (instanceId: string) => boolean;
+    build?: string;
   } = {},
   /** Further contributions the fixture plugin declares, with the hooks its manifest lists. */
   extra: {

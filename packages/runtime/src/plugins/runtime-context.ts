@@ -68,6 +68,8 @@ export interface PluginRuntimeInput {
   idleStopMinutes?: () => number;
   /** Reports an instance the service keeps in use (an open panel), which blocks parking it. */
   holdsHost?: (instanceId: string) => boolean;
+  /** Identity of this runtime's build; a host starts from its recorded contributions only when it matches. */
+  build?: string;
   consent?: {
     enforcement: GrantEnforcement;
     request(target: PluginConsentTarget, context: EffectBackendContext): Promise<boolean>;
