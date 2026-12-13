@@ -35,11 +35,16 @@ export function runStage(deps: StageDeps): () => void {
   let progress = 1;
   let run: { from: number; to: number; start: number; duration: number } | undefined;
   let cancel: (() => void) | undefined;
-  /** The session on screen and how many messages it holds; the stand-in held while the runtime starts is none. */
+  /**
+   * The session on screen and how many messages it holds. The stand-in held while the runtime
+   * starts is no session yet, but a message sent from it leaves the landing like any first message.
+   */
   const look = (): { id: string | undefined; count: number } => {
     const state = client.get();
-    const id = state.activeSessionId === CONNECTING_SESSION ? undefined : state.activeSessionId;
-    return { id, count: id === undefined ? 0 : selectMessageIds(state, id).length };
+    const shown = state.activeSessionId;
+    if (shown === undefined) return { id: undefined, count: 0 };
+    const count = selectMessageIds(state, shown).length;
+    return { id: shown === CONNECTING_SESSION ? undefined : shown, count };
   };
   let lastId = look().id;
   /** True while the session on screen waits for an answer: what asks for it must hold still under the pointer. */

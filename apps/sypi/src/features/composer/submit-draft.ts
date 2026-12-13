@@ -14,6 +14,7 @@ import { invokeSkills, namesSkill } from "./skill-invoke.ts";
 import type { ComposerSources } from "./sources.ts";
 import { enterVimStart } from "./preset-keys.ts";
 import { shownSession } from "./use-submit.ts";
+import { CONNECTING_SESSION, holdMessage } from "../../runtime/pending.ts";
 
 /** Action id the composer sends a message with; the runtime adapter registers the real handler. */
 export const COMPOSER_SEND = "session.send";
@@ -83,12 +84,28 @@ export async function submitDraft(deps: SubmitDeps): Promise<void> {
     return;
   }
   // A command is done with its text the moment it is submitted, so the next one can be typed
-  // while it runs, whether it then works or answers with a refusal.
-  if (command !== undefined) {
+  // while it runs, whether it then works or answers with a refusal. So is a message sent while the
+  // runtime starts: it shows in the transcript and waits there, and a refused one comes back.
+  const held =
+    command === undefined &&
+    shell === undefined &&
+    editing === undefined &&
+    id === CONNECTING_SESSION;
+  if (command !== undefined || held) {
     setDraft("");
     cursor.current = 0;
   }
-  const refuse = setNotice;
+  // A taken message stays in the stand-in: the screen leaves it for the session that has it.
+  const withdraw = held ? holdMessage(client, text) : undefined;
+  const refuse = (reason: string): void => {
+    withdraw?.();
+    const shown = shownSession(client, sessionId);
+    if (held && selectDraft(client.get(), shown) === "") {
+      setDraft(sent, shown);
+      cursor.current = sent.length;
+    }
+    setNotice(reason);
+  };
   let said: string | undefined;
   try {
     const result =
@@ -110,13 +127,13 @@ export async function submitDraft(deps: SubmitDeps): Promise<void> {
   }
   remembered.position = undefined;
   remembered.pastes = [];
+  enterVimStart(deps.appStore, app);
+  if (said !== undefined) setNotice(said);
+  if (held) return; // what is in the composer now was typed after the Enter
   // An action that put new text in the composer (a prompt template, say) keeps it there.
   const replaced = selectDraft(client.get(), shownSession(client, sessionId));
   cursor.current = replaced === (command === undefined ? sent : "") ? 0 : replaced.length;
   // Sent text leaves the session it was sent from, even if another one is shown by now.
   const from = selectDraft(client.get(), id) === sent ? id : shownSession(client, sessionId);
   if (selectDraft(client.get(), from) === sent) setDraft("", from);
-  enterVimStart(deps.appStore, app);
-  // A command's own words about what it did (`/effort` naming the level) outlast its text.
-  if (said !== undefined) setNotice(said);
 }

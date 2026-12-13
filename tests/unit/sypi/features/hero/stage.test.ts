@@ -8,6 +8,11 @@ import {
 import { createStore, type Store } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { runStage } from "../../../../../apps/sypi/src/features/hero/stage.ts";
+import {
+  adoptSession,
+  CONNECTING_SESSION,
+  holdMessage,
+} from "../../../../../apps/sypi/src/runtime/pending.ts";
 
 /** A client frame by hand: `tick(ms)` moves the clock and runs the job that waited for a frame. */
 function clock() {
@@ -173,6 +178,18 @@ describe("the landing motion", () => {
     r.client.switchSession("old");
     expect(r.progress()).toBeUndefined();
     expect(r.time.waiting()).toBe(false);
+  });
+
+  it("leaves the landing for a message sent while connecting and stays off it at the attach", () => {
+    const r = start({ hero: { transition: false } }, CONNECTING_SESSION);
+    expect(r.progress()).toBe(0);
+    holdMessage(r.client, "hello");
+    r.client.flush();
+    expect(r.progress()).toBeUndefined();
+    // The real session has not replayed the message yet when it takes over the screen.
+    adoptSession(r.client, "real", []);
+    r.client.flush();
+    expect(r.progress()).toBeUndefined();
   });
 
   it("moves when the session is named by its first message", () => {

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import type { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
-import { adoptSession, CONNECTING_SESSION } from "../../../../../apps/sypi/src/runtime/pending.ts";
-import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mount } from "./harness.tsx";
 
 const SHIFT_ENTER = "\u001b[13;2u";
@@ -69,36 +67,6 @@ describe("composer submit while a command waits", () => {
       await m.settle();
       await m.settle();
       expect(m.view.frame()).toContain("/next");
-    } finally {
-      await m.view.unmount();
-    }
-  });
-
-  it("clears the draft the attach carried to the real session while the send was in flight", async () => {
-    const m = await mount();
-    try {
-      let release!: () => void;
-      const gate = new Promise<void>((done) => {
-        release = done;
-      });
-      m.actions.provide({
-        id: "session.send",
-        title: "Send",
-        run: async () => {
-          await gate;
-          return { ok: true };
-        },
-      });
-      m.client.switchSession(CONNECTING_SESSION);
-      await m.settle();
-      await m.view.user.keyboard("hello");
-      await m.view.user.keyboard("{Enter}");
-      adoptSession(m.client, "real", []);
-      expect(selectDraft(m.client.get(), "real")).toBe("hello");
-      release();
-      await m.settle();
-      await m.settle();
-      expect(selectDraft(m.client.get(), "real")).toBe("");
     } finally {
       await m.view.unmount();
     }

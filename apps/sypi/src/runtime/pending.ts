@@ -13,6 +13,8 @@ import { unavailableSkills } from "./skill-settings.ts";
 import { createQueueSource } from "./queue.ts";
 import { createSubagentSource } from "./subagents.ts";
 import type { ClientStore } from "../state/client-store.ts";
+import type { Entities } from "../state/entities.ts";
+import { withoutMessage } from "../state/history.ts";
 import { postNotice } from "../state/notice.ts";
 import { createSubscriptionSource } from "./subscription.ts";
 
@@ -106,6 +108,137 @@ export interface PendingSession {
   settled(): Promise<void>;
 }
 
+let heldSeq = 0;
+
+/** A message shown before the runtime had it; `known` is the message table when it was sent. */
+interface HeldMessage {
+  readonly id: string;
+  readonly known: Entities["messages"];
+}
+
+/** Held messages by store, oldest first, until the session that took them shows its own copy. */
+const holding = new WeakMap<ClientStore, HeldMessage[]>();
+
+/**
+ * Shows a message sent before the runtime attached in the stand-in's transcript, so Enter visibly
+ * sent it; returns how to take it back. It moves with the screen to the session launch adopts and
+ * stays until that session shows its own copy (`adoptSession`), so no frame drops it.
+ * The composer holds it, not the stand-in's control: the send chain in front of that control waits
+ * for the runtime's models before the message reaches it.
+ */
+export function holdMessage(client: ClientStore, text: string): () => void {
+  client.flush(); // queued events first, so the cursor is current
+  const entry: HeldMessage = { id: `held-${++heldSeq}`, known: client.get().entities.messages };
+  holding.set(client, [...(holding.get(client) ?? []), entry]);
+  const cursor = client.get().entities.sessions[CONNECTING_SESSION]?.cursor ?? 0;
+  const messageId = entry.id;
+  const sessionId = CONNECTING_SESSION;
+  client.push(
+    { type: "message.started", sessionId, seq: cursor + 1, messageId, role: "user" },
+    {
+      type: "block.delta",
+      sessionId,
+      seq: cursor + 2,
+      messageId,
+      blockId: `${messageId}:text`,
+      kind: "text",
+      text,
+    },
+  );
+  client.flush(); // in the same frame as the composer emptying, not the next one
+  return () => {
+    holding.set(
+      client,
+      (holding.get(client) ?? []).filter((held) => held !== entry),
+    );
+    const shownIn = client.get().entities.messages[messageId]?.sessionId ?? sessionId;
+    client.withdraw(shownIn, messageId);
+  };
+}
+
+/**
+ * Moves the held messages into `target` and takes each out once `target` shows the runtime's own
+ * copy: the user messages it gained since the send, matched oldest first (sends go one at a time).
+ */
+function handOver(client: ClientStore, target: string): void {
+  if ((holding.get(client) ?? []).length === 0) return;
+  client.flush();
+  client.set((state) => {
+    const from = state.entities.sessions[CONNECTING_SESSION];
+    const moving = (holding.get(client) ?? []).map((held) => held.id);
+    const to = state.entities.sessions[target] ?? {
+      id: target,
+      title: "",
+      messageIds: [],
+      runIds: [],
+      cursor: 0,
+    };
+    const messages = { ...state.entities.messages };
+    for (const id of moving) {
+      const message = messages[id];
+      if (message !== undefined) messages[id] = { ...message, sessionId: target };
+    }
+    const sessions = {
+      ...state.entities.sessions,
+      [target]: { ...to, messageIds: [...to.messageIds, ...moving] },
+    };
+    if (from !== undefined)
+      sessions[CONNECTING_SESSION] = {
+        ...from,
+        messageIds: from.messageIds.filter((id) => !moving.includes(id)),
+      };
+    return { ...state, entities: { ...state.entities, messages, sessions } };
+  });
+  /** Replayed copies already matched to a held message: each stands for one send only. */
+  const claimed = new Set<string>();
+  const settle = (): void => {
+    const entities = client.get().entities;
+    const session = entities.sessions[target];
+    const history = new Set(session?.historyIds); // saved messages are not the send's copy
+    const own = (session?.messageIds ?? []).filter(
+      (id) =>
+        entities.messages[id]?.role === "user" &&
+        !id.startsWith("held-") &&
+        !history.has(id) &&
+        !claimed.has(id),
+    );
+    const held = holding.get(client) ?? [];
+    /** Held id → the runtime's copy that replaces it, in the held message's place. */
+    const replaced = new Map<string, string>();
+    let next = 0;
+    for (const entry of held) {
+      const at = own.findIndex((id, index) => index >= next && entry.known[id] === undefined);
+      const copy = own[at];
+      if (copy === undefined) continue;
+      replaced.set(entry.id, copy);
+      claimed.add(copy);
+      next = at + 1;
+    }
+    if (replaced.size === 0) return;
+    holding.set(
+      client,
+      held.filter((entry) => !replaced.has(entry.id)),
+    );
+    const copies = new Set(replaced.values());
+    client.set((state) => {
+      const order = (state.entities.sessions[target]?.messageIds ?? [])
+        .filter((id) => !copies.has(id))
+        .map((id) => replaced.get(id) ?? id);
+      let after = state.entities;
+      for (const id of replaced.keys()) after = withoutMessage(after, target, id);
+      const shown = after.sessions[target];
+      if (shown === undefined) return state;
+      const sessions = { ...after.sessions, [target]: { ...shown, messageIds: order } };
+      return { ...state, entities: { ...after, sessions } };
+    });
+  };
+  // The screen moving to `target` (`adoptSession`) is the first change it checks.
+  const stop = client.subscribe(() => {
+    if ((holding.get(client) ?? []).length === 0) stop();
+    else settle();
+  });
+}
+
 /**
  * The session the screen holds while the runtime is still starting: it has no runtime facts, and
  * everything that must reach the runtime (a prompt, a shell line, a stop, an approval, the user's
@@ -179,6 +312,7 @@ export function adoptSession(
   client.setDraft(CONNECTING_SESSION, "");
   if (sessionId !== undefined)
     for (const drafts of carry) drafts.move(CONNECTING_SESSION, sessionId);
+  if (sessionId !== undefined) handOver(client, sessionId);
   // Without a session id the next runtime event names the active session.
   client.switchSession(sessionId);
   releaseNotices(client);
