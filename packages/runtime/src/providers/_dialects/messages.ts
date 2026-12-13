@@ -29,6 +29,9 @@ const KNOWN_EVENTS = new Set([
   "error",
 ]);
 
+// As Claude Code sends it; per OMP anthropic-wire.ts (not in published Anthropic docs).
+const COMPACTION_BETA = "compact-2026-09-04";
+
 export interface MessagesSelection {
   readonly accountId: string;
   readonly apiKey: string;
@@ -788,6 +791,15 @@ async function cancelBody(response: Response): Promise<void> {
   await response.body?.cancel().catch(() => undefined);
 }
 
+/** Beta flags a request needs: Files for file references, compaction for an on-demand summary. */
+function betaHeader(body: string, fields: ControlObject): { "anthropic-beta"?: string } {
+  const betas = [
+    ...(referencesFile(body) ? [FILES_BETA] : []),
+    ...(fields["compaction"] === undefined ? [] : [COMPACTION_BETA]),
+  ];
+  return betas.length === 0 ? {} : { "anthropic-beta": betas.join(",") };
+}
+
 /** Internal Messages API boundary. It performs no tool execution, persistence, retry, or fallback. */
 export async function requestMessages(
   request: MessagesRequest,
@@ -819,7 +831,7 @@ export async function requestMessages(
         "content-type": "application/json",
         accept: "text/event-stream",
         "x-api-key": selection.apiKey,
-        ...(referencesFile(body) ? { "anthropic-beta": FILES_BETA } : {}),
+        ...betaHeader(body, request.body),
       },
       body,
       redirect: "manual",

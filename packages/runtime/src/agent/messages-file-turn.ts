@@ -15,6 +15,7 @@ import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { GLOB_DEFINITION } from "../tools/glob.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { ContextBlockedError } from "../context/compaction.ts";
+import { nativeCompactionBody, nativeSummaryText } from "./messages-native-compaction.ts";
 import { OverflowRecovery } from "../context/overflow.ts";
 import {
   withToolContributors,
@@ -526,27 +527,36 @@ async function executeMessagesFileLoop(
         model: selection.model,
         body,
         ...(signal === undefined ? {} : { signal }),
-        summarize: async (summaryBody, effectId) => {
-          const summary = await requestRound({
-            journal,
-            scope,
-            admitted,
-            requestId: effectId,
-            selection,
-            body: summaryBody,
-            intent: buildProviderRequestIntent({
-              provider: "messages",
-              phase: "loop-round",
-              accountId: selection.accountId,
-              model: selection.model,
-              body: summaryBody,
-            }),
-            contributors: [],
-            advertisedMcpTools: [],
-            ...(recordUsage === undefined ? {} : { recordUsage }),
-            ...(fetcher === undefined ? {} : { fetcher }),
-            ...(signal === undefined ? {} : { signal }),
-          });
+        summarize: async (summaryBody, effectId, native) => {
+          const ask = (effect: string, requestBody: ControlObject) =>
+            requestRound({
+              journal,
+              scope,
+              admitted,
+              requestId: effect,
+              selection,
+              body: requestBody,
+              intent: buildProviderRequestIntent({
+                provider: "messages",
+                phase: "loop-round",
+                accountId: selection.accountId,
+                model: selection.model,
+                body: requestBody,
+              }),
+              contributors: [],
+              advertisedMcpTools: [],
+              ...(recordUsage === undefined ? {} : { recordUsage }),
+              ...(fetcher === undefined ? {} : { fetcher }),
+              ...(signal === undefined ? {} : { signal }),
+            });
+          if (native === true) {
+            const nativeId = `${effectId}:native`;
+            const attempt = await ask(nativeId, nativeCompactionBody(summaryBody));
+            const text =
+              attempt.status === "response" ? nativeSummaryText(attempt.response) : undefined;
+            if (text !== undefined) return { text, completed: true, effectId: nativeId };
+          }
+          const summary = await ask(effectId, summaryBody);
           return {
             text: summary.status === "response" ? summary.response.text : "",
             completed: summary.status === "response" && summary.response.status === "completed",

@@ -231,6 +231,7 @@ it("Context keys outside their range or shape are refused instead of clamped", (
     { keepRecentTokens: 2_000_001 },
     { reserveTokens: 1.5 },
     { methodFallback: "retry" },
+    { nativeCompaction: "yes" },
     { summaryMaxBytes: 1023 },
     { summaryMaxBytes: 262_145 },
     { maxRequestBytes: -5 },

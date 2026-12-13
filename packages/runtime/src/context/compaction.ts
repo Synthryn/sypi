@@ -237,7 +237,14 @@ export async function preflightCompaction(input: {
   readonly summarize: (
     body: ControlObject,
     effectId: string,
-  ) => Promise<{ readonly text: string; readonly completed: boolean }>;
+    /** `nativeCompaction` is on: a provider that can summarize natively tries that first, then the ordinary summary. */
+    native?: boolean,
+  ) => Promise<{
+    readonly text: string;
+    readonly completed: boolean;
+    /** The effect that holds the completed summary, when it is not the one asked for (a native attempt). */
+    readonly effectId?: string;
+  }>;
   readonly project: (checkpoint: CompactionCheckpoint) => Promise<ControlObject>;
   readonly rebuild: () => Promise<ControlObject>;
   /** The request as projected now, after tool results were dropped; without it `shake` is unavailable. */
@@ -669,7 +676,11 @@ export async function preflightCompaction(input: {
               "Summary input does not fit; choose truncation explicitly. No chunking or fallback was attempted.",
             );
           summaryEffectId = `context-summary:${plan.id}`;
-          const summary = await input.summarize(summaryBody, summaryEffectId);
+          const summary = await input.summarize(
+            summaryBody,
+            summaryEffectId,
+            settings.nativeCompaction === "on",
+          );
           if (
             !summary.completed ||
             summary.text.trim().length === 0 ||
@@ -677,6 +688,7 @@ export async function preflightCompaction(input: {
           )
             throw new Error("Summary failed, was incomplete, empty or exceeded its bound.");
           text = summary.text;
+          summaryEffectId = summary.effectId ?? summaryEffectId;
         }
       } catch (error) {
         if (input.signal?.aborted || error instanceof ContextBlockedError) throw error;
@@ -863,8 +875,8 @@ export async function compactProviderRequest(input: {
   let projected = input.body;
   const preparedBody = await preflightCompaction({
     ...input,
-    summarize: async (body, effectId) => {
-      const summary = await input.summarize(body, effectId);
+    summarize: async (body, effectId, native) => {
+      const summary = await input.summarize(body, effectId, native);
       if (input.apiKey !== "" && reflectsSelectedCredential(summary.text, input.apiKey))
         throw new Error("Summary contained selected credential bytes; checkpoint not installed.");
       return summary;

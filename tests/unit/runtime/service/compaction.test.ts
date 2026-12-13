@@ -38,6 +38,7 @@ const older = Array.from({ length: 500 }, (_, i) => `Older factual conversation 
 // The tool definitions alone are about 2700 tokens and every request carries them, so a window
 // that models "the first request fits, the one after `older` does not" must sit between the two.
 const SMALL_WINDOW = 5000;
+const NATIVE_SUMMARY = "Native summary written by the provider.";
 const customPrompt = "Preserve the unique acceptance task and decisions.";
 type Family =
   | "responses"
@@ -122,6 +123,8 @@ async function fixture(
     limits?: ModelContextLimits;
     cancelSummary?: boolean;
     failSummary?: boolean;
+    /** How the provider answers an on-demand (native) summary request. */
+    native?: "summary" | "refuse";
     refuse?: { count: number; response: () => Response };
     toolFollowup?: boolean;
     seedHistory?: boolean | number;
@@ -134,6 +137,7 @@ async function fixture(
   writeFileSync(join(root, "workspace", "note.txt"), options.note ?? "Retained original output.");
   const family = options.family ?? "chat-completions";
   const requests: ControlObject[] = [];
+  const betas: (string | null)[] = [];
   let sentinelCalls = 0;
   let refusals = 0;
   let summaryStarted!: () => void;
@@ -156,6 +160,28 @@ async function fixture(
       if (typeof init?.body !== "string") throw new Error("Expected serialized model request");
       const body = object(JSON.parse(init.body));
       requests.push(body);
+      betas.push(new Headers(init.headers).get("anthropic-beta"));
+      if (body["compaction"] !== undefined) {
+        if (options.native === "refuse") return new Response("{}", { status: 400 });
+        return sse(
+          event("message_start", {
+            message: {
+              id: "n",
+              type: "message",
+              role: "assistant",
+              model: "selected-model",
+              content: [],
+            },
+          }) +
+            event("content_block_start", {
+              index: 0,
+              content_block: { type: "compaction", content: NATIVE_SUMMARY, signature: "sig" },
+            }) +
+            event("content_block_stop", { index: 0 }) +
+            event("message_delta", { delta: { stop_reason: "compaction", stop_sequence: null } }) +
+            event("message_stop", {}),
+        );
+      }
       if (JSON.stringify(body).includes(customPrompt)) {
         if (options.failSummary) return nativeReply(family, "");
         summaryStarted();
@@ -302,6 +328,7 @@ async function fixture(
     profileId,
     sessionId,
     requests,
+    betas,
     summarizing,
     rpc,
     connect,
@@ -1686,5 +1713,64 @@ it("a chat reopened after a restart is cold only once the journal's last request
   } finally {
     vi.useRealTimers();
     rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+it("nativeCompaction on lets Anthropic write the summary, with the beta, and installs it as the checkpoint", async () => {
+  const f = await fixture({
+    family: "messages",
+    native: "summary",
+    settings: { compaction: "auto", method: "summary", nativeCompaction: "on" },
+  });
+  try {
+    expect((await f.submit("Newest stays verbatim.")).params).toMatchObject({
+      status: "completed",
+    });
+    const native = f.requests.findIndex((body) => body["compaction"] !== undefined);
+    expect(native).toBeGreaterThan(0);
+    expect(f.betas[native]).toContain("compact-2026-09-04");
+    // No ordinary summary request follows a successful native one.
+    expect(f.requests.filter((body) => JSON.stringify(body).includes(customPrompt))).toHaveLength(
+      1,
+    );
+    expect(JSON.stringify(f.requests.at(-1))).toContain(NATIVE_SUMMARY);
+    expect(f.betas.at(-1)).toBeNull();
+  } finally {
+    await f.close();
+  }
+});
+
+it("a refused native compaction falls back to the ordinary summary", async () => {
+  const f = await fixture({
+    family: "messages",
+    native: "refuse",
+    settings: { compaction: "auto", method: "summary", nativeCompaction: "on" },
+  });
+  try {
+    expect((await f.submit("Newest stays verbatim.")).params).toMatchObject({
+      status: "completed",
+    });
+    expect(f.requests.filter((body) => body["compaction"] !== undefined)).toHaveLength(1);
+    expect(JSON.stringify(f.requests.at(-1))).toContain("A concise task handoff.");
+    expect(JSON.stringify(f.requests.at(-1))).not.toContain(NATIVE_SUMMARY);
+  } finally {
+    await f.close();
+  }
+});
+
+it("nativeCompaction is off by default: the summary request carries no compaction field or beta", async () => {
+  const f = await fixture({
+    family: "messages",
+    native: "summary",
+    settings: { compaction: "auto", method: "summary" },
+  });
+  try {
+    await f.submit("Newest stays verbatim.");
+    expect(f.requests.some((body) => body["compaction"] !== undefined)).toBe(false);
+    expect(f.betas.length).toBeGreaterThan(1);
+    expect(f.betas.filter((beta) => beta !== null)).toEqual([]);
+    expect(JSON.stringify(f.requests.at(-1))).toContain("A concise task handoff.");
+  } finally {
+    await f.close();
   }
 });

@@ -211,6 +211,7 @@ export function parsePortableCoreProfile(
       keepRecentTokens: "use a whole number from 0 to 2000000",
       reserveTokens: "use a whole number from 0 to 1000000",
       methodFallback: "choose none or truncate",
+      nativeCompaction: "choose off or on",
       modelThresholds: "use a JSON object of model names and percentages above 0 and at most 100",
       snapFrames: "use a whole number from 1 to 8",
       snapFrameSize: "use a whole number from 256 to 2048",

@@ -62,6 +62,8 @@ export interface ContextSettings {
   readonly coldResumeTokens: number;
   /** Estimated input tokens shake trims toward; 0 trims every eligible tool result. */
   readonly shakeTargetTokens: number;
+  /** Experimental: `on` asks Anthropic to write the summary itself (beta `compact-2026-09-04`); a refusal or failure uses the ordinary summary. */
+  readonly nativeCompaction: "off" | "on";
   /** What a compaction does when its summary fails: `truncate` omits the older history instead. */
   readonly methodFallback: "none" | "truncate";
   /** Most image frames a snapcompact checkpoint may hold; more history than fits falls back to the summary. */
@@ -116,6 +118,7 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   coldResumeMinutes: 0,
   coldResumeTokens: 50_000,
   shakeTargetTokens: 64_000,
+  nativeCompaction: "off",
   snapFrames: 6,
   snapFrameSize: 768,
   modelThresholds: "{}",
@@ -157,6 +160,7 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     coldResumeMinutes: { kind: "number" },
     coldResumeTokens: { kind: "number" },
     shakeTargetTokens: { kind: "number" },
+    nativeCompaction: { kind: "string" },
     snapFrames: { kind: "number" },
     snapFrameSize: { kind: "number" },
     modelThresholds: { kind: "string" },
@@ -259,6 +263,7 @@ export function contextSettings(values: ControlObject): ContextSettings {
     !isWhole(settings.coldResumeMinutes, 0, 1440) ||
     !isWhole(settings.coldResumeTokens, 0, 10_000_000) ||
     !isWhole(settings.shakeTargetTokens, 0, 10_000_000) ||
+    (settings.nativeCompaction !== "off" && settings.nativeCompaction !== "on") ||
     !isWhole(settings.snapFrames, 1, 8) ||
     !isWhole(settings.snapFrameSize, 256, 2048) ||
     typeof settings.modelThresholds !== "string" ||

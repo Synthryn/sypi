@@ -48,6 +48,7 @@ export const CONTEXT_CHOICES = {
   imageInput: ["inline", "provider-files", "withhold"],
   methodFallback: ["none", "truncate"],
   async: ["off", "on"],
+  nativeCompaction: ["off", "on"],
   includeModel: ["off", "on"],
   environmentLine: ["off", "on"],
   ruleWalkUp: ["off", "on"],
