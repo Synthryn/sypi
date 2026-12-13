@@ -249,6 +249,8 @@ export function createPluginManagement(
       await preparation;
     },
     async restoreUpdate() {
+      // A closing runtime starts nothing back; the selected receipts bring the old host on the next start.
+      if (ctx.state.closed) return;
       const graph = store.currentGraphRevisionForAdmission();
       const resources = store.beginActivation(graph.packages.map(({ review }) => review));
       let restored = false;

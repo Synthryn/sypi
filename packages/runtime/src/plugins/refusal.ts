@@ -16,6 +16,8 @@ const MESSAGES = {
     `${name}'s update was started under another profile; switch to it to finish.`,
   "runtime-missing": (name: string, missing: string) =>
     `${name} needs a runtime SyPi can't install here: ${missing}.`,
+  closing: () =>
+    "SyPi is closing, so this plugin change didn't start. Try again after SyPi restarts.",
   "enablement-raced": () => "Plugin settings changed while saving; try again.",
   migrated: () =>
     "A plugin's data may have been migrated and was not rolled back; the previous version may not read it.",

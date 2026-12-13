@@ -120,12 +120,28 @@ export class PluginGenerationRegistry {
   private readonly contracts = new Map<string, Map<string, ContributionDescriptor>>();
   private readonly frozenInstances = new Set<string>();
   private activating = false;
+  private closing = false;
+  private released: (() => void) | undefined;
+  private closed: Promise<void> | undefined;
   holdActivation(): () => void {
+    if (this.closing) throw new PluginRefusal("closing");
     if (this.activating) throw new PluginRefusal("activating");
     this.activating = true;
     return () => {
       this.activating = false;
+      this.released?.();
     };
+  }
+
+  /** Refuses new activations and resolves once the one in flight, if any, has let go. */
+  close(): Promise<void> {
+    this.closing = true;
+    this.closed ??= this.activating
+      ? new Promise((resolve) => {
+          this.released = resolve;
+        })
+      : Promise.resolve();
+    return this.closed;
   }
 
   isPrepared(generation: string): boolean {

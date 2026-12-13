@@ -15,6 +15,7 @@ import { selector } from "./runtime-authority.ts";
 import { PrivateEffectState } from "./effects.ts";
 import { writePrivateJsonAtomic } from "../storage/private-files.ts";
 import { existsSync } from "node:fs";
+import { PluginRefusal } from "./refusal.ts";
 
 /** The durable boundary a declared state migration leaves for one package. */
 export function migrationBoundaries(stateDirectory: string) {
@@ -104,6 +105,9 @@ export async function migratePackages(
           )
           .map(({ profileId }) => profileId),
       );
+      // Checked before anything is written, so the refusal reaches the user unwrapped; nothing
+      // between here and the child launch awaits.
+      if (ctx.state.closed) throw new PluginRefusal("closing");
       const lease = generations.acquire(
         graph.revision,
         "state-writer",

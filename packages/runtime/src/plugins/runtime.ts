@@ -42,6 +42,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     close: closeAuthority,
   } = createAuthority(input.stateDirectory, workspaceId);
   const generations = new PluginGenerationRegistry();
+  let closing: Promise<void> | undefined;
   const registry = new ContributionRegistry(randomUUID(), portableContributionMode);
   const dispatcher = new PluginCommandDispatcher(registry, generations, () =>
     presentation.retire(),
@@ -423,26 +424,36 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
         activate();
         return;
       }
-      const resources = store.beginActivation(graph.packages.map(({ review }) => review));
-      let committed = false;
+      const release = generations.holdActivation();
       try {
-        await ready(graph, resources);
-        resources.signal.throwIfAborted();
-        generations.commit(graph, generations.preparedBindings(graph.revision), () => graph);
-        committed = true;
-        registry.publish(graph.revision);
-        activate();
-        // Packages that were installed before this start ask for their channel links now.
-        attachRunning();
+        const resources = store.beginActivation(graph.packages.map(({ review }) => review));
+        let committed = false;
+        try {
+          await ready(graph, resources);
+          resources.signal.throwIfAborted();
+          generations.commit(graph, generations.preparedBindings(graph.revision), () => graph);
+          committed = true;
+          registry.publish(graph.revision);
+          activate();
+          // Packages that were installed before this start ask for their channel links now.
+          attachRunning();
+        } finally {
+          await resources.release(committed);
+        }
       } finally {
-        await resources.release(committed);
+        release();
       }
     },
-    async close() {
-      ctx.state.closed = true;
-      await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
-      await Promise.all(retirements.values());
-      closeAuthority();
+    close() {
+      closing ??= (async () => {
+        ctx.state.closed = true;
+        // An activation in flight may be running a migration child; it finishes before hosts go.
+        await generations.close();
+        await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
+        await Promise.all(retirements.values());
+        closeAuthority();
+      })();
+      return closing;
     },
   };
   return api;
