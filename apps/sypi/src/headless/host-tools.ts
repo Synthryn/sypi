@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { hostToolsIdentity } from "../../../../packages/protocol/src/host-tools-contract.ts";
 import type {
   ControlObject,
@@ -16,6 +17,11 @@ const CLOSED = "the program that provided this tool closed its input";
 type Handler = (message: Record<string, unknown>) => Promise<RpcResult>;
 const callId = (message: Record<string, unknown>): string | undefined =>
   typeof message["id"] === "string" ? message["id"] : undefined;
+/** The `content` of an OMP `AgentToolResult`, or undefined when the value is not one. */
+const agentResultContent = (value: unknown): ControlValue[] | undefined =>
+  typeof value === "object" && value !== null && Array.isArray((value as ControlObject)["content"])
+    ? ((value as ControlObject)["content"] as ControlValue[])
+    : undefined;
 const NO_TOOLS = { ok: false, reason: "this runtime cannot take host tools" } as const;
 const refused = (error: string): RpcResult => ({ ok: false, error });
 const isObject = (value: unknown): value is ControlObject =>
@@ -44,13 +50,14 @@ export function createHostTools(
   const stop = hostTools?.onFrame((frame) => {
     if (frame.type === "cancel") {
       waiting.delete(frame.callId);
-      emit({ type: "host_tool_cancel", id: frame.callId });
+      emit({ type: "host_tool_cancel", id: randomUUID(), targetId: frame.callId });
     } else {
       waiting.add(frame.callId);
       emit({
         type: "host_tool_call",
         id: frame.callId,
-        name: frame.name,
+        toolCallId: frame.callId, // the runtime does not pass the model's own call id on
+        toolName: frame.name,
         arguments: frame.arguments,
       });
     }
@@ -103,20 +110,23 @@ export function createHostTools(
       },
       async host_tool_result(message) {
         const id = callId(message);
-        const content = message["content"];
+        const content = agentResultContent(message["result"]);
         const isError = message["isError"];
-        if (id === undefined || !Array.isArray(content))
-          return refused("a host tool result needs the call's id and a content array");
+        if (id === undefined || content === undefined)
+          return refused(
+            "a host tool result needs the call's id and a result with a content array",
+          );
         if (isError !== undefined && typeof isError !== "boolean")
           return refused("isError must be true or false");
         waiting.delete(id);
-        return settle(
-          (await hostTools?.result(id, content as ControlValue[], isError)) ?? NO_TOOLS,
-        );
+        return settle((await hostTools?.result(id, content, isError)) ?? NO_TOOLS);
       },
       async host_tool_update(message) {
         const id = callId(message);
-        if (id === undefined) return refused("a host tool update needs the call's id");
+        if (id === undefined || agentResultContent(message["partialResult"]) === undefined)
+          return refused(
+            "a host tool update needs the call's id and a partialResult with a content array",
+          );
         return settle((await hostTools?.update(id)) ?? NO_TOOLS);
       },
     },

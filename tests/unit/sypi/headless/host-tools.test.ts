@@ -46,17 +46,38 @@ describe("sypi --mode ndjson host tools", () => {
     await session.next({ type: "response", command: "set_host_tools", id: 1 });
     session.input.send({ type: "prompt", text: "define it" });
     await allowLookup(session);
-    const call = await session.next({ type: "host_tool_call", name: "lookup" }, 30_000);
+    const call = await session.next({ type: "host_tool_call", toolName: "lookup" }, 30_000);
     expect(call["arguments"]).toEqual({ word: "ponytail" });
+    expect(call["toolCallId"]).toEqual(expect.any(String));
+    // OMP's frames: a partial result keeps the call alive; the result nests `content` in `result`.
+    session.input.send({
+      type: "host_tool_update",
+      id: call["id"],
+      partialResult: { content: [{ type: "text", text: "thinking" }] },
+    });
+    await session.next({ type: "response", command: "host_tool_update" });
     session.input.send({
       type: "host_tool_result",
       id: call["id"],
-      content: [{ type: "text", text: "a hairstyle" }],
+      result: { content: [{ type: "text", text: "a hairstyle" }] },
     });
+    await session.next({ type: "response", command: "host_tool_result" });
     await session.next({ type: "done" }, 30_000);
     expect(runtime.bodies.at(-1)).toContain("a hairstyle");
     session.input.end();
     expect(await session.finished).toBe(0);
+  }, 60_000);
+
+  it("refuses the old result and update shapes", async () => {
+    const runtime = await start({ hostTools: true });
+    const session = ndjson(runtime);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "host_tool_result", id: "x", content: [] });
+    expect((await session.next({ type: "error", id: "x" }))["message"]).toContain("result");
+    session.input.send({ type: "host_tool_update", id: "y", partialResult: "text" });
+    await session.next({ type: "error", id: "y" });
+    session.input.end();
+    await session.finished;
   }, 60_000);
 
   it("names the tool the runtime refuses", async () => {
@@ -80,7 +101,7 @@ describe("sypi --mode ndjson host tools", () => {
     session.input.send({ type: "set_host_tools", tools: [LOOKUP] });
     session.input.send({ type: "prompt", text: "define it" });
     await allowLookup(session);
-    await session.next({ type: "host_tool_call", name: "lookup" }, 30_000);
+    await session.next({ type: "host_tool_call", toolName: "lookup" }, 30_000);
     session.input.end();
     expect(await session.finished).toBe(0);
     expect(runtime.bodies.at(-1)).toContain("closed its input");
