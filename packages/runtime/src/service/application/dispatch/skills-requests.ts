@@ -11,7 +11,6 @@ export async function handleSkillsRequest(
 ): Promise<DispatchResult> {
   const { call, connectionId } = rpcRequest;
   const {
-    workspaceIdentityIsCurrent,
     profileCatalog,
     skillSettingsStore,
     workspaceIdentity,
@@ -19,12 +18,13 @@ export async function handleSkillsRequest(
     filePolicy,
     workspaceDirectory,
   } = ctx;
+  const workspace = ctx.workspaceOf(connectionId);
   switch (call.method) {
     case "client.skills.settings.get": {
       const params = objectParamsWithOptional(call.params, ["profileId"], ["discoverSkillIds"]);
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
@@ -79,7 +79,7 @@ export async function handleSkillsRequest(
         captured.generation !== ctx.skillSettingsGeneration ||
         captured.settings.revision !== latestSettings.revision ||
         latestProfile.status !== "admitted" ||
-        !workspaceIdentityIsCurrent() ||
+        !workspace.identityIsCurrent() ||
         JSON.stringify(captured.profile.snapshot.revisions) !==
           JSON.stringify(latestProfile.snapshot.revisions)
       ) {
@@ -112,7 +112,7 @@ export async function handleSkillsRequest(
       ) {
         return rpcError(call, -32602, "invalid Skill settings update");
       }
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const scope = params["scope"];
       const patch = {
@@ -153,7 +153,7 @@ export async function handleSkillsRequest(
       ) {
         return rpcError(call, -32602, "invalid Skill settings clear");
       }
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const scope = params["scope"];
       const result = skillSettingsStore.clear(

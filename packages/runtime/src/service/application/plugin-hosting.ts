@@ -326,6 +326,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
         ctx.windows.set(connectionId, {
           session: current,
           generation: ++ctx.historySelectionGeneration,
+          workspace: undefined,
         });
         started(submissionId);
         let settle!: () => void;
@@ -582,7 +583,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
       const current = async () => {
         try {
           return (
-            ctx.workspaceIdentityIsCurrent() &&
+            ctx.launchWorkspace.identityIsCurrent() &&
             read().key === capturedKey &&
             JSON.stringify(ctx.mcpConnections.references(profileId)) === capturedMcpKey
           );

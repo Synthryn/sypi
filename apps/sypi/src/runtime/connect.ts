@@ -137,10 +137,10 @@ export async function connectRuntime(
       void roles.sync(); // the profile now served holds the roles the settings bind
     };
     /** The workspace plus the command approval waiting, if any (a failed second read means none). */
-    const read = async (): Promise<
-      [RemoteWorkspaceSnapshot, PrivateRuntimeCommandApproval | undefined]
-    > => {
-      const workspaceRead = await peer.openWorkspace();
+    const read = async (
+      directory?: string,
+    ): Promise<[RemoteWorkspaceSnapshot, PrivateRuntimeCommandApproval | undefined]> => {
+      const workspaceRead = await peer.openWorkspace(directory);
       const command = await commandWaiting(peer);
       if (command !== undefined && !commandPatternCache.has(command.approvalId)) {
         const target = {
@@ -183,7 +183,8 @@ export async function connectRuntime(
     const leftovers = peerLeftovers(call, request, client);
     const subagents = createSubagentSource(call, childEntries(request));
     const queue = peerQueue(peer, subagents, () => activeTarget(), { clientId: WINDOW_ID });
-    const [opened, openCommand] = await read();
+    // Only the first open names the folder: a resync must not fail because it was since removed.
+    const [opened, openCommand] = await read(workspace);
     if (opened.runtime.selectionRevision !== undefined)
       await peer.loadDraft(opened.runtime.profile.id);
     session.setConnection("connected");

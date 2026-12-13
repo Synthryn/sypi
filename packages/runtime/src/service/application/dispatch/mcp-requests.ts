@@ -21,7 +21,6 @@ export async function handleMcpRequest(
   const { call, connectionId } = rpcRequest;
   const {
     profileCatalog,
-    workspaceIdentityIsCurrent,
     mcpConnectionRequests,
     updateIdle,
     mcpSettingsStore,
@@ -30,6 +29,7 @@ export async function handleMcpRequest(
     mcpConnections,
     mcpCredentials,
   } = ctx;
+  const workspace = ctx.workspaceOf(connectionId);
   switch (call.method) {
     case "client.mcp.connection.list":
     case "client.mcp.connection.connect":
@@ -46,7 +46,7 @@ export async function handleMcpRequest(
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       if (!list) {
         if (call.method === "client.mcp.connection.connect") {
@@ -103,7 +103,7 @@ export async function handleMcpRequest(
           (typeof params["token"] !== "string" || typeof params["expectedOrigin"] !== "string"))
       )
         return rpcError(call, -32602, "invalid MCP credential parameters");
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
@@ -147,7 +147,7 @@ export async function handleMcpRequest(
         (complete && typeof params["pasted"] !== "string")
       )
         return rpcError(call, -32602, "invalid MCP OAuth parameters");
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
@@ -204,7 +204,7 @@ export async function handleMcpRequest(
         (set && (typeof params["value"] !== "string" || params["value"].length > 8192))
       )
         return rpcError(call, -32602, "invalid MCP env parameters");
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
@@ -248,7 +248,7 @@ export async function handleMcpRequest(
             params["value"].trim() !== params["value"]))
       )
         return rpcError(call, -32602, "invalid MCP header parameters");
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
@@ -286,7 +286,7 @@ export async function handleMcpRequest(
       );
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid MCP settings parameters");
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")

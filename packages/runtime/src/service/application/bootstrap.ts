@@ -10,6 +10,7 @@ import { openUsageReceiptStore } from "../../storage/usage-receipts.ts";
 import { McpSettingsStore } from "../../mcp/settings.ts";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
+import { workspaceContext } from "./workspace-context.ts";
 import { join, resolve } from "node:path";
 import { encodeRpcNotification } from "../../../../protocol/src/rpc-envelope.ts";
 import { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
@@ -123,6 +124,8 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   assertUniqueProviderBindings(providers);
   const workspaceIdentity = canonicalSkillProjectIdentity(workspaceDirectory);
   ctx.workspaceIdentity = workspaceIdentity;
+  ctx.launchWorkspace = workspaceContext(workspaceDirectory, workspaceIdentity);
+  ctx.workspaces = new Map([[workspaceIdentity, ctx.launchWorkspace]]);
   const cliSkillSelection =
     ctx.options.selectedSkillIds === undefined
       ? undefined

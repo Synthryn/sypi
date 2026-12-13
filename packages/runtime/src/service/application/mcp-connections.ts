@@ -57,7 +57,8 @@ export function installMcpConnections(ctx: RuntimeContext): void {
     workspaceIdentity: ctx.workspaceIdentity,
     credential: (profileId, server) => mcpCredentials.read(profileId, server),
     settings: (profileId) => {
-      if (!ctx.workspaceIdentityIsCurrent()) throw new Error("runtime workspace identity changed");
+      if (!ctx.launchWorkspace.identityIsCurrent())
+        throw new Error("runtime workspace identity changed");
       return resolveEffectiveMcpSettings(
         ctx.mcpSettingsStore.read(),
         ctx.workspaceIdentity,

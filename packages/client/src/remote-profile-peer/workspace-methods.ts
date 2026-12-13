@@ -33,8 +33,9 @@ export function workspaceMethods(
 > {
   const { foreground, workspace, call, refreshSavedSidebar, savedSidebar, savedListeners } = ctx;
   return {
-    async openWorkspace(): Promise<RemoteWorkspaceSnapshot> {
-      return foreground(async () => workspace(await call("client.runtime.open", {})));
+    async openWorkspace(directory?: string): Promise<RemoteWorkspaceSnapshot> {
+      const params = directory === undefined ? {} : { workspace: directory };
+      return foreground(async () => workspace(await call("client.runtime.open", params)));
     },
     refreshSavedSidebar,
     getSavedSidebar: (profileId) => savedSidebar.get(profileId),

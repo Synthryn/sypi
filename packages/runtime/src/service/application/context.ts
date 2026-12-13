@@ -1,4 +1,5 @@
 import type { UsagePoller } from "../usage-poller.ts";
+import type { WorkspaceContext } from "./workspace-context.ts";
 import type { ConversationScope, ToolCard } from "../../storage/conversation.ts";
 import type { McpClientPolicy } from "../../mcp/client-policy.ts";
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
@@ -132,6 +133,8 @@ export interface WindowContext {
   readonly session: SessionContext;
   /** New each time the window enters a session, so a read started before can tell it was left. */
   readonly generation: number;
+  /** The folder the window's first open named; unset, the window works in the launch folder. */
+  readonly workspace: WorkspaceContext | undefined;
 }
 
 export interface RuntimeContext {
@@ -164,6 +167,10 @@ export interface RuntimeContext {
   usage: UsagePoller;
   redactor: Redactor;
   workspaceIdentity: string;
+  /** The folder the runtime was started in. */
+  launchWorkspace: WorkspaceContext;
+  /** Every folder a window has opened, by identity, the launch folder included. */
+  workspaces: Map<string, WorkspaceContext>;
   cliSkillSelection: readonly string[] | undefined;
   skillSettingsStore: SkillSettingsStore;
   mcpSettingsStore: McpSettingsStore;
@@ -333,6 +340,10 @@ export interface RuntimeContext {
   windowOf: (connectionId: string) => WindowContext;
   /** Moves the connection's window to `session`; kept only while the connection is attached. */
   enterWindow: (connectionId: string, session: SessionContext) => WindowContext;
+  /** Binds the connection's window to `workspace`; kept only while the connection is attached. */
+  bindWindow: (connectionId: string, workspace: WorkspaceContext) => void;
+  /** The folder a request from the connection works in. */
+  workspaceOf: (connectionId: string) => WorkspaceContext;
   /** Whether the connection is authenticated and not yet closed. */
   isAttached: (connectionId: string) => boolean;
   /** Whether `seed` or any open window shows `current`. */
@@ -530,7 +541,6 @@ export interface RuntimeContext {
   historyPages: SessionHistoryPages;
   historySelectionGeneration: number;
   skillSettingsGeneration: number;
-  workspaceIdentityIsCurrent: () => boolean;
   runtime: RuntimeFileExecutionOwner;
   providerPermits: ProviderPermits;
   /** Read at each provider request, so a changed setting applies to the next one. */

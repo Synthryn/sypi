@@ -46,7 +46,7 @@ function save(ctx: RuntimeContext, profileId: string, definition: McpServerSetti
  */
 export async function handleMcpProjectFileRequest(
   ctx: RuntimeContext,
-  { call }: DispatchRequest,
+  { call, connectionId }: DispatchRequest,
 ): Promise<DispatchResult> {
   if (
     call.method !== "client.mcp.projectFile.list" &&
@@ -61,7 +61,7 @@ export async function handleMcpProjectFileRequest(
     (approve && (typeof params["id"] !== "string" || typeof params["digest"] !== "string"))
   )
     return rpcError(call, -32602, "invalid MCP project file parameters");
-  if (!ctx.workspaceIdentityIsCurrent())
+  if (!ctx.workspaceOf(connectionId).identityIsCurrent())
     return rpcError(call, -32004, "runtime workspace identity changed");
   const profileId = params["profileId"];
   if (ctx.profileCatalog.loadProfile(profileId)?.status !== "available")

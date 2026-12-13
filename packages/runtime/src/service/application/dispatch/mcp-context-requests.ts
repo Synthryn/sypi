@@ -36,7 +36,6 @@ export async function handleMcpContextRequest(
 ): Promise<DispatchResult> {
   const { call, connectionId, sendFrame } = rpcRequest;
   const {
-    workspaceIdentityIsCurrent,
     profileCatalog,
     mcpConnections,
     mcpContextOperations,
@@ -45,6 +44,7 @@ export async function handleMcpContextRequest(
     pendingMcpApprovals,
     approvalRecords,
   } = ctx;
+  const workspace = ctx.workspaceOf(connectionId);
   switch (call.method) {
     case "client.mcp.context.page": {
       const params = objectParamsWithOptional(call.params, ["profileId", "serverId"], ["cursor"]);
@@ -56,7 +56,7 @@ export async function handleMcpContextRequest(
       )
         return rpcError(call, -32602, "invalid MCP context page parameters");
       if (
-        !workspaceIdentityIsCurrent() ||
+        !workspace.identityIsCurrent() ||
         profileCatalog.loadProfile(params["profileId"])?.status !== "available"
       )
         return rpcError(call, -32004, "MCP context profile or workspace is unavailable");
@@ -133,7 +133,7 @@ export async function handleMcpContextRequest(
       } catch {
         return rpcError(call, -32602, "invalid MCP context request");
       }
-      if (!workspaceIdentityIsCurrent())
+      if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
       const loaded = profileCatalog.loadProfile(request.profileId);
       if (loaded?.status !== "available") return rpcError(call, -32004, "profile is unavailable");

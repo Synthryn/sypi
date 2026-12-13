@@ -32,7 +32,11 @@ export async function wakeSession(
   const submissionId = randomUUID();
   // Concurrent wakes act for different sessions, so each submits under a window of its own.
   const connectionId = `${WAKE_CONNECTION}:${submissionId}`;
-  ctx.windows.set(connectionId, { session: current, generation: ++ctx.historySelectionGeneration });
+  ctx.windows.set(connectionId, {
+    session: current,
+    generation: ++ctx.historySelectionGeneration,
+    workspace: undefined,
+  });
   let submitted: Uint8Array | undefined;
   try {
     submitted = await ctx.dispatchCore(

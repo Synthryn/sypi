@@ -29,7 +29,6 @@ import {
   RuntimeFileExecutionOwner,
   type CapturedSubmissionConfiguration,
 } from "../../sessions/file-execution.ts";
-import { canonicalSkillProjectIdentity } from "../../skills/settings.ts";
 import type { RuntimeCommandApprovalOptions } from "../../sessions/command-execution.ts";
 import type { TrustedClientSubmitContext } from "../../sessions/client-submit.ts";
 import type { ManagedFileOwnerPort } from "../../tools/managed-files/types.ts";
@@ -62,14 +61,6 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.rememberSession(ctx.seed);
   await ctx.refreshAssistantWindow(ctx.seed);
   ctx.skillSettingsGeneration = 0;
-  const workspaceIdentityIsCurrent = (): boolean => {
-    try {
-      return canonicalSkillProjectIdentity(ctx.workspaceDirectory) === ctx.workspaceIdentity;
-    } catch {
-      return false;
-    }
-  };
-  ctx.workspaceIdentityIsCurrent = workspaceIdentityIsCurrent;
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot: ctx.workspaceDirectory,
     originalsDirectory: join(ctx.stateDirectory, "originals"),

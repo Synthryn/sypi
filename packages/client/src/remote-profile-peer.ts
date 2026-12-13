@@ -336,7 +336,11 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   ): Promise<void>;
   clearMcpHeaderValue(profileId: string, serverId: string, name: string): Promise<void>;
   getMcpHeaderStatus(profileId: string, serverId: string, name: string): Promise<boolean>;
-  openWorkspace(): Promise<RemoteWorkspaceSnapshot>;
+  /**
+   * `directory`, on a connection's first open, binds its window to that folder; another folder later is
+   * refused. Without it the window works in the folder the runtime was started in.
+   */
+  openWorkspace(directory?: string): Promise<RemoteWorkspaceSnapshot>;
   /** With `whileIdle` the runtime refuses the switch while a run or shell command is active. */
   selectProfile(
     profileId: string,

@@ -37,10 +37,19 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   ctx.windows = new Map();
   // A request still in flight after its connection closed must not bring the window back.
   ctx.enterWindow = (connectionId, session) => {
-    const window = { session, generation: ++ctx.historySelectionGeneration };
+    const window = {
+      session,
+      generation: ++ctx.historySelectionGeneration,
+      workspace: ctx.windows.get(connectionId)?.workspace,
+    };
     if (ctx.isAttached(connectionId)) ctx.windows.set(connectionId, window);
     return window;
   };
+  ctx.bindWindow = (connectionId, workspace) => {
+    if (ctx.isAttached(connectionId))
+      ctx.windows.set(connectionId, { ...ctx.windowOf(connectionId), workspace });
+  };
+  ctx.workspaceOf = (id) => ctx.windows.get(id)?.workspace ?? ctx.launchWorkspace;
   ctx.windowOf = (connectionId) =>
     ctx.windows.get(connectionId) ?? ctx.enterWindow(connectionId, ctx.seed);
   ctx.shownSessions = () => new Set([ctx.seed, ...[...ctx.windows.values()].map((w) => w.session)]);

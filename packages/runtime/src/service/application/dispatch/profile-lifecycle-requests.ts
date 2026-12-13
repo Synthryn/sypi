@@ -6,6 +6,7 @@ import {
 } from "../../../profiles/import-export.ts";
 import { randomUUID } from "node:crypto";
 import { debuglog } from "node:util";
+import { bindWorkspace } from "../workspace-context.ts";
 import {
   encodeRpcNotification,
   parseRpcEnvelope,
@@ -67,7 +68,15 @@ export async function handleProfileLifecycleRequest(
   switch (call.method) {
     case "client.runtime.open":
     case "client.profile.list": {
-      if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      const params =
+        call.method === "client.runtime.open"
+          ? objectParamsWithOptional(call.params, [], ["workspace"])
+          : objectParams(call.params, []);
+      if (!params) return rpcError(call, -32602, "invalid parameters");
+      if ("workspace" in params) {
+        const refused = bindWorkspace(ctx, connectionId, params["workspace"]);
+        if (refused) return rpcError(call, refused.code, refused.message);
+      }
       const current = ctx.windowOf(connectionId).session;
       await refreshRunningWindow(current);
       const outgoing = response(
@@ -365,6 +374,7 @@ export async function handleProfileLifecycleRequest(
           for (const [id, window] of ctx.windows)
             if (window.session.profile.id === deleted) {
               ctx.windows.set(id, {
+                ...window,
                 session: fallback,
                 generation: ++ctx.historySelectionGeneration,
               });

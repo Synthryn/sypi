@@ -71,7 +71,6 @@ export async function handleProfileEditRequest(
     selectionToken,
     applyBinding,
     options,
-    workspaceIdentityIsCurrent,
     skillSettingsStore,
     workspaceIdentity,
     cliSkillSelection,
@@ -80,6 +79,7 @@ export async function handleProfileEditRequest(
     addedRoots,
     persistedProfileChanged,
   } = ctx;
+  const workspace = ctx.workspaceOf(connectionId);
   switch (call.method) {
     case "client.profile.open": {
       const params = objectParams(call.params, ["profileId"]);
@@ -621,7 +621,7 @@ export async function handleProfileEditRequest(
       const unavailable = () => response(call, { status: "unavailable" });
       try {
         if (
-          !workspaceIdentityIsCurrent() ||
+          !workspace.identityIsCurrent() ||
           profileCatalog.loadProfile(params["profileId"])?.status !== "available"
         )
           return unavailable();
@@ -655,7 +655,7 @@ export async function handleProfileEditRequest(
           !skills.hasCurrentAuthority() ||
           !(await skills.isCurrent()) ||
           !skills.hasCurrentAuthority() ||
-          !workspaceIdentityIsCurrent()
+          !workspace.identityIsCurrent()
         )
           return unavailable();
         if (
