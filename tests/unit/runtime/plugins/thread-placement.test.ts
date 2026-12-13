@@ -1,0 +1,220 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  reapStaleSessions,
+  sessionRegistryDirectory,
+} from "../../../../packages/runtime/src/commands/session-registry.ts";
+import type { OwnedSession } from "../../../../packages/runtime/src/commands/process-runner.ts";
+import {
+  threadPlacement,
+  type ThreadPlacementOptions,
+} from "../../../../packages/runtime/src/plugins/thread-placement.ts";
+
+// Plugins here are real threads and OS processes, so waits poll real state; fake timers cannot drive them.
+const node = realpathSync(process.execPath);
+let root: string;
+const sessions: OwnedSession[] = [];
+
+beforeEach(async () => {
+  root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-thread-")));
+});
+afterEach(async () => {
+  await Promise.all(sessions.splice(0).map((session) => session.stop()));
+  await rm(root, { recursive: true, force: true });
+});
+
+/** Starts `source` as a plugin entry in a thread; `output` collects what it writes to stdout. */
+function plugin(source: string, options: ThreadPlacementOptions = {}) {
+  const entry = join(root, `plugin-${sessions.length}.mjs`);
+  writeFileSync(entry, source);
+  const output: Buffer[] = [];
+  const session = threadPlacement(options).start({
+    executable: node,
+    argv: ["--v8-pool-size=1", entry, "extra"],
+    cwd: root,
+    env: { PLUGIN_ROOT: root },
+    stateRoot: root,
+    onStdout: (chunk) => output.push(chunk),
+  });
+  sessions.push(session);
+  const text = () => Buffer.concat(output).toString();
+  const line = async (pattern: RegExp) => {
+    for (let i = 0; i < 200 && !pattern.test(text()); i++) await delay(10);
+    return pattern.exec(text())?.[1];
+  };
+  return { session, text, line };
+}
+
+const groupGone = (pgid: number) => {
+  try {
+    process.kill(-pgid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+};
+
+const echo = `
+import { createInterface } from "node:readline";
+createInterface({ input: process.stdin }).on("line", (l) => process.stdout.write("echo:" + l + "\\n"))
+  .on("close", () => process.exit(0));
+`;
+
+it("frames round-trip and a drained plugin ends on stdin close without being killed", async () => {
+  const { session, line } = plugin(echo);
+  await session.write(Buffer.from("hello\n"));
+  expect(await line(/echo:(\w+)/)).toBe("hello");
+  session.closeInput();
+  const result = await session.completed;
+  expect(result).toMatchObject({ status: "exited", exitCode: 0 });
+  expect(result.cleanup).toMatchObject({ status: "complete", signalSent: null });
+});
+
+it("a plugin sees its own entry, arguments, working directory and environment", async () => {
+  const { session, text } = plugin(`
+    import { execFile, execFileSync } from "node:child_process";
+    const sync = execFileSync("pwd", { encoding: "utf8" }).trim();
+    execFile("pwd", (error, async) => {
+      const seen = [process.argv.slice(1), process.cwd(), sync, async.trim(), process.env];
+      process.stdout.write(JSON.stringify(seen));
+      process.exit(0);
+    });
+  `);
+  await session.completed;
+  const [argv, cwd, sync, async, env] = JSON.parse(text()) as [
+    string[],
+    string,
+    string,
+    string,
+    object,
+  ];
+  expect(argv).toEqual([join(root, "plugin-0.mjs"), "extra"]);
+  expect([cwd, realpathSync(sync), realpathSync(async)]).toEqual([root, root, root]);
+  expect(env).toEqual({ PLUGIN_ROOT: root });
+});
+
+it("a plugin's frames reach only the host, never the runtime's own stdout", async () => {
+  // The runtime's stdout is the terminal the client draws on.
+  const write = vi.spyOn(process.stdout, "write");
+  try {
+    const { session, text } = plugin(`process.stdout.write("frame-7f3a\\n"); process.exit(0);`);
+    await session.completed;
+    expect(text()).toBe("frame-7f3a\n");
+    expect(write.mock.calls.filter(([chunk]) => String(chunk).includes("frame-7f3a"))).toEqual([]);
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it("a frame written right before process.exit still arrives", async () => {
+  const { session, text } = plugin(`
+    process.stdout.write("x".repeat(200000) + "\\nlast\\n");
+    process.exit(3);
+  `);
+  expect((await session.completed).exitCode).toBe(3);
+  expect(text().endsWith("\nlast\n")).toBe(true);
+});
+
+it("stop runs the plugin's SIGTERM cleanup before ending the thread", async () => {
+  const marker = join(root, "cleaned");
+  const { session, line } = plugin(`
+    import { writeFileSync } from "node:fs";
+    process.on("SIGTERM", () => { writeFileSync(${JSON.stringify(marker)}, "clean"); process.exit(0); });
+    setInterval(() => {}, 1000);
+    process.stdout.write("ready:1\\n");
+  `);
+  await line(/ready:(1)/);
+  const result = await session.stop();
+  expect(readFileSync(marker, "utf8")).toBe("clean");
+  expect(result).toMatchObject({ status: "cancelled", exitCode: 0 });
+  expect(result.cleanup.status).toBe("complete");
+});
+
+it("a busy loop is terminated within the cleanup budget while the runtime keeps running", async () => {
+  const { session, line } = plugin(`process.stdout.write("spinning:1\\n"); for (;;) {}`);
+  await line(/spinning:(1)/);
+  let ticks = 0;
+  const timer = setInterval(() => ticks++, 10);
+  const started = Date.now();
+  const result = await session.stop();
+  clearInterval(timer);
+  // The default budget is 1000 ms from stop, grace included.
+  expect(Date.now() - started).toBeLessThan(1200);
+  expect(ticks).toBeGreaterThan(3);
+  expect(result.cleanup).toMatchObject({ status: "complete", signalSent: "SIGKILL" });
+});
+
+it("a throw, a rejection or an out-of-memory heap ends only that plugin's thread", async () => {
+  const thrown = plugin(`setTimeout(() => { throw new Error("boom"); }, 0);`);
+  const rejected = plugin(`Promise.reject(new Error("nope"));`);
+  const oom = plugin(`const keep = []; for (;;) keep.push(new Array(100000).fill({}));`, {
+    maxOldGenerationSizeMb: 16,
+  });
+  const healthy = plugin(echo);
+  expect(await thrown.session.completed).toMatchObject({
+    exitCode: 1,
+    error: expect.stringContaining("boom"),
+  });
+  expect(await rejected.session.completed).toMatchObject({
+    exitCode: 1,
+    error: expect.stringContaining("nope"),
+  });
+  expect(await oom.session.completed).toMatchObject({
+    exitCode: 1,
+    error: expect.stringContaining("ERR_WORKER_OUT_OF_MEMORY"),
+  });
+  await healthy.session.write(Buffer.from("alive\n"));
+  expect(await healthy.line(/echo:(\w+)/)).toBe("alive");
+}, 20000);
+
+const sleeper = `
+  import { spawn } from "node:child_process";
+  const child = spawn("sleep", ["1000"], { stdio: "ignore" });
+  process.stdout.write("child:" + child.pid + "\\n");
+  setInterval(() => {}, 1000);
+`;
+
+it("a child the plugin started is gone, with its group, after stop", async () => {
+  const { session, line } = plugin(sleeper);
+  const pid = Number(await line(/child:(\d+)/));
+  expect(groupGone(pid)).toBe(false);
+  expect((await session.stop()).cleanup.status).toBe("complete");
+  expect(groupGone(pid)).toBe(true);
+});
+
+it("a child that ignores SIGTERM is killed with its group once the grace runs out", async () => {
+  const { session, line } = plugin(`
+    import { spawn } from "node:child_process";
+    const child = spawn("sh", ["-c", 'trap "" TERM; echo up; while :; do sleep 1; done'], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    child.stdout.once("data", () => process.stdout.write("child:" + child.pid + "\\n"));
+    process.on("SIGTERM", () => {});
+    setInterval(() => {}, 1000);
+  `);
+  const pid = Number(await line(/child:(\d+)/));
+  const result = await session.stop();
+  expect(result.cleanup).toMatchObject({ status: "complete", signalSent: "SIGKILL" });
+  // Killed after the thread ended, the child stays an unreaped zombie (accepted while threads are
+  // opt-in): its group is left with no member that can run, which on macOS reads as EPERM.
+  expect(() => process.kill(-pid, 0)).toThrow(/ESRCH|EPERM/);
+});
+
+it("after a runtime crash the next runtime's census reaps a registered child", async () => {
+  const { line } = plugin(sleeper, { registerAfterMs: 0 });
+  const pid = Number(await line(/child:(\d+)/));
+  const registry = sessionRegistryDirectory(root);
+  for (let i = 0; i < 100 && !existsSync(join(registry, String(pid))); i++) await delay(10);
+  const file = join(registry, String(pid));
+  const [, started] = readFileSync(file, "utf8").split("\n");
+  // The owning runtime is now a pid that has exited.
+  writeFileSync(file, `${spawnSync("true").pid}\n${started}`);
+  expect(await reapStaleSessions(registry)).toBe(1);
+  for (let i = 0; i < 100 && !groupGone(pid); i++) await delay(10);
+  expect(readdirSync(registry)).toEqual([]);
+});
