@@ -398,7 +398,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
                       const promise = new Promise<boolean>((settle) => {
                         resolveConsent = settle;
                       });
-                      ctx.pendingMcpApprovals.set(target.approvalId, target);
+                      ctx.pendingMcpApprovals.set(target.approvalId, { target, folder });
                       const abort = () => {
                         ctx.pendingMcpApprovals.delete(target.approvalId);
                         resolveConsent(false);

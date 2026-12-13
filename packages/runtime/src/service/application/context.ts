@@ -424,7 +424,11 @@ export interface RuntimeContext {
   /** The session whose run asked for each waiting command approval. */
   commandConsentSessions: Map<string, string>;
   sessionCommandGrants: Set<string>;
-  pendingMcpApprovals: Map<string, McpConsentTarget | McpContextConsentTarget>;
+  /** MCP approvals waiting on a person, with the folder whose grants a reusable answer goes to. */
+  pendingMcpApprovals: Map<
+    string,
+    { readonly target: McpConsentTarget | McpContextConsentTarget; readonly folder: FolderOwners }
+  >;
   pendingPluginApprovals: Map<
     string,
     { target: PluginConsentTarget; settle(approved: boolean, byPerson?: boolean): void }

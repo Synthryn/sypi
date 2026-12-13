@@ -59,15 +59,21 @@ export interface Fixture {
 }
 
 // Every message asks to read the path it names after "read:", to create the file it names after
-// "write:", to replace a folder's f.txt it names after "edit:", to search the folder for the word it names after "find:", to message the session it names after "send:", or to run a command that leaves the marker it names after "run:", then ends once a
+// "write:", to call its first MCP tool on "call:mcp", to replace a folder's f.txt it names after "edit:", to search the folder for the word it names after "find:", to message the session it names after "send:", or to run a command that leaves the marker it names after "run:", then ends once a
 // result came back. A message that only attaches files ends at once.
 function model(body: string, results: string[]): Response {
-  const request = JSON.parse(body) as { messages: { content: unknown }[] };
+  const request = JSON.parse(body) as {
+    messages: { content: unknown }[];
+    tools?: { name: string }[];
+  };
   const last = JSON.stringify(request.messages.at(-1)?.content ?? "");
   if (last.includes("tool_result") || last.includes("attach:")) {
     results.push(last);
     return reply({ type: "text", text: "Done." });
   }
+  const server = request.tools?.find((tool) => tool.name.startsWith("mcp_"));
+  if (last.includes("call:mcp") && server)
+    return reply({ type: "tool_use", id: `mcp-${results.length}`, name: server.name, input: {} });
   const marker = /run:(\w+)/.exec(last)?.[1];
   if (marker !== undefined)
     return reply({

@@ -122,7 +122,7 @@ export async function handleMcpContextRequest(
             offset: typeof params["offset"] === "number" ? params["offset"] : 0,
             directory: join(stateDirectory, "originals"),
             journal: ctx.journal,
-            grants: grantService.enforcement,
+            grants: (await ownersOf(ctx, workspace)).grants.enforcement,
           }),
         ),
       );
@@ -147,7 +147,8 @@ export async function handleMcpContextRequest(
           reason: "context-operation-capacity",
         });
       let selected: SelectedMcpContext;
-      const mcpConnections = (await ownersOf(ctx, workspace)).mcp;
+      const folder = await ownersOf(ctx, workspace);
+      const mcpConnections = folder.mcp;
       try {
         selected = request.reference.startsWith("command:")
           ? await mcpConnections.selectPromptCommand(
@@ -237,7 +238,7 @@ export async function handleMcpContextRequest(
           selected,
           arguments: request.arguments,
           authority: await grantService.enforcement.capture(request.profileId),
-          grants: grantService.enforcement,
+          grants: folder.grants.enforcement,
           journal: ctx.journal,
           originals: createOriginalStore({
             directory: join(stateDirectory, "originals"),
@@ -263,7 +264,7 @@ export async function handleMcpContextRequest(
                 approvalRecords.delete(target.approvalId);
                 finish(false);
               };
-              pendingMcpApprovals.set(target.approvalId, target);
+              pendingMcpApprovals.set(target.approvalId, { target, folder });
               controller.signal.addEventListener("abort", abort, { once: true });
               approvalRecords.set(target.approvalId, {
                 scope,

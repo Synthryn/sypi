@@ -13,8 +13,6 @@ import {
 import type { CommandAction } from "../../commands/command-review.ts";
 import { commandApprovalSummary } from "../../commands/command-summary.ts";
 import { ApprovalReviews } from "../approval-review.ts";
-import type { McpConsentTarget } from "../../mcp/tool-consent.ts";
-import type { McpContextConsentTarget } from "../../mcp/context-consent.ts";
 import { originalRetentionSettings } from "../../artifacts/retention.ts";
 import { randomUUID } from "node:crypto";
 import { join, resolve, sep } from "node:path";
@@ -91,7 +89,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   /** Commands the user allowed for the rest of the open session: exact action only, memory only. */
   const sessionCommandGrants = new Set<string>();
   ctx.sessionCommandGrants = sessionCommandGrants;
-  const pendingMcpApprovals = new Map<string, McpConsentTarget | McpContextConsentTarget>();
+  const pendingMcpApprovals: RuntimeContext["pendingMcpApprovals"] = new Map();
   ctx.pendingMcpApprovals = pendingMcpApprovals;
   const pendingPluginApprovals = new Map<
     string,
@@ -156,6 +154,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   // A reusable grant is offered for the folder of the run that asked; approvals with no folder are
   // the launch folder's.
   const offeredIn = (approvalId: string): GrantService => {
+    const mcp = pendingMcpApprovals.get(approvalId);
+    if (mcp) return mcp.folder.grants;
     const folder = (pendingApprovals.get(approvalId) ?? pendingCommandApprovals.get(approvalId))
       ?.folder;
     const workspace = [...ctx.workspaces.values()].find(
@@ -236,7 +236,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         typeof target.approvalId !== "string"
       )
         return undefined;
-      const pending = pendingMcpApprovals.get(target.approvalId);
+      const pending = pendingMcpApprovals.get(target.approvalId)?.target;
       return pending && isDeepStrictEqual(structuredClone(pending.target), target)
         ? structuredClone(pending)
         : undefined;

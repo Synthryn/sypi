@@ -162,3 +162,121 @@ it("a server started in another folder runs there, under the commands kept for t
     await expect(statusOf(b, "local")).resolves.toBe("connected");
   });
 }, 30_000);
+
+// A server question opens with its approval id and every window hears it; the answer echoed
+// back carries the decision.
+const asks = (shown: Window) =>
+  shown.notices.filter(
+    (params) => params.startsWith('{"approvalId"') && !params.includes('"decision"'),
+  );
+
+/** Answers the window's open server question with "always in this folder". */
+async function always(shown: Window) {
+  const approval = JSON.parse(asks(shown).at(-1) ?? "{}") as ControlObject;
+  const offers = await shown.rpc("client.mcp.approval.offers.get", { approval });
+  const here = (offers["offers"] as ControlObject[]).find(
+    (offer) => (offer["scope"] as ControlObject)["kind"] === "workspace",
+  );
+  await shown.rpc("client.mcp.approval.decide", {
+    approval,
+    decision: "always-workspace",
+    offerId: here?.["id"] ?? "none offered",
+    revision: offers["revision"],
+    expectedEpoch: offers["epoch"],
+    highRiskConfirmed: here?.["highRisk"] === true,
+  });
+}
+
+async function deny(shown: Window) {
+  await shown.rpc("client.mcp.approval.decide", {
+    approval: JSON.parse(asks(shown).at(-1) ?? "{}") as ControlObject,
+    decision: "deny",
+  });
+}
+
+async function pick(shown: Window, reference: string, operationId = randomUUID()) {
+  return shown.rpc("client.mcp.context.invoke", {
+    operationId,
+    profileId: profileOf(shown),
+    serverId: "kept",
+    reference,
+    arguments: {},
+  });
+}
+
+it("reading a server's context always in another folder is kept for that folder alone", async () => {
+  const fixture = await httpRevisionFixture("2025-11-25", {
+    capabilities: { resources: {} },
+    contextReply: (message: ControlObject) =>
+      message["method"] === "resources/list"
+        ? { resources: [{ uri: "file:///kept.txt", name: "Kept" }] }
+        : message["method"] === "resources/read"
+          ? { contents: [{ uri: "file:///kept.txt", text: "kept" }] }
+          : undefined,
+  });
+  try {
+    await withFolders(async ({ folders, window, restart }) => {
+      const a = await window("window-a", folders.a);
+      const b = await window("window-b", folders.b);
+      const profileId = profileOf(b);
+      await connectIn(b, "kept", fixture.endpoint, "profile");
+      await a.rpc("client.mcp.connection.connect", { profileId, serverId: "kept" });
+      const page = await b.rpc("client.mcp.context.page", { profileId, serverId: "kept" });
+      const reference = (page["entries"] as ControlObject[])[0]?.["reference"] as string;
+      const first = pick(b, reference);
+      await vi.waitFor(() => expect(asks(b)).toHaveLength(1));
+      await always(b);
+      await expect(first).resolves.toMatchObject({ status: "completed" });
+      // /B reads again without asking; the launch folder was never told yes and still asks.
+      const kept = randomUUID();
+      await expect(pick(b, reference, kept)).resolves.toMatchObject({ status: "completed" });
+      expect(asks(b)).toHaveLength(1);
+      const inA = await a.rpc("client.mcp.context.page", { profileId, serverId: "kept" });
+      const second = pick(a, (inA["entries"] as ControlObject[])[0]?.["reference"] as string);
+      await vi.waitFor(() => expect(asks(a)).toHaveLength(1));
+      await deny(a);
+      await expect(second).resolves.not.toMatchObject({ status: "completed" });
+      // After a restart the kept answer still shows /B its original, and only /B.
+      await restart(folders.a);
+      const original = { operationId: kept, profileId };
+      const inB = await window("window-b", folders.b);
+      await expect(inB.rpc("client.mcp.context.original.get", original)).resolves.toMatchObject({
+        status: "available",
+      });
+      const launch = await window("window-a", folders.a);
+      await expect(launch.rpc("client.mcp.context.original.get", original)).resolves.toEqual({
+        status: "unavailable",
+      });
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+it("calling a server's tool always in another folder is kept for that folder's runs alone", async () => {
+  const fixture = await httpRevisionFixture("2025-11-25");
+  try {
+    await withFolders(async ({ folders, keep, window }) => {
+      // Each answer here is the test's own; the fixture would otherwise allow every ask once.
+      keep.hold = true;
+      const a = await window("window-a", folders.a);
+      const b = await window("window-b", folders.b);
+      await connectIn(b, "tool", fixture.endpoint, "profile");
+      const first = b.run("call:mcp");
+      await vi.waitFor(() => expect(asks(b)).toHaveLength(1));
+      await always(b);
+      await expect(first).resolves.toBe("completed");
+      await expect(b.run("call:mcp")).resolves.toBe("completed");
+      expect(asks(b)).toHaveLength(1);
+      await a.rpc("client.mcp.connection.connect", { profileId: profileOf(a), serverId: "tool" });
+      Object.assign(a.opened, await a.rpc("client.runtime.open"));
+      const inA = a.run("call:mcp");
+      // Every window heard /B's question; past it, the launch folder's own run asks again.
+      await vi.waitFor(() => expect(asks(a)).toHaveLength(2));
+      await deny(a);
+      await expect(inA).resolves.toBe("completed");
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
