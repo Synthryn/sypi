@@ -114,9 +114,10 @@ export default [
       const app = await ready(t);
       await sendAndWait(app, "some history");
       await app.press("Ctrl+O");
-      await app.waitFor(/of 1 \|/u);
+      // the summary keeps its template's double spaces since the scope became a chip (27aa2d805)
+      await app.waitFor(/of 1\s+\|/u);
       await app.press("Esc");
-      await app.waitGone(/of 1 \|/u, { timeoutMs: 5000 });
+      await app.waitGone(/of 1\s+\|/u, { timeoutMs: 5000 });
       await app.waitFor("Message SyPi");
     },
   },
@@ -232,6 +233,7 @@ export default [
     area: "sessions",
     title:
       "/fork branches the session; the branch keeps the conversation and both show in the library",
+    fixture: { scripts: { "after the fork": { steps: [{ text: "reply-after-fork" }] } } },
     async run(t) {
       const app = await ready(t);
       await sendAndWait(app, "before the fork");
@@ -242,7 +244,10 @@ export default [
           !/could not|failed|superseded|no completed message/iu.test(await app.text()),
           "fork failed",
         );
-        await sendAndWait(app, "after the fork");
+        // the branch already shows the copied reply, so wait for this turn's own answer
+        await sendAndWait(app, "after the fork", "reply-after-fork");
+        // reply text is drawn while the turn still runs; a command typed then joins the queued draft
+        await app.waitFor(/runtime.*\bidle\b/u, { timeoutMs: 30000 });
       });
       await t.step("the library lists two sessions", async () => {
         await command(app, "/resume");

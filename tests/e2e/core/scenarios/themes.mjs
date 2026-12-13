@@ -34,7 +34,9 @@ export default [
       await t.step("/theme <id> switches at once and the status line names it", async () => {
         await command(app, "/theme paper");
         // A narrow bar has no theme segment: the repaint is the only evidence there.
-        if (app.size.cols >= 80) await app.waitFor(/Paper/u, { timeoutMs: 8000 });
+        // the theme menu row also reads "Synthryn Paper": only the status line (last row) proves the switch
+        if (app.size.cols >= 80)
+          await app.waitFor((s) => /Paper/u.test(s.text.at(-1)), { timeoutMs: 8000 });
         else await app.waitFor((s) => dominantBackground(s) !== before, { timeoutMs: 8000 });
         await app.expectStable();
         const now = dominantBackground(await app.screen({ cells: true }));

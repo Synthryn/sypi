@@ -175,12 +175,21 @@ const row = (value) =>
   new RegExp(`❯ ${value.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?!\\d)`, "u");
 const rowOf = (options) => new RegExp(options.join("\\s{2,}"), "u");
 
-/** Style of the option `word` in the options row: the selected one is drawn differently from the others. */
+/**
+ * Style of the option `word` in the options row: the selected one is drawn differently from the others.
+ * Row, column and style come from one frame (a separate locate can see a frame the row has since left);
+ * undefined while that frame has no options row.
+ */
 async function optionStyle(app, options, word) {
-  const hit = await app.locate(rowOf(options));
-  const line = (await app.screen()).text[hit.row];
-  const { char: _char, ...style } = await app.styleAt(line.indexOf(word, hit.col), hit.row);
-  return JSON.stringify(style);
+  const screen = await app.screen({ cells: true });
+  const pattern = rowOf(options);
+  const at = screen.text.findIndex((line) => pattern.test(line));
+  if (at < 0) return undefined;
+  const line = screen.text[at];
+  const col = line.indexOf(word, line.search(pattern));
+  const run = screen.cells[at].find(([x, length]) => col >= x && col < x + length);
+  if (run === undefined) return undefined;
+  return JSON.stringify({ fg: run[2], bg: run[3], attrs: run[4] });
 }
 
 const forms = FORMS.map(([id, heading, fields]) => ({
@@ -206,7 +215,7 @@ const forms = FORMS.map(([id, heading, fields]) => ({
             const value = f.values[pass];
             await scrollTo(app, rx(f.label));
             if (f.options) {
-              defaultLook ??= await optionStyle(app, f.options, f.options[0]);
+              defaultLook ??= await app.waitFor(() => optionStyle(app, f.options, f.options[0]));
               const hit = await app.locate(rowOf(f.options));
               const line = (await app.screen()).text[hit.row];
               await app.click({ col: line.indexOf(value, hit.col), row: hit.row });

@@ -108,8 +108,10 @@ export function keyBytes(spec) {
   if (alt && shift && /^[a-z]$/iu.test(name)) return `\x1b[${name.toLowerCase().codePointAt(0)};4u`;
   // The driver answers `CSI ? u` with 0 (no keyboard protocol), so Alt+<char> is ESC + char, as a legacy
   // terminal sends it; only where that would read as another sequence (ESC O is SS3) is the CSI u form used.
-  // Shift+<letter> is the capital letter.
-  const char = shift && /^[a-z]$/u.test(name) ? name.toUpperCase() : name;
+  // Shift+<letter> is the capital letter; Alt+<letter> without Shift is the small one, as a terminal
+  // sends it (ESC + capital reads as Alt+Shift since 27aa2d805).
+  const letter = /^[a-z]$/iu.test(name);
+  const char = letter && shift ? name.toUpperCase() : letter && alt ? name.toLowerCase() : name;
   if (alt && ESC_INTRODUCERS.has(char))
     return `\x1b[${char.toLowerCase().codePointAt(0)};${char === char.toLowerCase() ? 3 : 4}u`;
   const plain = KEYS[base] ?? (name.length === 1 ? char : undefined);
