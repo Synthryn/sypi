@@ -55,7 +55,8 @@ process.exit(${JSON.stringify(exits)}[prior] ?? 0);
       ? readFileSync(log, "utf8")
           .trim()
           .split("\n")
-          .map((line) => JSON.parse(line))
+          // Each run has its own temporary root; compare invocations across runs without it.
+          .map((line) => JSON.parse(line.replaceAll(root, "<root>")))
       : [];
     return { status: result.status, calls, output: result.stdout + result.stderr };
   } finally {
@@ -101,6 +102,37 @@ void test("any lane failure remains a failure while every lane executes", () => 
       exits.find((status) => status !== 0),
       result.output,
     );
+  }
+});
+
+void test("CI's lane split runs exactly the full run's invocations, each once", () => {
+  const full = run().calls;
+  const split = [
+    ...run(["--lane", "base", "--lane", "serial"]).calls,
+    ...run(["--lane", "client"]).calls,
+  ];
+  assert.equal(split.length, full.length);
+  assert.deepEqual(
+    split.map((call) => JSON.stringify(call)).toSorted(),
+    full.map((call) => JSON.stringify(call)).toSorted(),
+  );
+  const serial = run(["--lane", "serial"]);
+  assert.equal(serial.status, 0, serial.output);
+  assert.deepEqual(serial.calls, [full[2]]);
+});
+
+void test("a picked lane's failure is the run's exit status", () => {
+  const result = run(["--lane", "base", "--lane", "serial"], [0, 9]);
+  assert.equal(result.calls.length, 2);
+  assert.equal(result.status, 9, result.output);
+});
+
+void test("an unknown lane, or a lane mixed with Vitest arguments, is refused before any run", () => {
+  for (const args of [["--lane", "pool"], ["--lane"], ["--lane", "base", "-t", "exit"]]) {
+    const result = run(args);
+    assert.equal(result.status, 2, result.output);
+    assert.match(result.output, /--lane/u);
+    assert.deepEqual(result.calls, []);
   }
 });
 

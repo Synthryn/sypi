@@ -2,12 +2,14 @@
 // Local full unit run: every Vitest file under the source roots on one machine, no selection.
 //
 //   node scripts/test-unit.mjs [VITEST ARGS...]
+//   node scripts/test-unit.mjs --lane base|client|serial [--lane ...]
 //   node scripts/test-unit.mjs --node [--list]
 //
 // `--node` runs every tracked `*.test.mjs` (node:test) file except the ones that need inputs only
 // a prepared package job has; `--list` prints that selection without running it. CI runs both
 // forms (the `unit` job), and keeps its literal selections through scripts/test.mjs for the
-// qualification job. Two machine facts are handled here rather than left to the caller:
+// qualification job. `--lane` runs only the named lanes of the full run, so CI can spread them
+// over parallel jobs that together still run every lane. Two machine facts are handled here rather than left to the caller:
 //  - private runtime sockets must fit the platform path limit (103 bytes on macOS), so TMPDIR is
 //    the canonical short `/tmp` (on macOS `/private/tmp`), not the per-user `/var/folders/...`;
 //  - the private state store rejects symlinked ancestors, so TMPDIR must already be canonical.
@@ -121,10 +123,26 @@ const serialFiles = [
   "tests/unit/runtime/service/plugin-update.test.ts",
   "tests/unit/runtime/service/plugin-permissions.test.ts",
 ];
+// `--lane NAME` pairs pick lanes of the full run; anything else is a Vitest argument.
+const laneNames = ["base", "client", "serial"];
+const argv = process.argv.slice(2);
+const pickedLanes = [];
+for (let index = argv.indexOf("--lane"); index !== -1; index = argv.indexOf("--lane")) {
+  const [, name] = argv.splice(index, 2);
+  if (name === undefined || !laneNames.includes(name)) {
+    console.error(`test-unit: --lane takes one of ${laneNames.join(", ")}`);
+    process.exit(2);
+  }
+  pickedLanes.push(name);
+}
+if (pickedLanes.length > 0 && argv.length > 0) {
+  console.error("test-unit: --lane selects whole lanes; pass Vitest arguments without it");
+  process.exit(2);
+}
 // Vitest runs from the repository root (or the client dir) and filters by substring, so a path
 // spelled relative to the caller's directory ("../tests/...") would match nothing: re-spell
 // every existing path argument relative to the repository.
-const args = process.argv.slice(2).map((arg) => {
+const args = argv.map((arg) => {
   if (arg.startsWith("-") || !existsSync(arg)) return arg;
   const inside = relative(root, realpathSync(arg));
   return inside.startsWith("..") || isAbsolute(inside) ? arg : inside;
@@ -160,14 +178,16 @@ const lanes = args.length
   ? clientArgs.every((arg) => arg !== undefined)
     ? [client(clientArgs)]
     : [{ workers, selection: args }]
-  : [
-      {
+  : Object.entries({
+      base: {
         workers,
         selection: [...serialFiles.flatMap((path) => ["--exclude", path]), "tests", "plugins"],
       },
-      client([]),
-      { workers: "1", selection: serialFiles },
-    ];
+      client: client([]),
+      serial: { workers: "1", selection: serialFiles },
+    })
+      .filter(([name]) => pickedLanes.length === 0 || pickedLanes.includes(name))
+      .map(([, lane]) => lane);
 let status = 0;
 for (const lane of lanes) {
   const result = spawnSync(
