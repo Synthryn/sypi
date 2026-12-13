@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { listed, profileOf } from "./folder-mcp.fixture.ts";
-import { remember, type Window, withFolders } from "./folder-runs.fixture.ts";
+import { remember, targetOf, type Window, withFolders } from "./folder-runs.fixture.ts";
 
 // The servers an editor attaches to an ACP session belong to that session in its own folder.
 
@@ -213,3 +213,45 @@ it("a stdio server the editor's person did not approve is refused before any com
     expect(JSON.stringify(result["failed"])).toContain("stdio");
   });
 }, 30_000);
+
+it("a command allowed for one ACP session is asked again for another session's server", async () => {
+  await withFolders(async ({ folders, window, commandAsked }) => {
+    const first = await window("window-b1", folders.b);
+    const second = await window("window-b2", folders.b);
+    const server = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
+    const launch = (shown: Window, sessionId: string) =>
+      shown.rpc("client.acp.mcp.attach", {
+        profileId: profileOf(shown),
+        sessionId,
+        stdioApproved: ["local"],
+        servers: [
+          {
+            name: "local",
+            command: realpathSync(process.execPath),
+            args: [server, "2025-11-25", join(folders.a, "..", "starts.txt")],
+            env: [],
+          },
+        ],
+      });
+    const allowForSession = async (shown: Window) => {
+      const target = targetOf(await commandAsked());
+      const offers = await shown.rpc("client.command.approval.offers.get", { target });
+      await shown.rpc("client.command.approval.session", {
+        target,
+        offerId: offers["defaultOfferId"],
+        revision: offers["revision"],
+        expectedEpoch: offers["epoch"],
+        highRiskConfirmed: false,
+      });
+    };
+    const attached = launch(first, "acp-one");
+    await allowForSession(first);
+    await expect(attached).resolves.toEqual({ connected: ["local"], failed: [] });
+    // The grant is the first session's: the same command for the second session asks again.
+    const again = launch(second, "acp-two");
+    await allowForSession(second);
+    await expect(again).resolves.toEqual({ connected: ["local"], failed: [] });
+    await first.rpc("client.acp.mcp.detach", { sessionId: "acp-one" });
+    await second.rpc("client.acp.mcp.detach", { sessionId: "acp-two" });
+  });
+}, 60_000);
