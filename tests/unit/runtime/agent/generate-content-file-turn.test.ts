@@ -899,6 +899,8 @@ it("stopped Generate Content text continues in the next message without settling
   }
 });
 
+// The scenarios run in order, each with provider turns and SQLite journal-worker round trips:
+// about 0.5 s alone, but full-suite CI load slows it past the 5 s default (CI 7013, 7043).
 it("Generate Content MCP calls preserve admitted binding without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-generate-content-mcp-"));
   mkdirSync(join(directory, "workspace"));
@@ -1664,7 +1666,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
     await journal.close();
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 const stopReadPart = (id: string): ControlObject => ({
   functionCall: { id, name: "read", args: { path: "allowed/notes.txt", range: null } },

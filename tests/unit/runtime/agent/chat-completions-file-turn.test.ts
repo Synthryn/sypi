@@ -4841,6 +4841,8 @@ it("oversized stopped Chat Completions text closes the turn without a canonical 
   }
 });
 
+// The scenarios run in order, each with provider turns and SQLite journal-worker round trips:
+// about 0.5 s alone, but full-suite CI load slows it past the 5 s default (CI 7013, 7043).
 it("Chat Completions MCP calls preserve admitted binding without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chat-mcp-file-turn-"));
   const workspace = join(directory, "workspace");
@@ -5476,7 +5478,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
     await journal?.close();
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 type ChatMcpPrivacyMode =
   | "permit"

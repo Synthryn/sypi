@@ -799,6 +799,8 @@ it("oversized stopped Bedrock text closes the turn without a canonical record", 
   }
 });
 
+// The scenarios run in order, each with provider turns and SQLite journal-worker round trips:
+// about 0.5 s alone, but full-suite CI load slows it past the 5 s default (CI 7013, 7043).
 it("Bedrock Converse MCP calls preserve admitted binding without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-bedrock-mcp-"));
   mkdirSync(join(directory, "workspace"));
@@ -1384,7 +1386,7 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
     await journal.close();
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 it("stopping the Bedrock tool phase keeps paired history for the next message", async () => {
   // The run stops between two reads, so they must run one after the other.
