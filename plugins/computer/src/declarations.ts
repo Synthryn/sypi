@@ -17,6 +17,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     placement: { surface: "session-panel", position: 0 },
     requiredInteractions: ["group", "text"],
     fallback: { kind: "text", text: "Idle." },
+    actionHandler: null,
     root: {
       kind: "group",
       nodeId: "computer",
