@@ -1449,6 +1449,9 @@ it.each(["drain", "cancel"] as const)(
           .finally(() => {
             activationFinished = true;
           });
+        // A failed assertion abandons `approval`; fixture teardown then rejects it, which must not
+        // surface as a second, unrelated error. The success path still awaits it below.
+        approval.catch(() => undefined);
         try {
           await vi.waitFor(async () =>
             expect((await peer.listPlugins()).packages[0]?.update).toMatchObject({
@@ -1460,10 +1463,10 @@ it.each(["drain", "cancel"] as const)(
           expect((await peer.listPlugins()).packages[0]?.update?.runs).toBe(1);
           await expect(
             management.settleUpdate("fixture", "managed", "cancel", "other", "profile"),
-          ).rejects.toThrow("attachment");
+          ).rejects.toThrow("update was started in another window; finish it there.");
           await expect(
             management.settleUpdate("fixture", "managed", "cancel", "user", "other"),
-          ).rejects.toThrow("profile");
+          ).rejects.toThrow("update was started under another profile; switch to it to finish.");
           const staged = await management.review("other", artifact.artifactPath, artifact.sha256);
           expect(staged.reviewId).toBeTypeOf("string");
           expect(management.list().packages[0]?.update?.state).toBe("draining");

@@ -380,12 +380,14 @@ export class PrivatePluginManagement {
     const operation = this.updateOperations.get(key);
     if (
       operation?.kind !== "update" ||
-      operation.user !== user ||
-      operation.profileId !== profileId ||
       !["draining", "done"].includes(this.updates.get(key)?.state ?? "") ||
       !this.host.settleUpdate
     )
       throw new PluginRefusal("no-drain", this.nameOf(origin, packageId));
+    if (operation.user !== user)
+      throw new PluginRefusal("other-window", this.nameOf(origin, packageId));
+    if (operation.profileId !== profileId)
+      throw new PluginRefusal("other-profile", this.nameOf(origin, packageId));
     await this.host.settleUpdate(operation.targets, mode);
     return this.list();
   }

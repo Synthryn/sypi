@@ -10,6 +10,10 @@ const MESSAGES = {
   withdrawn: (name: string) => `${name} was removed; review it again before turning it on.`,
   "no-drain": (name: string) =>
     `${name} has no update waiting to finish here; check it in Extensions.`,
+  "other-window": (name: string) =>
+    `${name}'s update was started in another window; finish it there.`,
+  "other-profile": (name: string) =>
+    `${name}'s update was started under another profile; switch to it to finish.`,
   "runtime-missing": (name: string, missing: string) =>
     `${name} needs a runtime SyPi can't install here: ${missing}.`,
   "enablement-raced": () => "Plugin settings changed while saving; try again.",
