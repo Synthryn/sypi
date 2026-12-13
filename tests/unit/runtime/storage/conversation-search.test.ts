@@ -32,6 +32,7 @@ async function admit(journal: Awaited<ReturnType<typeof openJournal>>, scope: Co
   return transition.sequence;
 }
 
+// ~700 durable writes, each committed alone by the journal worker: fsync-bound under CI disk load.
 it("saved message search pages authoritative text across recorded identities", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-search-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
@@ -151,7 +152,7 @@ it("saved message search pages authoritative text across recorded identities", a
     await journal.close();
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, 20_000);
 
 it("saved message search cursors bind scope query purpose and reader", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-search-cursors-"));
