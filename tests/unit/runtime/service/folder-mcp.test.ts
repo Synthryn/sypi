@@ -81,7 +81,7 @@ it("a run in another folder starts that folder's idle-stopped servers again", as
         Object.assign(b.opened, await b.rpc("client.runtime.open"));
         // The message wakes the server, which moves the selection; like the app, read it again
         // and send once more.
-        await b.submit("read:%40mcp");
+        await expect(b.submit("read:%40mcp")).rejects.toThrow('{"status":"conflict"}');
         Object.assign(b.opened, await b.rpc("client.runtime.open"));
         await expect(b.run("read:%40mcp")).resolves.toBe("completed");
       } finally {

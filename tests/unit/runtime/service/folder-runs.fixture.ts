@@ -29,9 +29,12 @@ export interface Window {
   rpc: (method: string, params?: ControlObject) => Promise<ControlObject>;
   /** Every notification this window was sent, as JSON, in order. */
   notices: string[];
-  /** Sends `text`, with any files attached, and resolves with the run's terminal status. */
+  /**
+   * Sends `text`, with any files attached, and resolves with the run's terminal status. A send
+   * the runtime does not admit rejects with its reply, since no terminal status will follow.
+   */
   run: (text: string, attachments?: ControlObject[]) => Promise<unknown>;
-  /** Sends `text` and resolves once the runtime took it in. */
+  /** Sends `text` and resolves once the runtime took it in; otherwise rejects with its reply. */
   submit: (text: string) => Promise<void>;
   close: () => Promise<void>;
 }
@@ -272,16 +275,21 @@ export async function withFolders(
         return response.result as ControlObject;
       };
       const opened = await rpc("client.runtime.open", { workspace });
+      const send = async (sequenceId: string, payload: ControlObject) => {
+        const answer = await rpc("client.session.submit", {
+          sequenceId,
+          payload,
+          selectionRevision: opened["selectionRevision"],
+        });
+        if (answer["status"] !== "admitted")
+          throw new Error(`client.session.submit was not admitted: ${JSON.stringify(answer)}`);
+      };
       return {
         opened,
         rpc,
         notices,
         submit: async (text) => {
-          await rpc("client.session.submit", {
-            sequenceId: `${clientInstanceId}-${++serial}`,
-            payload: { text },
-            selectionRevision: opened["selectionRevision"],
-          });
+          await send(`${clientInstanceId}-${++serial}`, { text });
         },
         close: async () => {
           connections = connections.filter((entry) => entry !== connection);
@@ -291,11 +299,12 @@ export async function withFolders(
           new Promise((resolve, reject) => {
             const sequenceId = `${clientInstanceId}-${++serial}`;
             finished.set(sequenceId, resolve);
-            rpc("client.session.submit", {
-              sequenceId,
-              payload: attachments === undefined ? { text } : { text, attachments },
-              selectionRevision: opened["selectionRevision"],
-            }).catch(reject);
+            send(sequenceId, attachments === undefined ? { text } : { text, attachments }).catch(
+              (error: unknown) => {
+                finished.delete(sequenceId);
+                reject(error);
+              },
+            );
           }),
       };
     }
