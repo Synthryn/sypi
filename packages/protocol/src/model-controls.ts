@@ -65,6 +65,8 @@ export type RequestTuning = {
    * session is open and recently active. Needs `cacheRetention: "long"`; ignored without it.
    */
   readonly cacheKeepalive?: true;
+  /** Present while connection prewarm is on: the runtime opens the provider's connection before the first turn, sending no credentials. */
+  readonly connectionPrewarm?: true;
   /** Present while the person hides thinking: Anthropic's own account is asked to leave the thinking text out of its reply (the signature still comes back). */
   readonly omitThinking?: true;
   /** The context window in tokens the person chose per model id; a model not named keeps the provider's own. */
@@ -204,6 +206,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     cacheRetention,
     cacheWarming,
     cacheKeepalive,
+    connectionPrewarm,
     omitThinking,
     contextWindows,
     ...extra
@@ -220,6 +223,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     (cacheRetention !== undefined && !oneOf(["short", "long"], cacheRetention)) ||
     (cacheWarming !== undefined && !isCacheWarming(cacheWarming)) ||
     (cacheKeepalive !== undefined && cacheKeepalive !== true) ||
+    (connectionPrewarm !== undefined && connectionPrewarm !== true) ||
     (omitThinking !== undefined && omitThinking !== true) ||
     (contextWindows !== undefined &&
       !(

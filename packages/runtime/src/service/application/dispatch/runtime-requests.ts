@@ -30,6 +30,7 @@ import {
 import { SESSION_SEARCH_BUDGET_RANGE } from "../../../storage/session-search.ts";
 import { closeAllKeepalives } from "../../../providers/anthropic/cache-keepalive.ts";
 import { closeAllWarmers } from "../../../providers/anthropic/cache-warmer.ts";
+import { prewarmSession } from "../prewarm.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -425,6 +426,7 @@ export async function handleRuntimeRequest(
         ctx.requestTuning = tuning;
         if (!tuning.cacheWarming) closeAllWarmers();
         if (!tuning.cacheKeepalive) closeAllKeepalives();
+        prewarmSession(ctx, ctx.seed);
       }
       if (disabled !== undefined) accounts.disabledProviders = new Set(disabled as string[]);
       if (sources !== undefined) accounts.modelSources = sources as ModelSource[];

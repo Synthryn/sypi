@@ -11,6 +11,7 @@ import {
   response,
 } from "../rpc-frames.ts";
 import { providerBindingForReferences } from "../provider-binding.ts";
+import { prewarmSession } from "../prewarm.ts";
 import { setSessionModel } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
@@ -74,6 +75,7 @@ export async function handleSessionModelRequest(
       modelReference: params["modelReference"],
       ...(Object.keys(controls).length ? { modelControls: JSON.stringify(controls) } : {}),
     });
+    prewarmSession(ctx, session);
     return response(call, snapshot());
   }
   const model = session.state.model;

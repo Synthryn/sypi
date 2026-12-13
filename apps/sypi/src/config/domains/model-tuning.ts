@@ -2,7 +2,7 @@ import {
   ALL_TIERS,
   type RequestTuning,
 } from "../../../../../packages/protocol/src/model-controls.ts";
-import { cacheWarmingSettings, cacheWarmingTuning } from "./cache-warming.ts";
+import { cacheWarmingSettings, cacheWarmingTuning, connectionPrewarm } from "./cache-warming.ts";
 import { isRecord } from "../files.ts";
 import {
   boolSetting,
@@ -357,6 +357,7 @@ export function modelTuningConfig(
       ...(Object.keys(perModel).length === 0 ? {} : { modelTiers: perModel }),
       ...(cache === "off" ? {} : { cacheRetention: cache }),
       ...(cache === "off" ? {} : cacheWarmingTuning(get)),
+      ...(get(connectionPrewarm) ? { connectionPrewarm: true as const } : {}),
       ...(get(omitThinking) ? { omitThinking: true as const } : {}),
       ...(Object.keys(windows).length === 0 ? {} : { contextWindows: windows }),
     },

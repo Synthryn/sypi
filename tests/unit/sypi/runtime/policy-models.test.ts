@@ -27,7 +27,10 @@ it("sends the cache retention as chosen and nothing when it is off", () => {
   expect(open('[models]\ncacheRetention = "long"').policy().modelRequest.cacheRetention).toBe(
     "long",
   );
-  expect(open('[models]\ncacheRetention = "off"').policy().modelRequest).toEqual({ sampling: {} });
+  expect(open('[models]\ncacheRetention = "off"').policy().modelRequest).toEqual({
+    sampling: {},
+    connectionPrewarm: true,
+  });
 });
 
 it("sends chosen context windows and refuses one that is not a whole token count", () => {

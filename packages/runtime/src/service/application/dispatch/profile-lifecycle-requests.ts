@@ -29,6 +29,7 @@ import {
 import { resolvedView, profileSummary } from "../profile-view.ts";
 import { homeOfSession, restoredSession } from "../session-home.ts";
 import { historyScope, sessionIdentity } from "../session-state.ts";
+import { prewarmSession } from "../prewarm.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -511,6 +512,7 @@ async function enterSession(
   // publication. A window opened later starts where this one went, as does the next launch.
   ctx.enterWindow(connectionId, session);
   ctx.seed = session;
+  prewarmSession(ctx, session);
   await ctx.refreshAssistantWindow(session);
   // Plugin hosts follow the open sessions: this one gets its own, one no longer open retires.
   await ctx.reconcileSessionHosts();

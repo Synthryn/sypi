@@ -63,8 +63,17 @@ export const cacheKeepalive = sensitive(
     ui: { tab: "Models", group: "Routing", label: "Renew prompt cache with cache_touch" },
   }),
 );
+/** Sends a bare HEAD to Anthropic's host: no credentials, nothing billed. */
+export const connectionPrewarm = boolSetting({
+  id: "models.connectionPrewarm",
+  default: true,
+  description:
+    "When a session opens, or you pick a model, open the connection to Anthropic's API host ahead of your first message so that turn skips the DNS, TCP and TLS setup. It sends one HEAD request to https://api.anthropic.com/api/hello with no headers and no credentials (the network.proxy setting applies), at most once every 30 seconds; nothing is billed, and a failure is ignored. Only for Anthropic's Messages and subscription accounts.",
+  ui: { tab: "Models", group: "Routing", label: "Prewarm provider connection" },
+});
 export const cacheWarmingSettings = [
   cacheKeepalive,
+  connectionPrewarm,
   cacheWarming,
   cacheWarmingStrategy,
   cacheWarmingCompactPercent,
