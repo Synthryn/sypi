@@ -328,7 +328,7 @@ export async function handleQueueRequest(
             executeQueued(retained, admitted, connectionId, fanout, approvalSettings, [
               ...restoredMcp,
               ...preparedPlugins.tools,
-            ]).finally(preparedPlugins.release);
+            ]);
           if (admitted.admission.generationLease) entry.lease = admitted.admission.generationLease;
           if (ctx.pluginLifecycleActive) pluginOwners.set(JSON.stringify(scope), admitted);
         }

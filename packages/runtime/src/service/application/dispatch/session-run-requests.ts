@@ -309,7 +309,6 @@ export async function handleSessionRunRequest(
                   capturedTools,
                   packageDelegations.get(admitted.admission.scope.submissionId)?.signal,
                 ).finally(() => {
-                  releaseCustomization?.();
                   packageSubmissions.get(admitted.admission.scope.submissionId)?.settle();
                   packageDelegations.get(admitted.admission.scope.submissionId)?.settle();
                   channelSubmissions.get(admitted.admission.scope.submissionId)?.();

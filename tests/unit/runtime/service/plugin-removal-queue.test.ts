@@ -12,14 +12,61 @@ import {
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import type * as Journal from "../../../../packages/runtime/src/storage/journal.ts";
+
+// Timing control only: the real journal, with one owner's final queue write held open.
+const finalWrite = vi.hoisted(() => {
+  const state = {
+    submissionId: undefined as string | undefined,
+    reached: Promise.resolve(),
+    opened: Promise.resolve(),
+    reach: () => undefined as void,
+    open: () => undefined as void,
+    arm: (submissionId: string | undefined) => {
+      state.submissionId = submissionId;
+      state.reached = new Promise<void>((resolve) => {
+        state.reach = resolve;
+      });
+      state.opened = new Promise<void>((resolve) => {
+        state.open = resolve;
+      });
+    },
+  };
+  return state;
+});
+vi.mock("../../../../packages/runtime/src/storage/journal.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof Journal>();
+  return {
+    ...actual,
+    openJournal: async (path: string) => {
+      const journal = await actual.openJournal(path);
+      const transition = journal.transitionQueue.bind(journal);
+      journal.transitionQueue = async (input) => {
+        if (
+          input.scope.submissionId === finalWrite.submissionId &&
+          ["completed", "cancelled", "failed"].includes(input.state)
+        ) {
+          finalWrite.reach();
+          await finalWrite.opened;
+        }
+        return transition(input);
+      };
+      return journal;
+    },
+  };
+});
 
 it.each([
-  { mode: "cancel", paused: true },
-  { mode: "cancel", paused: false },
-  { mode: "drain", paused: false },
+  { mode: "cancel", paused: true, hold: undefined, restart: false },
+  { mode: "cancel", paused: false, hold: undefined, restart: false },
+  { mode: "drain", paused: false, hold: undefined, restart: false },
+  { mode: "cancel", paused: false, hold: "active", restart: false },
+  { mode: "drain", paused: false, hold: "queued", restart: false },
+  { mode: "drain", paused: true, hold: "queued", restart: true },
 ] as const)(
-  "$mode removal settles queued owners and active provider transport (paused=$paused)",
-  async ({ mode, paused }) => {
+  "$mode removal settles queued owners and active provider transport (paused=$paused, final write held for $hold, resumed after restart=$restart)",
+  async ({ mode, paused, hold, restart }) => {
+    finalWrite.arm(hold);
     const fixture = await managedPluginToolFixture();
     // The fixture host is separate; translate only its runtime identity, not its lifecycle.
     const originalInvoke = fixture.dispatcher.invokeCustomization.bind(fixture.dispatcher);
@@ -89,7 +136,7 @@ it.each([
     });
     let aborted = false;
     let requests = 0;
-    const app = await startPrivateRuntimeApplication({
+    const options: Parameters<typeof startPrivateRuntimeApplication>[0] = {
       stateDirectory,
       workspaceDirectory,
       pluginRoute: {
@@ -159,11 +206,14 @@ it.each([
           return promise;
         },
       },
-    });
-    const client = await connectPrivateLocalService({
-      socketPath: app.socketPath,
-      credentialPath: app.credentialPaths.user,
-    });
+    };
+    let app = await startPrivateRuntimeApplication(options);
+    const connect = () =>
+      connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+      });
+    let client = await connect();
     let id = 0;
     const rpc = async (method: string, params: ControlObject = {}) => {
       const result = parseRpcEnvelope(
@@ -215,14 +265,50 @@ it.each([
         });
         await stopped;
       }
+      // Rows not restarted or held are trivially in these states; the restarted/held ones prove them.
+      let restoredState: unknown = "suspended";
+      let early: unknown = "pending";
+      if (restart) {
+        // Startup suspends the queued row; resuming it builds its run from the journal.
+        await client.close();
+        await app.waitForActiveDispatches();
+        await app.close();
+        app = await startPrivateRuntimeApplication(options);
+        client = await connect();
+        await rpc("client.profile.select", { profileId: "profile" });
+        await rpc("client.runtime.open");
+        const snapshot = await rpc("client.queue.snapshot");
+        const rows = snapshot["rows"];
+        if (!Array.isArray(rows)) throw new Error("queue rows missing");
+        const row = rows.map(object).find((r) => object(r["scope"])["submissionId"] === "queued");
+        restoredState = row?.["state"];
+        await rpc("client.queue.resume", {
+          scope: row?.["scope"],
+          expectedVersion: row?.["version"],
+        });
+        await vi.waitFor(() => {
+          if (requests !== 2) throw new Error("the resumed run has not reached the provider");
+        });
+      }
+      expect(restoredState).toBe("suspended");
       const before = await rpc("client.queue.snapshot");
-      expect(before["pausedSessions"]).toHaveLength(paused ? 1 : 0);
-      expect(requests).toBe(1);
+      expect(before["pausedSessions"]).toHaveLength(paused && !restart ? 1 : 0);
+      expect(requests).toBe(restart ? 2 : 1);
       expect(aborted).toBe(paused);
       if (!fixture.management.remove) throw new Error("removal unavailable");
       const removal = fixture.management.remove("fixture", "route", mode, true);
       expect(fixture.dispatcher.discover("profile")).toEqual([]);
       if (mode === "drain") release();
+      if (hold) {
+        await finalWrite.reached;
+        // The owner still holds its generation lease until that write lands.
+        early = await Promise.race([
+          removal,
+          new Promise<"pending">((resolve) => setTimeout(resolve, 500, "pending")),
+        ]);
+        finalWrite.open();
+      }
+      expect(early).toBe("pending");
       expect(await removal).toEqual({ status: "removed", remaining: [] });
       const after = await rpc("client.queue.snapshot");
       const rows = after["rows"];
@@ -230,9 +316,10 @@ it.each([
       expect(
         rows.map(object).find((row) => object(row["scope"])["submissionId"] === "queued"),
       ).toMatchObject({ state: mode === "cancel" ? "removed" : "completed" });
-      expect(aborted).toBe(mode === "cancel");
+      expect(aborted).toBe(paused || mode === "cancel");
       expect(requests).toBe(mode === "cancel" ? 1 : 2);
     } finally {
+      finalWrite.open();
       release();
       invoke.mockRestore();
       await client.close();
