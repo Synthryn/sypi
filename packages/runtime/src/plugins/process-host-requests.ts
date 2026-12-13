@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import type { ObserverConnection } from "./hooks.ts";
+import type { ContributionRecord } from "./contribution-registry.ts";
 import type { HostCore } from "./process-host-state.ts";
 import {
   type PluginHostRequest,
@@ -63,6 +65,57 @@ function sameContributions(
     described.length === mutations.length &&
     isDeepStrictEqual(contributionKeys(described), contributionKeys(reviewed))
   );
+}
+
+/** The connection an observer subscription of `host` is published through. */
+export function observerConnection(
+  host: HostCore,
+  subscriptionRecord: ContributionRecord,
+): ObserverConnection {
+  const contributions = host.input.contributions;
+  const mode = host.contributionMode;
+  if (!contributions || !mode) throw new EffectRefusal("unavailable");
+  const { generation } = host.input.instance;
+  return {
+    instance: host.input.instance,
+    queueEvents: mode.limits.queueEvents,
+    eligible: (record) => contributions.eligible(record),
+    belongsTo: (graphRevision) =>
+      host.input.generations?.belongsTo(host.input.instance, graphRevision) ?? false,
+    prepared: () => host.input.generations?.isPrepared(generation) ?? false,
+    associated: (history, session) => contributions.associated(history, session),
+    retain: () => {
+      const lease = host.input.generations?.acquire(
+        host.input.instance.generation,
+        "callback",
+        subscriptionRecord.registrationId,
+      );
+      return () => lease?.release();
+    },
+    observe: (params, admittedConfig) => host.ops.observe(params, admittedConfig),
+    cancel: (id, reason) => host.ops.cancelObservation(id, reason),
+    wake: () => host.ops.wake(),
+    parking: host.parking,
+    fence: (id) => {
+      for (const [key, occurrence] of host.occurrences)
+        if (occurrence.subscriptionId === id) host.ops.closeOccurrence(key);
+    },
+    closed: (params) =>
+      host.ops.write({
+        jsonrpc: "2.0",
+        method: "host.events.closed",
+        params,
+      }),
+    reserve: (id, bytes) =>
+      host.input.ledger.allocate(
+        host.input.instance.instanceId,
+        `observer:${id}`,
+        "observer",
+        bytes,
+      ),
+    release: (id) =>
+      host.input.ledger.releaseAllocation(host.input.instance.instanceId, `observer:${id}`),
+  };
 }
 
 /** Answers one request the package made of the host: effects, configuration, contributions and event subscriptions. */
@@ -164,46 +217,7 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
       if (!host.input.generations?.declares(host.input.instance, subscriptionRecord.descriptor))
         throw new EffectRefusal("undeclared-contribution");
       result = host.input.events.subscribe(
-        {
-          instance: host.input.instance,
-          queueEvents: host.contributionMode.limits.queueEvents,
-          eligible: (record) => contributions.eligible(record),
-          belongsTo: (graphRevision) =>
-            host.input.generations?.belongsTo(host.input.instance, graphRevision) ?? false,
-          prepared: () => host.input.generations?.isPrepared(generation) ?? false,
-          associated: (history, session) => contributions.associated(history, session),
-          retain: () => {
-            const lease = host.input.generations?.acquire(
-              host.input.instance.generation,
-              "callback",
-              subscriptionRecord.registrationId,
-            );
-            return () => lease?.release();
-          },
-          observe: (params, admittedConfig) => host.ops.observe(params, admittedConfig),
-          cancel: (id, reason) => host.ops.cancelObservation(id, reason),
-          wake: () => host.ops.wake(),
-          parking: host.parking,
-          fence: (id) => {
-            for (const [key, occurrence] of host.occurrences)
-              if (occurrence.subscriptionId === id) host.ops.closeOccurrence(key);
-          },
-          closed: (params) =>
-            host.ops.write({
-              jsonrpc: "2.0",
-              method: "host.events.closed",
-              params,
-            }),
-          reserve: (id, bytes) =>
-            host.input.ledger.allocate(
-              host.input.instance.instanceId,
-              `observer:${id}`,
-              "observer",
-              bytes,
-            ),
-          release: (id) =>
-            host.input.ledger.releaseAllocation(host.input.instance.instanceId, `observer:${id}`),
-        },
+        observerConnection(host, subscriptionRecord),
         subscriptionRecord,
       );
     } else if (request.method === "host.events.unsubscribe") {
