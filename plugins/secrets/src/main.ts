@@ -183,8 +183,6 @@ initialized = (async () => {
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
   if (!pkg || !revision)
     throw new Error("Missing trusted secrets bootstrap identity/registry revision");
-  const dataDirectory = process.env["SYPI_PLUGIN_DATA_DIR"];
-  if (!dataDirectory) throw new Error("Missing data folder location");
   const handshake = await request("host.handshake", {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
