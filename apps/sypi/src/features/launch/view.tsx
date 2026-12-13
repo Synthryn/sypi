@@ -3,7 +3,7 @@ import { useRenderContext } from "sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useTransition } from "../../ui/motion.ts";
+import { scaledMs, useTransition } from "../../ui/motion.ts";
 import { look } from "./timeline.ts";
 
 /** Rows the mark grows to in a window of `rows`: a quarter of it, from three to eight. */
@@ -17,7 +17,7 @@ export const markRowsFor = (rows: number): number => Math.min(8, Math.max(3, Mat
 export function Launch({ done }: { readonly done: () => void }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const { rows } = useRenderContext().viewport;
-  const p = useTransition(1, config.launch.durationMs, "in-out", 0);
+  const p = useTransition(1, scaledMs(config, config.launch.durationMs), "in-out", 0);
   useEffect(() => {
     if (p >= 1) done();
   }, [p, done]);

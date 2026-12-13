@@ -5,6 +5,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { selectMessageIds, selectWaiting } from "../../state/selectors.ts";
 import type { Store } from "../../state/create-store.ts";
+import { scaledMs } from "../../ui/motion.ts";
 import { ease } from "./easing.ts";
 
 /** A session that appears with this many messages or fewer has just begun; more is a history. */
@@ -89,7 +90,10 @@ export function runStage(deps: StageDeps): () => void {
   };
 
   const settle = (): void => {
-    const { hero, progress: motion } = config.get();
+    const settings = config.get();
+    const { hero } = settings;
+    // The move's length times the motion length (`ui.motionScale`); 0 is reduced motion or a zero scale.
+    const length = scaledMs(settings, hero.durationMs);
     const { id, count } = look();
     const landing = hero.enabled && count === 0;
     const to = landing ? 0 : 1;
@@ -100,7 +104,7 @@ export function runStage(deps: StageDeps): () => void {
     const begun = id === lastId || (lastId === undefined && count <= FIRST_MESSAGES);
     lastId = id;
     const target = run?.to ?? progress;
-    const allowed = hero.enabled && hero.transition && !motion.reduceMotion && !waiting();
+    const allowed = hero.enabled && hero.transition && length > 0 && !waiting();
     if (to === target && (run === undefined || allowed)) {
       publish();
       return;
@@ -118,7 +122,7 @@ export function runStage(deps: StageDeps): () => void {
       from: progress,
       to,
       start: now(),
-      duration: Math.max(1, hero.durationMs * Math.abs(to - progress)),
+      duration: Math.max(1, length * Math.abs(to - progress)),
     };
     cancel = frame(step);
     publish();

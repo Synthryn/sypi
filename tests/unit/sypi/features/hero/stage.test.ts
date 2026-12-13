@@ -144,6 +144,22 @@ describe("the landing motion", () => {
     expect(r.time.waiting()).toBe(false);
   });
 
+  it("follows the motion length: 0 switches at once, 200 takes twice as long", () => {
+    const off = start({ hero: { durationMs: 400 }, ui: { motionScale: 0 } }, "s1");
+    send(off, "s1");
+    expect(off.progress()).toBeUndefined();
+    expect(off.time.waiting()).toBe(false);
+    const slow = start(
+      { hero: { durationMs: 400, easing: "even" }, ui: { motionScale: 200 } },
+      "s1",
+    );
+    send(slow, "s1");
+    slow.time.tick(400);
+    expect(slow.progress()).toBeCloseTo(0.5, 5);
+    slow.time.tick(400);
+    expect(slow.progress()).toBeUndefined();
+  });
+
   it("switches at once under reduced motion", () => {
     const r = start({ progress: { reduceMotion: true } }, "s1");
     send(r, "s1");

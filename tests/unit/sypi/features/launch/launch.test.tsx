@@ -70,6 +70,20 @@ describe("the intro", () => {
     await gone(t);
   });
 
+  it("follows the motion length: 0 never shows it, 200 keeps it up twice as long", async () => {
+    const off = await open({ mode: "first", durationMs: 6000 }, { ui: { motionScale: 0 } });
+    await off.t.settle();
+    expect(shown(off.t.view.frame())).toBe(false);
+    const slow = await open({ mode: "first", durationMs: 2000 }, { ui: { motionScale: 200 } });
+    await slow.t.settle();
+    ahead = 3000;
+    await new Promise((done) => setTimeout(done, 100));
+    await slow.t.settle();
+    expect(shown(slow.t.view.frame())).toBe(true);
+    ahead = 4500;
+    await gone(slow.t);
+  });
+
   it("does not play again once it has played, unless it is set to every launch", async () => {
     const played = await open({ mode: "first", played: true, durationMs: 2000 });
     await played.t.settle();

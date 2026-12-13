@@ -27,11 +27,15 @@ export function curve(kind: Curve, t: number): number {
   }
 }
 
-/** Milliseconds a transition of this size takes: the theme's duration times the motion length; 0 when motion is reduced. */
-export function durationMs(theme: Theme, config: SypiConfig, size: Duration): number {
+/** `ms` of motion times the motion length (`ui.motionScale`); 0 when motion is reduced. */
+export function scaledMs(config: SypiConfig, ms: number): number {
   if (config.progress.reduceMotion) return 0;
-  return Math.round((theme.motion[size] * config.ui.motionScale) / 100);
+  return Math.round((ms * config.ui.motionScale) / 100);
 }
+
+/** Milliseconds a transition of this size takes: the theme's duration, scaled as `scaledMs`. */
+export const durationMs = (theme: Theme, config: SypiConfig, size: Duration): number =>
+  scaledMs(config, theme.motion[size]);
 
 /** `from` to `to` at progress `p` (0-1), as a whole number of cells. */
 export const lerpCells = (from: number, to: number, p: number): number =>

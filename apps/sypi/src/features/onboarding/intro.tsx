@@ -3,7 +3,7 @@ import { useEnvironment as useTerminal } from "sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { curve, lerpCells, useTransition } from "../../ui/motion.ts";
+import { curve, lerpCells, scaledMs, useTransition } from "../../ui/motion.ts";
 
 /** The longest the welcome waits for the terminal to report what it draws. */
 const PROBE_GRACE_MS = 2500;
@@ -30,7 +30,7 @@ function useProbed(): boolean {
 /** `introMs` of motion on the first draw; reduced motion and 0 ms show the finished welcome. */
 export function useIntro(): Intro {
   const { config } = useEnvironment();
-  const ms = config.progress.reduceMotion ? 0 : config.onboarding.introMs;
+  const ms = scaledMs(config, config.onboarding.introMs);
   const [ended, setEnded] = useState(false);
   // Frames drawn back to back keep the terminal's probe replies (does it draw images?) from being
   // read, and the whole session then stays on cells: the first draw is held until the terminal
