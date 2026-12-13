@@ -133,7 +133,7 @@ const settingsUiKeyRevert = chord(
   "keyRevert",
   "ctrl+u",
   "Revert key",
-  "Drops every staged change.",
+  "Drops every staged change. A line edit in the search field stays the field's, so this key acts outside it.",
 );
 const settingsUiKeyScope = chord(
   "keyScope",

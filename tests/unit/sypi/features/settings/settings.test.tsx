@@ -304,7 +304,7 @@ describe("settings page", () => {
     await m.keys(CTRL_R);
     await m.keys(CTRL_S);
     expect(m.frame()).toContain("remove it there");
-    await m.keys("{Control>}u{/Control}");
+    await m.view.user.press(m.view.getByRole("button", { name: "Revert" }));
     expect(m.frame()).not.toContain("unsaved");
   });
 

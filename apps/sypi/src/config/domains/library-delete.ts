@@ -36,6 +36,16 @@ export const LIBRARY_DELETE_TEXT = textTable("library", UI, {
   ],
   pinLabel: ["Pin", "Pin button", "Label of the button that pins the selected session."],
   unpinLabel: ["Unpin", "Unpin button", "Label of the button that unpins the selected session."],
+  markAllLabel: [
+    "Mark all",
+    "Mark all button",
+    "Label of the button that marks every listed session.",
+  ],
+  clearMarksLabel: [
+    "Clear marks",
+    "Clear marks button",
+    "Label of the mark-all button once every listed session is marked; it clears the marks.",
+  ],
   deleteLabel: [
     "Delete",
     "Delete button",

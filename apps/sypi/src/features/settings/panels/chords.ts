@@ -23,6 +23,8 @@ export function chordOf(event: PanelKey): string | undefined {
   const name = event.key.toLowerCase();
   if (MODIFIER_KEYS.includes(name)) return undefined;
   const mods = event.modifiers.map((mod) => MODIFIER_NAMES[mod] ?? mod);
+  // A terminal sends Alt+Shift+S as Alt with a capital S: the capital is the Shift.
+  if (event.key.length === 1 && event.key !== name) mods.push("shift");
   return normalizeChord([...mods, NAMES[name] ?? name].join("+"));
 }
 

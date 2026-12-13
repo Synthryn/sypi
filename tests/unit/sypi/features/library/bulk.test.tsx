@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { CTRL, FakeLibrary, fixture, mountLibrary, unmountLibraries } from "./harness.tsx";
+import {
+  ALT_SHIFT,
+  CTRL,
+  FakeLibrary,
+  fixture,
+  mountLibrary,
+  unmountLibraries,
+} from "./harness.tsx";
 
 afterEach(unmountLibraries);
 
@@ -31,7 +38,7 @@ describe("library bulk selection", () => {
     library.refuse.set("s004", "the session changed elsewhere");
     const m = await mountLibrary(library);
     await m.open();
-    await m.keys(CTRL("a"));
+    await m.keys(ALT_SHIFT("a"));
     await m.keys(CTRL("d"));
     expect(library.updates.map((update) => update.id)).toEqual([
       "s005",
@@ -79,11 +86,11 @@ describe("library bulk selection", () => {
   it("marks only what the search lists and drops marks that fall out of it", async () => {
     const m = await mountLibrary(new FakeLibrary(fixture(300)));
     await m.open();
-    await m.keys(CTRL("a"));
+    await m.keys(ALT_SHIFT("a"));
     expect(m.frame()).toMatch(/300\s+marked/u);
     await m.keys("042");
     expect(m.frame()).toMatch(/1\s+marked/u);
-    await m.keys(CTRL("a"));
+    await m.keys(ALT_SHIFT("a"));
     expect(m.frame()).not.toContain("marked");
   });
 
@@ -95,7 +102,7 @@ describe("library bulk selection", () => {
     });
     const m = await mountLibrary(library);
     await m.open();
-    await m.keys(CTRL("a"));
+    await m.keys(ALT_SHIFT("a"));
     await m.keys(CTRL("t"));
     await m.keys("{Escape}");
     release();

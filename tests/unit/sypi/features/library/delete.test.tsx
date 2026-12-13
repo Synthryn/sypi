@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { CTRL, FakeLibrary, fixture, mountLibrary, unmountLibraries } from "./harness.tsx";
+import {
+  ALT_SHIFT,
+  CTRL,
+  FakeLibrary,
+  fixture,
+  mountLibrary,
+  unmountLibraries,
+} from "./harness.tsx";
 
 afterEach(unmountLibraries);
 
@@ -30,7 +37,7 @@ describe("library delete", () => {
     library.refuseRemove.set("s003", "it is being used");
     const m = await mountLibrary(library);
     await m.open();
-    await m.keys(CTRL("a"));
+    await m.keys(ALT_SHIFT("a"));
     await m.keys(CTRL("x"));
     expect(m.frame()).toContain("Delete 4 sessions?");
     await m.keys("{Enter}");

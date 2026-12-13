@@ -19,6 +19,7 @@ import { chordOf, pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
 import type { PanelKey } from "./panels/types.ts";
 import { withSave } from "./panels/frame.tsx";
+import { fieldEdit } from "../../ui/field-keys.ts";
 import type { SettingsPage } from "./state.ts";
 
 type KeyEvent = PanelKey & { preventDefault(): void; stopPropagation(): void };
@@ -107,6 +108,8 @@ export function SettingsView({
       }
       return;
     }
+    // A line edit is the field's (Cmd+Backspace arrives as Ctrl+U): never a page or panel key.
+    if (fieldEdit(event) && shownPanel?.capturing?.() !== true) return event.stopPropagation();
     const opening = editing ? undefined : panels.all.find((p) => pressed(event, p.chord(config)));
     if (opening !== undefined) {
       consume();

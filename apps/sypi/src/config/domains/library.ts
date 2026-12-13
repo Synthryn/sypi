@@ -36,7 +36,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   summary: [
     "{shown} of {total}  |  {view}  |  by {order}  |  {scope}",
     "Summary",
-    "Line under the search; {shown}, {total}, {view}, {order} and {scope} are filled in.",
+    "Line under the search; {shown}, {total}, {view}, {order} and {scope} are filled in. The scope shows as a chip that switches it on a click.",
   ],
   scopeProfile: [
     "this profile",
@@ -49,7 +49,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
     "Name of the list of every profile's sessions.",
   ],
   keyScope: [
-    "ctrl+e",
+    "alt+shift+s",
     "Profile scope key",
     "Switches between this profile's sessions and every profile's.",
   ],
@@ -70,7 +70,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  alt+x delete all  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",
+    "Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  alt+x delete all  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  alt+shift+s profiles  Tab view  Esc close",
     "Hints",
     "Key hints at the bottom of the library.",
   ],
@@ -79,7 +79,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   keyRename: ["ctrl+r", "Rename key", "Starts renaming the selected session."],
   keySort: ["ctrl+s", "Sort key", "Switches between most recent first and by title."],
   keyMark: ["ctrl+b", "Mark key", "Marks or unmarks the selected session for a change to several."],
-  keyMarkAll: ["ctrl+a", "Mark all key", "Marks every listed session, or clears the marks."],
+  keyMarkAll: ["alt+shift+a", "Mark all key", "Marks every listed session, or clears the marks."],
   keyAdmissions: [
     "ctrl+o",
     "Admissions key",
@@ -109,7 +109,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   marked: ["[x]", "Marked mark", "Shown before a session marked for a change to several."],
   unmarked: ["[ ]", "Unmarked mark", "Shown before an unmarked session while others are marked."],
   hintsMarked: [
-    "{count} marked  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r name  ctrl+b mark  ctrl+a clear  Esc close",
+    "{count} marked  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r name  ctrl+b mark  alt+shift+a clear  Esc close",
     "Hints while marking",
     "Key hints while sessions are marked; {count} is how many.",
   ],

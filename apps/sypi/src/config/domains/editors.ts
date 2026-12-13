@@ -95,7 +95,7 @@ const TEXTS = {
     "Key hints of the status line editor.",
   ],
   hintThemes: [
-    "Type to search  Up/Down preview  Enter keep  Ctrl+E edit  Ctrl+N new  Left/Right option  Esc back",
+    "Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit  Ctrl+N new  Left/Right option  Esc back",
     "Themes hints",
     "Key hints of the themes editor.",
   ],
@@ -148,7 +148,7 @@ const TEXTS = {
   edited: ["edited", "Edited word", "Marks a built-in theme you changed."],
   yours: ["yours", "Yours word", "Marks a theme you made."],
   keyEditTheme: [
-    "ctrl+e",
+    "alt+shift+i",
     "Edit theme key",
     "Edits the theme under the cursor in the theme studio.",
   ],

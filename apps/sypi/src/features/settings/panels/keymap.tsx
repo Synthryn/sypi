@@ -133,6 +133,7 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
     title: (config) => config.editors.titleKeymap,
     chord: (config) => config.editors.keyKeymap,
     enter: () => state.set(FRESH),
+    capturing: () => state.get().capturing,
     key(event: PanelKey, config) {
       const s = state.get();
       const editors = config.editors;

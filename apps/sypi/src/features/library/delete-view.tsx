@@ -16,7 +16,7 @@ interface Parts {
   readonly refocus: () => void;
 }
 
-/** Pin or unpin (labelled for what it will do to the selected or marked sessions), delete, and delete all. */
+/** Pin or unpin (labelled for what it will do to the selected or marked sessions), mark all or clear the marks, delete, and delete all. */
 export function SelectionButtons({
   library,
   state,
@@ -28,6 +28,7 @@ export function SelectionButtons({
     state.marked.size > 0
       ? list.filter((session) => state.marked.has(session.id))
       : list.filter((session) => session.id === state.selected);
+  const allMarked = list.length > 0 && list.every((session) => state.marked.has(session.id));
   const allPinned = chosen.length > 0 && chosen.every((session) => session.pinned);
   // The hint line cuts its delete-all entry before the window is very wide, so the button names its
   // key; a phone has no keys to name.
@@ -43,6 +44,16 @@ export function SelectionButtons({
         label={allPinned ? ui.unpinLabel : ui.pinLabel}
         onPress={() => {
           void library.togglePin();
+          refocus();
+        }}
+      />
+      <Button
+        testId="library-mark-all"
+        variant="quiet"
+        tabStop={false}
+        label={allMarked ? ui.clearMarksLabel : ui.markAllLabel}
+        onPress={() => {
+          library.markAll();
           refocus();
         }}
       />

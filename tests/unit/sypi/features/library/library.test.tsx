@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
-import { CTRL, FakeLibrary, fixture, mountLibrary, unmountLibraries } from "./harness.tsx";
+import {
+  ALT_SHIFT,
+  CTRL,
+  FakeLibrary,
+  fixture,
+  mountLibrary,
+  unmountLibraries,
+} from "./harness.tsx";
 
 afterEach(unmountLibraries);
 
@@ -96,7 +103,7 @@ describe("session library", () => {
     expect(m.frame()).toContain("2 of 2");
     expect(m.frame()).toContain("this profile");
     expect(m.rows().join("\n")).not.toContain("Session 002");
-    await m.keys(CTRL("e"));
+    await m.keys(ALT_SHIFT("s"));
     expect(m.frame()).toContain("3 of 3");
     expect(m.frame()).toContain("all profiles");
     await m.keys("{ArrowDown}");

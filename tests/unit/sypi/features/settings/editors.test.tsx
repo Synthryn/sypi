@@ -5,7 +5,7 @@ import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { contrast } from "../../../../../apps/sypi/src/theme/color.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
-import { ALT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
+import { ALT, ALT_SHIFT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "../../../../../apps/sypi/src/features/settings/panels/keymap-model.ts";
 import { HOVER_SETTLE_MS } from "../../../../../apps/sypi/src/features/settings/panels/preview.ts";
 
@@ -291,12 +291,12 @@ describe("themes and appearance editor", () => {
     expect(m.frame()).toContain("No theme matches");
   });
 
-  it("opens the theme under the cursor in the studio with Ctrl+E", async () => {
+  it("opens the theme under the cursor in the studio with its key", async () => {
     const m = await mountEditors();
     await m.open();
     await m.keys(ALT("t"));
     await m.keys("dracula");
-    await m.keys(CTRL("e"));
+    await m.keys(ALT_SHIFT("i"));
     expect(m.frame()).toContain("Theme studio");
     expect(m.frame()).toContain("#21222c");
   });
@@ -376,7 +376,8 @@ describe("themes and appearance editor", () => {
     await m.keys(DOWN(themes.length + 1));
     await m.keys("{Enter}");
     expect(m.config.get().appearance.ascii).toBe(true);
-    await m.keys(CTRL("u"));
+    // Ctrl+U in the search is the field's line delete (C32): the Revert button drops the preview.
+    await m.view.user.press(m.view.getByRole("button", { name: "Revert" }));
     expect(m.config.get().appearance.ascii).toBe(false);
   });
 });

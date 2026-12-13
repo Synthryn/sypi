@@ -20,6 +20,8 @@ import { windowOf } from "./order.ts";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import type { Library } from "./types.ts";
 import { fill } from "../../text/template.ts";
+import { fieldEdit } from "../../ui/field-keys.ts";
+import { Summary } from "./summary.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -149,6 +151,7 @@ export function LibraryView({
       event.preventDefault();
       event.stopPropagation();
     };
+    if (fieldEdit(event)) return event.stopPropagation(); // the field's line edit, in every mode
     const plain = event.modifiers.length === 0;
     if (saved !== undefined) {
       if (plain && event.key === "Escape") {
@@ -248,13 +251,13 @@ export function LibraryView({
       library.inScope(session, state) &&
       (state.view === "all" || session.archived === (state.view === "archived")),
   ).length;
-  const summary = fill(ui.summary, {
+  const summary = {
     shown: list.length,
     total,
     view: viewName,
     order: state.order === "recent" ? ui.recent : ui.byTitle,
     scope: state.scope === "profile" ? ui.scopeProfile : ui.scopeAll,
-  });
+  };
   const fresh =
     !state.filtering &&
     state.status !== "loading" &&
@@ -333,7 +336,12 @@ export function LibraryView({
         />
       </div>
       {saved === undefined && (
-        <span className={`${pad} pt-row-1 truncate ${theme.typography.footnote}`}>{summary}</span>
+        <Summary
+          template={ui.summary}
+          values={summary}
+          className={`${pad} pt-row-1 ${theme.typography.footnote}`}
+          onScope={() => (library.toggleScope(), refocus())}
+        />
       )}
       {saved === undefined ? (
         <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${pad}`}>

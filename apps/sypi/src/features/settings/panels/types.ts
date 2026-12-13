@@ -39,6 +39,8 @@ export interface Panel {
   search?(config: SypiConfig): string;
   /** Called when it opens. */
   enter(): void;
+  /** Whether it is recording the next key as a chord: line edits are then its keys, not the field's. */
+  capturing?(): boolean;
   /** A key pressed while it is open; true when the panel used it. */
   key(event: PanelKey, config: SypiConfig): boolean;
   readonly View: () => ReactElement;
