@@ -7,18 +7,23 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileTailwindSnapshot } from "sytui";
 
-// A string literal's whitespace-separated words that could be a Tailwind class. Over-collecting is
-// harmless (a word that is no class is recorded as "no CSS"); a missed class only costs the
-// worker round trip at start.
-const LITERAL = /(["'`])((?:\\.|(?!\1)[^\\\n]){1,600})\1/gu;
-const CLASS_LIKE = /^[-!@[a-zA-Z0-9][^\s"'`;,{}=<>]{0,80}$/u;
+// A string literal's words that could be a Tailwind class. Over-collecting is harmless (a word
+// that is no class is recorded as "no CSS"); a missed class starts the Tailwind worker thread at
+// the first frame that draws it. An empty literal must match too, or `x === "" ? "a" : "b"` pairs
+// the wrong quotes and loses `a`. A template's `${…}` keeps the quoted literals inside it
+// (`${touch ? "flex" : "grid grid-cols-2"}`), so quotes and braces split words as well.
+const LITERAL = /(["'`])((?:\\.|(?!\1)[^\\\n]){0,600})\1/gu;
+const WORD_BREAK = /[\s"'`{}]+|\$\{/u;
+// Arbitrary values may hold commas: `bg-[color-mix(in_srgb,var(--a)_70%,var(--b))]`.
+const CLASS_LIKE = /^[-!@[a-zA-Z0-9][^\s"'`;{}=<>]{0,200}$/u;
 
-function classesIn(directory) {
+/** The class-like words of the string literals in every `.js` file under `directory`. */
+export function classesIn(directory) {
   const found = new Set();
   for (const name of readdirSync(directory, { recursive: true })) {
     if (!name.endsWith(".js")) continue;
     for (const [, , text] of readFileSync(join(directory, name), "utf8").matchAll(LITERAL)) {
-      for (const word of text.split(/\s+/u)) if (CLASS_LIKE.test(word)) found.add(word);
+      for (const word of text.split(WORD_BREAK)) if (CLASS_LIKE.test(word)) found.add(word);
     }
   }
   return found;
@@ -33,25 +38,30 @@ export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory 
     { tailwindThemeCss },
     shell,
     tests,
+    { metricsFor },
   ] = await Promise.all([
     load("theme/themes/builtin.js"),
     load("theme/registry.js"),
     load("theme/css.js"),
     load("shell/shell-classes.js"),
     load("testing/settings.js"),
+    load("ui/metrics.js"),
   ]);
+  const config = tests.testConfig();
   const sytuiDirectory = dirname(fileURLToPath(import.meta.resolve("sytui")));
-  // The default layout's numbers are part of the first frame but not of any string literal.
+  // The default layout's numbers and a control's minimum width (wide window and phone) are part
+  // of the first frame but not of any string literal.
   const classes = [
     ...new Set([
       ...classesIn(clientDirectory),
       ...classesIn(sytuiDirectory),
       ...shell.layoutClasses(
-        tests.testConfig().layout,
-        tests.testConfig().ask.minRows,
-        tests.testConfig().ask.maxRows,
-        tests.testConfig().pluginViews.maxRows,
+        config.layout,
+        config.ask.minRows,
+        config.ask.maxRows,
+        config.pluginViews.maxRows,
       ),
+      ...[200, 1].map((columns) => `min-w-[${metricsFor(config, columns, 60).minColumns}ch]`),
     ]),
   ];
   const out = join(clientDirectory, "tailwind");
