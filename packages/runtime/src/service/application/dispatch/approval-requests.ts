@@ -3,13 +3,14 @@ import { rpcError, objectParams, controlValue, response, isRecord } from "../rpc
 import { commandApprovalTarget, encodeApprovalBinding } from "../approval-encoding.ts";
 import { sessionCommandKey } from "../consent.ts";
 import type { RuntimeContext } from "../context.ts";
+import { ownersOf } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleApprovalRequest(
   ctx: RuntimeContext,
   rpcRequest: DispatchRequest,
 ): Promise<DispatchResult> {
-  const { call, principal } = rpcRequest;
+  const { call, principal, connectionId } = rpcRequest;
   const {
     serializeQueue,
     pendingCommandApprovals,
@@ -136,7 +137,16 @@ export async function handleApprovalRequest(
             });
           }
         }
-        return response(call, await grantRoutes(call.method, routed));
+        return response(
+          call,
+          call.method === "client.profile.grants.list"
+            ? await grantRoutes(
+                call.method,
+                routed,
+                (await ownersOf(ctx, ctx.workspaceOf(connectionId))).grants,
+              )
+            : await grantRoutes(call.method, routed),
+        );
       } catch {
         return rpcError(
           call,

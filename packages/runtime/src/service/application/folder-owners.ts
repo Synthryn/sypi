@@ -1,7 +1,10 @@
 import { join } from "node:path";
 import { sessionRegistryDirectory } from "../../commands/session-registry.ts";
 import { openWorkspaceDirectories } from "../../context/workspace-directories.ts";
-import { RuntimeCommandExecutionOwner } from "../../sessions/command-execution.ts";
+import {
+  RuntimeCommandExecutionOwner,
+  type RuntimeCommandSettingsSummary,
+} from "../../sessions/command-execution.ts";
 import type { RuntimeFileExecutionOwner } from "../../sessions/file-execution.ts";
 import type { FrozenFileSelection } from "../../sessions/file-execution-context.ts";
 import { resolveAddedRoots } from "../../tools/added-roots.ts";
@@ -135,16 +138,44 @@ export async function commandOwnerIn(
   return commands;
 }
 
+/** The record every folder shares of the configured command sources the user revoked. */
+const REVOKED_COMMAND_SOURCES = "legacy-command:revoked";
+
+/** The configured command sources revoked in any folder, in this launch or an earlier one. */
+export async function revokedCommandSources(ctx: RuntimeContext): Promise<Set<string>> {
+  const { legacySources } = await ctx.journal.grants.read(REVOKED_COMMAND_SOURCES);
+  return new Set(legacySources.map((source) => source.sourceId));
+}
+
 /**
- * Revokes a configured command source in every folder: the ones built now stop running it and
- * record the revoke, and a folder built later starts with it revoked.
+ * Revokes a configured command source in every folder: the ones built now stop running it, the
+ * revoke is recorded for every folder, and a folder built later, in any launch, starts with it
+ * revoked. Every folder stops running it before anything is written, so a failed write cannot
+ * leave one still running it.
  */
-export async function revokeCommandSource(ctx: RuntimeContext, sourceId: string): Promise<void> {
+export async function revokeCommandSource(
+  ctx: RuntimeContext,
+  revoked: RuntimeCommandSettingsSummary["grants"][number],
+): Promise<void> {
+  const sourceId = revoked.id;
   ctx.revokedCommandSources.add(sourceId);
+  const folders: FolderOwners[] = [];
   for (const built of ctx.folderOwners.values()) {
     const folder = await built.catch(() => undefined);
     if (!folder) continue;
     folder.commands.revokeGrant(sourceId);
+    folders.push(folder);
+  }
+  const shared = await ctx.journal.grants.read(REVOKED_COMMAND_SOURCES);
+  if (!shared.legacySources.some((source) => source.sourceId === sourceId))
+    await ctx.journal.grants.recordLegacy(REVOKED_COMMAND_SOURCES, {
+      sourceId,
+      executable: revoked.executable,
+      directory: revoked.directory,
+      requireUserApproval: revoked.requireUserApproval,
+      status: "revoked",
+    });
+  for (const folder of folders) {
     const source = (await ctx.journal.grants.read(folder.legacyProfileId)).legacySources.find(
       (candidate) => candidate.sourceId === sourceId,
     );

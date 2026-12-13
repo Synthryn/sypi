@@ -51,7 +51,12 @@ import {
 } from "./approval-encoding.ts";
 import { sameExecution, appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
-import { addedRootsIn, commandOwnerIn, legacyProfileIdOf } from "./folder-owners.ts";
+import {
+  addedRootsIn,
+  commandOwnerIn,
+  legacyProfileIdOf,
+  revokedCommandSources,
+} from "./folder-owners.ts";
 
 /** An approval "for this session" belongs to that session alone, even where another shares its profile. */
 export const sessionCommandKey = (sessionId: string, action: CommandAction) =>
@@ -366,6 +371,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   ctx.commandApprovalChannels = commandApprovalChannels;
   // Commands and jobs a killed predecessor left running have no one to answer to.
   void reapStaleSessions(sessionRegistryDirectory(ctx.stateDirectory)).catch(() => 0);
+  ctx.revokedCommandSources = await revokedCommandSources(ctx);
   const commandExecution = await commandOwnerIn(ctx, ctx.workspaceDirectory, legacyProfileId);
   ctx.commandExecution = commandExecution;
   const commandModes = new Map<string, RuntimeCommandApprovalOptions["mode"]>();

@@ -33,7 +33,7 @@ import type { QuitChoice } from "../quit-settings.ts";
 import type { ProviderAccounts } from "../provider-accounts.ts";
 import type { PluginSlotSelection } from "../../../../protocol/src/plugin-customization-contract.ts";
 import type { SelectedModelTool, SelectedPluginTool } from "../../plugins/tools.ts";
-import type { GrantService } from "../grants.ts";
+import type { createGrantRoutes, GrantService } from "../grants.ts";
 import type { CommandAction } from "../../commands/command-review.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
 import type { RunTools } from "../../agent/run-tools.ts";
@@ -436,7 +436,7 @@ export interface RuntimeContext {
   legacyProfileId: string;
   grantService: GrantService;
   starterProfiles: Map<string, "General" | "Planning" | "Review">;
-  grantRoutes: (method: string, params: unknown) => Promise<unknown>;
+  grantRoutes: ReturnType<typeof createGrantRoutes>;
   contextControl: {
     state: (sessionId: string) => ContextReadback | null;
     stageManual(sessionId: string, instructions: string, method?: "shake"): void;

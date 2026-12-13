@@ -192,6 +192,55 @@ it("a configured command source revoked from one window cannot be moved in a fol
   );
 }, 30_000);
 
+it("a configured command source is moved in each folder on its own, and shown as moved there", async () => {
+  await withFolders(
+    async ({ folders, window }) => {
+      const a = await window("window-a", folders.a);
+      const b = await window("window-b", folders.b);
+      const migrated = {
+        legacySources: [expect.objectContaining({ sourceId: "node-here", status: "migrated" })],
+      };
+      await expect(migrate(b, folders.b)).resolves.toMatchObject(migrated);
+      const profileId = (b.opened["profile"] as ControlObject)["id"] as string;
+      await expect(b.rpc("client.profile.grants.list", { profileId })).resolves.toMatchObject(
+        migrated,
+      );
+      // Moving it in /B leaves the launch folder's record as it was.
+      await expect(migrate(a, folders.a)).resolves.toMatchObject(migrated);
+    },
+    { commandGrants: source(false) },
+  );
+}, 30_000);
+
+/** Revokes the source from /A or not, starts again, and moves it in /B, opened only now. */
+async function moveAfterRelaunch(revoke: boolean) {
+  let moved: Promise<unknown> = Promise.resolve();
+  await withFolders(
+    async ({ folders, window, restart }) => {
+      const a = await window("window-a", folders.a);
+      if (revoke) await a.rpc("client.command.grant.revoke", { grantId: "node-here" });
+      await restart(folders.a, source(false));
+      const b = await window("window-b", folders.b);
+      moved = migrate(b, folders.b);
+      await moved.catch(() => undefined);
+    },
+    { commandGrants: source(false) },
+  );
+  return moved;
+}
+
+it("a configured command source revoked from one window stays revoked in every folder after a relaunch", async () => {
+  await expect(moveAfterRelaunch(true)).rejects.toThrow(
+    "legacy migration changed or could not commit",
+  );
+}, 30_000);
+
+it("a configured command source not revoked can still be moved in another folder after a relaunch", async () => {
+  await expect(moveAfterRelaunch(false)).resolves.toMatchObject({
+    legacySources: [expect.objectContaining({ sourceId: "node-here", status: "migrated" })],
+  });
+}, 30_000);
+
 it("a shell line typed in a window runs in its folder, under the grants kept for that folder", async () => {
   await withFolders(async ({ folders, commandAsked, window }) => {
     const b = await window("window-b", folders.b);

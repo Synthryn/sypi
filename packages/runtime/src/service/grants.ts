@@ -679,7 +679,12 @@ export function createGrantRoutes(options: {
 }) {
   const onceOffers = new Map<string, ApprovalOffers>();
   const displayedTargets = new Map<string, ApprovalConsentTarget>();
-  return async (method: string, params: unknown): Promise<unknown> => {
+  // `view` is the grant view of the asking window's folder, which lists that folder's legacy sources.
+  return async (
+    method: string,
+    params: unknown,
+    view: Pick<GrantService, "read"> = options.service,
+  ): Promise<unknown> => {
     if (!params || typeof params !== "object" || Array.isArray(params))
       throw new Error("invalid consent parameters");
     // Normalize the protocol decoder's null-prototype JSON records once at ingress.
@@ -691,7 +696,7 @@ export function createGrantRoutes(options: {
         !options.profileAvailable(input["profileId"])
       )
         throw new Error("invalid grant profile");
-      return { profileId: input["profileId"], ...(await options.service.read(input["profileId"])) };
+      return { profileId: input["profileId"], ...(await view.read(input["profileId"])) };
     }
     if (method === "client.profile.grants.revoke") {
       if (

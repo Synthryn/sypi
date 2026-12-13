@@ -21,7 +21,6 @@ export async function handleGrantRequest(
     pendingCommandApprovalSnapshot,
     commandModes,
     profileCatalog,
-    grantService,
     fanout,
     serializeQueue,
     pendingCommandApprovals,
@@ -116,7 +115,7 @@ export async function handleGrantRequest(
           },
         });
         folder.commands.revokeGrant(params["sourceId"]);
-        const authority = await grantService.read(params["profileId"]);
+        const authority = await folder.grants.read(params["profileId"]);
         notify(fanout, "runtime.grants.changed", {
           profileId: params["profileId"],
           ...authority,
@@ -135,7 +134,7 @@ export async function handleGrantRequest(
       const before = commandApprovalSettingsSnapshot(profileId);
       const grant = before.grants.find((candidate) => candidate.id === grantId);
       if (!grant) return rpcError(call, -32004, "command grant is unavailable");
-      await revokeCommandSource(ctx, grantId);
+      await revokeCommandSource(ctx, grant);
       await serializeQueue(async () => {
         for (const [approvalId, pending] of pendingCommandApprovals) {
           if (pending.request.grantId !== grantId) continue;
