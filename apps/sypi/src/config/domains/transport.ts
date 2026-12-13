@@ -99,6 +99,16 @@ const pluginDeadlineSeconds = intSetting({
   ui: { ...extensionTools, label: "Longest tool call (seconds)" },
 });
 
+const idleStopMinutes = intSetting({
+  id: "plugins.idleStopMinutes",
+  default: 5,
+  min: 0,
+  max: 1440,
+  description:
+    "Minutes a plugin may go unused before it is stopped to free memory; it starts again by itself the next time something needs it. 0 never stops one. A plugin is never stopped while a call is running or a panel is open, and anything it kept only in memory is lost when it stops.",
+  ui: { ...extensionTools, label: "Stop idle plugins (minutes)" },
+});
+
 const toolTimeoutSeconds = intSetting({
   id: "extensions.toolTimeoutSeconds",
   default: 60,
@@ -145,6 +155,7 @@ export const TRANSPORT_SETTINGS = [
   maxInFlight,
   maxInFlightByProvider,
   pluginDeadlineSeconds,
+  idleStopMinutes,
   toolTimeoutSeconds,
   consentWaitMinutes,
   customFile,
@@ -162,6 +173,7 @@ export interface TransportConfig {
   readonly maxInFlight: number;
   readonly maxInFlightByProvider: Readonly<Record<string, number>>;
   readonly pluginDeadlineSeconds: number;
+  readonly idleStopMinutes: number;
   readonly toolTimeoutSeconds: number;
   readonly consentWaitMinutes: number;
   /** The user's providers file: whether to read it, and where. */
@@ -183,6 +195,7 @@ export function transportConfig(
     maxInFlight: get(maxInFlight),
     maxInFlightByProvider: get(maxInFlightByProvider),
     pluginDeadlineSeconds: get(pluginDeadlineSeconds),
+    idleStopMinutes: get(idleStopMinutes),
     toolTimeoutSeconds: get(toolTimeoutSeconds),
     consentWaitMinutes: get(consentWaitMinutes),
     customProviders: {

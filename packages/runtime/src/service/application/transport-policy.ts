@@ -22,6 +22,7 @@ export interface TransportPolicy {
   readonly providerMaxInFlightBy?: Readonly<Record<string, number>>;
   readonly mcpBudget?: McpBudget;
   readonly mcpClient?: McpClientPolicy;
+  readonly pluginIdleStopMinutes?: number;
   readonly modelFallback?: ModelFallbackPolicy;
 }
 
@@ -139,6 +140,16 @@ export function parseTransportPolicy(
   const mcp = params?.["mcpBudget"];
   const fallback = params?.["modelFallback"];
   const client = params?.["mcpClient"];
+  const plugins = params?.["plugins"];
+  if (
+    plugins !== undefined &&
+    (!isRecord(plugins) ||
+      !Object.keys(plugins).every((k) => k === "toolDeadlines" || k === "idleStopMinutes"))
+  )
+    return "invalid plugin settings";
+  const idleStop = plugins?.["idleStopMinutes"];
+  if (idleStop !== undefined && !whole(idleStop, 0, 1440))
+    return "invalid plugin idle-stop minutes";
   const mcpClient = client === undefined ? undefined : parseMcpClientPolicy(client);
   if (client !== undefined && mcpClient === undefined) return "invalid MCP client settings";
   if (
@@ -196,5 +207,6 @@ export function parseTransportPolicy(
       : { providerMaxInFlightBy: inFlightBy as Readonly<Record<string, number>> }),
     ...(mcp === undefined ? {} : { mcpBudget: mcp as unknown as McpBudget }),
     ...(mcpClient === undefined ? {} : { mcpClient }),
+    ...(idleStop === undefined ? {} : { pluginIdleStopMinutes: idleStop }),
   };
 }

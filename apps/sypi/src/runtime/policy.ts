@@ -132,12 +132,15 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
     },
     providerMaxInFlight: transport.maxInFlight,
     providerMaxInFlightBy: transport.maxInFlightByProvider,
-    pluginToolDeadlines: {
-      toolMs: transport.toolTimeoutSeconds * 1000,
-      userWaitMs: transport.consentWaitMinutes * 60_000,
-      ...(transport.pluginDeadlineSeconds === 0
-        ? {}
-        : { maxMs: transport.pluginDeadlineSeconds * 1000 }),
+    plugins: {
+      toolDeadlines: {
+        toolMs: transport.toolTimeoutSeconds * 1000,
+        userWaitMs: transport.consentWaitMinutes * 60_000,
+        ...(transport.pluginDeadlineSeconds === 0
+          ? {}
+          : { maxMs: transport.pluginDeadlineSeconds * 1000 }),
+      },
+      idleStopMinutes: transport.idleStopMinutes,
     },
     mcpBudget: {
       connectMs: mcp.connectTimeoutSeconds * 1000,

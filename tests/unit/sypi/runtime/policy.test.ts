@@ -165,26 +165,26 @@ it("sends the transport budgets in the runtime's own units, and leaves its tool 
     providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },
     providerStall: { firstEventMs: 0, idleMs: 0 },
     providerMaxInFlight: 2,
-    pluginToolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 },
+    plugins: { toolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 }, idleStopMinutes: 5 },
     mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
   });
-  expect(policy().pluginToolDeadlines).not.toHaveProperty("maxMs");
+  expect(policy().plugins.toolDeadlines).not.toHaveProperty("maxMs");
 
   const tuned = open(
     [
       "[providers]\nmaxInFlight = 5\nretryMaxAttempts = 0\nretryBaseDelayMs = 250\nstreamFirstEventTimeoutSeconds = 30\nstreamIdleTimeoutSeconds = 90",
-      "[tools]\npluginDeadlineSeconds = 90",
-      "[extensions]\ntoolTimeoutSeconds = 20\nconsentWaitMinutes = 3",
-      "[mcp]\nconnectTimeoutSeconds = 4\nsessionMinutes = 120",
+      "[extensions]\ntoolTimeoutSeconds = 20\nconsentWaitMinutes = 3\n[plugins]\nidleStopMinutes = 0",
+      "[tools]\npluginDeadlineSeconds = 90\n[mcp]\nconnectTimeoutSeconds = 4\nsessionMinutes = 120",
     ].join("\n"),
   ).policy();
   expect(tuned).toMatchObject({
     providerRetry: { maxAttempts: 0, baseDelayMs: 250, maxDelayMs: 30_000 },
     providerStall: { firstEventMs: 30_000, idleMs: 90_000 },
     providerMaxInFlight: 5,
-    pluginToolDeadlines: { toolMs: 20_000, userWaitMs: 180_000, maxMs: 90_000 },
+    plugins: { toolDeadlines: { toolMs: 20_000, userWaitMs: 180_000, maxMs: 90_000 } },
     mcpBudget: { connectMs: 4000, sessionMs: 7_200_000 },
   });
+  expect(tuned.plugins.idleStopMinutes).toBe(0);
 });
 
 it("sends one policy at a time, and the latest change once the one in flight settles", async () => {

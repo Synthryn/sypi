@@ -181,11 +181,10 @@ export interface RuntimePolicy {
   readonly providerMaxInFlight: number;
   /** Requests in flight at once per provider id, over the overall cap. */
   readonly providerMaxInFlightBy: Readonly<Record<string, number>>;
-  /** Budgets of an extension's tool call; `maxMs` is left out to keep the runtime's own ceiling. */
-  readonly pluginToolDeadlines: {
-    readonly toolMs: number;
-    readonly userWaitMs: number;
-    readonly maxMs?: number;
+  /** Extension tool budgets (`maxMs` left out keeps the runtime's ceiling); idle-stop minutes (0: never). */
+  readonly plugins: {
+    readonly toolDeadlines: Readonly<{ toolMs: number; userWaitMs: number; maxMs?: number }>;
+    readonly idleStopMinutes: number;
   };
   /** How long an MCP server may take to answer, and how long a remote session lives. */
   readonly mcpBudget: { readonly connectMs: number; readonly sessionMs: number };

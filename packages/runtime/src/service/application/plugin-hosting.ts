@@ -421,6 +421,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   ctx.pluginReadyListeners = pluginReadyListeners;
   // Admission is pure in catalog revision + skill revision + workspace + profile ids.
   let profilesMemo: { key: string; value: readonly PluginRuntimeProfile[] } | undefined;
+  ctx.pluginIdleStopMinutes = 5;
   const managedPlugins =
     ctx.options.pluginManagement || ctx.options.pluginRoute
       ? undefined
@@ -429,6 +430,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           workspaceDirectory: ctx.workspaceDirectory,
           managedRuntimes: runtimeProvisioner,
           runtimeId: sessionIdentity(ctx.stateDirectory, "").runtimeId,
+          idleStopMinutes: () => ctx.pluginIdleStopMinutes,
           enableProfile: (profileId, origin, packageId, captureRestore, manifest) =>
             setProfilePackage(profileId, origin, packageId, true, captureRestore, manifest),
           services: {

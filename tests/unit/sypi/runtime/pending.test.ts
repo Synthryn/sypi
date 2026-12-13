@@ -59,7 +59,7 @@ const POLICY: RuntimePolicy = {
   disabledProviders: [],
   modelSources: ["provider"],
   customProviders: { enabled: false, path: "/nowhere/providers.json" },
-  pluginToolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 },
+  plugins: { toolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 }, idleStopMinutes: 5 },
   mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
   mcpClient: {
     injectInstructions: false,

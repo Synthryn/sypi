@@ -369,7 +369,14 @@ it.each([
   ["an MCP policy with an unknown key", { mcpClient: { ...mcpClient(), grantEverything: true } }],
   [
     "an extension tool budget above the host ceiling",
-    { pluginToolDeadlines: { toolMs: 1_800_001, userWaitMs: 600_000 } },
+    { plugins: { toolDeadlines: { toolMs: 1_800_001, userWaitMs: 600_000 } } },
+  ],
+  ["an extension idle stop beyond a day", { plugins: { idleStopMinutes: 1441 } }],
+  ["an extension idle stop that is not whole", { plugins: { idleStopMinutes: 2.5 } }],
+  ["an extension setting that does not exist", { plugins: { idleStopMinutes: 5, keepAll: true } }],
+  [
+    "the extension tool budgets under their old flat key",
+    { pluginToolDeadlines: { toolMs: 5000, userWaitMs: 60_000 } },
   ],
   ["a model-writes switch that is not a boolean", { addresses: { modelWrites: "yes" } }],
   ["an unknown address setting", { addresses: { modelWrites: true, extra: 1 } }],
@@ -414,7 +421,10 @@ it("takes the transport settings a client owns, leaving the per-package tool bud
         providerRetry: { maxAttempts: 0, baseDelayMs: 100, maxDelayMs: 1000 },
         providerMaxInFlight: 1,
         mcpBudget: { connectMs: 5000, sessionMs: 60_000 },
-        pluginToolDeadlines: { toolMs: 5000, userWaitMs: 60_000, maxMs: 120_000 },
+        plugins: {
+          toolDeadlines: { toolMs: 5000, userWaitMs: 60_000, maxMs: 120_000 },
+          idleStopMinutes: 0,
+        },
       }),
     ),
   ).toMatchObject({ result: { invalidPatterns: [] } });

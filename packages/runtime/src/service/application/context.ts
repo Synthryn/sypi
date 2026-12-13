@@ -490,6 +490,8 @@ export interface RuntimeContext {
   mcpBudget: McpBudget;
   /** Read when a server connects or a run is admitted; what MCP servers may reach in the client. */
   mcpClient: McpClientPolicy;
+  /** Minutes a plugin host may sit unused before it is stopped; 0 never stops one. */
+  pluginIdleStopMinutes: number;
 
   // user-shell.ts
   userShellRun: { readonly id: string; readonly controller: AbortController } | undefined;

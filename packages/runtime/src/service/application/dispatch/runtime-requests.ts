@@ -148,7 +148,7 @@ export async function handleRuntimeRequest(
           "editFormats",
           "ask",
           "approvals",
-          "pluginToolDeadlines",
+          "plugins",
           "childParallel",
           "childWork",
           "childDelegation",
@@ -275,7 +275,8 @@ export async function handleRuntimeRequest(
           parallel > 16)
       )
         return rpcError(call, -32602, "invalid child parallelism");
-      const rawDeadlines = params?.["pluginToolDeadlines"];
+      const plugins = params?.["plugins"];
+      const rawDeadlines = isRecord(plugins) ? plugins["toolDeadlines"] : undefined;
       // A client names the budgets it owns; the per-package ones stay the runtime's own.
       const deadlines =
         rawDeadlines === undefined
@@ -414,6 +415,8 @@ export async function handleRuntimeRequest(
         ctx.providerPermits.limits = new Map(Object.entries(transport.providerMaxInFlightBy));
       if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;
       if (transport.mcpClient) ctx.mcpClient = transport.mcpClient;
+      if (transport.pluginIdleStopMinutes !== undefined)
+        ctx.pluginIdleStopMinutes = transport.pluginIdleStopMinutes;
       if (transport.modelFallback) ctx.modelFallback.policy = transport.modelFallback;
       if (tuning) {
         ctx.requestTuning = tuning;
