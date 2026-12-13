@@ -158,6 +158,8 @@ describe("session delete", () => {
       (await j.pageSessionCatalog(collection, DEFAULT_SESSION_CATALOG_QUERY)).sessions,
     ).toHaveLength(2);
 
+    await j.stampProviderRequest(identity("gone"), 1_000);
+    await j.stampProviderRequest(identity("kept"), 1_000);
     expect(await j.deleteSession(identity("gone"))).toEqual({ status: "deleted" });
     expect(await j.deleteSession(identity("gone"))).toEqual({ status: "not-found" });
 
@@ -169,6 +171,9 @@ describe("session delete", () => {
     expect(await j.readContextBlocks(identity("gone"))).toEqual([]);
     expect((await j.readContextBlocks(identity("kept"))).length).toBe(2);
     expect(await j.readSubmission(turn("gone", "a"))).toBeUndefined();
+    // The last-request time went with it, so a recreated id is never told cold; the kept chat's stays.
+    expect(await j.stampProviderRequest(identity("gone"), 2_000)).toBeUndefined();
+    expect(await j.stampProviderRequest(identity("kept"), 2_000)).toBe(1_000);
 
     // Storage really lost it: a fresh open (which re-checks the journal) sees the same.
     await j.close();

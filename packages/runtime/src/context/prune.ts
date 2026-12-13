@@ -56,6 +56,8 @@ export interface PruneHost {
   observe(sessionId: string, results: readonly Observed[]): void;
   /** Of these records, the effect ids whose stored original is still readable. */
   restorable(records: readonly ConversationRecord[]): Promise<ReadonlySet<string>>;
+  /** Drops these results from the session's requests (`shake`), or sends them again with `restore`. */
+  drop(sessionId: string, effectIds: readonly string[], restore?: boolean): void;
 }
 const hosts = new WeakMap<OpenJournal, PruneHost>();
 export function bindPruneHost(journal: OpenJournal, host: PruneHost): void {
@@ -372,4 +374,42 @@ export async function prunedRecords(
     return replaced;
   });
   return changed.size === 0 ? { records, changed } : { records: next, changed };
+}
+
+/**
+ * What `shake` would leave out: the oldest tool results from before the current turn whose originals
+ * stay readable, until about `shedTokens` are saved (all of them when `shedTokens` is 0). The newest
+ * user turn, and any tool call still unanswered inside it, are never touched. Local; no model call.
+ */
+export async function shakeSelection(
+  journal: OpenJournal,
+  sessionId: string,
+  records: readonly ConversationRecord[],
+  shedTokens: number,
+): Promise<{ readonly effectIds: readonly string[]; readonly tokensSaved: number }> {
+  const host = hosts.get(journal);
+  if (host === undefined) return { effectIds: [], tokensSaved: 0 };
+  const older = observe(records, host.dropped(sessionId)).filter(
+    (result) => result.age >= 1 && !result.dropped,
+  );
+  const readable = await host.restorable(older.map((result) => result.record));
+  const effectIds: string[] = [];
+  let saved = 0;
+  for (const result of older) {
+    if (shedTokens > 0 && saved >= shedTokens) break;
+    if (!readable.has(result.effectId)) continue;
+    effectIds.push(result.effectId);
+    saved += Math.ceil(result.bytes / 3);
+  }
+  return { effectIds, tokensSaved: saved };
+}
+
+/** Applies or undoes a `shake` selection. */
+export function applyShake(
+  journal: OpenJournal,
+  sessionId: string,
+  effectIds: readonly string[],
+  restore = false,
+): void {
+  hosts.get(journal)?.drop(sessionId, effectIds, restore);
 }

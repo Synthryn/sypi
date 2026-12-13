@@ -42,6 +42,16 @@ describe("idle compaction", () => {
     }
   });
 
+  it("stages the local shake instead when the idle method is shake", async () => {
+    const t = await mount({ context: { idleCompactMinutes: 5, idleCompactMethod: "shake" } });
+    try {
+      await idle(t, 5);
+      expect(t.control.compactions).toEqual([{ method: "shake" }]);
+    } finally {
+      await release(t);
+    }
+  });
+
   it("does nothing below the profile's threshold", async () => {
     const t = await mount({ context: { idleCompactMinutes: 5 } });
     try {

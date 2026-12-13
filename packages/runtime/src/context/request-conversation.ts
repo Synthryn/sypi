@@ -6,6 +6,7 @@ import {
   checkCredential,
   ProviderRequestContextError,
 } from "./request-records.ts";
+import { settlePrepared } from "./async-compaction.ts";
 import { type NativeProviderFamily, providerIdFor } from "./request-provider-ids.ts";
 import type {
   ChatCompletionsService,
@@ -216,6 +217,7 @@ export async function completeConversationSubmission(
   journal: OpenJournal,
   admitted: AdmittedSubmission,
 ): Promise<void> {
+  await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
   const completed = await journal.conversation.completeSubmission(scopeOf(admitted));
   if (!completed) return;
 }
@@ -230,6 +232,7 @@ export async function closeStoppedConversation(
   interruptedRequestId?: string,
 ): Promise<boolean> {
   try {
+    await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
     return await journal.conversation.completeSubmission(scopeOf(admitted), interruptedRequestId);
   } catch {
     return false;
@@ -263,6 +266,7 @@ export async function completeRefusedConversationIfSafe(
   admitted: AdmittedSubmission,
 ): Promise<boolean> {
   try {
+    await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
     await journal.conversation.completeSubmission(scopeOf(admitted));
     return true;
   } catch {

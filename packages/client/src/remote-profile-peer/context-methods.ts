@@ -98,6 +98,7 @@ export function contextMethods(
           sessionId,
           ...(request.instructions === undefined ? {} : { instructions: request.instructions }),
           ...(request.cancel === true ? { cancel: true } : {}),
+          ...(request.method === undefined ? {} : { method: request.method }),
         }),
       );
       if (typeof result["staged"] !== "boolean") throw new Error("invalid compaction receipt");

@@ -25,6 +25,8 @@ export interface CompactionCheckpoint {
   readonly text: string;
   readonly digest: string;
   readonly summaryEffectId: string | null;
+  /** The submission that ran the summary when it was prepared ahead by an earlier one. */
+  readonly summarySubmissionId?: string;
 }
 export interface CompactionAttempt {
   readonly plan: CompactionPlan;
@@ -148,7 +150,9 @@ function decodeCheckpoint(payload: string): CompactionCheckpoint {
     text.trim().length === 0 ||
     Buffer.byteLength(text) > (plan.method === "snapcompact" ? 1_000_000 : 65_536) ||
     checkpoint["digest"] !== compactionDigest(text) ||
-    (checkpoint["summaryEffectId"] !== null && !identifier(checkpoint["summaryEffectId"]))
+    (checkpoint["summaryEffectId"] !== null && !identifier(checkpoint["summaryEffectId"])) ||
+    (checkpoint["summarySubmissionId"] !== undefined &&
+      !identifier(checkpoint["summarySubmissionId"]))
   )
     throw new Error("invalid compaction checkpoint");
   return {
@@ -156,6 +160,9 @@ function decodeCheckpoint(payload: string): CompactionCheckpoint {
     text,
     digest: checkpoint["digest"],
     summaryEffectId: checkpoint["summaryEffectId"],
+    ...(checkpoint["summarySubmissionId"] === undefined
+      ? {}
+      : { summarySubmissionId: checkpoint["summarySubmissionId"] }),
   };
 }
 const ATTEMPT_STATUSES = [
@@ -291,7 +298,7 @@ export function applyCompactionCommand(
         plan.scope.identity.historyId,
         plan.scope.identity.sessionId,
         plan.scope.clientId,
-        plan.scope.submissionId,
+        checkpoint.summarySubmissionId ?? plan.scope.submissionId,
         checkpoint.summaryEffectId,
       ) as { outcome: string | null } | undefined;
     if (effect?.outcome !== "completed") throw new Error("summary effect is not known completed");

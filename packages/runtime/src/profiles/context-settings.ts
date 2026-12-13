@@ -1,3 +1,4 @@
+import { parseMethodOrder } from "../context/compaction-methods.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import {
   DEFAULT_RULE_FILES,
@@ -16,7 +17,7 @@ export interface ContextSettings {
   readonly warningThreshold: number;
   readonly boundary: "next-request" | "next-run";
   /** `snapcompact` (experimental) renders the older history as image frames for a model that reads images; any other model uses `summary`. */
-  readonly method: "summary" | "truncate" | "snapcompact";
+  readonly method: "summary" | "truncate" | "snapcompact" | "shake";
   readonly summaryPrompt: string;
   /** Model requests one turn may make before it stops and offers Continue; 0 is unbounded. */
   readonly maxModelRequestsPerTurn: number;
@@ -48,6 +49,19 @@ export interface ContextSettings {
   readonly keepRecentTokens: number;
   /** Input tokens held back from the allowance, beyond the model's own output reserve. */
   readonly reserveTokens: number;
+  /**
+   * Comma-separated compaction methods tried in order (`summary`, `truncate`, `snapcompact`, `shake`); the first that
+   * reduces the context wins. Empty derives the order from `method` and `methodFallback`.
+   */
+  readonly methodOrder: string;
+  /** `on` prepares the summary in the background as the context nears the threshold, and installs it at the threshold; only with `compaction` `auto`. */
+  readonly async: "off" | "on";
+  /** Minutes without a request after which the next one compacts first, since the prompt cache is gone anyway; 0 never. Only with `compaction` `auto`. */
+  readonly coldResumeMinutes: number;
+  /** Estimated input tokens a cold resume must reach to compact. */
+  readonly coldResumeTokens: number;
+  /** Estimated input tokens shake trims toward; 0 trims every eligible tool result. */
+  readonly shakeTargetTokens: number;
   /** What a compaction does when its summary fails: `truncate` omits the older history instead. */
   readonly methodFallback: "none" | "truncate";
   /** Most image frames a snapcompact checkpoint may hold; more history than fits falls back to the summary. */
@@ -97,6 +111,11 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   keepRecentTokens: 0,
   reserveTokens: 0,
   methodFallback: "none",
+  methodOrder: "",
+  async: "off",
+  coldResumeMinutes: 0,
+  coldResumeTokens: 50_000,
+  shakeTargetTokens: 64_000,
   snapFrames: 6,
   snapFrameSize: 768,
   modelThresholds: "{}",
@@ -133,6 +152,11 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     keepRecentTokens: { kind: "number" },
     reserveTokens: { kind: "number" },
     methodFallback: { kind: "string" },
+    methodOrder: { kind: "string" },
+    async: { kind: "string" },
+    coldResumeMinutes: { kind: "number" },
+    coldResumeTokens: { kind: "number" },
+    shakeTargetTokens: { kind: "number" },
     snapFrames: { kind: "number" },
     snapFrameSize: { kind: "number" },
     modelThresholds: { kind: "string" },
@@ -205,7 +229,8 @@ export function contextSettings(values: ControlObject): ContextSettings {
     (settings.boundary !== "next-request" && settings.boundary !== "next-run") ||
     (settings.method !== "summary" &&
       settings.method !== "truncate" &&
-      settings.method !== "snapcompact") ||
+      settings.method !== "snapcompact" &&
+      settings.method !== "shake") ||
     typeof settings.summaryPrompt !== "string" ||
     settings.summaryPrompt.trim().length === 0 ||
     Buffer.byteLength(settings.summaryPrompt) > 16_384 ||
@@ -228,6 +253,12 @@ export function contextSettings(values: ControlObject): ContextSettings {
     !isWhole(settings.keepRecentTokens, 0, 2_000_000) ||
     !isWhole(settings.reserveTokens, 0, 1_000_000) ||
     (settings.methodFallback !== "none" && settings.methodFallback !== "truncate") ||
+    typeof settings.methodOrder !== "string" ||
+    parseMethodOrder(settings.methodOrder) === undefined ||
+    (settings.async !== "off" && settings.async !== "on") ||
+    !isWhole(settings.coldResumeMinutes, 0, 1440) ||
+    !isWhole(settings.coldResumeTokens, 0, 10_000_000) ||
+    !isWhole(settings.shakeTargetTokens, 0, 10_000_000) ||
     !isWhole(settings.snapFrames, 1, 8) ||
     !isWhole(settings.snapFrameSize, 256, 2048) ||
     typeof settings.modelThresholds !== "string" ||

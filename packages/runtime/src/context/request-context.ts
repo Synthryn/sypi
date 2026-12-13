@@ -1,3 +1,4 @@
+import { settlePrepared } from "./async-compaction.ts";
 import { withPromptAdditions } from "./prompt-additions.ts";
 import { basePrompt, joinSections } from "./system-sections.ts";
 import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
@@ -431,11 +432,14 @@ export async function captureProviderRequestContext(input: {
   readonly contributors: readonly RequestContributor[];
   readonly cut: ConversationRequestCut;
   project(checkpoint: CompactionCheckpoint): Promise<ControlObject>;
+  reproject(): Promise<ControlObject>;
   finalize(): Promise<{
     readonly fields: ControlObject;
     readonly contributors: readonly RequestContributor[];
   }>;
 }> {
+  // A summary prepared beside the previous request holds an open effect; a cut cannot include it.
+  await settlePrepared(input.journal, scopeOf(input.admitted).identity.sessionId);
   const service = input.provider === "chat-completions" ? (input.service ?? "openai") : undefined;
   if (
     (input.responsesService !== undefined ||
@@ -851,6 +855,8 @@ export async function captureProviderRequestContext(input: {
       const finalized = await captureProviderRequestContext({ ...input, planning: false });
       return { fields: finalized.fields, contributors: finalized.contributors };
     },
+    /** The request as it is now, after tool results were dropped (`shake`) since the capture. */
+    reproject: async () => (await captureProviderRequestContext({ ...input })).fields,
     project: async (checkpoint: CompactionCheckpoint) => {
       const removed = new Set(checkpoint.plan.sourceSequences);
       const projected = await captureProviderRequestContext({

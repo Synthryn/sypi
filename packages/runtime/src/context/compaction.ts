@@ -28,7 +28,21 @@ import {
   type ModelContextLimits,
 } from "./capacity.ts";
 import { userImages } from "../sessions/image-parts.ts";
-import { isObject } from "./request-records.ts";
+import { applyShake, shakeSelection } from "./prune.ts";
+import {
+  beginPrepare,
+  claimPrepared,
+  startPrepared,
+  type PreparedSummary,
+} from "./async-compaction.ts";
+import {
+  historyKey,
+  recordText,
+  snapSource,
+  splitPrompts,
+  withPrompts,
+} from "./compaction-text.ts";
+import { methodOrder, type CompactionMethodName } from "./compaction-methods.ts";
 import {
   checkpointSource,
   frameCredit,
@@ -80,6 +94,8 @@ export interface ContextReadback {
 /** A compaction the user asked for by hand; the next request consumes it. */
 export interface ManualCompaction {
   readonly instructions: string;
+  /** `shake` trims old tool results locally instead of compacting with the profile's method order. */
+  readonly method?: "shake";
 }
 export type CompactionChoice = "once" | "decline" | "send-unchanged" | "settings";
 interface CompactionHost {
@@ -97,24 +113,6 @@ export function bindCompactionHost(journal: OpenJournal, host: CompactionHost): 
   hosts.set(journal, host);
 }
 
-function recordText(cut: ConversationRequestCut, sequences: ReadonlySet<string>): string {
-  return JSON.stringify(
-    cut.records
-      .filter((record) => sequences.has(record.sequence))
-      .map((record) => ({
-        sourceSequence: record.sequence,
-        kind: record.kind,
-        content: record.content,
-      })),
-  );
-}
-function historyKey(provider: string): "input" | "contents" | "messages" {
-  return provider === "responses" || provider === "xai-responses" || provider === "azure-responses"
-    ? "input"
-    : provider === "generate-content"
-      ? "contents"
-      : "messages";
-}
 /** Whether `model` is known to read images; `undefined` when no host is bound to the journal. */
 export const modelReadsImages = (journal: OpenJournal, model: string): boolean | undefined =>
   hosts.get(journal)?.readsImages?.(model);
@@ -213,83 +211,6 @@ function assessBody(input: {
   });
 }
 
-/** What snapcompact would draw: a prior text checkpoint, then each removed record, with attached images left out. */
-function snapSource(cut: ConversationRequestCut, removed: readonly ConversationRecord[]): string {
-  const prior = cut.checkpoint;
-  const lines =
-    prior === undefined || prior.plan.method === "snapcompact"
-      ? []
-      : [`PRIOR SUMMARY: ${prior.text}`];
-  for (const record of removed) {
-    const content = record.content;
-    const raw = isObject(content) ? content["text"] : undefined;
-    const text = typeof raw === "string" ? (userImages(raw)?.text ?? raw) : JSON.stringify(content);
-    lines.push(
-      `${record.kind === "user-message" ? "USER" : record.kind === "assistant-message" ? "ASSISTANT" : "TOOL RESULT"}: ${text}`,
-    );
-  }
-  return lines.join("\n");
-}
-
-/** Heads the user prompts a summary or truncation keeps verbatim; the prompts follow as one JSON line. */
-const PROMPTS_MARK = "\n\n[User prompts from the compacted history, verbatim, oldest first";
-/** The most bytes of kept prompts, and the stored bound of a non-snapcompact checkpoint. */
-const RETAINED_PROMPT_BYTES = 16_000;
-const CHECKPOINT_TEXT_BYTES = 65_536;
-
-/** A checkpoint's text without its kept prompts, and those prompts. */
-function splitPrompts(text: string): { text: string; prompts: string[] } {
-  const at = text.lastIndexOf(PROMPTS_MARK);
-  if (at < 0) return { text, prompts: [] };
-  try {
-    const parsed: unknown = JSON.parse(text.slice(text.indexOf("]\n", at) + 2));
-    if (Array.isArray(parsed) && parsed.every((prompt) => typeof prompt === "string"))
-      return { text: text.slice(0, at), prompts: parsed };
-  } catch {
-    // Text that only looks like the mark stays as it is.
-  }
-  return { text, prompts: [] };
-}
-
-const jsonBytes = (prompt: string): number => Buffer.byteLength(JSON.stringify(prompt));
-
-/** `text` with the newest user prompts (prior kept ones, then the removed records') that fit the budget, cutting the oldest kept one short. */
-function withPrompts(
-  text: string,
-  prior: readonly string[],
-  removed: readonly ConversationRecord[],
-): string {
-  const all = [...prior];
-  for (const record of removed) {
-    const raw = isObject(record.content) ? record.content["text"] : undefined;
-    const prompt = typeof raw === "string" ? (userImages(raw)?.text ?? raw).trim() : "";
-    if (record.kind === "user-message" && prompt !== "") all.push(prompt);
-  }
-  let room = Math.min(
-    RETAINED_PROMPT_BYTES,
-    CHECKPOINT_TEXT_BYTES - Buffer.byteLength(text) - Buffer.byteLength(PROMPTS_MARK) - 64,
-  );
-  const kept: string[] = [];
-  let cut = false;
-  for (let at = all.length - 1; at >= 0 && room > 2; at--) {
-    let prompt = all[at] as string;
-    if (jsonBytes(prompt) > room) {
-      cut = true;
-      while (prompt !== "" && jsonBytes(prompt) > room)
-        prompt = prompt
-          .slice(0, Math.floor((prompt.length * room) / jsonBytes(prompt)) - 1)
-          .replace(/[\uD800-\uDBFF]$/u, "");
-      if (prompt !== "") kept.push(prompt);
-      break;
-    }
-    kept.push(prompt);
-    room -= jsonBytes(prompt) + 1;
-  }
-  if (kept.length < all.length) cut = true;
-  if (kept.length === 0) return text;
-  return `${text}${PROMPTS_MARK}${cut ? "; older prompts cut to fit" : ""}]\n${JSON.stringify(kept.toReversed())}`;
-}
-
 const INSUFFICIENT_REDUCTION =
   "Compaction did not reduce the request enough; history and previous checkpoint unchanged.";
 
@@ -297,6 +218,9 @@ const overflows = (capacity: ContextCapacity): boolean =>
   capacity.trigger === "known-overflow" ||
   capacity.trigger === "estimated-overflow" ||
   capacity.trigger === "request-byte-limit";
+
+/** Preparing starts at this share of the warning threshold, so the summary is ready by the time it is reached. */
+const ASYNC_START_PERCENT = 80;
 
 export async function preflightCompaction(input: {
   readonly journal: OpenJournal;
@@ -316,6 +240,8 @@ export async function preflightCompaction(input: {
   ) => Promise<{ readonly text: string; readonly completed: boolean }>;
   readonly project: (checkpoint: CompactionCheckpoint) => Promise<ControlObject>;
   readonly rebuild: () => Promise<ControlObject>;
+  /** The request as projected now, after tool results were dropped; without it `shake` is unavailable. */
+  readonly reproject?: () => Promise<ControlObject>;
 }): Promise<ControlObject> {
   const { journal, admitted, cut, provider, model } = input;
   const scope = {
@@ -329,6 +255,16 @@ export async function preflightCompaction(input: {
   );
   const host = hosts.get(journal);
   const manual = host?.takeManual?.(cut.identity.sessionId);
+  const nowMs = Date.now();
+  // Kept in the journal, not in memory, so a chat reopened after a restart is still told cold.
+  const lastMs = await journal.stampProviderRequest(cut.identity, nowMs);
+  // The cache is cold when the last request is older than the window; with no recorded request
+  // there is no cache to judge. Cold, a compaction costs no cache and so is made before the threshold.
+  const coldResume =
+    settings.coldResumeMinutes > 0 &&
+    settings.compaction === "auto" &&
+    lastMs !== undefined &&
+    nowMs - lastMs >= settings.coldResumeMinutes * 60_000;
   const limits = host?.limits(cut.providerId, model, admitted) ?? UNKNOWN_MODEL_LIMITS;
   const conversation = {
     records: cut.records.length,
@@ -381,9 +317,71 @@ export async function preflightCompaction(input: {
       ...(summary === undefined ? {} : { summary }),
     });
   publish("ready", "Request-bound local estimate; unknown model limits remain usable.");
-  if (capacity.trigger === "none" && manual === undefined) return input.body;
+  const warnTokens =
+    settings.thresholdTokens > 0
+      ? settings.thresholdTokens
+      : capacity.inputAllowance === null
+        ? null
+        : (capacity.inputAllowance * warningThresholdFor(settings, model)) / 100;
+  // Only an automatic policy may start a model request nobody asked for yet.
+  const nearThreshold =
+    settings.async === "on" &&
+    settings.compaction === "auto" &&
+    capacity.trigger === "none" &&
+    warnTokens !== null &&
+    (capacity.input.tokens ?? 0) >= (warnTokens * ASYNC_START_PERCENT) / 100;
+  const cold =
+    coldResume &&
+    capacity.trigger === "none" &&
+    (capacity.input.tokens ?? 0) >= settings.coldResumeTokens;
+  if (capacity.trigger === "none" && manual === undefined && !nearThreshold && !cold)
+    return input.body;
   // Without pressure (a manual compaction on a small context) a refusal must not block the message.
   const optional = capacity.trigger === "warning" || capacity.trigger === "none";
+  const order: readonly CompactionMethodName[] =
+    manual?.method === "shake" ? ["shake"] : methodOrder(settings);
+  const modelOrder = order.filter((name) => name !== "shake");
+  /** Trims old tool results out of the request; undoes itself when that does not reduce the context. */
+  const tryShake = async (): Promise<ControlObject | undefined> => {
+    if (input.reproject === undefined) return undefined;
+    const tokens = capacity.input.tokens ?? 0;
+    const target = settings.shakeTargetTokens;
+    const picked = await shakeSelection(
+      journal,
+      cut.identity.sessionId,
+      cut.records,
+      target > 0 ? Math.max(1, tokens - target) : 0,
+    );
+    if (picked.effectIds.length === 0) return undefined;
+    applyShake(journal, cut.identity.sessionId, picked.effectIds);
+    const shaken = await input.reproject();
+    const after = assess(shaken);
+    if ((after.input.tokens ?? 0) >= tokens || overflows(after)) {
+      applyShake(journal, cut.identity.sessionId, picked.effectIds, true);
+      return undefined;
+    }
+    publish(
+      "committed",
+      `Shook ${picked.effectIds.length} older tool results out of the request, about ${picked.tokensSaved} tokens, with no model call. Originals stay readable; Prune restore sends them again.`,
+      null,
+      after,
+      `Shook ${picked.effectIds.length} older tool results (about ${picked.tokensSaved} tokens) out of the request; the conversation and originals are unchanged.`,
+    );
+    return shaken;
+  };
+  if (
+    order[0] === "shake" &&
+    !nearThreshold &&
+    (manual !== undefined || settings.compaction === "auto")
+  ) {
+    const shaken = await tryShake();
+    if (shaken !== undefined) return shaken;
+    if (modelOrder.length === 0) {
+      publish("blocked", "Nothing to shake: no older tool result can be left out of the request.");
+      if (capacity.trigger === "none" || capacity.trigger === "warning") return input.body;
+      throw new ContextBlockedError("nothing to shake");
+    }
+  }
   const staged = await journal.compaction.latest(scope);
   if (
     staged?.plan.boundary === "next-run" &&
@@ -413,8 +411,8 @@ export async function preflightCompaction(input: {
       keepFrom = at;
     }
   }
-  const retained = keepFrom < 0 ? [] : cut.records.slice(keepFrom);
-  const removed = keepFrom < 0 ? [...cut.records] : cut.records.slice(0, keepFrom);
+  let retained = keepFrom < 0 ? [] : cut.records.slice(keepFrom);
+  let removed = keepFrom < 0 ? [...cut.records] : cut.records.slice(0, keepFrom);
   if (removed.length === 0 && optional) {
     if (manual !== undefined)
       publish("blocked", "Nothing older than the newest message to compact.");
@@ -438,21 +436,98 @@ export async function preflightCompaction(input: {
     cut.checkpoint?.plan.method === "snapcompact"
       ? (userImages(cut.checkpoint.text)?.images.map((image) => image.data) ?? [])
       : [];
+  /** The one summary request for `sources`; the same body whether it runs now or ahead of the threshold. */
+  const summaryBodyFor = (
+    sources: ReadonlySet<string>,
+    instructions: string | undefined,
+  ): Record<string, ControlValue | undefined> => {
+    const key = historyKey(provider);
+    const source = recordText(cut, sources);
+    const summaryBody: Record<string, ControlValue | undefined> = { ...input.body };
+    delete summaryBody["tools"];
+    delete summaryBody["toolConfig"];
+    delete summaryBody["tool_choice"];
+    const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? (priorSource === undefined ? "[earlier history is held as images and cannot be summarized]" : boundedPriorSource(priorSource, limits, settings.reserveTokens)) : splitPrompts(cut.checkpoint.text).text}${instructions ? `\n\nAdditional instructions from the user:\n${instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
+    summaryBody[key] =
+      provider === "generate-content"
+        ? [{ role: "user", parts: [{ text: prompt }] }]
+        : provider === "bedrock-converse"
+          ? [{ role: "user", content: [{ text: prompt }] }]
+          : provider === "messages"
+            ? [{ role: "user", content: [{ type: "text", text: prompt }] }]
+            : [{ role: "user", content: prompt }];
+    return summaryBody;
+  };
+
+  if (capacity.trigger === "none" && manual === undefined && !cold) {
+    // Near the threshold: summarize what the threshold would compact, off this request's path.
+    if (removed.length > 0) {
+      const sources = removed.map((record) => record.sequence);
+      const digest = compactionDigest(
+        JSON.stringify([cut.checkpoint?.plan.id ?? null, recordText(cut, new Set(sources))]),
+      );
+      const request = summaryBodyFor(new Set(sources), undefined);
+      if (!overflows(assess(request)))
+        beginPrepare(journal, cut.identity.sessionId, digest, async () => {
+          const effectId = `context-summary:${randomUUID()}`;
+          const summary = await input.summarize(request, effectId);
+          if (
+            !summary.completed ||
+            summary.text.trim().length === 0 ||
+            Buffer.byteLength(summary.text) > settings.summaryMaxBytes
+          )
+            return undefined;
+          return {
+            sources,
+            digest,
+            text: summary.text,
+            effectId,
+            submissionId: cut.submissionId,
+          };
+        });
+    }
+    return input.body;
+  }
+  // A summary ready from before the threshold covers a prefix of what is removed now; it is used only
+  // when that prefix is exactly the records it summarized, so changed history discards it.
+  let prepared: PreparedSummary | undefined =
+    settings.async === "on" && manual === undefined
+      ? await claimPrepared(journal, cut.identity.sessionId)
+      : undefined;
+  if (prepared !== undefined) {
+    const covered = prepared.sources;
+    const fresh =
+      covered.length > 0 &&
+      covered.length <= removed.length &&
+      covered.every((sequence, at) => removed[at]?.sequence === sequence) &&
+      prepared.digest ===
+        compactionDigest(
+          JSON.stringify([cut.checkpoint?.plan.id ?? null, recordText(cut, new Set(covered))]),
+        ) &&
+      cut.records.length - covered.length <= dispatchLimits.records &&
+      cut.records.slice(covered.length).reduce((sum, record) => sum + recordBytes(record), 0) <=
+        dispatchLimits.bytes;
+    if (fresh) {
+      removed = removed.slice(0, covered.length);
+      retained = cut.records.slice(covered.length);
+    } else prepared = undefined;
+  }
   const snapText =
-    settings.method === "snapcompact" &&
+    order.includes("snapcompact") &&
     settings.imageInput !== "withhold" &&
     host?.readsImages?.(model) === true
       ? snapSource(cut, removed)
       : undefined;
   const { columns, rows: perFrame } = frameGrid(settings.snapFrameSize);
-  let method: CompactionPlan["method"] =
+  const snapFits =
     snapText !== undefined &&
     priorFrames.length + Math.ceil(wrapRows(snapText, columns).length / perFrame) <=
-      settings.snapFrames
-      ? "snapcompact"
-      : settings.method === "snapcompact"
-        ? "summary"
-        : settings.method;
+      settings.snapFrames;
+  // The model-free and model methods in the order they are tried; one that cannot run is skipped.
+  const chain = modelOrder.filter((name) => name !== "snapcompact" || snapFits);
+  const shakeAfterSummary = order.indexOf("shake") > order.indexOf("summary");
+  const fallsBackToTruncate = chain[chain.indexOf("summary") + 1] === "truncate";
+  let method: CompactionPlan["method"] = chain[0] ?? "summary";
   const plan: CompactionPlan = {
     id: randomUUID(),
     scope: {
@@ -483,7 +558,7 @@ export async function preflightCompaction(input: {
     retainedRecordIds: retained.map((record) => record.recordId),
     removedRecordIds: removed.map((record) => record.recordId),
     originals: (await host?.originals?.(removed)) ?? [],
-    disclosure: `Trigger: ${capacity.trigger.replaceAll("-", " ")}. ${method === "summary" ? `One additional request to the admitted coding model; no tools, reviewer or fallback model.${settings.methodFallback === "truncate" ? " If the summary fails, older history is omitted deterministically instead." : ""}` : method === "snapcompact" ? "Experimental: draws older history as image frames the model reads back; zero model calls." : "Deterministic omission; zero model calls."} Keep newest user message verbatim and its following assistant/tool continuation span${settings.keepRecentTokens > 0 ? ` plus whole earlier messages up to about ${settings.keepRecentTokens} tokens` : ""}; replace older complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
+    disclosure: `Trigger: ${cold ? `cold resume, no request for ${settings.coldResumeMinutes} minutes so the prompt cache has expired` : capacity.trigger.replaceAll("-", " ")}. ${method === "summary" ? `${prepared === undefined ? "" : "The summary was prepared ahead of the threshold. "}One additional request to the admitted coding model; no tools, reviewer or fallback model.${fallsBackToTruncate ? " If the summary fails, older history is omitted deterministically instead." : ""}` : method === "snapcompact" ? "Experimental: draws older history as image frames the model reads back; zero model calls." : "Deterministic omission; zero model calls."} Keep newest user message verbatim and its following assistant/tool continuation span${settings.keepRecentTokens > 0 ? ` plus whole earlier messages up to about ${settings.keepRecentTokens} tokens` : ""}; replace older complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
   };
   await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
   let choice: CompactionChoice = "once";
@@ -584,41 +659,39 @@ export async function preflightCompaction(input: {
         reason: "selected coding model; one request",
       });
       try {
-        const key = historyKey(provider);
-        const source = recordText(cut, new Set(plan.sourceSequences));
-        const summaryBody: Record<string, ControlValue | undefined> = { ...input.body };
-        delete summaryBody["tools"];
-        delete summaryBody["toolConfig"];
-        delete summaryBody["tool_choice"];
-        const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? (priorSource === undefined ? "[earlier history is held as images and cannot be summarized]" : boundedPriorSource(priorSource, limits, settings.reserveTokens)) : splitPrompts(cut.checkpoint.text).text}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
-        summaryBody[key] =
-          provider === "generate-content"
-            ? [{ role: "user", parts: [{ text: prompt }] }]
-            : provider === "bedrock-converse"
-              ? [{ role: "user", content: [{ text: prompt }] }]
-              : provider === "messages"
-                ? [{ role: "user", content: [{ type: "text", text: prompt }] }]
-                : [{ role: "user", content: prompt }];
-        if (overflows(assess(summaryBody)))
-          throw new Error(
-            "Summary input does not fit; choose truncation explicitly. No chunking or fallback was attempted.",
-          );
-        summaryEffectId = `context-summary:${plan.id}`;
-        const summary = await input.summarize(summaryBody, summaryEffectId);
-        if (
-          !summary.completed ||
-          summary.text.trim().length === 0 ||
-          Buffer.byteLength(summary.text) > settings.summaryMaxBytes
-        )
-          throw new Error("Summary failed, was incomplete, empty or exceeded its bound.");
-        text = summary.text;
+        if (prepared !== undefined) {
+          summaryEffectId = prepared.effectId;
+          text = prepared.text;
+        } else {
+          const summaryBody = summaryBodyFor(new Set(plan.sourceSequences), manual?.instructions);
+          if (overflows(assess(summaryBody)))
+            throw new Error(
+              "Summary input does not fit; choose truncation explicitly. No chunking or fallback was attempted.",
+            );
+          summaryEffectId = `context-summary:${plan.id}`;
+          const summary = await input.summarize(summaryBody, summaryEffectId);
+          if (
+            !summary.completed ||
+            summary.text.trim().length === 0 ||
+            Buffer.byteLength(summary.text) > settings.summaryMaxBytes
+          )
+            throw new Error("Summary failed, was incomplete, empty or exceeded its bound.");
+          text = summary.text;
+        }
       } catch (error) {
-        if (
-          settings.methodFallback !== "truncate" ||
-          input.signal?.aborted ||
-          error instanceof ContextBlockedError
-        )
+        if (input.signal?.aborted || error instanceof ContextBlockedError) throw error;
+        if (!fallsBackToTruncate) {
+          if (shakeAfterSummary) {
+            await journal.compaction.appendAttempt({
+              plan,
+              status: "failed",
+              reason: error instanceof Error ? error.message : "summary failed",
+            });
+            const shaken = await tryShake();
+            if (shaken !== undefined) return shaken;
+          }
           throw error;
+        }
         summaryEffectId = null;
         method = "truncate";
         publish(
@@ -668,6 +741,9 @@ export async function preflightCompaction(input: {
       text,
       digest: compactionDigest(text),
       summaryEffectId,
+      ...(prepared === undefined || summaryEffectId === null
+        ? {}
+        : { summarySubmissionId: prepared.submissionId }),
     };
     credit = frameCredit(text, method);
     const projected = await input.project(checkpoint);
@@ -765,6 +841,7 @@ export async function compactProviderRequest(input: {
   readonly context: {
     readonly cut: ConversationRequestCut;
     project(checkpoint: CompactionCheckpoint): Promise<ControlObject>;
+    reproject?(): Promise<ControlObject>;
     finalize(): Promise<{
       readonly fields: ControlObject;
       readonly contributors: readonly RequestContributor[];
@@ -799,8 +876,18 @@ export async function compactProviderRequest(input: {
       return projected;
     },
     rebuild: async () => projected,
+    ...(input.context.reproject === undefined
+      ? {}
+      : {
+          reproject: async () => {
+            projected = { ...input.body, ...(await input.context.reproject?.()) };
+            return projected;
+          },
+        }),
   });
   const finalized = await input.context.finalize();
+  // The request's last cut is taken; a summary prepared for the next threshold can run beside it.
+  startPrepared(input.journal, input.context.cut.identity.sessionId);
   const body = { ...preparedBody, ...finalized.fields };
   // Finalizing reruns request transforms and image delivery, so the sent body can outgrow the one
   // measured above; model and stream are the fields the provider adds on the wire.

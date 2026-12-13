@@ -7,7 +7,7 @@ import {
   PURGED_RECORDS_KEY,
   newestConversationSequence,
 } from "./journal/purge-markers.ts";
-import { clearedKey, droppedKey, summaryOffKey } from "./session-context.ts";
+import { clearedKey, droppedKey, requestedAtKey, summaryOffKey } from "./session-context.ts";
 import type { SessionDeleteResult } from "../../../protocol/src/session-catalog.ts";
 
 const SESSION_ADMISSIONS = `SELECT sequence FROM journal_events
@@ -105,8 +105,9 @@ export function purgeSession(
     ...key,
   );
   run(
-    "DELETE FROM journal_meta WHERE key IN (?, ?, ?, ?, ?)",
+    "DELETE FROM journal_meta WHERE key IN (?, ?, ?, ?, ?, ?)",
     droppedKey(identity),
+    requestedAtKey(identity),
     clearedKey(identity),
     summaryOffKey(identity),
     `fork:${identity.sessionId}`,

@@ -116,7 +116,10 @@ export function createSessionCommands(deps: {
     if (!reachedThreshold(view, config.get().session.continuity.idleCompactTokens) || !stillIdle())
       return;
     autoStagedFor = view.requestId;
-    const staged = await control.compact?.({});
+    const { idleCompactMethod } = config.get().session.continuity;
+    const staged = await control.compact?.(
+      idleCompactMethod === "shake" ? { method: "shake" } : {},
+    );
     // With the window unknown there is no share to show, only a token count reached.
     if (staged?.ok === true)
       patch({
@@ -312,10 +315,13 @@ export function createSessionCommands(deps: {
       if (context?.running === true || runningNow()) {
         return { ok: false, reason: "wait for the run to finish or stop it first" };
       }
-      const instructions = argument?.trim();
-      const result = await control.compact(
-        instructions === undefined || instructions === "" ? {} : { instructions },
-      );
+      const text = argument?.trim() ?? "";
+      const shake = text === "shake" || text.startsWith("shake ");
+      const instructions = shake ? text.slice(5).trim() : text;
+      const result = await control.compact({
+        ...(instructions === "" ? {} : { instructions }),
+        ...(shake ? { method: "shake" as const } : {}),
+      });
       if (result.ok) patch({ compact: { phase: "queued" } });
       else patch({ compact: { phase: "failed", reason: result.reason } });
       return result;

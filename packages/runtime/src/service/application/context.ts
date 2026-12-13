@@ -434,7 +434,7 @@ export interface RuntimeContext {
   grantRoutes: (method: string, params: unknown) => Promise<unknown>;
   contextControl: {
     state: (sessionId: string) => ContextReadback | null;
-    stageManual(sessionId: string, instructions: string): void;
+    stageManual(sessionId: string, instructions: string, method?: "shake"): void;
     unstageManual: (sessionId: string) => boolean;
     prune(
       sessionId: string,

@@ -400,7 +400,12 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
    */
   requestCompaction(
     sessionId: string,
-    request: { readonly instructions?: string; readonly cancel?: boolean },
+    request: {
+      readonly instructions?: string;
+      readonly cancel?: boolean;
+      /** `shake` trims old tool results locally instead of summarizing; no model call. */
+      readonly method?: "shake";
+    },
   ): Promise<boolean>;
   /**
    * Drop tool results from the open session's model requests, never from the stored conversation or

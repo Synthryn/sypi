@@ -269,6 +269,11 @@ export type JournalCommand =
   | { readonly type: "session-delete"; readonly identity: EventHistoryIdentity }
   | { readonly type: "context-blocks"; readonly identity: EventHistoryIdentity }
   | {
+      readonly type: "context-stamp-request";
+      readonly identity: EventHistoryIdentity;
+      readonly nowMs: number;
+    }
+  | {
       readonly type: "context-drop";
       readonly identity: EventHistoryIdentity;
       readonly turnId: string | null;

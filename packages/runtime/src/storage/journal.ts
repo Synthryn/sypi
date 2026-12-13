@@ -157,6 +157,8 @@ export interface OpenJournal extends Journal {
   readonly conversation: ConversationStore;
   readonly compaction: CompactionStore;
   readonly children: ChildWorkStore;
+  /** Notes a provider request now and returns the time of the session's previous one, if any. */
+  stampProviderRequest(identity: EventHistoryIdentity, nowMs: number): Promise<number | undefined>;
 }
 
 /** Private durable queue authority; ordinary conversation consumers need only OpenJournal. */
@@ -574,6 +576,8 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     deleteSession: (identity) => request({ type: "session-delete", identity }),
     readContextBlocks: (identity) => request({ type: "context-blocks", identity }),
     dropContext: (identity, turnId) => request({ type: "context-drop", identity, turnId }),
+    stampProviderRequest: async (identity, nowMs) =>
+      (await request({ type: "context-stamp-request", identity, nowMs })) ?? undefined,
     readForkLinks: () => request({ type: "conversation-fork-links" }),
     recordSessionHome: (identity, homeProfileId) =>
       request({ type: "session-home-record", identity, homeProfileId }),

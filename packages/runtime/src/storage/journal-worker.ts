@@ -9,7 +9,7 @@ import { applyCompactionCommand } from "./compaction.ts";
 import { applyGrantCommand } from "../permissions/grants.ts";
 import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
-import { dropContext, readContextBlocks } from "./session-context.ts";
+import { dropContext, readContextBlocks, stampProviderRequest } from "./session-context.ts";
 import { purgeSession } from "./session-purge.ts";
 import { findExisting, importConversation, readPackSource } from "./session-pack.ts";
 import { sqliteSessionSource } from "./session-search.ts";
@@ -373,6 +373,12 @@ async function startWorker(databasePath: string): Promise<void> {
             value = transaction(database, () =>
               dropContext(database, message.identity, message.turnId),
             );
+            break;
+          case "context-stamp-request":
+            value =
+              transaction(database, () =>
+                stampProviderRequest(database, message.identity, message.nowMs),
+              ) ?? null;
             break;
           case "conversation-fork-links":
             value = readForkLinks(database);

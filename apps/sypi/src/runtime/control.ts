@@ -109,13 +109,11 @@ export interface RuntimeControl extends AddressControl, ContextControl {
   context?(): Promise<ContextView | undefined>;
   /** Called whenever the runtime reports a change in the context readback. Returns the unsubscribe. */
   onContextChanged?(listener: () => void): () => void;
-  /**
-   * Compact the conversation before the next request (`instructions` steer the summary), or with
-   * `cancel` withdraw one not yet started. Resolves `ok` once the runtime has staged or withdrawn it.
-   */
+  /** Compact before the next request (`instructions` steer the summary; `method: "shake"` trims old tool results, no model call), or `cancel` one not yet started. */
   compact?(request: {
     readonly instructions?: string;
     readonly cancel?: boolean;
+    readonly method?: "shake";
   }): Promise<ControlResult>;
   /** Answer the compaction consent the runtime is waiting for. */
   decideCompaction?(choice: "once" | "decline"): Promise<ControlResult>;

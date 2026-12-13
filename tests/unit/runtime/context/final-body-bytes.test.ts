@@ -6,7 +6,7 @@ import {
 
 const run = (provider: string, grown: number) =>
   compactProviderRequest({
-    journal: {} as never,
+    journal: { stampProviderRequest: () => Promise.resolve(undefined) } as never,
     admitted: {
       admission: {
         profile: { profile: { sections: { context: { values: { maxRequestBytes: 5000 } } } } },

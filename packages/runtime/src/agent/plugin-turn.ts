@@ -739,6 +739,10 @@ export async function runPluginTurn(
             projected = await context.project(checkpoint);
             return projected;
           },
+          reproject: async () => {
+            projected = await context.reproject();
+            return projected;
+          },
           rebuild: async () => projected,
           summarize: async (body, effectId) => {
             const receipt = await journal.recordIntent(

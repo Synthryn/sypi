@@ -25,7 +25,11 @@ export async function handleContextRequest(
     return response(call, { context: contextControl.state(params["sessionId"]) });
   }
   if (call.method === "client.context.compact.request") {
-    const params = objectParamsWithOptional(call.params, ["sessionId"], ["instructions", "cancel"]);
+    const params = objectParamsWithOptional(
+      call.params,
+      ["sessionId"],
+      ["instructions", "cancel", "method"],
+    );
     const instructions = params?.["instructions"] ?? "";
     if (
       !params ||
@@ -35,13 +39,19 @@ export async function handleContextRequest(
       (params["cancel"] !== undefined && params["cancel"] !== true)
     )
       return rpcError(call, -32602, "invalid manual compaction request");
+    if (params["method"] !== undefined && params["method"] !== "shake")
+      return rpcError(call, -32602, 'invalid compaction method; the only valid value is "shake"');
     const profileId = openSessionProfile(ctx, params["sessionId"]);
     if (profileId === undefined) return rpcError(call, -32004, "session is not open");
     if (profileCatalog.loadProfile(profileId)?.status !== "available")
       return rpcError(call, -32602, "invalid manual compaction request");
     if (params["cancel"] === true)
       return response(call, { staged: contextControl.unstageManual(params["sessionId"]) });
-    contextControl.stageManual(params["sessionId"], instructions.trim());
+    contextControl.stageManual(
+      params["sessionId"],
+      instructions.trim(),
+      params["method"] === "shake" ? "shake" : undefined,
+    );
     return response(call, { staged: true });
   }
   if (call.method === "client.context.prune.request") {

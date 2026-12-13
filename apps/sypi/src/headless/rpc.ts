@@ -234,6 +234,7 @@ export function createRpc(
         await control.compact({
           ...(instructions === undefined ? {} : { instructions }),
           ...(message["cancel"] === true ? { cancel: true } : {}),
+          ...(message["method"] === "shake" ? { method: "shake" as const } : {}),
         }),
       );
     },

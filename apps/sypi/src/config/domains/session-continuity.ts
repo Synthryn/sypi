@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Behaviour", group: "Session commands", label });
 
@@ -19,6 +25,14 @@ const idleCompactTokens = intSetting({
   description:
     "Tokens of context at which an idle conversation is compacted. 0 compacts once the runtime reports the context at or above the profile's own compaction threshold. Needs context.idleCompactMinutes above 0.",
   ui: ui("Compact when idle at tokens (0 = profile threshold)"),
+});
+const idleCompactMethod = choiceSetting({
+  id: "context.idleCompactMethod",
+  default: "summary",
+  options: ["summary", "shake"] as const,
+  description:
+    "How an idle conversation is compacted. summary: the profile's usual compaction, which asks the model for a summary. shake: trim old tool results locally with no model call (the originals stay readable). Needs context.idleCompactMinutes above 0.",
+  ui: ui("Idle compaction method"),
 });
 const recapOnResume = boolSetting({
   id: "session.recapOnResume",
@@ -47,6 +61,7 @@ const recapTemplate = textSetting({
 export const CONTINUITY_SETTINGS = [
   idleCompactMinutes,
   idleCompactTokens,
+  idleCompactMethod,
   recapOnResume,
   recapAfterMinutes,
   recapTemplate,
@@ -55,6 +70,7 @@ export const CONTINUITY_SETTINGS = [
 export interface ContinuityConfig {
   readonly idleCompactMinutes: number;
   readonly idleCompactTokens: number;
+  readonly idleCompactMethod: "summary" | "shake";
   readonly recapOnResume: boolean;
   readonly recapAfterMinutes: number;
   readonly recapTemplate: string;
@@ -66,6 +82,7 @@ export function continuityConfig(
   return {
     idleCompactMinutes: get(idleCompactMinutes),
     idleCompactTokens: get(idleCompactTokens),
+    idleCompactMethod: get(idleCompactMethod),
     recapOnResume: get(recapOnResume),
     recapAfterMinutes: get(recapAfterMinutes),
     recapTemplate: get(recapTemplate),

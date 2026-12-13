@@ -20,6 +20,8 @@ export const droppedKey = (identity: EventHistoryIdentity): string => metaKey("d
 export const clearedKey = (identity: EventHistoryIdentity): string => metaKey("cleared", identity);
 export const summaryOffKey = (identity: EventHistoryIdentity): string =>
   metaKey("summary-off", identity);
+export const requestedAtKey = (identity: EventHistoryIdentity): string =>
+  metaKey("requested-at", identity);
 /** Most individually dropped records kept; past it the person clears instead. */
 const MAX_DROPPED = 512;
 /** The turn id a viewer sends to drop the compaction summary. */
@@ -39,6 +41,21 @@ const writeMeta = (database: DatabaseSync, key: string, value: string): void => 
     )
     .run(key, value);
 };
+
+/**
+ * Notes that `identity` sends a provider request at `nowMs` and returns when it last did, so a
+ * session reopened after a restart can still be told cold. Caller holds the writer transaction.
+ */
+export function stampProviderRequest(
+  database: DatabaseSync,
+  identity: EventHistoryIdentity,
+  nowMs: number,
+): number | undefined {
+  const key = requestedAtKey(identity);
+  const before = Number(readMeta(database, key));
+  writeMeta(database, key, String(nowMs));
+  return Number.isFinite(before) ? before : undefined;
+}
 
 /** The sequences dropped from `identity`'s context; empty when none were. */
 export function droppedContextSequences(

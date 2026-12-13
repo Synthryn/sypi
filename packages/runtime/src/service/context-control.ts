@@ -114,6 +114,14 @@ export function createContextControl(input: {
     dropped: (sessionId) => dropped.get(sessionId) ?? new Set(),
     observe: (sessionId, results) => void observed.set(sessionId, results),
     restorable,
+    drop: (sessionId, effectIds, restore = false) => {
+      const held = dropped.get(sessionId) ?? new Set<string>();
+      for (const effectId of effectIds) {
+        if (restore) held.delete(effectId);
+        else held.add(effectId);
+      }
+      dropped.set(sessionId, held);
+    },
   });
   bindCompactionHost(input.journal, {
     limits: (_provider, model, admitted) => {
@@ -167,8 +175,8 @@ export function createContextControl(input: {
   return {
     state: (sessionId: string) => states.get(sessionId) ?? null,
     /** Compact the session's conversation at its next request; one pending ask per session. */
-    stageManual(sessionId: string, instructions: string): void {
-      manual.set(sessionId, { instructions });
+    stageManual(sessionId: string, instructions: string, method?: "shake"): void {
+      manual.set(sessionId, method === undefined ? { instructions } : { instructions, method });
     },
     unstageManual: (sessionId: string): boolean => manual.delete(sessionId),
     /**

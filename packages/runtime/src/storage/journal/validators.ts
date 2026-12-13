@@ -160,6 +160,7 @@ const JOURNAL_REQUEST_TYPES = {
   "conversation-read-assistant-text": true,
   "context-blocks": true,
   "context-drop": true,
+  "context-stamp-request": true,
   "conversation-read-cut": true,
   "conversation-read-segments": true,
   "conversation-text-page": true,

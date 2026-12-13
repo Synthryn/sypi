@@ -14,6 +14,22 @@ describe("/compact", () => {
     }
   });
 
+  it("/compact shake stages the local shake, with any instructions after it", async () => {
+    const t = await mount();
+    try {
+      await t.run("session.compact", "shake");
+      await t.run("session.compact", "shake keep the API names");
+      await t.run("session.compact", "shaker");
+      expect(t.control.compactions).toEqual([
+        { method: "shake" },
+        { method: "shake", instructions: "keep the API names" },
+        { instructions: "shaker" },
+      ]);
+    } finally {
+      await t.close();
+    }
+  });
+
   it("withdraws a queued compaction from its button", async () => {
     const t = await mount();
     try {

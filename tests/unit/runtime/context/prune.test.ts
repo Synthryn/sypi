@@ -4,6 +4,7 @@ import {
   observe,
   plan,
   prunedRecords,
+  shakeSelection,
   standIn,
 } from "../../../../packages/runtime/src/context/prune.ts";
 import { createContextControl } from "../../../../packages/runtime/src/service/context-control.ts";
@@ -104,6 +105,7 @@ const bound = (dropped: string[], readable: string[]) => {
       dropped: () => new Set(dropped),
       observe: () => undefined,
       restorable: async () => new Set(readable),
+      drop: () => undefined,
     });
     return journal;
   });
@@ -332,4 +334,17 @@ it("decisions only grow as the conversation does, and with both settings off the
   );
   expect(off.records).toBe(later);
   expect(off.changed.size).toBe(0);
+});
+
+it("shake never selects the latest user turn's results or a tool call that has no result yet", async () => {
+  const records = [
+    user(),
+    result("a"),
+    ask([{ id: "open", name: "read", args: { path: "x" } }]),
+    user(),
+    result("b"),
+    ask([{ id: "pending", name: "read", args: { path: "y" } }]),
+  ];
+  const picked = await shakeSelection(await bound([], ["a", "b"]), "s", records, 0);
+  expect(picked.effectIds).toEqual(["a"]);
 });

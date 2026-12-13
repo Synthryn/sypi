@@ -2,7 +2,7 @@ import { configurePromptAdditions } from "../../../../packages/runtime/src/conte
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { eventFrame } from "../../../helpers/aws-event-stream.ts";
 import { parseContributorReadback } from "../../../../packages/runtime/src/usage/contributors.ts";
 import { object, result, notification } from "../../../helpers/service-provider-rpc.ts";
@@ -125,12 +125,13 @@ async function fixture(
     refuse?: { count: number; response: () => Response };
     toolFollowup?: boolean;
     seedHistory?: boolean | number;
+    note?: string;
   } = {},
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-acceptance-"));
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
-  writeFileSync(join(root, "workspace", "note.txt"), "Retained original output.");
+  writeFileSync(join(root, "workspace", "note.txt"), options.note ?? "Retained original output.");
   const family = options.family ?? "chat-completions";
   const requests: ControlObject[] = [];
   let sentinelCalls = 0;
@@ -1412,5 +1413,278 @@ it("an unrelated 400 refusal does not compact", async () => {
     expect(f.requests).toHaveLength(2);
   } finally {
     await f.close();
+  }
+});
+
+async function turnWithToolResult(f: Awaited<ReturnType<typeof fixture>>) {
+  const approvalPending = notification(f.control, "runtime.approval.pending");
+  const terminal = f.submit("Read note.txt and continue.");
+  await approvalPending;
+  const approval = (await f.peer.openWorkspace()).pendingApproval;
+  if (!approval) throw new Error("read approval missing");
+  await f.peer.decideApproval(approval, "allow-once");
+  expect((await terminal).params).toMatchObject({ status: "completed" });
+}
+
+it("/compact shake over the wire leaves out older tool results with no model call and keeps the newest turn", async () => {
+  const f = await fixture({
+    toolFollowup: true,
+    note: `Retained original output. ${"Bulky tool output line. ".repeat(400)}`,
+    settings: { warningThreshold: 100 },
+  });
+  try {
+    await turnWithToolResult(f);
+    expect(f.requests).toHaveLength(3);
+    expect(await f.peer.requestCompaction(f.sessionId, { method: "shake" })).toBe(true);
+    await f.peer.setContextSettings(f.profileId, { updates: { shakeTargetTokens: 0 } });
+    expect((await f.submit("Newest question stays whole.")).params).toMatchObject({
+      status: "completed",
+    });
+    // Exactly one more request: the turn itself. No summary request was made.
+    expect(f.requests).toHaveLength(4);
+    const sent = JSON.stringify(f.requests[3]);
+    expect(sent).not.toContain(customPrompt);
+    expect(sent).not.toContain("Retained original output.");
+    expect(sent).toContain("Newest question stays whole.");
+    expect(sent).toContain(older);
+  } finally {
+    await f.close();
+  }
+});
+
+it("a compaction request with an unknown method is refused with -32602 and stages nothing", async () => {
+  const f = await fixture({ settings: { warningThreshold: 100 } });
+  try {
+    const refused = await f.rpc(f.control, "client.context.compact.request", {
+      sessionId: f.sessionId,
+      method: "zip",
+    });
+    expect(refused).toMatchObject({ kind: "response", error: { code: -32602 } });
+    expect(JSON.stringify(refused)).toContain("shake");
+    await f.submit("Nothing was staged.");
+    expect(f.requests).toHaveLength(2);
+    expect(JSON.stringify(f.requests[1])).not.toContain(customPrompt);
+  } finally {
+    await f.close();
+  }
+});
+
+it("methodOrder tries shake first and falls through to the summary when shake saves nothing", async () => {
+  const f = await fixture({
+    settings: { compaction: "auto", methodOrder: "shake, summary", warningThreshold: 1 },
+  });
+  try {
+    expect((await f.submit("Newest stays verbatim.")).params).toMatchObject({
+      status: "completed",
+    });
+    // No tool result existed to leave out, so the summary ran.
+    expect(JSON.stringify(f.requests[1])).toContain(customPrompt);
+    expect(JSON.stringify(f.requests.at(-1))).toContain("A concise task handoff.");
+  } finally {
+    await f.close();
+  }
+});
+
+it("methodOrder summary then truncate falls back when the summary fails, like methodFallback", async () => {
+  const f = await fixture({
+    failSummary: true,
+    settings: { compaction: "auto", methodOrder: "summary, truncate" },
+  });
+  try {
+    expect((await f.submit("Newest stays verbatim.")).params).toMatchObject({
+      status: "completed",
+    });
+    expect(JSON.stringify(f.requests.at(-1))).toContain("omitted deterministically");
+    expect(JSON.stringify(f.requests.at(-1))).not.toContain(older);
+  } finally {
+    await f.close();
+  }
+});
+
+it("async compaction prepares the summary before the threshold and installs it without a second summary request", async () => {
+  const f = await fixture({
+    settings: { compaction: "auto", async: "on", warningThreshold: 100 },
+  });
+  try {
+    // The second request sits between 80% of the threshold and the threshold: it prepares, never blocks.
+    await f.peer.setContextSettings(f.profileId, { updates: { warningThreshold: 33 } });
+    expect((await f.submit("A short follow-up.")).params).toMatchObject({ status: "completed" });
+    await f.summarizing;
+    // The turn's own request and the prepared summary ran side by side.
+    expect(f.requests).toHaveLength(3);
+    expect(f.requests.filter((r) => JSON.stringify(r).includes(customPrompt))).toHaveLength(1);
+    // The next message crosses the threshold and takes the ready summary: no further summary request.
+    await f.peer.setContextSettings(f.profileId, { updates: { warningThreshold: 1 } });
+    expect((await f.submit("Now past the threshold.")).params).toMatchObject({
+      status: "completed",
+    });
+    expect(f.requests.filter((r) => JSON.stringify(r).includes(customPrompt))).toHaveLength(1);
+    expect(JSON.stringify(f.requests.at(-1))).toContain("A concise task handoff.");
+    expect(JSON.stringify(f.requests.at(-1))).not.toContain(older);
+  } finally {
+    await f.close();
+  }
+});
+
+it("async: a summary prepared for history that a compaction since replaced is discarded, not installed", async () => {
+  const f = await fixture({
+    settings: { compaction: "auto", async: "on", warningThreshold: 100 },
+  });
+  try {
+    await f.peer.setContextSettings(f.profileId, { updates: { warningThreshold: 33 } });
+    await f.submit("A short follow-up.");
+    await f.summarizing;
+    const summaries = () => f.requests.filter((r) => JSON.stringify(r).includes(customPrompt));
+    expect(summaries()).toHaveLength(1);
+    // A manual compaction installs a new checkpoint, so the prepared summary no longer has its parent.
+    expect(await f.peer.requestCompaction(f.sessionId, { instructions: "Replace it." })).toBe(true);
+    await f.submit("After the manual compaction.");
+    expect(summaries()).toHaveLength(2);
+    await f.peer.setContextSettings(f.profileId, { updates: { warningThreshold: 1 } });
+    await f.submit("Past the threshold again.");
+    // The stale prepared summary was discarded: the threshold summarized afresh.
+    expect(summaries()).toHaveLength(3);
+  } finally {
+    await f.close();
+  }
+});
+
+it("cold resume compacts only once the prompt cache window has passed, and only above its token floor", async () => {
+  const f = await fixture({
+    settings: {
+      compaction: "auto",
+      warningThreshold: 100,
+      coldResumeMinutes: 5,
+      coldResumeTokens: 1,
+    },
+  });
+  const summaries = () => f.requests.filter((r) => JSON.stringify(r).includes(customPrompt));
+  try {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await f.submit("Soon after the last request.");
+    expect(summaries()).toHaveLength(0);
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await f.peer.setContextSettings(f.profileId, { updates: { coldResumeTokens: 10_000_000 } });
+    await f.submit("Cold, but below the token floor.");
+    expect(summaries()).toHaveLength(0);
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await f.peer.setContextSettings(f.profileId, { updates: { coldResumeTokens: 1 } });
+    await f.submit("Cold and above the floor.");
+    expect(summaries()).toHaveLength(1);
+    expect(JSON.stringify(f.requests.at(-1))).toContain("A concise task handoff.");
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({ state: "committed" });
+  } finally {
+    vi.useRealTimers();
+    await f.close();
+  }
+});
+
+it("async off sends no summary request even with the context near the threshold", async () => {
+  const f = await fixture({
+    settings: { compaction: "auto", async: "off", warningThreshold: 33 },
+  });
+  try {
+    expect((await f.submit("A short follow-up.")).params).toMatchObject({ status: "completed" });
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests.filter((r) => JSON.stringify(r).includes(customPrompt))).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+});
+
+it("a shake that does not shrink the request is undone: the results stay in this and the next request", async () => {
+  // The note is shorter than the stand-in that would replace it, so shaking cannot save anything.
+  const f = await fixture({ toolFollowup: true, settings: { warningThreshold: 100 } });
+  try {
+    await turnWithToolResult(f);
+    expect(await f.peer.requestCompaction(f.sessionId, { method: "shake" })).toBe(true);
+    await f.peer.setContextSettings(f.profileId, { updates: { shakeTargetTokens: 0 } });
+    await f.submit("First question after the shake.");
+    expect(JSON.stringify(f.requests.at(-1))).toContain("Retained original output.");
+    await f.submit("Second question after the shake.");
+    expect(JSON.stringify(f.requests.at(-1))).toContain("Retained original output.");
+  } finally {
+    await f.close();
+  }
+});
+
+it("a chat reopened after a restart is cold only once the journal's last request is older than the window", async () => {
+  const f = await fixture({
+    settings: {
+      compaction: "auto",
+      warningThreshold: 100,
+      coldResumeMinutes: 5,
+      coldResumeTokens: 1,
+    },
+  });
+  const summaries = () => f.requests.filter((r) => JSON.stringify(r).includes(customPrompt));
+  try {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await f.client.close();
+    await f.control.close();
+    await f.application.close();
+    let sequence = 0;
+    const submitAfterRestart = async (text: string) => {
+      const app = await startPrivateRuntimeApplication({
+        stateDirectory: join(f.root, "state"),
+        workspaceDirectory: join(f.root, "workspace"),
+        provider: f.provider,
+      });
+      const connection = await connectPrivateLocalService({
+        clientInstanceId: "context-user",
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+      });
+      try {
+        const terminal = notification(connection, "runtime.session.terminal");
+        // Profile settings do not outlive the runtime in this fixture, so each start sets them again.
+        await createRemoteProfilePeer(connection).setContextSettings(f.profileId, {
+          updates: {
+            warningThreshold: 100,
+            summaryPrompt: customPrompt,
+            compaction: "auto",
+            coldResumeMinutes: 5,
+            coldResumeTokens: 1,
+          },
+        });
+        const current = object(
+          result(
+            parseRpcEnvelope(
+              await connection.sendFrame(
+                encodeRpcRequest("client.runtime.open", "reopen-open", {}),
+              ),
+            ),
+          ),
+        );
+        const admitted = result(
+          parseRpcEnvelope(
+            await connection.sendFrame(
+              encodeRpcRequest("client.session.submit", `reopen-${++sequence}`, {
+                sequenceId: `restarted-${sequence}`,
+                payload: { text },
+                selectionRevision: current["selectionRevision"],
+              }),
+            ),
+          ),
+        );
+        expect(admitted).toMatchObject({ status: "admitted" });
+        expect((await terminal).params).toMatchObject({ status: "completed" });
+      } finally {
+        await connection.close();
+        await app.close();
+      }
+    };
+    // Reopened within the window: the journal knows the last request was recent, so not cold.
+    vi.setSystemTime(Date.now() + 60_000);
+    await submitAfterRestart("Back after a minute.");
+    expect(summaries()).toHaveLength(0);
+    // Reopened after the window: cold, so it compacts before the threshold.
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await submitAfterRestart("Back after six minutes.");
+    expect(summaries()).toHaveLength(1);
+    expect(JSON.stringify(f.requests.at(-1))).toContain("A concise task handoff.");
+  } finally {
+    vi.useRealTimers();
+    rmSync(f.root, { recursive: true, force: true });
   }
 });
