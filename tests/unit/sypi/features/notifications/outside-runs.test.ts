@@ -41,6 +41,7 @@ function watching(settings: Record<string, Record<string, unknown>> = {}) {
   client.switchSession(SHOWN);
   watchEvents({ client, app, config, outside: queue.outside, send: (n) => void sent.push(n), now });
   return {
+    client,
     queue,
     sent,
     advance: (ms: number) => void (clock += ms),
@@ -148,6 +149,93 @@ describe("a run this window sent ending in a session it does not show", () => {
     source.follow(queue);
     expect(stops).toEqual(["message-0"]);
     expect(source.outside.get().ended).toEqual([]);
+  });
+});
+
+describe("returning to a session whose run ended while it was not shown", () => {
+  it("leaves the ending to the queue's one notice, while a run ending in the shown session still tells", () => {
+    const w = watching();
+    // Its runs arrive before the session is shown, as a switch brings them.
+    const client = createClientStore({ schedule: () => () => undefined });
+    const sent: Notice[] = [];
+    watchEvents({
+      client,
+      app: createAppStore({ themeId: "x", runtime: undefined }),
+      config: createStore<SypiConfig>(testConfig({})),
+      outside: w.queue.outside,
+      send: (n) => void sent.push(n),
+    });
+    client.push({ type: "session.opened", title: "t", sessionId: SHOWN, seq: 1 });
+    client.flush();
+    client.switchSession(SHOWN);
+    client.push(
+      { type: "session.opened", title: "t", sessionId: OTHER, seq: 2 },
+      { type: "run.started", runId: "r0", sessionId: OTHER, seq: 3 },
+      { type: "run.finished", runId: "r0", status: "failed", sessionId: OTHER, seq: 4 },
+    );
+    client.flush();
+    client.switchSession(OTHER);
+    // Control: a run that fails in the session now shown.
+    client.push(
+      { type: "run.started", runId: "r1", sessionId: OTHER, seq: 5 },
+      { type: "run.finished", runId: "r1", status: "failed", sessionId: OTHER, seq: 6 },
+    );
+    client.flush();
+    expect(sent.map((n) => [n.event, n.sessionId])).toEqual([["error", OTHER]]);
+  });
+
+  it("tells once of a run that ended while shown, when the queue's word comes after the window left", () => {
+    const w = watching();
+    w.read([row(0, "running")]);
+    w.client.switchSession(OTHER);
+    w.client.push(
+      { type: "session.opened", title: "t", sessionId: OTHER, seq: 2 },
+      { type: "run.started", runId: "message-0", sessionId: OTHER, seq: 3 },
+      { type: "run.finished", runId: "message-0", status: "failed", sessionId: OTHER, seq: 4 },
+    );
+    w.client.flush();
+    w.client.switchSession(SHOWN);
+    w.read([row(0, "failed")]);
+    // Control: a run of this window's that started while shown and fails after the window left.
+    w.read([row(1, "running")]);
+    w.client.switchSession(OTHER);
+    w.client.push({ type: "run.started", runId: "message-1", sessionId: OTHER, seq: 5 });
+    w.client.flush();
+    w.client.switchSession(SHOWN);
+    w.read([row(1, "failed")]);
+    expect(w.sent.map((n) => [n.event, n.sessionId])).toEqual([
+      ["error", OTHER],
+      ["error", OTHER],
+    ]);
+  });
+
+  it("stays quiet when the ending lands only after the window is back", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    const sent: Notice[] = [];
+    watchEvents({
+      client,
+      app: createAppStore({ themeId: "x", runtime: undefined }),
+      config: createStore<SypiConfig>(testConfig({})),
+      send: (n) => void sent.push(n),
+    });
+    client.push(
+      { type: "session.opened", title: "t", sessionId: OTHER, seq: 1 },
+      { type: "run.started", runId: "r0", sessionId: OTHER, seq: 2 },
+    );
+    client.flush();
+    client.switchSession(OTHER);
+    client.switchSession(SHOWN);
+    client.switchSession(OTHER);
+    client.push({ type: "run.finished", runId: "r0", status: "failed", sessionId: OTHER, seq: 3 });
+    client.flush();
+    expect(sent).toEqual([]);
+    // Control: a run that starts and fails while the window stays.
+    client.push(
+      { type: "run.started", runId: "r1", sessionId: OTHER, seq: 4 },
+      { type: "run.finished", runId: "r1", status: "failed", sessionId: OTHER, seq: 5 },
+    );
+    client.flush();
+    expect(sent.map((n) => [n.event, n.sessionId])).toEqual([["error", OTHER]]);
   });
 });
 

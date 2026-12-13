@@ -135,6 +135,8 @@ function watched(settings: Values = {}) {
     client.flush();
   };
   emit({ type: "session.opened", title: "t" });
+  // The window shows the session, as the adapter makes the first session it hears of the shown one.
+  client.switchSession("s");
   return { sent, emit, app, advance: (ms: number) => void (clock += ms) };
 }
 

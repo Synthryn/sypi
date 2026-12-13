@@ -27,8 +27,8 @@ export interface QueueView {
 
 /** A run this window sent that ended; its session may not be the one shown. */
 export interface EndedRun {
-  /** The queue row's id. */
-  readonly id: string;
+  /** The submission it ran, which the session's projection names the run by. */
+  readonly runId: string;
   readonly sessionId: string;
   /** Stopped by anything but this window: another window, a removal, the runtime shutting down. */
   readonly state: "completed" | "failed" | "stopped";
@@ -129,7 +129,8 @@ export function createQueueSource(
       const stop = `${row.scope.identity.sessionId}\n${row.scope.submissionId}`;
       if (state === undefined || (state === "stopped" && stopped.delete(stop))) continue;
       const sessionId = row.scope.identity.sessionId;
-      ended.push({ id, sessionId, state, ranMs: since === undefined ? 0 : now() - since });
+      const runId = row.scope.submissionId;
+      ended.push({ runId, sessionId, state, ranMs: since === undefined ? 0 : now() - since });
     }
     return ended;
   };

@@ -43,7 +43,12 @@ export interface WatchDeps {
  */
 export function watchEvents(deps: WatchDeps): () => void {
   const now = deps.now ?? Date.now;
-  const runs = new Map<string, { status: string; startedAt: number }>();
+  // One entry per run of the client store, which keeps every run it was told of. `told`: the
+  // window saw the ending while the run's session was shown, so the projection told it.
+  const runs = new Map<
+    string,
+    { status: string; startedAt: number; shown: boolean; left: boolean; told: boolean }
+  >();
   const approvals = new Set<string>();
   const asks = new Set<string>();
   const jobs = new Map<string, string>();
@@ -56,7 +61,13 @@ export function watchEvents(deps: WatchDeps): () => void {
   const seed = () => {
     const { entities } = deps.client.get();
     for (const run of Object.values(entities.runs)) {
-      runs.set(run.id, { status: run.status, startedAt: now() });
+      runs.set(run.id, {
+        status: run.status,
+        startedAt: now(),
+        shown: false,
+        left: false,
+        told: false,
+      });
     }
     for (const approval of Object.values(entities.approvals)) approvals.add(approval.id);
     for (const ask of Object.values(entities.asks)) asks.add(ask.id);
@@ -65,12 +76,22 @@ export function watchEvents(deps: WatchDeps): () => void {
   seed();
 
   const onClient = () => {
-    const { entities } = deps.client.get();
+    const { entities, activeSessionId } = deps.client.get();
     for (const run of Object.values(entities.runs)) {
       const before = runs.get(run.id);
-      if (before?.status === run.status) continue;
+      const here = run.sessionId === activeSessionId;
+      const shown = here || before?.shown === true;
+      // The window left the run's session while it ran: its ending is the queue's to tell, once,
+      // even when it lands after the window is back.
+      const left = before?.left === true || (!here && before?.shown === true);
+      if (before?.status === run.status && before.shown === shown && before.left === left) continue;
       const startedAt = before?.startedAt ?? now();
-      runs.set(run.id, { status: run.status, startedAt });
+      // A session being returned to brings its runs before it is shown: one that ended meanwhile
+      // is the queue's to tell, once.
+      const tells = before?.status !== run.status && here && !left;
+      const told = before?.told === true || (tells && run.status !== "running");
+      runs.set(run.id, { status: run.status, startedAt, shown, left, told });
+      if (!tells) continue;
       if (run.status === "failed") say("error", undefined, run.sessionId);
       else if (
         run.status === "done" &&
@@ -106,8 +127,10 @@ export function watchEvents(deps: WatchDeps): () => void {
   const onOutside = (latest: QueueOutside) => {
     const minMs = deps.config.get().notifications.minRunSeconds * 1000;
     for (const run of latest.ended) {
-      // The shown session's runs are told from its projection.
-      if (run.sessionId === deps.client.get().activeSessionId) continue;
+      // The shown session's runs are told from its projection, also when the queue's word of an
+      // ending it showed arrives after the window moved on.
+      if (runs.get(run.runId)?.told === true || run.sessionId === deps.client.get().activeSessionId)
+        continue;
       if (run.state === "failed") say("error", undefined, run.sessionId);
       else if (run.state === "stopped") say("runFinished", "stopped", run.sessionId);
       else if (run.ranMs >= minMs) say("runFinished", "finished", run.sessionId);
