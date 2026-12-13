@@ -10,6 +10,8 @@ export default defineConfig({
     // Timing budgets run alone (`test:perf`): under a parallel suite they measure the machine, not SyPi.
     exclude: ["tests/unit/sypi/**/*.perf.test.{ts,tsx}", "**/node_modules/**"],
     environment: "node",
+    // A runtime socket under the default macOS TMPDIR overflows the socket path limit.
+    globalSetup: ["scripts/short-temp.mjs"],
     // Tests write fake keys; the default macOS store would put them in the real keychain.
     env: { SYPI_CREDENTIAL_STORE: "file" },
     // A test must not drive the tmux or rex it happens to run in.

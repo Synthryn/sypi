@@ -4,17 +4,16 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { createShortTempRoot } from "./short-temp.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = realpathSync(join(SCRIPT_DIR, ".."));
@@ -778,21 +777,11 @@ async function main() {
     .devDependencies?.vitest;
   if (!pinnedVitestVersion || vitestPackage.version !== pinnedVitestVersion)
     fail("canonical root Vitest does not match the package.json pin");
-  // Leave room for fixture subdirectories and Darwin's 104-byte socket paths.
-  const systemTemp = realpathSync(tmpdir());
-  let tempBase = systemTemp;
   let tempDir;
   try {
-    if (Buffer.byteLength(join(systemTemp, "sypi-t-XXXXXX", "tmp")) > 40) {
-      tempBase = "/tmp";
-      tempBase = realpathSync(tempBase);
-    }
-    tempDir = mkdtempSync(join(tempBase, "sypi-t-"));
+    tempDir = createShortTempRoot();
   } catch (error) {
-    throw new Error(
-      `selected-test: cannot create private temporary storage at ${tempBase}; child temp paths must fit the 40-byte socket constraint; provide a writable canonical short TMPDIR or writable /tmp: ${error.message}`,
-      { cause: error },
-    );
+    throw new Error(`selected-test: ${error.message}`, { cause: error });
   }
   let primaryError;
   try {
