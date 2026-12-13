@@ -728,9 +728,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Replaces secrets in provider-bound requests with stable placeholders and restores them for tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d06ebd6d80a9c1c2786f3ffeda9026842ccac771/plugins/secrets",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1894c2d5560dd76646414909854b24b095dbfb11/plugins/secrets",
       "manifestSha256": "sha256:ff4ba013a8d9b9851607fa90c3ee362025c1a65d06a94f26a5f40ecc3586c9e1",
-      "artifactSha256": "sha256:b10fbd0628640ca74eeed5788bec68e44461a4651e40f7d5770a25479f3af96c"
+      "artifactSha256": "sha256:845747838dba0c54fa2c9597de09fbb847e9c7ecf64919546b51864879ea1d0d"
     },
     {
       "id": "computer",
