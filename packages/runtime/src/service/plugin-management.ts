@@ -8,6 +8,7 @@ import {
   approvalBinding,
   InstallReceiptStore,
   type ApprovalBinding,
+  type GraphRevision,
   type ReviewedArtifact,
 } from "../plugins/install-receipts.ts";
 import { isManifest, parseCachedManifest } from "../plugins/manifest-cache.ts";
@@ -61,6 +62,8 @@ export interface PluginManagementHost {
   /** Withdraw discovery, callbacks and observers; wait for unretained hosts to finish cleanup. */
   disable(origin: string, packageId: string): void | Promise<void>;
   enable(origin: string, packageId: string): Promise<void>;
+  /** Resolves once no automatic crash recovery is in flight. */
+  settleRecovery?(): Promise<void>;
   captureUpdate?(origin: string, packageId: string): readonly string[];
   prepareUpdate?(origin: string, packageId: string, targets: readonly string[]): Promise<void>;
   restoreUpdate?(): Promise<void>;
@@ -141,6 +144,21 @@ interface MigratedEnablement extends Enablement {
   profileMigration?: string;
 }
 const COMMAND_FIELDS = ["profileId", "origin", "packageId", "contributionId", "name"] as const;
+/**
+ * What a review disclosed: the installed packages, not the graph revision. Restarting a crashed
+ * host commits the same packages under a new revision, which must not void a pending review.
+ */
+function installedContent(graph: GraphRevision): string {
+  return JSON.stringify(
+    graph.packages
+      .map(({ review }) => [
+        review.manifest.identity.origin,
+        review.manifest.identity.id,
+        review.sha256,
+      ])
+      .toSorted((a, b) => (a.join("\0") < b.join("\0") ? -1 : 1)),
+  );
+}
 const LABEL = "Full user access — unsigned; managed permissions do not sandbox this package";
 
 /** Only the authenticated private-user route receives this owner, never model/plugin dispatch. */
@@ -510,6 +528,8 @@ export class PrivatePluginManagement {
       review,
       stagingDirectory: this.store.stagingDirectory,
     });
+    // A host mid-recovery has withdrawn its commands; review against the recovered registry.
+    await this.host.settleRecovery?.();
     const current = this.store.currentGraphRevisionForAdmission();
     const registry = this.registrySnapshot();
     const settings = this.settings();
@@ -581,7 +601,7 @@ export class PrivatePluginManagement {
       artifactPath,
       review,
       // Inspection can span another graph publication; retain the graph it actually described.
-      base: current.revision,
+      base: installedContent(current),
       registryBase: registry.identity,
       settingsBase: JSON.stringify(settings),
       profileId,
@@ -652,13 +672,15 @@ export class PrivatePluginManagement {
     let published = false;
     let migrationExecuted = false;
     try {
+      // A host mid-recovery has withdrawn its commands; compare against the recovered registry.
+      await this.host.settleRecovery?.();
       if (
         (selected.profileId !== undefined && selected.profileId !== profileId) ||
         (selected.requestContext && !(await selected.requestContext.isCurrent()))
       )
         throw new Error("profile request configuration changed; review again");
       const current = this.store.currentGraphRevisionForAdmission();
-      if (current.revision !== selected.base)
+      if (installedContent(current) !== selected.base)
         throw new Error("installed graph changed; review again");
       if (this.registrySnapshot().identity !== selected.registryBase)
         throw new Error("active plugin registry changed; review again");

@@ -127,6 +127,33 @@ it("reports JS memory and recent CPU for a running thread package and nothing fo
   });
 }, 30000);
 
+it("a restart that recommits the same packages keeps a pending review approvable", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, replacement }) => {
+    await management.approve(
+      "user",
+      (await management.review("user", artifactPath, sha256)).reviewId,
+    );
+    const next = replacement(undefined, undefined, "0.2.0");
+    const pending = await management.review("user", next.artifactPath, next.sha256);
+    const before = management.list().generation;
+    // A crash recovery re-activates the installed graph under a new revision.
+    await runtime.refresh();
+    expect(management.list().generation).not.toBe(before);
+    await management.approve("user", pending.reviewId);
+    expect(management.list().packages.map(({ binding }) => binding.sha256)).toContain(next.sha256);
+
+    const stale = await management.review("user", artifactPath, sha256);
+    const other = replacement("other-package");
+    await management.approve(
+      "user",
+      (await management.review("user", other.artifactPath, other.sha256)).reviewId,
+    );
+    await expect(management.approve("user", stale.reviewId)).rejects.toThrow(
+      "installed graph changed; review again",
+    );
+  });
+}, 30000);
+
 it("install review approval activates once and new admissions use the new generation", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
     expect(runtime.dispatcher.discover("profile")).toEqual([]);

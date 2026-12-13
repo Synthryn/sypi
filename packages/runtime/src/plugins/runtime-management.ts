@@ -32,6 +32,12 @@ export function createPluginManagement(
     retirementFailures,
   } = ctx;
   const { removing, updatePreparations, presentation, removal, retirements } = ctx;
+  // An automatic crash recovery holds activation briefly and retries when it finds it busy; a
+  // user's activation waits it out instead of failing as busy. The awaited promise clears
+  // `recovering` itself, so no exit event can start another one before the caller resumes.
+  const settleRecovery = async () => {
+    await ctx.state.recovering;
+  };
   const { retainedWriterPackages } = ctx;
   const { workspaceId, activate, attachRunning, migrationPath, migrationRefusal } = ctx;
   const { ready, replacesWriters } = supervisor;
@@ -341,7 +347,9 @@ export function createPluginManagement(
       );
       disableFailures.set(packageKey(origin, id), remaining);
     },
+    settleRecovery,
     async enable(origin, id) {
+      await settleRecovery();
       const release = generations.holdActivation();
       release();
       disabled.delete(packageKey(origin, id));
