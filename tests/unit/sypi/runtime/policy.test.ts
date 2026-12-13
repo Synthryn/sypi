@@ -220,22 +220,6 @@ it("sends one policy at a time, and the latest change once the one in flight set
   stop();
 });
 
-it("sends no sampling, tier or variant until one is set, and only what is set", () => {
-  expect(open().policy().modelRequest).toEqual({
-    sampling: {},
-    cacheRetention: "short",
-  });
-  const tuned = open(
-    '[models]\ntemperature = "0.7"\ntopK = 40\ntextVerbosity = "low"\nopenrouterVariant = "nitro"\ntierOpenai = "flex"',
-  ).policy();
-  expect(tuned.modelRequest).toEqual({
-    sampling: { temperature: 0.7, topK: 40, textVerbosity: "low" },
-    openrouterVariant: "nitro",
-    openaiTier: "flex",
-    cacheRetention: "short",
-  });
-});
-
 it("sends a tier chosen per model, and refuses a word that is no tier", () => {
   expect(
     open('[models.modelTiers]\n"gpt-5" = "priority"\n"claude-opus-5-5" = "fast"').policy()

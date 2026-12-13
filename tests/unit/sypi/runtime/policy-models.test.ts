@@ -33,6 +33,32 @@ it("sends the cache retention as chosen and nothing when it is off", () => {
   });
 });
 
+it("leaves connectionPrewarm out of the request when it is turned off", () => {
+  expect(open("[models]\nconnectionPrewarm = false").policy().modelRequest).toEqual({
+    sampling: {},
+    cacheRetention: "short",
+  });
+});
+
+it("sends no sampling, tier or variant until one is set, and only what is set", () => {
+  // connectionPrewarm is on by default since 8b51483cd, as cacheRetention is.
+  expect(open().policy().modelRequest).toEqual({
+    sampling: {},
+    cacheRetention: "short",
+    connectionPrewarm: true,
+  });
+  const tuned = open(
+    '[models]\ntemperature = "0.7"\ntopK = 40\ntextVerbosity = "low"\nopenrouterVariant = "nitro"\ntierOpenai = "flex"',
+  ).policy();
+  expect(tuned.modelRequest).toEqual({
+    sampling: { temperature: 0.7, topK: 40, textVerbosity: "low" },
+    openrouterVariant: "nitro",
+    openaiTier: "flex",
+    cacheRetention: "short",
+    connectionPrewarm: true,
+  });
+});
+
 it("sends chosen context windows and refuses one that is not a whole token count", () => {
   expect(
     open('[models.contextWindows]\n"claude-sonnet" = 1000000').policy().modelRequest.contextWindows,

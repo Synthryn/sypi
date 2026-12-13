@@ -102,6 +102,11 @@ test("a session warms its connection only while the setting is on, for its own o
   prewarmSession(ctx as never, held as never);
   expect(fetched).not.toHaveBeenCalled();
 
+  // Tuning the client sent with models.connectionPrewarm = false: the key is absent, so no request.
+  ctx.requestTuning = {};
+  prewarmSession(ctx as never, held as never);
+  expect(fetched).not.toHaveBeenCalled();
+
   ctx.requestTuning = { connectionPrewarm: true };
   prewarmSession(ctx as never, held as never);
   expect(fetched).toHaveBeenCalledTimes(1);
