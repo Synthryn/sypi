@@ -12,6 +12,7 @@ import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.
 
 /** The most servers one attach connects; each is a connection or a child process. */
 export const MAX_ACP_MCP_SERVERS = 16;
+const NOT_ATTACHED = "ACP session is not attached";
 
 /** The tools of a run: the folder's configured servers, with the ACP session's own servers in front of same-named ones. */
 export function selectWithAcp(
@@ -61,6 +62,9 @@ export async function handleAcpMcpRequest(
     await ctx.acpMcp.close(workspace.identity, sessionId, connectionId);
     return response(call, {});
   }
+  // A session this connection does not show answers like one this folder does not have.
+  if (ctx.windows.get(connectionId)?.session.identity.sessionId !== sessionId)
+    return rpcError(call, -32004, NOT_ATTACHED);
   const profileId = params["profileId"] as string;
   if (ctx.profileCatalog.loadProfile(profileId)?.status !== "available")
     return rpcError(call, -32004, "profile is unavailable");
@@ -89,37 +93,35 @@ export async function handleAcpMcpRequest(
       });
     }
   }
-  const folder = await ownersOf(ctx, workspace);
-  const windows = () =>
-    [...ctx.windows.values()].filter(
-      (window) =>
-        workspace === ctx.launchWorkspace || window.workspace?.identity === workspace.identity,
-    );
-  const services: McpClientServices = {
-    policy: () => ctx.mcpClient,
-    folders: async () => [workspace.directory, ...(await folder.addedRoots())],
-    dialog: (serverId, spec, signal) => {
-      const asked = windows().reduce(
-        (latest, window) => (window.generation > latest.generation ? window : latest),
-        { session: ctx.seed, generation: -1 },
-      ).session;
-      return askDialog({
-        broker: ctx.runTools.asks,
-        sink: (event) => appendEvent(asked, event, ctx.fanout),
-        identity: asked.identity,
-        origin: { id: serverId, origin: "mcp" },
-        spec,
-        signal,
-      });
-    },
-    rootsConsent: new Map(),
-  };
+  // Registered before the first await: a connection that closes while the folder's owners are
+  // built still aborts this attach.
   const controller = new AbortController();
   ctx.mcpConnectionRequests.set(
     connectionId,
     (ctx.mcpConnectionRequests.get(connectionId) ?? new Set()).add(controller),
   );
   try {
+    const folder = await ownersOf(ctx, workspace);
+    if (controller.signal.aborted) return rpcError(call, -32004, "the connection closed");
+    const services: McpClientServices = {
+      policy: () => ctx.mcpClient,
+      folders: async () => [workspace.directory, ...(await folder.addedRoots())],
+      dialog: (serverId, spec, signal) => {
+        // A question from the session's server appears in that session, as its launch approval does.
+        const asked =
+          [...ctx.sessions.values()].find((open) => open.identity.sessionId === sessionId) ??
+          ctx.seed;
+        return askDialog({
+          broker: ctx.runTools.asks,
+          sink: (event) => appendEvent(asked, event, ctx.fanout),
+          identity: asked.identity,
+          origin: { id: serverId, origin: "mcp" },
+          spec,
+          signal,
+        });
+      },
+      rootsConsent: new Map(),
+    };
     const opened = await ctx.acpMcp.open({
       folder: workspace.identity,
       sessionId,
@@ -143,7 +145,7 @@ export async function handleAcpMcpRequest(
         });
       },
     });
-    if (opened === undefined) return rpcError(call, -32004, "ACP session is not attached");
+    if (opened === undefined) return rpcError(call, -32004, NOT_ATTACHED);
     return response(call, { connected: opened.connected, failed: [...failed, ...opened.failed] });
   } finally {
     const owned = ctx.mcpConnectionRequests.get(connectionId);

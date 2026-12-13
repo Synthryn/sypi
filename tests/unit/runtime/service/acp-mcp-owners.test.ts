@@ -119,3 +119,62 @@ it("a stdio server the attach does not approve starts no process", async () => {
     expect(existsSync(started)).toBe(false);
   });
 }, 30_000);
+
+const created = async (shown: Window) =>
+  (
+    (await shown.rpc("client.session.create", { profileId: profileOf(shown) }))["session"] as {
+      id: string;
+    }
+  ).id;
+
+const answerOf = async (attempt: Promise<unknown>) =>
+  attempt.then(
+    () => "attached",
+    (error: Error) => error.message.replace(/"id":"[^"]*"/u, ""),
+  );
+
+it("a connection cannot attach servers to a session it does not show, and the answer does not tell whether the session exists", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, window }) => {
+      const a = await window("window-a", folders.b);
+      const b = await window("window-b", folders.b);
+      const shown = await created(b);
+      const foreign = await answerOf(attach(a, shown, fixture.endpoint));
+      const unknown = await answerOf(attach(a, "nobody-opened-this", fixture.endpoint));
+      expect(foreign).toMatch(/ACP session is not attached/);
+      expect(foreign).toBe(unknown);
+      expect(fixture.streams).toBe(0);
+      // The refused attaches left the real owner free to attach.
+      await attach(b, shown, fixture.endpoint);
+      expect(fixture.streams).toBe(1);
+      await b.rpc("client.acp.mcp.detach", { sessionId: shown });
+      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+it("a question from a session's server appears in that session, not in the newest window", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  const question = "asks for your workspace folders";
+  try {
+    await withFolders(async ({ folders, window }) => {
+      const b = await window("window-b", folders.b);
+      const shown = await created(b);
+      await attach(b, shown, fixture.endpoint);
+      const newest = await window("window-newest", folders.b);
+      const elsewhere = await created(newest);
+      fixture.request("roots/list").catch(() => undefined);
+      const asked = () =>
+        [...b.notices, ...newest.notices].filter((notice) => notice.includes(question));
+      await vi.waitFor(() => expect(asked().length).toBeGreaterThan(0));
+      expect(asked().every((notice) => notice.includes(shown))).toBe(true);
+      expect(asked().some((notice) => notice.includes(elsewhere))).toBe(false);
+      await b.rpc("client.acp.mcp.detach", { sessionId: shown });
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);

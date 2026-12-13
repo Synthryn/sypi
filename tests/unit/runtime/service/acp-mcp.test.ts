@@ -28,6 +28,13 @@ const attach = (
     servers: [{ type, name, url: endpoint, headers: [] }],
   });
 
+const created = async (shown: Window) =>
+  (
+    (await shown.rpc("client.session.create", { profileId: profileOf(shown) }))[
+      "session"
+    ] as ControlObject
+  )["id"] as string;
+
 /** The MCP tools the model was offered by the run `shown` makes. */
 async function offered(shown: Window, requests: string[]): Promise<string[]> {
   Object.assign(shown.opened, await shown.rpc("client.runtime.open"));
@@ -219,6 +226,7 @@ it("a command allowed for one ACP session is asked again for another session's s
     const first = await window("window-b1", folders.b);
     const second = await window("window-b2", folders.b);
     const server = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
+    const [one, two] = [await created(first), await created(second)];
     const launch = (shown: Window, sessionId: string) =>
       shown.rpc("client.acp.mcp.attach", {
         profileId: profileOf(shown),
@@ -244,14 +252,14 @@ it("a command allowed for one ACP session is asked again for another session's s
         highRiskConfirmed: false,
       });
     };
-    const attached = launch(first, "acp-one");
+    const attached = launch(first, one);
     await allowForSession(first);
     await expect(attached).resolves.toEqual({ connected: ["local"], failed: [] });
     // The grant is the first session's: the same command for the second session asks again.
-    const again = launch(second, "acp-two");
+    const again = launch(second, two);
     await allowForSession(second);
     await expect(again).resolves.toEqual({ connected: ["local"], failed: [] });
-    await first.rpc("client.acp.mcp.detach", { sessionId: "acp-one" });
-    await second.rpc("client.acp.mcp.detach", { sessionId: "acp-two" });
+    await first.rpc("client.acp.mcp.detach", { sessionId: one });
+    await second.rpc("client.acp.mcp.detach", { sessionId: two });
   });
 }, 60_000);
