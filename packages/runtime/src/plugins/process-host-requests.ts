@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { ObserverConnection } from "./hooks.ts";
 import type { ContributionRecord } from "./contribution-registry.ts";
@@ -117,11 +118,15 @@ export function observerConnection(
       host.input.ledger.releaseAllocation(host.input.instance.instanceId, `observer:${id}`),
   };
 }
+/** Holds one worker may have open at once; a plugin needing more is holding per task, not per need. */
+const MAX_HOLDS = 16;
 
-/** Answers one request the package made of the host: effects, configuration, contributions and event subscriptions. */
+/** Answers one request the package made of the host: effects, configuration, contributions, event subscriptions and keep-alive holds. */
 export async function answerHostRequest(host: HostCore, request: PluginHostRequest): Promise<void> {
   const control =
-    request.method === "host.effect.cancel" || request.method === "host.events.unsubscribe";
+    request.method === "host.effect.cancel" ||
+    request.method === "host.events.unsubscribe" ||
+    request.method === "host.keepAlive.release";
   const admitted = host.model.admitPeerRequest(request.id, control);
   try {
     if (!admitted) throw new EffectRefusal("limit-exceeded");
@@ -230,6 +235,20 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
         host.input.instance.instanceId,
         request.params.subscriptionId,
       );
+    } else if (request.method === "host.keepAlive") {
+      if (host.holds.size >= MAX_HOLDS) throw new EffectRefusal("limit-exceeded");
+      const holdId = randomUUID();
+      host.holds.add(holdId);
+      result = { instanceId: host.input.instance.instanceId, holdId };
+    } else if (request.method === "host.keepAlive.release") {
+      const status: "released" | "already-released" = host.holds.delete(request.params.holdId)
+        ? "released"
+        : "already-released";
+      result = {
+        instanceId: host.input.instance.instanceId,
+        holdId: request.params.holdId,
+        status,
+      };
     } else throw new EffectRefusal("unavailable");
     if (!host.failed) host.ops.write({ jsonrpc: "2.0", id: request.id, result }, request.method);
   } catch (error) {

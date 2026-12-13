@@ -77,6 +77,8 @@ export { clip, clipLine, isRecord, oneLine, plural } from "./text.ts";
 export type { PluginStateMigrationContext } from "../../protocol/src/schemas/plugin-manifest.ts";
 export type { HostRequest } from "./effects.ts";
 export { trackEffects } from "./effects.ts";
+export type { KeepAliveHold } from "./keep-alive.ts";
+export { keepAlive } from "./keep-alive.ts";
 export { checkHostFrame, hostFrameId, hostSender } from "./send.ts";
 export { hostJsonFault } from "../../protocol/src/plugin-host-codec.ts";
 export { confirmDialog, expectDialogValue, inputDialog, selectDialog } from "./dialogs.ts";

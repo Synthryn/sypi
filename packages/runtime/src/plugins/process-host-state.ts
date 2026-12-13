@@ -97,6 +97,8 @@ export class HostCore {
   fenced = false;
   /** Until the package has described its contributions an idle stop would cut its registration short. */
   registering = false;
+  /** Open `host.keepAlive` holds of this worker; a fresh worker starts with none, so a park, crash or restart clears them. */
+  readonly holds = new Set<string>();
   /** The host is stopping this worker for idleness: its new requests are refused so nothing outlives the stop. */
   parking = false;
   /** True when this launch woke a parked package: it must describe what was already reviewed. */

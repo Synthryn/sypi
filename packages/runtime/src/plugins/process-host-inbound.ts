@@ -79,6 +79,7 @@ export function receiveFrames(host: HostCore, bytes: Uint8Array): void {
           (frame.method === "host.configuration.read" ||
             frame.method.startsWith("host.effect.") ||
             frame.method.startsWith("host.events.") ||
+            frame.method.startsWith("host.keepAlive") ||
             frame.method.startsWith("host.contributions."))
         ) {
           void answerHostRequest(host, frame as PluginHostRequest).catch((error: unknown) =>

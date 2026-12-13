@@ -380,9 +380,9 @@ export class ProcessPluginHost {
   private idleMs(): number {
     return (this.input.idle?.minutes() ?? 0) * 60_000;
   }
-  /** The service's reasons to keep the worker up: loops, open panels, crash recovery. */
+  /** The service's reasons to keep the worker up (loops, open panels, crash recovery) and the package's own holds. */
   private parkBlocked(): boolean {
-    return this.input.idle?.held() ?? false;
+    return this.core.holds.size > 0 || (this.input.idle?.held() ?? false);
   }
   /** New work: the next deadline check must not wait out a quiet interval. */
   private wake(): void {
