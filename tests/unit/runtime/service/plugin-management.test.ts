@@ -24,7 +24,6 @@ import {
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-projection.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import { PLUGIN_HOST_MODEL_CAPACITY } from "../../../../packages/runtime/src/plugins/host-reservations.ts";
 
 it("three sequential installs and repeated enable save refreshes retire drained hosts within capacity", async () => {
   await managedFixture(
@@ -72,39 +71,31 @@ it("three sequential installs and repeated enable save refreshes retire drained 
   );
 }, 15000);
 
-it("profile host capacity refuses a package past the limit without replacing the selected graph", async () => {
+it("runs every enabled plugin when a profile enables more than the former limit of 64", async () => {
   await managedFixture(
     async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
       const profile = profiles[0];
       if (!profile) throw new Error("profile missing");
       profiles.splice(1);
-      for (const packageId of [
-        "managed",
-        ...Array.from(
-          { length: PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile - 1 },
-          (_, index) => `fill${index}`,
-        ),
-      ]) {
-        if (packageId !== "managed")
-          profile.packages.push({ origin: "fixture", packageId, enabled: true });
+      // One past the former per-profile limit; a refresh then also needs twice that many hosts.
+      const packageIds = ["managed", ...Array.from({ length: 64 }, (_, index) => `fill${index}`)];
+      for (const packageId of packageIds) {
         const artifact =
           packageId === "managed" ? { artifactPath, sha256 } : replacement(packageId);
         const review = await management.review("user", artifact.artifactPath, artifact.sha256);
         await management.approve("user", review.reviewId, profile.profileId);
       }
-      const generation = runtime.generations.current().graph.revision;
-      profile.packages.push({ origin: "fixture", packageId: "extra", enabled: true });
-      const artifact = replacement("extra");
-      const review = await management.review("user", artifact.artifactPath, artifact.sha256);
-      await expect(management.approve("user", review.reviewId, profile.profileId)).rejects.toThrow(
-        `Plugin limit reached: ${PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile + 1} enabled for this profile (max ${PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile})`,
+      profile.packages.push(
+        ...packageIds
+          .slice(1)
+          .map((packageId) => ({ origin: "fixture", packageId, enabled: true })),
       );
-      expect(runtime.generations.current().graph.revision).toBe(generation);
-      expect(
-        runtime.dispatcher
-          .discover("profile")
-          .filter(({ descriptor }) => descriptor.kind === "command"),
-      ).toHaveLength(PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile);
+      await runtime.refresh();
+      const commands = runtime.dispatcher
+        .discover("profile")
+        .filter(({ descriptor }) => descriptor.kind === "command");
+      expect(commands).toHaveLength(65);
+      expect(new Set(commands.map((record) => record.package.id))).toEqual(new Set(packageIds));
     },
   );
 }, 90000);

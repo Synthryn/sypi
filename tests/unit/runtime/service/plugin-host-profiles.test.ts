@@ -15,7 +15,6 @@ import {
   type AuthoritySnapshot,
 } from "../../../../packages/runtime/src/permissions/grants.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
-import { PLUGIN_HOST_MODEL_CAPACITY } from "../../../../packages/runtime/src/plugins/host-reservations.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
 const commands = (
@@ -91,6 +90,8 @@ it("a finished command holds no generation lease until its deadline", async () =
 
 /** Ten times the slowest retire measured under load (about 2 s); reaching it means a host never retired. */
 const RETIRE_DEADLINE_MS = 20_000;
+// Enough profile hops that one leaked host per hop would pile up well past a single host.
+const HOPS = 130;
 
 /** Waits for the switch to start its host, then for every earlier host's process to finish retiring. */
 async function retirePrevious(
@@ -162,8 +163,8 @@ it("new sessions keep one host per package and the plugin approvals of their pro
       await peer.approvePlugin((await peer.reviewPlugin(artifactPath, sha256)).reviewId);
       const instances = () => started.mock.calls[0]?.[0].ledger.snapshot().instances;
       expect(instances()).toBe(1);
-      // Each new session is a profile; hosting every one of them would pass the instance capacity.
-      for (let index = 0; index < PLUGIN_HOST_MODEL_CAPACITY.instances + 2; index++) {
+      // Each new session is a profile; every hop retires the previous profile's host.
+      for (let index = 0; index < HOPS; index++) {
         const copied = (await call("client.profile.copy", {
           profileId: current,
           displayName: `session ${index}`,
@@ -175,7 +176,7 @@ it("new sessions keep one host per package and the plugin approvals of their pro
         await retirePrevious(started, before);
         expect(instances()).toBe(1);
       }
-      expect(started.mock.calls.length).toBeGreaterThan(PLUGIN_HOST_MODEL_CAPACITY.instances);
+      expect(started.mock.calls.length).toBeGreaterThan(HOPS);
       // The session at the end of the chain of copies can still use what the install approved.
       const approved = (profileId: string) => {
         const database = new DatabaseSync(join(stateDirectory, "journal.sqlite"), {

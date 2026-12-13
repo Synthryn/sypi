@@ -119,7 +119,7 @@ it("an invocation may carry a long deadline but never more than the host maximum
 });
 
 it("plugin host lifecycle retains reservations until owned retirement is proven", () => {
-  const ledger = new PluginHostReservationModel({ ...PLUGIN_HOST_MODEL_CAPACITY, instances: 1 });
+  const ledger = new PluginHostReservationModel();
   const model = active(ledger);
   const call = invoke(model);
   model.markSent(call.id, 4);
@@ -128,9 +128,6 @@ it("plugin host lifecycle retains reservations until owned retirement is proven"
   expect(model.phase).toBe("cleanup-incomplete");
   expect(model.outcome("invocation")).toBe("unknown");
   expect(ledger.snapshot().instances).toBe(1);
-  expect(() => starting(ledger, { ...instance, instanceId: "other" })).toThrow(
-    "instance capacity unavailable",
-  );
   expect(() => model.retireModel({ ...receipt, ownedTreeReconciled: false })).toThrow(
     "model retirement incomplete",
   );
@@ -352,19 +349,27 @@ it("host control deadlines and reservation failure preserve unknown ownership", 
   expect(crowded.phase).toBe("cleanup-incomplete");
 });
 
+it("host reservations do not cap how many plugins run, for one profile or overall", () => {
+  const ledger = new PluginHostReservationModel();
+  // Past the former 64-per-profile and 128-overall caps, with a refresh's candidate beside each.
+  const ids = Array.from({ length: 300 }, (_, index) => `instance-${index}`);
+  for (const instanceId of ids) ledger.reserve({ ...instance, instanceId });
+  ledger.reserve({ ...instance, instanceId: "elsewhere", profileId: "other-profile" });
+  expect(ledger.snapshot().instances).toBe(301);
+  expect(() => ledger.reserve({ ...instance, instanceId: "instance-0" })).toThrow(
+    "invalid or duplicate instance",
+  );
+});
+
 it("host aggregate reservations charge retained buffers and full replacement copies", () => {
   const ledger = new PluginHostReservationModel({
     ...PLUGIN_HOST_MODEL_CAPACITY,
-    instances: 2,
     observers: 1,
     cacheBytes: 100,
     cacheBytesPerAllocation: 100,
   });
   ledger.reserve(instance);
   ledger.reserve({ ...instance, instanceId: "other", profileId: "other-profile" });
-  expect(() =>
-    ledger.reserve({ ...instance, instanceId: "third", profileId: "third-profile" }),
-  ).toThrow("instance capacity unavailable");
   ledger.allocate("instance", "observer", "observer", 10);
   expect(() => ledger.allocate("other", "observer-two", "observer", 1)).toThrow(
     "resource capacity unavailable",
@@ -386,7 +391,6 @@ it("host aggregate reservations charge retained buffers and full replacement cop
   );
   const staged = new PluginHostReservationModel({
     ...PLUGIN_HOST_MODEL_CAPACITY,
-    instances: 0,
     stagedRecords: 1,
   });
   staged.stageDemand(instance);

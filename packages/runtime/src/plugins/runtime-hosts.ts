@@ -193,22 +193,16 @@ export function createHostSupervisor(
       throw error;
     }
     // Process supervision is unused until an installed graph needs readiness.
-    const [
-      { ProcessPluginHost },
-      { PluginHostReservationModel, PluginLimitError, PLUGIN_HOST_MODEL_CAPACITY },
-      { threadPlacement },
-    ] = await Promise.all([
-      import("./process-host.ts"),
-      import("./host-reservations.ts"),
-      import("./thread-placement.ts"),
-    ]);
+    const [{ ProcessPluginHost }, { PluginHostReservationModel }, { threadPlacement }] =
+      await Promise.all([
+        import("./process-host.ts"),
+        import("./host-reservations.ts"),
+        import("./thread-placement.ts"),
+      ]);
     // Each Node plugin runs in a thread of the runtime; any other entry keeps a process of its own.
     const placement = threadPlacement();
     // Candidate readiness overlaps the selected graph; cleanup retains its real reservations.
-    ctx.state.ledger ??= new PluginHostReservationModel({
-      ...PLUGIN_HOST_MODEL_CAPACITY,
-      instancesPerProfile: PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile * 2,
-    });
+    ctx.state.ledger ??= new PluginHostReservationModel();
     await settleDrainedRetirements();
     resources.signal.throwIfAborted();
     const live = generations.selectedSnapshot();
@@ -309,13 +303,6 @@ export function createHostSupervisor(
                   : [binding];
               }),
           );
-    const profileCounts = new Map<string, number>();
-    for (const { instance } of bindings) {
-      const count = (profileCounts.get(instance.profileId) ?? 0) + 1;
-      if (count > PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile)
-        throw new PluginLimitError(count, PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile);
-      profileCounts.set(instance.profileId, count);
-    }
     generations.prepare(graph, bindings, restoring);
     if (!restoring) registry.prepare(graph.revision);
     const created = new Set<string>();

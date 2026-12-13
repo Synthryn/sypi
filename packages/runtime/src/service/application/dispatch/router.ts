@@ -1,4 +1,3 @@
-import { PluginLimitError } from "../../../plugins/host-reservations.ts";
 import { McpHttpConnectionError } from "../../../mcp/http-transport-shared.ts";
 import {
   parseRpcEnvelope,
@@ -281,7 +280,7 @@ export async function dispatchCore(
     return rpcError(call, -32601, "method not found");
   } catch (error) {
     if (error instanceof McpHttpConnectionError) return rpcError(call, -32010, error.message);
-    if (error instanceof SavedPluginReconciliationError || error instanceof PluginLimitError)
+    if (error instanceof SavedPluginReconciliationError)
       return rpcError(call, -32010, error.message);
     return rpcError(
       call,

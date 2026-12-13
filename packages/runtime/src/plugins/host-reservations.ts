@@ -5,8 +5,6 @@ import type { PluginHostPhase } from "./host-state.ts";
 type Resource = "protocol" | "observer" | "cache" | "diagnostic" | "staged";
 
 interface PluginHostCapacity {
-  readonly instances: number;
-  readonly instancesPerProfile: number;
   readonly drainingPerPackageProfile: number;
   readonly protocolBytes: number;
   readonly protocolBytesPerInstance: number;
@@ -23,12 +21,9 @@ interface PluginHostCapacity {
   readonly stagedBytesPerAllocation: number;
 }
 
-// Finite draft model policy, not machine capacity or a deployment default. A profile may enable 64
-// packages, and a refresh runs the candidate graph beside the selected one, so `instances` is twice
-// the per-profile cap; every aggregate below scales with it (four times the former 32-instance sizes).
+// Finite draft model policy, not machine capacity or a deployment default. The number of enabled
+// plugins is not capped: these bound the bytes and entries the hosts hold, not how many run.
 export const PLUGIN_HOST_MODEL_CAPACITY: PluginHostCapacity = Object.freeze({
-  instances: 128,
-  instancesPerProfile: 64,
   drainingPerPackageProfile: 2,
   protocolBytes: 8_388_608,
   protocolBytesPerInstance: 262_144,
@@ -64,13 +59,6 @@ interface Allocation {
   readonly instanceId: string;
   readonly resource: Resource;
   readonly bytes: number;
-}
-
-/** More plugins enabled for one profile than the host runs; the message is meant for the person. */
-export class PluginLimitError extends Error {
-  constructor(enabled: number, max: number) {
-    super(`Plugin limit reached: ${enabled} enabled for this profile (max ${max})`);
-  }
 }
 
 export function refuse(message: string): never {
@@ -112,13 +100,6 @@ export class PluginHostReservationModel {
   reserve(instance: PluginHostInstance): void {
     if (!isPluginHostInstance(instance) || this.reservations.has(instance.instanceId))
       refuse("invalid or duplicate instance");
-    if (
-      this.reservations.size >= this.capacity.instances ||
-      [...this.reservations.values()].filter(
-        (item) => item.instance.profileId === instance.profileId,
-      ).length >= this.capacity.instancesPerProfile
-    )
-      refuse("instance capacity unavailable");
     this.reservations.set(instance.instanceId, {
       instance: structuredClone(instance),
       phase: "starting",
