@@ -302,3 +302,35 @@ it("the shared selected generation refuses changes while copies stay writable", 
   (copy.graph as { revision: string }).revision = "copy";
   expect(registry.selectedSnapshot()?.graph.revision).toBe("one");
 });
+
+it("leases share one frozen generation instead of holding a copy each", () => {
+  const registry = new PluginGenerationRegistry();
+  const graph = { revision: "one", packages: [] };
+  registry.commit(graph, [], () => graph);
+  const writer = registry.acquire("one", "state-writer", "host", "/state");
+  const work = registry.acquire("one", "invocation");
+  expect(writer.generation).toBe(work.generation);
+  expect(writer.generation).toBe(registry.selectedSnapshot());
+  expect(Reflect.set(work.generation.graph, "revision", "forged")).toBe(false);
+  expect(Reflect.set(work.generation, "bindings", [])).toBe(false);
+  expect(registry.current().graph.revision).toBe("one");
+  writer.release();
+  work.release();
+});
+
+it("leases on a prepared generation share one frozen copy the registry never sees changed", () => {
+  const registry = new PluginGenerationRegistry();
+  const selected = { revision: "selected", packages: [] };
+  registry.commit(selected, [], () => selected);
+  const candidate = { revision: "candidate", packages: [] };
+  registry.prepare(candidate, []);
+  const first = registry.acquire("candidate", "state-writer", "host one", "/one");
+  const second = registry.acquire("candidate", "state-writer", "host two", "/two");
+  expect(first.generation).toBe(second.generation);
+  expect(Reflect.set(first.generation.graph, "revision", "forged")).toBe(false);
+  expect(second.generation.graph.revision).toBe("candidate");
+  registry.commit(candidate, [], () => candidate);
+  expect(registry.current().graph.revision).toBe("candidate");
+  first.release();
+  second.release();
+});

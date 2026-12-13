@@ -108,6 +108,15 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+/** A prepared generation is still replaced while it is frozen into; leases see a frozen copy of it, made once. */
+const preparedViews = new WeakMap<PluginGeneration, PluginGeneration>();
+function frozenView(snapshot: PluginGeneration): PluginGeneration {
+  if (Object.isFrozen(snapshot)) return snapshot;
+  let view = preparedViews.get(snapshot);
+  if (!view) preparedViews.set(snapshot, (view = deepFreeze(structuredClone(snapshot))));
+  return view;
+}
+
 /** Runtime-owned graph selections. Retirement is explicit; zero references alone never unload code. */
 export class PluginGenerationRegistry {
   private readonly entries = new Map<string, Entry>();
@@ -432,8 +441,13 @@ export class PluginGenerationRegistry {
     entry.leases.set(id, { owner, purpose, stateIdentity, since: Date.now() });
     entry.references.set(purpose, (entry.references.get(purpose) ?? 0) + 1);
     let released = false;
+    // Leases share one frozen generation instead of a copy each: a host's lifetime writer lease
+    // never reads it, and 40 copies of a 40-package graph were most of the runtime's live heap.
+    const snapshot = entry.snapshot;
     return {
-      generation: structuredClone(entry.snapshot),
+      get generation() {
+        return frozenView(snapshot);
+      },
       purpose,
       id,
       release: () => {
