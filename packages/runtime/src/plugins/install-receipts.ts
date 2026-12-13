@@ -72,6 +72,8 @@ interface State {
   transactions: Transaction[];
 }
 const LIMIT = 16 * 1024 * 1024;
+/** Twice the coarsest timestamp a receipt file system keeps (HFS+ and ext3: one second). */
+const RACY_NS = 2_000_000_000n;
 const INITIAL: GraphRevision = { revision: "initial", packages: [] };
 
 /** Trusted runtime-only ownership; never expose approve to plugins or model tools. */
@@ -101,31 +103,54 @@ export class InstallReceiptStore {
       "plugin-packages",
     );
   }
-  /** The state that last validated and the file stamp it came from (see `stamp`). */
-  private validated: { readonly stamp: string; readonly state: State } | undefined;
   /**
-   * Identity of the file and its directory as they stand. Any rewrite, truncate, chmod, chown or
-   * link changes the file's ctime (utimes cannot set it); the inode also catches a rename-in where
-   * ctime is coarse (HFS+ keeps seconds). The directory contributes only what the private read
-   * checks, since its lock file churns its times. An equal stamp means the full private read would
+   * The state that last validated, the file stamp it came from (see `stamp`) and, for a state read
+   * from disk, the digest of its text: a stamp too recent to trust still skips the parse when the
+   * bytes are unchanged.
+   */
+  private validated:
+    | {
+        readonly stamp: string;
+        readonly trusted: boolean;
+        readonly digest?: string;
+        readonly state: State;
+      }
+    | undefined;
+  /**
+   * Identity of the file and its directory as they stand. Times are coarse on some filesystems
+   * (Linux stamps from a jiffy clock; HFS+ keeps seconds), so a rewrite or chmod can leave ctime
+   * unchanged: size, mode and owner catch those, the inode catches a rename-in, and a file changed
+   * within `RACY_NS` of the read is never trusted, since a same-size rewrite in its tick would look
+   * identical. ctime covers mtime. The directory contributes only what the private read checks,
+   * since its lock file churns its times. An equal trusted stamp means the full private read would
    * see the same validated bytes, so a list costs two lstats instead of reading the whole file.
    */
-  private stamp(): string | undefined {
+  private stamp(): { readonly key: string; readonly racy: boolean } | undefined {
     const file = lstatSync(this.path, { bigint: true, throwIfNoEntry: false });
     if (!file) return undefined;
     const directory = lstatSync(dirname(this.path), { bigint: true });
-    return `${file.dev}:${file.ino}:${file.ctimeNs}/${directory.dev}:${directory.ino}:${directory.mode}:${directory.uid}`;
+    return {
+      key: `${file.dev}:${file.ino}:${file.size}:${file.mode}:${file.uid}:${file.ctimeNs}/${directory.dev}:${directory.ino}:${directory.mode}:${directory.uid}`,
+      racy: BigInt(Date.now()) * 1_000_000n - file.ctimeNs < RACY_NS,
+    };
   }
   /** The validated state; callers treat it as read-only (`update` works on a copy). */
   private read(): State {
     const stamp = this.stamp();
-    if (stamp !== undefined && this.validated?.stamp === stamp) return this.validated.state;
+    const known = this.validated;
+    if (stamp !== undefined && known?.trusted && known.stamp === stamp.key) return known.state;
     const text = readPrivateUtf8(this.path, LIMIT);
     if (text === undefined) return { version: 1, active: INITIAL, approvals: {}, transactions: [] };
+    const digest = createHash("sha256").update(text).digest("base64");
+    const state = known?.digest === digest ? known.state : this.parse(text);
+    // Stamped before the read: a write landing in between only forces one more full read.
+    this.validated =
+      stamp === undefined ? undefined : { stamp: stamp.key, trusted: !stamp.racy, digest, state };
+    return state;
+  }
+  private parse(text: string): State {
     const state: unknown = JSON.parse(text);
     if (!isState(state, this.stagingDirectory)) throw new Error("invalid installation receipts");
-    // Stamped before the read: a write landing in between only forces one more full read.
-    this.validated = stamp === undefined ? undefined : { stamp, state };
     return state;
   }
   private update<T>(action: (state: State) => T, published?: (result: T) => void): T {
@@ -134,8 +159,12 @@ export class InstallReceiptStore {
       const result = action(state);
       writePrivateJsonAtomic(this.path, state, LIMIT, () => {
         // Remember our own write so the next read skips rereading and revalidating it.
+        // Trusted even while racy: the publish renamed a new inode in, and only this store writes
+        // the file (the runtime's socket lock), so a later change still differs in inode or size,
+        // mode or owner unless it rewrote our bytes in place within one clock tick.
         const stamp = this.stamp();
-        this.validated = stamp === undefined ? undefined : { stamp, state };
+        this.validated =
+          stamp === undefined ? undefined : { stamp: stamp.key, trusted: true, state };
         published?.(result);
       });
       return result;

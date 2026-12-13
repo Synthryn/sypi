@@ -366,6 +366,13 @@ it("installed memory tools traverse application consent, isolate profiles and re
     };
     let failed: unknown;
     const repairs: string[] = [];
+    // A registry plus panel past one frame is announced stale, not repaired; the client re-reads
+    // the paged snapshot under the same subscription and hands it to the listener.
+    let stale = 0;
+    const heard = client.onFrame((frame) => {
+      if (new TextDecoder().decode(frame).includes('"method":"runtime.contributions.stale"'))
+        stale++;
+    });
     const reread = async () => {
       try {
         shows(await plugins.contributionSnapshot("memory-panel"));
@@ -377,8 +384,6 @@ it("installed memory tools traverse application consent, isolate profiles and re
     const unsubscribe = await plugins.subscribeContributions(
       { attachmentId: "memory-panel", identity: replay.projection.identity, afterCursor: "0" },
       shows,
-      // A registry plus panel past one frame arrives as a repair, not a replacement; the client
-      // then reads the paged snapshot, as the app does.
       (error) => {
         repairs.push(String(error));
         void reread();
@@ -403,7 +408,8 @@ it("installed memory tools traverse application consent, isolate profiles and re
       ).toMatchObject({ status: "admitted" });
       await panel;
       if (failed) throw failed;
-      expect(repairs).toContain("Error: contribution subscription requires repair");
+      expect(stale).toBeGreaterThan(0);
+      expect(repairs).toEqual([]);
       expect(await invoked.mock.results.at(-1)?.value.completed).toMatchObject({
         status: "completed",
       });
@@ -492,6 +498,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
       });
     } finally {
       invoked.mockRestore();
+      heard();
       await unsubscribe();
     }
     await peer.selectProfile("a");
