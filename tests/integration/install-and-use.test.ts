@@ -65,16 +65,19 @@ it("core metadata names optional packages but ships none of their implementation
   expect(catalog.packages.length).toBeGreaterThan(0);
   for (const name of names) expect(Object.keys(root.dependencies)).not.toContain(name);
   for (const entry of catalog.packages) {
-    expect(Object.keys(entry).toSorted()).toEqual([
-      "artifactSha256",
-      "description",
-      "id",
-      "manifestSha256",
-      "origin",
-      "provenance",
-      "source",
-      "version",
-    ]);
+    expect(Object.keys(entry).toSorted()).toEqual(
+      [
+        "artifactSha256",
+        "description",
+        "id",
+        "manifestSha256",
+        "origin",
+        "provenance",
+        "source",
+        "version",
+        ...(entry.id === "subagents" ? ["delegation"] : []),
+      ].toSorted(),
+    );
   }
 });
 

@@ -37,7 +37,7 @@ import {
 import { promptControl } from "./prompts.ts";
 import { createResync } from "./resync.ts";
 import { readToolsFirst } from "./tool-reads.ts";
-import { createPluginConsent } from "./plugin-consent.ts";
+import { createPluginConsent, delegationPackage } from "./plugin-consent.ts";
 import { pluginOpenFeed } from "./open-file.ts";
 import { routeNotices } from "./notice-routes.ts";
 import { wireExtensions } from "./extensions-wire.ts";
@@ -92,9 +92,7 @@ export async function connectRuntime(
       sessionId: () => session.snapshot?.projection.identity.sessionId ?? "",
       changed: () => session.snapshot !== undefined && feed(session.snapshot),
       autoApprove: extensions?.autoApprove,
-      delegationPin: extensions?.checkout?.catalog.packages.find(
-        ({ id, provenance }) => id === "subagents" && provenance === "official",
-      ),
+      delegationPin: delegationPackage(extensions?.checkout?.catalog.packages),
     });
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
     let pending: PrivateRuntimeApproval | undefined;

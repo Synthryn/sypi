@@ -36,8 +36,14 @@ const DELEGATION_TOOLS: Record<string, true> = {
   "agent-collect": true,
 };
 
+/** The official catalog package that declares itself the delegation package, if any. */
+export const delegationPackage = (
+  packages: readonly CatalogEntry[] | undefined,
+): CatalogEntry | undefined =>
+  packages?.find(({ delegation, provenance }) => delegation === true && provenance === "official");
+
 /**
- * The subagents package's tools that spawn, message or read children. Matched by the catalog's
+ * The delegation package's tools that spawn, message or read children. Matched by the catalog's
  * pinned official package (origin, id and archive digest), tool and capability. `delegate-apply` (merges into the person's files) and every-call
  * tools are never included.
  */

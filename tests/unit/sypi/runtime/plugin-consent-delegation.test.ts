@@ -7,7 +7,14 @@ import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
 import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { extensionOptions } from "../../../../apps/sypi/src/runtime/extension-options.ts";
-import { createPluginConsent } from "../../../../apps/sypi/src/runtime/plugin-consent.ts";
+import {
+  createPluginConsent,
+  delegationPackage,
+} from "../../../../apps/sypi/src/runtime/plugin-consent.ts";
+import {
+  parseCatalogEntry,
+  readBundledPackageCatalog,
+} from "../../../../packages/runtime/src/plugins/catalog.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 
 const PIN = {
@@ -172,5 +179,30 @@ describe("the autoApprove setting", () => {
     writeFileSync(join(home, "config", "a.toml"), "[subagents]\nautoApprove = false\n");
     store.set(read());
     expect(options.autoApprove?.()).toBe(false);
+  });
+});
+
+describe("the delegation package", () => {
+  const entry = (change: object) =>
+    parseCatalogEntry({ ...PIN, description: "d", source: "https://x.test/", ...change });
+
+  it("is the official package that declares delegation, not one found by its id", () => {
+    const declared = entry({ id: "helpers", delegation: true });
+    expect(delegationPackage([entry({}), declared])).toBe(declared);
+    expect(delegationPackage([entry({})])).toBeUndefined();
+  });
+
+  it("is never a community package, even one that declares delegation", () => {
+    expect(
+      delegationPackage([entry({ provenance: "community", delegation: true })]),
+    ).toBeUndefined();
+  });
+
+  it("is declared only as true in a catalog entry", () => {
+    expect(() => entry({ delegation: "yes" })).toThrow("Invalid catalog package");
+  });
+
+  it("is the bundled subagents package", () => {
+    expect(delegationPackage(readBundledPackageCatalog().packages)?.id).toBe("subagents");
   });
 });

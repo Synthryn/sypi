@@ -11,6 +11,8 @@ export interface CatalogEntry {
   readonly source: string;
   readonly manifestSha256: string;
   readonly artifactSha256: string;
+  /** The package provides the delegation tools a person may let run without asking. */
+  readonly delegation?: true;
 }
 export interface PackageCatalog {
   readonly schemaVersion: 1;
@@ -38,7 +40,8 @@ export function parseCatalogEntry(entry: unknown): CatalogEntry {
     typeof entry["manifestSha256"] !== "string" ||
     !/^sha256:[a-f0-9]{64}$/u.test(entry["manifestSha256"]) ||
     typeof entry["artifactSha256"] !== "string" ||
-    !/^sha256:[a-f0-9]{64}$/u.test(entry["artifactSha256"])
+    !/^sha256:[a-f0-9]{64}$/u.test(entry["artifactSha256"]) ||
+    (entry["delegation"] !== undefined && entry["delegation"] !== true)
   )
     throw new Error("Invalid catalog package");
   const source = new URL(entry["source"]);
@@ -53,6 +56,7 @@ export function parseCatalogEntry(entry: unknown): CatalogEntry {
     source: entry["source"],
     manifestSha256: entry["manifestSha256"],
     artifactSha256: entry["artifactSha256"],
+    ...(entry["delegation"] === true ? { delegation: true } : {}),
   };
 }
 
