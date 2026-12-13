@@ -347,3 +347,65 @@ it("a plugin exiting by itself kills and reaps a child that ignores SIGTERM", as
   expect((await session.completed).cleanup.status).toBe("complete");
   expect(zombies()).toBe(before);
 });
+
+it("a plugin exiting by itself lets its children handle SIGTERM before they are killed", async () => {
+  const marker = join(root, "terminated");
+  const { session, line } = plugin(
+    `import { spawn } from "node:child_process";
+     import { writeFileSync } from "node:fs";
+     spawn(process.execPath, ["-e", ${JSON.stringify(
+       `process.on("SIGTERM", () => { require("node:fs").writeFileSync(${JSON.stringify(marker)}, ""); process.exit(0); }); setInterval(() => {}, 1000)`,
+     )}], { stdio: "ignore" });
+     setTimeout(() => process.stdout.write("ready\\n"), 300);
+     process.stdin.on("end", () => process.exit(0)).resume();`,
+  );
+  await line(/(ready)/);
+  session.closeInput();
+  expect((await session.completed).cleanup.status).toBe("complete");
+  expect(existsSync(marker)).toBe(true);
+});
+
+const detached: number[] = [];
+afterEach(() => {
+  for (const pid of detached.splice(0)) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }
+});
+
+it("a child the plugin detached itself outlives the plugin's exit", async () => {
+  const { session, line } = plugin(
+    `import { spawn } from "node:child_process";
+     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+     child.unref();
+     process.stdout.write(\`pid \${child.pid}\\n\`);
+     process.stdin.on("end", () => process.exit(0)).resume();`,
+  );
+  const pid = Number(await line(/pid (\d+)/));
+  detached.push(pid);
+  session.closeInput();
+  expect((await session.completed).cleanup.status).toBe("complete");
+  expect(() => process.kill(pid, 0)).not.toThrow();
+});
+
+it("a second exit while the first reaps still leaves no zombie", async () => {
+  const before = zombies();
+  const { session, line } = plugin(
+    `import { spawn } from "node:child_process";
+     spawn(process.execPath, ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], {
+       stdio: "ignore",
+     });
+     setTimeout(() => process.stdout.write("ready\\n"), 300);
+     process.stdin.on("end", () => {
+       setTimeout(() => process.exit(1), 20);
+       process.exit(0);
+     }).resume();`,
+  );
+  await line(/(ready)/);
+  session.closeInput();
+  expect((await session.completed).cleanup.status).toBe("complete");
+  expect(zombies()).toBe(before);
+});

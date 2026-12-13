@@ -70,7 +70,9 @@ prototype.spawn = function (options) {
 const reallyExit: (code?: number) => void = Reflect.get(process, "reallyExit");
 let exiting = false;
 Reflect.set(process, "reallyExit", (code?: number) => {
-  if (children.size === 0 || exiting) {
+  // A later exit while the first reaps stops its caller too and leaves the exit to the first.
+  if (exiting) throw new Error("plugin exiting");
+  if (children.size === 0) {
     Reflect.apply(reallyExit, process, [code]);
     return;
   }
