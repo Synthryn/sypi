@@ -1,6 +1,7 @@
 import { type PluginRuntimeContext, packageKey, channelOf } from "./runtime-context.ts";
 import type { createRetirement } from "./runtime-retirement.ts";
 import type { ProcessPluginHost } from "./process-host.ts";
+import { REGISTRATION_DEADLINE_MS } from "./process-host-state.ts";
 import type { PluginHostInstance } from "../../../protocol/src/plugin-host-contract.ts";
 import type { GraphRevision, ActivationResources } from "./install-receipts.ts";
 import { MigratedPluginDataError } from "./state-migration.ts";
@@ -19,8 +20,6 @@ import { portableContributionMode } from "../../../protocol/src/plugin-contribut
 // and says so until a refresh (a profile change, enabling it again) retries it.
 const CRASH_BUDGET = 3;
 const CRASH_WINDOW_MS = 60_000;
-// A package gets this long to register after it is spawned; a loaded machine boots slowly.
-const REGISTRATION_DEADLINE_MS = 30_000;
 
 /**
  * Starts package hosts for a graph, restarts the ones that die, and decides which existing hosts
@@ -422,6 +421,16 @@ export function createHostSupervisor(
             scrub: (value) =>
               scrubber.scrub(binding.instance.package.origin, binding.instance.package.id, value),
             childWork: true,
+            idle: {
+              minutes: () => input.idleStopMinutes?.() ?? 0,
+              held: () =>
+                dispatcher.retainsLoop(binding.instance.instanceId) ||
+                restarting.has(
+                  packageKey(binding.instance.package.origin, binding.instance.package.id),
+                ) ||
+                (input.holdsHost?.(binding.instance.instanceId) ?? false),
+            },
+            wakeEnv: () => ({ SYPI_PLUGIN_REGISTRY_REVISION: registry.revision }),
             events,
             generations,
             contributionMode: portableContributionMode,

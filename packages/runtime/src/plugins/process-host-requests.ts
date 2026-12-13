@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { HostCore } from "./process-host-state.ts";
 import {
   type PluginHostRequest,
@@ -9,6 +10,60 @@ import {
   negotiateContributions,
   fitsContributionEnvelope,
 } from "../../../protocol/src/plugin-contribution-validation.ts";
+import type { ContributionDescriptor } from "../../../protocol/src/plugin-contribution-contract.ts";
+
+/** The handlers a reviewed contribution set declares, one per id; a clash of contracts is refused. */
+export function reviewedHandlers(
+  descriptors: readonly ContributionDescriptor[],
+): Map<string, PluginHostHandler> {
+  const handlers = new Map<string, PluginHostHandler>();
+  for (const descriptor of descriptors) {
+    const discovered =
+      descriptor.kind === "provider"
+        ? [descriptor.prepare, descriptor.complete]
+        : "handler" in descriptor
+          ? [descriptor.handler]
+          : "actionHandler" in descriptor && descriptor.actionHandler
+            ? [descriptor.actionHandler]
+            : [];
+    for (const handler of discovered) {
+      const previous = handlers.get(handler.id);
+      if (
+        previous &&
+        (previous.inputContract !== handler.inputContract ||
+          previous.outputContract !== handler.outputContract)
+      )
+        throw new EffectRefusal("undeclared-contribution");
+      handlers.set(handler.id, handler);
+    }
+  }
+  return handlers;
+}
+
+export function registerHandlers(host: HostCore, handlers: Map<string, PluginHostHandler>): void {
+  for (const handler of handlers.values()) {
+    const validators = { input: isPluginHostJson, output: isPluginHostJson };
+    host.model.registerHandlerModel(handler, validators);
+    host.handlerValidators.set(handler.id, validators);
+  }
+}
+
+const contributionKeys = (items: readonly ContributionDescriptor[]) =>
+  items.map((item) => JSON.stringify(item)).sort();
+
+/** A woken package must describe exactly the contributions it was reviewed with. */
+function sameContributions(
+  reviewed: readonly ContributionDescriptor[],
+  mutations: readonly { readonly kind: string; readonly descriptor?: ContributionDescriptor }[],
+): boolean {
+  const described = mutations.flatMap((mutation) =>
+    mutation.kind === "add" && mutation.descriptor ? [mutation.descriptor] : [],
+  );
+  return (
+    described.length === mutations.length &&
+    isDeepStrictEqual(contributionKeys(described), contributionKeys(reviewed))
+  );
+}
 
 /** Answers one request the package made of the host: effects, configuration, contributions and event subscriptions. */
 export async function answerHostRequest(host: HostCore, request: PluginHostRequest): Promise<void> {
@@ -17,7 +72,7 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
   const admitted = host.model.admitPeerRequest(request.id, control);
   try {
     if (!admitted) throw new EffectRefusal("limit-exceeded");
-    if (host.fenced && !control) throw new EffectRefusal("stale-instance");
+    if ((host.fenced || host.parking) && !control) throw new EffectRefusal("stale-instance");
     if (
       !("instanceId" in request.params) ||
       request.params.instanceId !== host.input.instance.instanceId
@@ -63,49 +118,30 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
           return mutation.descriptor;
         });
         host.input.generations.freeze(host.input.instance, descriptors);
-        const handlers = new Map<string, PluginHostHandler>();
-        for (const descriptor of descriptors) {
-          const discovered =
-            descriptor.kind === "provider"
-              ? [descriptor.prepare, descriptor.complete]
-              : "handler" in descriptor
-                ? [descriptor.handler]
-                : "actionHandler" in descriptor && descriptor.actionHandler
-                  ? [descriptor.actionHandler]
-                  : [];
-          for (const handler of discovered) {
-            const previous = handlers.get(handler.id);
-            if (
-              previous &&
-              (previous.inputContract !== handler.inputContract ||
-                previous.outputContract !== handler.outputContract)
-            )
-              throw new EffectRefusal("undeclared-contribution");
-            handlers.set(handler.id, handler);
-          }
-        }
-        for (const handler of handlers.values()) {
-          const validators = {
-            input: isPluginHostJson,
-            output: isPluginHostJson,
-          };
-          host.model.registerHandlerModel(handler, validators);
-          host.handlerValidators.set(handler.id, validators);
-        }
+        registerHandlers(host, reviewedHandlers(descriptors));
         host.reviewed = structuredClone(descriptors);
       }
+      const changed = () => {
+        if (host.resumed)
+          host.registrationGate.reject(
+            new Error("its contributions changed since they were reviewed"),
+          );
+        return new EffectRefusal("undeclared-contribution");
+      };
+      if (host.resumed && !sameContributions(host.reviewed, request.params.mutations))
+        throw changed();
       if (
         !host.reviewed.every((descriptor) =>
           host.input.generations?.declares(host.input.instance, descriptor),
         )
       )
-        throw new EffectRefusal("undeclared-contribution");
+        throw changed();
       result = host.input.contributions.registry.describe(
         { instanceId, generation, package: pkg },
         host.reviewed,
         request.params,
       );
-      if (result.status !== "described") throw new EffectRefusal("undeclared-contribution");
+      if (result.status !== "described") throw changed();
       host.registrationGate.resolve();
     } else if (request.method === "host.events.subscribe") {
       const contributions = host.input.contributions;

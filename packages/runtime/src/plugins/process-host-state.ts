@@ -69,6 +69,9 @@ export interface HostOccurrence {
   event?: PluginHostMethodMap["plugin.observe"]["params"]["event"];
 }
 
+/** A package gets this long to register after it is spawned or woken; a loaded machine boots slowly. */
+export const REGISTRATION_DEADLINE_MS = 30_000;
+
 /**
  * The transport state the host shares with its extracted functions. Only the host constructs it
  * and hands it on; nothing outside the plugin host reads or writes it.
@@ -91,6 +94,12 @@ export class HostCore {
   lastTraffic = Math.floor(performance.now());
   failed = false;
   fenced = false;
+  /** Until the package has described its contributions an idle stop would cut its registration short. */
+  registering = false;
+  /** The host is stopping this worker for idleness: its new requests are refused so nothing outlives the stop. */
+  parking = false;
+  /** True when this launch woke a parked package: it must describe what was already reviewed. */
+  resumed = false;
   /** Why the package's last view was refused; its earlier view stays until a valid one replaces it. */
   viewFailure: string | undefined;
 

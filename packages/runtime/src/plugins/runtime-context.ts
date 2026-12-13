@@ -66,6 +66,8 @@ export interface PluginRuntimeInput {
   offline?: () => boolean;
   /** Minutes a host may sit unused before it is parked; 0 never parks one. */
   idleStopMinutes?: () => number;
+  /** Reports an instance the service keeps in use (an open panel), which blocks parking it. */
+  holdsHost?: (instanceId: string) => boolean;
   consent?: {
     enforcement: GrantEnforcement;
     request(target: PluginConsentTarget, context: EffectBackendContext): Promise<boolean>;

@@ -21,6 +21,7 @@ import type {
   ContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
+import { reviewedHandlers, registerHandlers } from "./process-host-requests.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
 import type { OwnedCommandResult } from "../commands/process-runner.ts";
@@ -35,7 +36,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { realpath, mkdir } from "node:fs/promises";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
-import { HostCore, type Deferred, deferred } from "./process-host-state.ts";
+import {
+  HostCore,
+  REGISTRATION_DEADLINE_MS,
+  type Deferred,
+  deferred,
+} from "./process-host-state.ts";
 import { receiveFrames } from "./process-host-inbound.ts";
 import { observeEvent, cancelObservation, viewAction } from "./process-host-observe.ts";
 
@@ -88,6 +94,10 @@ export interface ProcessPluginHostInput {
   ) => EffectOccurrenceInput;
   /** Trusted runtime capture; plugin input never supplies permission/configuration snapshots. */
   readonly captureOccurrence?: (scope: PluginHostScope, deadline: number) => EffectOccurrenceInput;
+  /** Idle stop: minutes of quiet before the worker is stopped (0 never) and extra reasons to stay up. */
+  readonly idle?: { minutes(): number; held(): boolean };
+  /** Environment values that must be fresh when a stopped package is started again. */
+  readonly wakeEnv?: () => Readonly<Record<string, string>>;
 }
 export interface PluginInvocationResult {
   readonly status: "completed" | "cancelled" | "failed" | "unknown";
@@ -96,14 +106,26 @@ export interface PluginInvocationResult {
   readonly reason?: string;
 }
 
-/** A live transport around the shared lifecycle model, not an OS sandbox. */
+/** One worker with its own protocol state; a woken package gets a fresh one. */
+interface Launch {
+  readonly model: PluginHostStateModel;
+  readonly core: HostCore;
+  readonly session: PlacedSession;
+}
 const BUSY_TICK_MS = 50;
 const QUIET_TICK_MS = 1000;
 
+/** A live transport around the shared lifecycle model, not an OS sandbox. */
 export class ProcessPluginHost {
-  private readonly model: PluginHostStateModel;
-  private readonly session: PlacedSession;
-  private readonly core: HostCore;
+  private get model(): PluginHostStateModel {
+    return this.live.model;
+  }
+  private get session(): PlacedSession {
+    return this.live.session;
+  }
+  private get core(): HostCore {
+    return this.live.core;
+  }
   readonly ready: Promise<void>;
   readonly registered: Promise<void>;
   private readonly waiters = new Map<string, Deferred<PluginInvocationResult>>();
@@ -118,6 +140,18 @@ export class ProcessPluginHost {
   private unlisten: (() => void) | undefined;
   readonly stateDirectory: string;
   readonly completed: Promise<OwnedCommandResult>;
+  private readonly done = deferred<OwnedCommandResult>();
+  private live: Launch;
+  private parking: Deferred<void> | undefined;
+  /** The stopped worker's result while the host is parked. */
+  private parked: OwnedCommandResult | undefined;
+  private waking: Promise<void> | undefined;
+  private closing = false;
+  private lastBusy = 0;
+  /** True while the worker is stopped for idleness and the next call will start it again. */
+  get isParked(): boolean {
+    return this.parked !== undefined;
+  }
   /** The owned process group's id while the plugin runs. */
   get pid(): number | undefined {
     return this.session.pid;
@@ -167,53 +201,11 @@ export class ProcessPluginHost {
   private constructor(input: ProcessPluginHostInput, directory: string) {
     this.input = { ...input, instance: structuredClone(input.instance) };
     this.stateDirectory = directory;
-    this.model = new PluginHostStateModel(
-      input.ledger,
-      input.instance,
-      Math.floor(performance.now()),
-    );
-    this.core = new HostCore(this.input, this.model, {
-      fail: (error) => this.fail(error),
-      settle: () => this.settle(),
-      write: (frame, responseMethod) => this.write(frame, responseMethod),
-      retainOccurrence: (key, id, deadline, subscriptionId) =>
-        this.retainOccurrence(key, id, deadline, subscriptionId),
-      closeOccurrence: (key) => this.closeOccurrence(key),
-      closeFinishedOccurrence: (key) => this.closeFinishedOccurrence(key),
-      callback: (method, params) => this.callback(method, params),
-      observe: (params, admittedConfig) => this.observe(params, admittedConfig),
-      cancelObservation: (id, reason) => this.cancelObservation(id, reason),
-    });
-    this.ready = this.core.readyGate.promise;
-    this.registered = this.core.registrationGate.promise;
+    this.completed = this.done.promise;
+    this.live = this.launch(input.env, undefined);
+    this.ready = this.live.core.readyGate.promise;
+    this.registered = this.live.core.registrationGate.promise;
     void this.registered.catch(() => {});
-    try {
-      for (const item of input.handlers) {
-        this.model.registerHandlerModel(item.handler, item.validators);
-        this.core.handlerValidators.set(item.handler.id, item.validators);
-      }
-    } catch (error) {
-      this.model.fail(Math.floor(performance.now()));
-      this.retire();
-      throw error;
-    }
-    // Callers may await startup after scheduling other hosts; keep failure observed in the meantime.
-    void this.ready.catch(() => {});
-    try {
-      this.session = (input.placement ?? processPlacement).start({
-        executable: input.executable,
-        argv: input.argv,
-        cwd: input.cwd,
-        env: { ...input.env, SYPI_PLUGIN_STATE_DIR: directory },
-        stateRoot: input.stateRoot,
-        onStdout: (chunk) => receiveFrames(this.core, chunk),
-      });
-    } catch (error) {
-      this.model.fail(Math.floor(performance.now()));
-      this.retire();
-      throw error;
-    }
-    this.completed = this.session.completed;
     this.unlisten = input.events?.listen(({ event }) => {
       if (event.context.kind !== "operation") return;
       if (event.phase === "run.settled" || event.phase === "run.stopped")
@@ -231,22 +223,96 @@ export class ProcessPluginHost {
         }
       }
     });
-    void this.session.exited.then(() => this.fail(new Error("plugin exited")));
-    void this.completed.then((result) => {
+    this.arm(BUSY_TICK_MS);
+  }
+  /** Starts one worker with its own protocol state; a woken package gets a fresh one. */
+  private launch(
+    env: Readonly<Record<string, string>>,
+    reviewed: readonly ContributionDescriptor[] | undefined,
+  ): Launch {
+    const { input } = this;
+    const model = new PluginHostStateModel(
+      input.ledger,
+      input.instance,
+      Math.floor(performance.now()),
+    );
+    const core = new HostCore(input, model, {
+      fail: (error) => this.fail(error),
+      settle: () => this.settle(),
+      write: (frame, responseMethod) => this.write(frame, responseMethod),
+      retainOccurrence: (key, id, deadline, subscriptionId) =>
+        this.retainOccurrence(key, id, deadline, subscriptionId),
+      closeOccurrence: (key) => this.closeOccurrence(key),
+      closeFinishedOccurrence: (key) => this.closeFinishedOccurrence(key),
+      callback: (method, params) => this.callback(method, params),
+      observe: (params, admittedConfig) => this.observe(params, admittedConfig),
+      cancelObservation: (id, reason) => this.cancelObservation(id, reason),
+    });
+    // Callers may await startup after scheduling other hosts; keep failure observed in the meantime.
+    void core.readyGate.promise.catch(() => {});
+    // Only a package that negotiates contributions describes them; others have nothing to finish.
+    core.registering = Boolean(input.contributionMode && input.contributions);
+    void core.registrationGate.promise.then(
+      () => (core.registering = false),
+      () => {},
+    );
+    let session: PlacedSession;
+    try {
+      for (const item of input.handlers) {
+        model.registerHandlerModel(item.handler, item.validators);
+        core.handlerValidators.set(item.handler.id, item.validators);
+      }
+      if (reviewed) {
+        core.reviewed = reviewed;
+        core.resumed = true;
+        registerHandlers(core, reviewedHandlers(reviewed));
+      }
+      session = (input.placement ?? processPlacement).start({
+        executable: input.executable,
+        argv: input.argv,
+        cwd: input.cwd,
+        env: { ...env, SYPI_PLUGIN_STATE_DIR: this.stateDirectory },
+        stateRoot: input.stateRoot,
+        onStdout: (chunk) => receiveFrames(core, chunk),
+      });
+    } catch (error) {
+      model.fail(Math.floor(performance.now()));
+      this.retire(model);
+      throw error;
+    }
+    this.lastBusy = Math.floor(performance.now());
+    void session.exited.then(() => this.fail(new Error("plugin exited")));
+    void session.completed.then((result) => {
+      const stopped =
+        result.cleanup.status === "complete" || result.cleanup.status === "not_started";
+      const parking = this.parking;
+      if (parking && !this.closing && stopped) {
+        this.retire(model);
+        this.parked = result;
+        this.parking = undefined;
+        this.stopping = undefined;
+        this.shutdownSent = false;
+        parking.resolve();
+        return result;
+      }
+      if (parking) this.failure = "plugin did not stop when parked";
+      this.parking = undefined;
       this.ended = true;
       clearTimeout(this.timer);
       this.settle();
-      if (result.cleanup.status === "complete" || result.cleanup.status === "not_started") {
-        if (!this.core.failed) this.fail(new Error("plugin exited"));
-        this.retire();
+      if (stopped) {
+        if (!core.failed) this.fail(new Error("plugin exited"));
+        this.retire(model);
       }
+      parking?.resolve();
+      this.done.resolve(result);
       return result;
     });
-    this.arm(BUSY_TICK_MS);
+    return { model, core, session };
   }
   /** Deadlines are checked every `BUSY_TICK_MS` while work is in flight and every `QUIET_TICK_MS` otherwise, so an idle host costs one wakeup a second. */
   private arm(delay: number): void {
-    if (this.ended) return;
+    if (this.ended || this.parking || this.parked) return;
     clearTimeout(this.timer);
     this.timerDelay = delay;
     this.timer = setTimeout(() => {
@@ -255,7 +321,19 @@ export class ProcessPluginHost {
     }, delay);
   }
   private busy(): boolean {
-    return this.core.occurrences.size > 0 || this.waiters.size > 0 || this.model.hasLiveDeadlines;
+    return (
+      this.core.registering ||
+      this.core.occurrences.size > 0 ||
+      this.waiters.size > 0 ||
+      this.model.hasLiveWork
+    );
+  }
+  private idleMs(): number {
+    return (this.input.idle?.minutes() ?? 0) * 60_000;
+  }
+  /** The service's reasons to keep the worker up: loops, open panels, crash recovery. */
+  private parkBlocked(): boolean {
+    return this.input.idle?.held() ?? false;
   }
   /** New work: the next deadline check must not wait out a quiet interval. */
   private wake(): void {
@@ -282,6 +360,8 @@ export class ProcessPluginHost {
         this.core.lastTraffic = now;
       }
       this.settle();
+      if (this.busy() || this.parkBlocked()) this.lastBusy = now;
+      else if (this.idleMs() > 0 && now - this.lastBusy >= this.idleMs()) this.park();
     } catch (error) {
       this.fail(error);
     }
@@ -424,7 +504,10 @@ export class ProcessPluginHost {
   ): void {
     cancelObservation(this.core, observationId, reason);
   }
-  viewAction(params: Omit<PluginHostMethodMap["plugin.view.action"]["params"], "occurrenceId">) {
+  async viewAction(
+    params: Omit<PluginHostMethodMap["plugin.view.action"]["params"], "occurrenceId">,
+  ) {
+    if (this.asleep()) await this.resume();
     return viewAction(this.core, params);
   }
   invoke(
@@ -434,6 +517,18 @@ export class ProcessPluginHost {
     input: PluginHostJson,
     remainingMs = 10000,
   ): Promise<PluginInvocationResult> {
+    if (this.asleep()) {
+      const started = performance.now();
+      return this.resume().then(() =>
+        this.invoke(
+          invocationId,
+          scope,
+          handler,
+          input,
+          Math.max(1, Math.floor(remainingMs - (performance.now() - started))),
+        ),
+      );
+    }
     const controller = this.core.reviewed.some(
       (descriptor) => descriptor.kind === "controller" && descriptor.handler.id === handler.id,
     );
@@ -534,6 +629,7 @@ export class ProcessPluginHost {
     }
   }
   private fail(error: unknown): void {
+    if (this.parking && !this.closing) return;
     this.fence();
     if (this.core.failed) return;
     this.core.failed = true;
@@ -552,8 +648,8 @@ export class ProcessPluginHost {
     const stopped = this.session.stop();
     this.stopping ??= stopped;
   }
-  private retire(): void {
-    this.model.retireModel({
+  private retire(model: PluginHostStateModel = this.model): void {
+    model.retireModel({
       instanceId: this.input.instance.instanceId,
       generation: this.input.instance.generation,
       transportClosed: true,
@@ -591,7 +687,9 @@ export class ProcessPluginHost {
   }
   /** Drain admitted calls by default; "failed" explicitly cancels, including an existing drain. */
   shutdown(reason: "drained" | "failed" = "drained"): Promise<OwnedCommandResult> {
+    this.closing = true;
     this.fence();
+    if (this.parked) return this.finishParked(this.parked);
     if (this.stopping) {
       if (reason === "failed" && !this.core.failed)
         this.fail(new Error("plugin shutdown cancelled"));
@@ -610,16 +708,93 @@ export class ProcessPluginHost {
       }
       this.input.effects?.closeInstance(this.input.instance.instanceId);
       for (const key of this.core.occurrences.keys()) this.closeOccurrence(key);
-      const request = this.model.shutdown(reason, Math.floor(performance.now()));
-      this.send(request);
-      this.shutdownSent = true;
-      const timeout = deferred<void>();
-      const timer = setTimeout(() => timeout.resolve(), 500);
-      await Promise.race([this.session.exited, timeout.promise]);
-      clearTimeout(timer);
-      this.session.closeInput();
-      return this.session.stop();
+      return this.exitProcess(reason);
     })();
     return this.stopping;
+  }
+  /** Asks the package to stop, then makes sure its process tree is gone. */
+  private async exitProcess(reason: "drained" | "failed"): Promise<OwnedCommandResult> {
+    const request = this.model.shutdown(reason, Math.floor(performance.now()));
+    this.send(request);
+    this.shutdownSent = true;
+    const timeout = deferred<void>();
+    const timer = setTimeout(() => timeout.resolve(), 500);
+    await Promise.race([this.session.exited, timeout.promise]);
+    clearTimeout(timer);
+    this.session.closeInput();
+    return this.session.stop();
+  }
+  /** The worker was already stopped for idleness; closing the host only has to end it. */
+  private finishParked(result: OwnedCommandResult): Promise<OwnedCommandResult> {
+    this.input.effects?.closeInstance(this.input.instance.instanceId);
+    this.input.events?.lifecycle(this.input.instance, "deactivated");
+    this.ended = true;
+    this.done.resolve(result);
+    return Promise.resolve(result);
+  }
+  /** Whether the worker is stopped or stopping for idleness, so a call must wake it first. */
+  private asleep(): boolean {
+    return this.parked !== undefined || this.parking !== undefined;
+  }
+  /** Stops an idle worker without withdrawing the package: registrations stay, the next call wakes it. */
+  private park(): void {
+    if (this.asleep() || this.ended || this.closing || this.live.core.fenced) return;
+    if (this.live.core.failed || this.busy()) return;
+    this.model.drain("drained", Math.floor(performance.now()));
+    this.parking = deferred<void>();
+    this.live.core.parking = true;
+    clearTimeout(this.timer);
+    this.input.events?.closeConnection(this.input.instance.instanceId, "disposed");
+    const stopping = this.exitProcess("drained");
+    this.stopping = stopping;
+    stopping.catch(() => {
+      void this.session.stop();
+    });
+  }
+  /** Starts a parked package again; concurrent callers share one start. */
+  private resume(): Promise<void> {
+    this.waking ??= this.relaunch().finally(() => {
+      this.waking = undefined;
+    });
+    return this.waking;
+  }
+  private async relaunch(): Promise<void> {
+    await this.parking?.promise;
+    if (this.closing || this.live.core.fenced) throw new EffectRefusal("stale-instance");
+    const parked = this.parked;
+    if (parked === undefined)
+      throw new Error(`plugin ${this.input.instance.package.id} did not stop`);
+    const named = (error: unknown) =>
+      new Error(
+        `plugin ${this.input.instance.package.id} could not be woken: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    try {
+      this.live = this.launch(
+        { ...this.input.env, ...this.input.wakeEnv?.() },
+        this.live.core.reviewed,
+      );
+    } catch (error) {
+      throw named(error);
+    }
+    this.parked = undefined;
+    this.arm(BUSY_TICK_MS);
+    const { core } = this.live;
+    const timeout = deferred<never>();
+    const timer = setTimeout(
+      () => timeout.reject(new Error("registration deadline passed")),
+      REGISTRATION_DEADLINE_MS,
+    );
+    try {
+      await Promise.race([
+        core.readyGate.promise.then(() => core.registrationGate.promise),
+        timeout.promise,
+      ]);
+    } catch (error) {
+      const failure = named(error);
+      this.fail(failure);
+      throw failure;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

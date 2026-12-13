@@ -74,6 +74,10 @@ export async function managedFixture(
   retainedInteraction = false,
   sidebarModules = false,
   provisioning?: { provisioner: RuntimeProvisioner; catalog: readonly RuntimeCatalogEntry[] },
+  runtimeOptions: {
+    idleStopMinutes?: () => number;
+    holdsHost?: (instanceId: string) => boolean;
+  } = {},
 ) {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -273,6 +277,7 @@ export async function managedFixture(
       enforcement: consent.enforcement,
       request: (target) => new Promise((settle) => consentRequests.push({ target, settle })),
     },
+    ...runtimeOptions,
     hosted: (profileId) => hosting.only?.has(profileId) ?? true,
     profiles: () => profiles.filter(({ profileId }) => !inadmissibleProfiles.has(profileId)),
     purgeProfiles: () => profiles.map(({ profileId }) => profileId),

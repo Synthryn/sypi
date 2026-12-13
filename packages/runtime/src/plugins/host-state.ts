@@ -151,6 +151,14 @@ export class PluginHostStateModel {
       [...this.invocations.values()].some((item) => item.terminal === "pending")
     );
   }
+  /** Work that keeps a host busy: like `hasLiveDeadlines`, but an outstanding liveness ping is not work, or every ping would reset the idle window. */
+  get hasLiveWork(): boolean {
+    return (
+      this.phase !== "active" ||
+      [...this.pending.values()].some((item) => item.request.method !== "plugin.ping") ||
+      [...this.invocations.values()].some((item) => item.terminal === "pending")
+    );
+  }
   private clock(now: number): void {
     if (!timestamp(now) || now < this.now) refuse("nonmonotonic model clock");
     this.now = now;
