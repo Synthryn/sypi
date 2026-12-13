@@ -317,7 +317,9 @@ export function installPluginHosting(ctx: RuntimeContext): void {
       redact: (text: string) => ctx.redactor.text("transcript", text),
       loopbackDevelopment: ctx.options.channelLoopbackDevelopment ?? false,
       deliver: async (input: ChannelDelivery, started) => {
-        const current = [...ctx.shownSessions()].find(
+        // A window's chat of the routed profile, in whichever folder it works; the launch chat only
+        // when no window shows one. `seed` stays in the launch folder, so it must not win.
+        const current = [...[...ctx.windows.values()].map((w) => w.session), ctx.seed].find(
           (shown) => shown.profile.id === input.instance.profileId,
         );
         if (!current) return undefined;
