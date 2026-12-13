@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { ndjson, sse, start, toolCall } from "./harness.ts";
+
+const LOOKUP = {
+  name: "lookup",
+  description: "Look a word up in the host's dictionary.",
+  parameters: { type: "object", properties: { word: { type: "string" } } },
+};
+const asks = (body: string): Response =>
+  body.includes('"role":"tool"')
+    ? sse({ content: "All done." }, "stop")
+    : toolCall("lookup", { word: "ponytail" });
+
+describe("sypi --mode ndjson host tools", () => {
+  it("refuses set_host_tools while headless.hostTools is off and offers the model nothing", async () => {
+    const runtime = await start({ fetcher: (body) => Promise.resolve(asks(body)) });
+    const session = ndjson(runtime);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "set_host_tools", id: 1, tools: [LOOKUP] });
+    const refusal = await session.next({ type: "error", id: 1 });
+    expect(refusal["message"]).toContain("headless.hostTools is off");
+    session.input.send({ type: "prompt", text: "hello" });
+    await session.next({ type: "done" }, 30_000);
+    expect(runtime.bodies.join("")).not.toContain("lookup");
+    session.input.end();
+    await session.finished;
+  }, 60_000);
+
+  it("sends the model's call to the host and the host's result back to the model", async () => {
+    const runtime = await start({
+      hostTools: true,
+      fetcher: (body) => Promise.resolve(asks(body)),
+    });
+    const session = ndjson(runtime, ["--allow", "lookup"]);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "set_host_tools", id: 1, tools: [LOOKUP] });
+    await session.next({ type: "response", command: "set_host_tools", id: 1 });
+    session.input.send({ type: "prompt", text: "define it" });
+    const call = await session.next({ type: "host_tool_call", name: "lookup" }, 30_000);
+    expect(call["arguments"]).toEqual({ word: "ponytail" });
+    session.input.send({
+      type: "host_tool_result",
+      id: call["id"],
+      content: [{ type: "text", text: "a hairstyle" }],
+    });
+    await session.next({ type: "done" }, 30_000);
+    expect(runtime.bodies.at(-1)).toContain("a hairstyle");
+    session.input.end();
+    expect(await session.finished).toBe(0);
+  }, 60_000);
+
+  it("names the tool the runtime refuses", async () => {
+    const runtime = await start({ hostTools: true });
+    const session = ndjson(runtime);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "set_host_tools", id: 7, tools: [{ ...LOOKUP, name: "command" }] });
+    const refusal = await session.next({ type: "error", id: 7 });
+    expect(refusal["message"]).toContain('"command"');
+    session.input.end();
+    await session.finished;
+  }, 60_000);
+
+  it("fails a call at once when the host's input ends before it answers", async () => {
+    const runtime = await start({
+      hostTools: true,
+      fetcher: (body) => Promise.resolve(asks(body)),
+    });
+    const session = ndjson(runtime, ["--allow", "lookup"]);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "set_host_tools", tools: [LOOKUP] });
+    session.input.send({ type: "prompt", text: "define it" });
+    await session.next({ type: "host_tool_call", name: "lookup" }, 30_000);
+    session.input.end();
+    expect(await session.finished).toBe(0);
+    expect(runtime.bodies.at(-1)).toContain("closed its input");
+  }, 60_000);
+
+  it("asks the caller before a host tool runs, and a denial never reaches the host", async () => {
+    const runtime = await start({
+      hostTools: true,
+      fetcher: (body) => Promise.resolve(asks(body)),
+    });
+    const session = ndjson(runtime);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "set_host_tools", tools: [LOOKUP] });
+    session.input.send({ type: "prompt", text: "define it" });
+    const request = await session.next({ type: "approval_request", tool: "lookup" }, 30_000);
+    session.input.send({
+      type: "approval_answer",
+      approvalId: request["approvalId"],
+      choice: "deny",
+    });
+    await session.next({ type: "done" }, 30_000);
+    expect(session.events.some((e) => e["type"] === "host_tool_call")).toBe(false);
+    session.input.end();
+    await session.finished;
+  }, 60_000);
+});

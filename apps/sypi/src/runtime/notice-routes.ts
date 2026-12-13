@@ -15,6 +15,8 @@ export interface NoticeRoutes {
   readonly queue: (params: Record<string, unknown> | undefined) => void;
   readonly pauses: (pauses: readonly SubscriptionPauseView[]) => void;
   readonly context: () => void;
+  /** A call or cancel for the tools this connection declared. */
+  readonly hostTool: (method: string, params: Record<string, unknown> | undefined) => void;
   readonly plugin: (method: string, params: Record<string, unknown> | undefined) => void;
 }
 
@@ -51,6 +53,11 @@ export function routeNotices(
       if (pauses !== undefined) routes.pauses(pauses);
     } else if (envelope.method.startsWith("runtime.context.")) {
       routes.context();
+    } else if (
+      envelope.method.startsWith("runtime.hosttools.") ||
+      envelope.method === "runtime.mcp.approval.pending"
+    ) {
+      routes.hostTool(envelope.method, params);
     } else if (envelope.method.startsWith("runtime.plugin.")) {
       routes.plugin(envelope.method, params);
     }

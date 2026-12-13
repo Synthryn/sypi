@@ -2,6 +2,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { SETTINGS, profilesActive } from "../config/definitions.ts";
+import { headlessHostTools } from "../config/domains/headless.ts";
 import { sypiHome } from "../config/home.ts";
 import { configFrom } from "../config/schema.ts";
 import { Settings } from "../config/settings.ts";
@@ -11,6 +12,7 @@ import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimeArguments, type Arguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { parseHeadless, type HeadlessOptions } from "./args.ts";
+import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
 import { runPrint } from "./print.ts";
 
@@ -39,7 +41,7 @@ export async function openRuntime(
   options: Pick<HeadlessOptions, "runtime">,
   env: NodeJS.ProcessEnv,
   client: ClientStore,
-): Promise<RuntimeSession> {
+): Promise<RuntimeSession & HostToolsGate> {
   const args = options.runtime;
   const workspace = resolveWorkspace(args, env);
   if (args.config !== undefined && !existsSync(args.config)) {
@@ -54,6 +56,7 @@ export async function openRuntime(
   });
   settings.useProfile(settings.get(profilesActive) || undefined);
   const { runtime, extensions } = configFrom(settings, home);
+  const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();
   const state = stateDirectoryFor(args);
   // The runtime starts while the rest loads; the arguments match the TUI's so both share one.
@@ -70,7 +73,7 @@ export async function openRuntime(
     ),
   );
   const { enableScope, settleMode, purgeOnRemove } = extensions;
-  return connectRuntimeFor(
+  const session = await connectRuntimeFor(
     args,
     workspace,
     client,
@@ -79,6 +82,7 @@ export async function openRuntime(
     { policy: () => ({ enableScope, settleMode, purgeOnRemove }) },
     () => "",
   );
+  return Object.assign(session, { hostToolsEnabled });
 }
 
 /** Runs `sypi --print` or `sypi --mode ndjson` and returns the process exit code. */
@@ -108,7 +112,7 @@ export async function runHeadless(
     }
   }
   const client = createClientStore();
-  let session: RuntimeSession | undefined;
+  let session: (RuntimeSession & HostToolsGate) | undefined;
   try {
     session = await open(options, env, client);
     return options.mode === "print"

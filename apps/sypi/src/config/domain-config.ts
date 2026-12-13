@@ -73,6 +73,7 @@ import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts
 import { todoBoardConfig, type TodoBoardConfig } from "./domains/todo-board.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
 import { goalConfig, type GoalConfig } from "./domains/goal.ts";
+import { headlessConfig, type HeadlessConfig } from "./domains/headless.ts";
 import {
   redactionConfig,
   subscriptionConfig,
@@ -153,6 +154,7 @@ export interface DomainConfig {
   readonly todos: TodosConfig;
   readonly todoBoard: TodoBoardConfig;
   readonly goal: GoalConfig;
+  readonly headless: HeadlessConfig;
   readonly tools: ToolsConfig;
   readonly diff: DiffConfig;
   readonly edits: EditsConfig;
@@ -275,6 +277,7 @@ export function domainConfigFrom(
     todos: todosConfig(get),
     todoBoard: todoBoardConfig(get),
     goal: goalConfig(get),
+    headless: headlessConfig(get),
     tools: toolsConfig(get),
     diff: diffConfig(get),
     edits: editsConfig(get),

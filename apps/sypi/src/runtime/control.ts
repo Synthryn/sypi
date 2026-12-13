@@ -9,6 +9,7 @@ import type {
 import type { DirectoriesControl } from "./directories-control.ts";
 import type { ForkControl } from "./fork-control.ts";
 import type { HandoffControl } from "./handoff-control.ts";
+import type { HostToolControl } from "./host-tool-control.ts";
 import type { InstructionPreviewControl } from "./instructions.ts";
 import type { JobOutputResult } from "./job-control.ts";
 import type { OriginalsControl } from "./originals.ts";
@@ -101,6 +102,7 @@ export interface RuntimeControl extends AddressControl, ContextControl {
     askId: string,
     answer: { readonly selected: readonly string[]; readonly text: string } | null,
   ): Promise<ControlResult>;
+  readonly hostTools?: HostToolControl;
   /** Stop the background command `jobId`; refuses when it is no longer running. */
   cancelJob?(jobId: string): Promise<ControlResult>;
   /** Up to `limit` bytes of the output of background job `jobId` from `offset`. */

@@ -2,6 +2,7 @@ import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ApprovalChoice } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { HeadlessOptions } from "./args.ts";
+import { createHostTools, type HostToolsGate } from "./host-tools.ts";
 import { createGuard } from "./limits.ts";
 import { usageOf } from "./print.ts";
 import { createRpc, PROTOCOL_VERSIONS } from "./rpc.ts";
@@ -35,7 +36,7 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
  * refused, and `done`. Returns the exit code once `lines` ends and the run in flight is over.
  */
 export async function runNdjson(
-  session: RuntimeSession,
+  session: RuntimeSession & HostToolsGate,
   client: ClientStore,
   options: HeadlessOptions,
   lines: AsyncIterable<string>,
@@ -140,15 +141,24 @@ export async function runNdjson(
     );
   };
 
-  const rpc = createRpc(session, client, {
-    busy,
-    emit: send,
-    switched: (id) => {
-      sessionId = id;
-      guard.rebase();
-      arm();
-    },
-  });
+  const hostTools = createHostTools(
+    control,
+    session.hostToolsEnabled === true,
+    options.allow,
+    send,
+  );
+  const rpc = {
+    ...hostTools.handlers,
+    ...createRpc(session, client, {
+      busy,
+      emit: send,
+      switched: (id) => {
+        sessionId = id;
+        guard.rebase();
+        arm();
+      },
+    }),
+  };
   const commands = [...RUN_COMMANDS, ...Object.keys(rpc)];
   send({
     type: "ready",
@@ -241,12 +251,15 @@ export async function runNdjson(
       typeof message["choice"] === "string" &&
       CHOICES.includes(message["choice"])
     ) {
+      const hostAnswer = hostTools.answer(message["approvalId"], message["choice"] !== "deny");
       answered(
         reply,
         "approval_answer",
-        offered.has(message["approvalId"])
-          ? await control.approve(message["approvalId"], message["choice"] as ApprovalChoice)
-          : { ok: false, reason: "that approval is not waiting on this run" },
+        hostAnswer !== undefined
+          ? await hostAnswer
+          : offered.has(message["approvalId"])
+            ? await control.approve(message["approvalId"], message["choice"] as ApprovalChoice)
+            : { ok: false, reason: "that approval is not waiting on this run" },
       );
     } else if (type === "ask_answer" && typeof message["askId"] === "string") {
       const selected = message["selected"];
@@ -278,6 +291,7 @@ export async function runNdjson(
     }
   }
   closed = true;
+  await hostTools.close();
   if (busy()) {
     client.flush();
     for (const approval of Object.values(client.get().entities.approvals)) {

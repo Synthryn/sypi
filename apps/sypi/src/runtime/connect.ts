@@ -51,6 +51,7 @@ import { profileRoles, servedStatus } from "./profile-roles.ts";
 import { sendPolicy } from "./policy.ts";
 import { sideControl } from "./side-control.ts";
 import { agentControls } from "./agent-controls.ts";
+import { hostToolControl } from "./host-tool-control.ts";
 import { contextViewOf, libraryControl } from "./catalog.ts";
 import { readbackControls } from "./readbacks.ts";
 import { openApprovalDetails } from "./approval-details.ts";
@@ -181,6 +182,7 @@ export async function connectRuntime(
         return failure(error);
       }
     };
+    const hostTools = hostToolControl(call);
     const subscription = createSubscriptionSource(call);
     const leftovers = peerLeftovers(call, request, client);
     const subagents = createSubagentSource(call, childEntries(request));
@@ -205,6 +207,7 @@ export async function connectRuntime(
       context: () => {
         for (const listener of contextListeners) listener();
       },
+      hostTool: hostTools.receive,
       plugin: (method, params) => opens.receive(method, params),
     });
     const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
@@ -265,6 +268,7 @@ export async function connectRuntime(
           ? consent.answer(approvalId, choice)
           : answerApproval({ peer, read, resync, exclusive }, approvalId, choice, pattern, review),
       ...agentControls(call, request),
+      hostTools: hostTools.control,
       async context(): Promise<ContextView | undefined> {
         const sessionId = session.snapshot?.session.id;
         const state = sessionId === undefined ? null : await peer.getContextState(sessionId);

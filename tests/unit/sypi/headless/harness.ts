@@ -79,6 +79,8 @@ export async function start(
     fetcher?: (body: string) => Promise<Response>;
     /** The command "please run it" asks for, program first; its program is granted too. */
     command?: readonly string[];
+    /** The `headless.hostTools` setting; off unless given. */
+    hostTools?: boolean;
   } = {},
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-headless-"));
@@ -171,11 +173,14 @@ export async function start(
     await app.close();
     rmSync(root, { recursive: true, force: true });
   });
-  const open: Parameters<typeof runHeadless>[3] = (_options, _env, client) =>
-    connectRuntime(
-      { socketPath: app.socketPath, userCredentialPath: app.credentialPaths.user },
-      workspace,
-      client,
+  const open: Parameters<typeof runHeadless>[3] = async (_options, _env, client) =>
+    Object.assign(
+      await connectRuntime(
+        { socketPath: app.socketPath, userCredentialPath: app.credentialPaths.user },
+        workspace,
+        client,
+      ),
+      { hostToolsEnabled: options.hostTools === true },
     );
   return { bodies, open, workspace };
 }

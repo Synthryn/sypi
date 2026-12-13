@@ -1,0 +1,125 @@
+import type {
+  ControlObject,
+  ControlValue,
+} from "../../../../packages/protocol/src/session-contract.ts";
+import type { RuntimeControl } from "../runtime/control.ts";
+import type { RpcResult } from "./rpc.ts";
+
+/** What `openRuntime` adds to the session: whether `headless.hostTools` is on. */
+export interface HostToolsGate {
+  readonly hostToolsEnabled?: boolean;
+}
+
+const CLOSED = "the program that provided this tool closed its input";
+
+type Handler = (message: Record<string, unknown>) => Promise<RpcResult>;
+const callId = (message: Record<string, unknown>): string | undefined =>
+  typeof message["id"] === "string" ? message["id"] : undefined;
+const refused = (error: string): RpcResult => ({ ok: false, error });
+const isObject = (value: unknown): value is ControlObject =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The host tool frames of `--mode ndjson`: `set_host_tools`, `host_tool_result` and `host_tool_update`
+ * go to the runtime; its calls come back as `host_tool_call` and `host_tool_cancel`. The tools stay
+ * with the runtime connection that declared them, so nothing is registered while the setting is off.
+ */
+export function createHostTools(
+  control: RuntimeControl,
+  enabled: boolean,
+  allow: readonly string[],
+  emit: (event: Record<string, unknown>) => void,
+): {
+  readonly handlers: Record<string, Handler>;
+  readonly close: () => Promise<void>;
+  /** Answers an approval this module raised; undefined for any other. */
+  readonly answer: (approvalId: string, allow: boolean) => Promise<RpcResult> | undefined;
+} {
+  const consent = new Map<string, ControlObject>(); // prompts the caller has not answered
+  const waiting = new Set<string>(); // calls the host has not answered
+  const hostTools = control.hostTools;
+  const stop = hostTools?.onFrame((frame) => {
+    if (frame.type === "cancel") {
+      waiting.delete(frame.callId);
+      emit({ type: "host_tool_cancel", id: frame.callId });
+    } else {
+      waiting.add(frame.callId);
+      emit({
+        type: "host_tool_call",
+        id: frame.callId,
+        name: frame.name,
+        arguments: frame.arguments,
+      });
+    }
+  });
+  const stopApprovals = hostTools?.onApproval((approval) => {
+    const id = approval["approvalId"];
+    const tool = approval["tool"];
+    if (typeof id !== "string" || typeof tool !== "string" || hostTools === undefined) return;
+    if (allow.includes(tool)) {
+      void hostTools.decide(approval, true);
+      return;
+    }
+    consent.set(id, approval);
+    emit({
+      type: "approval_request",
+      approvalId: id,
+      tool,
+      arguments: JSON.stringify(approval["arguments"] ?? {}),
+      scope: "this call",
+      prompt: `Allow the host tool "${tool}"?`,
+    });
+  });
+  const settle = (result: { ok: boolean; reason?: string }): RpcResult =>
+    result.ok ? { ok: true } : refused(result.reason ?? "refused");
+  return {
+    answer(approvalId, allowed) {
+      const approval = consent.get(approvalId);
+      if (approval === undefined || hostTools === undefined) return undefined;
+      consent.delete(approvalId);
+      return hostTools.decide(approval, allowed).then(settle);
+    },
+    handlers: {
+      async set_host_tools(message) {
+        if (!enabled)
+          return refused("headless.hostTools is off; turn it on to let this program offer tools");
+        if (hostTools === undefined) return refused("this runtime cannot take host tools");
+        const tools = message["tools"];
+        if (!Array.isArray(tools) || !tools.every(isObject))
+          return refused("tools must be an array of tool declarations");
+        return settle(await hostTools.set(tools));
+      },
+      async host_tool_result(message) {
+        const id = callId(message);
+        const content = message["content"];
+        const isError = message["isError"];
+        if (id === undefined || !Array.isArray(content))
+          return refused("a host tool result needs the call's id and a content array");
+        if (isError !== undefined && typeof isError !== "boolean")
+          return refused("isError must be true or false");
+        waiting.delete(id);
+        return settle(
+          (await hostTools?.result(id, content as ControlValue[], isError)) ?? { ok: false },
+        );
+      },
+      async host_tool_update(message) {
+        const id = callId(message);
+        if (id === undefined) return refused("a host tool update needs the call's id");
+        return settle((await hostTools?.update(id)) ?? { ok: false });
+      },
+    },
+    /** The caller's input ended: nobody is left to answer, so every call still waiting fails at once. */
+    async close() {
+      stop?.();
+      stopApprovals?.();
+      for (const approval of consent.values()) void hostTools?.decide(approval, false);
+      consent.clear();
+      const calls = [...waiting];
+      waiting.clear();
+      if (hostTools !== undefined)
+        await Promise.all(
+          calls.map((id) => hostTools.result(id, [{ type: "text", text: CLOSED }], true)),
+        );
+    },
+  };
+}

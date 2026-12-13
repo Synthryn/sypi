@@ -29,6 +29,7 @@ import { HEADER_SETTINGS } from "./domains/header.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { GOAL_SETTINGS } from "./domains/goal.ts";
+import { HEADLESS_SETTINGS } from "./domains/headless.ts";
 import { CHEATSHEET_SETTINGS } from "./domains/cheatsheet.ts";
 import { PALETTE_SETTINGS } from "./domains/palette.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
@@ -211,6 +212,7 @@ export const SETTINGS = createRegistry([
   ...TRANSCRIPT_EXTRAS_SETTINGS,
   ...TODOS_SETTINGS,
   ...GOAL_SETTINGS,
+  ...HEADLESS_SETTINGS,
   ...TOOLS_SETTINGS,
   ...DIFF_SETTINGS,
   ...PALETTE_SETTINGS,
