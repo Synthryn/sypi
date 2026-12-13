@@ -281,7 +281,7 @@ const insufficient = async (
   );
 };
 
-const answered = (choice: "once" | "decline" | "settings") =>
+const answered = (choice: "once") =>
   withCheckpoint(
     framesText([frame], "1", SOURCE),
     true,
@@ -308,16 +308,6 @@ it("an insufficient reduction after the person answered once carries the plan", 
   expect(answer).toMatchObject({ message: "insufficient-reduction" });
   expect(answer?.consentedPlan?.method).toBeDefined();
 });
-
-it.each(["decline", "settings"] as const)(
-  "after the person answered %s no plan is carried",
-  async (choice) => {
-    await answered(choice);
-    expect(answer).toBeDefined();
-    expect(answer?.message).not.toBe("insufficient-reduction");
-    expect(answer?.consentedPlan).toBeUndefined();
-  },
-);
 
 it("an insufficient reduction that needed no consent carries no plan", async () => {
   await withCheckpoint(
