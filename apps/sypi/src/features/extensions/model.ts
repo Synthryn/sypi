@@ -162,6 +162,9 @@ export function createExtensions(
       await refresh();
       return true;
     }
+    // A refused change can still have changed the package (a removal that stopped part way):
+    // read the list first, since a read clears the error, then say what was refused.
+    await refresh();
     patch({ error: result.reason ?? "the runtime refused" });
     return false;
   };

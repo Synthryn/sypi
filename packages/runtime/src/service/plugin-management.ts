@@ -168,6 +168,8 @@ export class PrivatePluginManagement {
   private readonly runtimeCatalog: readonly RuntimeCatalogEntry[];
   private pending = false;
   private readonly removed = new Map<string, InstalledPlugins["packages"][number]>();
+  /** A package being removed stays listed as it was until the outcome is known. */
+  private readonly removing = new Map<string, InstalledPlugins["packages"][number]>();
   private readonly projectIdentity: string;
   private readonly uninstalled = new Set<string>();
   private readonly purgeProfiles = new Map<string, Set<string>>();
@@ -334,6 +336,16 @@ export class PrivatePluginManagement {
           );
           return { ...item, stateData: { namespaces, unattributed } };
         }),
+        ...[...this.removing].flatMap(([key, item]) =>
+          this.removed.has(key) ||
+          graph.packages.some(
+            ({ review }) =>
+              JSON.stringify([review.manifest.identity.origin, review.manifest.identity.id]) ===
+              key,
+          )
+            ? []
+            : [item],
+        ),
       ],
     };
   }
@@ -375,6 +387,7 @@ export class PrivatePluginManagement {
     if (!selected) throw new Error("package not installed");
     const key = JSON.stringify([origin, packageId]);
     this.pending = true;
+    this.removing.set(key, selected);
     this.updateOperations.delete(key);
     this.updates.delete(key);
     try {
@@ -413,6 +426,7 @@ export class PrivatePluginManagement {
       }
       return result;
     } finally {
+      this.removing.delete(key);
       this.pending = false;
     }
   }
@@ -487,7 +501,9 @@ export class PrivatePluginManagement {
       this.removed.get(JSON.stringify([manifest.identity.origin, manifest.identity.id]))?.state ===
       "removal-incomplete"
     )
-      throw new Error("finish package removal before reviewing replacement");
+      throw new Error(
+        `${manifest.identity.id} is not fully removed; remove it again, then review the replacement`,
+      );
     const review: ReviewedArtifact = { sha256, manifest };
     const directory = stageLocalArtifact({
       artifactPath,

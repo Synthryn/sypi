@@ -515,7 +515,7 @@ it("incomplete removal remains listed with retained resources and retries withou
         remaining: result.remaining,
       });
       await expect(management.review("user", artifactPath, sha256)).rejects.toThrow(
-        "finish package removal",
+        new Error("managed is not fully removed; remove it again, then review the replacement"),
       );
     } finally {
       lease.release();
