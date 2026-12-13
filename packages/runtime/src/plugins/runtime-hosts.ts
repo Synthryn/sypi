@@ -36,6 +36,7 @@ export function createHostSupervisor(
   const { crashes, crashHalts, crashed, restarting, approvingProfiles, retainedWriterPackages } =
     ctx;
   const { retirementFailures, removing, presentation, scrubber, channels, jobs, removal } = ctx;
+  const { updateDrained } = ctx;
   const { workspaceId, granted, enabled, admitting, channelHost, migrationRefusal } = ctx;
   const { settleDrainedRetirements, discard } = retirement;
   // `selected` is read once per pass: copying the whole generation per package made every
@@ -160,6 +161,8 @@ export function createHostSupervisor(
     skipHalted = false,
   ) => {
     if (ctx.state.migrationCleanupFailure) throw ctx.state.migrationCleanupFailure;
+    // The update's own activation (or its restore) starts the drained package again.
+    if (!skipHalted) updateDrained.clear();
     const selectedGraph = store.currentGraphRevisionForAdmission();
     for (const { review } of graph.packages) {
       const refusal = migrationRefusal(
@@ -289,15 +292,22 @@ export function createHostSupervisor(
                 handlers: [],
                 config: profile.config,
               }))
-              .map(
-                (binding) =>
-                  reusableBinding(
-                    live,
-                    binding.instance.package.digest,
-                    binding.instance.profileId,
-                    retainAll,
-                  ) ?? binding,
-              ),
+              .flatMap((binding) => {
+                const reused = reusableBinding(
+                  live,
+                  binding.instance.package.digest,
+                  binding.instance.profileId,
+                  retainAll,
+                );
+                if (reused) return [reused];
+                // A crash restart keeps running what an update is draining but starts nothing new.
+                return skipHalted &&
+                  updateDrained.has(
+                    packageKey(binding.instance.package.origin, binding.instance.package.id),
+                  )
+                  ? []
+                  : [binding];
+              }),
           );
     const profileCounts = new Map<string, number>();
     for (const { instance } of bindings) {

@@ -763,6 +763,8 @@ export class PrivatePluginManagement {
             profileId,
           );
       };
+      // A crash that interrupted the update's drain leaves its recovery holding activation.
+      await this.host.settleRecovery?.();
       const result = await activateLocalGraph(this.store, {
         ...this.host.activation,
         packages,

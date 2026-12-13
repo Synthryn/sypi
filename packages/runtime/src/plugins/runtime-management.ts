@@ -31,7 +31,7 @@ export function createPluginManagement(
     approvingProfiles,
     retirementFailures,
   } = ctx;
-  const { removing, updatePreparations, presentation, removal, retirements } = ctx;
+  const { removing, updatePreparations, updateDrained, presentation, removal, retirements } = ctx;
   // An automatic crash recovery holds activation briefly and retries when it finds it busy; a
   // user's activation waits it out instead of failing as busy. The awaited promise clears
   // `recovering` itself, so no exit event can start another one before the caller resumes.
@@ -212,7 +212,7 @@ export function createPluginManagement(
         }),
       );
     },
-    async prepareUpdate(_origin, _id, membership) {
+    async prepareUpdate(origin, packageId, membership) {
       const targets = membership.flatMap((id) => {
         const target = hosts.get(id);
         return target ? [target] : [];
@@ -221,6 +221,7 @@ export function createPluginManagement(
         quiescing.add(instance.instanceId);
         events.withdrawConnection(instance.instanceId);
       }
+      updateDrained.add(packageKey(origin, packageId));
       presentation.retire();
       activate();
       const preparation = (async () => {

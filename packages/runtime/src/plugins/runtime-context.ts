@@ -108,6 +108,8 @@ export interface PluginRuntimeContext {
   readonly restarting: Set<string>;
   readonly disabled: Set<string>;
   readonly quiescing: Set<string>;
+  /** Package keys whose old hosts a user's update stopped; only that update starts them again. */
+  readonly updateDrained: Set<string>;
   readonly disableFailures: Map<string, string[]>;
   readonly approvingProfiles: Map<string, { profileId: string; origin: string; packageId: string }>;
   readonly retirementFailures: Map<string, { instance: PluginHostInstance; failure: string }>;

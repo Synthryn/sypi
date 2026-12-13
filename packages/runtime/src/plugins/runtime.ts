@@ -57,6 +57,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   const restarting = new Set<string>();
   const disabled = new Set<string>();
   const quiescing = new Set<string>();
+  const updateDrained = new Set<string>();
   const disableFailures = new Map<string, string[]>();
   const approvingProfiles = new Map<
     string,
@@ -198,6 +199,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     restarting,
     disabled,
     quiescing,
+    updateDrained,
     disableFailures,
     approvingProfiles,
     retirementFailures,
