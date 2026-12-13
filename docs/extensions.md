@@ -12,7 +12,7 @@ state, and the catalog's packages that are not installed yet (`extensions.showCa
 bundled catalog holds the official packages (all unsigned, pinned by digest): `goal`, `memory`,
 `plan`, `search-fetch`, `notifications`, `code-intelligence`, `subagents`, `reducer`, `browser`,
 `export`, `git`, `reader-formats`, `ssh-hosts`, `advisor`,
-`skills-registry`, `eval-kernel`, `security-scan`, `debugger` and `stream-rules` (see
+`skills-registry`, `eval-kernel`, `security-scan`, `debugger`, `stream-rules` and `custom-tools` (see
 [Official packages](#official-packages)).
 
 `/plugins` and `/marketplace` open it too (aliases of `extensions.open`). Installing, enabling,
@@ -203,6 +203,7 @@ nothing, and each tool or command asks for its own consent. Evidence per package
 | `security-scan`     | `security.scan` and `/security`: an offline scan for secrets (masked), and risky code patterns (dependency advisories: `dep-updates` `/vulns`)                                                                                                                                                               |
 | `debugger`          | `debug.*` tools and `/debug`: breakpoints, stepping, stack, variables and evaluate through the Debug Adapter Protocol (built-in Node adapter, `debugpy` for Python); launch and evaluate ask on every call                                                                                                   |
 | `stream-rules`      | `/rules`: declarative rules over replies and tool calls that `remind` the model, `hold` a call until you answer or `stop` the turn; a stop reads `Stopped by Stream rules: <message>`                                                                                                                        |
+| `custom-tools`      | `custom.list` and `custom.run`: tools you define as JSON files in `.sypi/tools/*.tool.json` (workspace or home), each a command with a flat argument schema; no shell, and the command is approved like any other `command` call                                                                             |
 | `checkpoints`       | `/rewind`, `/undo`, `/redo`: the bytes of every file the agent edits or writes are kept per turn (no git needed); restore a turn or single files, a file you changed since is never overwritten without your word                                                                                            |
 | `loop`              | `/loop <prompt>`: runs a prompt again until a check command succeeds, the model reports done, a run or time limit is reached or you stop it; runs are read-only and approve nothing                                                                                                                          |
 | `keep-awake`        | Off by default: while a run is active, holds the computer awake with `caffeinate -i` (macOS) or `systemd-inhibit` (Linux); released when the run ends, SyPi crashes or the package is removed                                                                                                                |
@@ -225,7 +226,7 @@ for authenticated ones, a token under **Plugin tokens**; their READMEs give the 
 [advisor](../plugins/advisor/README.md),
 [skills-registry](../plugins/skills-registry/README.md), [eval-kernel](../plugins/eval-kernel/README.md),
 [security-scan](../plugins/security-scan/README.md), [debugger](../plugins/debugger/README.md),
-[stream-rules](../plugins/stream-rules/README.md), [plan](../plugins/plan/README.md),
+[stream-rules](../plugins/stream-rules/README.md), [custom-tools](../plugins/custom-tools/README.md), [plan](../plugins/plan/README.md),
 [memory](../plugins/memory/README.md), [code-intelligence](../plugins/code-intelligence/README.md),
 [checkpoints](../plugins/checkpoints/README.md), [loop](../plugins/loop/README.md),
 [keep-awake](../plugins/keep-awake/README.md),

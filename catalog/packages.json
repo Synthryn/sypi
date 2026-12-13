@@ -741,6 +741,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/30b25238ebc4f57806acf2efeb0f76f13d92a48b/plugins/computer",
       "manifestSha256": "sha256:db2cd5e08e46185b017b3759e5b119f73d861139512c2d2eb672d391f22ccf78",
       "artifactSha256": "sha256:a2f6f2b8d90c243a80ece226531788dc53fa70e3537797499c9a623576970e68"
+    },
+    {
+      "id": "custom-tools",
+      "origin": "local:sypi-custom-tools",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Drop-in tools: define a command and a small argument schema in .sypi/tools/*.tool.json and the model can list and run it, approved like any command",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b5fac1e7b700938d8d96e97d44261d25ea2c638c/plugins/custom-tools",
+      "manifestSha256": "sha256:74298cdafafcc8ac350817aaf15e57d0b9e9a323ec7c639f5adfe3f870ebe769",
+      "artifactSha256": "sha256:21f2f3d70d8d06c4777b3fba7362f14f2a7925f1c26b349d0dd404b042a35c2a"
     }
   ]
 }
