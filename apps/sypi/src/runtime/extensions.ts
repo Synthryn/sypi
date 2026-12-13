@@ -177,6 +177,8 @@ export interface ExtensionResources {
   readonly memoryScope?: "js";
   /** Thousandths of one core; absent until a second reading exists. */
   readonly cpuPermille?: number;
+  /** Why the extension keeps itself running: one reason per open keep-alive hold. */
+  readonly holds?: readonly string[];
 }
 
 /** What the extension manager asks for; the source keeps what is installed. */

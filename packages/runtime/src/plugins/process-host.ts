@@ -182,6 +182,10 @@ export class ProcessPluginHost {
   get pid(): number | undefined {
     return this.session.pid;
   }
+  /** Reasons of the package's open keep-alive holds, oldest first, so a stuck one can be found. */
+  holds(): readonly string[] {
+    return [...this.core.holds.values()];
+  }
   /** What to sample for this plugin's resources; `undefined` once nothing of it runs. */
   usage(): Promise<PlacementUsage | undefined> {
     const pid = this.session.pid;

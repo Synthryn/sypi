@@ -118,8 +118,6 @@ export function observerConnection(
       host.input.ledger.releaseAllocation(host.input.instance.instanceId, `observer:${id}`),
   };
 }
-/** Holds one worker may have open at once; a plugin needing more is holding per task, not per need. */
-const MAX_HOLDS = 16;
 
 /** Answers one request the package made of the host: effects, configuration, contributions, event subscriptions and keep-alive holds. */
 export async function answerHostRequest(host: HostCore, request: PluginHostRequest): Promise<void> {
@@ -236,9 +234,8 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
         request.params.subscriptionId,
       );
     } else if (request.method === "host.keepAlive") {
-      if (host.holds.size >= MAX_HOLDS) throw new EffectRefusal("limit-exceeded");
       const holdId = randomUUID();
-      host.holds.add(holdId);
+      host.holds.set(holdId, request.params.reason);
       result = { instanceId: host.input.instance.instanceId, holdId };
     } else if (request.method === "host.keepAlive.release") {
       const status: "released" | "already-released" = host.holds.delete(request.params.holdId)

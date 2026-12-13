@@ -60,3 +60,24 @@ it("shows memory (JS for a thread) and CPU of a running extension, flags a heavy
   // Only the 1.5 GB one is over the 256 MB default limit; the 48 MB one is not flagged.
   expect(frame.match(/Heavy/gu)).toHaveLength(1);
 });
+
+it("lists each keep-alive hold of a running extension by its reason, and none on one without holds", async () => {
+  const source: ExtensionsSource = {
+    ...inMemoryExtensions({}, [], [], [detail("relay", "Relay"), detail("clock", "Clock")]),
+    resources: async () => [
+      { id: "relay", memoryBytes: 8 * 1_048_576, holds: ["relay listening", "upload in flight"] },
+      { id: "clock", memoryBytes: 8 * 1_048_576 },
+    ],
+  };
+  const m = await mountFeature(extensionsFeature({ source }), ["palette"], {
+    columns: 150,
+    rows: 44,
+  });
+  unmount = () => m.view.unmount();
+  await m.actions.run(EXTENSIONS_OPEN);
+  await m.settle();
+  const frame = m.view.frame();
+  expect(frame).toContain("Kept awake: relay listening");
+  expect(frame).toContain("Kept awake: upload in flight");
+  expect(frame.match(/Kept awake/gu)).toHaveLength(2);
+});

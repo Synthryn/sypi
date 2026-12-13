@@ -25,6 +25,8 @@ export interface PluginResources {
   readonly memoryScope?: "js";
   /** Whole thousandths of one core; absent until a second reading exists. */
   readonly cpuPermille?: number;
+  /** Reasons of the plugin's open keep-alive holds; absent when none is open. */
+  readonly holds?: readonly string[];
 }
 
 export interface PluginManagementPeer {
@@ -272,7 +274,9 @@ function isResources(item: unknown): item is PluginResources {
     isPluginHostId(item["packageId"]) &&
     impactCount(item["memoryBytes"]) &&
     (item["memoryScope"] === undefined || item["memoryScope"] === "js") &&
-    (item["cpuPermille"] === undefined || impactCount(item["cpuPermille"]))
+    (item["cpuPermille"] === undefined || impactCount(item["cpuPermille"])) &&
+    (item["holds"] === undefined ||
+      (Array.isArray(item["holds"]) && item["holds"].every((reason) => typeof reason === "string")))
   );
 }
 function resources(value: unknown): readonly PluginResources[] {

@@ -38,8 +38,8 @@ async function ask(host: ProcessPluginHost, method: string, params: Record<strin
   }
   return written[0];
 }
-const hold = async (host: ProcessPluginHost) =>
-  (await ask(host, "host.keepAlive", { reason: "test" }))?.result?.holdId ?? "";
+const hold = async (host: ProcessPluginHost, reason = "test") =>
+  (await ask(host, "host.keepAlive", { reason }))?.result?.holdId ?? "";
 const release = (host: ProcessPluginHost, holdId: string) =>
   ask(host, "host.keepAlive.release", { holdId });
 // One idle check a second: this outlasts the window and two checks.
@@ -94,9 +94,10 @@ it("releasing twice or an unknown hold is harmless and does not cancel another h
 }, 60000);
 
 it("a crash clears holds, and a late release of an old hold leaves the new worker's hold alone", async () => {
-  await withIdleHosts({}, async ({ hosts, arm }) => {
+  await withIdleHosts({}, async ({ hosts, runtime, arm }) => {
     const old = hosts[0] as ProcessPluginHost;
-    const stale = await hold(old);
+    const stale = await hold(old, "old relay");
+    expect((await runtime.resources())[0]?.holds).toEqual(["old relay"]);
     arm();
     const before = hosts.length;
     await (old as unknown as { session: { stop(): Promise<unknown> } }).session.stop();
@@ -105,6 +106,8 @@ it("a crash clears holds, and a late release of an old hold leaves the new worke
     // The old hold was never released, yet the replacement parks.
     await vi.waitFor(() => expect(fresh.isParked).toBe(true), { timeout: 10000 });
     await internals(fresh).resume();
+    // The replacement reports none of the old worker's holds.
+    expect((await runtime.resources())[0]?.holds).toBeUndefined();
     const current = await hold(fresh);
     expect(current).not.toBe(stale);
     await release(fresh, stale);
@@ -112,3 +115,24 @@ it("a crash clears holds, and a late release of an old hold leaves the new worke
     expect(fresh.isParked).toBe(false);
   });
 }, 90000);
+
+it("takes any number of holds, lists each reason while open, and parks only once all are released", async () => {
+  await withIdleHosts({}, async ({ hosts, runtime, arm }) => {
+    const host = hosts[0] as ProcessPluginHost;
+    const reasons = Array.from({ length: 20 }, (_, index) => `listener ${index}`);
+    const ids: string[] = [];
+    for (const reason of reasons) ids.push(await hold(host, reason));
+    // Every one, the 17th onwards included, is a real hold.
+    expect(ids.every((id) => id.length > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(20);
+    expect((await runtime.resources())[0]?.holds).toEqual(reasons);
+    arm();
+    for (const id of ids.slice(0, 19)) await release(host, id);
+    expect((await runtime.resources())[0]?.holds).toEqual(["listener 19"]);
+    await quiet();
+    expect(host.isParked).toBe(false);
+    await release(host, ids[19] ?? "");
+    expect((await runtime.resources())[0]?.holds).toBeUndefined();
+    await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
+  });
+}, 60000);

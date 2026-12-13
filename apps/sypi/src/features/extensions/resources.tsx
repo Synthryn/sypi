@@ -32,6 +32,9 @@ export function ResourceLine({ usage }: { readonly usage: Usage }): ReactElement
       />
       {cpu !== undefined && <Chip text={fill(labels.cpuLabel, { value: String(cpu) })} />}
       {heavy && <Chip tone="warning" text={labels.heavyLabel} />}
+      {usage.holds?.map((reason, index) => (
+        <Chip key={index} text={fill(labels.keptAwakeLabel, { reason })} />
+      ))}
     </Row>
   );
 }

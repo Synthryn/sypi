@@ -349,19 +349,24 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
             : {
                 key: packageKey(instance.package.origin, instance.package.id),
                 usage: await running.usage(),
+                holds: running.holds(),
               },
         ),
       );
       const groups = new Map<string, PlacementUsage[]>();
+      const holds = new Map<string, string[]>();
       for (const reading of readings) {
         if (!reading?.usage) continue;
         groups.set(reading.key, [...(groups.get(reading.key) ?? []), reading.usage]);
+        if (reading.holds.length > 0)
+          holds.set(reading.key, [...(holds.get(reading.key) ?? []), ...reading.holds]);
       }
       const sampled = await sampleResources(groups);
       return [...groups.keys()].flatMap((key) => {
         const found = sampled.get(key);
         const [origin, packageId] = JSON.parse(key) as [string, string];
-        return found ? [{ origin, packageId, ...found }] : [];
+        const held = holds.get(key);
+        return found ? [{ origin, packageId, ...found, ...(held ? { holds: held } : {}) }] : [];
       });
     },
     declaredSecret,

@@ -215,6 +215,11 @@ const labels = labelSettings("extensions", "Plugin manager", {
     "CPU {value}%",
     "Shown on a running plugin; {value} is its recent CPU use, 100 being one full core.",
   ],
+  keptAwakeLabel: [
+    "Kept awake text",
+    "Kept awake: {reason}",
+    "Shown on a running plugin for each keep-alive hold it has open; {reason} is the reason the plugin gave.",
+  ],
   notRunningLabel: [
     "Not running text",
     "not running",

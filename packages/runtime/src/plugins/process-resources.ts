@@ -20,6 +20,8 @@ export interface ProcessResources {
 export interface PackageResources extends ProcessResources {
   readonly origin: string;
   readonly packageId: string;
+  /** Reasons of the package's open keep-alive holds; absent when none is open. */
+  readonly holds?: readonly string[];
 }
 
 /** `ps` prints CPU time as `[d-][h:]m:s[.cs]`. */
