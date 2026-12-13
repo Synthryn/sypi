@@ -48,6 +48,7 @@ const tool: Extract<ContributionDescriptor, { kind: "tool" }> = {
 export function buildPackage(
   root: string,
   version: string,
+  manifestOverrides: Partial<PluginManifest> = {},
 ): { archive: string; manifest: PluginManifest } {
   const source = join(root, `src-${version}`);
   mkdirSync(source);
@@ -73,6 +74,7 @@ export function buildPackage(
     tools: [tool],
     hooks: [],
     ui: { portable: true, surfaces: ["bottom", "command-palette"] },
+    ...manifestOverrides,
   };
   writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(manifest));
   writeFileSync(

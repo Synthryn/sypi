@@ -123,7 +123,7 @@ it("a managed runtime with no pin is disclosed as unavailable and approval is re
         unavailable: [`python 14.x on ${process.platform}-${process.arch}`],
       });
       await expect(management.approve("user", review.reviewId)).rejects.toThrow(
-        "managed runtime unavailable",
+        `Notifications needs a runtime SyPi can't install here: python 14.x on ${process.platform}-${process.arch}.`,
       );
       expect(env.calls).toEqual([]);
       expect(management.list().packages).toEqual([]);

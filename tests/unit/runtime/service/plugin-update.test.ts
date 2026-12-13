@@ -881,13 +881,17 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
             expect(readFileSync(unrelated, "utf8")).not.toContain("migrated:");
             await expect(
               management.setEnabled("fixture", "managed", "project", true),
-            ).rejects.toThrow("activation in progress");
-            await expect(runtime.refresh()).rejects.toThrow("activation in progress");
+            ).rejects.toThrow("Another plugin change is in progress; try again when it finishes.");
+            await expect(runtime.refresh()).rejects.toThrow(
+              "Plugins are starting or restarting; try again in a moment.",
+            );
             expect(management.list().generation).toBe(oldGeneration);
           } finally {
             clearInterval(poll);
             watcher.close();
             writeFileSync(join(directory, "migration-release"), "release");
+            // A failed check above must still let the held migration exit before teardown deletes its directory.
+            await approval;
           }
           const error = await approval;
           expect(error).toBeInstanceOf(Error);

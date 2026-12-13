@@ -5,6 +5,7 @@ import { RuntimeProvisioner } from "../../provisioning/provision.ts";
 import { NetworkSecrets } from "../../plugins/backends/network-secrets.ts";
 import { PluginSecrets } from "../../plugins/backends/plugin-secrets.ts";
 import { profilePluginPackages } from "../../profiles/plugin-packages.ts";
+import { PluginRefusal } from "../../plugins/refusal.ts";
 import { isDeepStrictEqual } from "node:util";
 import { todoSessionKey } from "../../tools/todo.ts";
 import { askDialog } from "../../tools/dialog.ts";
@@ -170,7 +171,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
         }
       });
       if (ctx.profileCatalog.saveDraft(editor, profileId).status !== "saved")
-        throw new Error("profile enablement changed; try again");
+        throw new PluginRefusal("enablement-raced");
       ctx.profileCatalog.discardDraft(editor, profileId);
       ctx.profileCatalog.rebaseUnchangedDrafts(profileId);
       ctx.publishSavedChange();

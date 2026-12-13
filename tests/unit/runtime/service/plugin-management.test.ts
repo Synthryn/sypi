@@ -71,6 +71,21 @@ it("three sequential installs and repeated enable save refreshes retire drained 
   );
 }, 15000);
 
+it("names a refused plugin by its display name", async () => {
+  await managedFixture(async ({ management, replacement }) => {
+    const named = replacement("named", undefined, undefined, { displayName: "Named Helper" });
+    const review = await management.review("user", named.artifactPath, named.sha256);
+    await management.approve("user", review.reviewId);
+    await expect(management.settleUpdate("fixture", "named", "drain", "user")).rejects.toThrow(
+      "Named Helper has no update waiting to finish here; check it in Extensions.",
+    );
+    await management.remove("fixture", "named", "cancel", false);
+    await expect(management.setEnabled("fixture", "named", "project", true)).rejects.toThrow(
+      "Named Helper was removed; review it again before turning it on.",
+    );
+  });
+}, 30000);
+
 it("runs every enabled plugin when a profile enables more than the former limit of 64", async () => {
   await managedFixture(
     async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
@@ -140,7 +155,7 @@ it("a restart that recommits the same packages keeps a pending review approvable
       (await management.review("user", other.artifactPath, other.sha256)).reviewId,
     );
     await expect(management.approve("user", stale.reviewId)).rejects.toThrow(
-      "installed graph changed; review again",
+      "Plugins changed since you reviewed; review again.",
     );
   });
 }, 30000);
@@ -158,7 +173,7 @@ it("an in-place update of another package voids a pending review", async () => {
     // Same origin and id, new content: the reviewed graph is no longer the installed one.
     await approve(replacement("other-package", undefined, "0.2.0"));
     await expect(management.approve("user", pending.reviewId)).rejects.toThrow(
-      "installed graph changed; review again",
+      "Plugins changed since you reviewed; review again.",
     );
   });
 }, 30000);
@@ -194,7 +209,9 @@ it("install review approval activates once and new admissions use the new genera
       status: "completed",
       output: { scope: { generation: management.list().generation } },
     });
-    await expect(management.approve("user", review.reviewId)).rejects.toThrow("review unavailable");
+    await expect(management.approve("user", review.reviewId)).rejects.toThrow(
+      "This review is no longer open; review the plugin again.",
+    );
     expect(runtime.dispatcher.discover("profile")).toHaveLength(3);
     const other = runtime.dispatcher.discover("other");
     expect(other).toHaveLength(3);
@@ -251,7 +268,7 @@ it("replacement digest requires fresh approval and truthful live state follows e
     expect(management.list().generation).toBe(installed.generation);
     expect(management.list().packages[0]?.binding.sha256).toBe(sha256);
     await expect(management.approve("other", review.reviewId)).rejects.toThrow(
-      "review unavailable",
+      "This review is no longer open; review the plugin again.",
     );
     const updated = await management.approve("user", review.reviewId);
     expect(updated.generation).not.toBe(installed.generation);
@@ -278,7 +295,9 @@ it("artifact bytes changed after review cannot be approved and install nothing",
     expect(runtime.dispatcher.discover("profile")).toEqual([]);
     // The consumed review cannot be retried; restored bytes need a fresh review.
     writeFileSync(artifactPath, reviewed);
-    await expect(management.approve("user", review.reviewId)).rejects.toThrow("review unavailable");
+    await expect(management.approve("user", review.reviewId)).rejects.toThrow(
+      "This review is no longer open; review the plugin again.",
+    );
     const fresh = await management.review("user", artifactPath, sha256);
     expect((await management.approve("user", fresh.reviewId)).packages[0]).toMatchObject({
       state: "active",

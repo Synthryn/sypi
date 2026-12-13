@@ -30,6 +30,7 @@ import type { PluginRequestImpact } from "../plugins/request-impact.ts";
 import { PrivateEffectState } from "../plugins/effects.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
 import { MigratedPluginDataError } from "../plugins/state-migration.ts";
+import { PluginRefusal } from "../plugins/refusal.ts";
 import {
   BUNDLED_RUNTIME_CATALOG,
   installedRuntimeVersions,
@@ -384,7 +385,7 @@ export class PrivatePluginManagement {
       !["draining", "done"].includes(this.updates.get(key)?.state ?? "") ||
       !this.host.settleUpdate
     )
-      throw new Error("plugin update is not draining for this attachment and profile");
+      throw new PluginRefusal("no-drain", this.nameOf(origin, packageId));
     await this.host.settleUpdate(operation.targets, mode);
     return this.list();
   }
@@ -397,12 +398,13 @@ export class PrivatePluginManagement {
   ) {
     if (typeof purge !== "boolean" || (purge && !uninstall))
       throw new TypeError("purge requires package uninstall");
-    if (this.pending || !this.host.remove) throw new Error("plugin removal unavailable");
+    if (this.pending) throw new PluginRefusal("busy");
+    if (!this.host.remove) throw new Error("plugin removal unavailable");
     const selected = this.list().packages.find(
       ({ binding }) =>
         binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
     );
-    if (!selected) throw new Error("package not installed");
+    if (!selected) throw new PluginRefusal("not-installed", packageId);
     const key = JSON.stringify([origin, packageId]);
     this.pending = true;
     this.removing.set(key, selected);
@@ -659,9 +661,21 @@ export class PrivatePluginManagement {
       },
     };
   }
+  /** How a refusal names a package: its display name when the runtime still knows it, else its id. */
+  private nameOf(origin: string, packageId: string): string {
+    const key = JSON.stringify([origin, packageId]);
+    const known =
+      this.removed.get(key) ??
+      this.list().packages.find(
+        ({ binding }) =>
+          binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
+      );
+    return known?.binding.manifest.displayName ?? packageId;
+  }
   async approve(user: string, reviewId: string, profileId?: string) {
     const selected = this.reviews.get(reviewId);
-    if (!selected || selected.user !== user || this.pending) throw new Error("review unavailable");
+    if (!selected || selected.user !== user) throw new PluginRefusal("review-gone");
+    if (this.pending) throw new PluginRefusal("busy");
     this.reviews.delete(reviewId);
     this.pending = true;
     const identity = selected.review.manifest.identity;
@@ -678,18 +692,19 @@ export class PrivatePluginManagement {
         (selected.profileId !== undefined && selected.profileId !== profileId) ||
         (selected.requestContext && !(await selected.requestContext.isCurrent()))
       )
-        throw new Error("profile request configuration changed; review again");
+        throw new PluginRefusal("profile-changed");
       const current = this.store.currentGraphRevisionForAdmission();
-      if (installedContent(current) !== selected.base)
-        throw new Error("installed graph changed; review again");
+      if (installedContent(current) !== selected.base) throw new PluginRefusal("plugins-changed");
       if (this.registrySnapshot().identity !== selected.registryBase)
-        throw new Error("active plugin registry changed; review again");
+        throw new PluginRefusal("plugins-changed");
       if (JSON.stringify(this.settings()) !== selected.settingsBase)
-        throw new Error("plugin enablement changed; review again");
+        throw new PluginRefusal("settings-changed");
       if (selected.provisioning && this.provisioner) {
         if (selected.provisioning.unavailable.length)
-          throw new Error(
-            `managed runtime unavailable: ${selected.provisioning.unavailable.join("; ")}`,
+          throw new PluginRefusal(
+            "runtime-missing",
+            selected.review.manifest.displayName ?? identity.id,
+            selected.provisioning.unavailable.join("; "),
           );
         // Approving this review approves exactly the plans that were disclosed in it.
         for (const plan of selected.provisioning.plans)
@@ -840,16 +855,16 @@ export class PrivatePluginManagement {
     scope: "project" | "global",
     enabled: boolean | null,
   ) {
-    if (this.pending) throw new Error("plugin activation in progress; retry after it finishes");
+    if (this.pending) throw new PluginRefusal("busy");
     if (this.removed.has(JSON.stringify([origin, packageId])))
-      throw new Error("package withdrawn; review again before enabling");
+      throw new PluginRefusal("withdrawn", this.nameOf(origin, packageId));
     if (
       !this.list().packages.some(
         ({ binding }) =>
           binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
       )
     )
-      throw new Error("package not installed");
+      throw new PluginRefusal("not-installed", packageId);
     const packageKey = JSON.stringify([origin, packageId]);
     const key =
       scope === "project" ? JSON.stringify([this.projectIdentity, packageKey]) : packageKey;

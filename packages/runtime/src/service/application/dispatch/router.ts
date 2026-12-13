@@ -24,6 +24,8 @@ import { handleProviderRequest } from "./provider-requests.ts";
 import { handleProfileEditRequest } from "./profile-edit-requests.ts";
 import { handleProfileLifecycleRequest } from "./profile-lifecycle-requests.ts";
 import { handleGrantRequest } from "./grant-requests.ts";
+import { PluginRefusal } from "../../../plugins/refusal.ts";
+import { MigratedPluginDataError } from "../../../plugins/state-migration.ts";
 import { handleSessionHistoryRequest } from "./session-history-requests.ts";
 import { handleSessionModelRequest } from "./session-model-requests.ts";
 import { handleSessionCatalogRequest } from "./session-catalog-requests.ts";
@@ -280,8 +282,11 @@ export async function dispatchCore(
     return rpcError(call, -32601, "method not found");
   } catch (error) {
     if (error instanceof McpHttpConnectionError) return rpcError(call, -32010, error.message);
-    if (error instanceof SavedPluginReconciliationError)
+    if (error instanceof SavedPluginReconciliationError || error instanceof PluginRefusal)
       return rpcError(call, -32010, error.message);
+    // The wrapped cause can name private paths; only the fixed warning leaves the runtime.
+    if (error instanceof MigratedPluginDataError)
+      return rpcError(call, -32010, new PluginRefusal("migrated").message);
     return rpcError(
       call,
       -32010,

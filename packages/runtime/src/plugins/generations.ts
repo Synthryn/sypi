@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
+import { PluginRefusal } from "./refusal.ts";
 import type {
   PluginHostHandler,
   PluginHostInstance,
@@ -120,7 +121,7 @@ export class PluginGenerationRegistry {
   private readonly frozenInstances = new Set<string>();
   private activating = false;
   holdActivation(): () => void {
-    if (this.activating) throw new Error("plugin activation in progress; retry after it finishes");
+    if (this.activating) throw new PluginRefusal("activating");
     this.activating = true;
     return () => {
       this.activating = false;

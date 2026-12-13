@@ -205,6 +205,56 @@ describe("extension manager over a real runtime", () => {
     await expect(plugins.approvePlugin(reviewed.review.token)).rejects.toThrow(Error);
   }, 30000);
 
+  it("says why a change was refused when the person can act on it, and keeps other failures generic", async () => {
+    const { source, plugins, root } = await world();
+    const first = await source.review({ kind: "path", path: packageArchive(root, "1.0.0") });
+    const second = await source.review({ kind: "path", path: packageArchive(root, "1.0.1") });
+    if (!first.ok || !second.ok) throw new Error("review refused");
+    expect(await source.install(first.review.token)).toEqual({ ok: true });
+    await expect(plugins.approvePlugin(first.review.token)).rejects.toThrow(
+      "This review is no longer open; review the plugin again.",
+    );
+    // Installing the first enabled it in this profile, so the second review is out of date.
+    expect(await source.install(second.review.token)).toEqual({
+      ok: false,
+      reason: "Your profile changed since you reviewed; review again.",
+    });
+    const changed = packageArchive(root, "1.0.2");
+    const third = await source.review({ kind: "path", path: changed });
+    if (!third.ok) throw new Error(third.reason);
+    writeFileSync(changed, readFileSync(packageArchive(root, "1.0.3")));
+    expect(await source.install(third.review.token)).toEqual({
+      ok: false,
+      reason: "private runtime request failed without changing caller authority",
+    });
+  }, 30000);
+
+  it("warns that data may stay migrated when an update's migration fails, without naming where it lives", async () => {
+    const { source, plugins, root } = await world();
+    const installed = await source.review({ kind: "path", path: packageArchive(root, "1.0.0") });
+    if (!installed.ok) throw new Error(installed.reason);
+    expect(await source.install(installed.review.token)).toEqual({ ok: true });
+    // The fixture migration reads an input file this state never had, so it fails after starting.
+    const update = buildPackage(root, "1.0.1", {
+      state: {
+        schema: 2,
+        concurrentGenerationWrites: true,
+        migrateFrom: [1],
+        migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate"] },
+      },
+    });
+    const reviewed = await source.review({ kind: "path", path: update.archive });
+    if (!reviewed.ok) throw new Error(reviewed.reason);
+    const refusal = await plugins.approvePlugin(reviewed.review.token).then(
+      () => "approved",
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    expect(refusal).toBe(
+      "A plugin's data may have been migrated and was not rolled back; the previous version may not read it.",
+    );
+    expect(refusal).not.toContain(root);
+  }, 30000);
+
   it("refuses an archive whose bytes changed after the review, and installs nothing", async () => {
     const { source, root } = await world();
     const archive = packageArchive(root, "1.0.0");
