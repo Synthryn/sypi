@@ -7,6 +7,8 @@ import { mountKit } from "../ui/testing.tsx";
 import { mountFeature } from "./testing.tsx";
 import { composerFeature } from "../../../../apps/sypi/src/features/composer/index.ts";
 import { ModalSheet, standardModal } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
+import { outline, OUTLINE_OPEN } from "../../../../apps/sypi/src/features/outline/index.tsx";
+import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
 
 const sheet = (
   <ModalSheet
@@ -172,8 +174,33 @@ function PaletteSheet() {
   );
 }
 
+const composerAndOutline: Feature = {
+  id: "composer-and-outline",
+  install(context) {
+    const undo = [composerFeature.install(context), outline.install(context)];
+    return () => {
+      for (const step of undo.toReversed()) step();
+    };
+  },
+};
+
+/** The composer with the outline already open on the first frame, so nothing had focus when it opened. */
+const composerUnderOutline: Feature = {
+  id: "composer-under-outline",
+  install(context) {
+    const undo = composerAndOutline.install(context);
+    void context.actions.run(OUTLINE_OPEN);
+    return undo;
+  },
+};
+
 describe("modal sheet focus hand-back", () => {
-  afterEach(() => {
+  let unmount: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    // A failed test must not leave a sheet counted as open, or its opener behind, for the next one.
+    await unmount?.();
+    unmount = undefined;
+    if (vi.isFakeTimers()) vi.runOnlyPendingTimers();
     vi.useRealTimers();
   });
 
@@ -184,36 +211,69 @@ describe("modal sheet focus hand-back", () => {
       rows: 30,
       before: ({ slots }) => slots.declare("sheet", () => <PaletteSheet />),
     });
+    unmount = () => t.view.unmount();
     await t.settle();
-    try {
-      expect(t.view.frame()).toContain("Palette sheet");
-      // No timer runs between the close and the typing, as when keys arrive under load: they must
-      // not fall into a gap with nothing focused.
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      await t.view.user.keyboard("{Escape}hello");
-      expect(t.view.frame()).not.toContain("Palette sheet");
-      await t.settle();
-      expect(t.view.frame()).toContain("hello");
-    } finally {
-      await t.view.unmount();
-    }
+    expect(t.view.frame()).toContain("Palette sheet");
+    // No timer runs between the close and the typing, as when keys arrive under load: they must
+    // not fall into a gap with nothing focused.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await t.view.user.keyboard("{Escape}hello");
+    expect(t.view.frame()).not.toContain("Palette sheet");
+    await t.settle();
+    expect(t.view.frame()).toContain("hello");
+  });
+
+  it("text typed straight after closing the outline opened with nothing focused lands in the composer", async () => {
+    const t = await mountFeature(composerUnderOutline, ["composer", "palette"], {
+      settings: { ...settings, composer: { autoFocus: false } },
+      columns: 120,
+      rows: 30,
+    });
+    unmount = () => t.view.unmount();
+    await t.settle();
+    expect(t.view.frame()).toContain("Outline");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await t.view.user.keyboard("{Escape}hello");
+    expect(t.view.frame()).not.toContain("Outline");
+    await t.settle();
+    expect(t.view.frame()).toContain("hello");
+  });
+
+  it("closing a sheet opened from a focused control hands the keys straight back to that control", async () => {
+    const t = await mountFeature(composerAndOutline, ["composer", "palette"], {
+      settings: { ...settings, composer: { autoFocus: false } },
+      columns: 120,
+      rows: 30,
+    });
+    unmount = () => t.view.unmount();
+    await t.settle();
+    // The terminal focuses the composer's first control, its mode button, not the field.
+    const opener = t.focused();
+    expect(opener).not.toBeNull();
+    await t.actions.run(OUTLINE_OPEN);
+    await t.settle();
+    expect(t.view.frame()).toContain("Outline");
+    expect(t.focused()).not.toEqual(opener);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await t.view.user.keyboard("{Escape}");
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Outline");
+    expect(t.focused()).toEqual(opener);
   });
 
   it("a sheet that replaces another keeps the keys, and closing it still returns them to the box", async () => {
     const t = await mountKit(<DraftPage />, settings, { columns: 120, rows: 30 });
-    try {
-      await t.view.user.keyboard("{Enter}");
-      await t.view.user.keyboard("{Enter}");
-      expect(t.view.frame()).toContain("Second sheet");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      // The keys stayed in the second sheet, not the draft behind it: Enter counts there.
-      await t.view.user.keyboard("{Enter}");
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      await t.view.user.keyboard("{Escape}hi");
-      expect(t.view.frame()).toContain("draft:hi hits:1");
-    } finally {
-      await t.view.unmount();
-    }
+    unmount = () => t.view.unmount();
+    await t.view.user.keyboard("{Enter}");
+    await t.view.user.keyboard("{Enter}");
+    expect(t.view.frame()).toContain("Second sheet");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The keys stayed in the second sheet, not the draft behind it: Enter counts there.
+    await t.view.user.keyboard("{Enter}");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await t.view.user.keyboard("{Escape}hi");
+    await t.redraw(<DraftPage />);
+    expect(t.view.frame()).toContain("draft:hi hits:1");
   });
 });
 
