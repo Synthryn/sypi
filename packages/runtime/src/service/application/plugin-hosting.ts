@@ -431,6 +431,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           managedRuntimes: runtimeProvisioner,
           runtimeId: sessionIdentity(ctx.stateDirectory, "").runtimeId,
           idleStopMinutes: () => ctx.pluginIdleStopMinutes,
+          holdsHost: (instanceId) => ctx.portable?.holdsInstance(instanceId) ?? false,
           enableProfile: (profileId, origin, packageId, captureRestore, manifest) =>
             setProfilePackage(profileId, origin, packageId, true, captureRestore, manifest),
           services: {

@@ -412,6 +412,19 @@ export class AttachmentContributions {
     }
     return { status: "already-unsubscribed" as const };
   }
+  /** Whether a subscribed attachment shows a panel this instance published; a notice does not count. */
+  holdsInstance(instanceId: string): boolean {
+    for (const entry of this.attachments.values())
+      if (
+        entry.subscriptionId !== null &&
+        entry.deliveries.some(
+          ({ delivery, occurrence }) =>
+            delivery.kind !== "notification" && occurrence.instance.instanceId === instanceId,
+        )
+      )
+        return true;
+    return false;
+  }
   async action(connectionId: string, action: PublicParams<"client.view.action">) {
     const entry = this.attachment(connectionId, action.attachmentId);
     const item = entry.deliveries.find(

@@ -139,6 +139,57 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
       observationId: frame.params.observationId,
       status: "observed",
     });
+  // Publishes the package's view as a panel in the occurrence's scope.
+  const publishPanel = async (scope, occurrenceId) => {
+    const index = declarations.findIndex((descriptor) => descriptor.kind === "view");
+    const descriptor = declarations[index];
+    const record = registrations[index];
+    const admitted = await request("host.effect.admit", {
+      instanceId,
+      occurrenceId,
+      remainingMs: 10000,
+      effect: {
+        kind: "presentation.publish",
+        registrationId: record.registrationId,
+        expectedRevision: record.revision,
+        delivery: {
+          kind: "panel",
+          view: {
+            target: {
+              identity: {
+                runtimeId: scope.runtimeId,
+                historyId: scope.historyId,
+                sessionId: scope.sessionId,
+              },
+              operationId: scope.operationId,
+            },
+            execution: {
+              profileId: scope.profileId,
+              configRevision: scope.configRevision,
+              generation: scope.generation,
+              runId: scope.runId,
+            },
+            scope: {
+              pluginId: "managed",
+              pluginGeneration: scope.generation,
+              viewId: descriptor.viewId,
+              viewRevision: "observed",
+            },
+            requiredInteractions: descriptor.requiredInteractions,
+            fallback: descriptor.fallback,
+            root: descriptor.root,
+          },
+        },
+      },
+    });
+    await request("host.effect.execute", {
+      instanceId,
+      occurrenceId,
+      actionId: admitted.actionId,
+      actionRevision: admitted.actionRevision,
+      remainingMs: 10000,
+    });
+  };
   const effect = async (frame) => {
     const admitted = await request("host.effect.admit", {
       instanceId,
@@ -334,6 +385,11 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
           completed(frame);
           return;
         }
+        if (frame.params.input?.arguments?.publishPanel) {
+          await publishPanel(frame.params.scope, frame.params.occurrenceId);
+          completed(frame);
+          return;
+        }
         const requested = frame.params.input?.request ?? frame.params.input?.arguments?.request;
         if (requested) {
           const { method, params } = requested;
@@ -424,55 +480,7 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
           origin: frame.params.origin,
         });
         if (frame.params.event.relatedId === "publish-config") {
-          const index = declarations.findIndex((descriptor) => descriptor.kind === "view");
-          const descriptor = declarations[index];
-          const record = registrations[index];
-          const scope = frame.params.event.context.scope;
-          const admitted = await request("host.effect.admit", {
-            instanceId,
-            occurrenceId: frame.params.occurrenceId,
-            remainingMs: 10000,
-            effect: {
-              kind: "presentation.publish",
-              registrationId: record.registrationId,
-              expectedRevision: record.revision,
-              delivery: {
-                kind: "panel",
-                view: {
-                  target: {
-                    identity: {
-                      runtimeId: scope.runtimeId,
-                      historyId: scope.historyId,
-                      sessionId: scope.sessionId,
-                    },
-                    operationId: scope.operationId,
-                  },
-                  execution: {
-                    profileId: scope.profileId,
-                    configRevision: scope.configRevision,
-                    generation: scope.generation,
-                    runId: scope.runId,
-                  },
-                  scope: {
-                    pluginId: "managed",
-                    pluginGeneration: scope.generation,
-                    viewId: descriptor.viewId,
-                    viewRevision: "observed",
-                  },
-                  requiredInteractions: descriptor.requiredInteractions,
-                  fallback: descriptor.fallback,
-                  root: descriptor.root,
-                },
-              },
-            },
-          });
-          await request("host.effect.execute", {
-            instanceId,
-            occurrenceId: frame.params.occurrenceId,
-            actionId: admitted.actionId,
-            actionRevision: admitted.actionRevision,
-            remainingMs: 10000,
-          });
+          await publishPanel(frame.params.event.context.scope, frame.params.occurrenceId);
           observe(frame);
           return;
         }
