@@ -97,6 +97,8 @@ export function lateFeatures(deps: {
   readonly stateDirectory?: string;
   /** Resolves once the runtime holds the settings saved so far. */
   readonly settled?: () => Promise<void>;
+  /** Settles once the real runtime replaced the stand-in session; absent when it was there from the start. */
+  readonly connected?: Promise<unknown>;
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
   const bundles = createAppBundleHost(settings, session.mcp);
@@ -167,7 +169,13 @@ export function lateFeatures(deps: {
     extensionsFeature({
       source: session.extensions,
       settings,
-      hadHistory: async () => ((await control.library?.list())?.length ?? 0) > 0,
+      // Only the real runtime knows: the stand-in has no catalogue, and its empty answer would
+      // record a home with history as new. A runtime without one leaves the question open.
+      hadHistory: async () => {
+        await deps.connected;
+        if (control.library === undefined) throw new Error("no session catalogue");
+        return (await control.library.list()).length > 0;
+      },
       clients: (context) =>
         createClientExtensions({
           context,

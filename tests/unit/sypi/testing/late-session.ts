@@ -9,7 +9,7 @@ export function lateRuntime(
   workspace: string,
   capabilities: Partial<RuntimeControl> = {},
   /** Sources the real session serves in place of the stand-in's unavailable ones. */
-  sources: Partial<Pick<RuntimeSession, "mcp" | "skills" | "admin">> = {},
+  sources: Partial<Pick<RuntimeSession, "mcp" | "skills" | "admin" | "extensions">> = {},
 ) {
   const sent: string[] = [];
   const stopped: string[] = [];
@@ -66,6 +66,8 @@ export function lateRuntime(
       await Promise.resolve();
     },
     fail,
+    /** Settles when the runtime attached or failed to start. */
+    ready,
     real,
   };
 }
