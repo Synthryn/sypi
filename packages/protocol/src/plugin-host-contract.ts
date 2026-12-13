@@ -493,6 +493,18 @@ export interface PluginHostMethodMap {
       readonly status: "unsubscribed" | "already-terminal";
     };
   };
+  "host.keepAlive": {
+    params: { readonly instanceId: PluginHostId; readonly reason: string };
+    result: { readonly instanceId: PluginHostId; readonly holdId: PluginHostId };
+  };
+  "host.keepAlive.release": {
+    params: { readonly instanceId: PluginHostId; readonly holdId: PluginHostId };
+    result: {
+      readonly instanceId: PluginHostId;
+      readonly holdId: PluginHostId;
+      readonly status: "released" | "already-released";
+    };
+  };
   "plugin.observe": { params: PluginHostObserveParams; result: PluginObserveResult };
   "plugin.observe.cancel": { params: PluginObserveCancelParams; result: PluginObserveCancelResult };
   "host.contributions.negotiate": {

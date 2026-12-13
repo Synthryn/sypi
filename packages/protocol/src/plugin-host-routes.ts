@@ -305,6 +305,10 @@ export function routeParams(context: PluginHostDecodeContext): Record<string, Gu
       }),
     "host.events.unsubscribe": (value) =>
       shape(value, { instanceId: isPluginHostId, subscriptionId: isPluginHostId }),
+    "host.keepAlive": (value) =>
+      shape(value, { instanceId: isPluginHostId, reason: (item) => text(item, 128, 1) }),
+    "host.keepAlive.release": (value) =>
+      shape(value, { instanceId: isPluginHostId, holdId: isPluginHostId }),
     "plugin.observe": (value) => {
       if (
         !shape(value, {
@@ -415,6 +419,14 @@ export function routeResults(context: PluginHostDecodeContext): Record<string, G
         instanceId: isPluginHostId,
         subscriptionId: isPluginHostId,
         status: oneOf("unsubscribed", "already-terminal"),
+      }),
+    "host.keepAlive": (value) =>
+      shape(value, { instanceId: isPluginHostId, holdId: isPluginHostId }),
+    "host.keepAlive.release": (value) =>
+      shape(value, {
+        instanceId: isPluginHostId,
+        holdId: isPluginHostId,
+        status: oneOf("released", "already-released"),
       }),
     "plugin.observe": isPluginObserveResult,
     "plugin.observe.cancel": isPluginObserveCancelResult,

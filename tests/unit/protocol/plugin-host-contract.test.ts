@@ -1150,3 +1150,45 @@ it("workspace.write refuses a malformed digest and an empty oldText", () => {
       "invalid plugin host frame",
     );
 });
+
+const hold = (method: string, params: unknown) => ({ jsonrpc: "2.0", id: "p:1", method, params });
+
+it("keepAlive holds need only the base feature and refuse malformed or oversized parameters", () => {
+  const context: PluginHostDecodeContext = {
+    direction: "plugin-to-host",
+    protocol: { major: 1, minor: 1 },
+    features: ["host.supervision.v1"],
+  };
+  for (const request of [
+    hold("host.keepAlive", { instanceId: "instance", reason: "relay listening" }),
+    hold("host.keepAlive.release", { instanceId: "instance", holdId: "hold" }),
+  ])
+    expect(decodePluginHostFrame(frame(request), context)).toEqual(request);
+  for (const params of [
+    { instanceId: "instance" },
+    { instanceId: "instance", reason: "" },
+    { instanceId: "instance", reason: 7 },
+    { instanceId: "instance", reason: "x".repeat(129) },
+    { instanceId: "instance", reason: "ok", extra: true },
+  ])
+    expect(() => decodePluginHostFrame(frame(hold("host.keepAlive", params)), context)).toThrow(
+      "invalid plugin host frame",
+    );
+  for (const params of [
+    { instanceId: "instance" },
+    { instanceId: "instance", holdId: 7 },
+    { instanceId: "instance", holdId: "" },
+  ])
+    expect(() =>
+      decodePluginHostFrame(frame(hold("host.keepAlive.release", params)), context),
+    ).toThrow("invalid plugin host frame");
+  const reply = { jsonrpc: "2.0", id: "p:1", result: { instanceId: "instance", holdId: "hold" } };
+  expect(
+    decodePluginHostFrame(frame(reply), {
+      ...context,
+      direction: "host-to-plugin",
+      responseMethod: "host.keepAlive",
+      responseId: "p:1",
+    }),
+  ).toEqual(reply);
+});
