@@ -3,6 +3,7 @@ import { catalogueEntry } from "../mcp/catalogue-validation.ts";
 import type { CurrentMcpCatalogueEntry, CurrentMcpToolInvocation } from "../mcp/tool-catalogue.ts";
 import {
   HOST_TOOLS_SERVER,
+  hostToolsIdentity,
   type HostToolDeclaration,
 } from "../../../protocol/src/host-tools-contract.ts";
 import type { HostToolRegistry } from "./registry.ts";
@@ -35,7 +36,7 @@ function hostTool(
       account: null,
       version: "1",
       generation: 0,
-      serverIdentity: HOST_TOOLS_SERVER,
+      serverIdentity: hostToolsIdentity(connectionId),
     },
     { family: "tools", name: tool.name },
   ) as CurrentMcpCatalogueEntry<"tools">;

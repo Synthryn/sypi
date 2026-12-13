@@ -17,10 +17,19 @@ export const HOST_TOOL_LIMITS = Object.freeze({
   descriptionBytes: 2 * 1024,
   resultBytes: 256 * 1024,
   timeoutMs: 60_000,
+  /** One call's overall cap; updates restart the 60 s wait but never extend past this. */
+  callMs: 10 * 60_000,
 });
 
 /** The server identity every host tool carries in the runtime's consent notices; configured servers are `sha256:` digests. */
 export const HOST_TOOLS_SERVER = "host-tools";
+
+/**
+ * The server identity of one connection's host tools. A lasting grant is keyed on it, so a grant made
+ * on one connection never covers the same tool and schema on another; `owner` is the connection id
+ * `client.hosttools.set` returns.
+ */
+export const hostToolsIdentity = (owner: string): string => `${HOST_TOOLS_SERVER}:${owner}`;
 
 export const HOST_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u;
 

@@ -15,6 +15,8 @@ import {
 } from "../rpc-frames.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
+// The names the model's own tool table offers (read, edit, ..., todo, har, ask, wait, glob,
+// workspace_search): derived from it, so a tool added there is reserved here.
 const BUILT_IN_NAMES: ReadonlySet<string> = new Set(
   TOOL_DEFINITIONS.flatMap((tool) =>
     isObject(tool) && typeof tool["name"] === "string" ? [tool["name"]] : [],
@@ -32,8 +34,17 @@ export function handleHostToolRequest(
       case HOST_TOOLS_SET: {
         const params = objectParams(call.params, ["tools"]);
         if (!params) return rpcError(call, -32602, "invalid host tools request");
-        const toolNames = ctx.hostTools.declare(connectionId, params["tools"], BUILT_IN_NAMES);
-        return response(call, { toolNames });
+        const credentials = ctx.providers
+          .map((provider) => provider.selection.apiKey)
+          .filter((key) => key !== "");
+        const toolNames = ctx.hostTools.declare(
+          connectionId,
+          params["tools"],
+          BUILT_IN_NAMES,
+          credentials,
+        );
+        // The owner token: the bridge answers only prompts that carry it.
+        return response(call, { toolNames, owner: connectionId });
       }
       case HOST_TOOLS_RESULT: {
         const params = objectParamsWithOptional(call.params, ["callId", "content"], ["isError"]);

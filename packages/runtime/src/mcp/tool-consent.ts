@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { hostToolsIdentity } from "../../../protocol/src/host-tools-contract.ts";
 import { digest } from "./context-consent.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -15,6 +16,8 @@ export interface McpConsentTarget extends ApprovalConsentTarget {
     tool: string;
     arguments: ControlObject;
     selector: Extract<GrantSelector, { family: "mcp" }>;
+    /** The connection that registered a host tool; only that connection's bridge may answer. */
+    owner?: string;
   };
 }
 function freeze(value: ControlValue | undefined): void {
@@ -100,6 +103,9 @@ export function consentMcpTools(
                   tool: selector.tool,
                   arguments: args,
                   selector,
+                  ...(serverIdentity === hostToolsIdentity(String(input.entry.provenance.context))
+                    ? { owner: String(input.entry.provenance.context) }
+                    : {}),
                 },
               };
               if (grants.unattended || !(await request(target))) return { status: "denied" };

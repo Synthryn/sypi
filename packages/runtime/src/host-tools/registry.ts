@@ -47,8 +47,13 @@ export class HostToolRegistry {
   }
 
   /** Replaces what `connectionId` offers. Nothing changes when the list is refused. */
-  declare(connectionId: string, value: unknown, reserved: ReadonlySet<string>): readonly string[] {
-    const tools = parseHostToolDeclarations(value, reserved);
+  declare(
+    connectionId: string,
+    value: unknown,
+    reserved: ReadonlySet<string>,
+    credentials: readonly string[],
+  ): readonly string[] {
+    const tools = parseHostToolDeclarations(value, reserved, credentials);
     if (this.#channelFor(connectionId) === undefined)
       throw new HostToolRefusal("host tools need a connection that receives runtime notices");
     this.#connections.set(connectionId, { tools });
@@ -97,12 +102,24 @@ export class HostToolRegistry {
       notify(send, HOST_TOOLS_CANCEL, { callId });
       settle("cancelled");
     };
+    const capped = Date.now() + HOST_TOOL_LIMITS.callMs;
     const touch = (): void => {
       clearTimeout(timer);
+      const left = capped - Date.now();
+      // The host is told to stop: its late result would be ignored anyway.
       // oxlint-disable-next-line promise/no-multiple-resolved -- settle ignores every call after the first
       timer = setTimeout(
-        () => settle(failed(`host tool "${name}" did not answer in time`)),
-        HOST_TOOL_LIMITS.timeoutMs,
+        () => {
+          notify(send, HOST_TOOLS_CANCEL, { callId });
+          settle(
+            failed(
+              left <= HOST_TOOL_LIMITS.timeoutMs
+                ? `host tool "${name}" ran past the ${HOST_TOOL_LIMITS.callMs / 60_000} minute limit for one call`
+                : `host tool "${name}" did not answer in time`,
+            ),
+          );
+        },
+        Math.max(0, Math.min(left, HOST_TOOL_LIMITS.timeoutMs)),
       );
     };
     this.#pending.set(callId, { connectionId, settle, touch });

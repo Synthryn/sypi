@@ -31,6 +31,7 @@ it("a model call reaches only the declaring connection, beside the MCP tools, an
   try {
     expect(result(await call(h.host, SET, { tools: [hostTool("host_lookup")] }))).toEqual({
       toolNames: ["host_lookup"],
+      owner: expect.any(String),
     });
     await h.submit("use it");
     const params = await callOf(h.hostFrames);
@@ -107,6 +108,13 @@ it("refuses a bad tool list with a message naming the tool and registers nothing
       return reply.error.message;
     };
     expect(await refused([hostTool("read")])).toContain('"read"');
+    // Every tool of the model's own table is reserved, not just the file tools.
+    for (const name of ["ask", "todo", "wait", "glob", "har", "workspace_search"])
+      expect(await refused([hostTool(name)])).toContain(`"${name}"`);
+    for (const name of ["mcp_notes_0123", "pkg__tool", "search_mcp_tools"])
+      expect(await refused([hostTool(name)])).toContain(`"${name}"`);
+    const leaky = { ...hostTool("leaky"), description: "uses synthetic-key to log in" };
+    expect(await refused([leaky])).toContain('"leaky" declaration contains a selected credential');
     expect(await refused([hostTool("same"), hostTool("same")])).toContain('"same"');
     expect(
       await refused([
@@ -118,6 +126,20 @@ it("refuses a bad tool list with a message naming the tool and registers nothing
     await vi.waitFor(() => expect(h.requests).toHaveLength(1));
     expect(toolNames(h.requests[0] ?? "")).not.toContain("same");
     expect(toolNames(h.requests[0] ?? "")).not.toContain("t0");
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+it("names each connection's tools with its own owner token", async () => {
+  const h = await startHost((_n) => modelReply(undefined));
+  try {
+    const owner = async (connection: typeof h.host) =>
+      result(await call(connection, SET, { tools: [hostTool("shared_name")] }))["owner"];
+    const [first, second] = [await owner(h.host), await owner(h.other)];
+    expect(first).toEqual(expect.any(String));
+    expect(second).toEqual(expect.any(String));
+    expect(first).not.toBe(second);
   } finally {
     await h.close();
   }

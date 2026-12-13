@@ -182,7 +182,7 @@ export async function connectRuntime(
         return failure(error);
       }
     };
-    const hostTools = hostToolControl(call);
+    const hostTools = hostToolControl(call, request);
     const subscription = createSubscriptionSource(call);
     const leftovers = peerLeftovers(call, request, client);
     const subagents = createSubagentSource(call, childEntries(request));

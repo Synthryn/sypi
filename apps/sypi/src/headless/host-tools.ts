@@ -1,9 +1,9 @@
-import { HOST_TOOLS_SERVER } from "../../../../packages/protocol/src/host-tools-contract.ts";
+import { hostToolsIdentity } from "../../../../packages/protocol/src/host-tools-contract.ts";
 import type {
   ControlObject,
   ControlValue,
 } from "../../../../packages/protocol/src/session-contract.ts";
-import type { RuntimeControl } from "../runtime/control.ts";
+import type { ControlResult, RuntimeControl } from "../runtime/control.ts";
 import type { RpcResult } from "./rpc.ts";
 
 /** What `openRuntime` adds to the session: whether `headless.hostTools` is on. */
@@ -16,6 +16,7 @@ const CLOSED = "the program that provided this tool closed its input";
 type Handler = (message: Record<string, unknown>) => Promise<RpcResult>;
 const callId = (message: Record<string, unknown>): string | undefined =>
   typeof message["id"] === "string" ? message["id"] : undefined;
+const NO_TOOLS = { ok: false, reason: "this runtime cannot take host tools" } as const;
 const refused = (error: string): RpcResult => ({ ok: false, error });
 const isObject = (value: unknown): value is ControlObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -39,6 +40,7 @@ export function createHostTools(
   const waiting = new Set<string>(); // calls the host has not answered
   const hostTools = control.hostTools;
   const offered = new Set<string>(); // names this connection registered with the runtime
+  let owner: string | undefined; // the runtime's token for this connection, from the last set
   const stop = hostTools?.onFrame((frame) => {
     if (frame.type === "cancel") {
       waiting.delete(frame.callId);
@@ -53,15 +55,17 @@ export function createHostTools(
       });
     }
   });
-  // Only a prompt for a host tool this connection registered is ours: the runtime raises the same
-  // notice for configured MCP servers, whose prompts belong to the session's own consent flow.
+  // Only a prompt for a host tool this connection registered is ours: the runtime sends the same
+  // notice to every connection, and raises it for configured MCP servers too. The owner token is
+  // what tells our tools from another program's tool of the same name.
   const stopApprovals = hostTools?.onApproval((approval) => {
     const id = approval["approvalId"];
     const tool = approval["tool"];
     const selector = approval["selector"];
     if (typeof id !== "string" || typeof tool !== "string" || hostTools === undefined) return;
-    if (!enabled || !offered.has(tool) || !isObject(selector)) return;
-    if (selector["serverIdentity"] !== HOST_TOOLS_SERVER) return;
+    if (!enabled || owner === undefined || !offered.has(tool) || !isObject(selector)) return;
+    if (approval["owner"] !== owner || selector["serverIdentity"] !== hostToolsIdentity(owner))
+      return;
     consent.set(id, approval);
     emit({
       type: "approval_request",
@@ -72,8 +76,8 @@ export function createHostTools(
       prompt: `Run the host tool "${tool}"? It runs in the program driving this session.`,
     });
   });
-  const settle = (result: { ok: boolean; reason?: string }): RpcResult =>
-    result.ok ? { ok: true } : refused(result.reason ?? "refused");
+  const settle = (result: ControlResult): RpcResult =>
+    result.ok ? { ok: true } : refused(result.reason);
   return {
     answer(approvalId, allowed) {
       const approval = consent.get(approvalId);
@@ -91,6 +95,7 @@ export function createHostTools(
           return refused("tools must be an array of tool declarations");
         const result = await hostTools.set(tools);
         if (result.ok) {
+          owner = result.owner;
           offered.clear();
           for (const tool of tools) offered.add(tool["name"] as string);
         }
@@ -106,13 +111,13 @@ export function createHostTools(
           return refused("isError must be true or false");
         waiting.delete(id);
         return settle(
-          (await hostTools?.result(id, content as ControlValue[], isError)) ?? { ok: false },
+          (await hostTools?.result(id, content as ControlValue[], isError)) ?? NO_TOOLS,
         );
       },
       async host_tool_update(message) {
         const id = callId(message);
         if (id === undefined) return refused("a host tool update needs the call's id");
-        return settle((await hostTools?.update(id)) ?? { ok: false });
+        return settle((await hostTools?.update(id)) ?? NO_TOOLS);
       },
     },
     /** The caller's input ended: nobody is left to answer, so every call still waiting fails at once. */

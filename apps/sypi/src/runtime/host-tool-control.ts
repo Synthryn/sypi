@@ -9,7 +9,7 @@ import type {
   ControlObject,
   ControlValue,
 } from "../../../../packages/protocol/src/session-contract.ts";
-import type { ControlResult } from "./control.ts";
+import { failure, type ControlResult } from "./control.ts";
 
 /** What the runtime tells the program that declared the tools. */
 export type HostToolFrame =
@@ -23,8 +23,13 @@ export type HostToolFrame =
 
 /** The tools this connection offers the model: declared, answered, and called back by the runtime. */
 export interface HostToolControl {
-  /** Replaces this connection's tools; refuses, naming the tool and the rule, when one is invalid. */
-  set(tools: readonly ControlObject[]): Promise<ControlResult>;
+  /**
+   * Replaces this connection's tools; refuses, naming the tool and the rule, when one is invalid.
+   * `owner` is the runtime's token for this connection: only consent prompts carrying it are ours.
+   */
+  set(
+    tools: readonly ControlObject[],
+  ): Promise<{ readonly ok: true; readonly owner: string } | Extract<ControlResult, { ok: false }>>;
   result(
     callId: string,
     content: readonly ControlValue[],
@@ -45,6 +50,7 @@ const text = (value: unknown): string | undefined =>
 /** The control over the runtime's `client.hosttools.*` calls, and the route its `runtime.hosttools.*` notices take. */
 export function hostToolControl(
   call: (method: string, params: ControlObject) => Promise<ControlResult>,
+  request: (method: string, params: ControlObject) => Promise<unknown>,
 ): {
   readonly control: HostToolControl;
   readonly receive: (method: string, params: Record<string, unknown> | undefined) => void;
@@ -53,7 +59,17 @@ export function hostToolControl(
   const approvals = new Set<(approval: ControlObject) => void>();
   return {
     control: {
-      set: (tools) => call(HOST_TOOLS_SET, { tools: [...tools] }),
+      set: async (tools) => {
+        try {
+          const reply = await request(HOST_TOOLS_SET, { tools: [...tools] });
+          const owner = (reply as ControlObject | undefined)?.["owner"];
+          if (typeof owner !== "string")
+            throw new Error("the runtime named no owner for the host tools");
+          return { ok: true, owner };
+        } catch (error) {
+          return failure(error);
+        }
+      },
       result: (callId, content, isError) =>
         call(HOST_TOOLS_RESULT, {
           callId,

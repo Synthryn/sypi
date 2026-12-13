@@ -3,6 +3,7 @@ import {
   HOST_TOOL_NAME,
   type HostToolDeclaration,
 } from "../../../protocol/src/host-tools-contract.ts";
+import { mcpValueReflectsCredential } from "../agent/file-turn-core.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -15,6 +16,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 export function parseHostToolDeclarations(
   value: unknown,
   reserved: ReadonlySet<string>,
+  credentials: readonly string[],
 ): readonly HostToolDeclaration[] {
   if (!Array.isArray(value)) throw new TypeError("host tools must be a list");
   if (value.length > HOST_TOOL_LIMITS.tools)
@@ -30,6 +32,11 @@ export function parseHostToolDeclarations(
         );
       if (reserved.has(name))
         throw new TypeError(`host tool "${name}" collides with a built-in tool of that name`);
+      // Aliases the runtime gives MCP and plugin tools, and the MCP discovery tool.
+      if (name.startsWith("mcp_") || name.includes("__") || name === "search_mcp_tools")
+        throw new TypeError(
+          `host tool "${name}" collides with the names of MCP and plugin tools ("mcp_" prefix, "__", "search_mcp_tools")`,
+        );
       if (seen.has(name)) throw new TypeError(`host tool "${name}" is declared twice`);
       seen.add(name);
       if (
@@ -50,6 +57,15 @@ export function parseHostToolDeclarations(
         throw new TypeError(
           `host tool "${name}" parameters exceed ${HOST_TOOL_LIMITS.schemaBytes} bytes`,
         );
+      if (
+        credentials.some((credential) =>
+          mcpValueReflectsCredential(
+            { name, description, label, parameters } as ControlObject,
+            credential,
+          ),
+        )
+      )
+        throw new TypeError(`host tool "${name}" declaration contains a selected credential`);
       return Object.freeze({
         name,
         description,
