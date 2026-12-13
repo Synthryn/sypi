@@ -7,6 +7,7 @@ import {
   MAX_OPAQUE_BYTES,
   replayableOpaque,
   type CompactionCheckpoint,
+  type CompactionPlan,
 } from "../storage/compaction.ts";
 import { ContextBlockedError } from "../context/compaction.ts";
 import type { ConversationRequestCut } from "../storage/conversation.ts";
@@ -58,6 +59,28 @@ export const carriedItemsLeftNoRoom = (
   error instanceof ContextBlockedError &&
   error.message === "insufficient-reduction" &&
   cut.checkpoint?.opaque !== undefined;
+
+export interface ReplanConsent {
+  readonly consented: (plan: CompactionPlan) => boolean;
+}
+
+/**
+ * The re-plan reuses the person's answer only for what they were shown: they chose "once" for the
+ * first plan, and the re-plan goes to the same account and model and sends no source they were not asked about.
+ */
+export const replanConsent = (error: ContextBlockedError): ReplanConsent => ({
+  consented: (plan) => {
+    const asked = error.consentedPlan;
+    if (asked === undefined) return false;
+    const sources = new Set(asked.sourceSequences);
+    return (
+      plan.providerId === asked.providerId &&
+      plan.accountBindingId === asked.accountBindingId &&
+      plan.model === asked.model &&
+      plan.sourceSequences.every((sequence) => sources.has(sequence))
+    );
+  },
+});
 
 /** The last `compaction` (with encrypted content) or `compaction_summary` item of a compact reply; anything else is a failure. */
 export function nativeCompactionItem(reply: unknown): ControlObject | undefined {

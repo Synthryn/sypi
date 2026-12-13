@@ -33,6 +33,8 @@ import {
 import {
   nativeCompactBody,
   carriedItemsLeftNoRoom,
+  replanConsent,
+  type ReplanConsent,
   nativeResponsesSummary,
   priorNativeItems,
   supportsNativeCompaction,
@@ -149,11 +151,12 @@ export async function executeTurn(
     return refuseContext();
   }
 
-  let planWithoutProviderItems = false;
+  let planWithoutProviderItems: ReplanConsent | undefined;
   for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
     if (signal?.aborted) return stop();
-    const withoutProviderItems = planWithoutProviderItems;
-    planWithoutProviderItems = false;
+    const replan = planWithoutProviderItems;
+    const withoutProviderItems = replan !== undefined;
+    planWithoutProviderItems = undefined;
     let carriedCut: ConversationRequestCut | undefined;
     const bounded = mode === "bounded";
     const requestId = bounded
@@ -201,7 +204,7 @@ export async function executeTurn(
         provider: nativeProvider,
         model: selection.model,
         body,
-        ...(withoutProviderItems ? { consented: true } : {}),
+        ...(replan === undefined ? {} : { replan }),
         ...(signal === undefined ? {} : { signal }),
         summarize: async (summaryBody, effectId, native) => {
           if (native !== undefined && supportsNativeCompaction(selection)) {
@@ -291,7 +294,7 @@ export async function executeTurn(
           carriedCut !== undefined &&
           carriedItemsLeftNoRoom(error, carriedCut, withoutProviderItems)
         ) {
-          planWithoutProviderItems = true;
+          planWithoutProviderItems = replanConsent(error);
           roundNumber--;
           continue;
         }

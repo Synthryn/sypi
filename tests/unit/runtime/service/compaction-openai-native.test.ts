@@ -61,6 +61,8 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
   const mode = { compact: options.compact };
   const requests: { url: string; body: ControlObject }[] = [];
   const blobs: string[] = [];
+  /** Every consent prompt the runtime raised; a submit with `consent` allows each of them once. */
+  const asked: string[] = [];
   const fetcher = async (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     if (typeof init?.body !== "string") throw new Error("Expected serialized model request");
     const body = object(JSON.parse(init.body));
@@ -143,7 +145,20 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
     return async (text: string, consent = false) => {
       const terminal = notification(client, "runtime.session.terminal");
       // An estimated overflow asks before summarizing; the person allows it once.
-      const pending = consent ? notification(client, "runtime.context.consent.pending") : undefined;
+      const decisions: Promise<unknown>[] = [];
+      const stop = consent
+        ? client.onFrame((frame) => {
+            const parsed = parseRpcEnvelope(frame);
+            if (
+              parsed.kind !== "notification" ||
+              parsed.method !== "runtime.context.consent.pending"
+            )
+              return;
+            const target = parseContextConsent(parsed.params).target;
+            asked.push(target.planId);
+            decisions.push(createRemoteProfilePeer(client).decideContextConsent(target, "once"));
+          })
+        : undefined;
       const current = object(result(await rpc("client.runtime.open", {})));
       expect(
         result(
@@ -154,12 +169,10 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
           }),
         ),
       ).toMatchObject({ status: "admitted" });
-      if (pending !== undefined)
-        await createRemoteProfilePeer(client).decideContextConsent(
-          parseContextConsent((await pending).params).target,
-          "once",
-        );
-      return (await terminal).params;
+      const done = (await terminal).params;
+      stop?.();
+      await Promise.all(decisions);
+      return done;
     };
   };
   const finish = async () => {
@@ -173,7 +186,7 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
       (r) => !r.url.endsWith(COMPACT_URL) && JSON.stringify(r.body).includes(customPrompt),
     );
   const last = () => JSON.stringify(requests.at(-1)?.body);
-  return { start, finish, mode, requests, blobs, compactCalls, summaries, last };
+  return { start, finish, mode, requests, blobs, asked, compactCalls, summaries, last };
 }
 
 /** The first conversation turn, then a second one that compacts. */
@@ -263,8 +276,8 @@ it("a fallback after a native compaction still carries the history that compacti
 });
 
 it("carried provider items that do not fit the window give way to a local summary of their span", async () => {
-  // The first compaction leaves a 40 KB provider item (about 13k tokens), more than a 12k-token window holds
-  // on its own, while the history it replaced and the next span summarise within that window.
+  // The first compaction leaves a 63 KB provider item (about 21k tokens), more than the 28k-token window
+  // of the last run leaves room for, while the history it replaced and the next span summarise within it.
   const f = await setup({
     compact: "item",
     blobSize: 63_000,
@@ -280,14 +293,22 @@ it("carried provider items that do not fit the window give way to a local summar
       expect(await mid(older.slice(0, 4_000))).toMatchObject({ status: "completed" });
     f.mode.compact = "refuse";
     const second = await f.start("account-a", { nativeCompaction: "on" }, 28_000);
+    const summariesBefore = f.summaries().length;
     // The carried item cannot fit this window, so the run summarises locally from the checkpoint before it.
     expect(await second(older.slice(0, 4_000), true)).toMatchObject({ status: "completed" });
+    // The first plan (carrying the item) summarised and was refused; the retry summarised the span again.
+    const attempts = f.summaries().slice(summariesBefore);
+    expect(attempts).toHaveLength(2);
+    expect(JSON.stringify(attempts[0]?.body)).not.toContain("Establish previous conversation.");
+    // The retry covers more than the person was asked about, so it asks again.
+    expect(f.asked).toHaveLength(2);
     // The span the item covered is summarised again, and its first message still reaches the next request.
     expect(JSON.stringify(f.summaries().at(-1)?.body)).toContain(
       "Establish previous conversation.",
     );
     expect(f.last()).toContain("Establish previous conversation.");
-    expect(f.last()).not.toContain(f.blobs[0] as string);
+    expect(f.blobs.length).toBeGreaterThan(0);
+    for (const blob of f.blobs) expect(f.last()).not.toContain(blob);
   } finally {
     await f.finish();
   }

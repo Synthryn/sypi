@@ -21,6 +21,7 @@ const checkpoint = (
   id: string,
   parentId: string | null,
   opaque?: CompactionCheckpoint["opaque"],
+  sources: readonly string[] = [id === "plain" ? "1" : "2"],
 ): CompactionCheckpoint => {
   const plan: CompactionPlan = {
     id,
@@ -34,7 +35,7 @@ const checkpoint = (
     accountBindingId: binding.accountBindingId,
     model: binding.model,
     configRevision: "revision",
-    sourceSequences: [id === "plain" ? "1" : "2"],
+    sourceSequences: sources,
     retainedSequences: [],
     originalReferences: [],
     promptDigest: compactionDigest("inputs"),
@@ -48,7 +49,7 @@ const checkpoint = (
   };
 };
 
-function chain() {
+function chain(extra: readonly CompactionCheckpoint[] = []) {
   const database = new DatabaseSync(":memory:");
   createCompactionSchema(database);
   const insert = database.prepare(
@@ -57,6 +58,7 @@ function chain() {
   for (const c of [
     checkpoint("plain", null),
     checkpoint("native", "plain", [{ type: "compaction" }]),
+    ...extra,
   ])
     insert.run(c.plan.id, c.plan.parentId, JSON.stringify(c));
   return database;
@@ -79,22 +81,53 @@ it("a successor of a checkpoint this binding can read must name it as its parent
   expect(() => applyCompactionCommand(database, command)).toThrow("stale compaction parent");
 });
 
+const successor = (override: Partial<CompactionPlan>) => {
+  const next = checkpoint("next", "plain");
+  return { ...next, plan: { ...next.plan, ...override }, summaryEffectId: "effect" };
+};
+const commit = (database: DatabaseSync, override: Partial<CompactionPlan>) => () =>
+  applyCompactionCommand(database, { kind: "commit", checkpoint: successor(override) });
+const STALE = "stale compaction parent";
+// The parent check passes and the conversation tables this fixture lacks stop the commit later.
+const PASSED = "no such table";
+
 it("a successor built for a binding that cannot read the provider items names the ancestor it was built on", () => {
   const database = chain();
-  const other = checkpoint("next", "plain");
-  const successor = {
-    ...other,
-    plan: { ...other.plan, accountBindingId: "account-b" },
-    summaryEffectId: "effect",
-  };
-  // The parent check passes; the conversation tables this fixture lacks stop it later.
-  expect(() =>
-    applyCompactionCommand(database, { kind: "commit", checkpoint: successor }),
-  ).not.toThrow("stale compaction parent");
-  expect(() =>
-    applyCompactionCommand(database, {
-      kind: "commit",
-      checkpoint: { ...successor, plan: { ...successor.plan, id: "x", parentId: null } },
-    }),
-  ).toThrow("stale compaction parent");
+  const other = { accountBindingId: "account-b" };
+  expect(commit(database, other)).toThrow(PASSED);
+  expect(commit(database, { ...other, parentId: null })).toThrow(STALE);
+});
+
+const replan = { basis: "without-provider-items" } as const;
+
+it("a re-plan without provider items builds on the plain ancestor past a checkpoint whose sources it covers", () => {
+  const database = chain();
+  expect(commit(database, { ...replan, sourceSequences: ["1", "2"] })).toThrow(PASSED);
+});
+
+it("an unmarked plan on the plain ancestor is stale once a native checkpoint follows it", () => {
+  expect(commit(chain(), { sourceSequences: ["1", "2"] })).toThrow(STALE);
+});
+
+it("a re-plan is stale when it does not cover the sources of the checkpoint it skips", () => {
+  expect(commit(chain(), { ...replan, sourceSequences: ["1"] })).toThrow(STALE);
+});
+
+it("a re-plan is stale when a skipped checkpoint carries no provider items", () => {
+  const database = chain([checkpoint("local", "native", undefined, ["3"])]);
+  expect(commit(database, { ...replan, sourceSequences: ["1", "2", "3"] })).toThrow(STALE);
+});
+
+it("a re-plan that skips several native checkpoints must cover every one", () => {
+  const later = checkpoint("native-2", "native", [{ type: "compaction" }], ["3"]);
+  const database = chain([later]);
+  expect(commit(database, { ...replan, sourceSequences: ["1", "2"] })).toThrow(STALE);
+  expect(commit(database, { ...replan, sourceSequences: ["1", "2", "3"] })).toThrow(PASSED);
+});
+
+it("a re-plan must still name the plain ancestor as its parent", () => {
+  const database = chain();
+  expect(commit(database, { ...replan, parentId: null, sourceSequences: ["1", "2"] })).toThrow(
+    STALE,
+  );
 });

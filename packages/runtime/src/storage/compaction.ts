@@ -20,6 +20,8 @@ export interface CompactionPlan {
   readonly retainedSequences: readonly string[];
   readonly originalReferences: readonly string[];
   readonly promptDigest: string;
+  /** Planned again from the nearest checkpoint without provider items, because the carried ones left no room. */
+  readonly basis?: "without-provider-items";
 }
 export interface CompactionCheckpoint {
   readonly plan: CompactionPlan;
@@ -101,6 +103,7 @@ function checkPlan(plan: unknown): asserts plan is CompactionPlan {
     !identifiers(plan["originalReferences"]) ||
     new Set([...sourceSequences, ...retainedSequences]).size !==
       sourceSequences.length + retainedSequences.length ||
+    (plan["basis"] !== undefined && plan["basis"] !== "without-provider-items") ||
     typeof plan["promptDigest"] !== "string" ||
     !/^sha256:[a-f0-9]{64}$/u.test(plan["promptDigest"]) ||
     Buffer.byteLength(JSON.stringify(plan)) > 65_536
@@ -130,6 +133,15 @@ export function replayableOpaque(
     : undefined;
 }
 
+const parentOf = (
+  database: DatabaseSync,
+  scope: ConversationScope,
+  checkpoint: CompactionCheckpoint,
+): CompactionCheckpoint | undefined =>
+  checkpoint.plan.parentId === null
+    ? undefined
+    : readCheckpoint(database, scope, checkpoint.plan.parentId);
+
 /** The newest checkpoint this binding can use: provider items another account or model cannot read are skipped, down to the nearest ancestor without them. */
 export function readableCompaction(
   database: DatabaseSync,
@@ -138,26 +150,22 @@ export function readableCompaction(
 ): CompactionCheckpoint | undefined {
   let checkpoint = readLatestCompaction(database, scope);
   while (checkpoint?.opaque !== undefined && replayableOpaque(checkpoint, binding) === undefined)
-    checkpoint =
-      checkpoint.plan.parentId === null
-        ? undefined
-        : readCheckpoint(database, scope, checkpoint.plan.parentId);
+    checkpoint = parentOf(database, scope, checkpoint);
   return checkpoint;
 }
 
-/** The checkpoint itself, or the nearest ancestor of it, that holds no provider items. */
-export function plainCompaction(
+/** A re-plan without provider items builds on the plain ancestor of `from`, past checkpoints whose sources it covers again. */
+function replanParentOk(
   database: DatabaseSync,
-  scope: ConversationScope,
+  plan: CompactionPlan,
   from: CompactionCheckpoint | undefined,
-): CompactionCheckpoint | undefined {
+): boolean {
+  if (plan.basis !== "without-provider-items") return false;
+  const covered = new Set(plan.sourceSequences);
   let checkpoint = from;
-  while (checkpoint?.opaque !== undefined)
-    checkpoint =
-      checkpoint.plan.parentId === null
-        ? undefined
-        : readCheckpoint(database, scope, checkpoint.plan.parentId);
-  return checkpoint;
+  for (; checkpoint?.opaque !== undefined; checkpoint = parentOf(database, plan.scope, checkpoint))
+    if (!checkpoint.plan.sourceSequences.every((sequence) => covered.has(sequence))) return false;
+  return (checkpoint?.plan.id ?? null) === plan.parentId;
 }
 
 function decodeCheckpoint(payload: string): CompactionCheckpoint {
@@ -302,17 +310,13 @@ export function applyCompactionCommand(
       throw new Error("compaction checkpoint identity conflict");
     return existing;
   }
-  // A checkpoint holding provider items this binding cannot read was not projected, so its successor builds on the one that was.
+  // Provider items this binding cannot read were not projected, so a successor builds on the checkpoint that was, or (a re-plan) on its plain ancestor.
   const projected = readableCompaction(database, plan.scope, {
     providerId: plan.providerId,
     accountBindingId: plan.accountBindingId,
     model: plan.model,
   });
-  // A fallback for carried provider items that left no room builds on the nearest checkpoint without them.
-  if (
-    (projected?.plan.id ?? null) !== plan.parentId &&
-    (plainCompaction(database, plan.scope, projected)?.plan.id ?? null) !== plan.parentId
-  )
+  if ((projected?.plan.id ?? null) !== plan.parentId && !replanParentOk(database, plan, projected))
     throw new Error("stale compaction parent");
   const last = database
     .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")

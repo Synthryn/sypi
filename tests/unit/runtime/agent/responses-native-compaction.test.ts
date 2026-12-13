@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { nativeResponsesSummary } from "../../../../packages/runtime/src/agent/responses-native-compaction.ts";
+import {
+  nativeResponsesSummary,
+  replanConsent,
+} from "../../../../packages/runtime/src/agent/responses-native-compaction.ts";
+import { ContextBlockedError } from "../../../../packages/runtime/src/context/compaction.ts";
+import type { CompactionPlan } from "../../../../packages/runtime/src/storage/compaction.ts";
 import type { Journal, JournalScope } from "../../../../packages/runtime/src/storage/journal.ts";
 import type { ResponsesSelection } from "../../../../packages/runtime/src/providers/_dialects/responses.ts";
 
@@ -77,4 +82,34 @@ it("a journal that cannot record the intent propagates its error", async () => {
   });
   await expect(summary).rejects.toThrow("journal closed");
   expect(called).toBe(false);
+});
+
+const planOf = (override: Partial<CompactionPlan>): CompactionPlan =>
+  ({
+    providerId: "openai",
+    accountBindingId: "account-a",
+    model: "model-a",
+    sourceSequences: ["3", "4"],
+    ...override,
+  }) as CompactionPlan;
+const askedFor = (consented: CompactionPlan | undefined) =>
+  replanConsent(new ContextBlockedError("insufficient-reduction", undefined, consented)).consented;
+
+it("a re-plan asks again when the first attempt never received a once from the person", () => {
+  expect(askedFor(undefined)(planOf({}))).toBe(false);
+});
+
+it("a re-plan to the same binding and model with sources it was asked about carries the consent", () => {
+  const consented = askedFor(planOf({}));
+  expect(consented(planOf({}))).toBe(true);
+  expect(consented(planOf({ sourceSequences: ["4"] }))).toBe(true);
+});
+
+it.each([
+  ["another model", { model: "model-b" }],
+  ["another account", { accountBindingId: "account-b" }],
+  ["another provider", { providerId: "other" }],
+  ["more history", { sourceSequences: ["1", "3", "4"] }],
+])("a re-plan with %s asks again", (_name, override) => {
+  expect(askedFor(planOf({}))(planOf(override))).toBe(false);
 });

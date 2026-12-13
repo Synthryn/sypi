@@ -159,9 +159,12 @@ const requestByteLimitMessage = (limit: number): string =>
 
 export class ContextBlockedError extends Error {
   readonly interruptedRequestId: string | undefined;
-  constructor(message: string, interruptedRequestId?: string) {
+  /** The plan the person allowed in this attempt, when it asked and they chose once. */
+  readonly consentedPlan: CompactionPlan | undefined;
+  constructor(message: string, interruptedRequestId?: string, consentedPlan?: CompactionPlan) {
     super(message);
     this.interruptedRequestId = interruptedRequestId;
+    this.consentedPlan = consentedPlan;
   }
 }
 
@@ -233,8 +236,8 @@ export async function preflightCompaction(input: {
   /** Set when the provider refused the previous attempt of this request as too large: treated as a known overflow. */
   readonly overflow?: boolean;
   readonly outputReserve: number;
-  /** The person already allowed this compaction; it is being planned again. */
-  readonly consented?: boolean;
+  /** Planned again from a checkpoint without provider items; `consented` says whether the person's earlier approval covers this plan. */
+  readonly replan?: { readonly consented: (plan: CompactionPlan) => boolean };
   readonly signal?: AbortSignal;
   readonly onSendUnchanged?: () => void;
   readonly summarize: (
@@ -563,6 +566,7 @@ export async function preflightCompaction(input: {
       record.effectId === undefined ? [] : [record.effectId],
     ),
     promptDigest: compactionDigest(JSON.stringify({ cut, settings, model, body: input.body })),
+    ...(input.replan === undefined ? {} : { basis: "without-provider-items" as const }),
   };
   const offer: CompactionOffer = {
     plan,
@@ -574,13 +578,15 @@ export async function preflightCompaction(input: {
   };
   await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
   let choice: CompactionChoice = "once";
+  let consentedPlan: CompactionPlan | undefined;
   if (
     manual === undefined &&
-    input.consented !== true &&
+    input.replan?.consented(plan) !== true &&
     (settings.compaction !== "auto" || capacity.trigger === "estimated-overflow")
   ) {
     publish("awaiting-consent", "Compaction requires trusted user consent.", offer);
     choice = host ? await host.decide(offer, input.signal) : "decline";
+    if (choice === "once") consentedPlan = plan;
   }
   if (choice !== "once") {
     await journal.compaction.appendAttempt({
@@ -779,7 +785,7 @@ export async function preflightCompaction(input: {
       });
       publish("blocked", INSUFFICIENT_REDUCTION);
       if (optional) return input.body;
-      throw new ContextBlockedError("insufficient-reduction");
+      throw new ContextBlockedError("insufficient-reduction", undefined, consentedPlan);
     }
     await journal.compaction.commit(checkpoint);
     if (settings.boundary === "next-run") {
@@ -877,7 +883,7 @@ export async function compactProviderRequest(input: {
   /** The provider refused the previous attempt as too large; compact as a known overflow. */
   readonly overflow?: boolean;
   readonly outputReserve: number;
-  readonly consented?: boolean;
+  readonly replan?: { readonly consented: (plan: CompactionPlan) => boolean };
   readonly signal?: AbortSignal;
   readonly summarize: Parameters<typeof preflightCompaction>[0]["summarize"];
 }): Promise<{
