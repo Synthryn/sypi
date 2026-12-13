@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { TextArea } from "sytui";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button, IconButton } from "../../../../apps/sypi/src/ui/button.tsx";
 import { ListRow } from "../../../../apps/sypi/src/ui/list.tsx";
+import { TextBox } from "../../../../apps/sypi/src/ui/text-box.tsx";
 import { mountKit } from "../ui/testing.tsx";
 import { ModalSheet, standardModal } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
+import { COMPOSER_FIELD_ID } from "../../../../apps/sypi/src/ui/modals-open.ts";
 
 const sheet = (
   <ModalSheet
@@ -123,6 +126,91 @@ describe("modal sheet focus", () => {
       await t.view.user.keyboard("{Escape}");
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(t.view.frame()).toContain("hits:0");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+/** A draft box that opens a sheet on Enter, as the composer opens one; the sheet can hand over to a second. */
+function DraftPage() {
+  const [draft, setDraft] = useState("");
+  const [open, setOpen] = useState<"first" | "second" | null>(null);
+  const [hits, setHits] = useState(0);
+  return (
+    <div className="flex flex-col">
+      <TextBox
+        label="Draft"
+        value={draft}
+        onChange={setDraft}
+        onSubmit={() => setOpen("first")}
+        autoFocus
+      />
+      <span>{`draft:${draft} hits:${hits}`}</span>
+      {open === "first" && (
+        <ModalSheet label="First" title="First sheet" width={50} onClose={() => setOpen(null)}>
+          <Button label="Next" onPress={() => setOpen("second")} />
+        </ModalSheet>
+      )}
+      {open === "second" && (
+        <ModalSheet label="Second" title="Second sheet" width={50} onClose={() => setOpen(null)}>
+          <Button label="Count" onPress={() => setHits((n) => n + 1)} />
+        </ModalSheet>
+      )}
+    </div>
+  );
+}
+
+/** A composer that never had focus, under a sheet already open (as Ctrl+K opens the palette with nothing focused). */
+function ComposerPage() {
+  const [draft, setDraft] = useState("");
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="flex flex-col">
+      <Button label="Earlier" onPress={() => undefined} />
+      <TextArea id={COMPOSER_FIELD_ID} aria-label="Composer" value={draft} onChange={setDraft} />
+      <span>{`draft:${draft}`}</span>
+      {open && (
+        <ModalSheet label="Palette" title="Palette sheet" width={50} onClose={() => setOpen(false)}>
+          <Button label="Run" onPress={() => undefined} />
+        </ModalSheet>
+      )}
+    </div>
+  );
+}
+
+describe("modal sheet focus hand-back", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("text typed straight after closing a sheet opened with nothing focused lands in the composer", async () => {
+    const t = await mountKit(<ComposerPage />, settings, { columns: 120, rows: 30 });
+    try {
+      expect(t.view.frame()).toContain("Palette sheet");
+      // No timer runs between the close and the typing, as when keys arrive under load: they must
+      // not fall into a gap with nothing focused.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await t.view.user.keyboard("{Escape}hello");
+      expect(t.view.frame()).not.toContain("Palette sheet");
+      expect(t.view.frame()).toContain("draft:hello");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("a sheet that replaces another keeps the keys, and closing it still returns them to the box", async () => {
+    const t = await mountKit(<DraftPage />, settings, { columns: 120, rows: 30 });
+    try {
+      await t.view.user.keyboard("{Enter}");
+      await t.view.user.keyboard("{Enter}");
+      expect(t.view.frame()).toContain("Second sheet");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      // The keys stayed in the second sheet, not the draft behind it: Enter counts there.
+      await t.view.user.keyboard("{Enter}");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await t.view.user.keyboard("{Escape}hi");
+      expect(t.view.frame()).toContain("draft:hi hits:1");
     } finally {
       await t.view.unmount();
     }

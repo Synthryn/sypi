@@ -62,7 +62,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
   const { columns } = useRenderContext().viewport;
   const ui = config.outline;
   const turns = useStore(client, (state) => selectTurns(state, ui), sameTurns);
-  useModalOpen(actions);
+  const invokerId = useModalOpen(actions);
   const row = useCappedRow(`${ROW} rounded-control`, "px-2");
   const rows = rowsOf(turns, ui);
   const close = (): void => open.set(false);
@@ -70,6 +70,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
     <ModalOverlay
       isOpen
       isDismissable
+      {...(invokerId === undefined ? {} : { invokerId })}
       onOpenChange={(next) => !next && close()}
       className="w-full h-full flex flex-col items-center justify-center px-2 py-row-1"
     >

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { type DirectHandle, useFocusManager } from "sytui";
 import type { ActionRegistry } from "../actions/registry.ts";
 import { createStore } from "../state/create-store.ts";
@@ -16,15 +16,25 @@ export const sheetRefocus: { current: (() => void) | null } = { current: null };
 // sheet that replaces another keeps the first one's opener.
 let opener: DirectHandle | null = null;
 
+/** Element id of the composer's field: the keys go there when a sheet opened with nothing focused closes. */
+export const COMPOSER_FIELD_ID = "composer-field";
+
 /**
  * Counts the calling sheet as open while it is mounted, and puts focus back on the control that
  * opened the first open sheet when the last one closes (a keyboard user stays in their pane). A
  * resize while the sheet is open can rebuild that control; then the keys go to the composer.
+ *
+ * Returns the `invokerId` for the sheet's `ModalOverlay`. The terminal moves focus as Escape closes
+ * a modal, before this hook's restore runs; a sheet opened with nothing focused would leave keys
+ * typed in between with no target, so it names the composer's field as the one to return to.
  */
-export function useModalOpen(actions: ActionRegistry): void {
+export function useModalOpen(actions: ActionRegistry): string | undefined {
   const focus = useFocusManager();
   // Before the sheet's own autofocus runs, so this is still the opener.
-  if (modalsOpen.get() === 0 && opener === null) opener = focus.getFocused();
+  if (modalsOpen.get() === 0 && opener === null) opener = focus.getFocused() ?? null;
+  const [invoker] = useState(() =>
+    modalsOpen.get() === 0 && opener === null ? COMPOSER_FIELD_ID : undefined,
+  );
   useEffect(() => {
     modalsOpen.set((count) => count + 1);
     return () => {
@@ -41,4 +51,5 @@ export function useModalOpen(actions: ActionRegistry): void {
       }, 0);
     };
   }, [actions, focus]);
+  return invoker;
 }

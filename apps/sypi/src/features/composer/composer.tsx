@@ -43,7 +43,7 @@ import { MinimalFrame } from "./minimal.tsx";
 import { usePromptRows } from "./minimal-rows.ts";
 import { useRunning } from "./use-running.ts";
 import { walkPrompt } from "./recall.ts";
-import { mayAutoFocus, useFocusAction } from "./use-focus-action.ts";
+import { fieldFocus, useFocusAction } from "./use-focus-action.ts";
 import { useToastedNotice } from "./use-notice.ts";
 import { AttachMenu } from "./attach-menu.tsx";
 import { applyDropped, useAttachMenu } from "./use-attach-menu.ts";
@@ -362,7 +362,7 @@ export function Composer(props: ComposerProps): ReactElement {
             ref={input}
             data-testid="composer-input"
             wordWrap
-            autoFocus={mayAutoFocus(config.autoFocus)}
+            {...fieldFocus(config.autoFocus)}
             className={`h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
             placeholder={placeholder}
             value={draft}

@@ -79,7 +79,7 @@ export function ModalSheet({
   const { theme, actions } = useEnvironment();
   const minimal = useUiMode() === "minimal";
   const fullscreen = useFullscreen() && !fit;
-  useModalOpen(actions);
+  const invokerId = useModalOpen(actions);
   const root = useRef<DirectHandle>(null);
   const manager = useFocusManagerRef(root);
   // Where the keys were inside the sheet, to put them back after a card above it closes.
@@ -123,6 +123,7 @@ export function ModalSheet({
     <ModalOverlay
       isOpen
       ref={root}
+      {...(invokerId === undefined ? {} : { invokerId })}
       isDismissable={!covered}
       onOpenChange={(next) => !next && !covered && onClose()}
       className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-row-1"}`}
