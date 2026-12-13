@@ -23,17 +23,13 @@ import type {
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
-import {
-  type OwnedSession,
-  type OwnedCommandResult,
-  startOwnedSession,
-} from "../commands/process-runner.ts";
+import type { OwnedSession, OwnedCommandResult } from "../commands/process-runner.ts";
+import { type HostPlacement, processPlacement } from "./placement.ts";
 import { performance } from "node:perf_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { realpath, mkdir } from "node:fs/promises";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
-import { sessionRegistryDirectory } from "../commands/session-registry.ts";
 import { HostCore, type Deferred, deferred } from "./process-host-state.ts";
 import { receiveFrames } from "./process-host-inbound.ts";
 import { observeEvent, cancelObservation, viewAction } from "./process-host-observe.ts";
@@ -49,6 +45,8 @@ export interface ProcessPluginHostInput {
   /** Exact allowlist values; the parent environment is never inherited. */
   readonly env: Readonly<Record<string, string>>;
   readonly stateRoot: string;
+  /** Where the entry runs; one owned process unless given. */
+  readonly placement?: HostPlacement;
   readonly instance: PluginHostInstance;
   readonly grants: PluginHostGrants;
   readonly readiness: PluginHostModelReadiness;
@@ -190,18 +188,12 @@ export class ProcessPluginHost {
     // Callers may await startup after scheduling other hosts; keep failure observed in the meantime.
     void this.ready.catch(() => {});
     try {
-      this.session = startOwnedSession({
+      this.session = (input.placement ?? processPlacement).start({
         executable: input.executable,
         argv: input.argv,
         cwd: input.cwd,
         env: { ...input.env, SYPI_PLUGIN_STATE_DIR: directory },
-        deadlineMs: 2_147_483_647,
-        cleanupBudgetMs: 1000,
-        terminationGraceMs: 150,
-        maxStdoutBytes: 0,
-        maxStderrBytes: 4096,
-        maxPendingStdinBytes: 131072,
-        registry: sessionRegistryDirectory(input.stateRoot),
+        stateRoot: input.stateRoot,
         onStdout: (chunk) => receiveFrames(this.core, chunk),
       });
     } catch (error) {
