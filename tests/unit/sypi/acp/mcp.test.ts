@@ -32,6 +32,17 @@ function harness(mode: McpPassthrough, answer = "once") {
 }
 
 describe("sypi --acp: editor MCP servers", () => {
+  it("sends the attach queued for a request only once its reply has gone out", async () => {
+    const h = harness("remote");
+    const params = { mcpServers: [http] };
+    h.mcp.attachAfterReply("s1", params);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.events).toEqual([]);
+    h.mcp.replied(params);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.events).toEqual(["attach"]);
+  });
+
   it("advertises a transport only when the setting lets a session use it", () => {
     expect(mcpCapabilities("off")).toEqual({ http: false, sse: false });
     expect(mcpCapabilities("remote")).toEqual({ http: true, sse: true });

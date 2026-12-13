@@ -64,7 +64,16 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
     async resume(target) {
       const left = leave();
       if ("refusal" in left) return left.refusal;
-      if (target.id === left.now.identity.sessionId) return { ok: true, sessionId: target.id };
+      if (target.id === left.now.identity.sessionId) {
+        // Nothing to show again, but the runtime still records this connection as having opened the
+        // session (an ACP `session/load` of the shown session needs that to attach MCP servers).
+        try {
+          await deps.peer.openSession(target.id, { whileIdle: true });
+        } catch (error) {
+          return failure(error);
+        }
+        return { ok: true, sessionId: target.id };
+      }
       try {
         const arrival = await arrived(await deps.peer.openSession(target.id, { whileIdle: true }));
         // A runtime that kept no view of the conversation still has its recorded text to show.

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { start } from "../headless/harness.ts";
-import { editor, init } from "./editor.ts";
+import { editor, init, words } from "./editor.ts";
 
 // `session/new` answers first; the editor's MCP servers are attached after, and say so in notices.
 
@@ -94,4 +94,29 @@ it("two session/new calls back to back both get their editor servers attached", 
   } finally {
     await fixture.close();
   }
+}, 30_000);
+
+it("a fresh connection that session/loads the session the window shows gets its servers attached", async () => {
+  await withMode("remote", async (config, root) => {
+    const runtime = await start();
+    const args = ["--config-file", config];
+    const first = await editor(runtime, { args, env: { SYPI_HOME: root } });
+    await init(first);
+    const { sessionId } = await first.call<{ sessionId: string }>("session/new", {
+      cwd: first.workspace(),
+      mcpServers: [],
+    });
+    await first.call("session/prompt", { sessionId, prompt: words("hello") }); // listed once it has text
+    // The window now shows `sessionId`; a second connection loads exactly that session.
+    const second = await editor(runtime, { args, env: { SYPI_HOME: root } });
+    await init(second);
+    await second.call("session/load", {
+      sessionId,
+      cwd: second.workspace(),
+      mcpServers: [{ type: "http", name: "dead", url: "http://127.0.0.1:1/", headers: [] }],
+    });
+    await vi.waitFor(() => expect(second.text()).toContain('MCP server "dead" was not connected'));
+    await second.close();
+    await first.close();
+  });
 }, 30_000);
