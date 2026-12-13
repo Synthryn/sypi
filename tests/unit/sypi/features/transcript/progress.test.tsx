@@ -69,6 +69,29 @@ describe("the live reply", () => {
     expect(vi.getTimerCount() - base).toBeLessThanOrEqual(most);
   });
 
+  it("rests the shimmer and typing mark while a question waits on the person, and resumes after", async () => {
+    // A paused turn keeps only its reply clock (at the slow waiting tick); the pulse is the other timer.
+    const { emit, settle } = await mount({ progress: { livePulse: "pulse", typingMark: true } });
+    const base = vi.getTimerCount();
+    emit(...start(), {
+      sessionId: S,
+      seq: ++seq,
+      type: "ask.requested",
+      askId: "q1",
+      callId: "c1",
+      mode: "single",
+      question: "Which one?",
+      options: [{ label: "yes", description: "" }],
+      recommended: [],
+      deadline: null,
+    });
+    await settle();
+    expect(vi.getTimerCount() - base).toBe(1);
+    emit({ sessionId: S, seq: ++seq, type: "ask.resolved", askId: "q1" });
+    await settle();
+    expect(vi.getTimerCount() - base).toBe(2);
+  });
+
   it("keeps the reply readable while the shimmer sweeps and when the setting changes", async () => {
     const { view, emit, config, settle } = await mount();
     emit(...start());
