@@ -81,6 +81,10 @@ export async function idle() {
     await pty.waitFor((text) => text.includes(COMPOSER), { timeoutMs: 30000 });
     await sleep(2500);
     const times = await echoes(pty, 60, 40);
+    // The runtime keeps V8's memory reducer (the client does not): after typing stops it runs its
+    // full collections once (~0.1 s of CPU, within ~10 s; a loaded machine delays it). That is a
+    // one-off, not idle load, so the window opens after it.
+    await sleep(18000);
     const window = 10000;
     const before = sample(pty.pid, dirs.state);
     await sleep(window);
