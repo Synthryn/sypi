@@ -18,7 +18,6 @@ import type { ClientStore } from "../state/client-store.ts";
 import { createRuntimeAdapter, type SystemText } from "./adapter.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEndpoint } from "./attach.ts";
-import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { peerLeftovers } from "./leftovers.ts";
 import { createSubscriptionSource, loadPauses } from "./subscription.ts";
@@ -40,6 +39,7 @@ import { createResync } from "./resync.ts";
 import { readToolsFirst } from "./tool-reads.ts";
 import { createPluginConsent } from "./plugin-consent.ts";
 import { pluginOpenFeed } from "./open-file.ts";
+import { routeNotices } from "./notice-routes.ts";
 import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
@@ -60,7 +60,6 @@ import {
   describedOnly,
   activeRunTarget,
   commandWaiting,
-  record,
   type RuntimePolicy,
   type RuntimeSession,
 } from "./connect-shared.ts";
@@ -189,33 +188,16 @@ export async function connectRuntime(
     void loadPauses(subscription, () => request("client.subscription.state", {}), client);
     void followQueue(request, session.snapshot?.queue, queue);
     const tools = readToolsFirst(resync, (frames) => session.receiveEventFrames(frames));
-    const stopListening = connection.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind !== "notification") return;
-      const params = record(envelope.params);
-      if (envelope.method === "runtime.session.event" && typeof params?.["frame"] === "string") {
-        tools.frame(params["frame"]);
-      } else if (envelope.method === "runtime.session.progress") {
-        tools.after(() => adapter.progress(params));
-      } else if (
-        envelope.method === "runtime.session.terminal" ||
-        envelope.method === "runtime.shell.updated" ||
-        envelope.method === "runtime.window.moved" ||
-        envelope.method === "runtime.command.approval.pending" ||
-        envelope.method === "runtime.command.approval.resolved"
-      ) {
-        // Tool results, shell output and a deleted profile's fallback arrive with the readback.
-        void resync();
-      } else if (envelope.method === "runtime.queue.changed") {
-        queue.followNotice(params);
-      } else if (envelope.method === "runtime.subscription.pause") {
-        const pauses = parseSubscriptionPauses(params?.["pauses"]);
-        if (pauses !== undefined) subscription.pauses.set(pauses);
-      } else if (envelope.method.startsWith("runtime.context.")) {
+    const stopListening = routeNotices(connection, {
+      frame: (frame) => tools.frame(frame),
+      progress: (params) => tools.after(() => adapter.progress(params)),
+      resync: () => void resync(),
+      queue: (params) => queue.followNotice(params),
+      pauses: (pauses) => subscription.pauses.set(pauses),
+      context: () => {
         for (const listener of contextListeners) listener();
-      } else if (envelope.method.startsWith("runtime.plugin.")) {
-        opens.receive(envelope.method, params);
-      }
+      },
+      plugin: (method, params) => opens.receive(method, params),
     });
     const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
     const snapshot = session.snapshot;
