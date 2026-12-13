@@ -993,10 +993,12 @@ it("compaction state belongs to one session: a second session of the profile nei
     const first = f.sessionId;
     await f.peer.requestCompaction(first, { instructions: "Keep the API names." });
     const created = object(
-      result(await f.rpc(f.client, "client.session.create", { profileId: f.profileId })),
+      result(await f.rpc(f.control, "client.session.create", { profileId: f.profileId })),
     );
     const second = object(created["session"])["id"] as string;
     expect(second).not.toBe(first);
+    // The window that watches terminals follows the submitting window into each session.
+    await f.rpc(f.client, "client.session.open", { sessionId: second });
 
     // The ask staged in the first session is not spent by the second one.
     const before = f.requests.length;
@@ -1007,6 +1009,7 @@ it("compaction state belongs to one session: a second session of the profile nei
     expect((await f.peer.getContextState(first))?.state).toBe("ready");
 
     // Control: the first session still holds it, and compacting there leaves the second's readback alone.
+    await f.rpc(f.control, "client.session.open", { sessionId: first });
     await f.rpc(f.client, "client.session.open", { sessionId: first });
     await f.submit("Back in the first session.");
     expect(JSON.stringify(f.requests[before + 1])).toContain("Keep the API names.");

@@ -4042,6 +4042,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
   let controlClient: PrivateLocalConnection | undefined;
+  let bystander: PrivateLocalConnection | undefined;
   let notices: ReturnType<typeof notificationReader> | undefined;
   const submissions: Promise<Uint8Array>[] = [];
 
@@ -4128,7 +4129,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
       result(await rpc(client, "client.profile.select", { profileId: profileA })),
     );
     const aAccepted = waitForAdmittedTarget(notices, "deleted-active");
-    const aTerminal = notices.wait("runtime.session.terminal");
+    const moved = notices.wait("runtime.window.moved");
     const aSubmit = client.sendFrame(
       encodeRpcRequest("client.session.submit", "deleted-active-rpc", {
         sequenceId: "deleted-active",
@@ -4141,6 +4142,17 @@ it("deleting an active profile preserves fallback stopped text after late settle
     const aStream = streams[1];
     if (!aStream) throw new Error("active profile stream missing");
     await aStream.ready;
+    // A window showing another profile is not moved, so it hears nothing.
+    bystander = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    result(await rpc(bystander, "client.profile.select", { profileId: profileB }));
+    const bystanderMethods: string[] = [];
+    bystander.onFrame((frame) => {
+      const parsed = parseRpcEnvelope(frame);
+      if (parsed.kind === "notification") bystanderMethods.push(parsed.method);
+    });
     const deleted = object(
       result(await rpc(controlClient, "client.profile.delete", { profileId: profileA })),
     );
@@ -4151,6 +4163,12 @@ it("deleting an active profile preserves fallback stopped text after late settle
     expect(object(fallbackSnapshot["profile"])["id"]).not.toBe(profileB);
     expect(fallbackSnapshot["nextDestination"]).toMatchObject({ status: "unavailable" });
     expect(transcript(fallbackSnapshot)).toEqual([]);
+    expect((await moved).params).toEqual({
+      reason: "profile-deleted",
+      deletedProfileId: profileA,
+      profileId: object(fallbackSnapshot["profile"])["id"],
+      sessionId: expect.any(String),
+    });
     const selectedFallback = object(
       result(await rpc(controlClient, "client.profile.select", { profileId: profileB })),
     );
@@ -4159,12 +4177,24 @@ it("deleting an active profile preserves fallback stopped text after late settle
       expect.objectContaining({ content: fallbackText }),
     );
     aStream.finish(responsesDone("deleted-response", [textItem("deleted-message", deletedText)]));
-    await aSubmit;
-    expect((await aTerminal).params).toMatchObject({
+    expect(parseRpcEnvelope(await aSubmit)).toMatchObject({ kind: "response" });
+    // Admission answers the submit; the settled record outlives the deleted profile's windows.
+    const aView = await vi.waitFor(() => {
+      const view = viewStore
+        .loadSessionView(aTarget["identity"] as unknown as EventHistoryIdentity)
+        .find((entry) => entry.submissionId === "deleted-active");
+      if (!view) throw new Error("deleted-active view not recorded yet");
+      return view;
+    });
+    expect(aView).toMatchObject({
       identity: aTarget["identity"],
       submissionId: "deleted-active",
-      execution: aTarget["execution"],
+      profileId: profileA,
+      status: "completed",
+      text: deletedText,
     });
+    // The moved window chooses B itself; another window's selection never moves it.
+    result(await rpc(client, "client.profile.select", { profileId: profileB }));
     for (const connection of [client, controlClient]) {
       const snapshot = object(result(await rpc(connection, "client.runtime.open", {})));
       expect(object(snapshot["profile"])["id"]).toBe(profileB);
@@ -4175,6 +4205,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
         false,
       );
     }
+    expect(bystanderMethods).not.toContain("runtime.window.moved");
     expect(requests).toHaveLength(2);
   } finally {
     for (const stream of streams) stream.finishAbort();
@@ -4193,7 +4224,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
       clearTimeout(timer);
       notices?.close();
       try {
-        await Promise.all([client?.close(), controlClient?.close()]);
+        await Promise.all([client?.close(), controlClient?.close(), bystander?.close()]);
       } finally {
         await application?.close();
       }
@@ -4616,7 +4647,10 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       notifications = notificationReader(client);
       controlNotifications = notificationReader(controlClient);
 
-      const nextReady = object(result(await rpc(client, "client.runtime.open", {})));
+      // A window that opens the profile already shown in another window joins that session.
+      const nextReady = object(
+        result(await rpc(client, "client.profile.select", { profileId: independentProfileId })),
+      );
       const nextExecution = executionOf(nextReady);
       const completedRunId = object(independentTarget["execution"])["runId"];
       expect(nextExecution["runId"]).not.toBe(completedRunId);
@@ -4624,9 +4658,8 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         kind: "response",
         error: { code: -32008 },
       });
-      expect(
-        executionOf(object(result(await rpc(controlClient, "client.runtime.open", {})))),
-      ).toEqual(nextExecution);
+      const controlReady = object(result(await rpc(controlClient, "client.runtime.open", {})));
+      expect(executionOf(controlReady)).toEqual(nextExecution);
 
       const stopDuringDrain = async (): Promise<void> => {
         if (!client || !controlClient || !notifications || !controlNotifications)
@@ -4643,7 +4676,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
           encodeRpcRequest("client.session.submit", `${drainId}-rpc`, {
             sequenceId: drainId,
             payload: { text: "stop this request while draining" },
-            selectionRevision: nextReady["selectionRevision"],
+            selectionRevision: controlReady["selectionRevision"],
           }),
         );
         submissions.push(drainSubmit);
@@ -7906,7 +7939,6 @@ it("profile switches preserve admitted work and approval targets", async () => {
     ).toMatchObject({ result: { status: "saved" } });
 
     const admissionSnapshot = object(result(await rpc(client, "client.runtime.open", {})));
-    const terminalPromise = notifications.wait("runtime.session.terminal");
     const acceptedPromise = waitForAdmittedTarget(notifications, submissionId);
     const submit = client.sendFrame(
       encodeRpcRequest("client.session.submit", `${submissionId}-rpc`, {
@@ -7949,7 +7981,10 @@ it("profile switches preserve admitted work and approval targets", async () => {
     const executionB = executionOf(selectedB);
     expect(executionB["profileId"]).toBe(profileBId);
 
-    const controlSelection = object(result(await rpc(controlClient, "client.runtime.open", {})));
+    // The second window joins B too, so its capacity check queues in B rather than in A.
+    const controlSelection = object(
+      result(await rpc(controlClient, "client.profile.select", { profileId: profileBId })),
+    );
     const queued = object(
       result(
         await rpc(controlClient, "client.session.submit", {
@@ -8000,7 +8035,8 @@ it("profile switches preserve admitted work and approval targets", async () => {
       expect(request.headers.get("x-api-key")).toBe(null);
       expect(request.body["model"]).toBe("model-responses");
     }
-    const activeSnapshotB = object(result(await rpc(controlClient, "client.runtime.open", {})));
+    // The window that selected B shows B's active work.
+    const activeSnapshotB = object(result(await rpc(client, "client.runtime.open", {})));
     expect(object(activeSnapshotB["profile"])["id"]).toBe(profileBId);
     expect(activeSnapshotB["activeStop"]).toEqual({ ...target, status: "active" });
     expect(activeSnapshotB).not.toHaveProperty("pendingApproval");
@@ -8049,23 +8085,33 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(selectedBAgain).not.toHaveProperty("activeStop");
     releaseJournalRead();
 
-    const [submitResponse, terminalNotice] = await Promise.all([submit, terminalPromise]);
-    expect(result(parseRpcEnvelope(submitResponse))).toMatchObject({ status: "admitted" });
-    const terminalParams = object(terminalNotice.params);
-    expect(terminalParams).toMatchObject({
-      identity: targetIdentity,
-      submissionId,
-      execution: admittedExecutionA,
-      status: "stopped",
+    expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
+    // No window shows A when it settles, so its terminal is not delivered; A's persisted view and a
+    // return to A carry the stopped outcome instead.
+    await vi.waitFor(() => {
+      const settled = openSessionViewStore({ stateDirectory, workspaceDirectory })
+        .loadSessionView(targetIdentity)
+        .find((view) => view.submissionId === submissionId);
+      expect(settled).toMatchObject({
+        identity: targetIdentity,
+        submissionId,
+        profileId: profileAId,
+        status: "stopped",
+      });
     });
-    const terminalSnapshot = object(terminalParams["snapshot"]);
-    expect(object(terminalSnapshot["profile"])["id"]).toBe(profileAId);
-    expect(transcript(terminalSnapshot)).toContainEqual(
+    const returnedToA = object(
+      result(await rpc(client, "client.profile.select", { profileId: profileAId })),
+    );
+    expect(object(returnedToA["profile"])["id"]).toBe(profileAId);
+    expect(returnedToA).not.toHaveProperty("activeStop");
+    expect(sessionProjection(returnedToA)["identity"]).toMatchObject(targetIdentity);
+    expect(transcript(returnedToA)).toContainEqual(
       expect.objectContaining({
         status: "cancelled",
         content: progress,
       }),
     );
+    result(await rpc(client, "client.profile.select", { profileId: profileBId }));
     expect((await stopState).params).toMatchObject({
       snapshot: { activeStop: { ...target, status: "stopping" } },
     });

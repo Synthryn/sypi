@@ -85,7 +85,10 @@ export async function handleSessionRunRequest(
         typeof params["addToContext"] !== "boolean"
       )
         return rpcError(call, -32602, "invalid shell command");
-      return response(call, await startUserShell(params["command"], params["addToContext"]));
+      return response(
+        call,
+        await startUserShell(connectionId, params["command"], params["addToContext"]),
+      );
     }
     case "client.session.shell.stop": {
       const running = ctx.userShellRun !== undefined;
@@ -149,7 +152,7 @@ export async function handleSessionRunRequest(
           ? call.params["sequenceId"]
           : "",
       );
-      const current = delegation?.session ?? ctx.session;
+      const current = delegation?.session ?? ctx.windowOf(connectionId).session;
       return serializeQueue(async () => {
         const params = objectParams(call.params, ["sequenceId", "payload", "selectionRevision"]);
         const prior =

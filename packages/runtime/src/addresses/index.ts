@@ -44,7 +44,8 @@ export interface AddressPorts {
   readonly sessions: SessionsPort;
   readonly history: HistoryPort;
   readonly attachments: AttachmentsPort;
-  readonly plugins: () => readonly PluginInfo[];
+  /** The plugins as the run's profile sees them. */
+  readonly plugins: (profileId: string) => readonly PluginInfo[];
   readonly pluginKinds?: () => PluginAddressPort | undefined;
   /** Present when this runtime can put a settings change to the person. */
   readonly settingsChange?: SettingsChangePort;

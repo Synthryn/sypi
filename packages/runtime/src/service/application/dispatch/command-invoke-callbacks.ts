@@ -17,7 +17,7 @@ export interface InvokeEnv {
     ReturnType<RuntimeContext["admitPluginConfig"]>,
     { status: "admitted" }
   >;
-  readonly commandSession: RuntimeContext["session"];
+  readonly commandSession: RuntimeContext["seed"];
   readonly commandSelection: ReturnType<RuntimeContext["trustedSelection"]>;
   readonly commandSkillSettings: ReturnType<RuntimeContext["skillSettingsStore"]["read"]>;
   readonly commandApprovalSettings: ReturnType<RuntimeContext["commandApprovalOptionsFor"]>;
@@ -39,8 +39,8 @@ export function packageSubmitter({
   return async (text, signal, instance, scope, role) => {
     if (
       signal.aborted ||
-      ctx.session !== commandSession ||
-      issueClientSelectionToken(trustedSelection(ctx.session, connectionId)) !==
+      ctx.windows.get(connectionId)?.session !== commandSession ||
+      issueClientSelectionToken(trustedSelection(commandSession, connectionId)) !==
         issueClientSelectionToken(commandSelection)
     )
       throw new Error("Package submission is no longer current");
@@ -90,7 +90,9 @@ export function packageSubmitter({
       const submitted = await dispatchCore(
         encodeRpcRequest("client.session.submit", submissionId, {
           sequenceId: submissionId,
-          selectionRevision: issueClientSelectionToken(trustedSelection(ctx.session, connectionId)),
+          selectionRevision: issueClientSelectionToken(
+            trustedSelection(commandSession, connectionId),
+          ),
           payload: {
             text: `[Package ${instance.package.origin}/${instance.package.id}]\n${text}`,
             // A wake runs with nobody there; it is unattended only for a package the person

@@ -624,13 +624,21 @@ it("private user retrieves captured file reads without reopening the producer", 
     const switchedRead = readOriginal("read", "read-once");
     const switchedRangeRead = readOriginalRangeDuringBarrier("read", "read-once", 0, 16);
     await bothSessionReadsStarted;
-    await result(control, "client.profile.select", { profileId: otherId });
     if (!releaseRead) throw new Error("read barrier release was unavailable");
     releaseRead();
-    expect(await switchedRead).toEqual({ status: "unavailable" });
-    expect(await switchedRangeRead).toEqual({ status: "unavailable" });
+    expect(await switchedRead).toMatchObject({ status: "available" });
+    expect(await switchedRangeRead).toMatchObject({ status: "available" });
+    // Each window's own selection decides which session's originals it can read.
+    await result(user, "client.profile.select", { profileId: otherId });
+    await result(rangeConnection, "client.profile.select", { profileId: otherId });
     expect(await readOriginal("read", "read-once")).toEqual({ status: "unavailable" });
+    expect(await readOriginalRangeDuringBarrier("read", "read-once", 0, 16)).toEqual({
+      status: "unavailable",
+    });
     await result(user, "client.profile.select", { profileId: text(execution["profileId"]) });
+    await result(rangeConnection, "client.profile.select", {
+      profileId: text(execution["profileId"]),
+    });
     expect(await readOriginal("read", "read-once")).toMatchObject({ status: "available" });
     expect(await openedJournal.readSubmission(scope)).toEqual(before);
     expect(readFileSync(originalPath)).toEqual(originalBytes);

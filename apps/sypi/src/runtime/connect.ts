@@ -66,7 +66,6 @@ import {
 } from "./connect-shared.ts";
 import { approvalDescriber } from "./describe-approvals.ts";
 export type { RuntimePolicy, RuntimeSession };
-
 /**
  * Authenticate to the runtime, open the workspace and keep `client` current: the opening snapshot
  * and every later event frame go through the client projection into the one `UiEvent` adapter. A
@@ -201,10 +200,11 @@ export async function connectRuntime(
       } else if (
         envelope.method === "runtime.session.terminal" ||
         envelope.method === "runtime.shell.updated" ||
+        envelope.method === "runtime.window.moved" ||
         envelope.method === "runtime.command.approval.pending" ||
         envelope.method === "runtime.command.approval.resolved"
       ) {
-        // Tool results and user shell output arrive with the readback, not the event stream.
+        // Tool results, shell output and a deleted profile's fallback arrive with the readback.
         void resync();
       } else if (envelope.method === "runtime.queue.changed") {
         queue.followNotice(params);

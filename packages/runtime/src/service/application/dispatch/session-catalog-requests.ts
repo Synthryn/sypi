@@ -30,7 +30,8 @@ export async function handleSessionCatalogRequest(
   ctx: RuntimeContext,
   rpcRequest: DispatchRequest,
 ): Promise<DispatchResult> {
-  const { call } = rpcRequest;
+  const { call, connectionId } = rpcRequest;
+  const own = () => ctx.windowOf(connectionId).session;
   const {
     activeTurns,
     profileCatalog,
@@ -60,13 +61,13 @@ export async function handleSessionCatalogRequest(
         return rpcError(call, -32602, "invalid fork request");
       if (activeTurns.size > 0 || ctx.userShellRun !== undefined)
         return rpcError(call, -32009, "a run is active; stop it before forking a session");
-      if (profileCatalog.loadProfile(ctx.session.profile.id)?.status !== "available")
+      if (profileCatalog.loadProfile(own().profile.id)?.status !== "available")
         return rpcError(call, -32004, "the fork's profile is unavailable");
       const sessionId = randomUUID();
       try {
         const fork = await forkSession(
           { journal: ctx.journal, views },
-          { identity: ctx.session.identity, profileId: ctx.session.profile.id },
+          { identity: own().identity, profileId: own().profile.id },
           {
             targetSessionId: sessionId,
             messageId: typeof messageId === "string" ? messageId : null,
@@ -128,24 +129,24 @@ export async function handleSessionCatalogRequest(
             call,
             await packSession(
               deps,
-              { ...ctx.session.identity, sessionId: params["sessionId"] as string },
+              { ...own().identity, sessionId: params["sessionId"] as string },
               {
                 path,
                 includeFiles: params["includeFiles"] as boolean,
                 maxBytes: maxBytes as number,
                 privateRoots: sypiState(stateDirectory, process.env),
-                profileId: ctx.session.profile.id,
+                profileId: own().profile.id,
               },
             ),
           );
         if (
           params["apply"] === true &&
-          profileCatalog.loadProfile(ctx.session.profile.id)?.status !== "available"
+          profileCatalog.loadProfile(own().profile.id)?.status !== "available"
         )
           return rpcError(call, -32004, "the profile is unavailable");
         return response(
           call,
-          await unpackSession(deps, ctx.session.identity, ctx.session.profile.id, {
+          await unpackSession(deps, own().identity, own().profile.id, {
             path,
             maxBytes: maxBytes as number,
             apply: params["apply"] as boolean,
@@ -203,13 +204,13 @@ export async function handleSessionCatalogRequest(
       const excerpt = params?.["excerpt"];
       if (!params || typeof excerpt !== "string" || Array.from(excerpt).length > MAX_FORK_EXCERPT)
         return rpcError(call, -32602, "invalid handoff link request");
-      if (profileCatalog.loadProfile(ctx.session.profile.id)?.status !== "available")
+      if (profileCatalog.loadProfile(own().profile.id)?.status !== "available")
         return rpcError(call, -32004, "the handoff's profile is unavailable");
       const sessionId = randomUUID();
       try {
         await linkHandoff(
           { journal: ctx.journal },
-          { identity: ctx.session.identity, profileId: ctx.session.profile.id },
+          { identity: own().identity, profileId: own().profile.id },
           { targetSessionId: sessionId, excerpt },
         );
         return response(call, { sessionId, linked: true });
@@ -236,7 +237,7 @@ export async function handleSessionCatalogRequest(
       } catch {
         return rpcError(call, -32602, "invalid session catalogue query");
       }
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
       return response(
         call,
         await ctx.journal.pageSessionCatalog(
@@ -250,7 +251,7 @@ export async function handleSessionCatalogRequest(
       const params = objectParams(call.params, ["sessionId"]);
       if (!params || !catalogIdentifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid session metadata target");
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
       return response(call, {
         metadata: await ctx.journal.getSessionMetadata(
           { runtimeId, historyId: HISTORY_ID, clientId: null },
@@ -272,7 +273,7 @@ export async function handleSessionCatalogRequest(
       } catch {
         return rpcError(call, -32602, "invalid session metadata");
       }
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
       return response(
         call,
         await ctx.journal.updateSessionMetadata(
@@ -287,12 +288,19 @@ export async function handleSessionCatalogRequest(
       const params = objectParams(call.params, ["sessionId"]);
       if (!params || !catalogIdentifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid session delete target");
-      if (params["sessionId"] === ctx.session.identity.sessionId)
+      if (params["sessionId"] === own().identity.sessionId)
         return response(call, {
           status: "refused",
           reason: "this is the open session; switch to another one first",
         });
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      if (
+        [...ctx.shownSessions()].some((shown) => shown.identity.sessionId === params["sessionId"])
+      )
+        return response(call, {
+          status: "refused",
+          reason: "this session is open in another window; close it there first",
+        });
+      const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
       const result = await ctx.journal.deleteSession({
         runtimeId,
         historyId: HISTORY_ID,
@@ -304,7 +312,7 @@ export async function handleSessionCatalogRequest(
     }
     case "client.session.context.blocks": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      return response(call, { blocks: await ctx.journal.readContextBlocks(ctx.session.identity) });
+      return response(call, { blocks: await ctx.journal.readContextBlocks(own().identity) });
     }
     case "client.session.context.drop": {
       const params = objectParamsWithOptional(call.params, [], ["turnId"]);
@@ -315,10 +323,7 @@ export async function handleSessionCatalogRequest(
         return response(call, { ok: false, reason: "a run is active; stop it first" });
       return response(
         call,
-        await ctx.journal.dropContext(
-          ctx.session.identity,
-          typeof turnId === "string" ? turnId : null,
-        ),
+        await ctx.journal.dropContext(own().identity, typeof turnId === "string" ? turnId : null),
       );
     }
     case "client.session.recorded.page": {
@@ -330,7 +335,7 @@ export async function handleSessionCatalogRequest(
           (typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16_384))
       )
         return rpcError(call, -32602, "invalid parameters");
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
       const page = await ctx.journal.pageSessions(
         { runtimeId, historyId: HISTORY_ID, clientId: null },
         typeof cursor === "string" ? cursor : undefined,

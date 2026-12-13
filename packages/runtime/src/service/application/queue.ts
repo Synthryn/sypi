@@ -133,7 +133,11 @@ export function installQueue(ctx: RuntimeContext): void {
   function fanout(frame: Uint8Array): boolean {
     let sent = false;
     const notice = parseRpcEnvelope(frame);
+    const about = noticeSession(notice);
     for (const [connectionId, send] of ctx.savedNoticeChannels) {
+      // A session's own stream goes only to windows showing it; connections without a window see all.
+      const shows = ctx.windows.get(connectionId)?.session.identity.sessionId;
+      if (about !== undefined && shows !== undefined && shows !== about) continue;
       try {
         let outgoing = frame;
         if (
@@ -362,4 +366,25 @@ export function installQueue(ctx: RuntimeContext): void {
     }
     return receipt;
   }
+}
+
+/** The session a `runtime.session.*` notification is about, from its identity, event frame or snapshot. */
+function noticeSession(notice: ReturnType<typeof parseRpcEnvelope>): string | undefined {
+  if (
+    notice.kind !== "notification" ||
+    !notice.method.startsWith("runtime.session.") ||
+    !isRecord(notice.params)
+  )
+    return undefined;
+  const { identity, frame, snapshot } = notice.params;
+  const source =
+    typeof frame === "string"
+      ? (JSON.parse(frame) as Record<string, unknown>)["identity"]
+      : (identity ??
+        (isRecord(snapshot) && isRecord(snapshot["projection"])
+          ? snapshot["projection"]["identity"]
+          : undefined));
+  return isRecord(source) && typeof source["sessionId"] === "string"
+    ? source["sessionId"]
+    : undefined;
 }

@@ -12,7 +12,8 @@ export async function handleGrantRequest(
   ctx: RuntimeContext,
   rpcRequest: DispatchRequest,
 ): Promise<DispatchResult> {
-  const { call, sendFrame } = rpcRequest;
+  const { call, connectionId, sendFrame } = rpcRequest;
+  const profileId = ctx.windowOf(connectionId).session.profile.id;
   const {
     activeStopSnapshot,
     commandApprovalSettingsSnapshot,
@@ -38,7 +39,7 @@ export async function handleGrantRequest(
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
       const activeStop = activeStopSnapshot();
       return response(call, {
-        settings: commandApprovalSettingsSnapshot(),
+        settings: commandApprovalSettingsSnapshot(profileId),
         ...(pendingCommandApprovalSnapshot() === undefined
           ? {}
           : { pendingApproval: pendingCommandApprovalSnapshot() }),
@@ -51,10 +52,9 @@ export async function handleGrantRequest(
       if (!params || (mode !== "always-ask" && mode !== "auto-approve" && mode !== "approve-all")) {
         return rpcError(call, -32602, "invalid command approval mode");
       }
-      const profileId = ctx.session.profile.id;
       await ctx.journal.grants.setMode(profileId, mode);
       commandModes.set(profileId, mode);
-      const settings = commandApprovalSettingsSnapshot();
+      const settings = commandApprovalSettingsSnapshot(profileId);
       notify(sendFrame, "runtime.command.settings.changed", { settings });
       return response(call, { settings });
     }
@@ -131,7 +131,7 @@ export async function handleGrantRequest(
       if (!params || !identifier(grantId)) {
         return rpcError(call, -32602, "invalid command grant identity");
       }
-      const before = commandApprovalSettingsSnapshot();
+      const before = commandApprovalSettingsSnapshot(profileId);
       const grant = before.grants.find((candidate) => candidate.id === grantId);
       if (!grant) return rpcError(call, -32004, "command grant is unavailable");
       if (!grant.revoked) commandExecution.revokeGrant(grantId);
@@ -147,7 +147,7 @@ export async function handleGrantRequest(
           if (entry) await commitApproval(approvalId, entry.target, "denied");
         }
       });
-      const settings = commandApprovalSettingsSnapshot();
+      const settings = commandApprovalSettingsSnapshot(profileId);
       notify(sendFrame, "runtime.command.settings.changed", { settings });
       return response(call, { revoked: true, settings });
     }

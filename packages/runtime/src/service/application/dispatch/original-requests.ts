@@ -28,7 +28,7 @@ export async function handleOriginalRequest(
   ctx: RuntimeContext,
   rpcRequest: DispatchRequest,
 ): Promise<DispatchResult> {
-  const { call } = rpcRequest;
+  const { call, connectionId } = rpcRequest;
   const { retentionSettingsPath, serializeQueue, readRetainedOriginal, stateDirectory, views } =
     ctx;
   switch (call.method) {
@@ -80,13 +80,14 @@ export async function handleOriginalRequest(
       return serializeQueue(async () => {
         // The pin must target the session whose original was authorized, even if the
         // user switches profiles while the lookup awaits.
-        const owner = ctx.session;
-        const original = await readRetainedOriginal(submissionId, effectId);
-        if (!original || ctx.session !== owner) return response(call, { status: "unavailable" });
+        const owner = ctx.windowOf(connectionId).session;
+        const original = await readRetainedOriginal(submissionId, effectId, connectionId);
+        if (!original || ctx.windows.get(connectionId)?.session !== owner)
+          return response(call, { status: "unavailable" });
         if (original.expired) return response(call, { status: "expired" });
         const submission = await ctx.journal.readUserSubmission(owner.identity, submissionId);
         const effect = submission?.effects.find((item) => item.effectId === effectId);
-        if (!submission || !effect || ctx.session !== owner)
+        if (!submission || !effect || ctx.windows.get(connectionId)?.session !== owner)
           return response(call, { status: "unavailable" });
         const store = createOriginalStore({
           directory: join(stateDirectory, "originals"),
@@ -94,7 +95,8 @@ export async function handleOriginalRequest(
           journal: ctx.journal,
         });
         // Selection and live authority are rechecked after the store's final await.
-        const stillCurrent = () => ctx.session === owner && original.isCurrent();
+        const stillCurrent = () =>
+          ctx.windows.get(connectionId)?.session === owner && original.isCurrent();
         if (pin)
           return response(call, {
             status: await store.pin(effect, params["pinned"] as boolean, stillCurrent),
@@ -125,8 +127,16 @@ export async function handleOriginalRequest(
       )
         return rpcError(call, -32602, "invalid parameters");
       const unavailable = () => response(call, { status: "unavailable" });
-      const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
-      if (!original || ctx.session !== original.selected || !original.isCurrent())
+      const original = await readRetainedOriginal(
+        params["submissionId"],
+        params["effectId"],
+        connectionId,
+      );
+      if (
+        !original ||
+        ctx.windows.get(connectionId)?.session !== original.selected ||
+        !original.isCurrent()
+      )
         return unavailable();
       if (original?.expired)
         return response(call, {
@@ -141,7 +151,8 @@ export async function handleOriginalRequest(
       if (offset > original.bytes.length) return unavailable();
       const end = Math.min(offset + length, original.bytes.length);
       const bytes = original.bytes.subarray(offset, end);
-      if (ctx.session !== original.selected || !original.isCurrent()) return unavailable();
+      if (ctx.windows.get(connectionId)?.session !== original.selected || !original.isCurrent())
+        return unavailable();
       return response(call, {
         status: "available",
         format: "stored-json",
@@ -167,8 +178,16 @@ export async function handleOriginalRequest(
       if (!params || !identifier(params["submissionId"]) || !identifier(params["effectId"]))
         return rpcError(call, -32602, "invalid parameters");
       const unavailable = () => response(call, { status: "unavailable" });
-      const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
-      if (!original || ctx.session !== original.selected || !original.isCurrent())
+      const original = await readRetainedOriginal(
+        params["submissionId"],
+        params["effectId"],
+        connectionId,
+      );
+      if (
+        !original ||
+        ctx.windows.get(connectionId)?.session !== original.selected ||
+        !original.isCurrent()
+      )
         return unavailable();
       if (original.expired)
         return response(call, {
@@ -184,7 +203,8 @@ export async function handleOriginalRequest(
       let end = Math.min(bytes.length, 8192);
       while (end > 0 && end < bytes.length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
       const text = bytes.subarray(0, end).toString("utf8");
-      if (ctx.session !== original.selected || !original.isCurrent()) return unavailable();
+      if (ctx.windows.get(connectionId)?.session !== original.selected || !original.isCurrent())
+        return unavailable();
       return response(call, {
         status: "available",
         text,

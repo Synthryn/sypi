@@ -38,7 +38,7 @@ export function installRequestDispatch(ctx: RuntimeContext): void {
           const profileId =
             isRecord(call.params) && typeof call.params["profileId"] === "string"
               ? call.params["profileId"]
-              : ctx.session.profile.id;
+              : ctx.windowOf(connectionId).session.profile.id;
           configuration = {
             profileId,
             before: JSON.stringify(ctx.profileCatalog.admit(connectionId, profileId)),
@@ -103,14 +103,14 @@ export function installRequestDispatch(ctx: RuntimeContext): void {
                     phase === "project.changed"
                       ? {
                           kind: "project",
-                          runtimeId: ctx.session.identity.runtimeId,
+                          runtimeId: ctx.seed.identity.runtimeId,
                           profileId: configuration.profileId,
                           configRevision,
                           projectId: ctx.workspaceIdentity,
                         }
                       : {
                           kind: "configuration",
-                          runtimeId: ctx.session.identity.runtimeId,
+                          runtimeId: ctx.seed.identity.runtimeId,
                           profileId: configuration.profileId,
                           configRevision,
                         },

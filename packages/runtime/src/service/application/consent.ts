@@ -257,7 +257,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   });
   ctx.grantRoutes = grantRoutes;
   if (ctx.managedPlugins && ctx.options.pluginManagement) {
-    const startupProfileId = ctx.selectedProfileId;
+    const startupProfileId = ctx.startupProfileId;
     ctx.options.pluginManagement.migrateProfiles(startupProfileId, (origin, packageId) =>
       ctx.setProfilePackage(startupProfileId, origin, packageId, true),
     );
@@ -290,13 +290,20 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     const offer = isRecord(value["offer"]) ? value["offer"] : undefined;
     const plan = offer && isRecord(offer["plan"]) ? offer["plan"] : undefined;
     try {
-      ctx.views.saveMarker((turn?.session ?? ctx.session).identity, {
-        id: `compaction-${value["requestId"]}`,
-        profileId: value["profileId"],
-        submissionId: turn?.submissionId ?? null,
-        replaced: Array.isArray(plan?.["sourceSequences"]) ? plan["sourceSequences"].length : 0,
-        summary: value["summary"].slice(0, 65_536),
-      });
+      ctx.views.saveMarker(
+        (
+          turn?.session ??
+          [...ctx.shownSessions()].find((shown) => shown.profile.id === value["profileId"]) ??
+          ctx.seed
+        ).identity,
+        {
+          id: `compaction-${value["requestId"]}`,
+          profileId: value["profileId"],
+          submissionId: turn?.submissionId ?? null,
+          replaced: Array.isArray(plan?.["sourceSequences"]) ? plan["sourceSequences"].length : 0,
+          summary: value["summary"].slice(0, 65_536),
+        },
+      );
     } catch {
       // The marker is a transcript convenience; failing to save it never affects the compaction.
     }
@@ -388,8 +395,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       mode: commandModes.get(profileId) ?? "always-ask",
     });
   ctx.commandApprovalOptionsFor = commandApprovalOptionsFor;
-  const commandApprovalSettingsSnapshot = (): RuntimeCommandSettingsSummary =>
-    commandExecution.settingsSummary(commandApprovalOptionsFor(ctx.session.profile.id));
+  const commandApprovalSettingsSnapshot = (profileId: string): RuntimeCommandSettingsSummary =>
+    commandExecution.settingsSummary(commandApprovalOptionsFor(profileId));
   ctx.commandApprovalSettingsSnapshot = commandApprovalSettingsSnapshot;
   const pendingApprovalSnapshot = (): PrivateRuntimeApproval | undefined => {
     for (const [approvalId, pending] of pendingApprovals) {

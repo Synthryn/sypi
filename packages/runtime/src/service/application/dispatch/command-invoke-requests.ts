@@ -66,13 +66,16 @@ export async function handleCommandInvokeRequest(
         !identifier(params["command"]["expectedRevision"])
       )
         return rpcError(call, -32602, "invalid command admission");
-      if (!route.authenticateAttachment(connectionId, params["attachmentId"], ctx.session.identity))
+      const commandSession = ctx.windowOf(connectionId).session;
+      if (
+        !route.authenticateAttachment(connectionId, params["attachmentId"], commandSession.identity)
+      )
         return rpcError(call, -32001, "attachment is not authorized");
       const captured = admitPluginConfig(connectionId, params["profileId"]);
-      if (captured.status !== "admitted" || ctx.session.profile.id !== params["profileId"])
+      if (captured.status !== "admitted" || commandSession.profile.id !== params["profileId"])
         return rpcError(call, -32008, "profile changed");
       const commandSkillSettings = skillSettingsStore.read();
-      const commandApprovalSettings = commandApprovalOptionsFor(ctx.session.profile.id);
+      const commandApprovalSettings = commandApprovalOptionsFor(commandSession.profile.id);
       const configRevision = `sha256:${digest(
         JSON.stringify([
           params["profileId"],
@@ -84,7 +87,6 @@ export async function handleCommandInvokeRequest(
       )}`;
       if (params["expectedConfigRevision"] !== configRevision)
         return rpcError(call, -32008, "configuration changed");
-      const commandSession = ctx.session;
       const commandSelection = trustedSelection(commandSession, connectionId);
       const env: InvokeEnv = {
         ctx,
@@ -100,7 +102,7 @@ export async function handleCommandInvokeRequest(
         params["command"] as unknown as ContributionReference,
         params["arguments"] as PluginHostJson,
         {
-          identity: ctx.session.identity,
+          identity: commandSession.identity,
           clientId: clientInstances.get(connectionId) ?? connectionId,
           submissionId: params["submissionId"],
           profileId: params["profileId"],

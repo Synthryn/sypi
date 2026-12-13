@@ -14,6 +14,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
   const controllingUsers = new Set<string>();
   ctx.controllingUsers = controllingUsers;
   const attachedClients = new Set<string>();
+  ctx.isAttached = (connectionId) => attachedClients.has(connectionId);
   let idleTimer: NodeJS.Timeout | undefined;
 
   ctx.approvalWindowMs = ctx.options.approvalUnattendedMs ?? 3_600_000;
@@ -176,6 +177,8 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     ctx.clientInstances.delete(connectionId);
     ctx.clientActivity.delete(connectionId);
     ctx.runTools.addresses.privateConnections.delete(connectionId);
+    // The closed window's session stays wherever a run, queue entry or other window keeps it.
+    if (ctx.windows.delete(connectionId)) void ctx.reconcileSessionHosts();
     if (
       ctx.closing ||
       principal !== "user" ||

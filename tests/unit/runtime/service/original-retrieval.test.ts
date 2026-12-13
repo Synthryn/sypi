@@ -79,14 +79,14 @@ async function result(client: PrivateLocalConnection, method: string, params: Co
 const event = (type: string, fields: ControlObject) =>
   `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 
-it("private user reads a retained search original under current authority", async () => {
+async function startSearchRuntime() {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-original-read-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory);
   writeFileSync(join(workspaceDirectory, "notes.txt"), "é retained é");
-  let providerRequests = 0;
+  const provider = { requests: 0 };
   const application = await startPrivateRuntimeApplication({
     stateDirectory,
     workspaceDirectory,
@@ -99,12 +99,12 @@ it("private user reads a retained search original under current authority", asyn
       selection: { accountId: "offline", apiKey: "synthetic-key", model: "offline" },
       toolDescriptions: { search: "Search the permitted file." },
       fetcher: async () => {
-        providerRequests++;
-        const id = `offline-${providerRequests}`;
+        provider.requests++;
+        const id = `offline-${provider.requests}`;
         const itemId = `${id}-item`;
         let item: ControlObject;
         let body: string;
-        if (providerRequests === 1) {
+        if (provider.requests === 1) {
           const args = JSON.stringify({
             path: "notes.txt",
             query: "é",
@@ -185,6 +185,60 @@ it("private user reads a retained search original under current authority", asyn
     connections.push(connection);
     return connection;
   };
+  return {
+    temporary,
+    stateDirectory,
+    workspaceDirectory,
+    application,
+    provider,
+    connections,
+    connect,
+  };
+}
+
+/** Holds the next two reads of `path` until `during` has finished, then settles both. */
+async function holdTwoReads(
+  path: string,
+  reads: () => Promise<ControlObject>[],
+  during: () => Promise<unknown>,
+) {
+  let release!: () => void;
+  let enterBoth!: () => void;
+  const bothEntered = new Promise<void>((resolve) => {
+    enterBoth = resolve;
+  });
+  let entries = 0;
+  readBarrier.path = path;
+  readBarrier.remaining = 2;
+  readBarrier.entered = () => {
+    entries++;
+    if (entries === 2) enterBoth();
+  };
+  readBarrier.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held = reads();
+  try {
+    await bothEntered;
+    await during();
+  } finally {
+    release();
+    readBarrier.entered = undefined;
+    readBarrier.gate = undefined;
+  }
+  return Promise.all(held);
+}
+
+it("private user reads a retained search original under current authority", async () => {
+  const {
+    temporary,
+    stateDirectory,
+    workspaceDirectory,
+    application,
+    provider,
+    connections,
+    connect,
+  } = await startSearchRuntime();
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   let releaseRead: (() => void) | undefined;
   try {
@@ -230,7 +284,7 @@ it("private user reads a retained search original under current authority", asyn
         status: "completed",
         identity,
       });
-      expect(providerRequests).toBe(2);
+      expect(provider.requests).toBe(2);
     } finally {
       detach();
     }
@@ -306,7 +360,7 @@ it("private user reads a retained search original under current authority", asyn
       name.endsWith(".json"),
     );
     expect(payloads).toHaveLength(1);
-    const requestCount = providerRequests;
+    const requestCount = provider.requests;
     expect(requestCount).toBe(2);
     const originalsDirectory = join(stateDirectory, "originals");
     const originalFilename = text(payloads[0]);
@@ -412,7 +466,7 @@ it("private user reads a retained search original under current authority", asyn
     const tamperedOriginals = readdirSync(originalsDirectory)
       .toSorted()
       .map((name) => readFileSync(join(originalsDirectory, name)));
-    const tamperedProviderRequests = providerRequests;
+    const tamperedProviderRequests = provider.requests;
     expect(await readOriginal("tampered", "fixture")).toEqual({ status: "unavailable" });
     expect(await openedJournal.readSubmission(tamperedScope)).toEqual(tamperedReceipt);
     expect(await openedJournal.lastSequence()).toBe(tamperedSequence);
@@ -421,7 +475,7 @@ it("private user reads a retained search original under current authority", asyn
         .toSorted()
         .map((name) => readFileSync(join(originalsDirectory, name))),
     ).toEqual(tamperedOriginals);
-    expect(providerRequests).toBe(tamperedProviderRequests);
+    expect(provider.requests).toBe(tamperedProviderRequests);
     await synthetic("absent", { ...forSubmission("absent"), grantId: "absent" });
     expect(await readOriginal("absent", "fixture")).toEqual({ status: "unavailable" });
     await synthetic("wrong-scope", {
@@ -540,13 +594,21 @@ it("private user reads a retained search original under current authority", asyn
     const switchedRead = readOriginal("search", "search-once");
     const switchedRangeRead = readOriginalRangeDuringBarrier("search", "search-once", 0, 16);
     await bothSessionReadsStarted;
-    await result(control, "client.profile.select", { profileId: otherId });
     if (!releaseRead) throw new Error("read barrier release was unavailable");
     releaseRead();
-    expect(await switchedRead).toEqual({ status: "unavailable" });
-    expect(await switchedRangeRead).toEqual({ status: "unavailable" });
+    expect(await switchedRead).toMatchObject({ status: "available" });
+    expect(await switchedRangeRead).toMatchObject({ status: "available" });
+    // Each window's own selection decides which session's originals it can read.
+    await result(user, "client.profile.select", { profileId: otherId });
+    await result(rangeConnection, "client.profile.select", { profileId: otherId });
     expect(await readOriginal("search", "search-once")).toEqual({ status: "unavailable" });
+    expect(await readOriginalRangeDuringBarrier("search", "search-once", 0, 16)).toEqual({
+      status: "unavailable",
+    });
     await result(user, "client.profile.select", { profileId: text(execution["profileId"]) });
+    await result(rangeConnection, "client.profile.select", {
+      profileId: text(execution["profileId"]),
+    });
     expect(await readOriginal("search", "search-once")).toMatchObject({ status: "available" });
     expect(await openedJournal.readSubmission(scope)).toEqual(before);
     expect(readFileSync(originalPath)).toEqual(originalBytes);
@@ -589,7 +651,7 @@ it("private user reads a retained search original under current authority", asyn
       status: "unavailable",
     });
     expect(await openedJournal.lastSequence()).toBe(beforeRetrieval);
-    expect(providerRequests).toBe(requestCount);
+    expect(provider.requests).toBe(requestCount);
     expect(readFileSync(originalPath)).toEqual(originalBytes);
     const validRange = {
       status: "available",
@@ -644,6 +706,95 @@ it("private user reads a retained search original under current authority", asyn
     readBarrier.remaining = 0;
     readBarrier.entered = undefined;
     readBarrier.gate = undefined;
+    await journal?.close();
+    for (const connection of connections) await connection.close();
+    await application.waitForActiveDispatches();
+    await application.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("a profile delete during a held read leaves moved windows without the deleted profile's original", async () => {
+  const {
+    temporary,
+    stateDirectory,
+    workspaceDirectory,
+    application,
+    provider,
+    connections,
+    connect,
+  } = await startSearchRuntime();
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    const user = await connect("user");
+    const rangeConnection = await connect("user");
+    const control = await connect("user");
+    const opened = await result(user, "client.runtime.open", {});
+    const projection = object(parseControlFrame(Buffer.from(text(opened["frame"]))).value);
+    const recent = projection["recent"];
+    if (!Array.isArray(recent)) throw new Error("missing ready execution");
+    const execution = object(object(object(recent.at(-1))["event"])["execution"]);
+    const executionProfileId = text(execution["profileId"]);
+    await confirmReadConsent(stateDirectory, workspaceDirectory, executionProfileId);
+    let terminalResolve!: (value: ControlObject) => void;
+    const terminal = new Promise<ControlObject>((resolve) => {
+      terminalResolve = resolve;
+    });
+    const detach = user.onFrame((frame) => {
+      const envelope = parseRpcEnvelope(frame);
+      if (envelope.kind === "notification" && envelope.method === "runtime.session.terminal")
+        terminalResolve(object(envelope.params));
+    });
+    try {
+      await result(user, "client.session.submit", {
+        sequenceId: "search",
+        payload: { text: "Search the file once." },
+        selectionRevision: opened["selectionRevision"],
+      });
+      expect(await terminal).toMatchObject({ submissionId: "search", status: "completed" });
+    } finally {
+      detach();
+    }
+    const peer = createRemoteProfilePeer(user);
+    const rangePeer = createRemoteProfilePeer(rangeConnection);
+    if (!peer.getSessionOriginal || !rangePeer.getSessionOriginalRange)
+      throw new Error("missing retained-original client capability");
+    const readOriginal = peer.getSessionOriginal.bind(peer);
+    const readRange = rangePeer.getSessionOriginalRange.bind(rangePeer);
+    const [payload] = readdirSync(join(stateDirectory, "originals")).filter((name) =>
+      name.endsWith(".json"),
+    );
+    const originalPath = join(stateDirectory, "originals", text(payload));
+    const heldReads = () => [
+      readOriginal("search", "search-once"),
+      readRange("search", "search-once", 0, 16),
+    ];
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    const sequence = await journal.lastSequence();
+    const requests = provider.requests;
+    const created = await result(control, "client.profile.create", { displayName: "Unrelated" });
+    const unrelatedId = text(object(object(created["result"])["profile"])["id"]);
+    // Deleting a profile no reading window shows leaves held reads intact.
+    expect(
+      await holdTwoReads(originalPath, heldReads, () =>
+        result(control, "client.profile.delete", { profileId: unrelatedId }),
+      ),
+    ).toEqual([
+      expect.objectContaining({ status: "available" }),
+      expect.objectContaining({ status: "available" }),
+    ]);
+    // Deleting the shown profile moves both windows to the fallback mid-read.
+    expect(
+      await holdTwoReads(originalPath, heldReads, () =>
+        result(control, "client.profile.delete", { profileId: executionProfileId }),
+      ),
+    ).toEqual([{ status: "unavailable" }, { status: "unavailable" }]);
+    expect(await readOriginal("search", "search-once")).toEqual({ status: "unavailable" });
+    expect(await journal.lastSequence()).toBe(sequence);
+    expect(provider.requests).toBe(requests);
+  } finally {
+    readBarrier.path = "";
+    readBarrier.remaining = 0;
     await journal?.close();
     for (const connection of connections) await connection.close();
     await application.waitForActiveDispatches();

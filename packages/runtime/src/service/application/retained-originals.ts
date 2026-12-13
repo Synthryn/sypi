@@ -15,10 +15,11 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
   const readRetainedOriginal = async (
     submissionId: string,
     effectId: string,
-    captured?: { readonly identity: SessionContext["identity"]; readonly profileId: string },
+    from: string | { readonly identity: SessionContext["identity"]; readonly profileId: string },
   ) => {
-    const selected = ctx.session;
-    const current = () => captured !== undefined || ctx.session === selected;
+    const captured = typeof from === "string" ? undefined : from;
+    const selected = typeof from === "string" ? ctx.windowOf(from).session : ctx.seed;
+    const current = () => typeof from !== "string" || ctx.windows.get(from)?.session === selected;
     const profileId = captured?.profileId ?? selected.execution.profileId;
     const submission = await ctx.journal.readUserSubmission(
       captured?.identity ?? selected.identity,

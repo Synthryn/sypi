@@ -125,8 +125,8 @@ export async function startPrivateRuntimeApplication(
       ctx.savedNoticeChannels.set(connectionId, send);
       ctx.savedSubscribers.add(connectionId);
       return {
-        identity: () => ctx.session.identity,
-        profileId: () => ctx.session.profile.id,
+        identity: () => ctx.windowOf(connectionId).session.identity,
+        profileId: () => ctx.windowOf(connectionId).session.profile.id,
         onReady(listener) {
           ctx.pluginReadyListeners.add(listener);
           return () => void ctx.pluginReadyListeners.delete(listener);

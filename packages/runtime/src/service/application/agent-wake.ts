@@ -4,7 +4,7 @@ import type { WakeResult } from "../../addresses/kinds-session.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import type { RuntimeContext } from "./context.ts";
 
-/** The connection a wake is submitted under: no screen needs to be attached. */
+/** The prefix of the connection a wake is submitted under: no screen needs to be attached. */
 const WAKE_CONNECTION = "agent-wake";
 /**
  * What the woken turn is asked. The sender's text is never the prompt: it reaches the turn only
@@ -15,7 +15,7 @@ const WAKE_PROMPT =
 
 /**
  * Starts a read-only turn on an idle session so it reads the messages waiting for it. The
- * runtime's submit path gives a turn only to the session its window has open (never across
+ * runtime's submit path gives a turn only to a session a window has open (never across
  * profiles); another held session reads its messages when its next turn starts, which is
  * reported as `not-open`. `woken` once the turn was accepted, without waiting for it to finish.
  */
@@ -25,20 +25,29 @@ export async function wakeSession(
   profileId: string,
   prompt: string = WAKE_PROMPT,
 ): Promise<WakeResult> {
-  const current = ctx.session;
-  if (current.identity.sessionId !== sessionId || current.profile.id !== profileId)
-    return "not-open";
-  const submissionId = randomUUID();
-  const submitted = await ctx.dispatchCore(
-    encodeRpcRequest("client.session.submit", submissionId, {
-      sequenceId: submissionId,
-      selectionRevision: issueClientSelectionToken(ctx.trustedSelection(current, WAKE_CONNECTION)),
-      payload: { text: prompt, admission: "read-only" },
-    }),
-    "user",
-    () => false,
-    WAKE_CONNECTION,
+  const current = [...ctx.shownSessions()].find(
+    (shown) => shown.identity.sessionId === sessionId && shown.profile.id === profileId,
   );
+  if (!current) return "not-open";
+  const submissionId = randomUUID();
+  // Concurrent wakes act for different sessions, so each submits under a window of its own.
+  const connectionId = `${WAKE_CONNECTION}:${submissionId}`;
+  ctx.windows.set(connectionId, { session: current, generation: ++ctx.historySelectionGeneration });
+  let submitted: Uint8Array | undefined;
+  try {
+    submitted = await ctx.dispatchCore(
+      encodeRpcRequest("client.session.submit", submissionId, {
+        sequenceId: submissionId,
+        selectionRevision: issueClientSelectionToken(ctx.trustedSelection(current, connectionId)),
+        payload: { text: prompt, admission: "read-only" },
+      }),
+      "user",
+      () => false,
+      connectionId,
+    );
+  } finally {
+    ctx.windows.delete(connectionId);
+  }
   const result = submitted && parseRpcEnvelope(submitted);
   return !!result && result.kind === "response" && !("error" in result) ? "woken" : "refused";
 }

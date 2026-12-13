@@ -28,16 +28,21 @@ export function installMcpConnections(ctx: RuntimeContext): void {
   const clientServices: McpClientServices = {
     policy: () => ctx.mcpClient,
     folders: async () => [ctx.workspaceDirectory, ...(await ctx.addedRoots())],
-    // MCP connections belong to the runtime, so a question appears in the session the person has open.
-    dialog: (serverId, spec, signal) =>
-      askDialog({
+    // MCP connections belong to the runtime, so a question appears in the session entered last.
+    dialog: (serverId, spec, signal) => {
+      const asked = [...ctx.windows.values()].reduce(
+        (latest, window) => (window.generation > latest.generation ? window : latest),
+        { session: ctx.seed, generation: -1 },
+      ).session;
+      return askDialog({
         broker: ctx.runTools.asks,
-        sink: (event) => appendEvent(ctx.session, event, ctx.fanout),
-        identity: ctx.session.identity,
+        sink: (event) => appendEvent(asked, event, ctx.fanout),
+        identity: asked.identity,
         origin: { id: serverId, origin: "mcp" },
         spec,
         signal,
-      }),
+      });
+    },
     rootsConsent: new Map(),
   };
   const mcpConnections = new McpConnectionRuntime({
@@ -63,7 +68,7 @@ export function installMcpConnections(ctx: RuntimeContext): void {
       const loaded = ctx.profileCatalog.loadProfile(profileId);
       if (loaded?.status !== "available") throw new Error("profile is unavailable");
       const identity = {
-        runtimeId: ctx.session.identity.runtimeId,
+        runtimeId: ctx.seed.identity.runtimeId,
         historyId: `mcp-control:${randomUUID()}`,
         sessionId: randomUUID(),
       };
@@ -102,7 +107,9 @@ export function installMcpConnections(ctx: RuntimeContext): void {
       });
       ctx.mcpCommandOperations.set(execution.runId, {
         session: control,
-        sessionId: ctx.session.identity.sessionId,
+        sessionId: (
+          [...ctx.shownSessions()].find((shown) => shown.profile.id === profileId) ?? ctx.seed
+        ).identity.sessionId,
         execution,
         submissionId: scope.submissionId,
       });

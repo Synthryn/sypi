@@ -35,7 +35,7 @@ export async function handleSessionModelRequest(
     : objectParams(call.params, ["sessionId"]);
   if (!params || !identifier(params["sessionId"]))
     return rpcError(call, -32602, "invalid session model request");
-  const session = ctx.session;
+  const session = ctx.windowOf(connectionId).session;
   if (session.identity.sessionId !== params["sessionId"])
     return rpcError(call, -32004, "session is not open");
   const snapshot = () =>

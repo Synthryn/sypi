@@ -5,7 +5,11 @@ import {
   importedCoreProfileSections,
 } from "../../../profiles/import-export.ts";
 import { randomUUID } from "node:crypto";
-import { parseRpcEnvelope } from "../../../../../protocol/src/rpc-envelope.ts";
+import { debuglog } from "node:util";
+import {
+  encodeRpcNotification,
+  parseRpcEnvelope,
+} from "../../../../../protocol/src/rpc-envelope.ts";
 import type {
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
@@ -26,6 +30,8 @@ import { homeOfSession, restoredSession } from "../session-home.ts";
 import { historyScope, sessionIdentity } from "../session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+const debug = debuglog("sypi");
 
 export async function handleProfileLifecycleRequest(
   ctx: RuntimeContext,
@@ -62,11 +68,12 @@ export async function handleProfileLifecycleRequest(
     case "client.runtime.open":
     case "client.profile.list": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      await refreshRunningWindow(ctx.session);
+      const current = ctx.windowOf(connectionId).session;
+      await refreshRunningWindow(current);
       const outgoing = response(
         call,
         snapshotFor(
-          ctx.session,
+          current,
           profileCatalog,
           views,
           providers,
@@ -84,7 +91,7 @@ export async function handleProfileLifecycleRequest(
       )
         savedSubscribers.add(connectionId);
       if (options.pluginRoute && call.method === "client.runtime.open")
-        trackSessionAttachment(connectionId, ctx.session.identity.sessionId, encoded);
+        trackSessionAttachment(connectionId, current.identity.sessionId, encoded);
       // A request is pushed once, to whoever was connected: a client attaching later asks again.
       if (call.method === "client.runtime.open")
         for (const pending of pendingPluginApprovals.values())
@@ -324,7 +331,11 @@ export async function handleProfileLifecycleRequest(
       await sessionProfileChanged();
       generatedConversationProfiles.delete(params["profileId"]);
       ctx.skillSettingsGeneration++;
-      if (ctx.selectedProfileId === params["profileId"]) {
+      const deleted = params["profileId"];
+      const showsDeleted = () =>
+        ctx.seed.profile.id === deleted ||
+        [...ctx.windows.values()].some((window) => window.session.profile.id === deleted);
+      if (showsDeleted()) {
         const result = profileCatalog.createProfile(randomUUID(), "Choose a profile", {
           authReferences: { local: { credentialReference: REMOVE, modelReference: REMOVE } },
         });
@@ -332,14 +343,12 @@ export async function handleProfileLifecycleRequest(
           return rpcError(call, -32005, "unbound fallback profile could not be created");
         await sessionProfileChanged();
         generatedConversationProfiles.add(result.profile.id);
-        // A profile selected while the fallback was being saved keeps its selection.
-        if (ctx.selectedProfileId === params["profileId"]) {
-          ctx.selectedProfileId = result.profile.id;
+        // A window that selected another profile while the fallback was being saved keeps its selection.
+        if (showsDeleted()) {
           ctx.onboarding = "profile-deleted";
-          const entry = profileCatalog.loadProfile(ctx.selectedProfileId);
+          const entry = profileCatalog.loadProfile(result.profile.id);
           if (entry?.status !== "available")
             return rpcError(call, -32004, "fallback profile unavailable");
-          ctx.historySelectionGeneration++;
           const fallbackId =
             (await ctx.journal.latestSessionOf(
               historyScope(stateDirectory),
@@ -347,19 +356,45 @@ export async function handleProfileLifecycleRequest(
             )) ?? randomUUID();
           const fallbackIdentity = sessionIdentity(stateDirectory, fallbackId);
           await ctx.loadSessionRecovery(fallbackIdentity);
-          ctx.session =
+          const fallback =
             sessions.get(fallbackId) ??
             (await restoredSession(ctx, entry.definition, fallbackIdentity));
-          rememberSession(ctx.session);
-          await refreshAssistantWindow(ctx.session);
+          rememberSession(fallback);
+          // Every window on the deleted profile moves; the others keep what they show.
+          const moved: string[] = [];
+          for (const [id, window] of ctx.windows)
+            if (window.session.profile.id === deleted) {
+              ctx.windows.set(id, {
+                session: fallback,
+                generation: ++ctx.historySelectionGeneration,
+              });
+              if (id !== connectionId) moved.push(id);
+            }
+          // The requester learns from its response; other moved windows must hear it to resync.
+          const notice = encodeRpcNotification("runtime.window.moved", {
+            reason: "profile-deleted",
+            deletedProfileId: deleted,
+            profileId: fallback.profile.id,
+            sessionId: fallback.identity.sessionId,
+          });
+          for (const id of moved)
+            try {
+              savedNoticeChannels.get(id)?.(notice);
+            } catch (error) {
+              // The delete is committed; a window that cannot hear it resyncs when it reconnects.
+              debug("runtime.window.moved to %s failed: %s", id, String(error));
+            }
+          if (ctx.seed.profile.id === deleted) ctx.seed = fallback;
+          await refreshAssistantWindow(fallback);
           await reconcileSessionHosts();
         }
       }
+      const current = ctx.windowOf(connectionId).session;
       const outgoing = response(call, {
         deleted: true,
         profiles: profileCatalog.listProfiles().map(profileSummary),
         snapshot: snapshotFor(
-          ctx.session,
+          current,
           profileCatalog,
           views,
           providers,
@@ -371,7 +406,7 @@ export async function handleProfileLifecycleRequest(
       if (options.pluginRoute)
         trackSessionAttachment(
           connectionId,
-          ctx.session.identity.sessionId,
+          current.identity.sessionId,
           parseRpcEnvelope(outgoing),
         );
       return outgoing;
@@ -453,25 +488,26 @@ async function enterSession(
   const { profileCatalog, views, providers, stateDirectory } = ctx;
   ctx.profileSelection.remember(entry.definition.id);
   ctx.onboarding = undefined;
-  ctx.selectedProfileId = entry.definition.id;
   ctx.skillSettingsGeneration++;
-  profileCatalog.openDraft(connectionId, ctx.selectedProfileId);
+  profileCatalog.openDraft(connectionId, entry.definition.id);
   const identity = sessionIdentity(stateDirectory, sessionId);
   await ctx.loadSessionRecovery(identity);
-  // In-flight submissions retain their session through persistence and publication.
-  ctx.historySelectionGeneration++;
-  ctx.session =
+  const session =
     ctx.sessions.get(sessionId) ?? (await restoredSession(ctx, entry.definition, identity));
   // Re-inserted last, so `sessionOfProfile` finds the session most recently open in a profile.
   ctx.sessions.delete(sessionId);
-  ctx.rememberSession(ctx.session);
-  await ctx.refreshAssistantWindow(ctx.session);
-  // Plugin hosts follow the selected session: this one gets its own, the previous one's retire.
+  ctx.rememberSession(session);
+  // Only this window moves; in-flight submissions retain their session through persistence and
+  // publication. A window opened later starts where this one went, as does the next launch.
+  ctx.enterWindow(connectionId, session);
+  ctx.seed = session;
+  await ctx.refreshAssistantWindow(session);
+  // Plugin hosts follow the open sessions: this one gets its own, one no longer open retires.
   await ctx.reconcileSessionHosts();
   const outgoing = response(
     call,
     ctx.snapshotFor(
-      ctx.session,
+      session,
       profileCatalog,
       views,
       providers,
@@ -483,7 +519,7 @@ async function enterSession(
   if (ctx.options.pluginRoute)
     ctx.trackSessionAttachment(
       connectionId,
-      ctx.session.identity.sessionId,
+      session.identity.sessionId,
       parseRpcEnvelope(outgoing),
     );
   return outgoing;

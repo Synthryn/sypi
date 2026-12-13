@@ -42,11 +42,11 @@ import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
 
 export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
-  const selectedEntry = ctx.profileCatalog.loadProfile(ctx.selectedProfileId);
+  const selectedEntry = ctx.profileCatalog.loadProfile(ctx.startupProfileId);
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
-  if (ctx.rememberedProfileId !== ctx.selectedProfileId)
-    ctx.profileSelection.remember(ctx.selectedProfileId);
+  if (ctx.rememberedProfileId !== ctx.startupProfileId)
+    ctx.profileSelection.remember(ctx.startupProfileId);
   // The runtime resumes the session its remembered profile worked in last.
   const startupId =
     (await ctx.journal.latestSessionOf(
@@ -55,12 +55,12 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     )) ?? randomUUID();
   const startupIdentity = sessionIdentity(ctx.stateDirectory, startupId);
   await ctx.loadSessionRecovery(startupIdentity);
-  ctx.session = await restoredSession(ctx, selectedEntry.definition, startupIdentity);
+  ctx.seed = await restoredSession(ctx, selectedEntry.definition, startupIdentity);
   const historyPages = new SessionHistoryPages();
   ctx.historyPages = historyPages;
   ctx.historySelectionGeneration = 0;
-  ctx.rememberSession(ctx.session);
-  await ctx.refreshAssistantWindow(ctx.session);
+  ctx.rememberSession(ctx.seed);
+  await ctx.refreshAssistantWindow(ctx.seed);
   ctx.skillSettingsGeneration = 0;
   const workspaceIdentityIsCurrent = (): boolean => {
     try {

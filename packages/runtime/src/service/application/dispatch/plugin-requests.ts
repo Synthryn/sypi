@@ -26,12 +26,13 @@ export async function handlePluginRequest(
   rpcRequest: DispatchRequest,
 ): Promise<DispatchResult> {
   const { call, connectionId, frame } = rpcRequest;
+  const current = ctx.windowOf(connectionId).session;
+  const installedForProfile = () => ctx.installedForProfile(current.profile.id);
   const {
     networkDestinations,
     networkSecrets,
     managedPlugins,
     pluginSecrets,
-    installedForProfile,
     options,
     setProfilePackage,
     persistedProfileChanged,
@@ -155,7 +156,7 @@ export async function handlePluginRequest(
         params["packageId"],
         params["mode"],
         connectionId,
-        ctx.session.profile.id,
+        current.profile.id,
       );
       return response(call, installedForProfile());
     }
@@ -175,7 +176,7 @@ export async function handlePluginRequest(
             connectionId,
             params["artifactPath"],
             params["sha256"],
-            ctx.session.profile.id,
+            current.profile.id,
           ),
         );
       } catch (error) {
@@ -194,7 +195,7 @@ export async function handlePluginRequest(
         await options.pluginManagement.approve(
           connectionId,
           params["reviewId"],
-          ctx.session.profile.id,
+          current.profile.id,
         );
       } catch (error) {
         if (error instanceof PluginApprovalRestorationError)
@@ -237,7 +238,7 @@ export async function handlePluginRequest(
       )
         return rpcError(call, -32602, "invalid plugin enablement");
       if (!options.pluginManagement) return rpcError(call, -32601, "plugin activation unavailable");
-      const profileId = ctx.session.profile.id;
+      const profileId = current.profile.id;
       if (params["scope"] === "profile") {
         if (
           !options.pluginManagement
@@ -323,13 +324,13 @@ export async function handlePluginRequest(
       )
         return rpcError(call, -32602, "invalid portable request");
       const attachmentId = request.params.attachmentId;
-      if (!route.authenticateAttachment(connectionId, attachmentId, ctx.session.identity))
+      if (!route.authenticateAttachment(connectionId, attachmentId, current.identity))
         return rpcError(call, -32001, "attachment is not authorized");
       ctx.portable.attach(
         connectionId,
         attachmentId,
-        ctx.session.identity,
-        ctx.session.profile.id,
+        current.identity,
+        current.profile.id,
         (outgoing) => savedNoticeChannels.get(connectionId)?.(outgoing) ?? false,
       );
       if (request.method === "client.contributions.snapshot")
@@ -343,7 +344,7 @@ export async function handlePluginRequest(
           ),
         );
       if (request.method === "client.session.subscribe") {
-        if (!sameHistoryIdentity(ctx.session.identity, request.params.identity))
+        if (!sameHistoryIdentity(current.identity, request.params.identity))
           return rpcError(call, -32001, "session changed");
         return response(call, ctx.portable.subscribe(connectionId, attachmentId));
       }

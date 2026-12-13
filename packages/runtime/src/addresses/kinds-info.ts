@@ -34,19 +34,21 @@ const pluginEntry = (plugin: PluginInfo): AddressEntry => ({
 const section = (title: string, rows: readonly string[]): string[] =>
   rows.length === 0 ? [] : [`${title}:`, ...rows.map((row) => `  ${row}`)];
 
-export function pluginsKind(installed: () => readonly PluginInfo[]): AddressKindSpec {
+export function pluginsKind(
+  installed: (profileId: string) => readonly PluginInfo[],
+): AddressKindSpec {
   return {
     kind: "plugins",
     summary: META_KINDS.plugins,
     backing: "generated",
     selector: "lines",
-    async list() {
-      return installed().map(pluginEntry);
+    async list(run) {
+      return installed(run.profileId).map(pluginEntry);
     },
     async read(run, address) {
       const [id] = address.path;
       if (id === undefined) return listing("plugins", await this.list(run));
-      const plugin = installed().find((candidate) => candidate.id === id);
+      const plugin = installed(run.profileId).find((candidate) => candidate.id === id);
       if (plugin === undefined) throw new AddressError(`@plugins/${id}: not installed`);
       return lineRange(
         [

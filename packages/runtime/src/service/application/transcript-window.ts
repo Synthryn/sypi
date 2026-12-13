@@ -105,7 +105,10 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
   const userShell = new UserShellLog();
   ctx.userShell = userShell;
-  let assistantWindowGeneration = 0;
+  /** Per shown session: a newer refresh of the same session makes an older one's reads stale. */
+  const windowGenerations = new Map<string, number>();
+  const isCurrent = (scope: ConversationScope, generation: number): boolean =>
+    windowGenerations.get(scope.identity.sessionId) === generation;
   /** The name and arguments of a call that has not settled, so its card is named from the start. */
   function inFlightCall(
     submissionId: string,
@@ -291,7 +294,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
           timer = setTimeout(() => reject(new Error("user display read timed out")), 500);
         }),
       ]);
-      if (generation !== assistantWindowGeneration) return;
+      if (!isCurrent(scope, generation)) return;
       const first = page?.messages.find((part) => part.kind === "user-message");
       let text = "";
       for (const part of page?.messages ?? []) {
@@ -306,11 +309,10 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         .loadSessionView(scope.identity)
         .some((view) => view.submissionId === scope.submissionId);
       const results = await roundEntries(scope, saved);
-      if (generation === assistantWindowGeneration)
-        toolResults.set(assistantDisplayKey(scope), results);
+      if (isCurrent(scope, generation)) toolResults.set(assistantDisplayKey(scope), results);
     } catch {
       // Display readback must never block the turn; the user turn is simply omitted.
-      if (generation === assistantWindowGeneration) userText.delete(assistantDisplayKey(scope));
+      if (isCurrent(scope, generation)) userText.delete(assistantDisplayKey(scope));
     } finally {
       clearTimeout(timer);
     }
@@ -329,14 +331,13 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
           timer = setTimeout(() => reject(new Error("assistant display read timed out")), 500);
         }),
       ]);
-      if (generation !== assistantWindowGeneration) return;
+      if (!isCurrent(scope, generation)) return;
       const key = assistantDisplayKey(scope);
       if (text === undefined || text.length === 0) assistantText.delete(key);
       else assistantText.set(key, text.slice(0, MAX_HISTORY_TEXT));
     } catch {
       // Display readback must never prevent the actual turn from becoming terminal.
-      if (generation === assistantWindowGeneration)
-        assistantText.delete(assistantDisplayKey(scope));
+      if (isCurrent(scope, generation)) assistantText.delete(assistantDisplayKey(scope));
     } finally {
       clearTimeout(timer);
     }
@@ -394,29 +395,44 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     });
   };
   async function refreshAssistantWindow(current: SessionContext): Promise<void> {
-    if (current !== ctx.session) return;
-    const generation = ++assistantWindowGeneration;
-    const visible = visibleTranscriptEntries(
-      current.profile.id,
-      ctx.views.loadSessionView(current.identity),
-      new Set(current.projection.submissions.map((submission) => submission.submissionId)),
-      startupRecovery.get(current.identity.sessionId),
-    );
+    if (!ctx.isShown(current)) return;
+    const sessionId = current.identity.sessionId;
+    const generation = (windowGenerations.get(sessionId) ?? 0) + 1;
+    windowGenerations.set(sessionId, generation);
+    const shown = ctx.shownSessions();
+    for (const id of windowGenerations.keys())
+      if (![...shown].some((entry) => entry.identity.sessionId === id))
+        windowGenerations.delete(id);
+    // Texts stay cached for every session a window shows, not only the one refreshed now.
+    const keys = new Set<string>();
+    const userKeys = new Set<string>();
+    let visible: ReturnType<typeof visibleTranscriptEntries> = [];
+    for (const entry of shown) {
+      const entries = visibleTranscriptEntries(
+        entry.profile.id,
+        ctx.views.loadSessionView(entry.identity),
+        new Set(entry.projection.submissions.map((submission) => submission.submissionId)),
+        startupRecovery.get(entry.identity.sessionId),
+      );
+      if (entry === current) visible = entries;
+      for (const { view, scope } of entries) {
+        userKeys.add(assistantDisplayKey(scope));
+        if (view !== undefined && view.text === undefined) keys.add(assistantDisplayKey(view));
+      }
+    }
+    for (const key of assistantText.keys()) if (!keys.has(key)) assistantText.delete(key);
+    for (const key of userText.keys()) if (!userKeys.has(key)) userText.delete(key);
+    for (const key of toolResults.keys()) if (!userKeys.has(key)) toolResults.delete(key);
     const needed = visible.flatMap(({ view }) =>
       view !== undefined && view.text === undefined ? [view] : [],
     );
-    const keys = new Set(needed.map(assistantDisplayKey));
-    for (const key of assistantText.keys()) if (!keys.has(key)) assistantText.delete(key);
-    const userKeys = new Set(visible.map(({ scope }) => assistantDisplayKey(scope)));
-    for (const key of userText.keys()) if (!userKeys.has(key)) userText.delete(key);
-    for (const key of toolResults.keys()) if (!userKeys.has(key)) toolResults.delete(key);
     for (const view of needed) {
-      if (generation !== assistantWindowGeneration) return;
+      if (windowGenerations.get(sessionId) !== generation) return;
       if (!assistantText.has(assistantDisplayKey(view)))
         await refreshAssistantText(view, generation);
     }
     for (const { scope } of visible) {
-      if (generation !== assistantWindowGeneration) return;
+      if (windowGenerations.get(sessionId) !== generation) return;
       await refreshUserText(scope, generation);
     }
   }
@@ -442,8 +458,9 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   }
   /** Reads what a run in flight has shown so far, so a client that attaches mid-run sees it. */
   async function refreshRunningWindow(current: SessionContext): Promise<void> {
-    if (current !== ctx.session) return;
-    const generation = assistantWindowGeneration;
+    if (!ctx.isShown(current)) return;
+    const generation = windowGenerations.get(current.identity.sessionId) ?? 0;
+    windowGenerations.set(current.identity.sessionId, generation);
     for (const scope of runningScopes(current)) {
       await refreshUserText(scope, generation);
     }

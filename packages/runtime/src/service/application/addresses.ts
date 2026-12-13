@@ -274,8 +274,8 @@ export function packageHelpTools(ctx: RuntimeContext, profileId: string) {
 
 /** Points `@kind/...` at the stores this runtime holds; every read goes through the ports below at call time. */
 export function installAddresses(ctx: RuntimeContext): void {
-  const installed = (): readonly PluginInfo[] =>
-    ctx.installedForProfile().packages.map((pkg) => {
+  const installed = (profileId: string): readonly PluginInfo[] =>
+    ctx.installedForProfile(profileId).packages.map((pkg) => {
       const manifest = pkg.binding.manifest;
       return {
         id: manifest.identity.id,
@@ -399,7 +399,7 @@ export function installAddresses(ctx: RuntimeContext): void {
           const clientId = ctx.clientInstances.get(connectionId);
           const attached =
             activity.sessionId === undefined
-              ? ctx.session
+              ? ctx.windowOf(connectionId).session
               : [...ctx.sessions.values()].find(
                   (current) => current.identity.sessionId === activity.sessionId,
                 );
@@ -447,7 +447,7 @@ export function installAddresses(ctx: RuntimeContext): void {
     sessions: {
       search: (profileId, request) =>
         ctx.journal.searchSessions(
-          { runtimeId: ctx.session.identity.runtimeId, historyId: ctx.session.identity.historyId },
+          { runtimeId: ctx.seed.identity.runtimeId, historyId: ctx.seed.identity.historyId },
           profileId,
           request,
           maskedText,
@@ -554,7 +554,7 @@ export function installAddresses(ctx: RuntimeContext): void {
  * run, so they are empty here.
  */
 export function userAddressRun(ctx: RuntimeContext, connectionId: string): AddressRun {
-  const current = ctx.session;
+  const current = ctx.windowOf(connectionId).session;
   const admitted = ctx.admitPluginConfig(connectionId, current.profile.id);
   if (admitted.status !== "admitted") throw new AddressError("the profile is not available");
   return {

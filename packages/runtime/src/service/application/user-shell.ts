@@ -40,6 +40,7 @@ export function installUserShell(ctx: RuntimeContext): void {
    * The line goes to `/bin/sh -c` with the empty environment every command here gets.
    */
   async function startUserShell(
+    connectionId: string,
     command: string,
     addToContext: boolean,
   ): Promise<
@@ -51,8 +52,9 @@ export function installUserShell(ctx: RuntimeContext): void {
     if (ctx.options.commandPolicy === undefined || process.platform === "win32")
       return refusedShell("this runtime does not run commands");
     if (ctx.userShellRun !== undefined) return refusedShell("a shell command is already running");
-    const profileId = ctx.session.profile.id;
-    const sessionId = ctx.session.identity.sessionId;
+    const current = ctx.windowOf(connectionId).session;
+    const profileId = current.profile.id;
+    const sessionId = current.identity.sessionId;
     const loaded = ctx.profileCatalog.loadProfile(profileId);
     if (loaded?.status !== "available") return refusedShell("the profile is unavailable");
     const id = randomUUID();
@@ -62,7 +64,7 @@ export function installUserShell(ctx: RuntimeContext): void {
     let runId: string | undefined;
     try {
       const identity = {
-        runtimeId: ctx.session.identity.runtimeId,
+        runtimeId: current.identity.runtimeId,
         historyId: `user-shell:${randomUUID()}`,
         sessionId: randomUUID(),
       };

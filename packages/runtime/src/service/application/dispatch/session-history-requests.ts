@@ -35,7 +35,7 @@ export async function handleSessionHistoryRequest(
       const params = objectParams(call.params, ["submissionId"]);
       if (!params || !identifier(params["submissionId"]))
         return rpcError(call, -32602, "invalid admission identity");
-      const selected = ctx.session;
+      const selected = ctx.windowOf(connectionId).session;
       const profileId = selected.profile.id;
       const submission = await ctx.journal.readUserSubmission(
         selected.identity,
@@ -47,7 +47,7 @@ export async function handleSessionHistoryRequest(
           ...submission.scope,
           profileId,
         }));
-      if (ctx.session !== selected || ctx.selectedProfileId !== profileId || !metadata)
+      if (ctx.windows.get(connectionId)?.session !== selected || !metadata)
         return response(call, { status: "unavailable" });
       return response(call, {
         status: "available",
@@ -80,8 +80,7 @@ export async function handleSessionHistoryRequest(
           (cursor !== undefined || !historyMessageIdentifier(beforeMessageId)))
       )
         return rpcError(call, -32602, "invalid history selection");
-      const captured = ctx.session;
-      const generation = ctx.historySelectionGeneration;
+      const { session: captured, generation } = ctx.windowOf(connectionId);
       if (
         params["profileId"] !== captured.profile.id ||
         !sameHistoryIdentity(captured.identity, {
@@ -101,7 +100,11 @@ export async function handleSessionHistoryRequest(
           limit,
           typeof beforeMessageId === "string" ? beforeMessageId : undefined,
         );
-        if (ctx.session !== captured || generation !== ctx.historySelectionGeneration)
+        // An internal caller has no window to leave; its read stands on the session it began on.
+        if (
+          ctx.isAttached(connectionId) &&
+          ctx.windows.get(connectionId)?.generation !== generation
+        )
           return rpcError(call, -32004, "older history unavailable");
         return response(call, page);
       } catch {
@@ -122,7 +125,10 @@ export async function handleSessionHistoryRequest(
           (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
       )
         return rpcError(call, -32602, "invalid parameters");
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const { runtimeId } = sessionIdentity(
+        stateDirectory,
+        ctx.windowOf(connectionId).session.profile.id,
+      );
       const identity = { runtimeId, historyId: HISTORY_ID, sessionId };
       try {
         const page = await ctx.journal.pageConversationAdmissions(
@@ -162,7 +168,10 @@ export async function handleSessionHistoryRequest(
             !identifier(submissionId)))
       )
         return rpcError(call, -32602, "invalid parameters");
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const { runtimeId } = sessionIdentity(
+        stateDirectory,
+        ctx.windowOf(connectionId).session.profile.id,
+      );
       const identity = { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] };
       const unavailable: RecordedMessagePage = {
         identity,
@@ -235,7 +244,7 @@ export async function handleSessionHistoryRequest(
       )
         return rpcError(call, -32602, "invalid parameters");
       const selectedCursor = typeof cursor === "string" ? cursor : undefined;
-      const selected = ctx.session;
+      const selected = ctx.windowOf(connectionId).session;
       const { runtimeId } = sessionIdentity(stateDirectory, selected.profile.id);
       const scope = { runtimeId, historyId: HISTORY_ID, clientId: null };
       try {
@@ -281,7 +290,7 @@ export async function handleSessionHistoryRequest(
           (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
       )
         return rpcError(call, -32602, "invalid parameters");
-      const selected = ctx.session;
+      const selected = ctx.windowOf(connectionId).session;
       const { runtimeId } = sessionIdentity(stateDirectory, selected.profile.id);
       const scope = { runtimeId, historyId: HISTORY_ID, clientId: null };
       const selectedCursor = typeof cursor === "string" ? cursor : undefined;
@@ -320,7 +329,10 @@ export async function handleSessionHistoryRequest(
       const params = objectParams(call.params, ["sessionId"]);
       if (!params || !identifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid parameters");
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const { runtimeId } = sessionIdentity(
+        stateDirectory,
+        ctx.windowOf(connectionId).session.profile.id,
+      );
       const identity = { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] };
       let preview: RecordedReplyPreview = {
         identity,
@@ -392,7 +404,10 @@ export async function handleSessionHistoryRequest(
           (typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16_384))
       )
         return rpcError(call, -32602, "invalid parameters");
-      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const { runtimeId } = sessionIdentity(
+        stateDirectory,
+        ctx.windowOf(connectionId).session.profile.id,
+      );
       const page = await ctx.journal.pageSessions(
         { runtimeId, historyId: HISTORY_ID, clientId: null },
         typeof cursor === "string" ? cursor : undefined,

@@ -127,6 +127,13 @@ import type { Admitted } from "./queued-execution.ts";
  * creates the object and runs each install stage in order; every member is assigned by the stage named
  * in the comment above it.
  */
+/** What one client window shows. Its profile is always `session.profile.id`. */
+export interface WindowContext {
+  readonly session: SessionContext;
+  /** New each time the window enters a session, so a read started before can tell it was left. */
+  readonly generation: number;
+}
+
 export interface RuntimeContext {
   // bootstrap.ts
   options: PrivateRuntimeApplicationOptions;
@@ -174,8 +181,8 @@ export interface RuntimeContext {
   workspaceDirectories: { read(): readonly string[]; write(directories: readonly string[]): void };
   rememberedProfileId: string | undefined;
   onboarding: PrivateRuntimeSnapshot["onboarding"];
-  /** The home profile of the selected session (`ctx.session`). */
-  selectedProfileId: string;
+  /** The profile the runtime starts on; afterwards every window carries its own. */
+  startupProfileId: string;
   views: SessionViewStore;
   contributorReceipts: ContributorReceiptStore | undefined;
   usageReceipts: UsageReceiptStore | undefined;
@@ -285,7 +292,7 @@ export interface RuntimeContext {
     captureRestore?: (restore: () => void) => void,
     manifest?: PluginManifest,
   ) => void;
-  installedForProfile: () => InstalledPlugins;
+  installedForProfile: (profileId: string) => InstalledPlugins;
   networkSecrets: NetworkSecrets;
   pluginSecrets: PluginSecrets;
   channelSubmissions: Map<string, () => void>;
@@ -318,8 +325,20 @@ export interface RuntimeContext {
   /** Reads a session's unfinished submissions once, so its snapshot can say what a restart interrupted. */
   loadSessionRecovery: (identity: EventHistoryIdentity) => Promise<void>;
   rememberSession: (current: SessionContext) => void;
-  /** A session homed on `profileId`: the selected one when it is, else the latest remembered. */
+  /** A session homed on `profileId`: one a window shows when there is one, else the latest remembered. */
   sessionOfProfile: (profileId: string) => SessionContext | undefined;
+  /** Each connection's own session; a connection without one starts on `seed`. */
+  windows: Map<string, WindowContext>;
+  /** The connection's window; a connection that is not attached (internal, or closed) gets `seed`, unkept. */
+  windowOf: (connectionId: string) => WindowContext;
+  /** Moves the connection's window to `session`; kept only while the connection is attached. */
+  enterWindow: (connectionId: string, session: SessionContext) => WindowContext;
+  /** Whether the connection is authenticated and not yet closed. */
+  isAttached: (connectionId: string) => boolean;
+  /** Whether `seed` or any open window shows `current`. */
+  isShown: (current: SessionContext) => boolean;
+  /** `seed` and every window's session, once each. */
+  shownSessions: () => ReadonlySet<SessionContext>;
   publishPluginEvents: () => void;
   pluginEvent: (
     admitted: Admitted,
@@ -428,7 +447,7 @@ export interface RuntimeContext {
   commandExecution: RuntimeCommandExecutionOwner;
   commandModes: Map<string, CommandApprovalMode | undefined>;
   commandApprovalOptionsFor: (profileId: string) => RuntimeCommandApprovalOptions;
-  commandApprovalSettingsSnapshot: () => RuntimeCommandSettingsSummary;
+  commandApprovalSettingsSnapshot: (profileId: string) => RuntimeCommandSettingsSummary;
   pendingApprovalSnapshot: () => PrivateRuntimeApproval | undefined;
   pendingCommandApprovalSnapshot: () => PrivateRuntimeCommandApproval | undefined;
   fileApprovalCeiling: (
@@ -475,6 +494,7 @@ export interface RuntimeContext {
   // user-shell.ts
   userShellRun: { readonly id: string; readonly controller: AbortController } | undefined;
   startUserShell: (
+    connectionId: string,
     command: string,
     addToContext: boolean,
   ) => Promise<
@@ -503,7 +523,8 @@ export interface RuntimeContext {
   connectionClosed: (connectionId: string, principal: PrivateLocalPrincipal | undefined) => void;
 
   // runtime-owner.ts
-  session: SessionContext;
+  /** The persisted selection: where a new window starts. Never "the current session" of a request. */
+  seed: SessionContext;
   historyPages: SessionHistoryPages;
   historySelectionGeneration: number;
   skillSettingsGeneration: number;
@@ -593,7 +614,8 @@ export interface RuntimeContext {
   readRetainedOriginal: (
     submissionId: string,
     effectId: string,
-    captured?: { readonly identity: SessionContext["identity"]; readonly profileId: string },
+    /** The asking connection, whose window must still show the session, or a run's captured scope. */
+    from: string | { readonly identity: SessionContext["identity"]; readonly profileId: string },
   ) => Promise<
     | {
         bytes: Buffer<ArrayBuffer>;

@@ -34,6 +34,18 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   ctx.trackSessionAttachment = trackSessionAttachment;
   ctx.rememberSession = rememberSession;
   ctx.sessionOfProfile = sessionOfProfile;
+  ctx.windows = new Map();
+  // A request still in flight after its connection closed must not bring the window back.
+  ctx.enterWindow = (connectionId, session) => {
+    const window = { session, generation: ++ctx.historySelectionGeneration };
+    if (ctx.isAttached(connectionId)) ctx.windows.set(connectionId, window);
+    return window;
+  };
+  ctx.windowOf = (connectionId) =>
+    ctx.windows.get(connectionId) ?? ctx.enterWindow(connectionId, ctx.seed);
+  ctx.shownSessions = () => new Set([ctx.seed, ...[...ctx.windows.values()].map((w) => w.session)]);
+  ctx.isShown = (current) =>
+    current === ctx.seed || [...ctx.windows.values()].some((window) => window.session === current);
   ctx.publishPluginEvents = publishPluginEvents;
   ctx.pluginEvent = pluginEvent;
   ctx.setPluginLifecycle = setPluginLifecycle;
@@ -211,7 +223,7 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     }
   }
   function sessionOfProfile(profileId: string): SessionContext | undefined {
-    if (ctx.session.profile.id === profileId) return ctx.session;
+    for (const shown of ctx.shownSessions()) if (shown.profile.id === profileId) return shown;
     return [...ctx.sessions.values()].findLast((current) => current.profile.id === profileId);
   }
   function rememberSession(current: SessionContext): void {

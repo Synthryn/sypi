@@ -29,6 +29,7 @@ function runtimeFor(openProfile: string) {
     stateDirectory: state,
     workspaceDirectory: join(state, "work"),
     session: { profile: { id: openProfile } },
+    seed: { profile: { id: openProfile } },
     sessions: new Map(),
     activeTurns: new Map(),
     childSnapshots: new Map(),
@@ -51,7 +52,12 @@ function runtimeFor(openProfile: string) {
         },
       }),
     },
-    installedForProfile: () => ({ generation: "g", packages: [] }),
+    installedForProfile: (profileId: string) => ({
+      generation: "g",
+      packages: [
+        { enabled: profileId === "with", state: "active", label: packageId, binding: { manifest } },
+      ],
+    }),
     runTools: {
       jobs: new JobManager(),
       addresses: {
@@ -90,6 +96,17 @@ describe("child agents follow the run's profile", () => {
       const runtime = runtimeFor(open);
       expect(await runtime.read(run("with"), "@agents")).not.toContain("subagents package");
       expect(await runtime.read(run("without"), "@agents")).toContain("subagents package");
+    }
+  });
+
+  it("lists a plugin as running only to runs of the profile that enables it", async () => {
+    // One window shows each profile; a run sees the plugins of its own profile, never the other window's.
+    for (const open of ["with", "without"]) {
+      const runtime = runtimeFor(open);
+      expect(await runtime.read(run("with"), "@plugins")).toContain("1.0.0  active  subagents");
+      expect(await runtime.read(run("without"), "@plugins")).toContain(
+        "1.0.0  disabled  subagents",
+      );
     }
   });
 });

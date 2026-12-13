@@ -179,14 +179,12 @@ export function installPluginHosting(ctx: RuntimeContext): void {
       ctx.profileCatalog.discardDraft(editor, profileId);
     }
   }
-  function installedForProfile() {
+  function installedForProfile(profileId: string) {
     const installed = ctx.options.pluginManagement?.list() ?? {
       generation: "initial",
       packages: [],
     };
-    const packages = profilePluginPackages(
-      ctx.profileCatalog.resolve("plugin-list", ctx.session.profile.id),
-    );
+    const packages = profilePluginPackages(ctx.profileCatalog.resolve("plugin-list", profileId));
     return {
       ...installed,
       packages: installed.packages.map((item) => {
@@ -317,10 +315,18 @@ export function installPluginHosting(ctx: RuntimeContext): void {
       redact: (text: string) => ctx.redactor.text("transcript", text),
       loopbackDevelopment: ctx.options.channelLoopbackDevelopment ?? false,
       deliver: async (input: ChannelDelivery, started) => {
-        const current = ctx.session;
-        if (current.profile.id !== input.instance.profileId) return undefined;
-        const clientId = ctx.clientInstances.get(CHANNEL_CONNECTION) ?? CLIENT_ID;
+        const current = [...ctx.shownSessions()].find(
+          (shown) => shown.profile.id === input.instance.profileId,
+        );
+        if (!current) return undefined;
+        const clientId = CLIENT_ID;
         const submissionId = randomUUID();
+        // Each delivery acts for its own session, so it submits under a window of its own.
+        const connectionId = `${CHANNEL_CONNECTION}:${submissionId}`;
+        ctx.windows.set(connectionId, {
+          session: current,
+          generation: ++ctx.historySelectionGeneration,
+        });
         started(submissionId);
         let settle!: () => void;
         const completed = new Promise<void>((finish) => {
@@ -333,13 +339,13 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             encodeRpcRequest("client.session.submit", submissionId, {
               sequenceId: submissionId,
               selectionRevision: issueClientSelectionToken(
-                ctx.trustedSelection(current, CHANNEL_CONNECTION),
+                ctx.trustedSelection(current, connectionId),
               ),
               payload: { text: input.text },
             }),
             "user",
             () => false,
-            CHANNEL_CONNECTION,
+            connectionId,
           );
           const result = submitted && parseRpcEnvelope(submitted);
           if (!result || result.kind !== "response" || "error" in result) return undefined;
@@ -358,6 +364,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
         } finally {
           clearTimeout(limit);
           channelSubmissions.delete(submissionId);
+          ctx.windows.delete(connectionId);
         }
       },
       // Only once or deny, through the same consent path as the screen; never a saved grant.
@@ -388,7 +395,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
         notify(ctx.fanout, "runtime.plugin.channel.record", { ...entry });
         if (!listed || !entry.event.startsWith("approval-")) return;
         // The Jobs tray is where the person sees it: one finished line per remote answer.
-        const target = ctx.sessionOfProfile(entry.profileId) ?? ctx.session;
+        const target = ctx.sessionOfProfile(entry.profileId) ?? ctx.seed;
         const submissionId = randomUUID();
         const snapshot = ctx.runTools.jobs.startExternal({
           sessionKey: todoSessionKey(target.identity),
@@ -452,7 +459,10 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           },
           purgeProfiles: () => ctx.profileCatalog.listProfiles().map(({ id }) => id),
           hosted: (profileId) =>
-            profileId === ctx.selectedProfileId ||
+            // Startup migration asks before the seed session is restored; it will show the startup profile.
+            (Object.hasOwn(ctx, "seed")
+              ? [...ctx.shownSessions()].some((shown) => shown.profile.id === profileId)
+              : profileId === ctx.startupProfileId) ||
             ctx.submittingProfiles.includes(profileId) ||
             [...ctx.queue.values()].some((entry) => entry.profileId === profileId) ||
             [...ctx.activeTurns.values()].some((turn) => turn.session.profile.id === profileId),

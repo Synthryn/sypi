@@ -115,7 +115,7 @@ export async function handleMcpContextRequest(
         call,
         controlValue(
           await readMcpContextOriginal({
-            runtimeId: ctx.session.identity.runtimeId,
+            runtimeId: ctx.seed.identity.runtimeId,
             reference,
             offset: typeof params["offset"] === "number" ? params["offset"] : 0,
             directory: join(stateDirectory, "originals"),
@@ -160,7 +160,7 @@ export async function handleMcpContextRequest(
           reason: "stale-source-refresh-required",
         });
       }
-      const scope = mcpContextScope(ctx.session.identity.runtimeId, reference);
+      const scope = mcpContextScope(ctx.seed.identity.runtimeId, reference);
       const controller = new AbortController();
       const abortSource = () =>
         controller.abort(new Error("MCP context source disconnected or changed"));

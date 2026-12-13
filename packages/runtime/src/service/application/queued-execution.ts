@@ -876,7 +876,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       childSignal === undefined &&
       submitted === undefined &&
       turnRole !== "vision" &&
-      current === ctx.session &&
+      // A closed window's turn resends while any window shows its session.
+      (ctx.windows.get(connectionId)?.session ?? (ctx.isShown(current) && current)) === current &&
       // A resend is admitted under the selection of the moment it is made: only if that is still the one this turn had.
       issueClientSelectionToken(ctx.trustedSelection(current, connectionId)) ===
         captured.selection &&
