@@ -930,12 +930,17 @@ void test("private package installs its commands and launches the client", async
       sypi: join(packageRoot, "dist/apps/sypi/src/main.js"),
       "sypi-runtime": join(packageRoot, "dist/packages/runtime/src/main.js"),
     };
+    // The client caps V8's young generation, which only the node command line can do.
+    const shebangs = {
+      sypi: "#!/usr/bin/env -S node --no-memory-reducer --max-semi-space-size=1",
+      "sypi-runtime": "#!/usr/bin/env node",
+    };
     const commands = Object.entries(commandPaths);
     assert.ok(commands.length > 0);
     for (const [name, targetPath] of commands) {
       const commandPath = join(binDirectory, name);
       assert.equal(realpathSync(commandPath), realpathSync(targetPath));
-      assert.equal(readFileSync(targetPath, "utf8").split(/\r?\n/u, 1)[0], "#!/usr/bin/env node");
+      assert.equal(readFileSync(targetPath, "utf8").split(/\r?\n/u, 1)[0], shebangs[name]);
       assert.notEqual(statSync(targetPath).mode & 0o111, 0, `${name} target must be executable`);
     }
 
@@ -946,8 +951,9 @@ void test("private package installs its commands and launches the client", async
       { cwd: workspaceDirectory, env: installEnvironment, encoding: "utf8", timeout: 10_000 },
     );
     assert.equal(refused.error, undefined, refused.error?.message);
-    assert.equal(refused.status, 1);
-    assert.match(refused.stderr, /usage: sypi /u);
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /unknown flag "--bogus"/u);
+    assert.match(refused.stderr, /Try 'sypi --help' for usage/u);
     assert.equal(existsSync(stateDirectory), false);
     assert.equal(readFileSync(preservedWorkspaceFile, "utf8"), "preserve this workspace file\n");
 
