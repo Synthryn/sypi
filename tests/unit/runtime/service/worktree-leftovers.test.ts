@@ -150,3 +150,52 @@ test("a later policy naming another copies folder does not sweep it mid-session"
     await run.close();
   }
 }, 20_000);
+
+test("a crashed child's worktree of another folder is offered once a window opens in that folder", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-leftover-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "work");
+  const other = join(directory, "other");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  for (const folder of [workspaceDirectory, other]) {
+    mkdirSync(folder, { mode: 0o700 });
+    git(folder, "init", "-q");
+    writeFileSync(join(folder, "a.txt"), "one\n");
+    git(folder, "add", "-A");
+    git(folder, "commit", "-qm", "init");
+  }
+  const edited = await new ChildWorktrees(other, join(stateDirectory, "worktrees")).create(
+    "cccccccc-other",
+  );
+  writeFileSync(join(edited.root, "a.txt"), "one\nthree\n");
+  const runtime = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const connection = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  const call = async (method: string, params: Record<string, string> = {}) =>
+    parseRpcEnvelope(await connection.sendFrame(encodeRpcRequest(method, method, params)));
+  const leftovers = async () => {
+    const listed = await call("client.worktrees.leftovers");
+    return "result" in listed
+      ? (listed.result as { leftovers: { id: string; files: string[] }[] }).leftovers.map(
+          ({ id, files }) => ({ id, files }),
+        )
+      : listed;
+  };
+  try {
+    assert.deepEqual(await leftovers(), []);
+    assert.ok("result" in (await call("client.runtime.open", { workspace: other })));
+    assert.deepEqual(await leftovers(), [{ id: "cccccccc-other", files: ["a.txt"] }]);
+    assert.ok(
+      "result" in
+        (await call("client.worktrees.settle", { id: "cccccccc-other", action: "apply" })),
+    );
+    assert.equal(readFileSync(join(other, "a.txt"), "utf8"), "one\nthree\n");
+    assert.equal(readFileSync(join(workspaceDirectory, "a.txt"), "utf8"), "one\n");
+  } finally {
+    await connection.close();
+    await runtime.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 20_000);

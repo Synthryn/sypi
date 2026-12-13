@@ -70,5 +70,6 @@ export function bindWorkspace(
     ctx.workspaces.set(identity, workspace);
   }
   ctx.bindWindow(connectionId, workspace);
+  void ctx.sweepLeftovers(identity);
   return undefined;
 }

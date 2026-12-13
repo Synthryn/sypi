@@ -79,6 +79,7 @@ export class RuntimeChildWork {
         execution: parent.execution,
       },
       config: this.withRoleFiles(
+        parent,
         this.configure(
           resolveChildWork(
             parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
@@ -112,10 +113,11 @@ export class RuntimeChildWork {
   }
   /** Agent role files (`.sypi/agents`, the user's folders) become roles under the profile's own bindings. */
   private withRoleFiles(
+    parent: Admitted,
     config: HostChildWork,
     approvedModels: readonly ChildModelRef[],
   ): HostChildWork {
-    const dirs = this.input.roleDirs?.() ?? [];
+    const dirs = this.input.roleDirs?.(parent) ?? [];
     if (dirs.length === 0 || config.roles.length === 0) return config;
     const approved = withApprovedModels(
       (this.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation,

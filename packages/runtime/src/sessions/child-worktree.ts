@@ -127,17 +127,18 @@ export class ChildWorktrees {
     this.workspace = workspace;
     this.directory = directory;
   }
-  async create(id: string): Promise<ChildWorktree> {
+  /** `workspace`: the folder the child's parent works in. */
+  async create(id: string, workspace = this.workspace): Promise<ChildWorktree> {
     if (this.backend === "copy-on-write") {
       const name = `sypi-${id.slice(0, 12)}`;
       const path = (
-        await ovnfs(["new", "--name", name, this.workspace], this.workspace, this.ovnfsProgram)
+        await ovnfs(["new", "--name", name, workspace], workspace, this.ovnfsProgram)
       ).trim();
       this.live.add(path);
-      return { root: path, path, branch: name, repository: this.workspace, cow: name };
+      return { root: path, path, branch: name, repository: workspace, cow: name };
     }
-    const top = (await checked(this.workspace, ["rev-parse", "--show-toplevel"])).trim();
-    const prefix = (await checked(this.workspace, ["rev-parse", "--show-prefix"])).trim();
+    const top = (await checked(workspace, ["rev-parse", "--show-toplevel"])).trim();
+    const prefix = (await checked(workspace, ["rev-parse", "--show-prefix"])).trim();
     await checked(top, ["rev-parse", "--verify", "HEAD"]);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const path = join(await realpath(this.directory), id);
@@ -237,10 +238,10 @@ export class ChildWorktrees {
    * returned for the user to Apply or Discard. Anything else, or anything git cannot read, stays.
    * Nothing is staged while looking.
    */
-  async sweep(): Promise<ChildWorktreeLeftover[]> {
+  async sweep(workspace = this.workspace): Promise<ChildWorktreeLeftover[]> {
     const directory = await realpath(this.directory).catch(() => undefined);
     if (directory === undefined) return [];
-    const listed = await git(this.workspace, ["worktree", "list", "--porcelain"]);
+    const listed = await git(workspace, ["worktree", "list", "--porcelain"]);
     if (listed.code !== 0) return [];
     const leftovers: ChildWorktreeLeftover[] = [];
     for (const block of listed.out.split("\n\n")) {
@@ -257,9 +258,12 @@ export class ChildWorktrees {
         !(await this.abandoned(path))
       )
         continue;
-      const found = await this.inspect(path.slice(directory.length + 1), path, branch).catch(
-        () => undefined,
-      );
+      const found = await this.inspect(
+        path.slice(directory.length + 1),
+        path,
+        branch,
+        workspace,
+      ).catch(() => undefined);
       if (found === undefined) continue;
       const { ahead, ...leftover } = found;
       if (leftover.files.length > 0 || ahead > 0) leftovers.push(leftover);
@@ -283,8 +287,8 @@ export class ChildWorktrees {
     );
     return Number.isInteger(pid) && pid > 0 && (pid === process.pid || !processAlive(pid));
   }
-  private async inspect(id: string, path: string, branch: string) {
-    await this.sharesRepository({ path, repository: this.workspace });
+  private async inspect(id: string, path: string, branch: string, workspace: string) {
+    await this.sharesRepository({ path, repository: workspace });
     const common = (
       await checked(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
     ).trim();

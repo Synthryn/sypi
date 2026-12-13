@@ -81,6 +81,17 @@ export function ownersOfAdmitted(
   );
 }
 
+/** The folder a run was admitted in; one admitted before folders were recorded ran in the launch folder. */
+export function admittedWorkspace(
+  ctx: RuntimeContext,
+  frozen: { readonly execution?: unknown } | undefined,
+): { readonly identity: string; readonly root: string } {
+  const execution = frozen?.execution as FrozenFileSelection | undefined;
+  return execution?.workspaceIdentity
+    ? { identity: execution.workspaceIdentity, root: execution.workspaceRoot }
+    : { identity: ctx.launchWorkspace.identity, root: ctx.workspaceDirectory };
+}
+
 /**
  * The folder whose windows see a queued run: the one it was admitted in while that path still leads
  * there. One admitted before folders were recorded, or whose folder was since moved, removed or

@@ -40,7 +40,7 @@ import { controlValue } from "./rpc-frames.ts";
 import { latestSessionIn, recordSessionCwd, restoredSession } from "./session-home.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
-import { ownersOfAdmitted, type FolderOwners } from "./folder-owners.ts";
+import { admittedWorkspace, ownersOfAdmitted, type FolderOwners } from "./folder-owners.ts";
 
 export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   const selectedEntry = ctx.profileCatalog.loadProfile(ctx.startupProfileId);
@@ -153,23 +153,29 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   // Worktrees a crashed predecessor left behind: settled ones are gone, the rest await the user.
   const worktreeLeftovers = new Map<string, ChildWorktreeLeftover>();
   ctx.worktreeLeftovers = worktreeLeftovers;
-  // One sweep per worktree folder: the user's setting may name another once its policy arrives.
+  // One sweep per open folder and worktree folder: the user's setting may name another once its policy arrives.
   const sweeps = new Map<string, Promise<void>>();
-  ctx.sweepLeftovers = () => {
-    const folder = `${childWorktrees.directory}\0${childWorktrees.branchPrefix}`;
-    let sweep = sweeps.get(folder);
+  // Folders by real path, so one opened under another spelling is not swept twice at once.
+  const swept = new Set([ctx.launchWorkspace.identity]);
+  const sweepOf = (workspace: string) => {
+    const key = `${workspace}\0${childWorktrees.directory}\0${childWorktrees.branchPrefix}`;
+    let sweep = sweeps.get(key);
     if (sweep === undefined) {
       sweep = (async () => {
         try {
-          for (const leftover of await childWorktrees.sweep())
+          for (const leftover of await childWorktrees.sweep(workspace))
             worktreeLeftovers.set(leftover.id, leftover);
         } catch (error) {
           ctx.reportFailure("the leftover worktree sweep failed; none are offered", error);
         }
       })();
-      sweeps.set(folder, sweep);
+      sweeps.set(key, sweep);
     }
     return sweep;
+  };
+  ctx.sweepLeftovers = (folder) => {
+    if (folder !== undefined) swept.add(folder);
+    return Promise.all([...swept].map(sweepOf));
   };
   ctx.sweepsSettled = () => Promise.all(sweeps.values());
   ctx.childPolicyApplied = false;
@@ -200,11 +206,14 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     parallel: () => ctx.childParallel,
     settings: () => ctx.childSettings,
     approvedModels: (sessionId) => ctx.helperModels.get(sessionId) ?? [],
-    roleDirs: () => [
-      join(ctx.workspaceDirectory, ".sypi", "agents"),
-      join(ctx.workspaceDirectory, ".claude", "agents"),
-      ...ctx.childSettings.delegation.roleDirs,
-    ],
+    roleDirs: (parent) => {
+      const folder = admittedWorkspace(ctx, parent.admission.frozenSelection).root;
+      return [
+        join(folder, ".sypi", "agents"),
+        join(folder, ".claude", "agents"),
+        ...ctx.childSettings.delegation.roleDirs,
+      ];
+    },
     deliver: (snapshot) => {
       deliverChildResult(ctx, snapshot);
     },
@@ -228,9 +237,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     worktrees: childWorktrees,
     ownerOf: async (parent) =>
       (await ownersOfAdmitted(ctx, parent.admission.frozenSelection)).files,
-    // Worktrees are made from the launch folder, so only its children can be isolated.
-    isolates: async (parent) =>
-      (await ownersOfAdmitted(ctx, parent.admission.frozenSelection)).files === runtime,
+    folderOf: (parent) => admittedWorkspace(ctx, parent.admission.frozenSelection).root,
     validateRole: (role) => assertChildProviderBinding(role, ctx.providers),
     journal: ctx.journal,
     publish: (snapshot) => {

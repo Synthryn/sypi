@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 /** Exercises negotiated effects from a real plugin process, not a host-side child mock. */
 const REFUSALS = {
   "worktree isolation is not available": "refused-isolation-off",
-  "isolated child work is unavailable in this folder": "refused-isolation-folder",
 };
 
 export async function exerciseChildren(frame, request, instanceId) {
@@ -33,6 +32,7 @@ export async function exerciseChildren(frame, request, instanceId) {
   assert.equal(offered.status, "completed");
   const { contextRevision, roles, effectiveLimits } = offered.value;
   if (roles.length === 0) return "no-child-roles";
+  if (mode === "child-roles") return `roles:${roles.map((role) => role.roleId).join(",")}`;
   const isolated = mode === "child-isolated";
   const one = mode === "child-one";
   const start = (index) =>

@@ -67,8 +67,8 @@ export interface ChildCaller {
 export interface ChildWorkOwnerOptions {
   /** The file owner of the folder the parent runs in; its children are admitted and enforced there. */
   readonly ownerOf: (parent: Admitted) => Promise<RuntimeFileExecutionOwner>;
-  /** False where the parent's folder cannot give its children a worktree. */
-  readonly isolates: (parent: Admitted) => Promise<boolean>;
+  /** The folder the parent runs in: its isolated children get worktrees of it. */
+  readonly folderOf: (parent: Admitted) => string;
   readonly journal: QueueJournal & { readonly children: ChildWorkStore };
   readonly validateRole?: (role: ChildRoleBinding) => void;
   readonly execute: (
@@ -94,8 +94,8 @@ export interface ChildWorkOwnerOptions {
   readonly parallel?: () => number | undefined;
   /** The user's live child settings: isolation allowed, apply on finish, longest run. */
   readonly settings?: () => ChildSettings;
-  /** Folders of agent role files, read when a run's children are bound: the workspace's own first. */
-  readonly roleDirs?: () => readonly string[];
+  /** Folders of agent role files, read when a run's children are bound: the parent's folder's own first. */
+  readonly roleDirs?: (parent: Admitted) => readonly string[];
   /** The models the parent's profile itself reaches (its own and its roles'): a child may be moved to these. */
   readonly profileModels?: (parent: Admitted) => readonly ChildModelRef[];
   /** The models a person approved for helpers of this session, read once when a run is bound. */

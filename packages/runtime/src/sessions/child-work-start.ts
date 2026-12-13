@@ -138,16 +138,16 @@ export async function startChild(
   assertCurrent();
   let tree: ChildWorktree | undefined;
   if (effect.isolation === "worktree") {
-    if (!(await host.input.isolates(family.parent)))
-      throw new EffectRefusal("unavailable", "isolated child work is unavailable in this folder");
     if (!host.input.worktrees || host.input.settings?.().isolation === false)
       throw new EffectRefusal("unavailable", "worktree isolation is not available");
-    tree = await host.input.worktrees.create(child.execution.runId).catch((error: unknown) => {
-      throw new EffectRefusal(
-        "unavailable",
-        `worktree isolation failed: ${String(error instanceof Error ? error.message : error).slice(0, 300)}`,
-      );
-    });
+    tree = await host.input.worktrees
+      .create(child.execution.runId, host.input.folderOf(family.parent))
+      .catch((error: unknown) => {
+        throw new EffectRefusal(
+          "unavailable",
+          `worktree isolation failed: ${String(error instanceof Error ? error.message : error).slice(0, 300)}`,
+        );
+      });
   }
   let admitted: Admitted;
   try {

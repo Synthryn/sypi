@@ -193,7 +193,12 @@ export async function fixture({ isolation = true } = {}) {
       const body = JSON.parse(init?.body as string) as ControlObject;
       const last = JSON.stringify((body["messages"] as unknown[]).at(-1));
       if (last.includes("tool_result")) toolResults.push(last);
-      if (asks(body, "Use isolated child") || asks(body, "Use one child")) {
+      const marker = asks(body, "Use one child")
+        ? "child-one"
+        : asks(body, "List child roles")
+          ? "child-roles"
+          : asks(body, "Use isolated child") && "child-isolated";
+      if (marker) {
         const tools = body["tools"] as ControlObject[];
         const tool = tools.find((entry) => JSON.stringify(entry).includes("schema-sentinel"));
         return tool
@@ -201,7 +206,7 @@ export async function fixture({ isolation = true } = {}) {
               type: "tool_use",
               id: "parent-tool",
               name: tool["name"],
-              input: { marker: asks(body, "Use one child") ? "child-one" : "child-isolated" },
+              input: { marker },
             })
           : reply({ type: "text", text: "No child tool selected" });
       }

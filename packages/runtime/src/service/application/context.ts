@@ -605,8 +605,11 @@ export interface RuntimeContext {
   worktreeLeftovers: Map<string, ChildWorktreeLeftover>;
   /** Whether the client's child work policy has arrived: only its first arrival may sweep a configured folder. */
   childPolicyApplied: boolean;
-  /** Starts the leftover sweep of the current worktree folder unless that folder was already swept. */
-  sweepLeftovers: () => Promise<void>;
+  /**
+   * Starts the leftover sweep of each open folder's worktrees in the current worktree folder, unless
+   * already swept; `folder`, a real path, adds a folder that just opened.
+   */
+  sweepLeftovers: (folder?: string) => Promise<unknown>;
   /** Resolves once every sweep started so far is done; it never starts one. */
   sweepsSettled: () => Promise<unknown>;
   childWork: RuntimeChildWork;
