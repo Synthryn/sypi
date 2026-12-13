@@ -50,7 +50,7 @@ export type AdmittedResponsesFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     }
   | {
-      readonly status: "context-unavailable";
+      readonly status: "context-unavailable" | "context-overflow";
       readonly responses: readonly ResponsesResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }

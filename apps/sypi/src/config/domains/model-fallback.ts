@@ -101,6 +101,37 @@ export interface AccountPolicy {
   readonly disabled: boolean;
 }
 
+const contextPromotion = sensitive(
+  choiceSetting({
+    id: "models.contextPromotion",
+    default: "off",
+    options: ["off", "on"],
+    description:
+      "on: when the provider refuses a request because the context is too large, the turn is sent again on the larger-context model named in Context promotion targets instead of compacting the conversation, and the notice names both models. Only a turn that got no reply yet is moved, and never twice. A target that is not signed in or admitted, or whose window is not larger, is skipped and the conversation is compacted as before. The request goes to the target's own account and is billed there. off: the conversation is compacted.",
+    ui: { ...FALLBACKS, label: "Context promotion" },
+  }),
+);
+const contextPromotionTargets = sensitive(
+  objectSetting<Readonly<Record<string, FallbackModel>>>({
+    id: "models.contextPromotionTargets",
+    default: {},
+    description:
+      'The model each chosen model is promoted to on a context overflow, with Context promotion on. A key like "codex/gpt-5" or "codex/*" (provider family and model, or every model of the family): the exact model wins over the wildcard. Value: one { credential, model } runtime reference, the same form as the fallback chain; the request uses that credential.',
+    ui: { ...FALLBACKS, label: "Context promotion targets" },
+    parse(value) {
+      if (!isRecord(value)) return { error: "must be a table of model to a target model" };
+      const targets: Record<string, FallbackModel> = {};
+      for (const [key, target] of Object.entries(value)) {
+        if (!/^[^/\s]+\/[^\s]+$/u.test(key))
+          return { error: `unknown key ${key}; use family/model or family/*` };
+        const parsed = chainOf([target]);
+        if ("error" in parsed) return { error: `${key}: ${parsed.error}` };
+        targets[key] = parsed.value[0] as FallbackModel;
+      }
+      return { value: targets };
+    },
+  }),
+);
 const accountRouting = sensitive(
   choiceSetting({
     id: "models.accountRouting",
@@ -161,6 +192,8 @@ export const MODEL_FALLBACK_SETTINGS: readonly SettingDefinition[] = [
   accountRouting,
   accountReserve,
   accountPolicies,
+  contextPromotion,
+  contextPromotionTargets,
   fallbackChain,
   fallbackChains,
   fallbackRevert,
@@ -175,6 +208,8 @@ export interface ModelFallbackConfig {
   readonly accountRouting: "off" | "on";
   readonly accountReservePct: number;
   readonly accountPolicies: readonly AccountPolicy[];
+  readonly contextPromotion: "off" | "on";
+  readonly contextPromotionTargets: Readonly<Record<string, FallbackModel>>;
 }
 
 export const modelFallbackConfig = (
@@ -187,4 +222,6 @@ export const modelFallbackConfig = (
   accountRouting: get(accountRouting),
   accountReservePct: get(accountReserve),
   accountPolicies: get(accountPolicies),
+  contextPromotion: get(contextPromotion),
+  contextPromotionTargets: get(contextPromotionTargets),
 });

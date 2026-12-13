@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { isContextOverflow } from "../../../../packages/runtime/src/context/overflow.ts";
+import {
+  isContextOverflow,
+  offerPromotion,
+  OverflowRecovery,
+} from "../../../../packages/runtime/src/context/overflow.ts";
 
 const json = (value: unknown) => JSON.stringify(value);
 
@@ -54,4 +58,57 @@ it.each([
   [500, json({ error: { code: "context_length_exceeded" } })],
 ])("ignores an unrelated refusal (%i %s)", (status, body) => {
   expect(isContextOverflow(status, body)).toBe(false);
+});
+
+async function refused(admission: object): Promise<OverflowRecovery> {
+  const recovery = new OverflowRecovery(
+    async () => new Response("", { status: 413 }),
+    undefined,
+    admission,
+  );
+  await recovery.fetcher("https://provider.invalid");
+  return recovery;
+}
+
+it("an unoffered overflow compacts and retries once, then refuses", async () => {
+  const recovery = await refused({});
+  expect(recovery.settle(undefined, [], true)).toBe("retry");
+  await recovery.fetcher("https://provider.invalid");
+  expect(recovery.settle(undefined, [], true)).toBe("refuse");
+});
+
+it("an offered overflow ends the turn for promotion, before anything was answered", async () => {
+  const admission = {};
+  offerPromotion(admission, () => true);
+  const recovery = await refused(admission);
+  expect(recovery.settle(undefined, [], true)).toBe("refuse");
+  expect(recovery.promoted).toBe(true);
+});
+
+it("an offered overflow still compacts once a request of the turn got a reply", async () => {
+  const admission = {};
+  offerPromotion(admission, () => true);
+  expect((await refused(admission)).settle(undefined, ["earlier reply"], true)).toBe("retry");
+});
+
+it("an offer that no longer holds at the refusal compacts instead of promoting", async () => {
+  const admission = {};
+  let holds = true;
+  offerPromotion(admission, () => holds);
+  const recovery = await refused(admission);
+  holds = false;
+  expect(recovery.settle(undefined, [], true)).toBe("retry");
+  expect(recovery.promoted).toBe(false);
+});
+
+it("a retry refused after compaction is not promoted, even when it got no reply", async () => {
+  const admission = {};
+  let holds = false;
+  offerPromotion(admission, () => holds);
+  const recovery = await refused(admission);
+  expect(recovery.settle(undefined, [], true)).toBe("retry");
+  holds = true;
+  await recovery.fetcher("https://provider.invalid");
+  expect(recovery.settle(undefined, [], true)).toBe("refuse");
+  expect(recovery.promoted).toBe(false);
 });

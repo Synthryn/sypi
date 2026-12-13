@@ -1,4 +1,5 @@
 import { childDelegationPolicy } from "./child-delegation.ts";
+import { fallbackChainsPolicy } from "./fallback-chains.ts";
 import type { SypiConfig } from "../config/schema.ts";
 import {
   MAX_CATALOG_ENTRIES,
@@ -26,22 +27,6 @@ import { failure } from "./control.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { postNotice } from "../state/notice.ts";
-
-const refs = (chain: readonly { credential: string; model: string }[]) =>
-  chain.map((step) => ({ credentialReference: step.credential, modelReference: step.model }));
-
-/** Role keys have no slash; `family/model` and `family/*` keys name the chosen model of a main-session turn. */
-function fallbackChains(
-  chains: Readonly<Record<string, readonly { credential: string; model: string }[]>>,
-) {
-  const entries = Object.entries(chains).map(([key, chain]) => [key, refs(chain)] as const);
-  const roles = entries.filter(([key]) => !key.includes("/"));
-  const models = entries.filter(([key]) => key.includes("/"));
-  return {
-    ...(roles.length === 0 ? {} : { roleChains: Object.fromEntries(roles) }),
-    ...(models.length === 0 ? {} : { modelChains: Object.fromEntries(models) }),
-  };
-}
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
@@ -95,7 +80,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
         credentialReference: step.credential,
         modelReference: step.model,
       })),
-      ...fallbackChains(config.models.fallbackChains),
+      ...fallbackChainsPolicy(config.models),
       ...(modelRoles.localRoles.length === 0
         ? {}
         : { localRoles: modelRoles.localRoles, localAllowRemote: modelRoles.allowRemoteLocal }),

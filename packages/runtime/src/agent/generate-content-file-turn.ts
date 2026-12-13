@@ -64,7 +64,6 @@ import {
 } from "./file-turn-core.ts";
 import { executeFileToolBatch } from "./file-tool-execute.ts";
 import { prepareFileToolBatch, type CommandToolExecutor } from "./file-tool-prepare.ts";
-
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
 type AdmittedGenerateContentFileTurnResult =
@@ -79,7 +78,8 @@ type AdmittedGenerateContentFileTurnResult =
         | "stopped"
         | "provider-failed"
         | "continuation-required"
-        | "context-unavailable";
+        | "context-unavailable"
+        | "context-overflow";
       readonly responses: readonly GenerateContentResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
@@ -465,14 +465,14 @@ async function executeGenerateContentFileLoop(
   const toolResults: FileTurnToolResult[] = [];
   const responses: GenerateContentResult[] = [];
   const completedCallIds = new Set<string>();
-  const recovery = new OverflowRecovery(fetcher, signal);
+  const recovery = new OverflowRecovery(fetcher, signal, admission);
   const refuseContext = async (): Promise<AdmittedGenerateContentFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
       toolResults: Object.freeze(toolResults),
     };
     return (await completeRefusedConversationIfSafe(journal, admitted))
-      ? result("context-unavailable", details)
+      ? result(recovery.promoted ? "context-overflow" : "context-unavailable", details)
       : result("reconciliation-required", { reason: "provider-outcome", ...details });
   };
   const stop = async (

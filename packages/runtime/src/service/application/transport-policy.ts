@@ -70,6 +70,7 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
           ([key]) =>
             key !== "roleChains" &&
             key !== "modelChains" &&
+            key !== "promotion" &&
             key !== "quota" &&
             key !== "localRoles" &&
             key !== "localAllowRemote",
@@ -98,10 +99,20 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
     const models = value["modelChains"];
     if (models !== undefined && (!isRecord(models) || !Object.keys(models).every(isModelKey)))
       return undefined;
+    const promotion = value["promotion"];
+    const promoted: Record<string, unknown> | undefined = isRecord(promotion)
+      ? (promotion["targets"] as Record<string, unknown>)
+      : undefined;
+    if (
+      promotion !== undefined &&
+      (!isRecord(promoted) || !Object.keys(promoted).every(isModelKey))
+    )
+      return undefined;
     const chains = resolveFallbacks({
       chain: value["chain"],
       ...(roles as object),
       ...(models as object),
+      ...Object.fromEntries(Object.entries(promoted ?? {}).map(([k, ref]) => [`>${k}`, [ref]])),
     });
     const chain = chains?.["chain"];
     return (
@@ -115,6 +126,18 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
         ...(roles === undefined
           ? {}
           : { roleChains: Object.fromEntries(Object.keys(roles).map((r) => [r, chains?.[r]])) }),
+        ...(promoted === undefined
+          ? {}
+          : {
+              promotion: {
+                targets: Object.fromEntries(
+                  Object.keys(promoted).flatMap((k) => {
+                    const ref = chains?.[`>${k}`]?.[0];
+                    return ref === undefined ? [] : [[k, ref]];
+                  }),
+                ),
+              },
+            }),
         ...(models === undefined
           ? {}
           : {

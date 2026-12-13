@@ -43,6 +43,9 @@ import type { ProfileAdmin } from "./profile-admin.ts";
 /** The runtime took the policy; `catalogStale` says it lacks the catalog a value delta was for, so send it whole. */
 export type PolicyResult = ControlResult | { readonly ok: true; readonly catalogStale: true };
 
+/** A model by the runtime's credential and model references. */
+type PolicyModel = { readonly credentialReference: string; readonly modelReference: string };
+
 export interface RuntimePolicy {
   readonly resumeJitterSeconds: number;
   /** Seconds to pause after each consecutive rate limit that states no reset time. */
@@ -99,24 +102,13 @@ export interface RuntimePolicy {
   readonly customProviders: { readonly enabled: boolean; readonly path: string };
   /** Models a turn moves to when its own fails before replying, by the runtime's references. */
   readonly modelFallback: {
-    readonly chain: readonly {
-      readonly credentialReference: string;
-      readonly modelReference: string;
-    }[];
+    readonly chain: readonly PolicyModel[];
     /** A model role's own chain; a role without one follows `chain`. */
-    readonly roleChains?: Readonly<
-      Record<
-        string,
-        readonly { readonly credentialReference: string; readonly modelReference: string }[]
-      >
-    >;
+    readonly roleChains?: Readonly<Record<string, readonly PolicyModel[]>>;
     /** A chosen model's own chain, keyed `family/model` or `family/*`, for a main-session turn. */
-    readonly modelChains?: Readonly<
-      Record<
-        string,
-        readonly { readonly credentialReference: string; readonly modelReference: string }[]
-      >
-    >;
+    readonly modelChains?: Readonly<Record<string, readonly PolicyModel[]>>;
+    /** Where a turn is sent again when its model's context overflows, keyed `family/model` or `family/*`. */
+    readonly promotion?: { readonly targets: Readonly<Record<string, PolicyModel>> };
     /** Roles kept on a local server: no own-model fallback, no shared chain, loopback unless allowed. */
     readonly localRoles?: readonly string[];
     readonly localAllowRemote?: boolean;

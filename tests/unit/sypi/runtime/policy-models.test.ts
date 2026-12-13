@@ -89,3 +89,19 @@ it("sends a chain keyed by family/model apart from the role chains", () => {
     fast: [{ credentialReference: "c2", modelReference: "m2" }],
   });
 });
+
+it("sends context promotion targets only when promotion is on", () => {
+  const targets =
+    '[models.contextPromotionTargets]\n"anthropic/*" = { credential = "anthropic-max", model = "claude-big" }';
+  expect(open(targets).policy().modelFallback.promotion).toBeUndefined();
+  expect(
+    open(`[models]\ncontextPromotion = "on"\n${targets}`).policy().modelFallback.promotion,
+  ).toEqual({
+    targets: {
+      "anthropic/*": { credentialReference: "anthropic-max", modelReference: "claude-big" },
+    },
+  });
+  expect(
+    open('[models]\ncontextPromotion = "on"').policy().modelFallback.promotion,
+  ).toBeUndefined();
+});

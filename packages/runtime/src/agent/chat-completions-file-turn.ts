@@ -48,7 +48,7 @@ export type AdmittedChatCompletionsFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     }
   | {
-      readonly status: "context-unavailable";
+      readonly status: "context-unavailable" | "context-overflow";
       readonly responses: readonly ChatCompletionsResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }

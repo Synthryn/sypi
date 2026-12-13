@@ -94,7 +94,7 @@ export type AdmittedMessagesFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     }
   | {
-      readonly status: "context-unavailable";
+      readonly status: "context-unavailable" | "context-overflow";
       readonly messages: readonly MessagesResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
@@ -447,14 +447,14 @@ async function executeMessagesFileLoop(
   const toolResults: FileTurnToolResult[] = [];
   const responses: MessagesResult[] = [];
   const completedCallIds = new Set<string>();
-  const recovery = new OverflowRecovery(fetcher, signal);
+  const recovery = new OverflowRecovery(fetcher, signal, admitted.admission);
   const refuseContext = async (): Promise<AdmittedMessagesFileTurnResult> => {
     const details = {
       messages: Object.freeze(responses),
       toolResults: Object.freeze(toolResults),
     };
     return (await completeRefusedConversationIfSafe(journal, admitted))
-      ? result("context-unavailable", details)
+      ? result(recovery.promoted ? "context-overflow" : "context-unavailable", details)
       : result("reconciliation-required", { reason: "provider-outcome", ...details });
   };
   const stop = async (

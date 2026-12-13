@@ -109,14 +109,14 @@ export async function executeTurn(
   const toolResults: FileTurnToolResult[] = [];
   const responses: ResponsesResult[] = [];
   const completedCallIds = new Set<string>();
-  const recovery = new OverflowRecovery(fetcher, signal);
+  const recovery = new OverflowRecovery(fetcher, signal, admitted.admission);
   const refuseContext = async (): Promise<AdmittedResponsesFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
       toolResults: Object.freeze(toolResults),
     };
     return (await completeRefusedConversationIfSafe(journal, admitted))
-      ? result("context-unavailable", details)
+      ? result(recovery.promoted ? "context-overflow" : "context-unavailable", details)
       : result("reconciliation-required", { reason: "provider-outcome", ...details });
   };
   const stop = async (

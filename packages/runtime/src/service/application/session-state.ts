@@ -313,7 +313,8 @@ export async function storeView(
     | "continuation-required"
     | "reconciliation-required"
     | "stopped"
-    | "context-unavailable",
+    | "context-unavailable"
+    | "context-overflow",
   text: string | undefined,
   currentJournal: Journal,
   viewStore: SessionViewStore,
@@ -323,9 +324,9 @@ export async function storeView(
   const { scope } = admitted.admission;
   const journalEntry = await currentJournal.readSubmission(scope);
   if (!journalEntry) return false;
-  const savedStatus = status === "context-unavailable" ? "provider-failed" : status;
-  const savedFailure =
-    failure ?? (status === "context-unavailable" ? "context-unavailable" : undefined);
+  const unavailable = status === "context-unavailable" || status === "context-overflow";
+  const savedStatus = unavailable ? "provider-failed" : status;
+  const savedFailure = failure ?? (unavailable ? "context-unavailable" : undefined);
   return (
     viewStore.saveSessionView({
       identity: current.identity,

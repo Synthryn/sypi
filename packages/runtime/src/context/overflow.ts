@@ -36,6 +36,16 @@ export function isContextOverflow(status: number, body: string): boolean {
   return MESSAGE_PATTERNS.some((pattern) => pattern.test(message));
 }
 
+/** Turns whose owner found a model to send them to on overflow, with the owner's check that it still can. */
+const promotionOffers = new WeakMap<object, () => boolean>();
+
+/**
+ * Offers a turn's overflow to a larger-window model: its first refusal then ends the turn instead of compacting,
+ * if `stillValid` still holds at that moment. It is asked at refusal time, as the turn may have changed since admission.
+ */
+export const offerPromotion = (admission: object, stillValid: () => boolean): void =>
+  void promotionOffers.set(admission, stillValid);
+
 /**
  * Wraps a turn's provider fetcher to notice an overflow refusal, and allows exactly one
  * compact-and-retry per request: a second overflow in a row is final.
@@ -45,10 +55,14 @@ export class OverflowRecovery {
   #retrying = false;
   readonly #base: typeof fetch | undefined;
   readonly #signal: AbortSignal | undefined;
+  readonly #promote: (() => boolean) | undefined;
+  /** Set when the last refusal ended the turn for a larger model instead of compacting. */
+  promoted = false;
 
-  constructor(base: typeof fetch | undefined, signal: AbortSignal | undefined) {
+  constructor(base: typeof fetch | undefined, signal: AbortSignal | undefined, admission: object) {
     this.#base = base;
     this.#signal = signal;
+    this.#promote = promotionOffers.get(admission);
   }
 
   /** The fetcher to hand to the model request. */
@@ -78,7 +92,8 @@ export class OverflowRecovery {
   }
 
   /**
-   * After a model request: `none` (carry on), `retry` (compact and resend once) or `refuse` (give up).
+   * After a model request: `none` (carry on), `retry` (compact and resend once), `refuse` (give up). A refusal is
+   * `promoted` when it ends the turn for a larger model: only when offered, and before any request got a reply.
    * A stopped turn is never retried; the caller's own stop handling takes over.
    * A refused request's response is kept with the turn's responses either way.
    */
@@ -93,7 +108,13 @@ export class OverflowRecovery {
       this.#retrying = false;
       return "none";
     }
+    const promote =
+      this.#promote !== undefined && !this.#retrying && responses.length === 0 && this.#promote();
     if (response !== undefined) responses.push(response);
+    if (promote) {
+      this.promoted = true;
+      return "refuse";
+    }
     if (this.#retrying || !mayRetry) {
       if (this.#sent !== undefined) publishProviderOverflow(this.#sent);
       return "refuse";

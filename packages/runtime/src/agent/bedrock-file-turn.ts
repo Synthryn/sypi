@@ -95,7 +95,7 @@ type AdmittedBedrockConverseFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     }
   | {
-      readonly status: "context-unavailable";
+      readonly status: "context-unavailable" | "context-overflow";
       readonly responses: readonly BedrockConverseResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
@@ -445,14 +445,14 @@ async function executeFileLoop(
   const responses: BedrockConverseResult[] = [];
   const toolResults: FileTurnToolResult[] = [];
   const completedCallIds = new Set<string>();
-  const recovery = new OverflowRecovery(input.fetcher, input.signal);
+  const recovery = new OverflowRecovery(input.fetcher, input.signal, admitted.admission);
   const refuseContext = async (): Promise<AdmittedBedrockConverseFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
       toolResults: Object.freeze(toolResults),
     };
     return (await completeRefusedConversationIfSafe(journal, admitted))
-      ? result("context-unavailable", details)
+      ? result(recovery.promoted ? "context-overflow" : "context-unavailable", details)
       : result("reconciliation-required", { reason: "provider-outcome", ...details });
   };
   const stop = async (

@@ -72,7 +72,7 @@ import {
   newFallbackState,
 } from "../../sessions/provider-fallback.ts";
 import { accountRouting, modelChain } from "./account-routing.ts";
-import { resendCause } from "./resend-decision.ts";
+import { promotionOffer, resendCause, resendNotice } from "./resend-decision.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
@@ -343,7 +343,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     let capturedText: string | undefined;
     const fallbackNote =
       standInProvider && resent
-        ? `[SyPi warning] ${resent.from} ${resent.cause === "rate-limit" ? "is rate limited" : "is unavailable"}; ${standInProvider.selection.model} answered instead.\n`
+        ? resendNotice(resent.cause, resent.from, standInProvider.selection.model)
         : standInProvider && rolled
           ? `[SyPi warning] ${rolled.selection.model} is bypassed while the fallback stays; ${standInProvider.selection.model} answered.\n`
           : "";
@@ -621,6 +621,24 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       }),
     });
     const root = admitted.admission.receipt.queue?.enqueue.child === undefined;
+    const promptText =
+      isRecord(prompt) && typeof prompt["text"] === "string" ? prompt["text"] : undefined;
+    const resendInput = (status?: string) => ({
+      status,
+      observed,
+      promptText,
+      root,
+      childSignal,
+      submitted,
+      turnRole,
+      current,
+      connectionId,
+      captured,
+      submissionKey,
+      admitted,
+      on: policy.on,
+    });
+    const offer = resent ? undefined : promotionOffer(ctx, resendInput(), selectedProvider, policy);
     const releaseUnattended = listed
       ? registerUnattendedRun(actualExecution.runId, listed)
       : undefined;
@@ -864,23 +882,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           : interrupted
             ? capturedText
             : undefined;
-    const promptText =
-      isRecord(prompt) && typeof prompt["text"] === "string" ? prompt["text"] : undefined;
-    const cause = resendCause(ctx, {
-      status,
-      observed,
-      promptText,
-      root,
-      childSignal,
-      submitted,
-      turnRole,
-      current,
-      connectionId,
-      captured,
-      submissionKey,
-      admitted,
-      on: policy.on,
-    });
+    const cause = resendCause(ctx, resendInput(status));
     const tried = new Set([
       ...(resent?.tried ?? []),
       ...(rolled ? [keyOf(rolled)] : []),
@@ -889,7 +891,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const routing = accountRouting(policy, ctx.providers, selectedProvider);
     const chain = modelChain(policy, rolled ?? selectedProvider);
     const nextRef =
-      cause && nextFallback({ ...policy, chain }, tried, routing.allows, routing.pool);
+      cause === "context-overflow"
+        ? offer
+        : cause && nextFallback({ ...policy, chain }, tried, routing.allows, routing.pool);
     const nextProvider =
       nextRef &&
       providerBindingForReferences(
@@ -901,7 +905,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       const nextId = randomUUID();
       fallback.runs.set(sessionKey, {
         submissionId: nextId,
-        policy,
+        // A promoted turn is one turn: the chosen model answers the next.
+        policy: cause === "context-overflow" ? { ...policy, revert: "next-turn" } : policy,
         ref: nextRef,
         tried,
         from: resent?.from ?? (rolled ?? selectedProvider).selection.model,

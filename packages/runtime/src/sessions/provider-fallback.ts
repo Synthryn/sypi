@@ -17,6 +17,8 @@ export interface ModelFallbackPolicy {
   readonly roleChains?: Readonly<Partial<Record<ModelRole, readonly ChildModelRef[]>>>;
   /** A chosen model's own chain, keyed `family/model` or `family/*`; the main session follows it before `chain`. */
   readonly modelChains?: Readonly<Record<string, readonly ChildModelRef[]>>;
+  /** Context promotion: the model one turn is sent to when the chosen one's context overflows, keyed `family/model` or `family/*`. */
+  readonly promotion?: { readonly targets: Readonly<Record<string, ChildModelRef>> };
   /** Roles kept on a local server: no own-model fallback and no shared chain, only their own `roleChains` entry. */
   readonly localRoles?: readonly ModelRole[];
   /** Lets a local-only role use a Custom endpoint beyond loopback (a confirmed https host). */
@@ -113,6 +115,14 @@ export const mainChain = (
   policy.modelChains?.[`${primary.family}/*`] ||
   policy.chain;
 
+/** The model a turn on `primary` is promoted to on an overflow: its exact `family/model` entry, else `family/*`. */
+export const promotionTarget = (
+  policy: ModelFallbackPolicy,
+  primary: { readonly family: string; readonly model: string },
+): ChildModelRef | undefined =>
+  policy.promotion?.targets[`${primary.family}/${primary.model}`] ??
+  policy.promotion?.targets[`${primary.family}/*`];
+
 export const NO_FALLBACK: ModelFallbackPolicy = { chain: [], revert: "next-turn", on: "all" };
 
 /** A turn sent again on `ref` because the models in `tried` failed before replying. */
@@ -124,7 +134,8 @@ export interface FallbackRun {
   readonly ref: ChildModelRef;
   readonly tried: ReadonlySet<string>;
   readonly from: string;
-  readonly cause: FallbackCause;
+  /** `context-overflow`: sent again on a larger-window model instead of compacting; such a turn is never promoted again. */
+  readonly cause: FallbackCause | "context-overflow";
 }
 
 export interface ModelFallbackState {
