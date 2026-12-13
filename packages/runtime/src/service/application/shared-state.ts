@@ -64,6 +64,7 @@ export function installSharedState(ctx: RuntimeContext): void {
   ctx.childIntents = childIntents;
   ctx.childProgress = new Map();
   ctx.clientActivity = new Map();
+  ctx.openedSessions = new Map();
   /** What each child's provider calls reported; kept after it ends. */
   const childUsage = createChildUsage();
   ctx.childUsage = childUsage;

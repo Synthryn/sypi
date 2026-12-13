@@ -252,6 +252,8 @@ export interface RuntimeContext {
   childProgress: Map<string, { startedAtMs: number; tool?: string }>;
   /** Each user window's last request and the session it last attached, by connection ID. */
   clientActivity: Map<string, { sessionId: string | undefined; lastActiveMs: number }>;
+  /** The sessions each connection created or opened, by connection ID: the ones it may attach ACP MCP servers to. */
+  openedSessions: Map<string, Set<string>>;
   childUsage: ReturnType<typeof createChildUsage>;
   indexQueue: (receipt: JournalQueueReceipt) => void;
   restoreQueue: () => Promise<void>;

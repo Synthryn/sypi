@@ -453,7 +453,7 @@ export async function handleProfileLifecycleRequest(
       const params = objectParamsWithOptional(call.params, ["profileId"], ["whileIdle"]);
       const entry = idleProfileEntry(ctx, params);
       if ("error" in entry) return rpcError(call, entry.error.code, entry.error.message);
-      return enterSession(ctx, rpcRequest, entry.profile, randomUUID());
+      return enterSession(ctx, rpcRequest, entry.profile, randomUUID(), true);
     }
     case "client.session.open": {
       const params = objectParamsWithOptional(call.params, ["sessionId"], ["whileIdle"]);
@@ -473,7 +473,7 @@ export async function handleProfileLifecycleRequest(
           entry.error.code,
           entry.error.code === -32004 ? "session is unavailable" : entry.error.message,
         );
-      return enterSession(ctx, rpcRequest, entry.profile, params["sessionId"]);
+      return enterSession(ctx, rpcRequest, entry.profile, params["sessionId"], true);
     }
     default:
       return UNHANDLED;
@@ -559,6 +559,8 @@ async function enterSession(
   { call, connectionId }: DispatchRequest,
   entry: AvailableProfile,
   sessionId: string,
+  /** True for `session.create` and `session.open`: the connection may then attach ACP MCP servers to it. */
+  owns = false,
 ): Promise<Uint8Array> {
   const { profileCatalog, views, providers } = ctx;
   const workspace = windowFolder(ctx, connectionId);
@@ -570,6 +572,12 @@ async function enterSession(
   profileCatalog.openDraft(connectionId, entry.definition.id);
   const session = await moveWindow(ctx, connectionId, entry.definition, sessionId);
   if (workspace === ctx.launchWorkspace) ctx.seed = session;
+  // Recorded only for a connection still open, so a closed one leaves nothing behind.
+  if (owns && ctx.isAttached(connectionId)) {
+    let opened = ctx.openedSessions.get(connectionId);
+    if (!opened) ctx.openedSessions.set(connectionId, (opened = new Set()));
+    opened.add(sessionId);
+  }
   const outgoing = response(
     call,
     ctx.snapshotFor(

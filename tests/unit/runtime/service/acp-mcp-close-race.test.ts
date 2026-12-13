@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import type * as Owners from "../../../../packages/runtime/src/service/application/folder-owners.ts";
 import type { RuntimeContext } from "../../../../packages/runtime/src/service/application/context.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
-import { profileOf } from "./folder-mcp.fixture.ts";
+import { profileOf, ownSession } from "./folder-mcp.fixture.ts";
 import { withFolders } from "./folder-runs.fixture.ts";
 
 // A connection that closes while its attach waits for the folder's owners leaves no runtime behind.
@@ -33,7 +33,7 @@ it("an attach whose connection closes while the folder's owners are pending conn
   const fixture = await httpRevisionFixture("2024-11-05");
   try {
     await withFolders(async ({ folders, window }) => {
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       const sessionId = (
         JSON.parse(b.opened["frame"] as string) as { identity: { sessionId: string } }
       ).identity.sessionId;
@@ -72,7 +72,7 @@ it("an attach is judged by the window as of its arrival, not after the owners ar
   const fixture = await httpRevisionFixture("2024-11-05");
   try {
     await withFolders(async ({ folders, window }) => {
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       const sessionId = (
         JSON.parse(b.opened["frame"] as string) as { identity: { sessionId: string } }
       ).identity.sessionId;
@@ -91,6 +91,76 @@ it("an attach is judged by the window as of its arrival, not after the owners ar
       release();
       await attached;
       expect(fixture.streams).toBe(1);
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+it("an attach is refused by what the connection had opened on arrival, not after the owners are built", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, window }) => {
+      const b = await window("window-b", folders.b);
+      const other = await window("window-other", folders.b);
+      const made = (
+        (await b.rpc("client.session.create", { profileId: profileOf(b) }))["session"] as {
+          id: string;
+        }
+      ).id;
+      let release!: () => void;
+      gate.held = new Promise<void>((resolve) => (release = resolve));
+      const entered = new Promise<void>((resolve) => (gate.entered = resolve));
+      const attached = other
+        .rpc("client.acp.mcp.attach", {
+          profileId: profileOf(other),
+          sessionId: made,
+          stdioApproved: [],
+          servers: [{ type: "sse", name: "late", url: fixture.endpoint, headers: [] }],
+        })
+        .then(
+          () => "attached",
+          () => "refused",
+        );
+      // Judged on arrival it is answered at once; judged late it would wait here for the owners.
+      await Promise.race([entered, attached]);
+      // Opening the session now makes `other` its owner, but only for requests that arrive later.
+      await other.rpc("client.session.open", { sessionId: made });
+      release();
+      expect(await attached).toBe("refused");
+      expect(fixture.streams).toBe(0);
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+it("a connection's opened sessions are gone when it closes, so an old id is refused", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, window }) => {
+      gate.held = undefined;
+      const b = await window("window-b", folders.b);
+      const made = (
+        (await b.rpc("client.session.create", { profileId: profileOf(b) }))["session"] as {
+          id: string;
+        }
+      ).id;
+      const server = { type: "sse", name: "old", url: fixture.endpoint, headers: [] };
+      const attach = (shown: typeof b, sessionId: string) =>
+        shown.rpc("client.acp.mcp.attach", {
+          profileId: profileOf(shown),
+          sessionId,
+          stdioApproved: [],
+          servers: [server],
+        });
+      await attach(b, made);
+      const opened = gate.ctx?.openedSessions;
+      expect(opened?.size).toBe(1);
+      await b.close();
+      await vi.waitFor(() => expect(opened?.size).toBe(0));
+      const later = await window("window-later", folders.b);
+      await expect(attach(later, made)).rejects.toThrow(/ACP session is not attached/);
     });
   } finally {
     await fixture.close();

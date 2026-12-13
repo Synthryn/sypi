@@ -104,6 +104,8 @@ refuse, becomes a notice in the session; `session/new` still succeeds. Every too
 MCP consent. A remote server whose responses echo one of its own header values is dropped; values
 you pass as a stdio server's `env` are not checked for echoes (the same gap configured stdio servers
 have). One attach takes at most 16 servers, and a new attach for a session replaces the one before it.
+A connection can attach servers only to sessions it created or opened itself; any other session
+answers as if it did not exist.
 
 ## Limits
 

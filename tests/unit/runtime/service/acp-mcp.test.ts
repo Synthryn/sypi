@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
-import { listed, profileOf } from "./folder-mcp.fixture.ts";
+import { listed, profileOf, ownSession } from "./folder-mcp.fixture.ts";
 import { remember, targetOf, type Window, withFolders } from "./folder-runs.fixture.ts";
 
 // The servers an editor attaches to an ACP session belong to that session in its own folder.
@@ -48,7 +48,7 @@ it("a session's servers are the tools of that session's runs in its own folder o
   try {
     await withFolders(async ({ folders, requests, window }) => {
       const a = await window("window-a", folders.a);
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       await expect(attach(b, sessionOf(b), fixture.endpoint)).resolves.toEqual({
         connected: ["acp-srv"],
         failed: [],
@@ -56,7 +56,9 @@ it("a session's servers are the tools of that session's runs in its own folder o
       expect(await offered(b, requests)).toHaveLength(1);
       expect(await offered(a, requests)).toEqual([]);
       // The same session id attached from the other folder does not reach /B's run.
-      await attach(a, sessionOf(b), fixture.endpoint, "from-a");
+      await expect(attach(a, sessionOf(b), fixture.endpoint, "from-a")).rejects.toThrow(
+        /ACP session is not attached/,
+      );
       expect(await offered(b, requests)).toHaveLength(1);
     });
   } finally {
@@ -71,7 +73,7 @@ it("a server whose tool declaration echoes its own header value does not connect
   });
   try {
     await withFolders(async ({ folders, window }) => {
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       const result = await b.rpc("client.acp.mcp.attach", {
         profileId: profileOf(b),
         sessionId: sessionOf(b),
@@ -98,7 +100,7 @@ it("a session's servers are never saved to the profile", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
   try {
     await withFolders(async ({ folders, window }) => {
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       await attach(b, sessionOf(b), fixture.endpoint);
       const settings = await b.rpc("client.mcp.settings.get", { profileId: profileOf(b) });
       expect(JSON.stringify(settings)).not.toContain("acp-srv");
@@ -113,13 +115,13 @@ it("a session's servers are gone after detach and after the connection that atta
   const fixture = await httpRevisionFixture("2024-11-05");
   try {
     await withFolders(async ({ folders, requests, window }) => {
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       await attach(b, sessionOf(b), fixture.endpoint, "acp-srv", "sse");
       expect(fixture.streams).toBe(1);
       await b.rpc("client.acp.mcp.detach", { sessionId: sessionOf(b) });
       await vi.waitFor(() => expect(fixture.streams).toBe(0));
       expect(await offered(b, requests)).toEqual([]);
-      const c = await window("window-c", folders.b);
+      const c = await ownSession(await window("window-c", folders.b));
       await attach(c, sessionOf(c), fixture.endpoint, "acp-srv", "sse");
       expect(fixture.streams).toBe(1);
       await c.close();
@@ -134,7 +136,7 @@ it("a failed server is reported by name and the others still connect", async () 
   const fixture = await httpRevisionFixture("2025-11-25");
   try {
     await withFolders(async ({ folders, window }) => {
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       const result = await b.rpc("client.acp.mcp.attach", {
         profileId: profileOf(b),
         sessionId: sessionOf(b),
@@ -162,7 +164,7 @@ it("calling a session server's tool still asks for consent each call", async () 
   try {
     await withFolders(async ({ folders, keep, window }) => {
       keep.hold = true;
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       await attach(b, sessionOf(b), fixture.endpoint);
       Object.assign(b.opened, await b.rpc("client.runtime.open"));
       const run = b.run("call:mcp");
@@ -183,7 +185,7 @@ it("calling a session server's tool still asks for consent each call", async () 
 it("an approved stdio server starts in the session's folder under that folder's command approval", async () => {
   await withFolders(async ({ folders, window, commandAsked }) => {
     await window("window-a", folders.a);
-    const b = await window("window-b", folders.b);
+    const b = await ownSession(await window("window-b", folders.b));
     const server = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
     const attached = b.rpc("client.acp.mcp.attach", {
       profileId: profileOf(b),
@@ -209,7 +211,7 @@ it("an approved stdio server starts in the session's folder under that folder's 
 
 it("a stdio server the editor's person did not approve is refused before any command is asked", async () => {
   await withFolders(async ({ folders, window }) => {
-    const b = await window("window-b", folders.b);
+    const b = await ownSession(await window("window-b", folders.b));
     const result = await b.rpc("client.acp.mcp.attach", {
       profileId: profileOf(b),
       sessionId: sessionOf(b),

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
-import { profileOf } from "./folder-mcp.fixture.ts";
+import { profileOf, ownSession } from "./folder-mcp.fixture.ts";
 import { type Window, withFolders } from "./folder-runs.fixture.ts";
 
 // Who may attach, replace and detach an ACP session's servers, and what a racing attach leaves behind.
@@ -24,7 +24,7 @@ it("another connection in the same folder can neither detach nor replace a sessi
   const fixture = await httpRevisionFixture("2024-11-05");
   try {
     await withFolders(async ({ folders, window }) => {
-      const owner = await window("window-owner", folders.b);
+      const owner = await ownSession(await window("window-owner", folders.b));
       const other = await window("window-other", folders.b);
       await attach(owner, sessionOf(owner), fixture.endpoint);
       expect(fixture.streams).toBe(1);
@@ -46,7 +46,7 @@ it("overlapping attaches for one session leave nothing behind after a detach", a
   const second = await httpRevisionFixture("2024-11-05");
   try {
     await withFolders(async ({ folders, window }) => {
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       const id = sessionOf(b);
       await Promise.all([
         attach(b, id, first.endpoint, "first"),
@@ -65,7 +65,7 @@ it("attaching again closes the servers of the attach before it", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
   try {
     await withFolders(async ({ folders, window }) => {
-      const b = await window("window-b", folders.b);
+      const b = await ownSession(await window("window-b", folders.b));
       await attach(b, sessionOf(b), fixture.endpoint, "first");
       await attach(b, sessionOf(b), fixture.endpoint, "second");
       expect(fixture.streams).toBe(1);
@@ -79,7 +79,7 @@ it("attaching again closes the servers of the attach before it", async () => {
 
 it("an attach takes a bounded number of servers and says the limit", async () => {
   await withFolders(async ({ folders, window }) => {
-    const b = await window("window-b", folders.b);
+    const b = await ownSession(await window("window-b", folders.b));
     const servers = Array.from({ length: 17 }, (_, n) => ({
       type: "http",
       name: `s${n}`,
@@ -99,7 +99,7 @@ it("an attach takes a bounded number of servers and says the limit", async () =>
 
 it("a stdio server the attach does not approve starts no process", async () => {
   await withFolders(async ({ folders, window }) => {
-    const b = await window("window-b", folders.b);
+    const b = await ownSession(await window("window-b", folders.b));
     const server = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
     const started = join(folders.a, "..", "unapproved-starts.txt");
     const result = await b.rpc("client.acp.mcp.attach", {
@@ -150,6 +150,27 @@ it("a connection cannot attach servers to a session it does not show, and the an
       expect(fixture.streams).toBe(1);
       await b.rpc("client.acp.mcp.detach", { sessionId: shown });
       await vi.waitFor(() => expect(fixture.streams).toBe(0));
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+it("a connection that merely shows or activates a session may not attach to it", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, window }) => {
+      const b = await window("window-b", folders.b);
+      const made = await created(b);
+      // A window connecting now shows the session `b` just made, and may switch profiles onto it.
+      const viewer = await window("window-viewer", folders.b);
+      expect(sessionOf(viewer)).toBe(made);
+      await viewer.rpc("client.profile.select", { profileId: profileOf(viewer) });
+      const shown = await answerOf(attach(viewer, made, fixture.endpoint));
+      const unknown = await answerOf(attach(viewer, "nobody-opened-this", fixture.endpoint));
+      expect(shown).toMatch(/ACP session is not attached/);
+      expect(shown).toBe(unknown);
+      expect(fixture.streams).toBe(0);
     });
   } finally {
     await fixture.close();

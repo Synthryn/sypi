@@ -6,6 +6,13 @@ import type { Window } from "./folder-runs.fixture.ts";
 export const profileOf = (window: Window) =>
   (window.opened["profile"] as ControlObject)["id"] as string;
 
+/** Opens the session `window` shows, so the connection owns it the way an ACP `session/load` would. */
+export async function ownSession(window: Window): Promise<Window> {
+  const frame = JSON.parse(window.opened["frame"] as string) as { identity: { sessionId: string } };
+  await window.rpc("client.session.open", { sessionId: frame.identity.sessionId });
+  return window;
+}
+
 /** Saves a project server named `serverId` from `window` and connects it there. */
 export async function connectIn(
   window: Window,

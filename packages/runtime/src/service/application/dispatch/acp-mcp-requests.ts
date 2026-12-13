@@ -62,8 +62,8 @@ export async function handleAcpMcpRequest(
     await ctx.acpMcp.close(workspace.identity, sessionId, connectionId);
     return response(call, {});
   }
-  // A session this connection does not show answers like one this folder does not have.
-  if (ctx.windows.get(connectionId)?.session.identity.sessionId !== sessionId)
+  // A session this connection did not create or open answers like one this folder does not have.
+  if (!ctx.openedSessions.get(connectionId)?.has(sessionId))
     return rpcError(call, -32004, NOT_ATTACHED);
   const profileId = params["profileId"] as string;
   if (ctx.profileCatalog.loadProfile(profileId)?.status !== "available")
