@@ -10,15 +10,9 @@ export async function handleSkillsRequest(
   rpcRequest: DispatchRequest,
 ): Promise<DispatchResult> {
   const { call, connectionId } = rpcRequest;
-  const {
-    profileCatalog,
-    skillSettingsStore,
-    workspaceIdentity,
-    cliSkillSelection,
-    filePolicy,
-    workspaceDirectory,
-  } = ctx;
+  const { profileCatalog, skillSettingsStore, cliSkillSelection, filePolicy } = ctx;
   const workspace = ctx.workspaceOf(connectionId);
+  const workspaceIdentity = workspace.identity;
   switch (call.method) {
     case "client.skills.settings.get": {
       const params = objectParamsWithOptional(call.params, ["profileId"], ["discoverSkillIds"]);
@@ -68,7 +62,7 @@ export async function handleSkillsRequest(
         .map(([id]) => id);
       const skillRoots = filePolicy.grants
         .filter((grant) => grant.operations.includes("read"))
-        .map((grant) => join(workspaceDirectory, grant.directory));
+        .map((grant) => join(workspace.directory, grant.directory));
       const metadata = await discoverSkillMetadata({
         declaredRoots: skillRoots,
         effectiveEnabledSkillIds: metadataIds,

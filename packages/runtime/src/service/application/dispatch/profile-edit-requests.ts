@@ -58,6 +58,7 @@ import {
 import { resolvedView } from "../profile-view.ts";
 import { providerBindingForReferences } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
+import { ownersOf } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleProfileEditRequest(
@@ -72,11 +73,7 @@ export async function handleProfileEditRequest(
     applyBinding,
     options,
     skillSettingsStore,
-    workspaceIdentity,
     cliSkillSelection,
-    runtime,
-    workspaceDirectory,
-    addedRoots,
     persistedProfileChanged,
   } = ctx;
   const workspace = ctx.workspaceOf(connectionId);
@@ -642,14 +639,16 @@ export async function handleProfileEditRequest(
           return unavailable();
         const effective = resolveEffectiveSkillSettings({
           snapshot: captured.settings,
-          workspaceIdentity,
+          workspaceIdentity: workspace.identity,
           profileId,
           profileRevision: revision.revision,
           profileSkills: snapshot.profile.sections.skills,
           ...(cliSkillSelection === undefined ? {} : { cliSelection: cliSkillSelection }),
         });
         if (effective.disabledSkillIds.length > 0) return unavailable();
-        const skills = await runtime.capturePreviewSkills(effective.enabledSkillIds);
+        // The folder's own owners, so the preview reads skills and addresses as a run there would.
+        const folder = await ownersOf(ctx, workspace);
+        const skills = await folder.files.capturePreviewSkills(effective.enabledSkillIds);
         if (
           skills.status !== "ready" ||
           !skills.hasCurrentAuthority() ||
@@ -668,18 +667,18 @@ export async function handleProfileEditRequest(
         )
           return unavailable();
         const context = contextSettings(snapshot.profile.sections.context.values);
-        const rules = await loadConfiguredRuleFiles(workspaceDirectory, context);
+        const rules = await loadConfiguredRuleFiles(workspace.directory, context);
         const layout =
           context.workspaceTree === "off"
             ? ""
-            : await workspaceTree(workspaceDirectory, context.workspaceTree);
+            : await workspaceTree(workspace.directory, context.workspaceTree);
         const instructions = composeInstructions(
           withAddresses(
             withWorkspaceTree(
-              withDirectories(withRuleFiles(text, rules), await addedRoots()),
+              withDirectories(withRuleFiles(text, rules), await folder.addedRoots()),
               layout,
             ),
-            runtime.previewAddressInstructions(snapshot, skills.skills),
+            folder.files.previewAddressInstructions(snapshot, skills.skills),
           ),
           skills.skills,
           skills.skills.length > 0,
