@@ -202,14 +202,12 @@ export default [
       });
       let choice;
       await t.step("an attach choice opens", async () => {
-        await app.waitFor(async (screen) => screen.text.join("\n") !== before);
-        await app.expectStable(undefined, { ms: 300 });
-        const after = (await app.screen()).text.filter((line) => !before.includes(line));
-        choice = after.find((line) => /attach|file|image|photo|upload|browse|add/iu.test(line));
-        expect(
-          choice !== undefined,
-          `the + button shows no attach choice. New rows:\n${after.join("\n")}`,
-        );
+        // Wait for the menu itself: any repaint (the statusline settling) is not the click's answer.
+        await app.waitFor(async (screen) => {
+          const after = screen.text.filter((line) => !before.includes(line));
+          choice = after.find((line) => /attach|file|image|photo|upload|browse|add/iu.test(line));
+          return choice !== undefined;
+        });
       });
       await t.step("Esc leaves it and the composer still takes text", async () => {
         await app.press("Esc");
