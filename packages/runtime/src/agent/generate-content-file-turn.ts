@@ -105,7 +105,7 @@ type AdmittedGenerateContentFileTurnResult =
 export const LOOP_REQUEST_PREFIX = "__sypi_generate_content_file_loop_round_";
 const INTERNAL_CALL_PREFIX = "generate-content-internal-call-";
 
-const TOOL_DEFINITIONS = freezeFileTurnValue(
+export const TOOL_DEFINITIONS = freezeFileTurnValue(
   withSessionTools("generate-content", [
     {
       functionDeclarations: [

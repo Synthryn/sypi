@@ -115,7 +115,7 @@ type AdmittedBedrockConverseFileTurnResult =
 export const LOOP_REQUEST_PREFIX = "__sypi_bedrock_converse_file_loop_round_";
 const TOOL_USE_ID = /^[A-Za-z0-9_.:-]{1,64}$/u;
 
-const TOOL_DEFINITIONS = freezeFileTurnValue(
+export const TOOL_DEFINITIONS = freezeFileTurnValue(
   withSessionTools("bedrock-converse", [
     {
       toolSpec: {

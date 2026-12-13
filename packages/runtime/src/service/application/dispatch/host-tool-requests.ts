@@ -3,7 +3,11 @@ import {
   HOST_TOOLS_SET,
   HOST_TOOLS_UPDATE,
 } from "../../../../../protocol/src/host-tools-contract.ts";
-import { TOOL_DEFINITIONS, isObject } from "../../../agent/file-turn.ts";
+import { TOOL_DEFINITIONS as BEDROCK_TOOLS } from "../../../agent/bedrock-file-turn.ts";
+import { TOOL_DEFINITIONS as CHAT_TOOLS } from "../../../agent/chat-completions-file-turn.ts";
+import { TOOL_DEFINITIONS as RESPONSES_TOOLS, isObject } from "../../../agent/file-turn.ts";
+import { TOOL_DEFINITIONS as GEMINI_TOOLS } from "../../../agent/generate-content-file-turn.ts";
+import { TOOL_DEFINITIONS as MESSAGES_TOOLS } from "../../../agent/messages-file-turn.ts";
 import { HostToolRefusal } from "../../../host-tools/registry.ts";
 import type { RuntimeContext } from "../context.ts";
 import {
@@ -15,13 +19,29 @@ import {
 } from "../rpc-frames.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
-// The names the model's own tool table offers (read, edit, ..., todo, har, ask, wait, glob,
-// workspace_search): derived from it, so a tool added there is reserved here.
-const BUILT_IN_NAMES: ReadonlySet<string> = new Set(
-  TOOL_DEFINITIONS.flatMap((tool) =>
-    isObject(tool) && typeof tool["name"] === "string" ? [tool["name"]] : [],
-  ),
-);
+// Every name any provider's built-in tool table offers, so a tool added to one table is reserved
+// here. Entries are flat (responses, messages), wrapped (chat `function`, bedrock `toolSpec`) or
+// grouped (gemini `functionDeclarations`).
+function namesOf(entry: unknown): readonly string[] {
+  if (!isObject(entry)) return [];
+  if (Array.isArray(entry["functionDeclarations"]))
+    return entry["functionDeclarations"].flatMap(namesOf);
+  const wrapped = entry["function"] ?? entry["toolSpec"];
+  if (wrapped !== undefined) return namesOf(wrapped);
+  return typeof entry["name"] === "string" ? [entry["name"]] : [];
+}
+
+export function builtInToolNames(tables: readonly (readonly unknown[])[]): ReadonlySet<string> {
+  return new Set(tables.flatMap((table) => table.flatMap(namesOf)));
+}
+
+const BUILT_IN_NAMES = builtInToolNames([
+  RESPONSES_TOOLS,
+  MESSAGES_TOOLS,
+  CHAT_TOOLS,
+  BEDROCK_TOOLS,
+  GEMINI_TOOLS,
+]);
 
 /** `client.hosttools.*`: a connected program offers tools to the model and answers their calls. */
 export function handleHostToolRequest(

@@ -114,7 +114,7 @@ export type AdmittedMessagesFileTurnResult =
 
 export const LOOP_REQUEST_PREFIX = "__sypi_messages_file_loop_round_";
 
-const TOOL_DEFINITIONS = freezeFileTurnValue(
+export const TOOL_DEFINITIONS = freezeFileTurnValue(
   withSessionTools("messages", [
     {
       name: "read",
