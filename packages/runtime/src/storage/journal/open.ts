@@ -1,7 +1,7 @@
 import { SESSION_HOME_SCHEMA_OBJECTS } from "../session-home.ts";
 import { SESSION_CATALOG_SCHEMA_OBJECTS, sessionCatalogRevision } from "../session-catalog.ts";
 import { recoverChildren, CHILD_SCHEMA_OBJECTS } from "../child-work.ts";
-import { COMPACTION_SCHEMA_OBJECTS } from "../compaction.ts";
+import { COMPACTION_SCHEMA_OBJECTS } from "../compaction-schema.ts";
 import { GRANT_TABLES, GRANT_SETTINGS_TABLE } from "../../permissions/grants.ts";
 import {
   CONVERSATION_INDEXES,

@@ -32,6 +32,7 @@ import {
 } from "../context/request-context.ts";
 import {
   nativeCompactBody,
+  carriedItemsLeftNoRoom,
   nativeResponsesSummary,
   priorNativeItems,
   supportsNativeCompaction,
@@ -39,6 +40,7 @@ import {
 import { continueBeforeSettle } from "./settle.ts";
 import { absorbLoopedStream, guardRound, noteAfterTools } from "./loop-guard.ts";
 import { nudgeCutStream, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
+import type { ConversationRequestCut } from "../storage/conversation.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   selectedToolDefinition,
@@ -147,8 +149,12 @@ export async function executeTurn(
     return refuseContext();
   }
 
+  let planWithoutProviderItems = false;
   for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
     if (signal?.aborted) return stop();
+    const withoutProviderItems = planWithoutProviderItems;
+    planWithoutProviderItems = false;
+    let carriedCut: ConversationRequestCut | undefined;
     const bounded = mode === "bounded";
     const requestId = bounded
       ? roundNumber === 1
@@ -176,7 +182,9 @@ export async function executeTurn(
           : { azureResourceHost: selection.azureResourceHost }),
         ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
         model: selection.model,
+        ...(withoutProviderItems ? { withoutProviderItems } : {}),
       });
+      carriedCut = context.cut;
       advertisedMcpTools = filterCurrentModelTools(mcpTools);
       const toolDefinitions = freezeFileTurnValue([
         ...builtinDefinitions,
@@ -193,6 +201,7 @@ export async function executeTurn(
         provider: nativeProvider,
         model: selection.model,
         body,
+        ...(withoutProviderItems ? { consented: true } : {}),
         ...(signal === undefined ? {} : { signal }),
         summarize: async (summaryBody, effectId, native) => {
           if (native !== undefined && supportsNativeCompaction(selection)) {
@@ -278,6 +287,14 @@ export async function executeTurn(
     } catch (error) {
       if (error instanceof ContextBlockedError) {
         if (signal?.aborted) return stop(error.interruptedRequestId);
+        if (
+          carriedCut !== undefined &&
+          carriedItemsLeftNoRoom(error, carriedCut, withoutProviderItems)
+        ) {
+          planWithoutProviderItems = true;
+          roundNumber--;
+          continue;
+        }
         return refuseContext();
       }
       // A stopped request transform is a stop, not a context refusal.

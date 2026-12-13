@@ -58,34 +58,6 @@ export interface CompactionStore {
   read(scope: ConversationScope, id: string): Promise<CompactionCheckpoint | undefined>;
   attempts(scope: ConversationScope, requestId: string): Promise<readonly CompactionAttempt[]>;
 }
-export const COMPACTION_SCHEMA_OBJECTS = [
-  "context_attempts_v6",
-  "context_checkpoints_v6",
-  "context_attempts_scope_v6",
-  "context_checkpoints_scope_v6",
-  "context_projections_v6",
-] as const;
-export function createCompactionSchema(database: DatabaseSync): void {
-  database.exec(`
-    CREATE TABLE context_attempts_v6 (
-      sequence INTEGER PRIMARY KEY, runtime_id TEXT NOT NULL, history_id TEXT NOT NULL,
-      session_id TEXT NOT NULL, profile_id TEXT NOT NULL, submission_id TEXT NOT NULL,
-      request_id TEXT NOT NULL, plan_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL,
-      UNIQUE(plan_id, status)
-    ) STRICT;
-    CREATE INDEX context_attempts_scope_v6 ON context_attempts_v6(runtime_id, history_id, session_id, profile_id, submission_id, request_id);
-    CREATE TABLE context_checkpoints_v6 (
-      sequence INTEGER PRIMARY KEY, runtime_id TEXT NOT NULL, history_id TEXT NOT NULL,
-      session_id TEXT NOT NULL, profile_id TEXT NOT NULL, plan_id TEXT NOT NULL UNIQUE,
-      parent_id TEXT, payload TEXT NOT NULL
-    ) STRICT;
-    CREATE INDEX context_checkpoints_scope_v6 ON context_checkpoints_v6(runtime_id, history_id, session_id, profile_id, sequence DESC);
-    CREATE TABLE context_projections_v6 (
-      projection_key TEXT PRIMARY KEY, checkpoint_id TEXT,
-      FOREIGN KEY(checkpoint_id) REFERENCES context_checkpoints_v6(plan_id)
-    ) STRICT;
-  `);
-}
 function scopeValues(scope: unknown): string[] {
   const checked = prepareConversationScope(scope);
   return [
@@ -147,14 +119,14 @@ export const MAX_OPAQUE_BYTES = 4_000_000;
 
 /** The items to replay verbatim, only when provider, account and model all match the ones that made them. */
 export function replayableOpaque(
-  checkpoint: CompactionCheckpoint,
+  checkpoint: CompactionCheckpoint | undefined,
   binding: { providerId: string; accountBindingId: string; model: string | undefined },
 ): readonly ControlObject[] | undefined {
-  const { plan } = checkpoint;
-  return plan.providerId === binding.providerId &&
+  const plan = checkpoint?.plan;
+  return plan?.providerId === binding.providerId &&
     plan.accountBindingId === binding.accountBindingId &&
     plan.model === binding.model
-    ? checkpoint.opaque
+    ? checkpoint?.opaque
     : undefined;
 }
 
@@ -166,6 +138,21 @@ export function readableCompaction(
 ): CompactionCheckpoint | undefined {
   let checkpoint = readLatestCompaction(database, scope);
   while (checkpoint?.opaque !== undefined && replayableOpaque(checkpoint, binding) === undefined)
+    checkpoint =
+      checkpoint.plan.parentId === null
+        ? undefined
+        : readCheckpoint(database, scope, checkpoint.plan.parentId);
+  return checkpoint;
+}
+
+/** The checkpoint itself, or the nearest ancestor of it, that holds no provider items. */
+export function plainCompaction(
+  database: DatabaseSync,
+  scope: ConversationScope,
+  from: CompactionCheckpoint | undefined,
+): CompactionCheckpoint | undefined {
+  let checkpoint = from;
+  while (checkpoint?.opaque !== undefined)
     checkpoint =
       checkpoint.plan.parentId === null
         ? undefined
@@ -321,7 +308,12 @@ export function applyCompactionCommand(
     accountBindingId: plan.accountBindingId,
     model: plan.model,
   });
-  if ((projected?.plan.id ?? null) !== plan.parentId) throw new Error("stale compaction parent");
+  // A fallback for carried provider items that left no room builds on the nearest checkpoint without them.
+  if (
+    (projected?.plan.id ?? null) !== plan.parentId &&
+    (plainCompaction(database, plan.scope, projected)?.plan.id ?? null) !== plan.parentId
+  )
+    throw new Error("stale compaction parent");
   const last = database
     .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")
     .get() as { value: string };

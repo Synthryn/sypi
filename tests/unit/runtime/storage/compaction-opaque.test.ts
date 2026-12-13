@@ -3,11 +3,11 @@ import { expect, it } from "vitest";
 import {
   applyCompactionCommand,
   compactionDigest,
-  createCompactionSchema,
   readableCompaction,
   type CompactionCheckpoint,
   type CompactionPlan,
 } from "../../../../packages/runtime/src/storage/compaction.ts";
+import { createCompactionSchema } from "../../../../packages/runtime/src/storage/compaction-schema.ts";
 
 const scope = {
   identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },

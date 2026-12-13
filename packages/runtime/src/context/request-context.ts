@@ -420,6 +420,8 @@ export async function captureProviderRequestContext(input: {
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly projection?: ConversationRequestCut;
   readonly planning?: boolean;
+  /** Planning only: cut as a request for no particular model, so a checkpoint holding provider items is skipped for its nearest ancestor without them. */
+  readonly withoutProviderItems?: boolean;
   /** Names of the built-in tools the request offers; set, the instructions also list the address kinds. */
   readonly tools?: ReadonlySet<string>;
   /** Extension requests apply hooks to their normalized request, not this planning projection. */
@@ -524,10 +526,14 @@ export async function captureProviderRequestContext(input: {
       input.projection ??
       (await input.journal.conversation.captureRequestCut({
         ...scopeOf(input.admitted),
-        requestId: input.planning ? `context-plan:${input.requestId}` : input.requestId,
+        requestId: input.planning
+          ? `context-plan:${input.requestId}${input.withoutProviderItems ? ":plain" : ""}`
+          : input.requestId,
         providerId,
         accountBindingId: input.accountBindingId,
-        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(input.model === undefined || (input.planning && input.withoutProviderItems)
+          ? {}
+          : { model: input.model }),
       }));
   } catch (error) {
     if (

@@ -1,7 +1,7 @@
 import { createSessionHomeSchema } from "../session-home.ts";
 import { createSessionCatalogSchema } from "../session-catalog.ts";
 import { createChildSchema } from "../child-work.ts";
-import { createCompactionSchema } from "../compaction.ts";
+import { createCompactionSchema } from "../compaction-schema.ts";
 import { createGrantSchema, createGrantSettingsSchema } from "../../permissions/grants.ts";
 import { MAX_SEQUENCE_DIGITS, transaction, validSequence } from "./events.ts";
 import { MAX_CONVERSATION_RECORDS } from "./conversation-records.ts";

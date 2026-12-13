@@ -233,6 +233,8 @@ export async function preflightCompaction(input: {
   /** Set when the provider refused the previous attempt of this request as too large: treated as a known overflow. */
   readonly overflow?: boolean;
   readonly outputReserve: number;
+  /** The person already allowed this compaction; it is being planned again. */
+  readonly consented?: boolean;
   readonly signal?: AbortSignal;
   readonly onSendUnchanged?: () => void;
   readonly summarize: (
@@ -574,6 +576,7 @@ export async function preflightCompaction(input: {
   let choice: CompactionChoice = "once";
   if (
     manual === undefined &&
+    input.consented !== true &&
     (settings.compaction !== "auto" || capacity.trigger === "estimated-overflow")
   ) {
     publish("awaiting-consent", "Compaction requires trusted user consent.", offer);
@@ -754,15 +757,7 @@ export async function preflightCompaction(input: {
         removed,
       );
     // A summary that is not native still carries the provider items of the checkpoint it extends.
-    const opaque =
-      nativeOpaque ??
-      (cut.checkpoint === undefined
-        ? undefined
-        : replayableOpaque(cut.checkpoint, {
-            providerId: cut.providerId,
-            accountBindingId: cut.accountBindingId,
-            model,
-          }));
+    const opaque = nativeOpaque ?? replayableOpaque(cut.checkpoint, { ...cut, model });
     const checkpoint: CompactionCheckpoint = {
       plan: method === plan.method ? plan : { ...plan, method },
       text,
@@ -882,6 +877,7 @@ export async function compactProviderRequest(input: {
   /** The provider refused the previous attempt as too large; compact as a known overflow. */
   readonly overflow?: boolean;
   readonly outputReserve: number;
+  readonly consented?: boolean;
   readonly signal?: AbortSignal;
   readonly summarize: Parameters<typeof preflightCompaction>[0]["summarize"];
 }): Promise<{

@@ -262,12 +262,12 @@ it("a fallback after a native compaction still carries the history that compacti
   }
 });
 
-it("an input that does not fit the window skips the compact request", async () => {
-  // The first compaction leaves a 40 KB provider item (about 13k tokens). Replaying it together with the
-  // next span in a compact request cannot fit a 12k-token window, though the plain summary input can.
+it("carried provider items that do not fit the window give way to a local summary of their span", async () => {
+  // The first compaction leaves a 40 KB provider item (about 13k tokens), more than a 12k-token window holds
+  // on its own, while the history it replaced and the next span summarise within that window.
   const f = await setup({
     compact: "item",
-    blobSize: 40_000,
+    blobSize: 63_000,
     reply: Array.from({ length: 2000 }, (_, i) => `Older factual conversation ${i}. `).join(""),
   });
   try {
@@ -275,11 +275,19 @@ it("an input that does not fit the window skips the compact request", async () =
     expect(await first(`Establish previous conversation. `)).toMatchObject({ status: "completed" });
     expect(await first("Newest stays verbatim.")).toMatchObject({ status: "completed" });
     expect(f.compactCalls()).toHaveLength(1);
-    const second = await f.start("account-a", { nativeCompaction: "on" }, 12_000);
-    // The summary request is the only one made; the provider item it must carry cannot fit this window, so the run stops rather than drop it.
-    expect(await second(older.slice(0, 4_000), true)).toMatchObject({ status: "failed" });
-    expect(f.compactCalls()).toHaveLength(1);
-    expect(f.summaries()).toHaveLength(1);
+    const mid = await f.start("account-a", { nativeCompaction: "on" }, 40_000);
+    for (let i = 0; i < 2; i++)
+      expect(await mid(older.slice(0, 4_000))).toMatchObject({ status: "completed" });
+    f.mode.compact = "refuse";
+    const second = await f.start("account-a", { nativeCompaction: "on" }, 28_000);
+    // The carried item cannot fit this window, so the run summarises locally from the checkpoint before it.
+    expect(await second(older.slice(0, 4_000), true)).toMatchObject({ status: "completed" });
+    // The span the item covered is summarised again, and its first message still reaches the next request.
+    expect(JSON.stringify(f.summaries().at(-1)?.body)).toContain(
+      "Establish previous conversation.",
+    );
+    expect(f.last()).toContain("Establish previous conversation.");
+    expect(f.last()).not.toContain(f.blobs[0] as string);
   } finally {
     await f.finish();
   }

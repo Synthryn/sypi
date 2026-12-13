@@ -9,6 +9,7 @@ import {
   type CompactionCheckpoint,
 } from "../storage/compaction.ts";
 import { ContextBlockedError } from "../context/compaction.ts";
+import type { ConversationRequestCut } from "../storage/conversation.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { timeRequest } from "../usage/request-timing.ts";
@@ -42,8 +43,21 @@ export function nativeCompactBody(
 export const priorNativeItems = (
   checkpoint: CompactionCheckpoint | undefined,
   binding: { providerId: string; accountBindingId: string; model: string },
-): readonly ControlObject[] =>
-  (checkpoint === undefined ? undefined : replayableOpaque(checkpoint, binding)) ?? [];
+): readonly ControlObject[] => replayableOpaque(checkpoint, binding) ?? [];
+
+/**
+ * Compaction stopped for lack of room while carrying an earlier checkpoint's provider items: plan once
+ * more from the nearest checkpoint without them, so the span they covered is summarised again.
+ */
+export const carriedItemsLeftNoRoom = (
+  error: unknown,
+  cut: ConversationRequestCut,
+  alreadyRetried: boolean,
+): boolean =>
+  !alreadyRetried &&
+  error instanceof ContextBlockedError &&
+  error.message === "insufficient-reduction" &&
+  cut.checkpoint?.opaque !== undefined;
 
 /** The last `compaction` (with encrypted content) or `compaction_summary` item of a compact reply; anything else is a failure. */
 export function nativeCompactionItem(reply: unknown): ControlObject | undefined {
