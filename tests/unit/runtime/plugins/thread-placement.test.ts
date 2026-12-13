@@ -135,6 +135,16 @@ it("stop runs the plugin's SIGTERM cleanup before ending the thread", async () =
   expect(result.cleanup.status).toBe("complete");
 });
 
+it("what an owner chained on completed has run by the time stop returns", async () => {
+  // The host releases its state lease on `completed`; removal checks leases right after stop.
+  const { session } = plugin(echo);
+  const order: string[] = [];
+  void session.completed.then(() => order.push("completed"));
+  await session.stop();
+  order.push("stopped");
+  expect(order).toEqual(["completed", "stopped"]);
+});
+
 it("a busy loop is terminated within the cleanup budget while the runtime keeps running", async () => {
   const { session, line } = plugin(`process.stdout.write("spinning:1\\n"); for (;;) {}`);
   await line(/spinning:(1)/);

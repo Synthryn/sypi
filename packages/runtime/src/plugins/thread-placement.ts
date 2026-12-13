@@ -214,9 +214,21 @@ function startThread(
       ...(failure === undefined ? {} : { error: failure }),
     };
   };
-  let retired: Promise<OwnedCommandResult> | undefined;
-  const settle = () => (retired ??= retire());
-  const completed = exited.then(settle);
+  let retired = false;
+  let finish: ((result: Promise<OwnedCommandResult>) => void) | undefined;
+  const completed = new Promise<OwnedCommandResult>((done) => {
+    finish = done;
+  });
+  // stop hands back `completed` itself, as the process runner does, so whatever an owner chained
+  // on `completed` (the host's lease release) runs before stop's caller resumes.
+  const settle = () => {
+    if (!retired) {
+      retired = true;
+      finish?.(retire());
+    }
+    return completed;
+  };
+  void exited.then(settle);
   function stop(): Promise<OwnedCommandResult> {
     if (!retired) {
       stopRequested = true;
