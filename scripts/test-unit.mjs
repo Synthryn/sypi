@@ -7,9 +7,10 @@
 //
 // `--node` runs every tracked `*.test.mjs` (node:test) file except the ones that need inputs only
 // a prepared package job has; `--list` prints that selection without running it. CI runs both
-// forms (the `unit` job), and keeps its literal selections through scripts/test.mjs for the
+// forms (the `unit` jobs), and keeps its literal selections through scripts/test.mjs for the
 // qualification job. `--lane` runs only the named lanes of the full run, so CI can spread them
-// over parallel jobs that together still run every lane. Two machine facts are handled here rather than left to the caller:
+// over jobs that together still run every lane. Two machine facts are handled here rather than
+// left to the caller:
 //  - private runtime sockets must fit the platform path limit (103 bytes on macOS), so TMPDIR is
 //    the canonical short `/tmp` (on macOS `/private/tmp`), not the per-user `/var/folders/...`;
 //  - the private state store rejects symlinked ancestors, so TMPDIR must already be canonical.

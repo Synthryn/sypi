@@ -108,13 +108,44 @@ void test("tier routing uses trusted event refs and never lowers the selected ti
 });
 
 void test("every cross-layer integration journey runs in a workflow test step", () => {
-  // The unit job's unselected full run is the one that covers tests/integration.
-  const fullSuite = Object.values(workflow.jobs)
+  // The full run's lanes (its base lane covers tests/integration) may be spread over steps, but
+  // together the steps run each lane exactly once. A bare invocation is the whole run.
+  const lanes = Object.values(workflow.jobs)
     .flatMap((job) => job.steps ?? [])
-    .filter((step) => /\bnode scripts\/test-unit\.mjs\s*$/u.test(step.run ?? ""));
+    .flatMap((step) => {
+      const match = /\bnode scripts\/test-unit\.mjs((?:\s+--lane\s+\S+)*)\s*$/u.exec(
+        step.run ?? "",
+      );
+      if (!match) return [];
+      const picked = [...match[1].matchAll(/--lane\s+(\S+)/gu)].map(([, name]) => name);
+      return picked.length ? picked : ["base", "client", "serial"];
+    });
   const journeys = readdirSync(new URL("../../integration", import.meta.url)).filter((name) =>
     name.endsWith(".test.ts"),
   );
   assert.ok(journeys.length > 0);
-  assert.equal(fullSuite.length, 1);
+  assert.deepEqual(lanes.toSorted(), ["base", "client", "serial"]);
+});
+
+void test("the gate fails unless both unit jobs and node:test succeed", () => {
+  const step = workflow.jobs.gate.steps.find(
+    (candidate) => candidate.name === "require the full unit and node:test suites",
+  );
+  assert.ok(step?.run);
+  const gate = (results) =>
+    spawnSync("/bin/bash", ["-e", "-c", step.run], {
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        UNIT_RESULT: "success",
+        UNIT_CLIENT_RESULT: "success",
+        NODE_TESTS_RESULT: "success",
+        ...results,
+      },
+    }).status;
+  assert.equal(gate({}), 0);
+  for (const name of ["UNIT_RESULT", "UNIT_CLIENT_RESULT", "NODE_TESTS_RESULT"]) {
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      assert.equal(gate({ [name]: result }), 1, `${name}=${result}`);
+    }
+  }
 });
