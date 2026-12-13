@@ -276,7 +276,7 @@ export default [
       const app = await ready(t);
       const open = async () => {
         await command(app, "/extensions");
-        await app.waitFor(/Memory \d+ MB\s+CPU \d+%/u, { timeoutMs: 30000 });
+        await app.waitFor(/Memory \(JS\) \d+ MB\s+CPU \d+%/u, { timeoutMs: 30000 });
         await app.expectStable(undefined, { ms: 1000 });
       };
       await t.step("at the default limits nothing is Heavy", async () => {
@@ -324,7 +324,7 @@ export default [
       await app.waitId("extensions-path");
       await t.step("install it", install);
       await t.step("remove it", async () => {
-        await app.waitFor(/Memory \d+/u, { timeoutMs: 20000 });
+        await app.waitFor(/Memory \(JS\) \d+/u, { timeoutMs: 20000 });
         await app.expectStable(undefined, { ms: 800 });
         await app.clickId("extension-remove-heartbeat");
         await app.clickId("extension-remove-yes-heartbeat");

@@ -150,7 +150,7 @@ export default [
       );
       await t.step("Disable turns it off", async () => {
         // The resources row appears under the name once sampled and pushes the buttons down.
-        await app.waitFor(/Memory \d+/u, { timeoutMs: 20000 });
+        await app.waitFor(/Memory \(JS\) \d+/u, { timeoutMs: 20000 });
         await app.expectStable(undefined, { ms: 600 }); // a click on a button that is still moving is lost
         await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+disabled/u, { timeoutMs: 20000 });
@@ -162,7 +162,7 @@ export default [
       });
       await t.step("remove takes it off the list", async () => {
         // The card grows a resources row after it is enabled and pushes the buttons down.
-        await app.waitFor(/Memory \d+/u, { timeoutMs: 20000 });
+        await app.waitFor(/Memory \(JS\) \d+/u, { timeoutMs: 20000 });
         await app.expectStable(undefined, { ms: 600 }); // a click on a button that is still moving is lost
         await app.clickId(await app.waitIdPrefix("extension-remove-"));
         // extensions.confirmRemove is on by default: "Yes, remove" keeps the package data, the purge choice asks again.
@@ -233,7 +233,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await installLocal(app, t, "cost-guard");
-      await app.waitFor(/Memory \d+/u);
+      await app.waitFor(/Memory \(JS\) \d+/u);
       const quit = await t.step("Ctrl+C exits", () => app.quit());
       expect(quit.runtimeLingers, "the runtime should outlive its client");
       const again = t.launch();
@@ -407,7 +407,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await installLocal(app, t, "cost-guard");
-      await t.step("running plugin reports memory use", () => app.waitFor(/Memory \d+/u));
+      await t.step("running plugin reports memory use", () => app.waitFor(/Memory \(JS\) \d+/u));
       await t.step("disabled plugin says not running", async () => {
         await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor("not running", { timeoutMs: 20000 });

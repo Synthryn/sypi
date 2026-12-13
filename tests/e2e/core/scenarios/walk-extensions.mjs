@@ -11,7 +11,7 @@ const SIZES = [
 async function openPage(app) {
   await command(app, "/extensions");
   await app.waitFor("Show details", { timeoutMs: 20000 });
-  await app.waitFor(/Memory \d+ MB\s+CPU \d+%/u, { timeoutMs: 30000 });
+  await app.waitFor(/Memory \(JS\) \d+ MB\s+CPU \d+%/u, { timeoutMs: 30000 });
   await app.expectStable(undefined, { ms: 1500 });
 }
 
@@ -32,7 +32,7 @@ export default [
         await t.step(`${cols}x${rows}: cards show resources, not permissions`, async () => {
           const flat = (await app.text()).replace(/\s+/gu, " ");
           expect(/init v0\.1\.0 enabled/u.test(flat), `init not listed as enabled:\n${flat}`);
-          expect(/Memory \d+ MB CPU \d+%/u.test(flat), "no Memory/CPU on a running card");
+          expect(/Memory \(JS\) \d+ MB CPU \d+%/u.test(flat), "no Memory/CPU on a running card");
           expect(!/Trust|Permissions|state\.read/u.test(flat), "permission text on the list");
         });
         await t.step(
@@ -53,7 +53,7 @@ export default [
           await app.expectStable(undefined, { ms: 800 });
           await app.clickId("extension-toggle-scheduler");
           await app.waitFor(/scheduler\s+v0\.1\.0\s+enabled/u, { timeoutMs: 20000 });
-          await app.waitFor(/Memory \d+/u, { timeoutMs: 20000 });
+          await app.waitFor(/Memory \(JS\) \d+/u, { timeoutMs: 20000 });
         });
         if (cols < 80) {
           await t.step("45x60: Cancel keeps a package, Yes removes it", async () => {
