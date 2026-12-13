@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   mkdtempSync,
   mkdirSync,
   realpathSync,
@@ -11,11 +12,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
+import * as privateFiles from "../../../../packages/runtime/src/storage/private-files.ts";
 import {
   InstallReceiptStore,
   stagedPackageKey,
   type ReviewedArtifact,
 } from "../../../../packages/runtime/src/plugins/install-receipts.ts";
+
+vi.mock(import("../../../../packages/runtime/src/storage/private-files.ts"), async (actual) => {
+  const real = await actual();
+  return { ...real, readPrivateUtf8: vi.fn<typeof real.readPrivateUtf8>(real.readPrivateUtf8) };
+});
 
 it("installation recovery refuses substituted private state without selecting a graph", () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-install-receipts-")));
@@ -254,6 +261,56 @@ it("rereads receipts another writer changed but never reparses its own writes", 
     expect(receiptParses()).toBe(1);
   } finally {
     parse.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("unchanged receipts are not reread, while a chmod of the file or its directory is still refused", () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-receipt-stamp-")));
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const reads = vi.mocked(privateFiles.readPrivateUtf8);
+  try {
+    const store = new InstallReceiptStore({
+      stateDirectory: join(root, "state"),
+      workspaceDirectory,
+    });
+    const template = JSON.parse(
+      readFileSync(
+        new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+        "utf8",
+      ),
+    ) as PluginManifest;
+    const one: ReviewedArtifact = {
+      sha256: `sha256:${"a".repeat(64)}`,
+      manifest: { ...template, identity: { ...template.identity, origin: "fixture", id: "one" } },
+    };
+    store.approve(one, "user");
+    const id = store.prepare("initial", {
+      revision: "g1",
+      packages: [
+        { review: one, directory: join(store.stagingDirectory, stagedPackageKey(one), "package") },
+      ],
+    });
+    store.commit(id);
+    reads.mockClear();
+    for (let turn = 0; turn < 5; turn++) {
+      expect(store.currentGraphRevisionForAdmission().revision).toBe("g1");
+      expect(store.activeStateSchema("fixture", "one")).toBe(template.state?.schema);
+    }
+    expect(reads).not.toHaveBeenCalled();
+
+    const area = join(root, "state", "plugin-install-receipts");
+    const file = join(area, "state.json");
+    chmodSync(file, 0o644);
+    expect(() => store.currentGraphRevisionForAdmission()).toThrow(/mode 0600/);
+    chmodSync(file, 0o600);
+    expect(store.currentGraphRevisionForAdmission().revision).toBe("g1");
+    chmodSync(area, 0o755);
+    expect(() => store.currentGraphRevisionForAdmission()).toThrow(/mode 0700/);
+    chmodSync(area, 0o700);
+    expect(store.currentGraphRevisionForAdmission().revision).toBe("g1");
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

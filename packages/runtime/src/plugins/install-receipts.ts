@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   openPrivateSubdirectory,
@@ -100,16 +101,31 @@ export class InstallReceiptStore {
       "plugin-packages",
     );
   }
-  /** The last file text that validated and its state, so an unchanged file is not validated again. */
-  private validated: { readonly text: string; readonly state: State } | undefined;
+  /** The state that last validated and the file stamp it came from (see `stamp`). */
+  private validated: { readonly stamp: string; readonly state: State } | undefined;
+  /**
+   * Identity of the file and its directory as they stand. Any rewrite, truncate, chmod, chown or
+   * link changes the file's ctime (utimes cannot set it); the inode also catches a rename-in where
+   * ctime is coarse (HFS+ keeps seconds). The directory contributes only what the private read
+   * checks, since its lock file churns its times. An equal stamp means the full private read would
+   * see the same validated bytes, so a list costs two lstats instead of reading the whole file.
+   */
+  private stamp(): string | undefined {
+    const file = lstatSync(this.path, { bigint: true, throwIfNoEntry: false });
+    if (!file) return undefined;
+    const directory = lstatSync(dirname(this.path), { bigint: true });
+    return `${file.dev}:${file.ino}:${file.ctimeNs}/${directory.dev}:${directory.ino}:${directory.mode}:${directory.uid}`;
+  }
   /** The validated state; callers treat it as read-only (`update` works on a copy). */
   private read(): State {
+    const stamp = this.stamp();
+    if (stamp !== undefined && this.validated?.stamp === stamp) return this.validated.state;
     const text = readPrivateUtf8(this.path, LIMIT);
     if (text === undefined) return { version: 1, active: INITIAL, approvals: {}, transactions: [] };
-    if (this.validated?.text === text) return this.validated.state;
     const state: unknown = JSON.parse(text);
     if (!isState(state, this.stagingDirectory)) throw new Error("invalid installation receipts");
-    this.validated = { text, state };
+    // Stamped before the read: a write landing in between only forces one more full read.
+    this.validated = stamp === undefined ? undefined : { stamp, state };
     return state;
   }
   private update<T>(action: (state: State) => T, published?: (result: T) => void): T {
@@ -117,8 +133,9 @@ export class InstallReceiptStore {
       const state = structuredClone(this.read());
       const result = action(state);
       writePrivateJsonAtomic(this.path, state, LIMIT, () => {
-        // Remember our own write so the next read skips reparsing and revalidating it.
-        this.validated = { text: `${JSON.stringify(state)}\n`, state };
+        // Remember our own write so the next read skips rereading and revalidating it.
+        const stamp = this.stamp();
+        this.validated = stamp === undefined ? undefined : { stamp, state };
         published?.(result);
       });
       return result;
