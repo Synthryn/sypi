@@ -128,7 +128,13 @@ const keyOf = (folder: string, sessionId: string) => `${folder}\0${sessionId}`;
 export class AcpMcpSessions {
   readonly #entries = new Map<string, Entry>();
 
-  /** Replaces the session's servers with `servers` and connects them; a failure is reported, never thrown. */
+  /**
+   * Replaces the session's servers with `servers` and connects them; a failure is reported, never
+   * thrown. `undefined` when another connection owns the session's servers: that answers like a
+   * session this folder does not have. The new entry is in place before anything is awaited, so
+   * overlapping calls end with exactly one live runtime, and each await re-checks that this call's
+   * entry is still the current one and its connection still open.
+   */
   async open(input: {
     readonly folder: string;
     readonly sessionId: string;
@@ -137,8 +143,10 @@ export class AcpMcpSessions {
     readonly servers: readonly AcpMcpServer[];
     readonly signal: AbortSignal;
     readonly build: (hooks: RuntimeHooks) => McpConnectionRuntime;
-  }): Promise<{ connected: string[]; failed: { name: string; error: string }[] }> {
-    await this.close(input.folder, input.sessionId);
+  }): Promise<{ connected: string[]; failed: { name: string; error: string }[] } | undefined> {
+    const key = keyOf(input.folder, input.sessionId);
+    const previous = this.#entries.get(key);
+    if (previous && previous.connectionId !== input.connectionId) return undefined;
     const byId = new Map(input.servers.map((server) => [server.setting.id, server]));
     const revision = createHash("sha256")
       .update(JSON.stringify([...byId.keys()]))
@@ -168,12 +176,33 @@ export class AcpMcpSessions {
       },
       env: (setting) => byId.get(setting.id)?.env ?? {},
     });
-    this.#entries.set(keyOf(input.folder, input.sessionId), {
+    const entry: Entry = {
       connectionId: input.connectionId,
       profileId: input.profileId,
       names: new Set(byId.keys()),
       runtime,
-    });
+    };
+    this.#entries.set(key, entry);
+    const abandoned = async (why: string) => {
+      if (this.#entries.get(key) === entry) this.#entries.delete(key);
+      await runtime.close();
+      return {
+        connected: [],
+        failed: [...byId.keys()].map((name) => ({
+          name,
+          error: `MCP server "${name}" did not connect: ${why}`,
+        })),
+      };
+    };
+    const stale = () =>
+      this.#entries.get(key) !== entry
+        ? "a later attach or a detach replaced it"
+        : input.signal.aborted
+          ? "its connection closed"
+          : undefined;
+    await previous?.runtime.close();
+    const beforeConnect = stale();
+    if (beforeConnect !== undefined) return abandoned(beforeConnect);
     const connected: string[] = [];
     const failed: { name: string; error: string }[] = [];
     await Promise.all(
@@ -189,7 +218,8 @@ export class AcpMcpSessions {
         }
       }),
     );
-    return { connected, failed };
+    const afterConnect = stale();
+    return afterConnect === undefined ? { connected, failed } : abandoned(afterConnect);
   }
 
   /** The names the session's servers go by; they hide a profile server of the same name in that session. */
@@ -221,11 +251,13 @@ export class AcpMcpSessions {
     );
   }
 
-  async close(folder: string, sessionId: string): Promise<void> {
+  /** Ends the session's servers; another connection's are left alone, as if there were none. */
+  async close(folder: string, sessionId: string, connectionId: string): Promise<void> {
     const id = keyOf(folder, sessionId);
     const entry = this.#entries.get(id);
+    if (entry?.connectionId !== connectionId) return;
     this.#entries.delete(id);
-    await entry?.runtime.close();
+    await entry.runtime.close();
   }
 
   async closeConnection(connectionId: string): Promise<void> {

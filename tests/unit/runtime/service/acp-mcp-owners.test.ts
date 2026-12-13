@@ -1,0 +1,121 @@
+import { existsSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it, vi } from "vitest";
+import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
+import { profileOf } from "./folder-mcp.fixture.ts";
+import { type Window, withFolders } from "./folder-runs.fixture.ts";
+
+// Who may attach, replace and detach an ACP session's servers, and what a racing attach leaves behind.
+
+const sessionOf = (shown: Window) =>
+  (JSON.parse(shown.opened["frame"] as string) as { identity: { sessionId: string } }).identity
+    .sessionId;
+
+const attach = (shown: Window, sessionId: string, endpoint: string, name = "acp-srv") =>
+  shown.rpc("client.acp.mcp.attach", {
+    profileId: profileOf(shown),
+    sessionId,
+    stdioApproved: [],
+    servers: [{ type: "sse", name, url: endpoint, headers: [] }],
+  });
+
+it("another connection in the same folder can neither detach nor replace a session's servers", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, window }) => {
+      const owner = await window("window-owner", folders.b);
+      const other = await window("window-other", folders.b);
+      await attach(owner, sessionOf(owner), fixture.endpoint);
+      expect(fixture.streams).toBe(1);
+      await other.rpc("client.acp.mcp.detach", { sessionId: sessionOf(owner) });
+      await expect(attach(other, sessionOf(owner), fixture.endpoint, "mine")).rejects.toThrow(
+        /ACP session is not attached/,
+      );
+      expect(fixture.streams).toBe(1);
+      await owner.rpc("client.acp.mcp.detach", { sessionId: sessionOf(owner) });
+      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+it("overlapping attaches for one session leave nothing behind after a detach", async () => {
+  const first = await httpRevisionFixture("2024-11-05");
+  const second = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, window }) => {
+      const b = await window("window-b", folders.b);
+      const id = sessionOf(b);
+      await Promise.all([
+        attach(b, id, first.endpoint, "first"),
+        attach(b, id, second.endpoint, "second"),
+      ]);
+      await b.rpc("client.acp.mcp.detach", { sessionId: id });
+      await vi.waitFor(() => expect([first.streams, second.streams]).toEqual([0, 0]));
+    });
+  } finally {
+    await first.close();
+    await second.close();
+  }
+}, 30_000);
+
+it("attaching again closes the servers of the attach before it", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, window }) => {
+      const b = await window("window-b", folders.b);
+      await attach(b, sessionOf(b), fixture.endpoint, "first");
+      await attach(b, sessionOf(b), fixture.endpoint, "second");
+      expect(fixture.streams).toBe(1);
+      await b.rpc("client.acp.mcp.detach", { sessionId: sessionOf(b) });
+      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+it("an attach takes a bounded number of servers and says the limit", async () => {
+  await withFolders(async ({ folders, window }) => {
+    const b = await window("window-b", folders.b);
+    const servers = Array.from({ length: 17 }, (_, n) => ({
+      type: "http",
+      name: `s${n}`,
+      url: "http://127.0.0.1:1/",
+      headers: [],
+    }));
+    await expect(
+      b.rpc("client.acp.mcp.attach", {
+        profileId: profileOf(b),
+        sessionId: sessionOf(b),
+        stdioApproved: [],
+        servers,
+      }),
+    ).rejects.toThrow(/at most 16 servers, got 17/);
+  });
+}, 30_000);
+
+it("a stdio server the attach does not approve starts no process", async () => {
+  await withFolders(async ({ folders, window }) => {
+    const b = await window("window-b", folders.b);
+    const server = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
+    const started = join(folders.a, "..", "unapproved-starts.txt");
+    const result = await b.rpc("client.acp.mcp.attach", {
+      profileId: profileOf(b),
+      sessionId: sessionOf(b),
+      stdioApproved: [],
+      servers: [
+        {
+          name: "local",
+          command: realpathSync(process.execPath),
+          args: [server, "2025-11-25", started],
+          env: [],
+        },
+      ],
+    });
+    expect(result["connected"]).toEqual([]);
+    expect(existsSync(started)).toBe(false);
+  });
+}, 30_000);

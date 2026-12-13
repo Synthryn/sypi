@@ -10,6 +10,9 @@ import { appendEvent } from "../session-state.ts";
 import { mcpLauncher } from "../mcp-connections.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
+/** The most servers one attach connects; each is a connection or a child process. */
+export const MAX_ACP_MCP_SERVERS = 16;
+
 /** The tools of a run: the folder's configured servers, with the ACP session's own servers in front of same-named ones. */
 export function selectWithAcp(
   ctx: RuntimeContext,
@@ -55,17 +58,27 @@ export async function handleAcpMcpRequest(
     return rpcError(call, -32004, "runtime workspace identity changed");
   const sessionId = params["sessionId"];
   if (!attach) {
-    await ctx.acpMcp.close(workspace.identity, sessionId);
+    await ctx.acpMcp.close(workspace.identity, sessionId, connectionId);
     return response(call, {});
   }
   const profileId = params["profileId"] as string;
   if (ctx.profileCatalog.loadProfile(profileId)?.status !== "available")
     return rpcError(call, -32004, "profile is unavailable");
   if (ctx.closing) return rpcError(call, -32004, "runtime is closing");
+  const listed = params["servers"] as unknown[];
+  if (listed.length > MAX_ACP_MCP_SERVERS)
+    return rpcError(
+      call,
+      -32602,
+      `an attach takes at most ${MAX_ACP_MCP_SERVERS} servers, got ${listed.length}`,
+    );
+  // `stdioApproved` and `acp.mcpPassthrough` are the client's to enforce (SyPi's ACP server does);
+  // here a stdio server is parsed only when named in `stdioApproved`, and its command still goes
+  // through the folder's command approval.
   const approved = new Set(stdio as string[]);
   const failed: { name: string; error: string }[] = [];
   const servers: AcpMcpServer[] = [];
-  for (const raw of params["servers"] as unknown[]) {
+  for (const raw of listed) {
     const name = (raw as { name?: unknown } | null)?.name;
     try {
       servers.push(parseAcpMcpServer(raw, typeof name === "string" && approved.has(name)));
@@ -130,6 +143,7 @@ export async function handleAcpMcpRequest(
         });
       },
     });
+    if (opened === undefined) return rpcError(call, -32004, "ACP session is not attached");
     return response(call, { connected: opened.connected, failed: [...failed, ...opened.failed] });
   } finally {
     const owned = ctx.mcpConnectionRequests.get(connectionId);

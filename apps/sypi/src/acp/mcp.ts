@@ -71,8 +71,13 @@ export function acpMcp(
     };
     try {
       return picked(await io.ask(request), OPTIONS) !== undefined;
-    } catch {
-      return false; // the editor went away: nothing starts
+    } catch (error) {
+      // Nothing starts without an answer.
+      io.notice(
+        sessionId,
+        `MCP server "${named(entry)}" was not started: the approval request failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
     }
   };
 
@@ -130,7 +135,14 @@ export function acpMcp(
     async detach(sessionId: string): Promise<void> {
       approved.delete(sessionId);
       if (!attached.delete(sessionId)) return;
-      await session.mcp.detachAcpServers?.(sessionId).catch(() => undefined);
+      try {
+        await session.mcp.detachAcpServers?.(sessionId);
+      } catch (error) {
+        io.notice(
+          sessionId,
+          `MCP servers from the editor were not disconnected: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     },
     async detachAll(): Promise<void> {
       await Promise.all([...attached].map((id) => this.detach(id)));

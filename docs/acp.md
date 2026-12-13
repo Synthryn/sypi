@@ -101,7 +101,9 @@ The servers belong to the session. They are never saved to your profile, and the
 session closes, is replaced by another attach, or the editor disconnects. A server of the same name as
 one of yours wins only inside that session. A server that fails to connect, or a stdio server you
 refuse, becomes a notice in the session; `session/new` still succeeds. Every tool call still asks for
-MCP consent, and a server whose responses echo its own header or env values is dropped.
+MCP consent. A remote server whose responses echo one of its own header values is dropped; values
+you pass as a stdio server's `env` are not checked for echoes (the same gap configured stdio servers
+have). One attach takes at most 16 servers, and a new attach for a session replaces the one before it.
 
 ## Limits
 
