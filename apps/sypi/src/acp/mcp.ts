@@ -43,6 +43,7 @@ export function acpMcp(
       }),
   };
   const attached = new Set<string>();
+  const latest = new Map<string, object>(); // session id -> its newest attach; a detach clears it
   const approved = new Map<string, Set<string>>(); // session id -> stdio servers allowed, by launch
 
   const allowLaunch = async (sessionId: string, entry: unknown): Promise<boolean> => {
@@ -82,7 +83,10 @@ export function acpMcp(
   };
 
   return {
-    /** Connect `params.mcpServers` for the session, replacing what an earlier call attached. */
+    /**
+     * Connect `params.mcpServers` for the session, replacing what an earlier call attached. A
+     * detach, or a newer attach, that comes while this one waits makes it stop and undo its work.
+     */
     async attach(sessionId: string, params: Record<string, unknown>): Promise<void> {
       if (mode === "off") return;
       const listed = params["mcpServers"];
@@ -96,6 +100,8 @@ export function acpMcp(
         );
         return;
       }
+      const mine = {};
+      latest.set(sessionId, mine);
       const send: unknown[] = [];
       const stdioApproved: string[] = [];
       const said = approved.get(sessionId) ?? new Set<string>();
@@ -109,6 +115,7 @@ export function acpMcp(
             `MCP server "${named(entry)}" was not started: it is a stdio command and acp.mcpPassthrough is "remote"`,
           );
         } else if (said.has(launchKey(entry)) || (await allowLaunch(sessionId, entry))) {
+          if (latest.get(sessionId) !== mine) return;
           said.add(launchKey(entry));
           send.push(entry);
           stdioApproved.push(named(entry));
@@ -119,8 +126,14 @@ export function acpMcp(
           );
         }
       }
+      if (latest.get(sessionId) !== mine) return;
       try {
         const result = await source.attachAcpServers(sessionId, send, stdioApproved);
+        if (latest.get(sessionId) === undefined) {
+          await source.detachAcpServers?.(sessionId); // the session closed while this connected
+          return;
+        }
+        if (latest.get(sessionId) !== mine) return;
         attached.add(sessionId);
         for (const failure of result.failed)
           io.notice(sessionId, `MCP server "${failure.name}" was not connected: ${failure.error}`);
@@ -131,9 +144,24 @@ export function acpMcp(
         );
       }
     },
+    /**
+     * `attach` once the reply to `session/new` or `session/load` has gone out, so a held approval
+     * or a slow server never holds the session up; what happens arrives as notices.
+     */
+    attachAfterReply(sessionId: string, params: Record<string, unknown>): void {
+      setImmediate(() => {
+        this.attach(sessionId, params).catch((error: unknown) =>
+          io.notice(
+            sessionId,
+            `MCP servers from the editor were not connected: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+      });
+    },
     /** Disconnect the session's servers and forget what it approved. */
     async detach(sessionId: string): Promise<void> {
       approved.delete(sessionId);
+      latest.delete(sessionId);
       if (!attached.delete(sessionId)) return;
       try {
         await session.mcp.detachAcpServers?.(sessionId);

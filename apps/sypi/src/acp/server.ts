@@ -314,7 +314,7 @@ export async function runAcp(
         });
         known.add(prepared.sessionId);
         modes.set(prepared.sessionId, "agent");
-        await mcp.attach(prepared.sessionId, params);
+        mcp.attachAfterReply(prepared.sessionId, params);
         arm();
         setImmediate(() => update(prepared.sessionId, availableCommands(session))); // after the reply
         return { sessionId: prepared.sessionId, ...(await sessionState(session, "agent")) };
@@ -326,7 +326,7 @@ export async function runAcp(
         if (id === undefined) throw new RpcError(INVALID_PARAMS, "sessionId is required");
         await activate(id);
         known.add(id);
-        await mcp.attach(id, params);
+        mcp.attachAfterReply(id, params);
         if (method === "session/load")
           for (const body of await replayOf(session, id)) update(id, body);
         return sessionState(session, modes.get(id) ?? "agent");
