@@ -386,7 +386,9 @@ export class AttachmentContributions {
     if (page === 0) {
       this.install(entry, plan);
       // Fresh handles fence the ones a notification gave; the caller may not be what shows them.
-      entry.sent = undefined;
+      // A registry of pages is never notified, only told stale, and this read is the answer to
+      // that: it needs no second notice until the registry moves again.
+      entry.sent = plan.pages.length > 1 ? plan.key : undefined;
     }
     return replacement;
   }
@@ -469,8 +471,23 @@ export class AttachmentContributions {
         const plan = this.plan(entry.connectionId, entry);
         // The client holds this replacement already; sending it again would only mint handles.
         if (plan.key === entry.sent) continue;
-        // A registry of several pages is not a notification: the client reads it page by page.
-        if (plan.pages.length > 1) throw new Error("replacement spans pages");
+        // A registry of several pages is not a notification: the client is told to read it again,
+        // page by page, and stays subscribed. Repairing instead made it attach anew, which itself
+        // changes the registry, so a large one was repaired without end.
+        if (plan.pages.length > 1) {
+          const stale = encodePublicNotification(
+            {
+              jsonrpc: "2.0",
+              method: "runtime.contributions.stale",
+              params: { subscriptionId: entry.subscriptionId },
+            },
+            undefined,
+            this.context,
+          );
+          if (!entry.send(stale)) throw new Error("stale notice not sent");
+          entry.sent = plan.key;
+          continue;
+        }
         // Encoding validates the whole replacement, so no handle is installed for a refused one.
         const frame = encodePublicNotification(
           {

@@ -132,6 +132,23 @@ describe("opening a session", () => {
     runtime.announce();
     expect(surface.views.epoch()).toBe(first + 1);
   });
+
+  // A probe publishes the goal panel, which moves the registry; probing again on every re-read of
+  // the same session made each client re-read every package's contributions without end.
+  it("probes for a saved goal once per session, not again when the session is re-read", async () => {
+    const runtime = fakeRuntime({ goal: true });
+    const surface = await open(runtime);
+    expect(await surface.goal?.state()).toBeUndefined();
+    runtime.repair();
+    await vi.waitFor(() => expect(runtime.subscriptions()).toBe(2));
+    expect(await surface.goal?.state()).toBeUndefined();
+    await surface.follow({ ...IDENTITY, sessionId: "other" });
+    expect(await surface.goal?.state()).toBeUndefined();
+    expect(runtime.invoked.map((call) => call.arguments)).toEqual([
+      { text: "status" },
+      { text: "status" },
+    ]);
+  });
 });
 
 describe("memory through the memory package", () => {

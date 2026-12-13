@@ -185,19 +185,33 @@ export function createPluginClient(
       // The runtime may speak (a repair above all) before the subscribe reply is read; those
       // frames are held and handled once the subscription is known, never dropped.
       const early: Uint8Array[] = [];
+      // Counts the registry changes heard: a re-read lands only if no later change overtook it.
+      let heard = 0;
       const handle = (frame: Uint8Array): void => {
         try {
           const envelope = parseRpcEnvelope(frame);
           if (
             envelope.kind !== "notification" ||
-            !["runtime.contributions.changed", "runtime.session.repair"].includes(envelope.method)
+            ![
+              "runtime.contributions.changed",
+              "runtime.contributions.stale",
+              "runtime.session.repair",
+            ].includes(envelope.method)
           )
             return;
           const notification = parsePublicNotification(frame, undefined, context);
           if (notification.params.subscriptionId !== subscriptionId) return;
-          if (notification.method === "runtime.contributions.changed")
+          if (notification.method === "runtime.contributions.changed") {
+            heard++;
             listener(notification.params);
-          else onError(new Error("contribution subscription requires repair"));
+          } else if (notification.method === "runtime.contributions.stale") {
+            const turn = ++heard;
+            // A read that failed because the registry moved was overtaken: the runtime sent the
+            // move's notice before the page that showed it, and that notice reads again.
+            readSnapshot(params.attachmentId)
+              .then((replacement) => (turn === heard ? listener(replacement) : undefined))
+              .catch((error: unknown) => (turn === heard ? onError(error) : undefined));
+          } else onError(new Error("contribution subscription requires repair"));
         } catch (error) {
           onError(error);
         }
@@ -211,7 +225,13 @@ export function createPluginClient(
         subscriptionId = subscribed.subscriptionId;
         for (const frame of early.splice(0)) handle(frame);
         // Subscribe first so the initial replacement cannot miss a registry transition.
-        listener(await readSnapshot(params.attachmentId));
+        const turn = heard;
+        try {
+          const initial = await readSnapshot(params.attachmentId);
+          if (turn === heard) listener(initial);
+        } catch (error) {
+          if (turn === heard) throw error;
+        }
         return async () => {
           remove();
           await request("client.session.unsubscribe", {

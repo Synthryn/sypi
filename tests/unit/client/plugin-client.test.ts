@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { pluginManagementMethods } from "../../../packages/client/src/plugins.ts";
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
@@ -399,4 +399,124 @@ it("plugin management refuses a destination whose optional field has the wrong t
   ]);
   result = { destinations: [{ ...destination, maxFileBytes: "big" }] };
   await expect(client.listNetworkDestinations?.()).rejects.toThrow("invalid destination response");
+});
+
+/** A subscribed client whose first-page reads wait until the test answers each, with a revision or a failure. */
+function slowReads() {
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+  const at = (registryRevision: string) => ({
+    snapshot: {
+      identity,
+      cursor: { streamId: "stream", sequence: "0" },
+      registryRevision,
+      configRevision: "config",
+      records: [],
+      deliveries: [],
+    },
+    viewBindings: [],
+  });
+  const context = {
+    protocol: { major: 1, minor: 1 },
+    features: ["plugin.contributions.v1"],
+    contributionMode: portableContributionMode,
+  };
+  const listeners = new Set<(frame: Uint8Array) => void>();
+  const notify = (method: "runtime.contributions.changed" | "runtime.contributions.stale") => {
+    const frame = encodePublicNotification(
+      method === "runtime.contributions.stale"
+        ? { jsonrpc: "2.0", method, params: { subscriptionId: "subscription" } }
+        : { jsonrpc: "2.0", method, params: { subscriptionId: "subscription", ...at("changed") } },
+      undefined,
+      context,
+    );
+    for (const listener of listeners) listener(frame);
+  };
+  const reads: ((answer: string | Error) => void)[] = [];
+  const connection: PrivateLocalConnection = {
+    async sendFrame(frame) {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") throw new Error("request required");
+      if (call.method === "client.session.subscribe")
+        return encodePublicResult(call.method, String(call.id), {
+          subscriptionId: "subscription",
+          identity,
+          cursor: "0",
+        });
+      if (call.method === "client.session.unsubscribe")
+        return encodePublicResult(call.method, String(call.id), { status: "unsubscribed" });
+      const later = (call.params as { page?: number }).page !== undefined;
+      const answer = later ? "any" : await new Promise<string | Error>((done) => reads.push(done));
+      if (answer instanceof Error) throw answer;
+      return encodePublicResult(
+        "client.contributions.snapshot",
+        String(call.id),
+        at(answer),
+        undefined,
+        context,
+      );
+    },
+    onFrame(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    async close() {},
+  };
+  const client = createPluginClient(connection, portableContributionMode);
+  const shown: string[] = [];
+  const errors: unknown[] = [];
+  const subscribe = () =>
+    client.subscribeContributions(
+      { attachmentId: "attachment", identity, afterCursor: "0" },
+      (replacement) => shown.push(replacement.snapshot.registryRevision),
+      (error) => errors.push(error),
+    );
+  return { notify, reads, shown, errors, subscribe };
+}
+
+// A re-read is slower than a notification: one that lands after a later change would put back the
+// registry that change replaced.
+it("plugin client keeps a later change over a slower read, for the first read and a stale one", async () => {
+  const { notify, reads, shown, errors, subscribe } = slowReads();
+  const subscribed = subscribe();
+  await vi.waitFor(() => expect(reads).toHaveLength(1));
+  notify("runtime.contributions.changed");
+  reads[0]?.("first read");
+  await subscribed;
+  expect(shown).toEqual(["changed"]);
+
+  notify("runtime.contributions.stale");
+  await vi.waitFor(() => expect(reads).toHaveLength(2));
+  notify("runtime.contributions.changed");
+  reads[1]?.("stale read");
+  notify("runtime.contributions.stale");
+  await vi.waitFor(() => expect(reads).toHaveLength(3));
+  reads[2]?.("second stale read");
+  await vi.waitFor(() => expect(shown).toHaveLength(3));
+  expect(shown).toEqual(["changed", "changed", "second stale read"]);
+  expect(errors).toEqual([]);
+});
+
+// While plugins install the registry moves under every read; a read that a later notice overtook is
+// not a broken subscription, but a read nothing overtook still is.
+it("plugin client reports a failed read only when no later change overtook it", async () => {
+  const { notify, reads, shown, errors, subscribe } = slowReads();
+  const subscribed = subscribe();
+  await vi.waitFor(() => expect(reads).toHaveLength(1));
+  notify("runtime.contributions.stale");
+  await vi.waitFor(() => expect(reads).toHaveLength(2));
+  reads[0]?.(new Error("first read moved"));
+  await subscribed;
+  notify("runtime.contributions.stale");
+  await vi.waitFor(() => expect(reads).toHaveLength(3));
+  reads[1]?.(new Error("stale read moved"));
+  reads[2]?.(new Error("last read failed"));
+  await vi.waitFor(() => expect(errors).toHaveLength(1));
+  expect(errors).toEqual([new Error("last read failed")]);
+  expect(shown).toEqual([]);
+
+  const fresh = slowReads();
+  const refused = fresh.subscribe();
+  await vi.waitFor(() => expect(fresh.reads).toHaveLength(1));
+  fresh.reads[0]?.(new Error("first read failed"));
+  await expect(refused).rejects.toThrow("first read failed");
 });

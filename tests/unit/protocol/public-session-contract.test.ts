@@ -769,6 +769,26 @@ it("public generic command and contribution methods require explicit selected fe
   expect(() =>
     parsePublicNotification(line(notification), undefined, { ...context, features: [] }),
   ).toThrow(/invalid public|unsupported-required-feature|stale-target|limit-exceeded/);
+  // A registry too large for one frame is announced by name only; the client reads it page by page.
+  const stale = {
+    jsonrpc: "2.0" as const,
+    method: "runtime.contributions.stale" as const,
+    params: { subscriptionId: "subscription" },
+  };
+  expect(
+    parsePublicNotification(
+      encodePublicNotification(stale, undefined, context),
+      undefined,
+      context,
+    ),
+  ).toEqual(stale);
+  for (const params of [{ subscriptionId: "subscription", ...replacement }, {}])
+    expect(() => parsePublicNotification(line({ ...stale, params }), undefined, context)).toThrow(
+      /invalid public/,
+    );
+  expect(() =>
+    parsePublicNotification(line(stale), undefined, { ...context, features: [] }),
+  ).toThrow(/unsupported-required-feature/);
 });
 
 it("review R1 checks event and replay versions against the negotiated protocol", () => {

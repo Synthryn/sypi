@@ -137,8 +137,10 @@ export async function openPluginSurface(
     if (!keep) {
       current = undefined;
       opening = true;
+      // A re-read of the same session keeps its probe: probing again would publish the goal panel
+      // anew, which changes the registry and asks every client to read it again, without end.
+      probed = false;
     }
-    probed = false;
     attachmentId = randomUUID();
     const stop = await port.subscribeContributions(
       { attachmentId, identity: to, afterCursor: "0" },

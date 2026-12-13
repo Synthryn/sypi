@@ -68,7 +68,9 @@ function requireRoute(method: string, context?: PublicDecodeContext): void {
   const feature =
     method === "client.command.invoke"
       ? "plugin.commands.v1"
-      : method === "client.contributions.snapshot" || method === "runtime.contributions.changed"
+      : method === "client.contributions.snapshot" ||
+          method === "runtime.contributions.changed" ||
+          method === "runtime.contributions.stale"
         ? "plugin.contributions.v1"
         : undefined;
   if (
@@ -380,6 +382,12 @@ const notification = union(
       viewBindings: array(binding),
     }),
   }),
+  // The registry moved but spans pages, so it is not sent: the client reads it again, page by page.
+  object({
+    jsonrpc: literal("2.0"),
+    method: literal("runtime.contributions.stale"),
+    params: object({ subscriptionId: id }),
+  }),
   object({
     jsonrpc: literal("2.0"),
     method: literal("runtime.session.event"),
@@ -399,7 +407,10 @@ export type PublicNotification = Infer<typeof notification>;
 export function parsePublicNotification(
   frame: Uint8Array,
   selected?: PublicLimits,
-): Exclude<PublicNotification, { readonly method: "runtime.contributions.changed" }>;
+): Exclude<
+  PublicNotification,
+  { readonly method: "runtime.contributions.changed" | "runtime.contributions.stale" }
+>;
 export function parsePublicNotification(
   frame: Uint8Array,
   selected: PublicLimits | undefined,

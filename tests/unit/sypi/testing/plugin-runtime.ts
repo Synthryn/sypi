@@ -145,6 +145,8 @@ export function fakeRuntime(packages: {
   let admitted = 0;
   let configRevision = "c1";
   let push: ((replacement: Replacement) => void) | undefined;
+  let repair: ((error: unknown) => void) | undefined;
+  let subscriptions = 0;
   let goal: { text: string; phase: string; step: number } | undefined;
   let memories: Memory[] = [
     { id: "tea", text: "likes green tea", source: "chat", writtenAt: 60000 },
@@ -245,8 +247,10 @@ export function fakeRuntime(packages: {
     }
   };
   const port: PluginPort = {
-    subscribeContributions: async (_params, listener) => {
+    subscribeContributions: async (_params, listener, onError) => {
       push = listener;
+      repair = onError;
+      subscriptions++;
       listener(replacement());
       return () => Promise.resolve();
     },
@@ -290,6 +294,9 @@ export function fakeRuntime(packages: {
       revision = "r2";
     },
     announce: () => push?.(replacement()),
+    subscriptions: () => subscriptions,
+    /** The runtime asks the client to read this session again from a new subscription. */
+    repair: () => repair?.(new Error("contribution subscription requires repair")),
     /** A package's settings changed and the runtime has not announced it to this client yet. */
     moveConfig: () => {
       configRevision = "c2";

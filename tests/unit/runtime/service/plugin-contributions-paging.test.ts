@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import {
@@ -6,6 +6,7 @@ import {
   parsePublicNotification,
   parsePublicRequest,
 } from "../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicResult } from "../../../../packages/protocol/src/public-session-methods.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import type { PluginCommandDispatcher } from "../../../../packages/runtime/src/plugins/dispatch.ts";
 import type {
@@ -114,13 +115,19 @@ const notice = (index: number, key: ContributionRecord["key"]): PresentationDeli
     },
   }) as unknown as PresentationDelivery;
 
+/** A runtime's contributions behind one connection, read by the real client over real frames. */
 function serve(
-  records: readonly ContributionRecord[],
+  initial: readonly ContributionRecord[],
   deliveries: readonly PresentationDelivery[],
 ) {
+  let records = initial;
   let changed = noop;
   const dispatcher = {
-    registry: { revision: "registry", subscribe: () => () => undefined, discover: () => records },
+    registry: {
+      revision: "registry",
+      subscribe: () => () => undefined,
+      discover: () => records,
+    },
     discover: () => records,
   } as unknown as PluginCommandDispatcher;
   const presentation = {
@@ -138,22 +145,44 @@ function serve(
     () => "config",
   );
   const sent: Uint8Array[] = [];
-  joiner.attach("connection", "attachment", identity, "profile", (frame) => {
+  const listeners = new Set<(frame: Uint8Array) => void>();
+  // `refuses` names a notification the connection fails to carry, as a full or closing socket does.
+  const link: { refuses?: string; tried: string[] } = { tried: [] };
+  const send = (frame: Uint8Array): boolean => {
+    const { method } = parsePublicNotification(frame, undefined, context);
+    link.tried.push(method);
+    if (method === link.refuses) return false;
     sent.push(frame);
+    for (const listener of listeners) listener(frame);
     return true;
-  });
+  };
+  joiner.attach("connection", "attachment", identity, "profile", send);
   const frames: number[] = [];
   const client = createPluginClient(
     {
       async sendFrame(frame) {
         const request = parsePublicRequest(frame, undefined, context);
-        if (request.method !== "client.contributions.snapshot") throw new Error("snapshot only");
+        if (request.method === "client.session.subscribe") {
+          joiner.attach("connection", request.params.attachmentId, identity, "profile", send);
+          return encodePublicResult(
+            request.method,
+            request.id,
+            joiner.subscribe("connection", request.params.attachmentId),
+          );
+        }
+        if (request.method === "client.session.unsubscribe")
+          return encodePublicResult(
+            request.method,
+            request.id,
+            joiner.unsubscribeConnection("connection", request.params.subscriptionId),
+          );
+        if (request.method !== "client.contributions.snapshot") throw new Error("unexpected call");
         const result = encodePublicResult(
           request.method,
           request.id,
           joiner.snapshot(
             "connection",
-            "attachment",
+            request.params.attachmentId,
             request.params.richKinds,
             request.params.page,
           ),
@@ -163,13 +192,33 @@ function serve(
         frames.push(result.byteLength);
         return result;
       },
-      onFrame: () => () => undefined,
+      onFrame(listener) {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
       async close() {},
     },
     portableContributionMode,
   );
-  return { joiner, client, sent, frames, changed: () => changed() };
+  const methods = () =>
+    sent.map((frame) => parsePublicNotification(frame, undefined, context).method);
+  return {
+    joiner,
+    client,
+    sent,
+    frames,
+    link,
+    methods,
+    changed: () => changed(),
+    replace: (next: readonly ContributionRecord[]) => {
+      records = next;
+      changed();
+    },
+  };
 }
+
+const big = (count: number, tag = "big") =>
+  Array.from({ length: count }, (_, index) => record(tag, index));
 
 it("reads every record and view of 18 plugins through frames that each fit the limit", async () => {
   const records = Array.from({ length: 18 }, (_unused, plugin) =>
@@ -194,20 +243,71 @@ it("reads every record and view of 18 plugins through frames that each fit the l
   expect(Math.max(...frames)).toBeLessThanOrEqual(portableContributionMode.limits.frameBytes);
 });
 
-it("sends a registry that fits one frame as a notification and a larger one as a repair", () => {
+// A paged registry used to be repaired here; a repaired client attaches anew, which itself moves the registry, so a paged registry was repaired about every 4 s, idle.
+it("sends a one-frame registry as a change and a paged one as stale, read again in full", async () => {
   const small = serve([record("one", 0)], [panel(0)]);
   small.joiner.subscribe("connection", "attachment");
   small.changed();
-  expect(parsePublicNotification(small.sent[0] as Uint8Array, undefined, context).method).toBe(
-    "runtime.contributions.changed",
+  expect(small.methods()).toEqual(["runtime.contributions.changed"]);
+
+  const large = serve(big(80), [panel(0)]);
+  const received: PublicResult<"client.contributions.snapshot">[] = [];
+  const errors: unknown[] = [];
+  const stop = await large.client.subscribeContributions(
+    { attachmentId: "live", identity, afterCursor: "0" },
+    (replacement) => received.push(replacement),
+    (error) => errors.push(error),
   );
-  const records = Array.from({ length: 80 }, (_, index) => record("big", index));
-  const large = serve(records, [panel(0)]);
-  large.joiner.subscribe("connection", "attachment");
-  large.changed();
-  expect(parsePublicNotification(large.sent[0] as Uint8Array, undefined, context).method).toBe(
-    "runtime.session.repair",
+  const grown = [...big(80), ...big(10, "late")];
+  large.replace(grown);
+  expect(large.methods()).toEqual(["runtime.contributions.stale"]);
+  await vi.waitFor(() => expect(received).toHaveLength(2));
+  const fresh = await large.client.contributionSnapshot("live");
+  const reread = received[1] as PublicResult<"client.contributions.snapshot">;
+  expect(reread.snapshot.records.map((item) => item.registrationId)).toEqual(
+    grown.map((item) => item.registrationId),
   );
+  expect({ ...reread.snapshot, cursor: null }).toEqual({ ...fresh.snapshot, cursor: null });
+  expect(errors).toEqual([]);
+  // Still subscribed: the next move is told too, and the subscription ends normally.
+  large.replace(big(81));
+  expect(large.methods()).toEqual(["runtime.contributions.stale", "runtime.contributions.stale"]);
+  await stop();
+  expect(large.joiner.unsubscribeConnection("connection", "unknown").status).toBe(
+    "already-unsubscribed",
+  );
+});
+
+it("tells a paged registry stale once per change, not again for the same registry or its read", async () => {
+  const { joiner, client, changed, methods, replace } = serve(big(80), [panel(0)]);
+  joiner.subscribe("connection", "attachment");
+  replace(big(81));
+  changed();
+  expect(methods()).toEqual(["runtime.contributions.stale"]);
+  await client.contributionSnapshot("attachment");
+  changed();
+  expect(methods()).toEqual(["runtime.contributions.stale"]);
+  replace(big(82));
+  expect(methods()).toEqual(["runtime.contributions.stale", "runtime.contributions.stale"]);
+});
+
+it("still repairs a subscription whose notice cannot be sent or encoded", () => {
+  const paged = serve(big(80), [panel(0)]);
+  paged.joiner.subscribe("connection", "attachment");
+  paged.link.refuses = "runtime.contributions.stale";
+  paged.replace(big(81));
+  expect(paged.link.tried).toEqual(["runtime.contributions.stale", "runtime.session.repair"]);
+
+  const one = serve([record("one", 0)], []);
+  one.joiner.subscribe("connection", "attachment");
+  const oversized = record("huge", 0);
+  one.replace([
+    {
+      ...oversized,
+      descriptor: { ...oversized.descriptor, description: "d".repeat(70000) },
+    } as ContributionRecord,
+  ]);
+  expect(one.methods()).toEqual(["runtime.session.repair"]);
 });
 
 it("serves an empty page past the end and refuses a later page before a first read", async () => {
@@ -220,8 +320,8 @@ it("serves an empty page past the end and refuses a later page before a first re
 // A client attaches anew for each session it shows and after each repair; a runtime that kept an
 // ended attachment held its whole plan (about 0.4 MB at 40 plugins) until the connection closed.
 it("frees an attachment's plan when its subscription ends, also after a repair", () => {
-  const records = Array.from({ length: 80 }, (_, index) => record("big", index));
-  const { joiner, sent, changed } = serve(records, [panel(0)]);
+  const { joiner, sent, replace, link } = serve(big(80), [panel(0)]);
+  link.refuses = "runtime.contributions.stale";
   // Every request attaches first, as the runtime's dispatch does.
   const attach = (attachmentId: string) =>
     joiner.attach("connection", attachmentId, identity, "profile", (frame) => {
@@ -246,7 +346,7 @@ it("frees an attachment's plan when its subscription ends, also after a repair",
 
   const repaired = joiner.subscribe("connection", "attachment");
   joiner.snapshot("connection", "attachment");
-  changed();
+  replace(big(81));
   expect(parsePublicNotification(sent.at(-1) as Uint8Array, undefined, context).method).toBe(
     "runtime.session.repair",
   );
@@ -264,11 +364,11 @@ it("frees an attachment's plan when its subscription ends, also after a repair",
 // The protocol lets a client subscribe the same attachment again after a repair; the ended
 // subscription's late unsubscribe must not free the attachment the new one now reads.
 it("keeps a resubscribed attachment when the repaired subscription unsubscribes late", () => {
-  const records = Array.from({ length: 80 }, (_, index) => record("big", index));
-  const { joiner, sent, changed } = serve(records, [panel(0)]);
+  const { joiner, sent, replace, link } = serve(big(80), [panel(0)]);
+  link.refuses = "runtime.contributions.stale";
   const ended = joiner.subscribe("connection", "attachment");
   joiner.snapshot("connection", "attachment");
-  changed();
+  replace(big(81));
   expect(parsePublicNotification(sent.at(-1) as Uint8Array, undefined, context).method).toBe(
     "runtime.session.repair",
   );
