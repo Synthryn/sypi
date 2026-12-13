@@ -48,7 +48,9 @@ describe("sypi --mode ndjson host tools", () => {
     await allowLookup(session);
     const call = await session.next({ type: "host_tool_call", toolName: "lookup" }, 30_000);
     expect(call["arguments"]).toEqual({ word: "ponytail" });
-    expect(call["toolCallId"]).toEqual(expect.any(String));
+    // The model's own id for the call (see toolCall in the harness), not the runtime's call id.
+    expect(call["toolCallId"]).toBe("call-lookup");
+    expect(call["id"]).not.toBe("call-lookup");
     // OMP's frames: a partial result keeps the call alive; the result nests `content` in `result`.
     session.input.send({
       type: "host_tool_update",

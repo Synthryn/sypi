@@ -16,6 +16,7 @@ export type HostToolFrame =
   | {
       readonly type: "call";
       readonly callId: string;
+      readonly toolCallId: string;
       readonly name: string;
       readonly arguments: ControlObject;
     }
@@ -100,9 +101,15 @@ export function hostToolControl(
       if (method === HOST_TOOLS_CANCEL) frame = { type: "cancel", callId };
       else if (method === HOST_TOOLS_CALL) {
         const name = text(params?.["name"]);
+        const toolCallId = text(params?.["toolCallId"]);
         const args = params?.["arguments"];
-        if (name !== undefined && typeof args === "object" && args !== null)
-          frame = { type: "call", callId, name, arguments: args as ControlObject };
+        if (
+          name !== undefined &&
+          toolCallId !== undefined &&
+          typeof args === "object" &&
+          args !== null
+        )
+          frame = { type: "call", callId, toolCallId, name, arguments: args as ControlObject };
       }
       if (frame !== undefined) for (const listener of listeners) listener(frame);
     },

@@ -186,7 +186,7 @@ With `headless.hostTools` on (it is off by default), the program driving `--mode
 | `host_tool_result` | `id` (the call's), `result`: `{ content }` (array), optional `isError` | Answers a `host_tool_call`                                                     |
 | `host_tool_update` | `id` (the call's), `partialResult`: `{ content }` (array)              | Keeps a slow call alive; its time limit restarts, to at most 10 minutes a call |
 
-You receive `host_tool_call` (`id`, `toolCallId`, `toolName`, `arguments`) when the model calls one, and `host_tool_cancel` (`id`, `targetId`: the call's `id`) when the call is stopped. These are the frames of oh-my-pi's RPC mode. Each call still asks first: an `approval_request` names the tool and waits for your `approval_answer`; `--allow` never answers it, it covers commands only. Only your own tools reach you this way: prompts of configured MCP servers stay with the session. The tools belong to this input stream: when it ends, every call still waiting fails at once and the tools are gone. Names of built-in tools are refused.
+You receive `host_tool_call` (`id`, `toolCallId` (the model's own id for the call), `toolName`, `arguments`) when the model calls one, and `host_tool_cancel` (`id`, `targetId`: the call's `id`) when the call is stopped. These are the frames of oh-my-pi's RPC mode. Each call still asks first: an `approval_request` names the tool and waits for your `approval_answer`; `--allow` never answers it, it covers commands only. Only your own tools reach you this way: prompts of configured MCP servers stay with the session. The tools belong to this input stream: when it ends, every call still waiting fails at once and the tools are gone. Names of built-in tools are refused.
 
 ### Events you receive
 

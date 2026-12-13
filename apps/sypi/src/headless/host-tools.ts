@@ -56,7 +56,7 @@ export function createHostTools(
       emit({
         type: "host_tool_call",
         id: frame.callId,
-        toolCallId: frame.callId, // the runtime does not pass the model's own call id on
+        toolCallId: frame.toolCallId,
         toolName: frame.name,
         arguments: frame.arguments,
       });
