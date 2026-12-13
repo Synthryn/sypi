@@ -132,8 +132,13 @@ it("a session records the folder of the window that first ran in it as its direc
   await withFolders(async ({ folders, window }) => {
     const b = await window("window-b", folders.b);
     await expect(b.run("read:f.txt")).resolves.toBe("completed");
-    const later = await window("window-later", folders.a);
+    const later = await window("window-later", folders.b);
     expect(later.opened).toMatchObject({ session: { cwd: folders.b } });
+    // A later window of the launch folder starts in a chat of its own, not in folder b's.
+    const launch = await window("window-a", folders.a);
+    expect((launch.opened["session"] as ControlObject)["id"]).not.toBe(
+      (later.opened["session"] as ControlObject)["id"],
+    );
   });
 }, 30_000);
 
@@ -194,30 +199,46 @@ it("a run queued in a window runs in that window's folder after the window close
   });
 }, 60_000);
 
-it("a run queued in another folder is not resumed in the launch folder after a restart", async () => {
+it("a run queued in another folder resumes in that folder after a restart", async () => {
   await withFolders(async (f) => {
     writeFileSync(join(f.folders.a, "g.txt"), "g of folder a\n");
+    writeFileSync(join(f.folders.b, "g.txt"), "g of folder b\n");
     await f.window("folder-a", f.folders.a);
     const b = await f.window("folder-b", f.folders.b);
     const model = gate<void>();
     f.model.until = model.promise;
-    await b.submit("read:f.txt");
+    await b.submit("wait");
     await vi.waitFor(() => expect(f.model.asked).toBe(1));
     await b.submit("read:g.txt");
+    // The first run is stopped while it waits, so the queued one is left waiting with nothing half
+    // done before it; the stopped message names no file, so the resumed one reads only g.txt.
+    const { status: _status, ...running } = (await b.rpc("client.runtime.open"))[
+      "activeStop"
+    ] as ControlObject;
+    await b.rpc("client.session.stop", running);
     model.resolve();
     f.model.until = undefined;
+    await vi.waitFor(async () => {
+      const rows = (await b.rpc("client.queue.snapshot"))["rows"] as ControlObject[];
+      expect(rows.find((row) => row["text"] === "wait")).toMatchObject({
+        state: "cancelled",
+      });
+    });
     await f.restart(f.folders.a);
     const a = await f.window("folder-a-again", f.folders.a);
+    // The resumed run asks for its read in folder b, where a window answers it.
+    await f.window("folder-b-again", f.folders.b);
     const rows = (await a.rpc("client.queue.snapshot"))["rows"] as ControlObject[];
     const waiting = rows.find((row) => row["text"] === "read:g.txt");
     expect(waiting).toMatchObject({ state: "suspended" });
-    await expect(
-      a.rpc("client.queue.resume", {
-        scope: waiting?.["scope"] ?? null,
-        expectedVersion: waiting?.["version"] ?? null,
-      }),
-    ).rejects.toThrow("frozen selection could not be revalidated");
-    expect(f.model.asked).toBe(1);
+    await a.rpc("client.queue.resume", {
+      scope: waiting?.["scope"] ?? null,
+      expectedVersion: waiting?.["version"] ?? null,
+    });
+    await vi.waitFor(() => expect(f.results.join("")).toContain("g of folder b"), {
+      timeout: 15_000,
+    });
+    expect(f.results.join("")).not.toContain("g of folder a");
   });
 }, 60_000);
 
@@ -253,10 +274,9 @@ it("a new chat in another folder shows that folder before its first run", async 
   });
 }, 30_000);
 
-it("a message wakes a session in the folder its first run worked in, while a window of another folder also shows it", async () => {
+it("a message from the launch folder wakes a session in the folder its first run worked in", async () => {
   await withFolders(async ({ folders, asked, window }) => {
     const a = await window("window-a", folders.a);
-    const c = await window("window-c", folders.a);
     const b = await window("window-b", folders.b);
     const profileId = (a.opened["profile"] as ControlObject)["id"];
     const created = (await b.rpc("client.session.create", { profileId }))[
@@ -264,7 +284,10 @@ it("a message wakes a session in the folder its first run worked in, while a win
     ] as ControlObject;
     Object.assign(b.opened, await b.rpc("client.runtime.open"));
     await expect(b.run("read:f.txt")).resolves.toBe("completed");
-    await c.rpc("client.session.open", { sessionId: created["id"] });
+    // A window of the launch folder cannot show the session, so the message cannot reach it there.
+    await expect(a.rpc("client.session.open", { sessionId: created["id"] })).rejects.toThrow(
+      `That chat works in ${folders.b}.`,
+    );
     await a.rpc("client.runtime.policy.set", {
       resumeJitterSeconds: 15,
       redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
@@ -279,5 +302,9 @@ it("a message wakes a session in the folder its first run worked in, while a win
         timeout: 10_000,
       },
     );
+    // The woken session's transcript events reach folder b's window, never the launch folder's.
+    const woken = new RegExp(String.raw`^\{"frame":.*sessionId\\*":\\*"${created["id"] as string}`);
+    expect(b.notices.some((notice) => woken.test(notice))).toBe(true);
+    expect(a.notices.some((notice) => woken.test(notice))).toBe(false);
   });
 }, 30_000);
