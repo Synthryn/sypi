@@ -1420,6 +1420,31 @@ is not the open profile`) and runs when it is. The invoke names the wake's own p
 - The scheduler package (`/schedule`, `plugins/scheduler`) is the user: it publishes `wake:<time>:schedule` with the text
   `fire`, and `/schedule fire` runs what is due.
 
+### Keep the host alive (`host.keepAlive`)
+
+A plugin's host process is stopped after `plugins.idleStopMinutes` of idleness (default in Settings; 0 never stops it)
+and started again on its next use. Whatever the plugin kept only in memory is lost when that happens, and anything it
+left running (a detached child, a listening server) is cut off. A plugin that cannot lose either keeps its host up with
+a hold:
+
+```ts
+import { keepAlive } from "sypi/sdk/host";
+
+const hold = await keepAlive(request, instanceId, "relay listening"); // reason: 1 to 128 characters
+// ... serve until done ...
+await hold.release();
+```
+
+The wire form is the host request `host.keepAlive {instanceId, reason}` answering `{instanceId, holdId}`, and
+`host.keepAlive.release {instanceId, holdId}`. Both work without negotiating any feature beyond the base one.
+
+- While any hold is open the host does not stop for idleness; once the last one is released it stops after the next
+  idle window.
+- Releasing twice, or releasing an id the host does not know, succeeds and changes nothing.
+- A hold belongs to one running host process. If that process exits, crashes or is restarted, its holds are gone and the
+  new process starts with none; releasing an old hold later does not touch the new process's holds.
+- At most 16 holds are open at once; more are refused as `limit-exceeded`.
+
 ### Secrets (`secret.read`)
 
 A manifest `secretSettings: [{id, label, keyed}]` declares secrets. The person enters them in
