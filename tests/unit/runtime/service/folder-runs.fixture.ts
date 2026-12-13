@@ -216,7 +216,11 @@ export async function withFolders(
       });
     let application = await start(folders.a, commandGrants);
     let connections: PrivateLocalConnection[] = [];
+    // A body can end as soon as an approval is asked, before its answer is back.
+    const answering = new Set<Promise<void>>();
     const stop = async () => {
+      await Promise.all(answering);
+      answering.clear();
       await Promise.all(connections.map(async (connection) => connection.close()));
       connections = [];
       await application.close();
@@ -245,7 +249,7 @@ export async function withFolders(
           // Every window hears each approval; the first to hear it answers.
           if (!asked.has(approval.approvalId)) {
             asked.set(approval.approvalId, approval.resourcePath);
-            if (keep.hold === undefined) void answerFile(peer, approval, keep.scope);
+            if (keep.hold === undefined) answering.add(answerFile(peer, approval, keep.scope));
           }
         }
         if (
