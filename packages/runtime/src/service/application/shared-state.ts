@@ -161,8 +161,7 @@ export function installSharedState(ctx: RuntimeContext): void {
     for (const active of activeTurns.values()) pauseSession(active.identity, "blocked");
   };
   ctx.pauseAllSessions = pauseAllSessions;
-  ctx.queueMode = "fifo";
-  ctx.queueController = null;
+  ctx.queuePolicies = new Map();
   ctx.queueBusy = false;
   const continueAfterStop = new Set<string>();
   ctx.continueAfterStop = continueAfterStop;

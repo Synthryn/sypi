@@ -51,6 +51,7 @@ import type { McpSettingsStore } from "../../mcp/settings.ts";
 import type { McpBudget, McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
 import type { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
+import type { QueuePolicy, WholeQueue } from "./queue-folders.ts";
 import type { RpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
 import type { ProfileAdmissionSnapshot } from "../../profiles/drafts/types.ts";
@@ -261,8 +262,8 @@ export interface RuntimeContext {
   >;
   pauseSession: (identity: EventHistoryIdentity, reason: "stopped" | "blocked") => void;
   pauseAllSessions: () => void;
-  queueMode: "fifo" | "single-controller";
-  queueController: string | null;
+  /** Each folder's enqueue policy; a folder without one runs first come, first served. */
+  queuePolicies: Map<string, QueuePolicy>;
   queueBusy: boolean;
   continueAfterStop: Set<string>;
   arbitration: Promise<void>;
@@ -383,14 +384,11 @@ export interface RuntimeContext {
       receipt?: JournalApprovalReceipt;
     }
   >;
-  queueReplay: { cursor: string; snapshot: NonNullable<PrivateRuntimeSnapshot["queue"]> }[];
+  queueReplay: { cursor: string; snapshot: WholeQueue }[];
   serializeQueue: <T>(operation: () => Promise<T>) => Promise<T>;
   queueSnapshot: (connectionId: string) => NonNullable<PrivateRuntimeSnapshot["queue"]>;
   /** A queue change as the window on `connectionId` may see it. */
-  queueFrame: (
-    snapshot: NonNullable<PrivateRuntimeSnapshot["queue"]>,
-    connectionId: string,
-  ) => Uint8Array;
+  queueFrame: (snapshot: WholeQueue, connectionId: string) => Uint8Array;
   fanout: (frame: Uint8Array) => boolean;
   publishQueue: () => void;
   trustedSelection: (

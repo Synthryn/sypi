@@ -32,6 +32,7 @@ import { recordSessionCwd } from "../session-home.ts";
 import { withSessionModel } from "../../../sessions/session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { ownersOf, type FolderOwners } from "../folder-owners.ts";
+import { queuePolicyOf } from "../queue-folders.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleSessionRunRequest(
@@ -162,9 +163,10 @@ export async function handleSessionRunRequest(
             : undefined;
         // Work runs in the window's folder; a package's delegated work stays in the launch folder
         // until packages are hosted per folder.
+        const workspace = ctx.windowOf(connectionId).workspace || ctx.launchWorkspace;
         let folder: FolderOwners;
         try {
-          folder = await ownersOf(ctx, ctx.windowOf(connectionId).workspace || ctx.launchWorkspace);
+          folder = await ownersOf(ctx, workspace);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           return rpcError(call, -32012, `${reason}. Request was not admitted`);
@@ -174,7 +176,8 @@ export async function handleSessionRunRequest(
         const approvalSettingsForRequest =
           delegation?.approvalSettings ?? commandApprovalOptionsFor(current.profile.id);
         if (!prior) {
-          if (ctx.queueMode === "single-controller" && ctx.queueController !== trusted.clientId)
+          const policy = queuePolicyOf(ctx, workspace.identity);
+          if (policy.mode === "single-controller" && policy.controller !== trusted.clientId)
             return rpcError(call, -32006, "only the selected queue controller may enqueue");
           if (
             current.projection.submissions.filter((entry) => entry.terminal === null).length >=

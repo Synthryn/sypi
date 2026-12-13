@@ -82,6 +82,26 @@ export function ownersOfAdmitted(
 }
 
 /**
+ * The folder whose windows see a queued run: the one it was admitted in while that path still leads
+ * there. One admitted before folders were recorded, or whose folder was since moved, removed or
+ * relinked, shows in the launch folder, which can remove it; resuming it is still refused.
+ */
+export function admittedFolder(
+  ctx: RuntimeContext,
+  frozen: { readonly execution?: unknown } | undefined,
+): string {
+  const execution = frozen?.execution as FrozenFileSelection | undefined;
+  return execution?.workspaceIdentity && frozenFolderResolves(execution)
+    ? execution.workspaceIdentity
+    : ctx.launchWorkspace.identity;
+}
+
+/** Whether the run's recorded folder path still leads to the folder it was admitted in. */
+function frozenFolderResolves(execution: FrozenFileSelection): boolean {
+  return folderIdentity(execution.workspaceRoot) === execution.workspaceIdentity;
+}
+
+/**
  * The owners a queued run resumes with: those of the folder it was admitted in, opened again after a
  * restart, or undefined once that folder was moved, removed or relinked. A run admitted before
  * folders were recorded resumes in the launch folder.
@@ -94,7 +114,7 @@ export function ownersToResume(
   const identity = execution?.workspaceIdentity;
   if (!execution || !identity || identity === ctx.launchWorkspace.identity)
     return ownersOf(ctx, ctx.launchWorkspace);
-  if (folderIdentity(execution.workspaceRoot) !== identity) return undefined;
+  if (!frozenFolderResolves(execution)) return undefined;
   let workspace = ctx.workspaces.get(identity);
   if (workspace === undefined) {
     workspace = workspaceContext(execution.workspaceRoot, identity);

@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
@@ -184,5 +184,38 @@ it("a run queued in another folder is refused after a restart once that path lea
     ).rejects.toThrow("frozen workspace is unavailable");
     expect(f.model.asked).toBe(asked);
     expect(f.results.join("")).not.toContain("g of folder");
+  });
+}, 60_000);
+
+it("a run queued in a folder since removed shows in the launch folder, which can only remove it", async () => {
+  await withFolders(async (f) => {
+    const b = await f.window("folder-b", f.folders.b);
+    const model = gate<void>();
+    f.model.until = model.promise;
+    await b.submit("read:f.txt");
+    await vi.waitFor(() => expect(f.model.asked).toBe(1));
+    await b.submit("read:g.txt");
+    model.resolve();
+    f.model.until = undefined;
+    await f.restart(f.folders.a);
+    rmSync(f.folders.b, { recursive: true });
+    const a = await f.window("folder-a", f.folders.a);
+    const held = async () =>
+      ((await a.rpc("client.queue.snapshot"))["rows"] as ControlObject[]).find(
+        (row) => row["text"] === "read:g.txt",
+      );
+    const waiting = await held();
+    expect(waiting).toMatchObject({ state: "suspended" });
+    const asked = f.model.asked;
+    const scope = {
+      scope: waiting?.["scope"] ?? null,
+      expectedVersion: waiting?.["version"] ?? null,
+    };
+    await expect(a.rpc("client.queue.resume", scope)).rejects.toThrow(
+      "frozen workspace is unavailable",
+    );
+    await a.rpc("client.queue.remove", scope);
+    expect(await held()).toMatchObject({ state: "removed" });
+    expect(f.model.asked).toBe(asked);
   });
 }, 60_000);

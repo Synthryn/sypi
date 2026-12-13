@@ -22,6 +22,8 @@ import { isRecord, controlValue, digest, asJsonFrame, notify } from "./rpc-frame
 import { admitForSession, initialSession, pauseKey, appendEvent } from "./session-state.ts";
 import { childProgress } from "./child-progress.ts";
 import { childInWindow } from "./child-scope.ts";
+import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
+import { admittedFolder } from "./folder-owners.ts";
 import type { RuntimeContext } from "./context.ts";
 
 type QueueSnapshot = NonNullable<PrivateRuntimeSnapshot["queue"]>;
@@ -69,7 +71,7 @@ export function installQueue(ctx: RuntimeContext): void {
     }
   >(() => ctx.updateIdle());
   ctx.approvalRecords = approvalRecords;
-  const queueReplay: { cursor: string; snapshot: QueueSnapshot }[] = [];
+  const queueReplay: { cursor: string; snapshot: WholeQueue }[] = [];
   ctx.queueReplay = queueReplay;
   function serializeQueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = ctx.arbitration.then(async () => {
@@ -87,11 +89,15 @@ export function installQueue(ctx: RuntimeContext): void {
     );
     return result;
   }
-  /** The queue as the window on `connectionId` sees it: only subagents its session started. */
+  /**
+   * The queue as the window on `connectionId` sees it: its folder's messages, holds, approvals and
+   * policy, and only subagents its session started.
+   */
   function queueSnapshot(connectionId: string): QueueSnapshot {
     return queueFor(wholeQueue(), connectionId);
   }
-  function queueFor(snapshot: QueueSnapshot, connectionId: string): QueueSnapshot {
+  function queueFor(whole: WholeQueue, connectionId: string): QueueSnapshot {
+    const snapshot = folderPart(whole, ctx.workspaceOf(connectionId).identity);
     if (snapshot.children === undefined) return snapshot;
     return {
       ...snapshot,
@@ -101,27 +107,49 @@ export function installQueue(ctx: RuntimeContext): void {
       }),
     };
   }
-  function queueFrame(snapshot: QueueSnapshot, connectionId: string): Uint8Array {
+  function queueFrame(snapshot: WholeQueue, connectionId: string): Uint8Array {
     return encodeRpcNotification(
       "runtime.queue.changed",
       controlValue(queueFor(snapshot, connectionId)) as ControlObject,
     );
   }
-  function wholeQueue(): QueueSnapshot {
+  function wholeQueue(): WholeQueue {
     const receipts = [...ctx.visibleQueue.values(), ...ctx.recentTerminal.values()].toSorted(
       (a, b) => (BigInt(a.admissionSequence) < BigInt(b.admissionSequence) ? -1 : 1),
     );
+    const pausedSessions = [...ctx.queuePauses.values()].map((pause) => pause.identity);
+    const approvals = [...committedApprovals.values()];
+    const waitingApprovals = [...approvalRecords].flatMap(([approvalId, entry]) =>
+      entry.receipt ? [] : [{ approvalId, target: entry.target, identity: entry.scope.identity }],
+    );
+    const sessionFolders = new Map<string, string>();
+    for (const { sessionId } of [
+      ...pausedSessions,
+      ...approvals.map((approval) => approval.scope.identity),
+      ...waitingApprovals.map((waiting) => waiting.identity),
+    ])
+      if (!sessionFolders.has(sessionId))
+        sessionFolders.set(sessionId, sessionFolder(ctx, sessionId));
+    return {
+      rowFolders: receipts.map((receipt) => admittedFolder(ctx, receipt.enqueue.frozenSelection)),
+      sessionFolders,
+      policies: new Map(ctx.queuePolicies),
+      snapshot: wholeSnapshot(receipts, pausedSessions, approvals, waitingApprovals),
+    };
+  }
+  function wholeSnapshot(
+    receipts: readonly JournalQueueReceipt[],
+    pausedSessions: WholeQueue["snapshot"]["pausedSessions"],
+    approvals: WholeQueue["snapshot"]["approvals"],
+    waitingApprovals: WholeQueue["snapshot"]["waitingApprovals"],
+  ): WholeQueue["snapshot"] {
     return {
       epoch: ctx.queueEpoch,
       cursor: ctx.queueCursor.toString(),
       providerCapacity: 1,
-      pausedSessions: [...ctx.queuePauses.values()].map((pause) => pause.identity),
-      mode: ctx.queueMode,
-      approvals: [...committedApprovals.values()],
-      waitingApprovals: [...approvalRecords].flatMap(([approvalId, entry]) =>
-        entry.receipt ? [] : [{ approvalId, target: entry.target, identity: entry.scope.identity }],
-      ),
-      controller: ctx.queueController,
+      pausedSessions,
+      approvals,
+      waitingApprovals,
       children: [...ctx.childSnapshots.values()].map((snapshot) => {
         const { child, parent, role, lifecycle, outcome, retirement, result, handoffs, served } =
           snapshot;
@@ -158,6 +186,14 @@ export function installQueue(ctx: RuntimeContext): void {
     let sent = false;
     const notice = parseRpcEnvelope(frame);
     const about = noticeSession(notice);
+    // A session snapshot carries the queue its origin window sees; each window gets its own folder's.
+    const whole =
+      notice.kind === "notification" &&
+      isRecord(notice.params) &&
+      isRecord(notice.params["snapshot"]) &&
+      isRecord(notice.params["snapshot"]["queue"])
+        ? wholeQueue()
+        : undefined;
     for (const [connectionId, send] of ctx.savedNoticeChannels) {
       // A session's own stream goes only to windows showing it; connections without a window see all.
       const shows = ctx.windows.get(connectionId)?.session.identity.sessionId;
@@ -179,6 +215,7 @@ export function installQueue(ctx: RuntimeContext): void {
                 ...notice.params,
                 snapshot: {
                   ...retained,
+                  ...(whole === undefined ? {} : { queue: queueFor(whole, connectionId) }),
                   ...(ctx.profileCatalog.loadProfile(profile["id"])?.status === "available"
                     ? { selectionRevision: selectionToken(profile["id"], connectionId) }
                     : {}),

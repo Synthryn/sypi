@@ -226,12 +226,14 @@ it("a run queued in another folder resumes in that folder after a restart", asyn
     });
     await f.restart(f.folders.a);
     const a = await f.window("folder-a-again", f.folders.a);
-    // The resumed run asks for its read in folder b, where a window answers it.
-    await f.window("folder-b-again", f.folders.b);
-    const rows = (await a.rpc("client.queue.snapshot"))["rows"] as ControlObject[];
+    // The held run shows, and resumes, only in folder b's window, where its read is answered.
+    const again = await f.window("folder-b-again", f.folders.b);
+    const inA = (await a.rpc("client.queue.snapshot"))["rows"] as ControlObject[];
+    expect(inA.map((row) => row["text"])).not.toContain("read:g.txt");
+    const rows = (await again.rpc("client.queue.snapshot"))["rows"] as ControlObject[];
     const waiting = rows.find((row) => row["text"] === "read:g.txt");
     expect(waiting).toMatchObject({ state: "suspended" });
-    await a.rpc("client.queue.resume", {
+    await again.rpc("client.queue.resume", {
       scope: waiting?.["scope"] ?? null,
       expectedVersion: waiting?.["version"] ?? null,
     });

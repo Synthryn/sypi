@@ -71,12 +71,16 @@ export interface Fixture {
 // Every message asks to read the path it names after "read:", to create the file it names after
 // "write:", to call its first MCP tool on "call:mcp", to replace a folder's f.txt it names after "edit:", to search the folder for the word it names after "find:", to message the session it names after "send:", or to run a command that leaves the marker it names after "run:", then ends once a
 // result came back. A message that only attaches files ends at once.
+const API_KEY = "synthetic-folder-key";
+
 function model(body: string, results: string[]): Response {
   const request = JSON.parse(body) as {
     messages: { content: unknown }[];
     tools?: { name: string }[];
   };
   const last = JSON.stringify(request.messages.at(-1)?.content ?? "");
+  // The runtime cannot tell what else a reply that repeats the key gave away, so it holds the session.
+  if (last.includes("echo:key")) return reply({ type: "text", text: `key ${API_KEY}` });
   if (last.includes("tool_result") || last.includes("attach:")) {
     results.push(last);
     return reply({ type: "text", text: "Done." });
@@ -196,7 +200,7 @@ export async function withFolders(
         return model(init?.body as string, results);
       },
     };
-    const selection = { accountId: "folder-account", apiKey: "synthetic-key", model: "synthetic" };
+    const selection = { accountId: "folder-account", apiKey: API_KEY, model: "synthetic" };
     const provider: PrivateRuntimeProvider =
       agent === undefined
         ? {

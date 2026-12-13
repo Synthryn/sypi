@@ -24,7 +24,8 @@ import { EffectRefusal } from "../../../plugins/effects.ts";
 import { queueRow } from "../queue.ts";
 import { providerBindingIdentity, providerBindingFor } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
-import { ownersToResume } from "../folder-owners.ts";
+import { admittedFolder, ownersToResume } from "../folder-owners.ts";
+import { sessionFolder } from "../queue-folders.ts";
 import { windowChild } from "../child-scope.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -195,9 +196,10 @@ export async function handleQueueRequest(
         return rpcError(call, -32602, "invalid queue policy");
       const mode = params["mode"];
       const controller = params["controller"];
+      const folder = ctx.workspaceOf(connectionId).identity;
       return serializeQueue(async () => {
-        ctx.queueMode = mode;
-        ctx.queueController = typeof controller === "string" ? controller : null;
+        if (typeof controller === "string") ctx.queuePolicies.set(folder, { mode, controller });
+        else ctx.queuePolicies.delete(folder);
         publishQueue();
         return response(call, queueSnapshot(connectionId));
       });
@@ -208,8 +210,11 @@ export async function handleQueueRequest(
       const target = params["identity"];
       if (target !== undefined && !isHistoryIdentity(target))
         return rpcError(call, -32602, "invalid session identity");
+      // A window continues only its own folder's sessions; another folder's reads as unknown.
+      const folder = ctx.workspaceOf(connectionId).identity;
       const held = (identity: EventHistoryIdentity) =>
-        target === undefined || pauseKey(identity) === pauseKey(target);
+        (target === undefined || pauseKey(identity) === pauseKey(target)) &&
+        sessionFolder(ctx, identity.sessionId) === folder;
       return serializeQueue(async () => {
         if (
           [...activeTurns.values()].some(
@@ -251,12 +256,15 @@ export async function handleQueueRequest(
         submissionId: target["submissionId"],
       };
       const resume = call.method === "client.queue.resume";
+      const folder = ctx.workspaceOf(connectionId).identity;
       return serializeQueue(async () => {
+        // Another folder's message reads as one the queue no longer has.
         const entry = [...queue.values()].find(
           ({ receipt }) =>
             sameHistoryIdentity(receipt.scope.identity, scope.identity) &&
             receipt.scope.clientId === scope.clientId &&
-            receipt.scope.submissionId === scope.submissionId,
+            receipt.scope.submissionId === scope.submissionId &&
+            admittedFolder(ctx, receipt.enqueue.frozenSelection) === folder,
         );
         if (
           !entry ||
