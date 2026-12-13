@@ -39,7 +39,7 @@ import { CLIENT_ID } from "./runtime-state.ts";
 import { providerBindingFor } from "./provider-binding.ts";
 import type { PrivateRuntimeProvider } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
-import { folderShowing } from "./folder-owners.ts";
+import { folderShowing, shownSessionOf } from "./folder-owners.ts";
 import { backgroundModelPorts } from "./background-model.ts";
 import { sessionReadPorts } from "./plugin-session-reads.ts";
 
@@ -317,11 +317,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
       redact: (text: string) => ctx.redactor.text("transcript", text),
       loopbackDevelopment: ctx.options.channelLoopbackDevelopment ?? false,
       deliver: async (input: ChannelDelivery, started) => {
-        // A window's chat of the routed profile, in whichever folder it works; the launch chat only
-        // when no window shows one. `seed` stays in the launch folder, so it must not win.
-        const current = [...[...ctx.windows.values()].map((w) => w.session), ctx.seed].find(
-          (shown) => shown.profile.id === input.instance.profileId,
-        );
+        const current = shownSessionOf(ctx, input.instance.profileId);
         if (!current) return undefined;
         const clientId = CLIENT_ID;
         const submissionId = randomUUID();

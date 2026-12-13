@@ -66,6 +66,17 @@ it("a window opening another folder returns to that folder's chat, though a newe
   });
 }, 30_000);
 
+it("a window's profile editor gives it a send token for its own chat, though a launch-folder window entered one later", async () => {
+  await withFolders(async ({ folders, window }) => {
+    const b = await window("window-b", folders.b);
+    const a = await window("window-a", folders.a);
+    expect(profileOf(a.opened)).toBe(profileOf(b.opened));
+    const view = await b.rpc("client.profile.open", { profileId: profileOf(b.opened) });
+    Object.assign(b.opened, { selectionRevision: view["selectionRevision"] });
+    await expect(b.run("read:f.txt")).resolves.toBe("completed");
+  });
+}, 30_000);
+
 it("a chat made in another folder belongs to it after a restart, though nothing ran in it", async () => {
   await withFolders(async ({ folders, window, restart }) => {
     const b = await window("window-b", folders.b);

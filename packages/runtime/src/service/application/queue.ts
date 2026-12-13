@@ -238,7 +238,9 @@ export function installQueue(ctx: RuntimeContext): void {
     };
   }
   function selectionToken(profileId: string, connectionId: string): string {
-    let current = ctx.sessionOfProfile(profileId);
+    // The asking window's own chat, so its token names the chat it submits in.
+    const own = ctx.windows.get(connectionId)?.session;
+    let current = own?.profile.id === profileId ? own : ctx.sessionOfProfile(profileId);
     if (!current) {
       const profile = ctx.profileCatalog.loadProfile(profileId);
       if (profile?.status !== "available") throw new Error("selection profile unavailable");

@@ -116,6 +116,28 @@ export function folderShowing(ctx: RuntimeContext, session: SessionContext): Wor
   return ctx.launchWorkspace;
 }
 
+/**
+ * The chat a window shows in `profileId`, in whichever folder it works; when several windows do,
+ * the one that entered its chat last. `seed` stays in the launch folder, so it serves only when no
+ * window shows the profile.
+ */
+export function shownSessionOf<Session extends { readonly profile: { readonly id: string } }>(
+  ctx: {
+    readonly windows: ReadonlyMap<
+      string,
+      { readonly session: Session; readonly generation: number }
+    >;
+    readonly seed: Session;
+  },
+  profileId: string,
+): Session | undefined {
+  let newest: { readonly session: Session; readonly generation: number } | undefined;
+  for (const window of ctx.windows.values())
+    if (window.session.profile.id === profileId && window.generation > (newest?.generation ?? -1))
+      newest = window;
+  return newest?.session ?? (ctx.seed.profile.id === profileId ? ctx.seed : undefined);
+}
+
 /** Where a folder's configured command sources are recorded. */
 export function legacyProfileIdOf(identity: string): string {
   return `legacy-command:${digest(identity)}`;

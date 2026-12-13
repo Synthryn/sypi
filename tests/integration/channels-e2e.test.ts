@@ -257,6 +257,8 @@ it("a channel message for a session that works in another folder runs its turn i
     const result = JSON.stringify(j.bodies[1]?.["messages"]);
     expect(result).toContain("folder b");
     expect(result).not.toContain("launch folder");
+    // The remote answer's line in the Jobs tray is in that chat too, not in the launch chat.
+    expect(JSON.stringify(await j.peer.openWorkspace())).toContain("chat: approved once (U1)");
   } finally {
     await j.close();
   }

@@ -19,6 +19,7 @@ import { controlValue } from "./rpc-frames.ts";
 import type { Admitted } from "./queued-execution.ts";
 import { classifyUsageRequest } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { shownSessionOf } from "./folder-owners.ts";
 
 export class SavedPluginReconciliationError extends Error {
   constructor(cause: unknown) {
@@ -232,8 +233,10 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     }
   }
   function sessionOfProfile(profileId: string): SessionContext | undefined {
-    for (const shown of ctx.shownSessions()) if (shown.profile.id === profileId) return shown;
-    return [...ctx.sessions.values()].findLast((current) => current.profile.id === profileId);
+    return (
+      shownSessionOf(ctx, profileId) ??
+      [...ctx.sessions.values()].findLast((current) => current.profile.id === profileId)
+    );
   }
   function rememberSession(current: SessionContext): void {
     ctx.sessions.set(current.identity.sessionId, current);
