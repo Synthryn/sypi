@@ -6,6 +6,7 @@ import {
   bindCompactionHost,
   preflightCompaction,
   type CompactionOffer,
+  type ContextBlockedError,
   type ContextReadback,
 } from "../../../../packages/runtime/src/context/compaction.ts";
 import { captureProviderRequestContext } from "../../../../packages/runtime/src/context/request-context.ts";
@@ -254,4 +255,96 @@ it("a summary over a snapcompact embeds a bounded newest tail of a huge stored s
   expect(prompts[1]).toContain("older history cut");
   expect(prompts[1]).not.toContain("OLDEST-MARK");
   expect(prompts[1]?.length).toBeLessThan(40_000);
+});
+
+/** A preflight that compacts but reduces nothing, so it ends in `insufficient-reduction`; returns the thrown error. */
+const insufficient = async (
+  ctx: Parameters<Parameters<typeof withCheckpoint>[2]>[1],
+  overflow: boolean,
+) => {
+  const body = { input: [{ role: "user", content: "x".repeat(150_000) }] };
+  return preflightCompaction({
+    journal: ctx.journal,
+    admitted: ctx.admitted,
+    cut: ctx.cut,
+    provider: "responses",
+    model: "m",
+    body,
+    ...(overflow ? { overflow: true } : {}),
+    outputReserve: 0,
+    summarize: async () => ({ text: "SUMMARY", completed: true }),
+    project: async () => body,
+    rebuild: async () => body,
+  }).then(
+    () => undefined,
+    (error: unknown) => error as ContextBlockedError,
+  );
+};
+
+const answered = (choice: "once" | "decline" | "settings") =>
+  withCheckpoint(
+    framesText([frame], "1", SOURCE),
+    true,
+    async (_fields, ctx) => {
+      bindCompactionHost(ctx.journal, {
+        limits: () => ({
+          contextWindow: 20_000,
+          maxInputTokens: null,
+          maxOutputTokens: null,
+          source: "unknown",
+        }),
+        readsImages: () => true,
+        publish: () => undefined,
+        decide: async () => choice,
+      });
+      answer = await insufficient(ctx, false);
+    },
+    { contextWindow: 20_000 },
+  );
+let answer: ContextBlockedError | undefined;
+
+it("an insufficient reduction after the person answered once carries the plan", async () => {
+  await answered("once");
+  expect(answer).toMatchObject({ message: "insufficient-reduction" });
+  expect(answer?.consentedPlan?.method).toBeDefined();
+});
+
+it.each(["decline", "settings"] as const)(
+  "after the person answered %s no plan is carried",
+  async (choice) => {
+    await answered(choice);
+    expect(answer).toBeDefined();
+    expect(answer?.message).not.toBe("insufficient-reduction");
+    expect(answer?.consentedPlan).toBeUndefined();
+  },
+);
+
+it("an insufficient reduction that needed no consent carries no plan", async () => {
+  await withCheckpoint(
+    framesText([frame], "1", SOURCE),
+    true,
+    async (_fields, ctx) => {
+      let asked = 0;
+      // Automatic compaction asks only for an estimated overflow; the provider's refusal is a known one.
+      (ctx.admitted.admission.profile.profile.sections["context"] as { values: object }).values = {
+        compaction: "auto",
+      };
+      bindCompactionHost(ctx.journal, {
+        limits: () => ({
+          contextWindow: 20_000,
+          maxInputTokens: null,
+          maxOutputTokens: null,
+          source: "unknown",
+        }),
+        readsImages: () => true,
+        publish: () => undefined,
+        decide: async () => (asked++, "once"),
+      });
+      const error = await insufficient(ctx, true);
+      expect(error).toMatchObject({ message: "insufficient-reduction" });
+      expect(asked).toBe(0);
+      expect(error?.consentedPlan).toBeUndefined();
+    },
+    { contextWindow: 20_000 },
+  );
 });
