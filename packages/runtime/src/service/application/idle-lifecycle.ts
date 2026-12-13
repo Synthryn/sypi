@@ -166,6 +166,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
   ctx.connectionAuthenticated = connectionAuthenticated;
   const connectionClosed = (connectionId: string, principal: PrivateLocalPrincipal | undefined) => {
     ctx.cancelMcpConnectionRequests(connectionId);
+    ctx.hostTools.connectionClosed(connectionId);
     attachedClients.delete(connectionId);
     const controlled = controllingUsers.delete(connectionId);
     updateIdle();

@@ -1,4 +1,5 @@
 import { configureRunTools, inFlightKey, RunTools, runToolsFor } from "../../agent/run-tools.ts";
+import { HostToolRegistry } from "../../host-tools/registry.ts";
 import { TodoStore, todoSessionKey } from "../../tools/todo.ts";
 import { createOriginalStore, isExpiredOriginal } from "../../artifacts/originals.ts";
 import { interleaveRounds } from "../round-entries.ts";
@@ -52,6 +53,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       : { heartbeatMs: ctx.options.toolHeartbeatMs }),
   });
   ctx.runTools = runTools;
+  ctx.hostTools = new HostToolRegistry((connectionId) => ctx.savedNoticeChannels.get(connectionId));
   configureRunTools(ctx.journal, runTools);
   runTools.onContinued = ({ scope, profileId, ordinal, source, reason }) => {
     try {

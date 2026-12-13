@@ -1,0 +1,43 @@
+import type { ControlObject, ControlValue } from "./session-contract.ts";
+
+/** Client to runtime: replaces the tools this connection offers the model. */
+export const HOST_TOOLS_SET = "client.hosttools.set";
+/** Client to runtime: the final answer to a call the model made. */
+export const HOST_TOOLS_RESULT = "client.hosttools.result";
+/** Client to runtime: progress on a call; it keeps the call's deadline from running out. */
+export const HOST_TOOLS_UPDATE = "client.hosttools.update";
+/** Runtime to the declaring connection only: the model called a tool. */
+export const HOST_TOOLS_CALL = "runtime.hosttools.call";
+/** Runtime to the declaring connection only: the call was aborted; sent once. */
+export const HOST_TOOLS_CANCEL = "runtime.hosttools.cancel";
+
+export const HOST_TOOL_LIMITS = Object.freeze({
+  tools: 64,
+  schemaBytes: 16 * 1024,
+  descriptionBytes: 2 * 1024,
+  resultBytes: 256 * 1024,
+  timeoutMs: 60_000,
+});
+
+export const HOST_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u;
+
+/** What the program that connected declares: the model sees `name`, `description` and `parameters`. */
+export interface HostToolDeclaration {
+  readonly name: string;
+  readonly description: string;
+  readonly label?: string;
+  /** A JSON Schema object for the arguments. */
+  readonly parameters: ControlObject;
+}
+
+export interface HostToolCall {
+  readonly callId: string;
+  readonly name: string;
+  readonly arguments: ControlObject;
+}
+
+export interface HostToolResult {
+  readonly callId: string;
+  readonly content: readonly ControlValue[];
+  readonly isError?: boolean;
+}

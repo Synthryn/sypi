@@ -1,6 +1,7 @@
 import { resolvePluginCustomization } from "../../../profiles/customization.ts";
 import { admittedFallback } from "../../../sessions/provider-fallback.ts";
 import { captureSelectedMcpTools } from "../../../agent/file-turn-core.ts";
+import { selectHostTools } from "../../../host-tools/tools.ts";
 import { runToolsFor } from "../../../agent/run-tools.ts";
 import { MAX_PROJECTION_ENTRIES } from "../../../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../../../protocol/src/rpc-envelope.ts";
@@ -301,7 +302,12 @@ export async function handleSessionRunRequest(
                     [],
                     [],
                   );
-            const capturedTools = [...(capturedMcpTools ?? []), ...preparedPlugins.tools];
+            const hostTools = selectHostTools(ctx.hostTools, connectionId, admitted.execution);
+            const capturedTools = [
+              ...(capturedMcpTools ?? []),
+              ...hostTools,
+              ...preparedPlugins.tools,
+            ];
             queue.set(key, {
               profileId: current.profile.id,
               releaseCustomization,

@@ -31,6 +31,7 @@ import { handleSessionModelRequest } from "./session-model-requests.ts";
 import { handleSessionCatalogRequest } from "./session-catalog-requests.ts";
 import { handleOriginalRequest } from "./original-requests.ts";
 import { handleSessionRunRequest } from "./session-run-requests.ts";
+import { handleHostToolRequest } from "./host-tool-requests.ts";
 import { guardProfileDraft } from "./profile-draft-guard.ts";
 
 const EARLY_HANDLERS = [
@@ -41,6 +42,7 @@ const EARLY_HANDLERS = [
 ];
 
 const HANDLERS = [
+  handleHostToolRequest,
   handleRuntimeRequest,
   handlePluginRequest,
   handleCommandInvokeRequest,
@@ -160,6 +162,9 @@ export async function dispatchCore(
     "client.side.cancel",
     "client.handoff.summarize",
     "client.ask.answer",
+    "client.hosttools.set",
+    "client.hosttools.result",
+    "client.hosttools.update",
     "client.job.cancel",
     "client.job.output",
     "client.address.read",

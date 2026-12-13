@@ -36,6 +36,7 @@ import type { PluginSlotSelection } from "../../../../protocol/src/plugin-custom
 import type { SelectedModelTool, SelectedPluginTool } from "../../plugins/tools.ts";
 import type { createGrantRoutes, GrantService } from "../grants.ts";
 import type { CommandAction } from "../../commands/command-review.ts";
+import type { HostToolRegistry } from "../../host-tools/registry.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
 import type { RunTools } from "../../agent/run-tools.ts";
 import type { Redactor } from "../../redaction/redactor.ts";
@@ -204,6 +205,8 @@ export interface RuntimeContext {
 
   // transcript-window.ts
   runTools: RunTools;
+  /** Tools that connected programs offer the model, by connection. */
+  hostTools: HostToolRegistry;
   noteAllowance: (identity: EventHistoryIdentity, profileId: string, summary: string) => void;
   consentPrompts: Map<AbortController, EventHistoryIdentity>;
   userShell: UserShellLog;
