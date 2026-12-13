@@ -124,6 +124,7 @@ import {
   type StorageConfig,
 } from "./domains/storage.ts";
 import { projectConfig, type ProjectConfig } from "./domains/project-config.ts";
+import { tokenRateConfig, type TokenRateConfig } from "./domains/token-rate.ts";
 
 /** Each feature domain's view of the applied settings (`config/domains/<area>.ts`). */
 export interface DomainConfig {
@@ -240,6 +241,7 @@ export interface DomainConfig {
   readonly storage: StorageConfig;
   readonly pack: PackConfig;
   readonly projectConfig: ProjectConfig;
+  readonly tokenRate: TokenRateConfig;
 }
 
 /** Reads every feature domain from `get`, the applied value of a setting; `home` places default folders. */
@@ -360,5 +362,6 @@ export function domainConfigFrom(
     storage: storageConfig(get),
     pack: packConfig(get),
     projectConfig: projectConfig(get),
+    tokenRate: tokenRateConfig(get),
   };
 }

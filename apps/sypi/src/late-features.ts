@@ -80,6 +80,7 @@ import type { RuntimeControl } from "./runtime/control.ts";
 import { listSkills } from "./runtime/skills.ts";
 import type { Store } from "./state/create-store.ts";
 import type { ThemeCatalog } from "./theme/registry.ts";
+import { tokenRateFeature } from "./features/token-rate/index.ts";
 
 /**
  * The features that are not on the first screen: settings, profiles, the session library, models,
@@ -306,5 +307,6 @@ export function lateFeatures(deps: {
     lazyOriginals({ control }),
     instructionsFeature({ control }),
     findBarFeature,
+    tokenRateFeature(),
   ];
 }

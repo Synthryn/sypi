@@ -101,6 +101,7 @@ import {
 } from "./domains/transcript.ts";
 import { FEATURE_SETTINGS } from "./feature-settings.ts";
 import { createRegistry } from "./registry.ts";
+import { TOKEN_RATE_SETTINGS } from "./domains/token-rate.ts";
 
 export { composer, onboardingDone, profilesActive };
 export {
@@ -272,4 +273,5 @@ export const SETTINGS = createRegistry([
   labelStopped,
   labelContinue,
   labelStopFailed,
+  ...TOKEN_RATE_SETTINGS,
 ]);

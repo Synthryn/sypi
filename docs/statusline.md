@@ -29,6 +29,7 @@ interface (`ui.mode = "minimal"`) keeps the conversation, the composer and this 
 | `tokens`       | Session tokens: `in 12k out 3.1k total 15k`                                                                              |
 | `cache`        | Share of input read from the provider's cache: `cache 40% (4.8k read)`; hidden when no provider reports it               |
 | `rate`         | Output tokens a second of the newest turn: `42 tok/s`                                                                    |
+| `tokrate`      | Live answer speed while a reply streams: `42 tok/s`; off by default and placed only once listed in a group               | `tokenRate.statusSegment` (off), `tokenRate.idle` (`last` keeps the last turn's figure between turns, `hidden` clears it)                                          |
 | `elapsed`      | `turn 12s session 4m05s`: the newest turn and the session's working time                                                 |
 | `pr`           | Pull request and checks state, published by the `github` package                                                         |
 | `quota`        | `quota 40% (400/1.0k)` of a daily token limit, published by the `usage-insights` package (`dailyTokenLimit`; 0 hides it) |                                                                                                                                                                    |
@@ -125,7 +126,10 @@ below) every choice previews live, once as wide as the page and once at 45 colum
   the last prompt as `auto→high` (just `auto` until one is chosen); see `docs/providers.md`.
 - **Rate and quota limits**: the runtime reports no streaming timestamps, so `rate` is the turn's
   output tokens over its whole wall time, tool and wait time included. `quota` is a limit you set,
-  not the provider's own rate limit.
+  not the provider's own rate limit. `tokrate` is an estimate from the answer text the client
+  receives (four characters a token, over the last three seconds of streaming, refreshed twice a
+  second). Reasoning that is not streamed to the client is not counted, so it shows nothing until the
+  answer starts, and pauses over 2.5 seconds (tool calls) show nothing until text flows again.
 
 ## Templates
 
