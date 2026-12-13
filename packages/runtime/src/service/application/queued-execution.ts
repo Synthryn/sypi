@@ -60,7 +60,7 @@ import { notify, isRecord, controlValue } from "./rpc-frames.ts";
 import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-binding.ts";
 import { connectionNeverMade } from "./transcript.ts";
 import { sharingUploadScope } from "../../providers/anthropic/image-files.ts";
-import { warmerFor } from "../../providers/anthropic/cache-warmer.ts";
+import { keepaliveRun, warmerFor } from "../../providers/anthropic/cache-warmer.ts";
 import { retryingFetch } from "../../providers/_shared/transient-retry.ts";
 import { contextWindowNotice, withRequestTuning } from "../../providers/_shared/model-controls.ts";
 import { randomUUID } from "node:crypto";
@@ -507,7 +507,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           async (input, init) => {
             let reply: Response;
             try {
-              reply = await (warmer?.run(() => permitted(input, init)) ?? permitted(input, init));
+              reply = await keepaliveRun(ctx, sessionKey, warmer, () => permitted(input, init));
             } catch (error) {
               if (!activeTurn.controller.signal.aborted) {
                 observed.detail = describeTransportFailure(error, credentials, redactText);

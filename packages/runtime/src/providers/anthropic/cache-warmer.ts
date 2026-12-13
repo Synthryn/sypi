@@ -1,4 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  closeKeepalive,
+  keepaliveFor,
+  keepaliveHeld,
+  keepaliveScope,
+  type KeepaliveClock,
+} from "./cache-keepalive.ts";
 import type { CacheWarming } from "../../../../protocol/src/model-controls.ts";
 
 /**
@@ -61,7 +68,16 @@ export class CacheWarmer {
   #pings = 0;
   #cached = 0;
 
-  constructor(settings: CacheWarming, events: WarmEvents = {}, clock: WarmClock = realClock) {
+  /** True while the cache_touch keepalive holds the session's cache, so no paid ping is needed. */
+  readonly #deferred: () => boolean;
+
+  constructor(
+    settings: CacheWarming,
+    events: WarmEvents = {},
+    clock: WarmClock = realClock,
+    deferred: () => boolean = () => false,
+  ) {
+    this.#deferred = deferred;
     this.#settings = settings;
     this.#events = events;
     this.#clock = clock;
@@ -139,6 +155,7 @@ export class CacheWarmer {
     this.#timer = undefined;
     const request = this.#request;
     if (request === undefined || this.#turns > 0 || this.#stopped !== undefined) return;
+    if (this.#deferred()) return this.#schedule();
     const controller = new AbortController();
     this.#inflight = controller;
     this.#events.start?.();
@@ -217,8 +234,9 @@ export function warmerFor(
   sessionId: string,
   settings: CacheWarming | undefined,
   events?: WarmEvents,
+  clock?: WarmClock,
 ): CacheWarmer | undefined {
-  const warmer = warmerOf(sessionId, settings, events);
+  const warmer = warmerOf(sessionId, settings, events, clock);
   warmer?.hold();
   return warmer;
 }
@@ -227,6 +245,7 @@ function warmerOf(
   sessionId: string,
   settings: CacheWarming | undefined,
   events?: WarmEvents,
+  clock?: WarmClock,
 ): CacheWarmer | undefined {
   const held = warmers.get(sessionId);
   if (settings === undefined) {
@@ -238,7 +257,7 @@ function warmerOf(
     held.configure(settings);
     return held;
   }
-  const made = new CacheWarmer(settings, events);
+  const made = new CacheWarmer(settings, events, clock, () => keepaliveHeld(sessionId));
   warmers.set(sessionId, made);
   return made;
 }
@@ -250,4 +269,35 @@ export function closeWarmer(sessionId: string): void {
 
 export function closeAllWarmers(): void {
   for (const id of warmers.keys()) closeWarmer(id);
+}
+/** What the turn path needs of the service to decide whether a session is open and keepalive is on. */
+export interface KeepaliveHost {
+  readonly closing: boolean;
+  readonly clientActivity: ReadonlyMap<string, { readonly sessionId: string | undefined }>;
+  readonly requestTuning?: { readonly cacheKeepalive?: true } | undefined;
+}
+
+/**
+ * Runs one provider call of a turn with the session's keepalive in scope (and the ping warmer's
+ * recorder, when warming is on). With the setting off it stops the session's touches instead.
+ */
+export function keepaliveRun<T>(
+  host: KeepaliveHost,
+  sessionId: string,
+  warmer: { run<R>(call: () => R): R } | undefined,
+  call: () => T,
+  clock?: KeepaliveClock,
+): T {
+  const inner = () => (warmer ? warmer.run(call) : call());
+  if (host.requestTuning?.cacheKeepalive !== true) {
+    closeKeepalive(sessionId);
+    return inner();
+  }
+  const held = keepaliveFor(
+    sessionId,
+    () => !host.closing && [...host.clientActivity.values()].some((a) => a.sessionId === sessionId),
+    clock,
+  );
+  held.note();
+  return keepaliveScope.run(held, inner);
 }

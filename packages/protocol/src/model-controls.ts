@@ -59,6 +59,12 @@ export type RequestTuning = {
    * `cacheRetention`; ignored without it.
    */
   readonly cacheWarming?: CacheWarming;
+  /**
+   * Present while the Anthropic cache_touch keepalive is on: a subscription request on the long cache
+   * asks for the keepalive beta and the runtime renews its cache record every 30 seconds while the
+   * session is open and recently active. Needs `cacheRetention: "long"`; ignored without it.
+   */
+  readonly cacheKeepalive?: true;
   /** Present while the person hides thinking: Anthropic's own account is asked to leave the thinking text out of its reply (the signature still comes back). */
   readonly omitThinking?: true;
   /** The context window in tokens the person chose per model id; a model not named keeps the provider's own. */
@@ -197,6 +203,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     modelTiers: perModel,
     cacheRetention,
     cacheWarming,
+    cacheKeepalive,
     omitThinking,
     contextWindows,
     ...extra
@@ -212,6 +219,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
       !(isRecord(perModel) && Object.values(perModel).every((tier) => oneOf(ALL_TIERS, tier)))) ||
     (cacheRetention !== undefined && !oneOf(["short", "long"], cacheRetention)) ||
     (cacheWarming !== undefined && !isCacheWarming(cacheWarming)) ||
+    (cacheKeepalive !== undefined && cacheKeepalive !== true) ||
     (omitThinking !== undefined && omitThinking !== true) ||
     (contextWindows !== undefined &&
       !(

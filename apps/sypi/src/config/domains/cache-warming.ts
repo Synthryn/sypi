@@ -53,7 +53,18 @@ const cacheWarmingMaxIdle = intSetting({
   ui: { tab: "Models", group: "Routing", label: "Keep-warm idle cap (min)" },
 });
 
+// Each touch is a real request on the account whose price is not confirmed, so a project file must not turn it on.
+export const cacheKeepalive = sensitive(
+  boolSetting({
+    id: "models.cacheKeepalive",
+    default: false,
+    description:
+      "Keep the Anthropic prompt cache alive with Anthropic's cache_touch keepalive: a subscription request on the 1-hour cache asks for the keepalive beta and, when the server holds a record for it, the runtime renews that record every 30 seconds while the window is open and the session was active in the last 10 minutes. A refused touch (400/403) or three failures in a row pause it for an hour. The cost of a touch is unconfirmed, so it is off by default. Only Anthropic's subscription account, and only with models.cacheRetention long. The idle re-send ping (models.cacheWarming) stands down while touches run.",
+    ui: { tab: "Models", group: "Routing", label: "Renew prompt cache with cache_touch" },
+  }),
+);
 export const cacheWarmingSettings = [
+  cacheKeepalive,
   cacheWarming,
   cacheWarmingStrategy,
   cacheWarmingCompactPercent,
@@ -61,8 +72,17 @@ export const cacheWarmingSettings = [
   cacheWarmingMaxIdle,
 ] as const;
 
-/** The keep-alive part of the request tuning; empty while the master switch is off. */
+/** The keep-alive part of the request tuning; each part is absent while its switch is off. */
 export function cacheWarmingTuning(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): Pick<RequestTuning, "cacheWarming" | "cacheKeepalive"> {
+  return {
+    ...(get(cacheKeepalive) ? { cacheKeepalive: true as const } : {}),
+    ...warmingTuning(get),
+  };
+}
+
+function warmingTuning(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): Pick<RequestTuning, "cacheWarming"> {
   if (!get(cacheWarming)) return {};

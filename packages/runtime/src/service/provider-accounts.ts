@@ -57,6 +57,11 @@ import { CustomProviderFile } from "./custom-provider-file.ts";
 import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
 import { FILES_ENDPOINT, uploadScopes } from "../providers/anthropic/image-files.ts";
 import {
+  CACHE_TOUCH_ENDPOINT,
+  keepaliveObserve,
+  keepaliveRequest,
+} from "../providers/anthropic/cache-keepalive.ts";
+import {
   anthropicSubscription,
   anthropicSubscriptionBody,
 } from "../providers/anthropic/subscription.ts";
@@ -733,6 +738,8 @@ export class ProviderAccounts {
         let body = init?.body;
         let secret = bearerToken(credential.secret);
         let protectedValues: string[];
+        let advertised = false;
+        let touch = false;
         if (secret === undefined) {
           if (cloudOf(credential.secret) === undefined)
             throw new Error("Credential type is not supported by this provider");
@@ -782,11 +789,16 @@ export class ProviderAccounts {
             if (binding.provider === "anthropic") {
               const requested = new URL(input instanceof Request ? input.url : input);
               const upload = requested.href === FILES_ENDPOINT;
-              if (!upload && requested.href !== anthropicSubscription.adapterEndpoint)
+              touch = requested.href === CACHE_TOUCH_ENDPOINT;
+              if (!upload && !touch && requested.href !== anthropicSubscription.adapterEndpoint)
                 throw new Error(
                   "Subscription model listing is unavailable; select an entitled model explicitly",
                 );
-              destination = upload ? FILES_ENDPOINT : anthropicSubscription.inference;
+              destination = touch
+                ? CACHE_TOUCH_ENDPOINT
+                : upload
+                  ? FILES_ENDPOINT
+                  : anthropicSubscription.inference;
               // An image upload, or a message that cites an uploaded image, adds the Files beta to the plan's own.
               const betas = headers.get("anthropic-beta");
               for (const [key, value] of Object.entries(anthropicSubscription.headers))
@@ -796,7 +808,9 @@ export class ProviderAccounts {
                   "anthropic-beta",
                   `${anthropicSubscription.headers["anthropic-beta"]},${betas}`,
                 );
-              if (!upload) body = anthropicSubscriptionBody(body);
+              if (!upload && !touch) body = anthropicSubscriptionBody(body);
+              // A 1h-cache request (or a touch) gets the keepalive beta only while keepalive is on.
+              if (!upload) advertised = keepaliveRequest(headers, body, touch);
             } else if (binding.provider === "openai-codex") {
               const requested = new URL(input instanceof Request ? input.url : input);
               if (requested.href !== openaiSubscription.adapterEndpoint)
@@ -844,6 +858,8 @@ export class ProviderAccounts {
                   redirect: "error",
                 });
           const protectedResponse = protectResponse(response, protectedValues);
+          // A touch's reply is judged by the keepalive alone: it never pauses or degrades the account.
+          if (touch) return protectedResponse;
           // The plan endpoint streams events without naming the media type the request asked for.
           if (
             binding.provider === "openai-codex" &&
@@ -867,6 +883,8 @@ export class ProviderAccounts {
               }),
             );
           if (protectedResponse.ok) this.pause.succeeded(binding.provider, binding.accountId);
+          if (advertised && protectedResponse.ok)
+            keepaliveObserve(protectedResponse.headers, transport);
           return protectedResponse;
         } catch (error) {
           throw transportFailure(error, label);

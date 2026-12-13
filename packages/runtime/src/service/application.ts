@@ -18,6 +18,7 @@ import { installRuntimeOwner } from "./application/runtime-owner.ts";
 import { installQueuedExecution } from "./application/queued-execution.ts";
 import { installDispatchCore } from "./application/dispatch/router.ts";
 import { installRetainedOriginals } from "./application/retained-originals.ts";
+import { closeAllKeepalives } from "../providers/anthropic/cache-keepalive.ts";
 import { closeAllWarmers } from "../providers/anthropic/cache-warmer.ts";
 import { installQueuedPlugins } from "./application/queued-plugins.ts";
 import { installRequestDispatch } from "./application/request-dispatch.ts";
@@ -194,6 +195,7 @@ export async function startPrivateRuntimeApplication(
       await step(() => service.waitForActiveDispatches("client.provider.models.list"));
       await step(() => service.close());
       await step(() => closeAllWarmers());
+      await step(() => closeAllKeepalives());
       for (const sessionId of ctx.pluginSessions.keys())
         await step(() => ctx.sessionPluginEvent(sessionId, "session.closed"));
       ctx.pluginSessions.clear();

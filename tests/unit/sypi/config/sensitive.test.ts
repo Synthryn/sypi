@@ -43,6 +43,7 @@ const MUST_EXCLUDE_PROJECT = [
   "models.fallbackChains",
   "models.cacheRetention",
   "models.cacheWarming",
+  "models.cacheKeepalive",
   "models.contextWindows",
   "models.accountPolicies",
   "models.accountReservePct",
