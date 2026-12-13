@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The package's version: the `sypi` package.json nearest above this file, in the source tree and in `dist/` alike. */
@@ -25,11 +25,30 @@ export async function versionLine(where: {
 }): Promise<string> {
   let channel = "stable";
   try {
-    const { SETTINGS } = await import("../config/definitions.ts");
-    const { openSettings } = await import("./shared-io.ts");
-    const definition = SETTINGS.get("update.channel");
-    const settings = openSettings({ env: process.env, cwd: process.cwd() }, where);
-    if (definition !== undefined) channel = String(settings.get(definition));
+    // Only the two settings the line needs: the full registry costs ~45 ms to load.
+    const [
+      { updateDefinitions },
+      { profilesActive },
+      { createRegistry },
+      { Settings },
+      { sypiHome },
+    ] = await Promise.all([
+      import("../config/domains/update.ts"),
+      import("../config/domains/profiles.ts"),
+      import("../config/registry.ts"),
+      import("../config/settings.ts"),
+      import("../config/home.ts"),
+    ]);
+    const cwd = process.cwd();
+    const settings = new Settings({
+      registry: createRegistry([updateDefinitions.channel, profilesActive]),
+      home: sypiHome(process.env),
+      workspace: realpathSync(resolve(cwd, where.workspace ?? ".")),
+      onError: () => undefined,
+      ...(where.config === undefined ? {} : { globalFile: resolve(cwd, where.config) }),
+    });
+    settings.useProfile(settings.get(profilesActive) || undefined);
+    channel = settings.get(updateDefinitions.channel);
     settings.close();
   } catch {
     // Unreadable settings: the default channel.
