@@ -64,27 +64,51 @@ prototype.spawn = function (options) {
   return started;
 };
 
-// Signals reach only the main thread, so the host forwards SIGTERM to the plugin's handlers.
-// Children are signalled from here, with the plugin, as one group signal reached both before; a
-// child this thread has not reaped when it ends stays a zombie until the runtime exits.
-port.on("message", (message) => {
-  if (message === "SIGTERM") void terminate();
+// A child this thread has not reaped when it ends stays a zombie of the runtime until the runtime
+// exits, and plugins exit right after killing (or forgetting) their children. So an exit first
+// ends and reaps every tracked child, within the host's cleanup budget.
+const reallyExit: (code?: number) => void = Reflect.get(process, "reallyExit");
+let exiting = false;
+Reflect.set(process, "reallyExit", (code?: number) => {
+  if (children.size === 0 || exiting) {
+    Reflect.apply(reallyExit, process, [code]);
+    return;
+  }
+  exiting = true;
+  // The plugin is exiting: whatever it still throws until then no longer matters.
+  process.on("uncaughtException", () => {});
+  process.on("unhandledRejection", () => {});
+  void reapChildren().then(() => Reflect.apply(reallyExit, process, [code]));
+  // As the thread's termination would, this stops the code that called process.exit.
+  throw new Error("plugin exiting");
 });
-async function terminate() {
+async function reapChildren() {
+  const exits = Promise.all([...children].map((child) => once(child, "exit")));
+  signalChildren("SIGTERM");
+  if (await Promise.race([exits.then(() => true), delay(100, false)])) return;
+  signalChildren("SIGKILL");
+  await Promise.race([exits, delay(200)]);
+}
+function signalChildren(signal: NodeJS.Signals) {
   for (const child of children) {
     try {
-      process.kill(-(child.pid ?? 0), "SIGTERM");
+      process.kill(-(child.pid ?? 0), signal);
     } catch {
       // Already gone.
     }
   }
-  if (process.listenerCount("SIGTERM") > 0) {
-    process.emit("SIGTERM", "SIGTERM");
-    return;
-  }
-  // Without a handler SIGTERM ends the plugin, once its children are reaped (within the host's grace).
-  await Promise.race([Promise.all([...children].map((child) => once(child, "exit"))), delay(100)]);
-  process.exit(143);
+}
+
+// Signals reach only the main thread, so the host forwards SIGTERM to the plugin's handlers.
+// Children are signalled from here, with the plugin, as one group signal reached both before.
+port.on("message", (message) => {
+  if (message === "SIGTERM") terminate();
+});
+// The host has already sent the plugin's children SIGTERM.
+function terminate() {
+  if (process.listenerCount("SIGTERM") > 0) process.emit("SIGTERM", "SIGTERM");
+  // Without a handler SIGTERM ends the plugin; the exit reaps its children first.
+  else process.exit(143);
 }
 // Listening must not keep a plugin alive that would otherwise exit.
 port.unref();

@@ -200,6 +200,25 @@ state `value` needs no cast. Type the host request function as `HostRequest` (ex
 `sypi/sdk/host`; it is what `trackEffects` takes and returns), and type a panel delivery as
 `ContributionDelivery` so a malformed view tree fails at compile time.
 
+## Where a plugin runs
+
+A plugin whose entry runs on Node runs in a worker thread of the runtime, one thread per plugin;
+any other entry keeps a process of its own. A plugin written for its own process runs unchanged:
+it reads frames from stdin and writes them to stdout, `process.argv[1]` is its entry,
+`process.cwd()` is its directory, SIGTERM handlers run when SyPi stops it, and `process.exit`
+ends only that plugin. Permissions apply the same way in both.
+
+What differs in a thread:
+
+- `process.chdir` is unavailable, and raw relative `fs` paths and an explicit relative `cwd` given
+  to `spawn` resolve against the runtime's working directory. Build paths from `process.cwd()` or
+  `import.meta.dirname`. A child started without a `cwd` starts in the plugin's directory.
+- Children are killed when the plugin stops or exits. A child started with `detached: true` is
+  not tracked and is not killed.
+- The JS heap is capped at 256 MB. The extensions screen shows **Memory (JS)**: the thread's JS
+  heap and the buffers it holds, plus its children's memory. Other native memory of the runtime
+  is shared and not counted.
+
 ## Test-only language peers
 
 The Python and stdlib-only Rust peers in `tests/fixtures/protocol-peer/` are

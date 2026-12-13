@@ -272,3 +272,78 @@ it("a thread reports its own heap and CPU time and its children's groups, and no
   await session.stop();
   expect(await session.usage?.()).toBeUndefined();
 });
+
+/** Exited children of this runtime that nobody reaped. */
+const zombies = () =>
+  spawnSync("ps", ["-axo", "ppid=,stat="], { encoding: "utf8" })
+    .stdout.split("\n")
+    .filter((row) => {
+      const [ppid, stat] = row.trim().split(/\s+/u);
+      return Number(ppid) === process.pid && stat?.startsWith("Z");
+    }).length;
+
+it("repeated enable and disable of a plugin with children leaves no zombies", async () => {
+  const before = zombies();
+  const child = `spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" })`;
+  const sources = [
+    // Kills its child and exits at once, as plugins do on shutdown.
+    `import { spawn } from "node:child_process";
+     const child = ${child};
+     process.stdout.write("ready\\n");
+     process.stdin.on("end", () => { child.kill(); process.exit(0); }).resume();`,
+    // Leaves its child running and exits.
+    `import { spawn } from "node:child_process";
+     ${child};
+     process.stdout.write("ready\\n");
+     process.stdin.on("end", () => process.exit(0)).resume();`,
+    // Never exits by itself: disabled through stop.
+    `import { spawn } from "node:child_process";
+     ${child};
+     process.stdout.write("ready\\n");
+     setInterval(() => {}, 1000);`,
+  ];
+  for (let cycle = 0; cycle < 3; cycle++)
+    for (const [index, source] of sources.entries()) {
+      const { session, line } = plugin(source);
+      await line(/(ready)/);
+      if (index < 2) session.closeInput();
+      expect((await (index < 2 ? session.completed : session.stop())).cleanup.status).toBe(
+        "complete",
+      );
+    }
+  expect(zombies()).toBe(before);
+});
+
+it("a thread whose exit outlasts the grace still reaps a child that ignores SIGTERM", async () => {
+  const before = zombies();
+  const { session, line } = plugin(
+    `import { spawn } from "node:child_process";
+     spawn(process.execPath, ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], {
+       stdio: "ignore",
+     });
+     // Gives the child time to trap SIGTERM.
+     setTimeout(() => process.stdout.write("ready\\n"), 300);
+     setInterval(() => {}, 1000);`,
+    { terminationGraceMs: 20 },
+  );
+  await line(/(ready)/);
+  expect((await session.stop()).cleanup.status).toBe("complete");
+  expect(zombies()).toBe(before);
+});
+
+it("a plugin exiting by itself kills and reaps a child that ignores SIGTERM", async () => {
+  const before = zombies();
+  const { session, line } = plugin(
+    `import { spawn } from "node:child_process";
+     spawn(process.execPath, ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], {
+       stdio: "ignore",
+     });
+     // Gives the child time to trap SIGTERM.
+     setTimeout(() => process.stdout.write("ready\\n"), 300);
+     process.stdin.on("end", () => process.exit(0)).resume();`,
+  );
+  await line(/(ready)/);
+  session.closeInput();
+  expect((await session.completed).cleanup.status).toBe("complete");
+  expect(zombies()).toBe(before);
+});

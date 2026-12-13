@@ -109,14 +109,15 @@ it("profile host capacity refuses a package past the limit without replacing the
   );
 }, 90000);
 
-it("reports memory and recent CPU for a running package and nothing for a stopped one", async () => {
+it("reports JS memory and recent CPU for a running thread package and nothing for a stopped one", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
     const profile = profiles[0];
     if (!profile) throw new Error("profile missing");
     const review = await management.review("user", artifactPath, sha256);
     await management.approve("user", review.reviewId, profile.profileId);
     const [first] = await runtime.resources();
-    expect(first).toMatchObject({ origin: "fixture", packageId: "managed" });
+    // A Node package runs in a thread: its memory is that thread's JS heap.
+    expect(first).toMatchObject({ origin: "fixture", packageId: "managed", memoryScope: "js" });
     expect(first?.memoryBytes).toBeGreaterThan(0);
     // CPU needs a second reading to have an interval to measure.
     expect(first?.cpuPermille).toBeUndefined();

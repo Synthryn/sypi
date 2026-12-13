@@ -193,7 +193,14 @@ export function createHostSupervisor(
     const [
       { ProcessPluginHost },
       { PluginHostReservationModel, PluginLimitError, PLUGIN_HOST_MODEL_CAPACITY },
-    ] = await Promise.all([import("./process-host.ts"), import("./host-reservations.ts")]);
+      { threadPlacement },
+    ] = await Promise.all([
+      import("./process-host.ts"),
+      import("./host-reservations.ts"),
+      import("./thread-placement.ts"),
+    ]);
+    // Each Node plugin runs in a thread of the runtime; any other entry keeps a process of its own.
+    const placement = threadPlacement();
     // Candidate readiness overlaps the selected graph; cleanup retains its real reservations.
     ctx.state.ledger ??= new PluginHostReservationModel({
       ...PLUGIN_HOST_MODEL_CAPACITY,
@@ -397,6 +404,7 @@ export function createHostSupervisor(
               }),
             },
             stateRoot: input.stateDirectory,
+            placement,
             instance: binding.instance,
             ledger: ctx.state.ledger,
             grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },
