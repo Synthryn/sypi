@@ -153,7 +153,15 @@ export default [
       for (let i = 0; i < 20 && (await app.find(/Permissions/u)).length === 0; i += 1) {
         const before = await app.text();
         await app.scroll(/Read |Largest|Warn at|Reserved/u, "down", 3);
-        await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
+        // The last step's queued wheel events may have drawn Permissions, at the end of the list, after the
+        // check above: this step then scrolls nothing, and only Permissions shows the list is there.
+        await app.waitFor(
+          async () => {
+            const now = await app.text();
+            return now !== before || /Permissions/u.test(now);
+          },
+          { timeoutMs: 5000 },
+        );
       }
       await app.waitFor("Permissions");
       // Each step sent three wheel events and waited for the first to draw: the rest may still be queued,

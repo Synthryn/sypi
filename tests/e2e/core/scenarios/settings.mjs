@@ -44,11 +44,22 @@ export async function tabTo(app, name) {
 
 /** Pages a long tab until `text` is on screen: down first (the installed plugins lead the Plugins tab), then back up. */
 export async function pageTo(app, text) {
-  const shown = async () => new RegExp(text).test(await app.text());
+  const re = new RegExp(text);
   for (const key of ["PageDown", "PageUp"])
-    for (let i = 0; i < 30 && !(await shown()); i += 1) {
+    for (let i = 0; i < 30; i += 1) {
+      const before = await app.text();
+      if (re.test(before)) break;
       await app.press(key);
+      // A page is drawn some frames after its key, maybe after a quiet spell: wait for this key's page, or a
+      // page still to come scrolls the text away once it is found. A screen that stays put is the tab's end.
+      const moved = await app
+        .waitFor(async () => (await app.text()) !== before, { timeoutMs: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
       await app.expectStable();
+      if (!moved) break;
     }
   await app.waitFor(text);
 }
