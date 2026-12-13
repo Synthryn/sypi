@@ -20,7 +20,8 @@ let next = 0;
 /** The plugin's side of a hold request, sent as the worker would write it; returns the response the host wrote. */
 async function ask(host: ProcessPluginHost, method: string, params: Record<string, unknown>) {
   const core = internals(host).live.core;
-  const written: { result?: { holdId?: string; status?: string } }[] = [];
+  const written: { result?: { holdId?: string; status?: string }; error?: { message?: string } }[] =
+    [];
   const write = vi.spyOn(core.ops, "write").mockImplementation((frame) => {
     written.push(frame as never);
   });
@@ -133,6 +134,25 @@ it("takes any number of holds, lists each reason while open, and parks only once
     expect(host.isParked).toBe(false);
     await release(host, ids[19] ?? "");
     expect((await runtime.resources())[0]?.holds).toBeUndefined();
+    await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
+  });
+}, 60000);
+
+it("answers a release even with every plugin request slot taken, so the host can still park", async () => {
+  await withIdleHosts({}, async ({ hosts, arm }) => {
+    const host = hosts[0] as ProcessPluginHost;
+    const id = await hold(host);
+    arm();
+    const { model } = internals(host).live;
+    // Six requests in flight is the limit for ordinary plugin requests.
+    for (let index = 0; index < 6; index++)
+      expect(model.admitPeerRequest(`busy:${index}`, false)).toBe(true);
+    // An ordinary request is refused now: the slots really are full.
+    const refused = await ask(host, "host.keepAlive", { reason: "one more" });
+    expect(refused?.result).toBeUndefined();
+    expect(refused?.error).toBeDefined();
+    expect((await release(host, id))?.result?.status).toBe("released");
+    for (let index = 0; index < 6; index++) model.settlePeerRequest(false);
     await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
   });
 }, 60000);
