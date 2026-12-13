@@ -28,6 +28,8 @@ export interface RpcHandlers {
   /** Answers a request from the peer; throw an `RpcError` to refuse it. */
   readonly request: (method: string, params: unknown) => Promise<unknown>;
   readonly notification: (method: string, params: unknown) => void;
+  /** Runs in the same tick the successful answer to the request with these `params` is written. */
+  readonly replied?: (params: unknown) => void;
   /** The stream ended or broke; every request still waiting has been rejected. */
   readonly closed: (error: Error) => void;
 }
@@ -136,13 +138,16 @@ export class RpcPeer {
   }
 
   async #answer(id: number | string, method: string, params: unknown): Promise<void> {
+    let result: unknown;
     try {
-      const result = await this.#handlers.request(method, params);
-      this.#write({ jsonrpc: "2.0", id, result: result ?? null });
+      result = await this.#handlers.request(method, params);
     } catch (error) {
       const code = error instanceof RpcError ? error.code : INTERNAL_ERROR;
       const message = error instanceof RpcError ? error.message : "request failed";
       this.#write({ jsonrpc: "2.0", id, error: { code, message } });
+      return;
     }
+    this.#write({ jsonrpc: "2.0", id, result: result ?? null });
+    this.#handlers.replied?.(params);
   }
 }

@@ -67,3 +67,32 @@ it("an attach whose connection closes while the folder's owners are pending conn
     await fixture.close();
   }
 }, 30_000);
+
+it("an attach is judged by the window as of its arrival, not after the owners are built", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withFolders(async ({ folders, window }) => {
+      const b = await window("window-b", folders.b);
+      const sessionId = (
+        JSON.parse(b.opened["frame"] as string) as { identity: { sessionId: string } }
+      ).identity.sessionId;
+      let release!: () => void;
+      gate.held = new Promise<void>((resolve) => (release = resolve));
+      const entered = new Promise<void>((resolve) => (gate.entered = resolve));
+      const attached = b.rpc("client.acp.mcp.attach", {
+        profileId: profileOf(b),
+        sessionId,
+        stdioApproved: [],
+        servers: [{ type: "sse", name: "early", url: fixture.endpoint, headers: [] }],
+      });
+      await entered;
+      // The connection now shows another session; the attach was received before that.
+      await b.rpc("client.session.create", { profileId: profileOf(b) });
+      release();
+      await attached;
+      expect(fixture.streams).toBe(1);
+    });
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);

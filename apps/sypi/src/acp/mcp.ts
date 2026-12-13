@@ -46,6 +46,8 @@ export function acpMcp(
   const latest = new Map<string, object>(); // session id -> its newest attach; a detach clears it
   const approved = new Map<string, Set<string>>(); // session id -> stdio servers allowed, by launch
 
+  const afterReply = new WeakMap<object, () => void>(); // request params -> its queued attach
+
   const allowLaunch = async (sessionId: string, entry: unknown): Promise<boolean> => {
     const { command, args } = isRecord(entry) ? entry : { command: undefined, args: undefined };
     const argv = Array.isArray(args) ? args.map(String) : [];
@@ -145,11 +147,13 @@ export function acpMcp(
       }
     },
     /**
-     * `attach` once the reply to `session/new` or `session/load` has gone out, so a held approval
-     * or a slow server never holds the session up; what happens arrives as notices.
+     * Queue `attach` for when the reply to this `session/new` or `session/load` request (`params`)
+     * has been written, so a held approval or a slow server never holds the session up; what
+     * happens arrives as notices. `replied` runs it.
      */
     attachAfterReply(sessionId: string, params: Record<string, unknown>): void {
-      setImmediate(() => {
+      afterReply.set(params, () => {
+        // Sent in the reply's own tick, so the runtime judges it before any later request's switch.
         this.attach(sessionId, params).catch((error: unknown) =>
           io.notice(
             sessionId,
@@ -157,6 +161,13 @@ export function acpMcp(
           ),
         );
       });
+    },
+    /** The reply to the request with `params` went out: send the attach it queued, if any. */
+    replied(params: unknown): void {
+      if (typeof params !== "object" || params === null) return;
+      const run = afterReply.get(params);
+      afterReply.delete(params);
+      run?.();
     },
     /** Disconnect the session's servers and forget what it approved. */
     async detach(sessionId: string): Promise<void> {

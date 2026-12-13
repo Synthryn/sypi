@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { start } from "../headless/harness.ts";
 import { editor, init } from "./editor.ts";
 
@@ -63,4 +64,34 @@ it("a server that fails to attach after the reply becomes a notice in the sessio
     await vi.waitFor(() => expect(e.text()).toContain('MCP server "dead" was not connected'));
     await e.close();
   });
+}, 30_000);
+
+it("two session/new calls back to back both get their editor servers attached", async () => {
+  const fixture = await httpRevisionFixture("2024-11-05");
+  try {
+    await withMode("remote", async (config, root) => {
+      const runtime = await start();
+      const e = await editor(runtime, {
+        args: ["--config-file", config],
+        env: { SYPI_HOME: root },
+      });
+      await init(e);
+      const servers = [{ type: "sse", name: "late", url: fixture.endpoint, headers: [] }];
+      // The second request leaves the moment the first reply arrives.
+      const first = await e.call<{ sessionId: string }>("session/new", {
+        cwd: e.workspace(),
+        mcpServers: servers,
+      });
+      const second = await e.call<{ sessionId: string }>("session/new", {
+        cwd: e.workspace(),
+        mcpServers: servers,
+      });
+      expect(first.sessionId).not.toBe(second.sessionId);
+      await vi.waitFor(() => expect(fixture.streams).toBe(2), { timeout: 10_000 });
+      expect(e.text()).not.toContain("not connected");
+      await e.close();
+    });
+  } finally {
+    await fixture.close();
+  }
 }, 30_000);

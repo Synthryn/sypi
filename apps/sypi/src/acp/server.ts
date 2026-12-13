@@ -71,6 +71,7 @@ export async function runAcp(
 
   const peer = new RpcPeer(input, output, {
     request: (method, params) => dispatch(method, params),
+    replied: (params) => mcp.replied(params),
     notification: (method, params) => {
       if (method !== "session/cancel" || !isRecord(params)) return;
       const id = str(params["sessionId"]);
