@@ -32,6 +32,7 @@ import {
 import {
   activatePluginFixture,
   makePluginFixtureWritable,
+  withShortStateDirectory,
 } from "../../../helpers/plugin-activation.ts";
 import {
   AttachmentContributions,
@@ -743,174 +744,176 @@ it("empty authenticated runtime streams first installation and fresh configurati
     ]
       .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
       .join("");
-    const application = await startPrivateRuntimeApplication({
-      stateDirectory: join(workspace, "..", "application-state"),
-      workspaceDirectory: workspace,
-      provider: {
-        kind: "messages",
-        label: "Offline core",
-        credentialReference: "credential",
-        modelReference: "model",
-        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
-        maxOutputTokens: 32,
-        fetcher: async () =>
-          new Response(response, { headers: { "content-type": "text/event-stream" } }),
-      },
-    });
-    const client = await connectPrivateLocalService({
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths.user,
-      clientInstanceId: "first-install",
-    });
-    const invoke = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
-    let unsubscribe: (() => Promise<void>) | undefined;
-    try {
-      const opened = parseRpcEnvelope(
-        await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
-      );
-      if (opened.kind !== "response" || !("result" in opened)) throw new Error("open failed");
-      const snapshot = opened.result as unknown as PrivateRuntimeSnapshot;
-      const replay = replayEventProjection(new TextEncoder().encode(snapshot.frame), []);
-      if (replay.status !== "applied") throw new Error("snapshot invalid");
-      const identity = replay.projection.identity;
-      const assertLifecycle = (active: boolean) => {
-        const methods = [
-          Reflect.get(openedJournal, "recordIntent"),
-          Reflect.get(openedJournal, "recordResult"),
-          Reflect.get(openedJournal.conversation, "appendRecord"),
-        ];
-        expect(methods.map((method, index) => method === originalMethods[index])).toEqual([
-          !active,
-          !active,
-          !active,
-        ]);
-      };
-      let submission = 0;
-      const submitCore = async () => {
-        const current = parseRpcEnvelope(
-          await client.sendFrame(
-            encodeRpcRequest("client.runtime.open", `open-${++submission}`, {}),
-          ),
+    await withShortStateDirectory("sypi-present-", async (state) => {
+      const application = await startPrivateRuntimeApplication({
+        stateDirectory: state,
+        workspaceDirectory: workspace,
+        provider: {
+          kind: "messages",
+          label: "Offline core",
+          credentialReference: "credential",
+          modelReference: "model",
+          selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+          maxOutputTokens: 32,
+          fetcher: async () =>
+            new Response(response, { headers: { "content-type": "text/event-stream" } }),
+        },
+      });
+      const client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+        clientInstanceId: "first-install",
+      });
+      const invoke = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
+      let unsubscribe: (() => Promise<void>) | undefined;
+      try {
+        const opened = parseRpcEnvelope(
+          await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
         );
-        if (current.kind !== "response" || !("result" in current)) throw new Error("open failed");
-        const selected = current.result as unknown as PrivateRuntimeSnapshot;
-        let detach!: () => void;
-        const terminal = new Promise<unknown>((resolve) => {
-          detach = client.onFrame((frame) => {
-            const notice = parseRpcEnvelope(frame);
-            if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
-              resolve(notice.params);
+        if (opened.kind !== "response" || !("result" in opened)) throw new Error("open failed");
+        const snapshot = opened.result as unknown as PrivateRuntimeSnapshot;
+        const replay = replayEventProjection(new TextEncoder().encode(snapshot.frame), []);
+        if (replay.status !== "applied") throw new Error("snapshot invalid");
+        const identity = replay.projection.identity;
+        const assertLifecycle = (active: boolean) => {
+          const methods = [
+            Reflect.get(openedJournal, "recordIntent"),
+            Reflect.get(openedJournal, "recordResult"),
+            Reflect.get(openedJournal.conversation, "appendRecord"),
+          ];
+          expect(methods.map((method, index) => method === originalMethods[index])).toEqual([
+            !active,
+            !active,
+            !active,
+          ]);
+        };
+        let submission = 0;
+        const submitCore = async () => {
+          const current = parseRpcEnvelope(
+            await client.sendFrame(
+              encodeRpcRequest("client.runtime.open", `open-${++submission}`, {}),
+            ),
+          );
+          if (current.kind !== "response" || !("result" in current)) throw new Error("open failed");
+          const selected = current.result as unknown as PrivateRuntimeSnapshot;
+          let detach!: () => void;
+          const terminal = new Promise<unknown>((resolve) => {
+            detach = client.onFrame((frame) => {
+              const notice = parseRpcEnvelope(frame);
+              if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
+                resolve(notice.params);
+            });
           });
-        });
-        const result = parseRpcEnvelope(
+          const result = parseRpcEnvelope(
+            await client.sendFrame(
+              encodeRpcRequest("client.session.submit", `submit-${submission}`, {
+                sequenceId: `core-${submission}`,
+                selectionRevision: selected.selectionRevision,
+                payload: { text: "ordinary core submission" },
+              }),
+            ),
+          );
+          expect(result, JSON.stringify(result)).toMatchObject({
+            kind: "response",
+            result: { status: "admitted" },
+          });
+          expect(await terminal).toMatchObject({ status: "completed", text: "core-answer" });
+          detach();
+        };
+        assertLifecycle(false);
+        await submitCore();
+        expect(publish.mock.calls.some(([value]) => value.event.context.kind === "session")).toBe(
+          false,
+        );
+        const peer = createPluginClient(client, portableContributionMode);
+        const replacements: PublicResult<"client.contributions.snapshot">[] = [];
+        unsubscribe = await peer.subscribeContributions(
+          { attachmentId: "first-attachment", identity, afterCursor: "0" },
+          (replacement) => replacements.push(replacement),
+          (error) => {
+            throw error;
+          },
+        );
+        expect(replacements[0]?.snapshot.records).toEqual([]);
+        const review = await peer.reviewPlugin(artifactPath, sha256);
+        await peer.approvePlugin(review.reviewId);
+        assertLifecycle(true);
+        expect(publish.mock.calls.some(([value]) => value.event.phase === "session.opened")).toBe(
+          true,
+        );
+        await submitCore();
+        await vi.waitFor(() =>
+          expect(
+            replacements
+              .at(-1)
+              ?.snapshot.records.map(({ descriptor }) => descriptor.kind)
+              .toSorted(),
+          ).toEqual(["command", "observer", "view"]),
+        );
+        const prior = replacements.at(-1);
+        if (!prior) throw new Error("replacement missing");
+        const edited = parseRpcEnvelope(
           await client.sendFrame(
-            encodeRpcRequest("client.session.submit", `submit-${submission}`, {
-              sequenceId: `core-${submission}`,
-              selectionRevision: selected.selectionRevision,
-              payload: { text: "ordinary core submission" },
+            encodeRpcRequest("client.skills.settings.set", "edit", {
+              scope: "global",
+              expectedRevision: 0,
+              selectedSkillIds: ["fixture-skill"],
             }),
           ),
         );
-        expect(result, JSON.stringify(result)).toMatchObject({
+        expect(edited, JSON.stringify(edited)).toMatchObject({
           kind: "response",
-          result: { status: "admitted" },
+          result: { status: "updated" },
         });
-        expect(await terminal).toMatchObject({ status: "completed", text: "core-answer" });
-        detach();
-      };
-      assertLifecycle(false);
-      await submitCore();
-      expect(publish.mock.calls.some(([value]) => value.event.context.kind === "session")).toBe(
-        false,
-      );
-      const peer = createPluginClient(client, portableContributionMode);
-      const replacements: PublicResult<"client.contributions.snapshot">[] = [];
-      unsubscribe = await peer.subscribeContributions(
-        { attachmentId: "first-attachment", identity, afterCursor: "0" },
-        (replacement) => replacements.push(replacement),
-        (error) => {
-          throw error;
-        },
-      );
-      expect(replacements[0]?.snapshot.records).toEqual([]);
-      const review = await peer.reviewPlugin(artifactPath, sha256);
-      await peer.approvePlugin(review.reviewId);
-      assertLifecycle(true);
-      expect(publish.mock.calls.some(([value]) => value.event.phase === "session.opened")).toBe(
-        true,
-      );
-      await submitCore();
-      await vi.waitFor(() =>
+        await vi.waitFor(() =>
+          expect(replacements.at(-1)?.snapshot.configRevision).not.toBe(
+            prior.snapshot.configRevision,
+          ),
+        );
+        expect(invoke).not.toHaveBeenCalled();
+        const latest = replacements.at(-1);
+        const record = latest?.snapshot.records.find(
+          ({ descriptor }) => descriptor.kind === "command",
+        );
+        if (!latest || !record) throw new Error("command missing");
         expect(
-          replacements
-            .at(-1)
-            ?.snapshot.records.map(({ descriptor }) => descriptor.kind)
-            .toSorted(),
-        ).toEqual(["command", "observer", "view"]),
-      );
-      const prior = replacements.at(-1);
-      if (!prior) throw new Error("replacement missing");
-      const edited = parseRpcEnvelope(
-        await client.sendFrame(
-          encodeRpcRequest("client.skills.settings.set", "edit", {
-            scope: "global",
-            expectedRevision: 0,
-            selectedSkillIds: ["fixture-skill"],
+          await peer.invokePluginCommand({
+            attachmentId: "first-attachment",
+            command: { registrationId: record.registrationId, expectedRevision: record.revision },
+            profileId: snapshot.profile.id,
+            expectedConfigRevision: latest.snapshot.configRevision,
+            submissionId: "explicit-command",
+            arguments: null,
           }),
-        ),
-      );
-      expect(edited, JSON.stringify(edited)).toMatchObject({
-        kind: "response",
-        result: { status: "updated" },
-      });
-      await vi.waitFor(() =>
-        expect(replacements.at(-1)?.snapshot.configRevision).not.toBe(
-          prior.snapshot.configRevision,
-        ),
-      );
-      expect(invoke).not.toHaveBeenCalled();
-      const latest = replacements.at(-1);
-      const record = latest?.snapshot.records.find(
-        ({ descriptor }) => descriptor.kind === "command",
-      );
-      if (!latest || !record) throw new Error("command missing");
-      expect(
-        await peer.invokePluginCommand({
-          attachmentId: "first-attachment",
-          command: { registrationId: record.registrationId, expectedRevision: record.revision },
-          profileId: snapshot.profile.id,
-          expectedConfigRevision: latest.snapshot.configRevision,
-          submissionId: "explicit-command",
-          arguments: null,
-        }),
-      ).toMatchObject({ status: "admitted" });
-      expect(invoke).toHaveBeenCalledTimes(1);
-      const restored = parseRpcEnvelope(
-        await client.sendFrame(
-          encodeRpcRequest("client.skills.settings.set", "restore-skills", {
-            scope: "global",
-            expectedRevision: 1,
-            selectedSkillIds: [],
-          }),
-        ),
-      );
-      expect(restored).toMatchObject({ kind: "response", result: { status: "updated" } });
-      expect(await peer.removePlugin("fixture", "managed", "drain", true)).toMatchObject({
-        status: "removed",
-      });
-      assertLifecycle(false);
-      publish.mockClear();
-      await submitCore();
-      expect(publish).not.toHaveBeenCalled();
-    } finally {
-      invoke.mockRestore();
-      await unsubscribe?.();
-      await client.close();
-      await application.close();
-      open.mockRestore();
-      consumers.mockRestore();
-      publish.mockRestore();
-    }
+        ).toMatchObject({ status: "admitted" });
+        expect(invoke).toHaveBeenCalledTimes(1);
+        const restored = parseRpcEnvelope(
+          await client.sendFrame(
+            encodeRpcRequest("client.skills.settings.set", "restore-skills", {
+              scope: "global",
+              expectedRevision: 1,
+              selectedSkillIds: [],
+            }),
+          ),
+        );
+        expect(restored).toMatchObject({ kind: "response", result: { status: "updated" } });
+        expect(await peer.removePlugin("fixture", "managed", "drain", true)).toMatchObject({
+          status: "removed",
+        });
+        assertLifecycle(false);
+        publish.mockClear();
+        await submitCore();
+        expect(publish).not.toHaveBeenCalled();
+      } finally {
+        invoke.mockRestore();
+        await unsubscribe?.();
+        await client.close();
+        await application.close();
+        open.mockRestore();
+        consumers.mockRestore();
+        publish.mockRestore();
+      }
+    });
   });
 });
 

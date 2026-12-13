@@ -363,7 +363,7 @@ it("interrupted migration readiness reopens only the usable old generation and r
 }, 15_000);
 
 it("unavailable credentials refuse startup and live resolution without changing accounts or stored bytes", async () => {
-  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-credential-chaos-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-cred-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

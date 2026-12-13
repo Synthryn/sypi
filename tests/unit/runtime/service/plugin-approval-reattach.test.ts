@@ -1,7 +1,6 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { expect, it } from "vitest";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
+import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 import { notification } from "../../../helpers/service-provider-rpc.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
@@ -69,97 +68,99 @@ function toolCallingModel(toolDescription: string): typeof fetch {
 
 it("a client that attaches while a package tool waits for approval is asked it again", async () => {
   await managedFixture(
-    async ({ artifactPath, sha256, workspace, stateDirectory }) => {
-      const appState = join(stateDirectory, "reattach-runtime");
-      mkdirSync(appState, { mode: 0o700 });
-      const store = openPrivateProfileStore({
-        stateDirectory: appState,
-        workspaceDirectory: workspace,
-      });
-      expect(
-        store.create(
-          {
-            id: "profile",
-            displayName: "profile",
-            revision: "saved",
-            sections: {
-              authReferences: {
-                local: { credentialReference: "credential", modelReference: "model" },
-              },
-              pluginConfiguration: {
-                local: {
-                  hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
-                  hostSelections: {
-                    loop: { kind: "core" },
-                    tools: [{ origin: "fixture", packageId: "managed", contributionId: "inspect" }],
+    async ({ artifactPath, sha256, workspace }) => {
+      await withShortStateDirectory("sypi-reattach-", async (appState) => {
+        const store = openPrivateProfileStore({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+        });
+        expect(
+          store.create(
+            {
+              id: "profile",
+              displayName: "profile",
+              revision: "saved",
+              sections: {
+                authReferences: {
+                  local: { credentialReference: "credential", modelReference: "model" },
+                },
+                pluginConfiguration: {
+                  local: {
+                    hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+                    hostSelections: {
+                      loop: { kind: "core" },
+                      tools: [
+                        { origin: "fixture", packageId: "managed", contributionId: "inspect" },
+                      ],
+                    },
                   },
                 },
               },
             },
+            [],
+          ),
+        ).toEqual([]);
+        workspaceProfileSelection(appState, workspace).remember("profile");
+        const app = await startPrivateRuntimeApplication({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+          provider: {
+            kind: "messages",
+            label: "Offline",
+            credentialReference: "credential",
+            modelReference: "model",
+            selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+            maxOutputTokens: 32,
+            fetcher: toolCallingModel("Inspect"),
           },
-          [],
-        ),
-      ).toEqual([]);
-      workspaceProfileSelection(appState, workspace).remember("profile");
-      const app = await startPrivateRuntimeApplication({
-        stateDirectory: appState,
-        workspaceDirectory: workspace,
-        provider: {
-          kind: "messages",
-          label: "Offline",
-          credentialReference: "credential",
-          modelReference: "model",
-          selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
-          maxOutputTokens: 32,
-          fetcher: toolCallingModel("Inspect"),
-        },
-      });
-      const connect = (clientInstanceId: string) =>
-        connectPrivateLocalService({
-          socketPath: app.socketPath,
-          credentialPath: app.credentialPaths.user,
-          clientInstanceId,
         });
-      const first = await connect("first");
-      let second: Awaited<ReturnType<typeof connect>> | undefined;
-      try {
-        const firstPeer = createRemoteProfilePeer(first);
-        if (!firstPeer.reviewPlugin || !firstPeer.approvePlugin)
-          throw new Error("plugin management unavailable");
-        await firstPeer.openWorkspace();
-        await firstPeer.approvePlugin(
-          (await firstPeer.reviewPlugin(artifactPath, sha256)).reviewId,
-        );
-        const waiting = new Promise<PluginApproval>((resolve) => {
-          firstPeer.onPluginApproval(resolve);
-        });
-        const opened = await firstPeer.openWorkspace();
-        const terminal = notification(first, "runtime.session.terminal");
-        await first.sendFrame(
-          encodeRpcRequest("client.session.submit", "submit", {
-            sequenceId: "inspect",
-            selectionRevision: opened.runtime.selectionRevision,
-            payload: { text: "Use the inspect tool" },
-          }),
-        );
-        const original = await waiting;
+        const connect = (clientInstanceId: string) =>
+          connectPrivateLocalService({
+            socketPath: app.socketPath,
+            credentialPath: app.credentialPaths.user,
+            clientInstanceId,
+          });
+        const first = await connect("first");
+        let second: Awaited<ReturnType<typeof connect>> | undefined;
+        try {
+          const firstPeer = createRemoteProfilePeer(first);
+          if (!firstPeer.reviewPlugin || !firstPeer.approvePlugin)
+            throw new Error("plugin management unavailable");
+          await firstPeer.openWorkspace();
+          await firstPeer.approvePlugin(
+            (await firstPeer.reviewPlugin(artifactPath, sha256)).reviewId,
+          );
+          const waiting = new Promise<PluginApproval>((resolve) => {
+            firstPeer.onPluginApproval(resolve);
+          });
+          const opened = await firstPeer.openWorkspace();
+          const terminal = notification(first, "runtime.session.terminal");
+          await first.sendFrame(
+            encodeRpcRequest("client.session.submit", "submit", {
+              sequenceId: "inspect",
+              selectionRevision: opened.runtime.selectionRevision,
+              payload: { text: "Use the inspect tool" },
+            }),
+          );
+          const original = await waiting;
 
-        // The first client never answers; a second one attaches afterwards and must be shown it.
-        second = await connect("second");
-        const secondPeer = createRemoteProfilePeer(second);
-        const replayed = new Promise<PluginApproval>((resolve) => {
-          secondPeer.onPluginApproval(resolve);
-        });
-        await secondPeer.openWorkspace();
-        const again = await replayed;
-        expect(again.approvalId).toBe(original.approvalId);
-        await secondPeer.decidePluginApproval(again, "allow-once");
-        expect(await terminal).toMatchObject({ params: { status: "completed" } });
-      } finally {
-        await first.close();
-        await second?.close();
-        await app.close();
-      }
+          // The first client never answers; a second one attaches afterwards and must be shown it.
+          second = await connect("second");
+          const secondPeer = createRemoteProfilePeer(second);
+          const replayed = new Promise<PluginApproval>((resolve) => {
+            secondPeer.onPluginApproval(resolve);
+          });
+          await secondPeer.openWorkspace();
+          const again = await replayed;
+          expect(again.approvalId).toBe(original.approvalId);
+          await secondPeer.decidePluginApproval(again, "allow-once");
+          expect(await terminal).toMatchObject({ params: { status: "completed" } });
+        } finally {
+          await first.close();
+          await second?.close();
+          await app.close();
+        }
+      });
     },
     false,
     false,
@@ -180,88 +181,90 @@ async function leaveWhileWaiting(
   }) => Promise<void>,
 ): Promise<void> {
   await managedFixture(
-    async ({ artifactPath, sha256, workspace, stateDirectory }) => {
-      const appState = join(stateDirectory, "idle-runtime");
-      mkdirSync(appState, { mode: 0o700 });
-      const store = openPrivateProfileStore({
-        stateDirectory: appState,
-        workspaceDirectory: workspace,
-      });
-      expect(
-        store.create(
-          {
-            id: "profile",
-            displayName: "profile",
-            revision: "saved",
-            sections: {
-              authReferences: {
-                local: { credentialReference: "credential", modelReference: "model" },
-              },
-              pluginConfiguration: {
-                local: {
-                  hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
-                  hostSelections: {
-                    loop: { kind: "core" },
-                    tools: [{ origin: "fixture", packageId: "managed", contributionId: "inspect" }],
+    async ({ artifactPath, sha256, workspace }) => {
+      await withShortStateDirectory("sypi-reattach-", async (appState) => {
+        const store = openPrivateProfileStore({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+        });
+        expect(
+          store.create(
+            {
+              id: "profile",
+              displayName: "profile",
+              revision: "saved",
+              sections: {
+                authReferences: {
+                  local: { credentialReference: "credential", modelReference: "model" },
+                },
+                pluginConfiguration: {
+                  local: {
+                    hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+                    hostSelections: {
+                      loop: { kind: "core" },
+                      tools: [
+                        { origin: "fixture", packageId: "managed", contributionId: "inspect" },
+                      ],
+                    },
                   },
                 },
               },
             },
+            [],
+          ),
+        ).toEqual([]);
+        workspaceProfileSelection(appState, workspace).remember("profile");
+        const app = await startPrivateRuntimeApplication({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+          provider: {
+            kind: "messages",
+            label: "Offline",
+            credentialReference: "credential",
+            modelReference: "model",
+            selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+            maxOutputTokens: 32,
+            fetcher: toolCallingModel("Inspect"),
           },
-          [],
-        ),
-      ).toEqual([]);
-      workspaceProfileSelection(appState, workspace).remember("profile");
-      const app = await startPrivateRuntimeApplication({
-        stateDirectory: appState,
-        workspaceDirectory: workspace,
-        provider: {
-          kind: "messages",
-          label: "Offline",
-          credentialReference: "credential",
-          modelReference: "model",
-          selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
-          maxOutputTokens: 32,
-          fetcher: toolCallingModel("Inspect"),
-        },
-        idleTimeoutMs: 100,
-        approvalUnattendedMs,
+          idleTimeoutMs: 100,
+          approvalUnattendedMs,
+        });
+        const connect = (clientInstanceId: string) =>
+          connectPrivateLocalService({
+            socketPath: app.socketPath,
+            credentialPath: app.credentialPaths.user,
+            clientInstanceId,
+          });
+        const first = await connect("first");
+        try {
+          const firstPeer = createRemoteProfilePeer(first);
+          if (!firstPeer.reviewPlugin || !firstPeer.approvePlugin)
+            throw new Error("plugin management unavailable");
+          await firstPeer.openWorkspace();
+          await firstPeer.approvePlugin(
+            (await firstPeer.reviewPlugin(artifactPath, sha256)).reviewId,
+          );
+          const waiting = new Promise<PluginApproval>((resolve) => {
+            firstPeer.onPluginApproval(resolve);
+          });
+          const opened = await firstPeer.openWorkspace();
+          await first.sendFrame(
+            encodeRpcRequest("client.session.submit", "submit", {
+              sequenceId: "inspect",
+              selectionRevision: opened.runtime.selectionRevision,
+              payload: { text: "Use the inspect tool" },
+            }),
+          );
+          const original = await waiting;
+          const idle = app.waitForIdle().then(() => "idle" as const);
+          await first.close();
+          await check({ app, idle, original, connect, leftAt: Date.now() });
+          await app.stopActiveWork();
+        } finally {
+          await first.close();
+          await app.close();
+        }
       });
-      const connect = (clientInstanceId: string) =>
-        connectPrivateLocalService({
-          socketPath: app.socketPath,
-          credentialPath: app.credentialPaths.user,
-          clientInstanceId,
-        });
-      const first = await connect("first");
-      try {
-        const firstPeer = createRemoteProfilePeer(first);
-        if (!firstPeer.reviewPlugin || !firstPeer.approvePlugin)
-          throw new Error("plugin management unavailable");
-        await firstPeer.openWorkspace();
-        await firstPeer.approvePlugin(
-          (await firstPeer.reviewPlugin(artifactPath, sha256)).reviewId,
-        );
-        const waiting = new Promise<PluginApproval>((resolve) => {
-          firstPeer.onPluginApproval(resolve);
-        });
-        const opened = await firstPeer.openWorkspace();
-        await first.sendFrame(
-          encodeRpcRequest("client.session.submit", "submit", {
-            sequenceId: "inspect",
-            selectionRevision: opened.runtime.selectionRevision,
-            payload: { text: "Use the inspect tool" },
-          }),
-        );
-        const original = await waiting;
-        const idle = app.waitForIdle().then(() => "idle" as const);
-        await first.close();
-        await check({ app, idle, original, connect, leftAt: Date.now() });
-        await app.stopActiveWork();
-      } finally {
-        await first.close();
-        await app.close();
-      }
     },
     false,
     false,

@@ -1,11 +1,11 @@
 import { pluginManagementMethods } from "../../../../packages/client/src/plugins.ts";
 import { managedFixture, commandBarrier } from "../../../helpers/plugin-management-fixture.ts";
+import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { parsePluginApproval } from "../../../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import { createHash } from "node:crypto";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { PrivatePluginManagement } from "../../../../packages/runtime/src/service/plugin-management.ts";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import type { PluginCommandDispatcher } from "../../../../packages/runtime/src/plugins/dispatch.ts";
@@ -106,105 +106,105 @@ it.each(["readiness", "second capability", "publication"] as const)(
 it.each(["publication cleanup", "restoration", "profile lock cleanup"] as const)(
   "production approval preserves durable enablement authority after %s failure",
   async (failure) => {
-    await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
-      const appState = join(stateDirectory, "compensation-runtime");
-      mkdirSync(appState, { mode: 0o700 });
-      const app = await startPrivateRuntimeApplication({
-        stateDirectory: appState,
-        workspaceDirectory: workspace,
-      });
-      const connection = await connectPrivateLocalService({
-        socketPath: app.socketPath,
-        credentialPath: app.credentialPaths.user,
-      });
-      const peer = createRemoteProfilePeer(connection);
-      let profileId = "";
-      let persistedEnablement = false;
-      let saves = 0;
-      // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
-      const save = PrivateProfileStore.prototype.save;
-      const persistence = vi
-        .spyOn(PrivateProfileStore.prototype, "save")
-        .mockImplementation(function (this: PrivateProfileStore, profile, revisions) {
-          if (profile.id !== profileId) return save.call(this, profile, revisions);
-          saves++;
-          if (failure === "restoration" && saves === 2) throw new Error("restoration injection");
-          const result = save.call(this, profile, revisions);
-          if (saves === 1 && result.length === 0) {
-            const saved = openPrivateProfileStore({
-              stateDirectory: appState,
-              workspaceDirectory: workspace,
-            }).loadProfile(profileId);
-            expect(saved).toMatchObject({
-              status: "available",
-              definition: {
-                sections: {
-                  pluginConfiguration: {
-                    local: {
-                      hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+    await managedFixture(async ({ artifactPath, sha256, workspace }) => {
+      await withShortStateDirectory("sypi-perm-", async (appState) => {
+        const app = await startPrivateRuntimeApplication({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+        });
+        const connection = await connectPrivateLocalService({
+          socketPath: app.socketPath,
+          credentialPath: app.credentialPaths.user,
+        });
+        const peer = createRemoteProfilePeer(connection);
+        let profileId = "";
+        let persistedEnablement = false;
+        let saves = 0;
+        // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+        const save = PrivateProfileStore.prototype.save;
+        const persistence = vi
+          .spyOn(PrivateProfileStore.prototype, "save")
+          .mockImplementation(function (this: PrivateProfileStore, profile, revisions) {
+            if (profile.id !== profileId) return save.call(this, profile, revisions);
+            saves++;
+            if (failure === "restoration" && saves === 2) throw new Error("restoration injection");
+            const result = save.call(this, profile, revisions);
+            if (saves === 1 && result.length === 0) {
+              const saved = openPrivateProfileStore({
+                stateDirectory: appState,
+                workspaceDirectory: workspace,
+              }).loadProfile(profileId);
+              expect(saved).toMatchObject({
+                status: "available",
+                definition: {
+                  sections: {
+                    pluginConfiguration: {
+                      local: {
+                        hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+                      },
                     },
                   },
                 },
-              },
-            });
-            persistedEnablement = true;
-            if (failure === "profile lock cleanup")
-              throw new Error("profile lock cleanup injection");
-          }
-          return result;
-        });
-      const cleanup = vi.spyOn(ProfileDraftCatalog.prototype, "rebaseUnchangedDrafts");
-      if (failure !== "profile lock cleanup")
-        cleanup.mockImplementationOnce(() => {
-          throw new Error("publication cleanup injection");
-        });
-      let rejection: unknown;
-      try {
-        if (!peer.reviewPlugin || !peer.approvePlugin || !peer.listPlugins)
-          throw new Error("plugin management unavailable");
-        profileId = (await peer.openWorkspace()).runtime.profile.id;
-        const review = await peer.reviewPlugin(artifactPath, sha256);
+              });
+              persistedEnablement = true;
+              if (failure === "profile lock cleanup")
+                throw new Error("profile lock cleanup injection");
+            }
+            return result;
+          });
+        const cleanup = vi.spyOn(ProfileDraftCatalog.prototype, "rebaseUnchangedDrafts");
+        if (failure !== "profile lock cleanup")
+          cleanup.mockImplementationOnce(() => {
+            throw new Error("publication cleanup injection");
+          });
+        let rejection: unknown;
         try {
-          await peer.approvePlugin(review.reviewId);
-        } catch (error) {
-          rejection = error;
+          if (!peer.reviewPlugin || !peer.approvePlugin || !peer.listPlugins)
+            throw new Error("plugin management unavailable");
+          profileId = (await peer.openWorkspace()).runtime.profile.id;
+          const review = await peer.reviewPlugin(artifactPath, sha256);
+          try {
+            await peer.approvePlugin(review.reviewId);
+          } catch (error) {
+            rejection = error;
+          }
+          expect(rejection).toBeInstanceOf(Error);
+          expect(persistedEnablement).toBe(true);
+          expect((await peer.listPlugins()).packages).toEqual([]);
+        } finally {
+          persistence.mockRestore();
+          cleanup.mockRestore();
+          await connection.close();
+          await app.close();
         }
-        expect(rejection).toBeInstanceOf(Error);
-        expect(persistedEnablement).toBe(true);
-        expect((await peer.listPlugins()).packages).toEqual([]);
-      } finally {
-        persistence.mockRestore();
-        cleanup.mockRestore();
-        await connection.close();
-        await app.close();
-      }
-      const saved = openPrivateProfileStore({
-        stateDirectory: appState,
-        workspaceDirectory: workspace,
-      }).loadProfile(profileId);
-      if (saved?.status !== "available") throw new Error("saved profile missing");
-      const enabled = saved.definition.sections.pluginConfiguration?.local?.["hostPackages"];
-      const persisted = await openJournal(join(appState, "journal.sqlite"));
-      try {
-        const grants = (await persisted.grants.read(profileId)).grants.filter(
-          (grant) => grant.status === "active",
-        );
-        expect(enabled).toEqual(
-          failure === "restoration"
-            ? [{ origin: "fixture", packageId: "managed", enabled: true }]
-            : undefined,
-        );
-        expect(grants.length > 0).toBe(failure === "restoration");
-        expect(grants.every((grant) => grant.selector.family === "plugin")).toBe(true);
-      } finally {
-        await persisted.close();
-      }
-      const genericFailureMessage = expect.any(String);
-      expect(rejection).toMatchObject({
-        message:
-          failure === "restoration"
-            ? "profile restoration uncertain; approval grants retained"
-            : genericFailureMessage,
+        const saved = openPrivateProfileStore({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+        }).loadProfile(profileId);
+        if (saved?.status !== "available") throw new Error("saved profile missing");
+        const enabled = saved.definition.sections.pluginConfiguration?.local?.["hostPackages"];
+        const persisted = await openJournal(join(appState, "journal.sqlite"));
+        try {
+          const grants = (await persisted.grants.read(profileId)).grants.filter(
+            (grant) => grant.status === "active",
+          );
+          expect(enabled).toEqual(
+            failure === "restoration"
+              ? [{ origin: "fixture", packageId: "managed", enabled: true }]
+              : undefined,
+          );
+          expect(grants.length > 0).toBe(failure === "restoration");
+          expect(grants.every((grant) => grant.selector.family === "plugin")).toBe(true);
+        } finally {
+          await persisted.close();
+        }
+        const genericFailureMessage = expect.any(String);
+        expect(rejection).toMatchObject({
+          message:
+            failure === "restoration"
+              ? "profile restoration uncertain; approval grants retained"
+              : genericFailureMessage,
+        });
       });
     });
   },
@@ -212,9 +212,67 @@ it.each(["publication cleanup", "restoration", "profile lock cleanup"] as const)
 it.each(["ordinary", "guarded"] as const)(
   "%s profile Save reports persisted bindings when host reconciliation fails",
   async (mode) => {
-    await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
-      const appState = join(stateDirectory, "save-failure-runtime");
-      mkdirSync(appState, { mode: 0o700 });
+    await managedFixture(async ({ artifactPath, sha256, workspace }) => {
+      await withShortStateDirectory("sypi-perm-", async (appState) => {
+        const app = await startPrivateRuntimeApplication({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+        });
+        const connection = await connectPrivateLocalService({
+          socketPath: app.socketPath,
+          credentialPath: app.credentialPaths.user,
+        });
+        const peer = createRemoteProfilePeer(connection);
+        const start = vi.spyOn(ProcessPluginHost, "start");
+        try {
+          if (!peer.reviewPlugin || !peer.approvePlugin || !peer.setPluginEnabled)
+            throw new Error("plugin management unavailable");
+          const original = (await peer.openWorkspace()).runtime.profile.id;
+          const review = await peer.reviewPlugin(artifactPath, sha256);
+          await peer.approvePlugin(review.reviewId);
+          const created = await peer.createProfile("New binding");
+          if (created.status !== "created") throw new Error("profile missing");
+          const profileId = created.profile.id;
+          await peer.selectProfile(profileId);
+          await peer.setPluginConfigurationFollowSource(profileId, original);
+          await peer.openProfileEditor(profileId);
+          const guard = peer.getProfileEditorState(profileId)?.guard;
+          if (!guard) throw new Error("profile guard missing");
+          start.mockClear().mockRejectedValueOnce(new Error("readiness injection"));
+          await expect(
+            mode === "ordinary"
+              ? peer.saveDraft(profileId)
+              : peer.saveProfileEditor(profileId, guard),
+          ).rejects.toThrow("Profile changes were saved, but plugin reconciliation failed");
+          const saved = openPrivateProfileStore({
+            stateDirectory: appState,
+            workspaceDirectory: workspace,
+          }).loadProfile(profileId);
+          expect(saved).toMatchObject({
+            status: "available",
+            definition: {
+              sections: {
+                pluginConfiguration: { source: { kind: "follow", profileId: original } },
+              },
+            },
+          });
+          expect(start).toHaveBeenCalledTimes(1);
+          start.mockRestore();
+          expect(
+            (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
+          ).toMatchObject({ enabled: true, state: "active" });
+        } finally {
+          start.mockRestore();
+          await connection.close();
+          await app.close();
+        }
+      });
+    });
+  },
+);
+it("a refused plugin reconciliation does not fail starting or selecting a session", async () => {
+  await managedFixture(async ({ artifactPath, sha256, workspace }) => {
+    await withShortStateDirectory("sypi-perm-", async (appState) => {
       const app = await startPrivateRuntimeApplication({
         stateDirectory: appState,
         workspaceDirectory: workspace,
@@ -226,81 +284,23 @@ it.each(["ordinary", "guarded"] as const)(
       const peer = createRemoteProfilePeer(connection);
       const start = vi.spyOn(ProcessPluginHost, "start");
       try {
-        if (!peer.reviewPlugin || !peer.approvePlugin || !peer.setPluginEnabled)
+        if (!peer.reviewPlugin || !peer.approvePlugin)
           throw new Error("plugin management unavailable");
         const original = (await peer.openWorkspace()).runtime.profile.id;
         const review = await peer.reviewPlugin(artifactPath, sha256);
         await peer.approvePlugin(review.reviewId);
-        const created = await peer.createProfile("New binding");
-        if (created.status !== "created") throw new Error("profile missing");
-        const profileId = created.profile.id;
-        await peer.selectProfile(profileId);
-        await peer.setPluginConfigurationFollowSource(profileId, original);
-        await peer.openProfileEditor(profileId);
-        const guard = peer.getProfileEditorState(profileId)?.guard;
-        if (!guard) throw new Error("profile guard missing");
-        start.mockClear().mockRejectedValueOnce(new Error("readiness injection"));
-        await expect(
-          mode === "ordinary"
-            ? peer.saveDraft(profileId)
-            : peer.saveProfileEditor(profileId, guard),
-        ).rejects.toThrow("Profile changes were saved, but plugin reconciliation failed");
-        const saved = openPrivateProfileStore({
-          stateDirectory: appState,
-          workspaceDirectory: workspace,
-        }).loadProfile(profileId);
-        expect(saved).toMatchObject({
-          status: "available",
-          definition: {
-            sections: {
-              pluginConfiguration: { source: { kind: "follow", profileId: original } },
-            },
-          },
-        });
-        expect(start).toHaveBeenCalledTimes(1);
-        start.mockRestore();
-        expect(
-          (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
-        ).toMatchObject({ enabled: true, state: "active" });
+        start.mockClear().mockRejectedValue(new Error("readiness injection"));
+        const copy = await peer.saveDraftAsCopy(original, "Second session");
+        if (copy.status !== "copied") throw new Error("copy missing");
+        const selected = await peer.selectProfile(copy.profile.id);
+        expect(selected.runtime.profile.id).toBe(copy.profile.id);
+        expect(start).toHaveBeenCalled();
       } finally {
         start.mockRestore();
         await connection.close();
         await app.close();
       }
     });
-  },
-);
-it("a refused plugin reconciliation does not fail starting or selecting a session", async () => {
-  await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
-    const appState = join(stateDirectory, "session-start-runtime");
-    mkdirSync(appState, { mode: 0o700 });
-    const app = await startPrivateRuntimeApplication({
-      stateDirectory: appState,
-      workspaceDirectory: workspace,
-    });
-    const connection = await connectPrivateLocalService({
-      socketPath: app.socketPath,
-      credentialPath: app.credentialPaths.user,
-    });
-    const peer = createRemoteProfilePeer(connection);
-    const start = vi.spyOn(ProcessPluginHost, "start");
-    try {
-      if (!peer.reviewPlugin || !peer.approvePlugin)
-        throw new Error("plugin management unavailable");
-      const original = (await peer.openWorkspace()).runtime.profile.id;
-      const review = await peer.reviewPlugin(artifactPath, sha256);
-      await peer.approvePlugin(review.reviewId);
-      start.mockClear().mockRejectedValue(new Error("readiness injection"));
-      const copy = await peer.saveDraftAsCopy(original, "Second session");
-      if (copy.status !== "copied") throw new Error("copy missing");
-      const selected = await peer.selectProfile(copy.profile.id);
-      expect(selected.runtime.profile.id).toBe(copy.profile.id);
-      expect(start).toHaveBeenCalled();
-    } finally {
-      start.mockRestore();
-      await connection.close();
-      await app.close();
-    }
   });
 });
 it.each([false, true])(
@@ -600,214 +600,226 @@ it("admitted effects fence an original profile epoch while matching grants remai
   });
 });
 it("trusted profile Enable and install approval persist independently across profile switches", async () => {
-  await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
-    const appState = join(stateDirectory, "profile-runtime");
-    mkdirSync(appState, { mode: 0o700 });
-    const application = await startPrivateRuntimeApplication({
-      stateDirectory: appState,
-      workspaceDirectory: workspace,
-    });
-    const connection = await connectPrivateLocalService({
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths.user,
-    });
-    const approvals: Promise<unknown>[] = [];
-    const consentPeer = createRemoteProfilePeer(connection);
-    const stopConsent = connection.onFrame((frame) => {
-      const notice = parseRpcEnvelope(frame);
-      if (notice.kind === "notification" && notice.method === "runtime.plugin.approval.pending")
-        approvals.push(
-          consentPeer.decidePluginApproval(parsePluginApproval(notice.params), "allow-once"),
-        );
-    });
-    try {
-      const peer = createRemoteProfilePeer(connection);
-      if (!peer.reviewPlugin || !peer.approvePlugin || !peer.listPlugins || !peer.setPluginEnabled)
-        throw new Error("plugin management unavailable");
-      const a = (await peer.openWorkspace()).runtime.profile.id;
-      const review = await peer.reviewPlugin(artifactPath, sha256);
-      expect((await peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
-        enabled: true,
-        state: "active",
+  await managedFixture(async ({ artifactPath, sha256, workspace }) => {
+    await withShortStateDirectory("sypi-perm-", async (appState) => {
+      const application = await startPrivateRuntimeApplication({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
       });
-      expect((await peer.loadDraft(a)).sections.pluginConfiguration.values["hostPackages"]).toEqual(
-        [{ origin: "fixture", packageId: "managed", enabled: true }],
-      );
-      const created = await peer.createProfile("Independent");
-      if (created.status !== "created") throw new Error("profile missing");
-      const b = created.profile.id;
-      await peer.selectProfile(b);
-      expect((await peer.listPlugins()).packages[0]).toMatchObject({
-        enabled: false,
-        state: "disabled",
+      const connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
       });
-      expect(
-        (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
-      ).toMatchObject({ enabled: true, state: "active" });
-      await peer.selectProfile(a);
-      expect(
-        (await peer.setPluginEnabled("fixture", "managed", "profile", false)).packages[0],
-      ).toMatchObject({ enabled: false, state: "disabled" });
-      await peer.selectProfile(b);
-      expect((await peer.listPlugins()).packages[0]).toMatchObject({
-        enabled: true,
-        state: "active",
-      });
-      await peer.setPluginEnabled("fixture", "managed", "project", false);
-      expect(
-        (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
-      ).toMatchObject({ enabled: false, state: "disabled" });
-      await peer.setPluginEnabled("fixture", "managed", "project", true);
-      await peer.setPluginEnabled("fixture", "managed", "profile", null);
-      await peer.discardDraft(b);
-      await peer.setPluginConfigurationFollowSource(b, a);
-      await peer.openProfileEditor(b);
-      const guard = peer.getProfileEditorState(b)?.guard;
-      if (!guard) throw new Error("profile guard missing");
-      expect(await peer.saveProfileEditor(b, guard)).toMatchObject({ result: { status: "saved" } });
-      expect((await peer.listPlugins()).packages[0]).toMatchObject({
-        enabled: false,
-        state: "disabled",
-      });
-      await peer.selectProfile(a);
-      await peer.setPluginEnabled("fixture", "managed", "profile", true);
-      await peer.selectProfile(b);
-      expect((await peer.listPlugins()).packages[0]).toMatchObject({
-        enabled: true,
-        state: "active",
-      });
-      const inherited = await peer.createProfile("Guarded inheritance");
-      if (inherited.status !== "created") throw new Error("profile missing");
-      const inheritedId = inherited.profile.id;
-      await peer.selectProfile(inheritedId);
-      await peer.setPluginConfigurationFollowSource(inheritedId, b);
-      await peer.openProfileEditor(inheritedId);
-      const inheritedGuard = peer.getProfileEditorState(inheritedId)?.guard;
-      if (!inheritedGuard) throw new Error("inheritance guard missing");
-      expect(await peer.saveProfileEditor(inheritedId, inheritedGuard)).toMatchObject({
-        result: { status: "saved" },
-      });
-      const plugins = createPluginClient(connection, portableContributionMode);
-      for (const phase of ["saved", "copied"]) {
-        let profileId = inheritedId;
-        if (phase === "copied") {
-          const copied = await peer.saveDraftAsCopy(inheritedId, "Enabled copy");
-          if (copied.status !== "copied") throw new Error("copy missing");
-          profileId = copied.profile.id;
-          await peer.selectProfile(profileId);
-        }
-        const snapshot = await peer.openWorkspace();
-        const replay = replayEventProjection(snapshot.snapshotFrame, []);
-        if (replay.status !== "applied") throw new Error("invalid snapshot");
-        const unsubscribe = await plugins.subscribeContributions(
-          { attachmentId: phase, identity: replay.projection.identity, afterCursor: "0" },
-          () => {},
-          (error) => {
-            throw error;
-          },
-        );
-        const invocation = vi.spyOn(ProcessPluginHost.prototype, "invoke");
-        try {
-          // Hosts follow the selected session in the background, so the command arrives a moment after the switch.
-          const found = await vi.waitFor(
-            async () => {
-              const { snapshot: current } = await plugins.contributionSnapshot(phase);
-              const record = current.records.find((item) => item.descriptor.kind === "command");
-              if (!record) throw new Error(`${phase} profile command missing`);
-              return { contributions: current, command: record };
-            },
-            { timeout: 10000 },
+      const approvals: Promise<unknown>[] = [];
+      const consentPeer = createRemoteProfilePeer(connection);
+      const stopConsent = connection.onFrame((frame) => {
+        const notice = parseRpcEnvelope(frame);
+        if (notice.kind === "notification" && notice.method === "runtime.plugin.approval.pending")
+          approvals.push(
+            consentPeer.decidePluginApproval(parsePluginApproval(notice.params), "allow-once"),
           );
-          const { contributions, command } = found;
-          expect(
-            await plugins.invokePluginCommand({
-              attachmentId: phase,
-              command: {
-                registrationId: command.registrationId,
-                expectedRevision: command.revision,
+      });
+      try {
+        const peer = createRemoteProfilePeer(connection);
+        if (
+          !peer.reviewPlugin ||
+          !peer.approvePlugin ||
+          !peer.listPlugins ||
+          !peer.setPluginEnabled
+        )
+          throw new Error("plugin management unavailable");
+        const a = (await peer.openWorkspace()).runtime.profile.id;
+        const review = await peer.reviewPlugin(artifactPath, sha256);
+        expect((await peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
+          enabled: true,
+          state: "active",
+        });
+        expect(
+          (await peer.loadDraft(a)).sections.pluginConfiguration.values["hostPackages"],
+        ).toEqual([{ origin: "fixture", packageId: "managed", enabled: true }]);
+        const created = await peer.createProfile("Independent");
+        if (created.status !== "created") throw new Error("profile missing");
+        const b = created.profile.id;
+        await peer.selectProfile(b);
+        expect((await peer.listPlugins()).packages[0]).toMatchObject({
+          enabled: false,
+          state: "disabled",
+        });
+        expect(
+          (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
+        ).toMatchObject({ enabled: true, state: "active" });
+        await peer.selectProfile(a);
+        expect(
+          (await peer.setPluginEnabled("fixture", "managed", "profile", false)).packages[0],
+        ).toMatchObject({ enabled: false, state: "disabled" });
+        await peer.selectProfile(b);
+        expect((await peer.listPlugins()).packages[0]).toMatchObject({
+          enabled: true,
+          state: "active",
+        });
+        await peer.setPluginEnabled("fixture", "managed", "project", false);
+        expect(
+          (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
+        ).toMatchObject({ enabled: false, state: "disabled" });
+        await peer.setPluginEnabled("fixture", "managed", "project", true);
+        await peer.setPluginEnabled("fixture", "managed", "profile", null);
+        await peer.discardDraft(b);
+        await peer.setPluginConfigurationFollowSource(b, a);
+        await peer.openProfileEditor(b);
+        const guard = peer.getProfileEditorState(b)?.guard;
+        if (!guard) throw new Error("profile guard missing");
+        expect(await peer.saveProfileEditor(b, guard)).toMatchObject({
+          result: { status: "saved" },
+        });
+        expect((await peer.listPlugins()).packages[0]).toMatchObject({
+          enabled: false,
+          state: "disabled",
+        });
+        await peer.selectProfile(a);
+        await peer.setPluginEnabled("fixture", "managed", "profile", true);
+        await peer.selectProfile(b);
+        expect((await peer.listPlugins()).packages[0]).toMatchObject({
+          enabled: true,
+          state: "active",
+        });
+        const inherited = await peer.createProfile("Guarded inheritance");
+        if (inherited.status !== "created") throw new Error("profile missing");
+        const inheritedId = inherited.profile.id;
+        await peer.selectProfile(inheritedId);
+        await peer.setPluginConfigurationFollowSource(inheritedId, b);
+        await peer.openProfileEditor(inheritedId);
+        const inheritedGuard = peer.getProfileEditorState(inheritedId)?.guard;
+        if (!inheritedGuard) throw new Error("inheritance guard missing");
+        expect(await peer.saveProfileEditor(inheritedId, inheritedGuard)).toMatchObject({
+          result: { status: "saved" },
+        });
+        const plugins = createPluginClient(connection, portableContributionMode);
+        for (const phase of ["saved", "copied"]) {
+          let profileId = inheritedId;
+          if (phase === "copied") {
+            const copied = await peer.saveDraftAsCopy(inheritedId, "Enabled copy");
+            if (copied.status !== "copied") throw new Error("copy missing");
+            profileId = copied.profile.id;
+            await peer.selectProfile(profileId);
+          }
+          const snapshot = await peer.openWorkspace();
+          const replay = replayEventProjection(snapshot.snapshotFrame, []);
+          if (replay.status !== "applied") throw new Error("invalid snapshot");
+          const unsubscribe = await plugins.subscribeContributions(
+            { attachmentId: phase, identity: replay.projection.identity, afterCursor: "0" },
+            () => {},
+            (error) => {
+              throw error;
+            },
+          );
+          const invocation = vi.spyOn(ProcessPluginHost.prototype, "invoke");
+          try {
+            // Hosts follow the selected session in the background, so the command arrives a moment after the switch.
+            const found = await vi.waitFor(
+              async () => {
+                const { snapshot: current } = await plugins.contributionSnapshot(phase);
+                const record = current.records.find((item) => item.descriptor.kind === "command");
+                if (!record) throw new Error(`${phase} profile command missing`);
+                return { contributions: current, command: record };
               },
-              submissionId: `${phase}-command`,
-              profileId,
-              expectedConfigRevision: contributions.configRevision,
-              arguments: {},
-            }),
-          ).toMatchObject({ status: "admitted" });
-          expect(invocation).toHaveBeenCalledTimes(1);
-          expect(await invocation.mock.results[0]?.value).toMatchObject({ status: "completed" });
-          await Promise.all(approvals);
-        } finally {
-          invocation.mockRestore();
-          await unsubscribe();
+              { timeout: 10000 },
+            );
+            const { contributions, command } = found;
+            expect(
+              await plugins.invokePluginCommand({
+                attachmentId: phase,
+                command: {
+                  registrationId: command.registrationId,
+                  expectedRevision: command.revision,
+                },
+                submissionId: `${phase}-command`,
+                profileId,
+                expectedConfigRevision: contributions.configRevision,
+                arguments: {},
+              }),
+            ).toMatchObject({ status: "admitted" });
+            expect(invocation).toHaveBeenCalledTimes(1);
+            expect(await invocation.mock.results[0]?.value).toMatchObject({ status: "completed" });
+            await Promise.all(approvals);
+          } finally {
+            invocation.mockRestore();
+            await unsubscribe();
+          }
         }
+      } finally {
+        stopConsent();
+        await connection.close();
+        await application.close();
       }
-    } finally {
-      stopConsent();
-      await connection.close();
-      await application.close();
-    }
+    });
   }, true);
 }, 15000);
 
 it("project Enable retains the originating profile across an overlapping switch", async () => {
-  await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
-    const appState = join(stateDirectory, "overlapping-runtime");
-    mkdirSync(appState, { mode: 0o700 });
-    const app = await startPrivateRuntimeApplication({
-      stateDirectory: appState,
-      workspaceDirectory: workspace,
-    });
-    const connection = await connectPrivateLocalService({
-      socketPath: app.socketPath,
-      credentialPath: app.credentialPaths.user,
-    });
-    let release!: () => void;
-    let entered!: () => void;
-    const blocked = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const pending = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    // oxlint-disable-next-line typescript/unbound-method -- Apply the original receiver after the gate.
-    const original = PrivatePluginManagement.prototype.setEnabled;
-    const enable = vi
-      .spyOn(PrivatePluginManagement.prototype, "setEnabled")
-      .mockImplementation(async function (this: PrivatePluginManagement, ...args) {
-        entered();
-        await blocked;
-        return original.apply(this, args);
+  await managedFixture(async ({ artifactPath, sha256, workspace }) => {
+    await withShortStateDirectory("sypi-perm-", async (appState) => {
+      const app = await startPrivateRuntimeApplication({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
       });
-    try {
-      const peer = createRemoteProfilePeer(connection);
-      if (!peer.reviewPlugin || !peer.approvePlugin || !peer.setPluginEnabled || !peer.listPlugins)
-        throw new Error("plugin management unavailable");
-      const a = (await peer.openWorkspace()).runtime.profile.id;
-      const review = await peer.reviewPlugin(artifactPath, sha256);
-      await peer.approvePlugin(review.reviewId);
-      await peer.setPluginEnabled("fixture", "managed", "profile", false);
-      const created = await peer.createProfile("B");
-      if (created.status !== "created") throw new Error("profile missing");
-      const changing = peer.setPluginEnabled("fixture", "managed", "project", true);
-      await pending;
-      await peer.selectProfile(created.profile.id);
-      release();
-      await changing;
-      await peer.discardDraft(a);
-      expect((await peer.loadDraft(a)).sections.pluginConfiguration.values["hostPackages"]).toEqual(
-        [{ origin: "fixture", packageId: "managed", enabled: true }],
-      );
-      expect(
-        (await peer.loadDraft(created.profile.id)).sections.pluginConfiguration.values[
-          "hostPackages"
-        ],
-      ).toBeUndefined();
-      expect((await peer.listPlugins()).packages[0]).toMatchObject({ enabled: false });
-    } finally {
-      release();
-      enable.mockRestore();
-      await connection.close();
-      await app.close();
-    }
+      const connection = await connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+      });
+      let release!: () => void;
+      let entered!: () => void;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const pending = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      // oxlint-disable-next-line typescript/unbound-method -- Apply the original receiver after the gate.
+      const original = PrivatePluginManagement.prototype.setEnabled;
+      const enable = vi
+        .spyOn(PrivatePluginManagement.prototype, "setEnabled")
+        .mockImplementation(async function (this: PrivatePluginManagement, ...args) {
+          entered();
+          await blocked;
+          return original.apply(this, args);
+        });
+      try {
+        const peer = createRemoteProfilePeer(connection);
+        if (
+          !peer.reviewPlugin ||
+          !peer.approvePlugin ||
+          !peer.setPluginEnabled ||
+          !peer.listPlugins
+        )
+          throw new Error("plugin management unavailable");
+        const a = (await peer.openWorkspace()).runtime.profile.id;
+        const review = await peer.reviewPlugin(artifactPath, sha256);
+        await peer.approvePlugin(review.reviewId);
+        await peer.setPluginEnabled("fixture", "managed", "profile", false);
+        const created = await peer.createProfile("B");
+        if (created.status !== "created") throw new Error("profile missing");
+        const changing = peer.setPluginEnabled("fixture", "managed", "project", true);
+        await pending;
+        await peer.selectProfile(created.profile.id);
+        release();
+        await changing;
+        await peer.discardDraft(a);
+        expect(
+          (await peer.loadDraft(a)).sections.pluginConfiguration.values["hostPackages"],
+        ).toEqual([{ origin: "fixture", packageId: "managed", enabled: true }]);
+        expect(
+          (await peer.loadDraft(created.profile.id)).sections.pluginConfiguration.values[
+            "hostPackages"
+          ],
+        ).toBeUndefined();
+        expect((await peer.listPlugins()).packages[0]).toMatchObject({ enabled: false });
+      } finally {
+        release();
+        enable.mockRestore();
+        await connection.close();
+        await app.close();
+      }
+    });
   }, true);
 });
 
@@ -1053,304 +1065,306 @@ it("profile refresh retains pending parent tools and child bindings while retiri
 
 it("production admission retains frozen tools while another profile enables before queue transfer", async () => {
   await managedFixture(
-    async ({ artifactPath, sha256, workspace, stateDirectory, replacement }) => {
-      const appState = join(stateDirectory, "admission-runtime");
-      mkdirSync(appState, { mode: 0o700 });
-      const store = openPrivateProfileStore({
-        stateDirectory: appState,
-        workspaceDirectory: workspace,
-      });
-      for (const id of ["profile", "other"]) {
-        expect(
-          store.create(
-            {
-              id,
-              displayName: id,
-              revision: "saved",
-              sections: {
-                authReferences: {
-                  local: { credentialReference: "credential", modelReference: "model" },
-                },
-                pluginConfiguration: {
-                  local: {
-                    hostPackages: [
-                      { origin: "fixture", packageId: "managed", enabled: id === "profile" },
-                    ],
-                    hostSelections: {
-                      loop: { kind: "core" },
-                      tools: [
-                        { origin: "fixture", packageId: "managed", contributionId: "inspect" },
+    async ({ artifactPath, sha256, workspace, replacement }) => {
+      await withShortStateDirectory("sypi-perm-", async (appState) => {
+        const store = openPrivateProfileStore({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+        });
+        for (const id of ["profile", "other"]) {
+          expect(
+            store.create(
+              {
+                id,
+                displayName: id,
+                revision: "saved",
+                sections: {
+                  authReferences: {
+                    local: { credentialReference: "credential", modelReference: "model" },
+                  },
+                  pluginConfiguration: {
+                    local: {
+                      hostPackages: [
+                        { origin: "fixture", packageId: "managed", enabled: id === "profile" },
                       ],
+                      hostSelections: {
+                        loop: { kind: "core" },
+                        tools: [
+                          { origin: "fixture", packageId: "managed", contributionId: "inspect" },
+                        ],
+                      },
                     },
                   },
                 },
               },
-            },
-            [],
-          ),
-        ).toEqual([]);
-      }
-      workspaceProfileSelection(appState, workspace).remember("profile");
-      let entered!: () => void;
-      let release!: () => void;
-      const pending = new Promise<void>((resolve) => {
-        entered = resolve;
-      });
-      const blocked = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let pinnedGeneration: string | undefined;
-      const originalOpen = openJournal;
-      const open = vi.spyOn(journalStorage, "openJournal").mockImplementation(async (...args) => {
-        const journal = await originalOpen(...args);
-        const admit = journal.admit.bind(journal);
-        vi.spyOn(journal, "admit").mockImplementation(async (request) => {
-          const result = await admit(request);
-          if (request.scope.submissionId === "during-admission") {
-            const execution = request.enqueue?.frozenSelection?.execution as ControlObject;
-            pinnedGeneration = (execution["executionIdentity"] as ControlObject)[
-              "generation"
-            ] as string;
-            entered();
-            await blocked;
-          }
-          return result;
-        });
-        return journal;
-      });
-      const requests: ControlObject[] = [];
-      const app = await startPrivateRuntimeApplication({
-        stateDirectory: appState,
-        workspaceDirectory: workspace,
-        provider: {
-          kind: "messages",
-          label: "Offline",
-          credentialReference: "credential",
-          modelReference: "model",
-          selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
-          maxOutputTokens: 32,
-          fetcher: async (_url, init) => {
-            if (typeof init?.body !== "string") throw new Error("missing provider request");
-            const body = JSON.parse(init.body) as ControlObject;
-            requests.push(body);
-            const tool = (body["tools"] as ControlObject[]).find(
-              (item) => item["description"] === "Inspect",
-            );
-            expect(tool).toBeDefined();
-            const events = [
-              {
-                type: "message_start",
-                message: {
-                  id: "message",
-                  type: "message",
-                  role: "assistant",
-                  model: "synthetic-model",
-                  content: [],
-                  usage: { input_tokens: 1, output_tokens: 0 },
-                },
-              },
-              ...(requests.length % 2 === 1
-                ? [
-                    {
-                      type: "content_block_start",
-                      index: 0,
-                      content_block: {
-                        type: "tool_use",
-                        id: "inspect-call",
-                        name: tool?.["name"],
-                        input: {},
-                      },
-                    },
-                    {
-                      type: "content_block_delta",
-                      index: 0,
-                      delta: { type: "input_json_delta", partial_json: "{}" },
-                    },
-                    { type: "content_block_stop", index: 0 },
-                  ]
-                : [
-                    {
-                      type: "content_block_start",
-                      index: 0,
-                      content_block: { type: "text", text: "" },
-                    },
-                    {
-                      type: "content_block_delta",
-                      index: 0,
-                      delta: { type: "text_delta", text: "Done." },
-                    },
-                    { type: "content_block_stop", index: 0 },
-                  ]),
-              {
-                type: "message_delta",
-                delta: {
-                  stop_reason: requests.length % 2 === 1 ? "tool_use" : "end_turn",
-                  stop_sequence: null,
-                },
-                usage: { output_tokens: 1 },
-              },
-              { type: "message_stop" },
-            ];
-            return new Response(
-              events
-                .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
-                .join(""),
-              { headers: { "content-type": "text/event-stream" } },
-            );
-          },
-        },
-      });
-      const client = await connectPrivateLocalService({
-        socketPath: app.socketPath,
-        credentialPath: app.credentialPaths.user,
-        clientInstanceId: "admitting",
-      });
-      const otherClient = await connectPrivateLocalService({
-        socketPath: app.socketPath,
-        credentialPath: app.credentialPaths.user,
-        clientInstanceId: "enabling",
-      });
-      const peer = createRemoteProfilePeer(client);
-      const otherPeer = createRemoteProfilePeer(otherClient);
-      const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
-      const observations = vi.spyOn(ProcessPluginHost.prototype, "observe");
-      const invocations = vi.spyOn(ProcessPluginHost.prototype, "invoke");
-      const approvals: Promise<unknown>[] = [];
-      const detach = peer.onPluginApproval((approval) => {
-        approvals.push(peer.decidePluginApproval(approval, "allow-once"));
-      });
-      try {
-        if (!peer.reviewPlugin || !peer.approvePlugin || !otherPeer.setPluginEnabled)
-          throw new Error("plugin management unavailable");
-        await peer.openWorkspace();
-        const review = await peer.reviewPlugin(artifactPath, sha256);
-        await peer.approvePlugin(review.reviewId);
-        await otherPeer.openWorkspace();
-        const opened = await peer.openWorkspace();
-        const terminal = notification(client, "runtime.session.terminal");
-        const submitting = client.sendFrame(
-          encodeRpcRequest("client.session.submit", "submit", {
-            sequenceId: "during-admission",
-            selectionRevision: opened.runtime.selectionRevision,
-            payload: { text: "Use the frozen inspect tool" },
-          }),
-        );
-        await pending;
-        await otherPeer.selectProfile("other");
-        shutdown.mockClear();
-        const enabled = await otherPeer.setPluginEnabled("fixture", "managed", "profile", true);
-        expect(pinnedGeneration).toBeTypeOf("string");
-        expect(enabled.generation).not.toBe(pinnedGeneration);
-        expect(shutdown).not.toHaveBeenCalled();
-        release();
-        expect(parseRpcEnvelope(await submitting)).toMatchObject({
-          result: { status: "admitted" },
-        });
-        const settled = await terminal;
-        expect(settled, JSON.stringify({ settled, requests })).toMatchObject({
-          params: { status: "completed" },
-        });
-        await Promise.all(approvals);
-        expect(requests).toHaveLength(2);
-        const messages = requests[1]?.["messages"] as ControlObject[];
-        const blocks = messages.flatMap((message) =>
-          Array.isArray(message["content"]) ? message["content"] : [],
-        ) as ControlObject[];
-        const result = blocks.find((block) => block["tool_use_id"] === "inspect-call");
-        expect(result?.["is_error"]).not.toBe(true);
-        expect(JSON.parse(result?.["content"] as string)).toMatchObject({
-          status: "completed",
-          operation: "plugin-tool",
-          value: { marker: "executed" },
-        });
-        // The admitted host is still selected after adding the other profile's binding.
-        expect(shutdown).not.toHaveBeenCalled();
-        const originalScope = invocations.mock.calls.find(
-          ([, , handler]) => handler.id === "inspect",
-        )?.[1];
-        if (!originalScope) throw new Error("original tool invocation missing");
-        const originalInstance = observations.mock.calls.find(
-          ([params]) =>
-            params.event.context.kind === "operation" &&
-            params.event.context.scope.runId === originalScope.runId,
-        )?.[0].instanceId;
-        if (!originalInstance) throw new Error("original observer missing");
-        const freshTurn = async (id: string, generation: string, retained: boolean) => {
-          const freshWorkspace = await peer.openWorkspace();
-          const freshTerminal = notification(client, "runtime.session.terminal");
-          const requestOffset = requests.length;
-          const observationOffset = observations.mock.calls.length;
-          expect(
-            parseRpcEnvelope(
-              await client.sendFrame(
-                encodeRpcRequest("client.session.submit", id, {
-                  sequenceId: id,
-                  selectionRevision: freshWorkspace.runtime.selectionRevision,
-                  payload: { text: "Use the selected inspect tool after reconciliation" },
-                }),
-              ),
+              [],
             ),
-          ).toMatchObject({ result: { status: "admitted" } });
-          expect(await freshTerminal).toMatchObject({ params: { status: "completed" } });
+          ).toEqual([]);
+        }
+        workspaceProfileSelection(appState, workspace).remember("profile");
+        let entered!: () => void;
+        let release!: () => void;
+        const pending = new Promise<void>((resolve) => {
+          entered = resolve;
+        });
+        const blocked = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let pinnedGeneration: string | undefined;
+        const originalOpen = openJournal;
+        const open = vi.spyOn(journalStorage, "openJournal").mockImplementation(async (...args) => {
+          const journal = await originalOpen(...args);
+          const admit = journal.admit.bind(journal);
+          vi.spyOn(journal, "admit").mockImplementation(async (request) => {
+            const result = await admit(request);
+            if (request.scope.submissionId === "during-admission") {
+              const execution = request.enqueue?.frozenSelection?.execution as ControlObject;
+              pinnedGeneration = (execution["executionIdentity"] as ControlObject)[
+                "generation"
+              ] as string;
+              entered();
+              await blocked;
+            }
+            return result;
+          });
+          return journal;
+        });
+        const requests: ControlObject[] = [];
+        const app = await startPrivateRuntimeApplication({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+          provider: {
+            kind: "messages",
+            label: "Offline",
+            credentialReference: "credential",
+            modelReference: "model",
+            selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+            maxOutputTokens: 32,
+            fetcher: async (_url, init) => {
+              if (typeof init?.body !== "string") throw new Error("missing provider request");
+              const body = JSON.parse(init.body) as ControlObject;
+              requests.push(body);
+              const tool = (body["tools"] as ControlObject[]).find(
+                (item) => item["description"] === "Inspect",
+              );
+              expect(tool).toBeDefined();
+              const events = [
+                {
+                  type: "message_start",
+                  message: {
+                    id: "message",
+                    type: "message",
+                    role: "assistant",
+                    model: "synthetic-model",
+                    content: [],
+                    usage: { input_tokens: 1, output_tokens: 0 },
+                  },
+                },
+                ...(requests.length % 2 === 1
+                  ? [
+                      {
+                        type: "content_block_start",
+                        index: 0,
+                        content_block: {
+                          type: "tool_use",
+                          id: "inspect-call",
+                          name: tool?.["name"],
+                          input: {},
+                        },
+                      },
+                      {
+                        type: "content_block_delta",
+                        index: 0,
+                        delta: { type: "input_json_delta", partial_json: "{}" },
+                      },
+                      { type: "content_block_stop", index: 0 },
+                    ]
+                  : [
+                      {
+                        type: "content_block_start",
+                        index: 0,
+                        content_block: { type: "text", text: "" },
+                      },
+                      {
+                        type: "content_block_delta",
+                        index: 0,
+                        delta: { type: "text_delta", text: "Done." },
+                      },
+                      { type: "content_block_stop", index: 0 },
+                    ]),
+                {
+                  type: "message_delta",
+                  delta: {
+                    stop_reason: requests.length % 2 === 1 ? "tool_use" : "end_turn",
+                    stop_sequence: null,
+                  },
+                  usage: { output_tokens: 1 },
+                },
+                { type: "message_stop" },
+              ];
+              return new Response(
+                events
+                  .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+                  .join(""),
+                { headers: { "content-type": "text/event-stream" } },
+              );
+            },
+          },
+        });
+        const client = await connectPrivateLocalService({
+          socketPath: app.socketPath,
+          credentialPath: app.credentialPaths.user,
+          clientInstanceId: "admitting",
+        });
+        const otherClient = await connectPrivateLocalService({
+          socketPath: app.socketPath,
+          credentialPath: app.credentialPaths.user,
+          clientInstanceId: "enabling",
+        });
+        const peer = createRemoteProfilePeer(client);
+        const otherPeer = createRemoteProfilePeer(otherClient);
+        const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
+        const observations = vi.spyOn(ProcessPluginHost.prototype, "observe");
+        const invocations = vi.spyOn(ProcessPluginHost.prototype, "invoke");
+        const approvals: Promise<unknown>[] = [];
+        const detach = peer.onPluginApproval((approval) => {
+          approvals.push(peer.decidePluginApproval(approval, "allow-once"));
+        });
+        try {
+          if (!peer.reviewPlugin || !peer.approvePlugin || !otherPeer.setPluginEnabled)
+            throw new Error("plugin management unavailable");
+          await peer.openWorkspace();
+          const review = await peer.reviewPlugin(artifactPath, sha256);
+          await peer.approvePlugin(review.reviewId);
+          await otherPeer.openWorkspace();
+          const opened = await peer.openWorkspace();
+          const terminal = notification(client, "runtime.session.terminal");
+          const submitting = client.sendFrame(
+            encodeRpcRequest("client.session.submit", "submit", {
+              sequenceId: "during-admission",
+              selectionRevision: opened.runtime.selectionRevision,
+              payload: { text: "Use the frozen inspect tool" },
+            }),
+          );
+          await pending;
+          await otherPeer.selectProfile("other");
+          shutdown.mockClear();
+          const enabled = await otherPeer.setPluginEnabled("fixture", "managed", "profile", true);
+          expect(pinnedGeneration).toBeTypeOf("string");
+          expect(enabled.generation).not.toBe(pinnedGeneration);
+          expect(shutdown).not.toHaveBeenCalled();
+          release();
+          expect(parseRpcEnvelope(await submitting)).toMatchObject({
+            result: { status: "admitted" },
+          });
+          const settled = await terminal;
+          expect(settled, JSON.stringify({ settled, requests })).toMatchObject({
+            params: { status: "completed" },
+          });
           await Promise.all(approvals);
-          expect(requests).toHaveLength(requestOffset + 2);
-          const freshMessages = requests[requestOffset + 1]?.["messages"] as ControlObject[];
-          const freshBlocks = freshMessages.flatMap((message) =>
+          expect(requests).toHaveLength(2);
+          const messages = requests[1]?.["messages"] as ControlObject[];
+          const blocks = messages.flatMap((message) =>
             Array.isArray(message["content"]) ? message["content"] : [],
           ) as ControlObject[];
-          const freshResult = freshBlocks.find((block) => block["tool_use_id"] === "inspect-call");
-          expect(freshResult?.["is_error"]).not.toBe(true);
-          expect(JSON.parse(freshResult?.["content"] as string)).toMatchObject({
+          const result = blocks.find((block) => block["tool_use_id"] === "inspect-call");
+          expect(result?.["is_error"]).not.toBe(true);
+          expect(JSON.parse(result?.["content"] as string)).toMatchObject({
             status: "completed",
             operation: "plugin-tool",
             value: { marker: "executed" },
           });
-          await vi.waitFor(() => {
-            const deliveries = observations.mock.calls
-              .slice(observationOffset)
-              .map(([params]) => params);
-            const terminalDeliveries = deliveries.filter(
-              (params) =>
-                params.event.phase === "run.settled" &&
-                params.event.context.kind === "operation" &&
-                params.event.context.scope.generation === generation,
+          // The admitted host is still selected after adding the other profile's binding.
+          expect(shutdown).not.toHaveBeenCalled();
+          const originalScope = invocations.mock.calls.find(
+            ([, , handler]) => handler.id === "inspect",
+          )?.[1];
+          if (!originalScope) throw new Error("original tool invocation missing");
+          const originalInstance = observations.mock.calls.find(
+            ([params]) =>
+              params.event.context.kind === "operation" &&
+              params.event.context.scope.runId === originalScope.runId,
+          )?.[0].instanceId;
+          if (!originalInstance) throw new Error("original observer missing");
+          const freshTurn = async (id: string, generation: string, retained: boolean) => {
+            const freshWorkspace = await peer.openWorkspace();
+            const freshTerminal = notification(client, "runtime.session.terminal");
+            const requestOffset = requests.length;
+            const observationOffset = observations.mock.calls.length;
+            expect(
+              parseRpcEnvelope(
+                await client.sendFrame(
+                  encodeRpcRequest("client.session.submit", id, {
+                    sequenceId: id,
+                    selectionRevision: freshWorkspace.runtime.selectionRevision,
+                    payload: { text: "Use the selected inspect tool after reconciliation" },
+                  }),
+                ),
+              ),
+            ).toMatchObject({ result: { status: "admitted" } });
+            expect(await freshTerminal).toMatchObject({ params: { status: "completed" } });
+            await Promise.all(approvals);
+            expect(requests).toHaveLength(requestOffset + 2);
+            const freshMessages = requests[requestOffset + 1]?.["messages"] as ControlObject[];
+            const freshBlocks = freshMessages.flatMap((message) =>
+              Array.isArray(message["content"]) ? message["content"] : [],
+            ) as ControlObject[];
+            const freshResult = freshBlocks.find(
+              (block) => block["tool_use_id"] === "inspect-call",
             );
-            expect(terminalDeliveries).toHaveLength(1);
-            expect(terminalDeliveries[0]?.instanceId === originalInstance).toBe(retained);
-          });
-          return observationOffset;
-        };
-        // Selecting the profile again moves plugin hosting, so a new production admission captures
-        // the generation current after that (G2'), whose selected host still belongs to G1.
-        await peer.selectProfile("profile");
-        const reselected = await peer.listPlugins?.();
-        if (!reselected) throw new Error("plugin management unavailable");
-        await freshTurn("after-reconciliation", reselected.generation, true);
-        const update = replacement();
-        const next = await peer.reviewPlugin(update.artifactPath, update.sha256);
-        const replaced = await peer.approvePlugin(next.reviewId);
-        const offset = await freshTurn("after-replacement", replaced.generation, false);
-        expect(
-          observations.mock.calls.slice(offset).map(([params]) => params.instanceId),
-        ).not.toContain(originalInstance);
-        expect(
-          invocations.mock.calls
-            .filter(([, , handler]) => handler.id === "inspect")
-            .map(([, scope]) => scope.generation),
-        ).toEqual([originalScope.generation, originalScope.generation, replaced.generation]);
-      } finally {
-        release();
-        detach();
-        await app.waitForActiveDispatches();
-        await Promise.allSettled(approvals);
-        await client.close();
-        await otherClient.close();
-        await app.close();
-        open.mockRestore();
-        shutdown.mockRestore();
-        observations.mockRestore();
-        invocations.mockRestore();
-      }
+            expect(freshResult?.["is_error"]).not.toBe(true);
+            expect(JSON.parse(freshResult?.["content"] as string)).toMatchObject({
+              status: "completed",
+              operation: "plugin-tool",
+              value: { marker: "executed" },
+            });
+            await vi.waitFor(() => {
+              const deliveries = observations.mock.calls
+                .slice(observationOffset)
+                .map(([params]) => params);
+              const terminalDeliveries = deliveries.filter(
+                (params) =>
+                  params.event.phase === "run.settled" &&
+                  params.event.context.kind === "operation" &&
+                  params.event.context.scope.generation === generation,
+              );
+              expect(terminalDeliveries).toHaveLength(1);
+              expect(terminalDeliveries[0]?.instanceId === originalInstance).toBe(retained);
+            });
+            return observationOffset;
+          };
+          // Selecting the profile again moves plugin hosting, so a new production admission captures
+          // the generation current after that (G2'), whose selected host still belongs to G1.
+          await peer.selectProfile("profile");
+          const reselected = await peer.listPlugins?.();
+          if (!reselected) throw new Error("plugin management unavailable");
+          await freshTurn("after-reconciliation", reselected.generation, true);
+          const update = replacement();
+          const next = await peer.reviewPlugin(update.artifactPath, update.sha256);
+          const replaced = await peer.approvePlugin(next.reviewId);
+          const offset = await freshTurn("after-replacement", replaced.generation, false);
+          expect(
+            observations.mock.calls.slice(offset).map(([params]) => params.instanceId),
+          ).not.toContain(originalInstance);
+          expect(
+            invocations.mock.calls
+              .filter(([, , handler]) => handler.id === "inspect")
+              .map(([, scope]) => scope.generation),
+          ).toEqual([originalScope.generation, originalScope.generation, replaced.generation]);
+        } finally {
+          release();
+          detach();
+          await app.waitForActiveDispatches();
+          await Promise.allSettled(approvals);
+          await client.close();
+          await otherClient.close();
+          await app.close();
+          open.mockRestore();
+          shutdown.mockRestore();
+          observations.mockRestore();
+          invocations.mockRestore();
+        }
+      });
     },
     true,
     false,

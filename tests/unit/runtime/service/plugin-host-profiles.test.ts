@@ -1,5 +1,5 @@
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
-import { mkdirSync } from "node:fs";
+import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
@@ -124,83 +124,85 @@ async function retirePrevious(
 
 it("new sessions keep one host per package and the plugin approvals of their profile", async () => {
   await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
-    const stateDirectory = join(workspace, "..", "many-sessions");
-    mkdirSync(stateDirectory, { mode: 0o700 });
-    const application = await startPrivateRuntimeApplication({
-      stateDirectory,
-      workspaceDirectory: workspace,
-      provider: {
-        kind: "messages",
-        label: "Offline model",
-        credentialReference: "credential",
-        modelReference: "model",
-        selection: { accountId: "account", apiKey: "synthetic-key", model: "fixture-model" },
-        maxOutputTokens: 32,
-        fetcher: vi.fn<typeof fetch>(async () => {
-          throw new Error("no model transport expected");
-        }),
-      },
-    });
-    const started = vi.spyOn(ProcessPluginHost, "start");
-    const connection = await connectPrivateLocalService({
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths.user,
-    });
-    try {
-      let sequence = 0;
-      const call = async (method: string, params: ControlObject) => {
-        const reply = parseRpcEnvelope(
-          await connection.sendFrame(encodeRpcRequest(method, `sessions-${++sequence}`, params)),
-        );
-        if (reply.kind !== "response" || !("result" in reply))
-          throw new Error(`private call refused: ${JSON.stringify(reply)}`);
-        return reply.result as ControlObject;
-      };
-      const opened = await call("client.runtime.open", {});
-      const original = (opened["profile"] as ControlObject)["id"] as string;
-      let current = original;
-      const peer = pluginManagementMethods(call);
-      await peer.approvePlugin((await peer.reviewPlugin(artifactPath, sha256)).reviewId);
-      const instances = () => started.mock.calls[0]?.[0].ledger.snapshot().instances;
-      expect(instances()).toBe(1);
-      // Each new session is a profile; every hop retires the previous profile's host.
-      for (let index = 0; index < HOPS; index++) {
-        const copied = (await call("client.profile.copy", {
-          profileId: current,
-          displayName: `session ${index}`,
-        })) as { result: { status: string; profile: { id: string } } };
-        expect(copied.result.status).toBe("copied");
-        current = copied.result.profile.id;
-        const before = started.mock.calls.length;
-        await call("client.profile.select", { profileId: current, whileIdle: true });
-        await retirePrevious(started, before);
+    await withShortStateDirectory("sypi-hosts-", async (stateDirectory) => {
+      const application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory: workspace,
+        provider: {
+          kind: "messages",
+          label: "Offline model",
+          credentialReference: "credential",
+          modelReference: "model",
+          selection: { accountId: "account", apiKey: "synthetic-key", model: "fixture-model" },
+          maxOutputTokens: 32,
+          fetcher: vi.fn<typeof fetch>(async () => {
+            throw new Error("no model transport expected");
+          }),
+        },
+      });
+      const started = vi.spyOn(ProcessPluginHost, "start");
+      const connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      try {
+        let sequence = 0;
+        const call = async (method: string, params: ControlObject) => {
+          const reply = parseRpcEnvelope(
+            await connection.sendFrame(encodeRpcRequest(method, `sessions-${++sequence}`, params)),
+          );
+          if (reply.kind !== "response" || !("result" in reply))
+            throw new Error(`private call refused: ${JSON.stringify(reply)}`);
+          return reply.result as ControlObject;
+        };
+        const opened = await call("client.runtime.open", {});
+        const original = (opened["profile"] as ControlObject)["id"] as string;
+        let current = original;
+        const peer = pluginManagementMethods(call);
+        await peer.approvePlugin((await peer.reviewPlugin(artifactPath, sha256)).reviewId);
+        const instances = () => started.mock.calls[0]?.[0].ledger.snapshot().instances;
         expect(instances()).toBe(1);
-      }
-      expect(started.mock.calls.length).toBeGreaterThan(HOPS);
-      // The session at the end of the chain of copies can still use what the install approved.
-      const approved = (profileId: string) => {
-        const database = new DatabaseSync(join(stateDirectory, "journal.sqlite"), {
-          readOnly: true,
-        });
-        try {
-          const { grants } = applyGrantCommand(database, {
-            kind: "read",
-            profileId,
-          }) as AuthoritySnapshot;
-          return grants.filter(({ family, status }) => family === "plugin" && status === "active");
-        } finally {
-          database.close();
+        // Each new session is a profile; every hop retires the previous profile's host.
+        for (let index = 0; index < HOPS; index++) {
+          const copied = (await call("client.profile.copy", {
+            profileId: current,
+            displayName: `session ${index}`,
+          })) as { result: { status: string; profile: { id: string } } };
+          expect(copied.result.status).toBe("copied");
+          current = copied.result.profile.id;
+          const before = started.mock.calls.length;
+          await call("client.profile.select", { profileId: current, whileIdle: true });
+          await retirePrevious(started, before);
+          expect(instances()).toBe(1);
         }
-      };
-      expect(approved(original).length).toBeGreaterThan(0);
-      expect(approved(current).map(({ selector }) => selector)).toEqual(
-        approved(original).map(({ selector }) => selector),
-      );
-    } finally {
-      started.mockRestore();
-      await connection.close();
-      await application.close();
-    }
+        expect(started.mock.calls.length).toBeGreaterThan(HOPS);
+        // The session at the end of the chain of copies can still use what the install approved.
+        const approved = (profileId: string) => {
+          const database = new DatabaseSync(join(stateDirectory, "journal.sqlite"), {
+            readOnly: true,
+          });
+          try {
+            const { grants } = applyGrantCommand(database, {
+              kind: "read",
+              profileId,
+            }) as AuthoritySnapshot;
+            return grants.filter(
+              ({ family, status }) => family === "plugin" && status === "active",
+            );
+          } finally {
+            database.close();
+          }
+        };
+        expect(approved(original).length).toBeGreaterThan(0);
+        expect(approved(current).map(({ selector }) => selector)).toEqual(
+          approved(original).map(({ selector }) => selector),
+        );
+      } finally {
+        started.mockRestore();
+        await connection.close();
+        await application.close();
+      }
+    });
   });
 }, 120000);
 
@@ -209,57 +211,57 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
 
 it("two sessions of one profile share its plugin host, and leaving one does not retire it", async () => {
   await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
-    const stateDirectory = join(workspace, "..", "shared-host");
-    mkdirSync(stateDirectory, { mode: 0o700 });
-    const application = await startPrivateRuntimeApplication({
-      stateDirectory,
-      workspaceDirectory: workspace,
-      provider: {
-        kind: "messages",
-        label: "Offline model",
-        credentialReference: "credential",
-        modelReference: "model",
-        selection: { accountId: "account", apiKey: "synthetic-key", model: "fixture-model" },
-        maxOutputTokens: 32,
-        fetcher: vi.fn<typeof fetch>(async () => {
-          throw new Error("no model transport expected");
-        }),
-      },
+    await withShortStateDirectory("sypi-hosts-", async (stateDirectory) => {
+      const application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory: workspace,
+        provider: {
+          kind: "messages",
+          label: "Offline model",
+          credentialReference: "credential",
+          modelReference: "model",
+          selection: { accountId: "account", apiKey: "synthetic-key", model: "fixture-model" },
+          maxOutputTokens: 32,
+          fetcher: vi.fn<typeof fetch>(async () => {
+            throw new Error("no model transport expected");
+          }),
+        },
+      });
+      const started = vi.spyOn(ProcessPluginHost, "start");
+      const connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      try {
+        let sequence = 0;
+        const call = async (method: string, params: ControlObject) => {
+          const reply = parseRpcEnvelope(
+            await connection.sendFrame(encodeRpcRequest(method, `shared-${++sequence}`, params)),
+          );
+          if (reply.kind !== "response" || !("result" in reply))
+            throw new Error(`private call refused: ${JSON.stringify(reply)}`);
+          return reply.result as ControlObject;
+        };
+        const opened = await call("client.runtime.open", {});
+        const profileId = (opened["profile"] as ControlObject)["id"] as string;
+        const first = (opened["session"] as ControlObject)["id"] as string;
+        const peer = pluginManagementMethods(call);
+        await peer.approvePlugin((await peer.reviewPlugin(artifactPath, sha256)).reviewId);
+        const instances = () => started.mock.calls[0]?.[0].ledger.snapshot().instances;
+        expect(instances()).toBe(1);
+        const second = await call("client.session.create", { profileId });
+        expect((second["session"] as ControlObject)["id"]).not.toBe(first);
+        await settle();
+        await call("client.session.open", { sessionId: first, whileIdle: true });
+        await settle();
+        expect(started).toHaveBeenCalledTimes(1);
+        expect(instances()).toBe(1);
+      } finally {
+        started.mockRestore();
+        await connection.close();
+        await application.close();
+      }
     });
-    const started = vi.spyOn(ProcessPluginHost, "start");
-    const connection = await connectPrivateLocalService({
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths.user,
-    });
-    try {
-      let sequence = 0;
-      const call = async (method: string, params: ControlObject) => {
-        const reply = parseRpcEnvelope(
-          await connection.sendFrame(encodeRpcRequest(method, `shared-${++sequence}`, params)),
-        );
-        if (reply.kind !== "response" || !("result" in reply))
-          throw new Error(`private call refused: ${JSON.stringify(reply)}`);
-        return reply.result as ControlObject;
-      };
-      const opened = await call("client.runtime.open", {});
-      const profileId = (opened["profile"] as ControlObject)["id"] as string;
-      const first = (opened["session"] as ControlObject)["id"] as string;
-      const peer = pluginManagementMethods(call);
-      await peer.approvePlugin((await peer.reviewPlugin(artifactPath, sha256)).reviewId);
-      const instances = () => started.mock.calls[0]?.[0].ledger.snapshot().instances;
-      expect(instances()).toBe(1);
-      const second = await call("client.session.create", { profileId });
-      expect((second["session"] as ControlObject)["id"]).not.toBe(first);
-      await settle();
-      await call("client.session.open", { sessionId: first, whileIdle: true });
-      await settle();
-      expect(started).toHaveBeenCalledTimes(1);
-      expect(instances()).toBe(1);
-    } finally {
-      started.mockRestore();
-      await connection.close();
-      await application.close();
-    }
   });
 }, 60000);
 

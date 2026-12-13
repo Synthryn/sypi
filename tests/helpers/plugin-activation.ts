@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, readdirSync, chmodSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  readdirSync,
+  chmodSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { c } from "tar";
 import type {
@@ -118,4 +128,23 @@ export function makePluginFixtureWritable(root: string): void {
   chmodSync(root, 0o700);
   for (const entry of readdirSync(root, { withFileTypes: true }))
     if (entry.isDirectory()) makePluginFixtureWritable(join(root, entry.name));
+}
+
+/**
+ * Runs `run` with a fresh private state directory directly under the real
+ * temporary directory, then removes it even when `run` throws. A runtime's
+ * socket lives in its state directory, and a directory nested inside a fixture
+ * overflows the socket path limit under the default macOS TMPDIR.
+ */
+export async function withShortStateDirectory<T>(
+  prefix: string,
+  run: (state: string) => Promise<T>,
+): Promise<T> {
+  const state = mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  try {
+    return await run(state);
+  } finally {
+    makePluginFixtureWritable(state);
+    rmSync(state, { recursive: true, force: true });
+  }
 }
