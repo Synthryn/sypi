@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
@@ -382,4 +384,41 @@ it("keeps a resubscribed attachment when the repaired subscription unsubscribes 
   expect(joiner.unsubscribeConnection("connection", live.subscriptionId).status).toBe(
     "unsubscribed",
   );
+});
+
+it("tells a paged registry stale for a one-byte change, not for an equal copy", () => {
+  const { joiner, methods, replace } = serve(big(80), [panel(0)]);
+  joiner.subscribe("connection", "attachment");
+  joiner.snapshot("connection", "attachment");
+  replace(big(80));
+  expect(methods()).toEqual([]);
+  const touched = big(80);
+  const last = touched[79] as ContributionRecord;
+  touched[79] = {
+    ...last,
+    descriptor: { ...last.descriptor, description: `${"d".repeat(999)}e` },
+  } as ContributionRecord;
+  replace(touched);
+  expect(methods()).toEqual(["runtime.contributions.stale"]);
+  replace(touched.map((item) => structuredClone(item)));
+  expect(methods()).toEqual(["runtime.contributions.stale"]);
+});
+
+// Every window keeps what it was last sent; at 40 plugins that registry text was 1 MB a window.
+it("keeps a paged registry it has read without holding its text per attachment", () => {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const { joiner } = serve(big(400), []);
+  const used = () => {
+    collect();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = used();
+  for (let index = 0; index < 20; index += 1) {
+    joiner.attach("connection", `window-${index}`, identity, "profile", () => true);
+    joiner.subscribe("connection", `window-${index}`);
+    joiner.snapshot("connection", `window-${index}`);
+  }
+  // The registry's text is about 600 KB, so twenty kept copies would be about 12 MB.
+  expect(used() - before).toBeLessThan(4_000_000);
 });

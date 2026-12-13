@@ -1,6 +1,6 @@
 import { planPages, type Page } from "./contribution-pages.ts";
 import type { PluginSlotSelection } from "../../../protocol/src/plugin-customization-contract.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { ContributionSnapshot } from "../../../protocol/src/plugin-contribution-snapshot.ts";
 import {
@@ -116,7 +116,8 @@ interface Plan {
   readonly pages: readonly Page[];
   /**
    * The head and the paged lists as the frame serializes them, with handles reduced to present or
-   * absent: two plans with one key send a client the same replacement but for cursor and handles.
+   * absent, hashed: two plans with one key send a client the same replacement but for cursor and
+   * handles. A subscription keeps the last key it was sent, and the text runs to megabytes.
    */
   readonly key: string;
 }
@@ -332,14 +333,18 @@ export class AttachmentContributions {
           firstReserve: bytes(layoutText),
         },
       ),
-      key: [
-        json(head),
-        layoutText,
-        String(records.length),
-        ...recordTexts,
-        ...projectedTexts,
-        JSON.stringify(perDelivery, handles),
-      ].join("\n"),
+      key: createHash("sha256")
+        .update(
+          [
+            json(head),
+            layoutText,
+            String(records.length),
+            ...recordTexts,
+            ...projectedTexts,
+            JSON.stringify(perDelivery, handles),
+          ].join("\n"),
+        )
+        .digest("base64"),
     };
   }
   /** One page of a plan as a complete replacement: the first carries the layout. */
