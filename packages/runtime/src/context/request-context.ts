@@ -51,11 +51,7 @@ import {
   type ChatCompletionsService,
   type CapturedChatCompletionsOptions,
 } from "../providers/_dialects/chat-completions-request.ts";
-import {
-  replayableOpaque,
-  withPendingOpaque,
-  type CompactionCheckpoint,
-} from "../storage/compaction.ts";
+import { replayableOpaque, type CompactionCheckpoint } from "../storage/compaction.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
   hasRequestTransforms,
@@ -801,18 +797,18 @@ export async function captureProviderRequestContext(input: {
       accountBindingId: input.accountBindingId,
       model: input.model,
     });
-    if (replay !== undefined) history.unshift(...replay);
-    else
-      history.unshift(
-        source !== undefined
-          ? derivedContextItem(
-              input.provider,
-              `Earlier conversation (sources ${checkpoint.plan.sourceSequences.join(", ")}), as text:\n${source}`,
-            )
-          : checkpoint.plan.method === "snapcompact"
-            ? derivedFramesItem(input.provider, checkpoint.text, { withhold })
-            : derivedContextItem(input.provider, checkpoint.text),
-      );
+    // Provider items stand for the history an earlier compaction removed; the checkpoint text covers what was removed after them.
+    history.unshift(
+      ...(replay ?? []),
+      source !== undefined
+        ? derivedContextItem(
+            input.provider,
+            `Earlier conversation (sources ${checkpoint.plan.sourceSequences.join(", ")}), as text:\n${source}`,
+          )
+        : checkpoint.plan.method === "snapcompact"
+          ? derivedFramesItem(input.provider, checkpoint.text, { withhold })
+          : derivedContextItem(input.provider, checkpoint.text),
+    );
   }
   const children = await input.journal.children.readSession(
     input.admitted.admission.scope.identity,
@@ -870,8 +866,7 @@ export async function captureProviderRequestContext(input: {
     },
     /** The request as it is now, after tool results were dropped (`shake`) since the capture. */
     reproject: async () => (await captureProviderRequestContext({ ...input })).fields,
-    project: async (staged: CompactionCheckpoint) => {
-      const checkpoint = withPendingOpaque(staged);
+    project: async (checkpoint: CompactionCheckpoint) => {
       const removed = new Set(checkpoint.plan.sourceSequences);
       const projected = await captureProviderRequestContext({
         ...input,

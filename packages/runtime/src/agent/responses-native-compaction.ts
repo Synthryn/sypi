@@ -6,9 +6,9 @@ import {
 import {
   MAX_OPAQUE_BYTES,
   replayableOpaque,
-  stagePendingOpaque,
   type CompactionCheckpoint,
 } from "../storage/compaction.ts";
+import { ContextBlockedError } from "../context/compaction.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { timeRequest } from "../usage/request-timing.ts";
@@ -67,8 +67,8 @@ export const NATIVE_STUB_TEXT =
   "[Older conversation was compacted by the provider. That state is readable only with the account and model that made it, so for any other the user prompts below are what remains.]";
 
 /**
- * One compact request for the older history. Returns the checkpoint text and the effect that holds
- * it, with the provider's items staged for the checkpoint, or `undefined` when the caller must fall
+ * One compact request for the older history. Returns the checkpoint text, the effect that holds it
+ * and the provider's items for the checkpoint, or `undefined` when the caller must fall
  * back to the ordinary summary (refused, timed out, malformed, no usable item, or too large).
  */
 export async function nativeResponsesSummary(input: {
@@ -82,12 +82,12 @@ export async function nativeResponsesSummary(input: {
   readonly recordUsage?: RecordUsage;
   readonly fetcher?: typeof fetch;
   readonly signal?: AbortSignal;
-}): Promise<{ text: string; completed: true; effectId: string } | undefined> {
+}): Promise<
+  { text: string; completed: true; effectId: string; opaque: readonly ControlObject[] } | undefined
+> {
   if (!input.fits(input.body)) return undefined;
-  const receipt = await input.journal
-    .recordIntent(input.scope, input.effectId, input.intent)
-    .catch(() => undefined);
-  if (receipt === undefined || !receipt.created) return undefined;
+  const receipt = await input.journal.recordIntent(input.scope, input.effectId, input.intent);
+  if (!receipt.created) return undefined;
   const timer = timeRequest(undefined, false);
   let reply: unknown;
   let ok = false;
@@ -112,16 +112,23 @@ export async function nativeResponsesSummary(input: {
   }
   const item = ok ? nativeCompactionItem(reply) : undefined;
   const bounded = item !== undefined && JSON.stringify(item).length <= MAX_OPAQUE_BYTES;
-  await settleProviderUsage({
-    journal: input.journal,
-    scope: input.scope,
-    effectId: input.effectId,
-    outcome: bounded ? "completed" : input.signal?.aborted ? "cancelled" : "failed",
-    call: () => reportedUsage("responses", 1, reply),
-    timing: timer.timing(),
-    ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
-  }).catch(() => undefined);
+  try {
+    await settleProviderUsage({
+      journal: input.journal,
+      scope: input.scope,
+      effectId: input.effectId,
+      outcome: bounded ? "completed" : input.signal?.aborted ? "cancelled" : "failed",
+      call: () => reportedUsage("responses", 1, reply),
+      timing: timer.timing(),
+      ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+    });
+  } catch (error) {
+    // An effect with an unknown outcome must be reconciled, so no fallback may commit after it.
+    throw new ContextBlockedError(
+      `native compaction effect ${input.effectId} could not be settled: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  input.signal?.throwIfAborted();
   if (!bounded) return undefined;
-  stagePendingOpaque(input.effectId, [item]);
-  return { text: NATIVE_STUB_TEXT, completed: true, effectId: input.effectId };
+  return { text: NATIVE_STUB_TEXT, completed: true, effectId: input.effectId, opaque: [item] };
 }

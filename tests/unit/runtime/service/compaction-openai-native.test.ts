@@ -58,6 +58,7 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-openai-compact-"));
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
+  const mode = { compact: options.compact };
   const requests: { url: string; body: ControlObject }[] = [];
   const blobs: string[] = [];
   const fetcher = async (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -66,8 +67,8 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
     const target = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
     requests.push({ url: target, body });
     if (target.endsWith(COMPACT_URL)) {
-      if (options.compact === "refuse") return new Response("{}", { status: 400 });
-      if (options.compact === "malformed")
+      if (mode.compact === "refuse") return new Response("{}", { status: 400 });
+      if (mode.compact === "malformed")
         return Response.json({ output: [{ type: "message", content: "no compaction item" }] });
       const blob = `ENCRYPTED-${blobs.length}-`.padEnd(options.blobSize ?? 64, "x");
       blobs.push(blob);
@@ -89,7 +90,12 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
   const apps: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>[] = [];
   let sequence = 0;
   /** Opens the runtime over the same state with `accountId` bound, and applies `settings`. */
-  const start = async (accountId: string, settings: ControlObject, contextWindow = 30000) => {
+  const start = async (
+    accountId: string,
+    settings: ControlObject,
+    contextWindow = 30000,
+    model = "selected-model",
+  ) => {
     for (const client of clients.splice(0)) await client.close();
     for (const application of apps.splice(0)) await application.close();
     const application = await startPrivateRuntimeApplication({
@@ -100,7 +106,7 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
         credentialReference: "selected-credential",
         modelReference: "selected-reference",
         toolDescriptions: { read: "Read an allowed file." },
-        selection: { accountId, apiKey: "selected-key", model: "selected-model" },
+        selection: { accountId, apiKey: "selected-key", model },
         contextLimits: {
           contextWindow,
           maxInputTokens: null,
@@ -167,7 +173,7 @@ async function setup(options: { compact: CompactMode; blobSize?: number; reply?:
       (r) => !r.url.endsWith(COMPACT_URL) && JSON.stringify(r.body).includes(customPrompt),
     );
   const last = () => JSON.stringify(requests.at(-1)?.body);
-  return { start, finish, requests, blobs, compactCalls, summaries, last };
+  return { start, finish, mode, requests, blobs, compactCalls, summaries, last };
 }
 
 /** The first conversation turn, then a second one that compacts. */
@@ -233,9 +239,32 @@ it("nativeCompaction is off by default: no compact request", async () => {
   }
 });
 
+it("a fallback after a native compaction still carries the history that compaction covered", async () => {
+  const f = await setup({ compact: "item", blobSize: 1_000 });
+  try {
+    const submit = await f.start("account-a", { nativeCompaction: "on" });
+    expect(await submit("Establish previous conversation.")).toMatchObject({ status: "completed" });
+    expect(await submit("Newest stays verbatim.")).toMatchObject({ status: "completed" });
+    expect(f.compactCalls().length).toBeGreaterThan(0);
+    // The provider now refuses, so the next compaction falls back to the ordinary summary.
+    f.mode.compact = "refuse";
+    const nativeItems = f.blobs.length;
+    for (let i = 0; i < 6 && f.summaries().length === 0; i++)
+      expect(await submit(older.slice(0, 4_000))).toMatchObject({ status: "completed" });
+    expect(f.summaries()).toHaveLength(1);
+    expect(f.blobs).toHaveLength(nativeItems);
+    // The provider item of the earlier span still goes ahead of the new summary.
+    const input = f.requests.at(-1)?.body["input"] as ControlObject[];
+    expect(input[0]).toMatchObject({ type: "compaction", encrypted_content: f.blobs.at(-1) });
+    expect(f.last()).toContain(HANDOFF);
+  } finally {
+    await f.finish();
+  }
+});
+
 it("an input that does not fit the window skips the compact request", async () => {
-  // The first compaction leaves a 40 KB provider item; replaying it into the next compact request
-  // (about 13k tokens) cannot fit a 12k-token window, though the plain summary input can.
+  // The first compaction leaves a 40 KB provider item (about 13k tokens). Replaying it together with the
+  // next span in a compact request cannot fit a 12k-token window, though the plain summary input can.
   const f = await setup({
     compact: "item",
     blobSize: 40_000,
@@ -247,11 +276,10 @@ it("an input that does not fit the window skips the compact request", async () =
     expect(await first("Newest stays verbatim.")).toMatchObject({ status: "completed" });
     expect(f.compactCalls()).toHaveLength(1);
     const second = await f.start("account-a", { nativeCompaction: "on" }, 12_000);
-    expect(await second("Third message.", true)).toMatchObject({ status: "completed" });
+    // The summary request is the only one made; the provider item it must carry cannot fit this window, so the run stops rather than drop it.
+    expect(await second(older.slice(0, 4_000), true)).toMatchObject({ status: "failed" });
     expect(f.compactCalls()).toHaveLength(1);
     expect(f.summaries()).toHaveLength(1);
-    expect(f.last()).toContain(HANDOFF);
-    expect(f.last()).not.toContain("ENCRYPTED");
   } finally {
     await f.finish();
   }
@@ -277,6 +305,22 @@ it("a changed account binding does not replay the item and compacts again before
     expect(await second("Third message.", true)).toMatchObject({ status: "completed" });
     const after = f.requests.slice(before);
     // Account A's item is in nothing account B sends, including its own compact request.
+    expect(after.map((r) => JSON.stringify(r.body)).join("")).not.toContain(f.blobs[0] as string);
+    expect(f.compactCalls()).toHaveLength(2);
+    expect(f.last()).toContain(f.blobs[1] as string);
+  } finally {
+    await f.finish();
+  }
+});
+
+it("a changed model alone does not replay the item either", async () => {
+  const f = await setup({ compact: "item", blobSize: 4_000, reply: bigReply });
+  try {
+    await compactedByA(f);
+    const before = f.requests.length;
+    const second = await f.start("account-a", { nativeCompaction: "on" }, 24_000, "other-model");
+    expect(await second("Third message.", true)).toMatchObject({ status: "completed" });
+    const after = f.requests.slice(before);
     expect(after.map((r) => JSON.stringify(r.body)).join("")).not.toContain(f.blobs[0] as string);
     expect(f.compactCalls()).toHaveLength(2);
     expect(f.last()).toContain(f.blobs[1] as string);

@@ -12,7 +12,7 @@ import {
 } from "../storage/conversation.ts";
 import {
   compactionDigest,
-  withPendingOpaque,
+  replayableOpaque,
   type CompactionPlan,
   type CompactionCheckpoint,
 } from "../storage/compaction.ts";
@@ -245,6 +245,8 @@ export async function preflightCompaction(input: {
     readonly completed: boolean;
     /** The effect that holds the completed summary, when it is not the one asked for (a native attempt). */
     readonly effectId?: string;
+    /** Provider items that stand for the removed history (native compaction). */
+    readonly opaque?: readonly ControlObject[];
   }>;
   readonly project: (checkpoint: CompactionCheckpoint) => Promise<ControlObject>;
   readonly rebuild: () => Promise<ControlObject>;
@@ -627,6 +629,7 @@ export async function preflightCompaction(input: {
   });
   let text = `[Older conversation omitted deterministically. Sources: ${plan.sourceSequences.join(", ")}. Canonical history and original-output references remain subject to access and retention.]`;
   let summaryEffectId: string | null = null;
+  let nativeOpaque: readonly ControlObject[] | undefined;
   try {
     if (input.signal?.aborted) throw new Error("cancelled before preparation");
     if (method === "snapcompact") {
@@ -690,6 +693,7 @@ export async function preflightCompaction(input: {
             throw new Error("Summary failed, was incomplete, empty or exceeded its bound.");
           text = summary.text;
           summaryEffectId = summary.effectId ?? summaryEffectId;
+          nativeOpaque = summary.opaque;
         }
       } catch (error) {
         if (input.signal?.aborted || error instanceof ContextBlockedError) throw error;
@@ -749,6 +753,16 @@ export async function preflightCompaction(input: {
           : splitPrompts(cut.checkpoint.text).prompts,
         removed,
       );
+    // A summary that is not native still carries the provider items of the checkpoint it extends.
+    const opaque =
+      nativeOpaque ??
+      (cut.checkpoint === undefined
+        ? undefined
+        : replayableOpaque(cut.checkpoint, {
+            providerId: cut.providerId,
+            accountBindingId: cut.accountBindingId,
+            model,
+          }));
     const checkpoint: CompactionCheckpoint = {
       plan: method === plan.method ? plan : { ...plan, method },
       text,
@@ -757,6 +771,7 @@ export async function preflightCompaction(input: {
       ...(prepared === undefined || summaryEffectId === null
         ? {}
         : { summarySubmissionId: prepared.submissionId }),
+      ...(opaque === undefined ? {} : { opaque }),
     };
     credit = frameCredit(text, method);
     const projected = await input.project(checkpoint);
@@ -771,7 +786,7 @@ export async function preflightCompaction(input: {
       if (optional) return input.body;
       throw new ContextBlockedError("insufficient-reduction");
     }
-    await journal.compaction.commit(withPendingOpaque(checkpoint));
+    await journal.compaction.commit(checkpoint);
     if (settings.boundary === "next-run") {
       publish(
         "committed",

@@ -145,20 +145,6 @@ function parsePayload(payload: string, label: string): unknown {
 /** Bound on the provider items one checkpoint stores (characters of their JSON). */
 export const MAX_OPAQUE_BYTES = 4_000_000;
 
-const pendingOpaque = new Map<string, readonly ControlObject[]>();
-/** Holds provider items from a native compaction until the checkpoint for its summary effect is built. */
-export function stagePendingOpaque(effectId: string, items: readonly ControlObject[]): void {
-  if (pendingOpaque.size >= 8) pendingOpaque.delete(pendingOpaque.keys().next().value as string);
-  pendingOpaque.set(effectId, items);
-}
-/** `checkpoint` with the staged provider items of its summary effect, when it has any. */
-export function withPendingOpaque(checkpoint: CompactionCheckpoint): CompactionCheckpoint {
-  const items =
-    checkpoint.summaryEffectId === null ? undefined : pendingOpaque.get(checkpoint.summaryEffectId);
-  return items === undefined || checkpoint.opaque !== undefined
-    ? checkpoint
-    : { ...checkpoint, opaque: items };
-}
 /** The items to replay verbatim, only when provider, account and model all match the ones that made them. */
 export function replayableOpaque(
   checkpoint: CompactionCheckpoint,
@@ -170,6 +156,21 @@ export function replayableOpaque(
     plan.model === binding.model
     ? checkpoint.opaque
     : undefined;
+}
+
+/** The newest checkpoint this binding can use: provider items another account or model cannot read are skipped, down to the nearest ancestor without them. */
+export function readableCompaction(
+  database: DatabaseSync,
+  scope: ConversationScope,
+  binding: { providerId: string; accountBindingId: string; model: string | undefined },
+): CompactionCheckpoint | undefined {
+  let checkpoint = readLatestCompaction(database, scope);
+  while (checkpoint?.opaque !== undefined && replayableOpaque(checkpoint, binding) === undefined)
+    checkpoint =
+      checkpoint.plan.parentId === null
+        ? undefined
+        : readCheckpoint(database, scope, checkpoint.plan.parentId);
+  return checkpoint;
 }
 
 function decodeCheckpoint(payload: string): CompactionCheckpoint {
@@ -314,11 +315,13 @@ export function applyCompactionCommand(
       throw new Error("compaction checkpoint identity conflict");
     return existing;
   }
-  const latest = readLatestCompaction(database, plan.scope);
-  // A checkpoint holding another account's provider items was not projected, so its successor starts from nothing.
-  const superseded = plan.parentId === null && latest?.opaque !== undefined;
-  if ((latest?.plan.id ?? null) !== plan.parentId && !superseded)
-    throw new Error("stale compaction parent");
+  // A checkpoint holding provider items this binding cannot read was not projected, so its successor builds on the one that was.
+  const projected = readableCompaction(database, plan.scope, {
+    providerId: plan.providerId,
+    accountBindingId: plan.accountBindingId,
+    model: plan.model,
+  });
+  if ((projected?.plan.id ?? null) !== plan.parentId) throw new Error("stale compaction parent");
   const last = database
     .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")
     .get() as { value: string };
