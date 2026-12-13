@@ -272,12 +272,12 @@ describe("settings layers", () => {
     expect(settings.get(labelTitle)).toBe("Fixed");
   });
 
-  it("loads a saved file with the removed compaction keys, reports each once, and applies idle settings", () => {
+  it("loads a saved file with removed keys, reports each once, and applies the rest", () => {
     const { write, open } = layout();
     write(
       "global",
       "a.toml",
-      "[labels]\ntitle = 'Kept'\n[session]\nautoCompact = true\ncompactThreshold = 70\ncompactThresholdTokens = 5000\n[context]\nidleCompactMinutes = 7\nidleCompactTokens = 1234\n",
+      "[labels]\ntitle = 'Kept'\n[session]\nautoCompact = true\ncompactThreshold = 70\ncompactThresholdTokens = 5000\n[context]\nidleCompactMinutes = 7\nidleCompactTokens = 1234\n[tools]\nspinnerMs = 60\n[intent]\nspinnerMs = 120\n",
     );
     const settings = open();
     expect(settings.get(labelTitle)).toBe("Kept");
@@ -285,7 +285,10 @@ describe("settings layers", () => {
       ["session.autoCompact", "is no longer a setting; ignored"],
       ["session.compactThreshold", "is no longer a setting; ignored"],
       ["session.compactThresholdTokens", "is no longer a setting; ignored"],
+      ["tools.spinnerMs", "is no longer a setting; ignored"],
     ]);
+    // The tool cards' own speed folded into the one spinner interval.
+    expect(configFrom(settings, "/home").intent.spinnerMs).toBe(120);
     const { continuity } = configFrom(settings, "/home").session;
     expect(continuity.idleCompactMinutes).toBe(7);
     expect(continuity.idleCompactTokens).toBe(1234);

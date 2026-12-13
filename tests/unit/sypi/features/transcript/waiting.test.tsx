@@ -81,7 +81,8 @@ describe("a turn waiting on the user", () => {
   it("holds a tool card's spinner on one frame while the question it asked is open", async () => {
     const { view, emit, settle } = await mount({
       progress: { waitingTickMs: 10_000 },
-      tools: { spinnerFrames: "\u2460\u2461\u2462\u2463", spinnerMs: 40 },
+      tools: { spinnerFrames: "\u2460\u2461\u2462\u2463" },
+      intent: { spinnerMs: 40 },
     });
     emit(
       {

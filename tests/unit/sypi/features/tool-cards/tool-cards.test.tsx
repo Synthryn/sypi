@@ -23,17 +23,21 @@ describe("tool cards", () => {
   });
 
   it("turns the running spinner, and holds its first glyph under reduced motion", async () => {
-    const spinner = { tools: { spinnerFrames: "\u25d0\u25d3", spinnerMs: 40 } };
+    // The cards turn at the one spinner interval the activity line uses.
+    const spinner = { tools: { spinnerFrames: "\u25d0\u25d3" }, intent: { spinnerMs: 400 } };
     const run = { id: "c1", name: "bash", input: "run a" };
     // Only the ticker's interval is faked: the frame it schedules and the render settle stay real.
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const moving = await mount([run], spinner);
+    vi.advanceTimersByTime(399);
+    await new Promise<void>((resolve) => onFrame(resolve));
+    await moving.settle();
     expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d0");
-    vi.advanceTimersByTime(40);
+    vi.advanceTimersByTime(1);
     await vi.waitFor(() => expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d3"));
     await unmountCards();
     const still = await mount([run], { ...spinner, progress: { reduceMotion: true } });
-    vi.advanceTimersByTime(120);
+    vi.advanceTimersByTime(1200);
     // Frame jobs run in order, so any tick the interval queued has landed once this one does.
     await new Promise<void>((resolve) => onFrame(resolve));
     await still.settle();

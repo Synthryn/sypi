@@ -41,7 +41,7 @@ function NestedRow({
   const spinner = useSpinner(
     call?.status === "running" && !config.progress.reduceMotion,
     t.spinnerFrames,
-    t.spinnerMs,
+    config.intent.spinnerMs,
   );
   if (call === undefined || sessionId === undefined) return <></>;
   const kind = cardKind(call);

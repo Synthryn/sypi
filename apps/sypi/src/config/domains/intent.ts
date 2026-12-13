@@ -45,10 +45,11 @@ const intentSpinnerStyle = choiceSetting({
 });
 const intentSpinnerMs = intSetting({
   id: "intent.spinnerMs",
-  default: 80,
+  // 100 ms turns the default 10-frame braille spinner once a second; every spinner shares it.
+  default: 100,
   min: 40,
   max: 2000,
-  description: "Milliseconds between spinner frames.",
+  description: "Milliseconds between spinner frames, for the activity line and tool cards alike.",
   ui: { tab: "Appearance", group: "Activity line", label: "Spinner interval" },
 });
 const intentWorking = text(

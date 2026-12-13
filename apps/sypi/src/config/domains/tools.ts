@@ -127,14 +127,6 @@ const toolsSpinnerFrames = textSetting({
   description: "Characters a running tool cycles through, one per frame.",
   ui: ui("Tool cards", "Spinner frames"),
 });
-const toolsSpinnerMs = intSetting({
-  id: "tools.spinnerMs",
-  default: 100,
-  min: 40,
-  max: 2000,
-  description: "Milliseconds per spinner frame.",
-  ui: ui("Tool cards", "Spinner speed"),
-});
 const toolsMoreLabel = textSetting({
   id: "tools.moreLabel",
   default: "show {n} more rows",
@@ -292,7 +284,6 @@ export const TOOLS_SETTINGS = [
   toolsOpenGlyph,
   toolsClosedGlyph,
   toolsSpinnerFrames,
-  toolsSpinnerMs,
   toolsMoreLabel,
   toolsLessLabel,
   toolsExitLabel,
@@ -329,7 +320,6 @@ export interface ToolsConfig {
   readonly openGlyph: string;
   readonly closedGlyph: string;
   readonly spinnerFrames: string;
-  readonly spinnerMs: number;
   readonly moreLabel: string;
   readonly lessLabel: string;
   readonly exitLabel: string;
@@ -369,7 +359,6 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     openGlyph: get(toolsOpenGlyph),
     closedGlyph: get(toolsClosedGlyph),
     spinnerFrames: get(toolsSpinnerFrames),
-    spinnerMs: get(toolsSpinnerMs),
     moreLabel: get(toolsMoreLabel),
     lessLabel: get(toolsLessLabel),
     exitLabel: get(toolsExitLabel),

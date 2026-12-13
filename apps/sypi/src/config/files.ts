@@ -199,6 +199,7 @@ const RETIRED_SETTINGS: Readonly<Record<string, true>> = {
   "session.autoCompact": true,
   "session.compactThreshold": true,
   "session.compactThresholdTokens": true,
+  "tools.spinnerMs": true,
 };
 
 /** Entries of a valid file, or `undefined` after reporting why it was rejected. */

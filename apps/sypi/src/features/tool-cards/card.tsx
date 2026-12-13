@@ -75,7 +75,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const spinner = useSpinner(
     running && !config.progress.reduceMotion,
     t.spinnerFrames,
-    waiting ? config.progress.waitingTickMs : t.spinnerMs,
+    waiting ? config.progress.waitingTickMs : config.intent.spinnerMs,
   );
   if (call === undefined || sessionId === undefined) return <></>;
 
