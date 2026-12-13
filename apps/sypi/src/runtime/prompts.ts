@@ -90,6 +90,18 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
       try {
         let status = await submit(text, attachments, images, selectionRevision, role, shown);
         if (status === "conflict") {
+          // Another window may have deleted this window's profile, which moved it to another one;
+          // the deleted profile has no draft left to read again.
+          await deps.reread();
+          const now = deps.profileId();
+          if (now !== undefined && now !== profileId) {
+            unsend();
+            const label = peer.listProfiles().find((profile) => profile.id === now)?.label ?? now;
+            return {
+              ok: false,
+              reason: `Another SyPi window switched this workspace to ${label}; your message wasn't sent. Use /profile to choose one.`,
+            };
+          }
           // The runtime's selection moved since the last read (a package was installed or removed, a
           // setting changed elsewhere). Read it again; the same model means the same message may go.
           const destination = JSON.stringify(peer.getNextDestination(profileId) ?? null);
@@ -110,18 +122,6 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
         }
         if (status !== "admitted") {
           unsend();
-          if (status === "conflict") {
-            // Another window may have switched the runtime's one session to another profile.
-            await deps.reread();
-            const now = deps.profileId();
-            if (now !== undefined && now !== profileId) {
-              const label = peer.listProfiles().find((profile) => profile.id === now)?.label ?? now;
-              return {
-                ok: false,
-                reason: `Another SyPi window switched this workspace to ${label}; your message wasn't sent. Use /profile to choose one.`,
-              };
-            }
-          }
           return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
         }
         return { ok: true };

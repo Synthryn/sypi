@@ -206,7 +206,8 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     return {
       submission,
       control,
-      peer: createRemoteProfilePeer(control),
+      // Selection moves only the window that asks, so the submitting window selects its profile.
+      peer: createRemoteProfilePeer(submission),
       plugin: await connect("plugin"),
     };
   };

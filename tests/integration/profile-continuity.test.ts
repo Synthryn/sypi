@@ -106,6 +106,9 @@ it("keeps old work on its recorded profile and admits the next selection while i
     };
     const submissionClient = await connect();
     const controlClient = await connect();
+    // Session streams reach only windows showing that session; a connection without a window sees
+    // them all, so it hears queued-b finish after the control window has switched back to source.
+    const observer = await connect();
     const peer = createRemoteProfilePeer(controlClient);
     const opened = await peer.openWorkspace();
     const sourceId = opened.runtime.profile.id;
@@ -117,7 +120,7 @@ it("keeps old work on its recorded profile and admits the next selection while i
     assert.ok(submissionView.result);
     const originalSelection = (submissionView.result as ControlObject)["selectionRevision"];
     const terminal = Promise.withResolvers<unknown>();
-    unsubscribe = submissionClient.onFrame((frame) => {
+    unsubscribe = observer.onFrame((frame) => {
       const notice = parseRpcEnvelope(frame);
       if (notice.kind === "notification" && notice.method === "runtime.session.terminal") {
         const params = notice.params as ControlObject;

@@ -156,7 +156,8 @@ it("a send after another window switched the profile says so and names the profi
   let profileId = opened.runtime.profile.id;
   await first.peer.loadDraft(profileId);
 
-  // A second window on the same runtime makes and selects another profile.
+  // A second window on the same runtime makes another profile and deletes this window's, which
+  // moves this window over to it; selecting a profile in one window never moves another.
   const other = await connectPrivateLocalService({
     ...first.endpoint,
     clientInstanceId: "other-window",
@@ -167,6 +168,8 @@ it("a send after another window switched the profile says so and names the profi
   const created = await otherPeer.createProfile("Review");
   if (created.status !== "created") throw new Error(created.error);
   await otherPeer.selectProfile(created.profile.id);
+  await otherPeer.deleteProfile(profileId);
+  const fallback = otherPeer.listProfiles().find(({ label }) => label === "Choose a profile");
 
   const shown: string[] = [];
   const control = promptControl({
@@ -183,14 +186,11 @@ it("a send after another window switched the profile says so and names the profi
   expect(await control.send("stale")).toEqual({
     ok: false,
     reason:
-      "Another SyPi window switched this workspace to Review; your message wasn't sent. Use /profile to choose one.",
+      "Another SyPi window switched this workspace to Choose a profile; your message wasn't sent. Use /profile to choose one.",
   });
-  // Both profiles use one model, so the send retried once under a fresh token; no bubble stays.
-  const ids = shown
-    .filter((line) => line.startsWith("+"))
-    .map((line) => line.slice(1, -":stale".length));
-  expect(ids.length).toBeGreaterThan(0);
-  expect(shown).toEqual(ids.flatMap((id) => [`+${id}:stale`, `-${id}`]));
-  expect(profileId).toBe(created.profile.id);
+  // The deleted profile is not retried under it; its one bubble is withdrawn.
+  const id = shown[0]?.slice(1, -":stale".length);
+  expect(shown).toEqual([`+${id}:stale`, `-${id}`]);
+  expect(profileId).toBe(fallback?.id);
   expect(requests).toEqual([]);
 }, 60000);

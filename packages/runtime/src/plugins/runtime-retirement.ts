@@ -35,9 +35,15 @@ export function createRetirement(ctx: PluginRuntimeContext) {
       );
       for (const target of targets) events.withdrawConnection(target.instance.instanceId);
       const retirement = (async () => {
-        await Promise.all(
+        const settled = await Promise.allSettled(
           targets.map((target) => dispatcher.settleLoops(target.instance.instanceId, false)),
         );
+        // A child whose retirement is uncertain keeps its host up; the queue already reports the
+        // child as unknown, and a later retirement tries again.
+        if (settled.some(({ status }) => status === "rejected")) {
+          retirements.delete(generation);
+          return;
+        }
         await Promise.all(
           targets.map((target) => events.settleConnection(target.instance.instanceId)),
         );

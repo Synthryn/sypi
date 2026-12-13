@@ -298,18 +298,9 @@ it("private admission metadata remains scoped and cannot authorize work", async 
 
     const second = await peer.createProfile("Other selected profile");
     if (second.status !== "created") throw new Error("profile creation unavailable");
-    const selector = createRemoteProfilePeer(await connect("user"));
-    holdMetadata = true;
-    try {
-      const pending = read();
-      await held;
-      await selector.selectProfile(second.profile.id);
-      if (!release) throw new Error("admission metadata barrier did not capture its request");
-      release();
-      expect(await pending).toEqual({ status: "unavailable" });
-    } finally {
-      holdMetadata = false;
-    }
+    // Another window's selection never changes the profile this window's reads are about.
+    await createRemoteProfilePeer(await connect("user")).selectProfile(second.profile.id);
+    expect(await read()).toMatchObject({ completion: "completed", profileId });
     await peer.selectProfile(profileId);
     expect(await read()).toMatchObject({ completion: "completed", profileId });
     await peer.selectProfile(second.profile.id);
@@ -359,6 +350,18 @@ it("private admission metadata remains scoped and cannot authorize work", async 
       await expect(broken.getAdmissionMetadata("known")).rejects.toThrow(
         "private runtime returned invalid admission metadata",
       );
+    }
+    holdMetadata = true;
+    try {
+      const pending = read();
+      await held;
+      // Another window deleting this window's profile moves it while the read is in flight.
+      await createRemoteProfilePeer(await connect("user")).deleteProfile(profileId);
+      if (!release) throw new Error("admission metadata barrier did not capture its request");
+      release();
+      expect(await pending).toEqual({ status: "unavailable" });
+    } finally {
+      holdMetadata = false;
     }
     // The unchanged open gate accepts the same persisted format after metadata reads.
     const reopened = await openJournal(path);

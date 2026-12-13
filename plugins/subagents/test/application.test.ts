@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import { t } from "tar";
+import { c, t, x } from "tar";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -78,6 +78,30 @@ function reply(block: ControlObject) {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
+const artifact = resolve(import.meta.dirname, "../sypi-subagents-0.1.0.tgz");
+
+/** The subagents package under another id, so it installs beside the original. */
+function renamedPackage(directory: string, id: string): [string, string] {
+  const source = join(directory, id);
+  mkdirSync(source);
+  x({ file: artifact, cwd: source, sync: true });
+  const files = [
+    "package.json",
+    "sypi-plugin.json",
+    "plugin-manifest.json",
+    "README.md",
+    "dist/main.js",
+  ];
+  for (const name of ["sypi-plugin.json", "plugin-manifest.json"]) {
+    const manifest = JSON.parse(readFileSync(join(source, name), "utf8"));
+    manifest.identity.id = id;
+    writeFileSync(join(source, name), JSON.stringify(manifest));
+  }
+  const file = join(directory, `${id}.tgz`);
+  c({ file, cwd: source, gzip: true, sync: true, portable: true }, files);
+  return [file, `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`];
+}
+
 async function fixture(
   block = false,
   delayed = false,
@@ -357,7 +381,6 @@ async function fixture(
     return peer;
   }
   let peer = await connect();
-  const artifact = resolve(import.meta.dirname, "../sypi-subagents-0.1.0.tgz");
   expect(await peer.listPluginCommands("subagents-panel")).toEqual([]);
   const review = await peer.reviewPlugin(
     artifact,
@@ -543,12 +566,16 @@ async function fixture(
     async close() {
       release.resolve();
       commandRelease.resolve();
-      await closeConnection();
-      calls.mockRestore();
-      profiles.mockRestore();
-      submissions.mockRestore();
-      makePluginFixtureWritable(root);
-      rmSync(root, { recursive: true, force: true });
+      try {
+        await closeConnection();
+      } finally {
+        // A failed close must not leave these spies on the tests after it.
+        calls.mockRestore();
+        profiles.mockRestore();
+        submissions.mockRestore();
+        makePluginFixtureWritable(root);
+        rmSync(root, { recursive: true, force: true });
+      }
     },
   };
 }
@@ -851,6 +878,7 @@ it("cancel-removal retires an active delegation without treating cancellation as
 
 it("cancel-removal retains a delegation whose family retirement is unknown", async () => {
   const f = await fixture(true);
+  const work = mkdtempSync(join(tmpdir(), "sypi-subagents-control-"));
   // A missing terminal execution view cannot confirm that the delegated child retired.
   const retirement = vi.spyOn(SessionViewStore.prototype, "loadSessionView").mockReturnValue([]);
   try {
@@ -871,8 +899,25 @@ it("cancel-removal retains a delegation whose family retirement is unknown", asy
       expect.objectContaining({ retirement: "unknown", outcome: "unknown" }),
     ]);
     expect(await f.peer.listPluginCommands("subagents-panel")).toEqual([]);
+    // A new window's session retires the removed host again; its child is still uncertain.
+    await f.rpc("client.session.create", { profileId: "profile" });
+    // Another package still activates: one uncertain child does not block every later start.
+    const other = await f.peer.reviewPlugin(...renamedPackage(work, "subagents-control"));
+    expect(await f.rpc("client.plugins.approve", { reviewId: other.reviewId })).toMatchObject({
+      packages: expect.arrayContaining([
+        expect.objectContaining({
+          binding: expect.objectContaining({
+            manifest: expect.objectContaining({
+              identity: expect.objectContaining({ id: "subagents-control" }),
+            }),
+          }),
+          state: "active",
+        }),
+      ]),
+    });
   } finally {
     retirement.mockRestore();
+    rmSync(work, { recursive: true, force: true });
     await f.close();
   }
 }, 20000);

@@ -151,11 +151,17 @@ it("one admitted optional composition preserves run ownership", async () => {
     socketPath: app.socketPath,
     credentialPath: app.credentialPaths.user,
   });
+  // Session streams reach only windows showing that session; a connection without a window hears
+  // them all, so it still sees the held turn finish after this window switches to "plain".
+  const observer = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
   const peer = createRemoteProfilePeer(client);
   const plugins = createPluginClient(client, portableContributionMode);
   let sequence = 0;
   const terminals: ControlObject[] = [];
-  const unsubscribeTerminals = client.onFrame((frame) => {
+  const unsubscribeTerminals = observer.onFrame((frame) => {
     const notice = parseRpcEnvelope(frame);
     if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
       terminals.push(object(notice.params));
@@ -209,7 +215,7 @@ it("one admitted optional composition preserves run ownership", async () => {
     holdNext = true;
     const heldSubmissionId = `turn-${++sequence}`;
     const terminal = notification(
-      client,
+      observer,
       "runtime.session.terminal",
       (notice) => object(notice.params)["submissionId"] === heldSubmissionId,
     );
@@ -270,6 +276,7 @@ it("one admitted optional composition preserves run ownership", async () => {
   } finally {
     release?.();
     unsubscribeTerminals();
+    await observer.close();
     await client.close();
     await app.waitForActiveDispatches();
     await app.close();
