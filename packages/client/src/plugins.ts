@@ -21,6 +21,8 @@ export interface PluginResources {
   readonly origin: string;
   readonly packageId: string;
   readonly memoryBytes: number;
+  /** `"js"` when a plugin thread's share is its JavaScript heap, not its resident memory. */
+  readonly memoryScope?: "js";
   /** Whole thousandths of one core; absent until a second reading exists. */
   readonly cpuPermille?: number;
 }
@@ -269,6 +271,7 @@ function isResources(item: unknown): item is PluginResources {
     isPluginHostId(item["origin"]) &&
     isPluginHostId(item["packageId"]) &&
     impactCount(item["memoryBytes"]) &&
+    (item["memoryScope"] === undefined || item["memoryScope"] === "js") &&
     (item["cpuPermille"] === undefined || impactCount(item["cpuPermille"]))
   );
 }

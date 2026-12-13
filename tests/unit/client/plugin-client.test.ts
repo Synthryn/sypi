@@ -208,10 +208,15 @@ it("plugin management refuses malformed state and removal receipts beside a vali
     method: "client.plugins.restart",
     params: { origin: "origin", packageId: "plugin" },
   });
-  const packages = [{ origin: "o", packageId: "plugin", memoryBytes: 1024, cpuPermille: 5 }];
+  const packages = [
+    { origin: "o", packageId: "plugin", memoryBytes: 1024, cpuPermille: 5 },
+    { origin: "o", packageId: "thread", memoryBytes: 2048, memoryScope: "js" },
+  ];
   result = { packages };
   expect(await client.pluginResources?.()).toEqual(packages);
   result = { packages: [{ origin: "o", packageId: "plugin", memoryBytes: -1 }] };
+  await expect(client.pluginResources?.()).rejects.toThrow("invalid plugin resources");
+  result = { packages: [{ origin: "o", packageId: "plugin", memoryBytes: 1, memoryScope: "rss" }] };
   await expect(client.pluginResources?.()).rejects.toThrow("invalid plugin resources");
   result = { generation: "generation", packages: [], hidden: true };
   await expect(client.listPlugins()).rejects.toThrow("invalid installed");

@@ -25,7 +25,11 @@ export function ResourceLine({ usage }: { readonly usage: Usage }): ReactElement
     (cpu !== undefined && cpu > labels.heavyCpuPercent);
   return (
     <Row>
-      <Chip text={fill(labels.memoryLabel, { value: memoryText(usage.memoryBytes) })} />
+      <Chip
+        text={fill(usage.memoryScope === "js" ? labels.memoryJsLabel : labels.memoryLabel, {
+          value: memoryText(usage.memoryBytes),
+        })}
+      />
       {cpu !== undefined && <Chip text={fill(labels.cpuLabel, { value: String(cpu) })} />}
       {heavy && <Chip tone="warning" text={labels.heavyLabel} />}
     </Row>

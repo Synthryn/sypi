@@ -205,6 +205,11 @@ const labels = labelSettings("extensions", "Plugin manager", {
     "Memory {value}",
     "Shown on a running plugin; {value} is its resident memory with the unit.",
   ],
+  memoryJsLabel: [
+    "Thread memory text",
+    "Memory (JS) {value}",
+    "Shown on a plugin running in a thread; {value} is its JavaScript heap plus its child processes' memory, with the unit.",
+  ],
   cpuLabel: [
     "CPU text",
     "CPU {value}%",

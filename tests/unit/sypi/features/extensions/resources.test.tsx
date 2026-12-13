@@ -30,9 +30,9 @@ const detail = (id: string, name: string): ExtensionDetails => ({
   surfaces: { statusSegments: [], actions: [] },
 });
 
-it("shows memory and CPU of a running extension, flags a heavy one, and says a stopped one is not running", async () => {
+it("shows memory (JS for a thread) and CPU of a running extension, flags a heavy one, and says a stopped one is not running", async () => {
   const reads = vi.fn<() => Promise<readonly ExtensionResources[]>>(async () => [
-    { id: "clock", memoryBytes: 48 * 1_048_576, cpuPermille: 30 },
+    { id: "clock", memoryBytes: 48 * 1_048_576, memoryScope: "js", cpuPermille: 30 },
     { id: "miner", memoryBytes: 1536 * 1_048_576, cpuPermille: 20 },
   ]);
   const source: ExtensionsSource = {
@@ -52,7 +52,8 @@ it("shows memory and CPU of a running extension, flags a heavy one, and says a s
   await m.actions.run(EXTENSIONS_OPEN);
   await m.settle();
   const frame = m.view.frame();
-  expect(frame).toContain("Memory 48 MB");
+  // A thread plugin's figure is its JS heap, so it is labelled as such; a process plugin's is not.
+  expect(frame).toContain("Memory (JS) 48 MB");
   expect(frame).toContain("CPU 3%");
   expect(frame).toContain("Memory 1.5 GB");
   expect(frame).toContain("not running");

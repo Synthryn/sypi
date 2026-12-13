@@ -9,7 +9,7 @@ import {
   reapStaleSessions,
   sessionRegistryDirectory,
 } from "../../../../packages/runtime/src/commands/session-registry.ts";
-import type { OwnedSession } from "../../../../packages/runtime/src/commands/process-runner.ts";
+import type { PlacedSession } from "../../../../packages/runtime/src/plugins/placement.ts";
 import {
   threadPlacement,
   type ThreadPlacementOptions,
@@ -18,7 +18,7 @@ import {
 // Plugins here are real threads and OS processes, so waits poll real state; fake timers cannot drive them.
 const node = realpathSync(process.execPath);
 let root: string;
-const sessions: OwnedSession[] = [];
+const sessions: PlacedSession[] = [];
 
 beforeEach(async () => {
   root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-thread-")));
@@ -245,4 +245,30 @@ it("after a runtime crash the next runtime's census reaps a registered child", a
   expect(await reapStaleSessions(registry)).toBe(1);
   for (let i = 0; i < 100 && !groupGone(pid); i++) await delay(10);
   expect(readdirSync(registry)).toEqual([]);
+});
+
+it("a thread reports its own heap and CPU time and its children's groups, and nothing once stopped", async () => {
+  const started = performance.now();
+  const { session, line } = plugin(`
+    import { spawn } from "node:child_process";
+    globalThis.kept = Buffer.alloc(32 * 1024 * 1024, 1).toString("latin1");
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    process.stdout.write("child:" + child.pid + "\\n");
+    setInterval(() => {}, 1000);
+  `);
+  const pid = Number(await line(/child:(\d+)/));
+  let usage = await session.usage?.();
+  for (let i = 0; i < 200; i++) {
+    if (usage?.groups.includes(pid)) break;
+    await delay(10);
+    usage = await session.usage?.();
+  }
+  expect(usage?.groups).toEqual([pid]);
+  // The 32 MB string lives on the thread's heap.
+  expect(usage?.thread?.heapBytes).toBeGreaterThan(32 * 1_048_576);
+  expect(usage?.thread?.cpuSeconds).toBeGreaterThan(0);
+  // One thread cannot use more CPU time than the wall time it has run.
+  expect(usage?.thread?.cpuSeconds).toBeLessThan((performance.now() - started) / 1000 + 0.1);
+  await session.stop();
+  expect(await session.usage?.()).toBeUndefined();
 });

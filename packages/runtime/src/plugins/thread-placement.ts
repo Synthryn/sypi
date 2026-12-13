@@ -1,13 +1,14 @@
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
-import type {
-  OwnedCommandCleanup,
-  OwnedCommandResult,
-  OwnedSession,
-} from "../commands/process-runner.ts";
+import type { OwnedCommandCleanup, OwnedCommandResult } from "../commands/process-runner.ts";
 import { registerSession, sessionRegistryDirectory } from "../commands/session-registry.ts";
-import { type HostPlacement, type PluginLaunch, processPlacement } from "./placement.ts";
+import {
+  type HostPlacement,
+  type PlacedSession,
+  type PluginLaunch,
+  processPlacement,
+} from "./placement.ts";
 
 export interface ThreadPlacementOptions {
   /** Old-generation heap ceiling per plugin thread; reaching it ends only that thread. */
@@ -91,7 +92,7 @@ function startThread(
   launch: PluginLaunch,
   argv: readonly string[],
   settings: Required<ThreadPlacementOptions>,
-): OwnedSession {
+): PlacedSession {
   const registry = sessionRegistryDirectory(launch.stateRoot);
   const worker = new Worker(bootstrap, {
     argv: [...argv],
@@ -250,5 +251,18 @@ function startThread(
       stdin.end();
     },
     stop,
+    async usage() {
+      const reading = Promise.all([worker.getHeapStatistics(), worker.cpuUsage()]);
+      // Both reject only once the thread has ended: then it holds nothing to report.
+      const [heap, cpu] = await reading.catch(() => []);
+      if (!heap || !cpu) return undefined;
+      return {
+        groups: [...children.keys()],
+        thread: {
+          heapBytes: heap.used_heap_size + heap.external_memory,
+          cpuSeconds: (cpu.user + cpu.system) / 1_000_000,
+        },
+      };
+    },
   };
 }

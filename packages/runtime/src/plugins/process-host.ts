@@ -23,8 +23,13 @@ import type {
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
-import type { OwnedSession, OwnedCommandResult } from "../commands/process-runner.ts";
-import { type HostPlacement, processPlacement } from "./placement.ts";
+import type { OwnedCommandResult } from "../commands/process-runner.ts";
+import {
+  type HostPlacement,
+  type PlacedSession,
+  type PlacementUsage,
+  processPlacement,
+} from "./placement.ts";
 import { performance } from "node:perf_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -97,7 +102,7 @@ const QUIET_TICK_MS = 1000;
 
 export class ProcessPluginHost {
   private readonly model: PluginHostStateModel;
-  private readonly session: OwnedSession;
+  private readonly session: PlacedSession;
   private readonly core: HostCore;
   readonly ready: Promise<void>;
   readonly registered: Promise<void>;
@@ -116,6 +121,13 @@ export class ProcessPluginHost {
   /** The owned process group's id while the plugin runs. */
   get pid(): number | undefined {
     return this.session.pid;
+  }
+  /** What to sample for this plugin's resources; `undefined` once nothing of it runs. */
+  usage(): Promise<PlacementUsage | undefined> {
+    const pid = this.session.pid;
+    return (
+      this.session.usage?.() ?? Promise.resolve(pid === undefined ? undefined : { groups: [pid] })
+    );
   }
 
   static async start(input: ProcessPluginHostInput): Promise<ProcessPluginHost> {

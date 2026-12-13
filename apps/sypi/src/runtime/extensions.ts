@@ -173,6 +173,8 @@ export type ExtensionReviewResult =
 export interface ExtensionResources {
   readonly id: string;
   readonly memoryBytes: number;
+  /** `"js"` when it runs in a thread: its JavaScript heap plus its children's resident memory. */
+  readonly memoryScope?: "js";
   /** Thousandths of one core; absent until a second reading exists. */
   readonly cpuPermille?: number;
 }

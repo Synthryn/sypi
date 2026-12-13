@@ -148,6 +148,14 @@ it("cancelled invocation is fenced against late reply", async () => {
   });
 }, 5000);
 
+it("a process plugin's resources are read from its whole process group", async () => {
+  await peers(async (start) => {
+    const host = await start("echo");
+    expect(host.pid).toBeGreaterThan(0);
+    expect(await host.usage()).toEqual({ groups: [host.pid] });
+  });
+}, 5000);
+
 it("python peer registers invokes and cancels through the same host", async () => {
   await peers(async (start) => {
     const host = await start("echo", true);

@@ -1,3 +1,4 @@
+import type { PlacementUsage } from "./placement.ts";
 import { createResourceSampler, type PackageResources } from "./process-resources.ts";
 import {
   type PluginRuntimeInput,
@@ -338,12 +339,20 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     },
     /** Memory and recent CPU of every running package, sampled now; a stopped one is absent. */
     async resources(): Promise<readonly PackageResources[]> {
-      const groups = new Map<string, number[]>();
-      for (const { host: running, instance } of hosts.values()) {
-        const pid = running.pid;
-        if (pid === undefined || endedHosts.has(running)) continue;
-        const key = packageKey(instance.package.origin, instance.package.id);
-        groups.set(key, [...(groups.get(key) ?? []), pid]);
+      const readings = await Promise.all(
+        [...hosts.values()].map(async ({ host: running, instance }) =>
+          endedHosts.has(running)
+            ? undefined
+            : {
+                key: packageKey(instance.package.origin, instance.package.id),
+                usage: await running.usage(),
+              },
+        ),
+      );
+      const groups = new Map<string, PlacementUsage[]>();
+      for (const reading of readings) {
+        if (!reading?.usage) continue;
+        groups.set(reading.key, [...(groups.get(reading.key) ?? []), reading.usage]);
       }
       const sampled = await sampleResources(groups);
       return [...groups.keys()].flatMap((key) => {
