@@ -87,7 +87,10 @@ export interface PluginSurface {
   readonly views: PluginViews;
   /** Re-attach to the session the connection now serves, so goal and panels are its own. */
   follow(identity: PublicIdentity): Promise<void>;
-  /** Called for every admitted command that then failed or was refused. Returns the unsubscribe. */
+  /**
+   * Called for every command the person ran that the runtime admitted and that then failed or was
+   * refused. Returns the unsubscribe.
+   */
   readonly onFailure: (listener: (failure: PluginFailure) => void) => () => void;
   close(): Promise<void>;
 }
@@ -252,7 +255,8 @@ export async function openPluginSurface(
         arguments: args,
         ...(interactive ? { interactive: true as const } : {}),
       });
-      outcomes.watch(admitted.invocationId, { package: pkg, command: name });
+      // A background read that fails changed nothing the person did: only their own runs report.
+      if (interactive) outcomes.watch(admitted.invocationId, { package: pkg, command: name });
       if (!untilDone) return { ok: true };
       const done = await outcomes.outcomeOf(admitted.invocationId);
       return done?.continuation === undefined
