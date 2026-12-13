@@ -42,13 +42,15 @@ process_group = os.getpgrp()
 session_id = os.getsid(0)
 master, slave = pty.openpty()
 original_terminal_modes = termios.tcgetattr(master)
-fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
+size_rows = int(os.environ.get("SYPI_PTY_ROWS", "32"))
+size_columns = int(os.environ.get("SYPI_PTY_COLUMNS", "100"))
+fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", size_rows, size_columns, 0, 0))
 rows, columns, _, _ = struct.unpack(
     "HHHH", fcntl.ioctl(master, termios.TIOCGWINSZ, struct.pack("HHHH", 0, 0, 0, 0))
 )
 pty_is_tty = os.isatty(slave)
 environment = os.environ.copy()
-environment.update({"TERM": "xterm-256color", "COLUMNS": "100", "LINES": "32"})
+environment.update({"TERM": "xterm-256color", "COLUMNS": str(size_columns), "LINES": str(size_rows)})
 child = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave,
                          close_fds=True, env=environment)
 os.close(slave)
@@ -957,40 +959,76 @@ void test("private package installs its commands and launches the client", async
     assert.equal(existsSync(stateDirectory), false);
     assert.equal(readFileSync(preservedWorkspaceFile, "utf8"), "preserve this workspace file\n");
 
-    // The installed client draws its fixture conversation in a real terminal and exits when it closes.
-    const client = spawn(
-      "python3",
-      ["-c", ptySupervisor, join(binDirectory, "sypi"), "--fixture", "answer"],
-      { cwd: workspaceDirectory, env: installEnvironment, stdio: ["pipe", "pipe", "pipe"] },
-    );
-    let output = "";
-    let diagnostic = "";
-    const exited = new Promise((resolveExit) => client.once("close", resolveExit));
-    client.stdout.setEncoding("utf8");
-    client.stdout.on("data", (chunk) => {
-      output += chunk;
-    });
-    client.stderr.setEncoding("utf8");
-    client.stderr.on("data", (chunk) => {
-      diagnostic = (diagnostic + chunk).slice(-8_192);
-    });
-    try {
-      const deadline = Date.now() + 20_000;
-      while (!terminalText(output).includes("Explain how the fixture works.")) {
-        assert.ok(
-          Date.now() < deadline,
-          `the installed client drew no conversation: ${diagnostic}`,
-        );
-        await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    // The installed client draws its fixture conversation in a real terminal and exits when it
+    // closes. Every class it draws on a wide and a phone-sized screen is in the build-time
+    // stylesheet snapshot, so the Tailwind compiler worker never starts. The last run sets a
+    // transcript height the snapshot cannot hold, proving a miss would be reported.
+    for (const { columns, rows, settings, missing } of [
+      { columns: 150, rows: 44, settings: [], missing: [] },
+      { columns: 45, rows: 60, settings: [], missing: [] },
+      {
+        columns: 100,
+        rows: 32,
+        settings: ["--set", "layout.minTranscriptRows=37"],
+        missing: ["min-h-[37rem]"],
+      },
+    ]) {
+      const styleLog = join(scratch, `style-${columns}x${rows}.log`);
+      const client = spawn(
+        "python3",
+        ["-c", ptySupervisor, join(binDirectory, "sypi"), "--fixture", "answer", ...settings],
+        {
+          cwd: workspaceDirectory,
+          env: {
+            ...installEnvironment,
+            SYPI_PTY_COLUMNS: String(columns),
+            SYPI_PTY_ROWS: String(rows),
+            // SyTUI reports a class missing from the build-time snapshot outside production only.
+            NODE_ENV: "development",
+            SYTUI_LOG: `warn,file=${styleLog}`,
+          },
+          stdio: ["pipe", "pipe", "pipe"],
+        },
+      );
+      let output = "";
+      let diagnostic = "";
+      const exited = new Promise((resolveExit) => client.once("close", resolveExit));
+      client.stdout.setEncoding("utf8");
+      client.stdout.on("data", (chunk) => {
+        output += chunk;
+      });
+      client.stderr.setEncoding("utf8");
+      client.stderr.on("data", (chunk) => {
+        diagnostic = (diagnostic + chunk).slice(-8_192);
+      });
+      try {
+        const deadline = Date.now() + 20_000;
+        while (!terminalText(output).includes("Explain how the fixture works.")) {
+          assert.ok(
+            Date.now() < deadline,
+            `the installed client drew no conversation: ${diagnostic}`,
+          );
+          await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+        }
+        client.stdin.end();
+        const status = await Promise.race([
+          exited,
+          new Promise((resolveWait) => setTimeout(resolveWait, 15_000, "timeout")),
+        ]);
+        assert.equal(status, 0, `the installed client did not exit cleanly: ${diagnostic}`);
+      } finally {
+        client.kill("SIGKILL");
       }
-      client.stdin.end();
-      const status = await Promise.race([
-        exited,
-        new Promise((resolveWait) => setTimeout(resolveWait, 15_000, "timeout")),
-      ]);
-      assert.equal(status, 0, `the installed client did not exit cleanly: ${diagnostic}`);
-    } finally {
-      client.kill("SIGKILL");
+      // SyTUI creates the log with its first record.
+      const missed = existsSync(styleLog)
+        ? readFileSync(styleLog, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line))
+            .filter(({ event }) => event === "sytui.tailwind.uncompiled-class")
+            .map(({ token }) => token)
+        : [];
+      assert.deepEqual(missed, missing, `classes missing from the snapshot at ${columns}x${rows}`);
     }
     assert.equal(existsSync(stateDirectory), false, "a fixture session must not create state");
   } finally {
