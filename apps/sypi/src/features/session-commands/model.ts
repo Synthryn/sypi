@@ -282,10 +282,14 @@ export function createSessionCommands(deps: {
       const session = state.activeSessionId;
       // The composer still holds the `/cd` line being run: that is the command, not a draft.
       const draft = (state.ui[session ?? ""]?.draft ?? "").trim();
+      // Client notices (a plugin failure, a "moved" note) are system messages: only a conversation
+      // turn makes the session worth asking about.
+      const talked = (state.entities.sessions[session ?? ""]?.messageIds ?? []).some(
+        (id) => state.entities.messages[id]?.role !== "system",
+      );
       const dirty =
         session !== undefined &&
-        ((state.entities.sessions[session]?.messageIds.length ?? 0) > 0 ||
-          (draft !== "" && !draft.startsWith(config.get().composer.slashPrefix)));
+        (talked || (draft !== "" && !draft.startsWith(config.get().composer.slashPrefix)));
       const mode = config.get().session.cd.confirm;
       if (mode === "always" || (mode === "dirty" && dirty)) {
         patch({ move: { phase: "confirm", from, to: found.path } });

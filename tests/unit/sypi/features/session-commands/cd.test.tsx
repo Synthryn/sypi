@@ -74,6 +74,29 @@ describe("/cd", () => {
     }
   });
 
+  it("moves without asking past client notices, but asks once the assistant has spoken", async () => {
+    const dirs = workspaces();
+    const noticed = await mount({}, dirs.from);
+    try {
+      await noticed.push({ type: "message.started", messageId: "notice", role: "system" });
+      await noticed.run("workspace.cd", dirs.to);
+      expect(noticed.messages()).toMatchObject([{ id: "notice", role: "system" }]);
+      expect(noticed.view.frame()).not.toContain("Move this session?");
+      expect(noticed.control.moves).toEqual([dirs.to]);
+    } finally {
+      await noticed.close();
+    }
+    const answered = await mount({}, dirs.from);
+    try {
+      await answered.push({ type: "message.started", messageId: "reply", role: "assistant" });
+      await answered.run("workspace.cd", dirs.to);
+      expect(answered.view.frame()).toContain("Move this session?");
+      expect(answered.control.moves).toEqual([]);
+    } finally {
+      await answered.close();
+    }
+  });
+
   it("never asks when the setting says never, even with messages", async () => {
     const dirs = workspaces();
     const t = await mount({ session: { cdConfirm: "never" } }, dirs.from);
