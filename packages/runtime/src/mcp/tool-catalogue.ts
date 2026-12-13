@@ -18,6 +18,11 @@ import {
   type McpProtocolVersion,
 } from "./current-lifecycle.ts";
 import { McpHttpConnectionError } from "./http-transport-shared.ts";
+import type {
+  CurrentMcpContextInvocation,
+  CurrentMcpInvocationResult,
+  CurrentMcpToolInvocation,
+} from "./invocation.ts";
 import { answerServerRequest, ClientWait, type McpClientHandlers } from "./client-requests.ts";
 import {
   object,
@@ -40,18 +45,6 @@ type CatalogueResponse = Extract<RpcResponseEnvelope, { readonly kind: "response
 
 export type CurrentMcpCatalogueFamily = "tools" | "resources" | "resourceTemplates" | "prompts";
 export type CurrentMcpContextFamily = "resources" | "prompts";
-interface CurrentMcpInvocationInput<F extends "tools" | CurrentMcpContextFamily> {
-  readonly entry: CurrentMcpCatalogueEntry<F>;
-  readonly arguments: ControlObject;
-  readonly authorizeInvocation?: () => boolean;
-  readonly signal?: AbortSignal;
-}
-export type CurrentMcpToolInvocation = CurrentMcpInvocationInput<"tools">;
-export type CurrentMcpContextInvocation = CurrentMcpInvocationInput<CurrentMcpContextFamily>;
-export type CurrentMcpInvocationResult =
-  | { readonly status: "denied" }
-  | { readonly status: "completed"; readonly value: ControlObject }
-  | { readonly status: "unknown"; readonly diagnostic?: string };
 
 export interface CurrentMcpCatalogueProvenance {
   readonly source: unknown;

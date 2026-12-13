@@ -8,7 +8,10 @@ import type { ExecutionIdentity } from "../../../../packages/protocol/src/handsh
 import { HostToolRegistry } from "../../../../packages/runtime/src/host-tools/registry.ts";
 import { selectHostTools } from "../../../../packages/runtime/src/host-tools/tools.ts";
 import { digest } from "../../../../packages/runtime/src/mcp/context-consent.ts";
-import { consentMcpTools } from "../../../../packages/runtime/src/mcp/tool-consent.ts";
+import {
+  consentMcpTools,
+  type McpConsentTarget,
+} from "../../../../packages/runtime/src/mcp/tool-consent.ts";
 import { createGrantService } from "../../../../packages/runtime/src/service/grants.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 
@@ -74,12 +77,69 @@ it("a lasting grant made on one connection does not cover the same host tool on 
       tool?.catalogue.invokeTool({
         entry: mine.entry,
         arguments: { ...args },
+        toolCallId: "model-call",
         authorizeInvocation: () => true,
       });
     expect(await run(grantedA, onA)).toMatchObject({ status: "completed" });
     expect(prompts).toEqual([]);
     expect(await run(grantedB, onB)).toEqual({ status: "denied" });
     expect(prompts).toEqual([{ owner: "B", serverIdentity: hostToolsIdentity("B") }]);
+  } finally {
+    await journal.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("a host tool prompt offers no lasting grant, and a forced lasting answer creates none", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-host-grants-"));
+  const journal = await openJournal(join(temporary, "journal.sqlite"));
+  const service = createGrantService({ store: journal.grants, workspaceId: "ws", notify() {} });
+  const registry = new HostToolRegistry(() => () => true);
+  const prompts: McpConsentTarget[] = [];
+  try {
+    registry.declare("A", [LOOKUP], new Set(), []);
+    const [tool] = selectHostTools(registry, "A", execution);
+    if (!tool) throw new Error("host tool missing");
+    const [consented] = consentMcpTools(
+      [tool],
+      { execution, scope: {} as never },
+      service.enforcement,
+      async (target) => {
+        prompts.push(target);
+        return false;
+      },
+      await service.enforcement.capture(execution.profileId),
+    );
+    const invoke = () =>
+      consented?.catalogue.invokeTool({
+        entry: tool.entry,
+        arguments: {},
+        toolCallId: "model-call",
+        authorizeInvocation: () => true,
+      });
+    expect(await invoke()).toEqual({ status: "denied" });
+    const [asked] = prompts;
+    if (!asked) throw new Error("no prompt");
+    const displayed = await service.offers(asked);
+    expect(displayed.persistentUnavailableReason).toEqual(expect.any(String));
+    const offer = displayed.offers.find((candidate) => candidate.scope.kind === "workspace");
+    await expect(
+      service.decide(
+        asked.approvalId,
+        asked.target,
+        {
+          decision: "always-workspace",
+          offerId: offer?.id ?? "",
+          expectedEpoch: displayed.epoch,
+          revision: displayed.revision,
+          highRiskConfirmed: offer?.highRisk ?? false,
+        },
+        () => true,
+      ),
+    ).rejects.toThrow(/each call asks/u);
+    // No grant was made: the same call asks again.
+    expect(await invoke()).toEqual({ status: "denied" });
+    expect(prompts).toHaveLength(2);
   } finally {
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });

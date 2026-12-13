@@ -7,12 +7,8 @@ import {
   type ModernToolHeaders,
 } from "./modern-http-headers.ts";
 import { toolCallResult } from "./catalogue-validation.ts";
-import {
-  type CurrentMcpToolInvocation,
-  type CurrentMcpInvocationResult,
-  type CurrentMcpCatalogueEntry,
-  type CurrentMcpCatalogueScope,
-} from "./tool-catalogue.ts";
+import { type CurrentMcpCatalogueEntry, type CurrentMcpCatalogueScope } from "./tool-catalogue.ts";
+import type { CurrentMcpInvocationResult, CurrentMcpToolInvocation } from "./invocation.ts";
 import {
   type ModernMcpRequest,
   exchangeModernMcp,

@@ -10,7 +10,7 @@ import {
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
 import { McpHttpConnectionError, McpSubmissionDeniedError } from "./http-transport-shared.ts";
-import type { CurrentMcpInvocationResult } from "./tool-catalogue.ts";
+import type { CurrentMcpInvocationResult } from "./invocation.ts";
 
 export interface ModernMcpRequest {
   readonly id: string;

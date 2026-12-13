@@ -542,6 +542,7 @@ async function runBatchCalls(
           const invocation = await binding.catalogue.invokeTool({
             entry: binding.entry,
             arguments: call.arguments,
+            toolCallId: call.callId,
             ...(signal ? { signal } : {}),
             authorizeInvocation: () =>
               authorizeInvocation({

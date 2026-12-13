@@ -9,6 +9,7 @@ import { TOOL_DEFINITIONS as RESPONSES_TOOLS, isObject } from "../../../agent/fi
 import { TOOL_DEFINITIONS as GEMINI_TOOLS } from "../../../agent/generate-content-file-turn.ts";
 import { TOOL_DEFINITIONS as MESSAGES_TOOLS } from "../../../agent/messages-file-turn.ts";
 import { HostToolRefusal } from "../../../host-tools/registry.ts";
+import type { ControlValue } from "../../../../../protocol/src/session-contract.ts";
 import type { RuntimeContext } from "../context.ts";
 import {
   identifier,
@@ -22,7 +23,7 @@ import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.
 // Every name any provider's built-in tool table offers, so a tool added to one table is reserved
 // here. Entries are flat (responses, messages), wrapped (chat `function`, bedrock `toolSpec`) or
 // grouped (gemini `functionDeclarations`).
-function namesOf(entry: unknown): readonly string[] {
+function namesOf(entry: ControlValue): readonly string[] {
   if (!isObject(entry)) return [];
   if (Array.isArray(entry["functionDeclarations"]))
     return entry["functionDeclarations"].flatMap(namesOf);
@@ -31,7 +32,9 @@ function namesOf(entry: unknown): readonly string[] {
   return typeof entry["name"] === "string" ? [entry["name"]] : [];
 }
 
-export function builtInToolNames(tables: readonly (readonly unknown[])[]): ReadonlySet<string> {
+export function builtInToolNames(
+  tables: readonly (readonly ControlValue[])[],
+): ReadonlySet<string> {
   return new Set(tables.flatMap((table) => table.flatMap(namesOf)));
 }
 

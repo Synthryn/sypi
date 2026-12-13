@@ -22,7 +22,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 it("tells the host to cancel when a call times out", async () => {
-  const outcome = registry.invoke("c", "slow", {});
+  const outcome = registry.invoke("c", "slow", {}, "model-call");
   await vi.advanceTimersByTimeAsync(60_000);
   expect(await outcome).toMatchObject({
     isError: true,
@@ -33,7 +33,7 @@ it("tells the host to cancel when a call times out", async () => {
 });
 
 it("stops a call that keeps sending updates after 10 minutes, naming the tool", async () => {
-  const outcome = registry.invoke("c", "slow", {});
+  const outcome = registry.invoke("c", "slow", {}, "model-call");
   for (let minute = 0; minute < 10; minute++) {
     await vi.advanceTimersByTimeAsync(59_000);
     expect(registry.update("c", callId())).toBe(true);

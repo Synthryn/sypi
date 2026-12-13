@@ -15,9 +15,8 @@ import {
   type CurrentMcpCatalogueEntry,
   type CurrentMcpCatalogueScope,
   type CurrentMcpContextFamily,
-  type CurrentMcpContextInvocation,
-  type CurrentMcpInvocationResult,
 } from "./tool-catalogue.ts";
+import type { CurrentMcpContextInvocation, CurrentMcpInvocationResult } from "./invocation.ts";
 
 const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
 interface ContextCatalogueState {

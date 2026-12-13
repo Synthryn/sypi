@@ -35,7 +35,9 @@ it("a model call reaches only the declaring connection, beside the MCP tools, an
     });
     await h.submit("use it");
     const params = await callOf(h.hostFrames);
-    expect(params).toMatchObject({ name: "host_lookup", arguments: {} });
+    // `toolCallId` is the id the model gave the call (modelReply's call_id), not the runtime's `callId`.
+    expect(params).toMatchObject({ name: "host_lookup", arguments: {}, toolCallId: "model-call" });
+    expect(params["callId"]).not.toBe("model-call");
     expect(toolNames(h.requests[0] ?? "")).toEqual(
       expect.arrayContaining(["host_lookup", "mcp_lookup"]),
     );

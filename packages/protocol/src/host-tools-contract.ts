@@ -44,6 +44,8 @@ export interface HostToolDeclaration {
 
 export interface HostToolCall {
   readonly callId: string;
+  /** The id the model gave this call, as the provider sent it. */
+  readonly toolCallId: string;
   readonly name: string;
   readonly arguments: ControlObject;
 }

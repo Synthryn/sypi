@@ -80,6 +80,7 @@ export class HostToolRegistry {
     connectionId: string,
     name: string,
     args: ControlObject,
+    toolCallId: string,
     signal?: AbortSignal,
   ): Promise<HostToolOutcome> {
     const send = this.#channelFor(connectionId);
@@ -125,7 +126,7 @@ export class HostToolRegistry {
     this.#pending.set(callId, { connectionId, settle, touch });
     touch();
     signal?.addEventListener("abort", onAbort, { once: true });
-    if (!notify(send, HOST_TOOLS_CALL, { callId, name, arguments: args }))
+    if (!notify(send, HOST_TOOLS_CALL, { callId, toolCallId, name, arguments: args }))
       settle(failed(HOST_TOOL_GONE));
     return promise;
   }

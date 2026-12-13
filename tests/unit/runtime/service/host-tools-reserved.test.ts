@@ -30,10 +30,12 @@ vi.mock("../../../../packages/runtime/src/agent/generate-content-file-turn.ts", 
 it("refuses, at set time, a name that only a non-Responses provider table offers", async () => {
   const h = await startHost((_n) => modelReply(undefined));
   try {
-    for (const name of Object.values(only)) {
+    const names = Object.values(only);
+    expect(names).toHaveLength(4);
+    for (const name of names) {
       const reply = await call(h.host, "client.hosttools.set", {
         tools: [hostTool(name)],
-      } as never);
+      });
       expect(reply).toMatchObject({ error: { message: expect.stringContaining(`"${name}"`) } });
     }
   } finally {

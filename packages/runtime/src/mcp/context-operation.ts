@@ -19,7 +19,7 @@ import {
 import type { GrantEnforcement } from "../service/grants.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import { authorizeMcpContext, type McpContextConsentTarget } from "./context-consent.ts";
-import type { CurrentMcpInvocationResult } from "./tool-catalogue.ts";
+import type { CurrentMcpInvocationResult } from "./invocation.ts";
 
 const MCP_CONTEXT_EFFECT_ID = "context";
 export interface SelectedMcpContext {

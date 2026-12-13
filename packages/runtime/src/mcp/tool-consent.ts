@@ -92,10 +92,19 @@ export function consentMcpTools(
               snapshot = await grants.capture(execution.profileId);
               const approvalId = randomUUID();
               const binding = digest({ execution, selector });
+              const hostOwned =
+                serverIdentity === hostToolsIdentity(String(input.entry.provenance.context));
               const target: McpConsentTarget = {
                 approvalId,
                 execution,
                 selectors: [selector],
+                // The grant would name a connection that never comes back, so only "once" is offered.
+                ...(hostOwned
+                  ? {
+                      persistentUnavailableReason:
+                        "A host tool's connection is temporary; each call asks.",
+                    }
+                  : {}),
                 target: {
                   approvalId,
                   binding,
@@ -103,9 +112,7 @@ export function consentMcpTools(
                   tool: selector.tool,
                   arguments: args,
                   selector,
-                  ...(serverIdentity === hostToolsIdentity(String(input.entry.provenance.context))
-                    ? { owner: String(input.entry.provenance.context) }
-                    : {}),
+                  ...(hostOwned ? { owner: String(input.entry.provenance.context) } : {}),
                 },
               };
               if (grants.unattended || !(await request(target))) return { status: "denied" };

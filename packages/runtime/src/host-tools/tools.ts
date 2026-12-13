@@ -1,6 +1,7 @@
 import type { AdmittedSubmission, SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { catalogueEntry } from "../mcp/catalogue-validation.ts";
-import type { CurrentMcpCatalogueEntry, CurrentMcpToolInvocation } from "../mcp/tool-catalogue.ts";
+import type { CurrentMcpToolInvocation } from "../mcp/invocation.ts";
+import type { CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
 import {
   HOST_TOOLS_SERVER,
   hostToolsIdentity,
@@ -50,11 +51,13 @@ function hostTool(
     catalogue: {
       entries: [entry],
       async invokeTool(input: CurrentMcpToolInvocation) {
-        if (input.authorizeInvocation?.() === false) return { status: "denied" };
+        if (input.authorizeInvocation?.() === false || input.toolCallId === undefined)
+          return { status: "denied" };
         const outcome = await registry.invoke(
           connectionId,
           tool.name,
           input.arguments,
+          input.toolCallId,
           input.signal,
         );
         if (outcome === "cancelled") return { status: "denied" };
