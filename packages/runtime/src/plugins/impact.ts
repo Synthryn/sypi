@@ -61,9 +61,6 @@ type StaticPluginImpactResult =
   | { readonly status: "projected"; readonly impact: StaticPluginImpact }
   | { readonly status: "rejected"; readonly reason: PluginImpactRejectionReason };
 
-const MAX_PLUGINS = 256;
-const MAX_DEPENDENCIES = 1_024;
-const MAX_COMMANDS = 4_096;
 const MAX_ID_LENGTH = 256;
 
 function validText(value: unknown): value is string {
@@ -161,13 +158,7 @@ export function projectStaticPluginImpact(
   ) {
     return { status: "rejected", reason: "invalid-metadata" };
   }
-  if (input.manifests.length > MAX_PLUGINS || input.requested.length > MAX_PLUGINS) {
-    return { status: "rejected", reason: "limit-exceeded" };
-  }
-
   const byIdentity = new Map<string, PluginImpactManifest>();
-  let dependencyCount = 0;
-  let commandCount = 0;
   for (const manifest of input.manifests) {
     if (
       manifest === null ||
@@ -180,12 +171,6 @@ export function projectStaticPluginImpact(
     ) {
       return { status: "rejected", reason: "invalid-metadata" };
     }
-    dependencyCount += manifest.dependencies.length;
-    commandCount += manifest.commands.length;
-    if (dependencyCount > MAX_DEPENDENCIES || commandCount > MAX_COMMANDS) {
-      return { status: "rejected", reason: "limit-exceeded" };
-    }
-
     const key = logicalKey(manifest.identity);
     const previous = byIdentity.get(key);
     if (previous !== undefined) {
@@ -216,45 +201,36 @@ export function projectStaticPluginImpact(
 
   const state = new Map<string, "visiting" | "visited">();
   const closure: PluginImpactManifest[] = [];
-  let failure: PluginImpactRejectionReason | undefined;
-  const visit = (identity: PluginIdentity): boolean => {
-    if (!validIdentity(identity)) {
-      failure = "invalid-metadata";
-      return false;
-    }
+  // An explicit stack instead of recursion: a dependency chain may be as long as the plugin list.
+  const stack: { key: string; manifest: PluginImpactManifest; next: number }[] = [];
+  const enter = (identity: PluginIdentity): PluginImpactRejectionReason | undefined => {
+    if (!validIdentity(identity)) return "invalid-metadata";
     const key = logicalKey(identity);
     const manifest = byIdentity.get(key);
-    if (manifest === undefined) {
-      failure = "missing-plugin";
-      return false;
-    }
-    if (exactKey(manifest.identity) !== exactKey(identity)) {
-      failure = "identity-mismatch";
-      return false;
-    }
-
+    if (manifest === undefined) return "missing-plugin";
+    if (exactKey(manifest.identity) !== exactKey(identity)) return "identity-mismatch";
     const current = state.get(key);
-    if (current === "visiting") {
-      failure = "dependency-cycle";
-      return false;
+    if (current === "visiting") return "dependency-cycle";
+    if (current === undefined) {
+      state.set(key, "visiting");
+      stack.push({ key, manifest, next: 0 });
     }
-    if (current === "visited") return true;
-
-    state.set(key, "visiting");
-    for (const dependency of manifest.dependencies) {
-      if (!validIdentity(dependency)) {
-        failure = "invalid-metadata";
-        return false;
-      }
-      if (!visit(dependency)) return false;
-    }
-    state.set(key, "visited");
-    closure.push(manifest);
-    return true;
+    return undefined;
   };
 
   for (const requested of input.requested) {
-    if (!visit(requested)) return { status: "rejected", reason: failure ?? "invalid-metadata" };
+    let failure = enter(requested);
+    while (failure === undefined && stack.length > 0) {
+      const frame = stack.at(-1) as (typeof stack)[number];
+      if (frame.next < frame.manifest.dependencies.length) {
+        failure = enter(frame.manifest.dependencies[frame.next++] as PluginIdentity);
+      } else {
+        stack.pop();
+        state.set(frame.key, "visited");
+        closure.push(frame.manifest);
+      }
+    }
+    if (failure !== undefined) return { status: "rejected", reason: failure };
   }
 
   closure.sort((left, right) => compareIdentity(left.identity, right.identity));

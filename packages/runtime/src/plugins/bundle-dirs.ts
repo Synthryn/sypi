@@ -20,8 +20,6 @@ const MANIFEST_DIR = ".claude-plugin";
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/u;
 const MAX_JSON_BYTES = 256 * 1024;
 const MAX_TEXT_BYTES = 16 * 1024;
-const MAX_ENTRIES = 64;
-const MAX_PLUGINS = 64;
 const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
 export type BundleHookEvent = (typeof HOOK_EVENTS)[number];
 
@@ -146,7 +144,7 @@ function folders(root: string, value: unknown, defaults: string, notes: string[]
     return [];
   }
   const found: string[] = [];
-  for (const entry of listed.slice(0, MAX_ENTRIES)) {
+  for (const entry of listed) {
     const real = inside(root, entry);
     if (real === undefined) {
       if (value !== undefined) notes.push(`${what} "${entry}" is not a folder inside the bundle`);
@@ -241,7 +239,7 @@ function readMcp(root: string, value: unknown, notes: string[]): BundleMcpServer
   }
   const servers = isRecord(table["mcpServers"]) ? table["mcpServers"] : table;
   const found: BundleMcpServer[] = [];
-  for (const [name, entry] of Object.entries(servers).slice(0, MAX_ENTRIES)) {
+  for (const [name, entry] of Object.entries(servers)) {
     if (!NAME.test(name) || !isRecord(entry)) {
       notes.push(`MCP server "${name}" is not valid and was skipped`);
       continue;
@@ -301,6 +299,8 @@ function treeHashes(root: string): string[][] {
   return found.toSorted((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1));
 }
 
+const mdFiles = (folder: string): string[] => readdirSync(folder).filter((f) => f.endsWith(".md"));
+
 function readBundle(
   directory: string,
   id: (name: string) => string,
@@ -324,18 +324,17 @@ function readBundle(
     return typeof value === "string" ? value.slice(0, 512) : "";
   };
 
+  // The whole folder is hashed (hook and server scripts included): a changed file is a new thing to
+  // agree to. Hashing first also refuses an oversized folder, visibly, before any listing below.
+  const contents = treeHashes(root);
   const commandDirectories = folders(root, manifest["commands"], "commands", notes, "commands");
-  const mdFiles = (folder: string): string[] =>
-    readdirSync(folder)
-      .filter((f) => f.endsWith(".md"))
-      .slice(0, MAX_ENTRIES);
   const commands = commandDirectories.flatMap((folder) =>
     mdFiles(folder).map((f) => f.slice(0, -3)),
   );
   const skillDirectories = folders(root, manifest["skills"], "skills", notes, "skills");
   const skills: BundleSkill[] = [];
   for (const folder of skillDirectories) {
-    for (const entry of readdirSync(folder).slice(0, MAX_ENTRIES)) {
+    for (const entry of readdirSync(folder)) {
       const file = inside(root, join(folder, entry, "SKILL.md"));
       const document = file === undefined ? undefined : textFile(file);
       if (document === undefined) continue;
@@ -345,8 +344,6 @@ function readBundle(
   }
   const ruleDirectories = folders(root, undefined, "rules", notes, "rules");
   const rules = ruleDirectories.flatMap((folder) => mdFiles(folder).map((f) => f.slice(0, -3)));
-  // The whole folder is hashed (hook and server scripts included): a changed file is a new thing to agree to.
-  const contents = treeHashes(root);
   const hooks = readHooks(root, manifest["hooks"], notes);
   const mcpServers = readMcp(root, manifest["mcpServers"], notes);
   const version = text("version");
@@ -426,7 +423,7 @@ export function scanBundles(directories: readonly string[]): BundleScan {
       typeof record["name"] === "string" && NAME.test(record["name"])
         ? record["name"]
         : basename(root);
-    for (const entry of (record["plugins"] as unknown[]).slice(0, MAX_PLUGINS)) {
+    for (const entry of record["plugins"] as unknown[]) {
       const label = isRecord(entry) && typeof entry["name"] === "string" ? entry["name"] : "?";
       const path = `${marketplacePath} (${label})`;
       if (!isRecord(entry) || typeof entry["source"] !== "string") {

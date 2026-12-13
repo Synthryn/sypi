@@ -665,3 +665,35 @@ it("private manifests disclose pinned dependency impact without executing code",
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("reads and discloses more plugins than the former 256-manifest limit", async () => {
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-many-manifests-"));
+  try {
+    const manifests: PluginManifest[] = [];
+    for (let index = 0; index < 300; index++) {
+      manifests.push({
+        ...manifest(
+          `plugin-${index}`,
+          manifests.slice(-4).map((previous) => previous.identity),
+        ),
+        commands: Array.from({ length: 15 }, (_, command) => ({
+          id: `command-${command}`,
+          name: `command ${command}`,
+          description: "One of many",
+        })),
+      });
+    }
+    const files = manifests.map((value, index) => ({ path: `metadata/${index}.json`, value }));
+    await writeManifests(root, files);
+
+    const result = await read(
+      root,
+      files.map((file) => file.path),
+      [(manifests.at(-1) as PluginManifest).identity],
+    );
+    expect(result).toMatchObject({ status: "disclosed" });
+    expect(result.status === "disclosed" ? result.manifests : []).toHaveLength(300);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

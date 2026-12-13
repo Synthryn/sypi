@@ -3,7 +3,7 @@ import {
   type ControlValue,
   parseControlFrame,
 } from "../../../protocol/src/session-contract.ts";
-import { reject, MAX_MANIFESTS } from "./manifest-values.ts";
+import { reject } from "./manifest-values.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { createHash } from "node:crypto";
 import { parseManifest } from "./manifest-parse.ts";
@@ -20,7 +20,7 @@ export function controlFrame(bytes: Uint8Array): Uint8Array {
 
 // Parsed manifests keyed by exact content digest: bytes are always re-read and re-checked, so an
 // edited, replaced or removed package can never be served a stale parse. Bounded, no timers.
-const PARSED_CACHE_LIMIT = MAX_MANIFESTS * 2;
+const PARSED_CACHE_LIMIT = 512;
 
 const parsedManifests = new Map<string, PluginManifest>();
 

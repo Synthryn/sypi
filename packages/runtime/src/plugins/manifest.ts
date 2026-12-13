@@ -16,7 +16,6 @@ import {
   versionSatisfies,
   reject,
   ManifestRejection,
-  MAX_MANIFESTS,
   MAX_TOTAL_METADATA_BYTES,
 } from "./manifest-values.ts";
 import { readManifests } from "./manifest-files.ts";
@@ -172,13 +171,7 @@ export function validatePluginManifestGraph(
   qualification?: PluginManifestQualificationInput,
 ): PluginManifestDisclosure {
   try {
-    if (
-      !Array.isArray(values) ||
-      values.length > MAX_MANIFESTS ||
-      !Array.isArray(requestedValues) ||
-      requestedValues.length > MAX_MANIFESTS
-    )
-      reject("invalid-metadata");
+    if (!Array.isArray(values) || !Array.isArray(requestedValues)) reject("invalid-metadata");
     const qualifiedInput =
       qualification === undefined ? undefined : qualificationInput(qualification);
     if (qualification !== undefined && qualifiedInput === undefined) reject("invalid-metadata");
@@ -208,12 +201,14 @@ export function validatePluginManifestGraph(
       requested: requested.map(pluginIdentity),
     });
     if (projection.status === "rejected") return projection;
+    const byId = new Map(
+      manifests.map((manifest) => [
+        JSON.stringify([manifest.identity.origin, manifest.identity.id]),
+        manifest,
+      ]),
+    );
     const closure = projection.impact.plugins.map((plugin) => {
-      const manifest = manifests.find(
-        (candidate) =>
-          candidate.identity.origin === plugin.identity.namespace &&
-          candidate.identity.id === plugin.identity.id,
-      );
+      const manifest = byId.get(JSON.stringify([plugin.identity.namespace, plugin.identity.id]));
       if (!manifest) reject("invalid-metadata");
       return manifest;
     });

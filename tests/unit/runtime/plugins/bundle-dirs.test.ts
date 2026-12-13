@@ -313,3 +313,45 @@ it("needs new consent when a script the bundle runs changes", () => {
   put(join(dir, "scripts", "run.sh"), "echo b");
   expect(scanBundles([dir]).bundles[0]?.fingerprint).not.toBe(before);
 });
+
+it("lists every plugin of a marketplace with more than 64 entries", () => {
+  const root = temp();
+  const market = join(root, "market");
+  const names = Array.from({ length: 70 }, (_, index) => `p${index}`);
+  put(join(market, ".claude-plugin", "marketplace.json"), {
+    name: "shop",
+    plugins: names.map((name) => ({ name, source: `./plugins/${name}` })),
+  });
+  for (const name of names) put(join(market, "plugins", name, "commands", "go.md"), "Go");
+  const { bundles, problems } = scanBundles([market]);
+  expect(problems).toEqual([]);
+  expect(bundles.map((b) => b.id)).toEqual(names.map((name) => `${name}@shop`));
+});
+
+it("lists every command, skill, rule and MCP server of a bundle with more than 64 of each", () => {
+  const root = temp();
+  const dir = join(root, "big");
+  const names = Array.from({ length: 70 }, (_, index) => `n${String(index).padStart(2, "0")}`);
+  const extra = Array.from({ length: 70 }, (_, index) => `./more/${index}`);
+  put(join(dir, ".claude-plugin", "plugin.json"), {
+    name: "big",
+    commands: ["./commands", ...extra],
+  });
+  for (const folder of extra) mkdirSync(join(dir, folder), { recursive: true });
+  for (const name of names) {
+    put(join(dir, "commands", `${name}.md`), "Run");
+    put(join(dir, "skills", name, "SKILL.md"), `---\nname: ${name}\n---\nBody`);
+    put(join(dir, "rules", `${name}.md`), "Rule");
+  }
+  put(join(dir, "more", "69", "last.md"), "Run");
+  put(join(dir, ".mcp.json"), {
+    mcpServers: Object.fromEntries(names.map((name) => [name, { command: "server-bin" }])),
+  });
+  const { bundles, problems } = scanBundles([dir]);
+  expect(problems).toEqual([]);
+  const [bundle] = bundles;
+  expect(bundle?.commands.toSorted()).toEqual(["last", ...names]);
+  expect(bundle?.skills.map((skill) => skill.name).toSorted()).toEqual(names);
+  expect(bundle?.rules.toSorted()).toEqual(names);
+  expect(bundle?.mcpServers.map((server) => server.name)).toEqual(names);
+});

@@ -147,13 +147,6 @@ it("shared dependencies disclose unknown overhead without authority", () => {
       requested: [shared],
     }),
   ).toEqual({ status: "rejected", reason: "duplicate-command-id" });
-  const oversized = Array.from({ length: 257 }, (_, index) =>
-    manifest(identity("bounded", `plugin-${index}`)),
-  );
-  expect(projectStaticPluginImpact({ manifests: oversized, requested: [] })).toEqual({
-    status: "rejected",
-    reason: "limit-exceeded",
-  });
   expect(
     projectStaticPluginImpact({
       manifests: [
@@ -436,4 +429,19 @@ it("unknown models and unavailable external composition are not zero-request cla
   expect(permitted.status).toBe("estimated");
   if (permitted.status !== "estimated") throw new Error(permitted.reason);
   expect(permitted.delta).toEqual({ bytes: 0, estimatedTokens: 0 });
+});
+
+it("projects any number of plugins, however long their dependency chain", () => {
+  const chain = Array.from({ length: 50_000 }, (_, index) => identity("many", `plugin-${index}`));
+  const manifests = chain.map((plugin, index) =>
+    manifest(
+      plugin,
+      chain.slice(Math.max(0, index - 4), index),
+      Array.from({ length: 2 }, (_, command) => `command-${command}`),
+    ),
+  );
+  const last = chain.at(-1) as PluginIdentity;
+  const result = projectStaticPluginImpact({ manifests, requested: [last] });
+  expect(result).toMatchObject({ status: "projected" });
+  expect(result.status === "projected" ? result.impact.plugins : []).toHaveLength(50_000);
 });

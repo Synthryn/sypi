@@ -1,8 +1,6 @@
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import type { PluginImpactRejectionReason } from "./impact.ts";
 
-export const MAX_MANIFESTS = 256;
-
 export const MAX_TOTAL_METADATA_BYTES = 16 * 1024 * 1024;
 
 export const MAX_TEXT_LENGTH = 4_096;

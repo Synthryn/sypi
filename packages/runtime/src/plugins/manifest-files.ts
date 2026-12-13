@@ -1,11 +1,5 @@
 import { relative, sep, isAbsolute, join, resolve } from "node:path";
-import {
-  reject,
-  object,
-  MAX_MANIFEST_BYTES,
-  MAX_MANIFESTS,
-  MAX_TOTAL_METADATA_BYTES,
-} from "./manifest-values.ts";
+import { reject, object, MAX_MANIFEST_BYTES, MAX_TOTAL_METADATA_BYTES } from "./manifest-values.ts";
 import { lstat, type FileHandle, open, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
 import type { ReadPluginManifestImpactInput } from "./manifest.ts";
@@ -175,14 +169,15 @@ async function readBoundedManifest(
   }
 }
 
+const READ_BATCH = 64;
+
 export async function readManifests(
   input: ReadPluginManifestImpactInput,
 ): Promise<readonly PluginManifest[]> {
   if (
     typeof input.rootDirectory !== "string" ||
     input.rootDirectory.length === 0 ||
-    !Array.isArray(input.manifestPaths) ||
-    input.manifestPaths.length > MAX_MANIFESTS
+    !Array.isArray(input.manifestPaths)
   ) {
     reject("invalid-metadata");
   }
@@ -205,15 +200,20 @@ export async function readManifests(
 
   let totalBytes = 0;
   const manifests: PluginManifest[] = [];
-  // Reads overlap (at most MAX_MANIFESTS), but results are consumed in order so the first
-  // failing manifest still decides the rejection reason.
-  const reads = paths.map((path) => readBoundedManifest(root, path, rootIdentity));
-  for (const read of reads) read.catch(() => undefined);
-  for (const read of reads) {
-    const bytes = await read;
-    totalBytes += bytes.length;
-    if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
-    manifests.push(parseCachedManifest(bytes));
+  // Reads overlap a batch at a time, so any number of plugins never opens more than
+  // READ_BATCH files at once; results are consumed in order so the first failing manifest
+  // still decides the rejection reason.
+  for (let start = 0; start < paths.length; start += READ_BATCH) {
+    const reads = paths
+      .slice(start, start + READ_BATCH)
+      .map((path) => readBoundedManifest(root, path, rootIdentity));
+    for (const read of reads) read.catch(() => undefined);
+    for (const read of reads) {
+      const bytes = await read;
+      totalBytes += bytes.length;
+      if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
+      manifests.push(parseCachedManifest(bytes));
+    }
   }
   return manifests;
 }
