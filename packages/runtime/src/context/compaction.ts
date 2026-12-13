@@ -12,6 +12,7 @@ import {
 } from "../storage/conversation.ts";
 import {
   compactionDigest,
+  withPendingOpaque,
   type CompactionPlan,
   type CompactionCheckpoint,
 } from "../storage/compaction.ts";
@@ -238,7 +239,7 @@ export async function preflightCompaction(input: {
     body: ControlObject,
     effectId: string,
     /** `nativeCompaction` is on: a provider that can summarize natively tries that first, then the ordinary summary. */
-    native?: boolean,
+    native?: (nativeBody: ControlObject) => boolean,
   ) => Promise<{
     readonly text: string;
     readonly completed: boolean;
@@ -679,7 +680,7 @@ export async function preflightCompaction(input: {
           const summary = await input.summarize(
             summaryBody,
             summaryEffectId,
-            settings.nativeCompaction === "on",
+            settings.nativeCompaction === "on" ? (body) => !overflows(assess(body)) : undefined,
           );
           if (
             !summary.completed ||
@@ -770,7 +771,7 @@ export async function preflightCompaction(input: {
       if (optional) return input.body;
       throw new ContextBlockedError("insufficient-reduction");
     }
-    await journal.compaction.commit(checkpoint);
+    await journal.compaction.commit(withPendingOpaque(checkpoint));
     if (settings.boundary === "next-run") {
       publish(
         "committed",

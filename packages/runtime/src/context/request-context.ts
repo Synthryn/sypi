@@ -51,7 +51,11 @@ import {
   type ChatCompletionsService,
   type CapturedChatCompletionsOptions,
 } from "../providers/_dialects/chat-completions-request.ts";
-import type { CompactionCheckpoint } from "../storage/compaction.ts";
+import {
+  replayableOpaque,
+  withPendingOpaque,
+  type CompactionCheckpoint,
+} from "../storage/compaction.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
   hasRequestTransforms,
@@ -527,6 +531,7 @@ export async function captureProviderRequestContext(input: {
         requestId: input.planning ? `context-plan:${input.requestId}` : input.requestId,
         providerId,
         accountBindingId: input.accountBindingId,
+        ...(input.model === undefined ? {} : { model: input.model }),
       }));
   } catch (error) {
     if (
@@ -774,6 +779,7 @@ export async function captureProviderRequestContext(input: {
         requestId: input.requestId,
         providerId,
         accountBindingId: input.accountBindingId,
+        ...(input.model === undefined ? {} : { model: input.model }),
       });
     }
     throw error;
@@ -790,16 +796,23 @@ export async function captureProviderRequestContext(input: {
       projectsSnapSource(input.journal, input.model, imageInput)
         ? checkpointSource(checkpoint.text)
         : undefined;
-    history.unshift(
-      source !== undefined
-        ? derivedContextItem(
-            input.provider,
-            `Earlier conversation (sources ${checkpoint.plan.sourceSequences.join(", ")}), as text:\n${source}`,
-          )
-        : checkpoint.plan.method === "snapcompact"
-          ? derivedFramesItem(input.provider, checkpoint.text, { withhold })
-          : derivedContextItem(input.provider, checkpoint.text),
-    );
+    const replay = replayableOpaque(checkpoint, {
+      providerId,
+      accountBindingId: input.accountBindingId,
+      model: input.model,
+    });
+    if (replay !== undefined) history.unshift(...replay);
+    else
+      history.unshift(
+        source !== undefined
+          ? derivedContextItem(
+              input.provider,
+              `Earlier conversation (sources ${checkpoint.plan.sourceSequences.join(", ")}), as text:\n${source}`,
+            )
+          : checkpoint.plan.method === "snapcompact"
+            ? derivedFramesItem(input.provider, checkpoint.text, { withhold })
+            : derivedContextItem(input.provider, checkpoint.text),
+      );
   }
   const children = await input.journal.children.readSession(
     input.admitted.admission.scope.identity,
@@ -857,7 +870,8 @@ export async function captureProviderRequestContext(input: {
     },
     /** The request as it is now, after tool results were dropped (`shake`) since the capture. */
     reproject: async () => (await captureProviderRequestContext({ ...input })).fields,
-    project: async (checkpoint: CompactionCheckpoint) => {
+    project: async (staged: CompactionCheckpoint) => {
+      const checkpoint = withPendingOpaque(staged);
       const removed = new Set(checkpoint.plan.sourceSequences);
       const projected = await captureProviderRequestContext({
         ...input,
@@ -903,7 +917,7 @@ export function validateProviderRequestCapacity(input: {
       encodeRpcNotification("provider.messages.snapshot", input.body);
       encodeRpcNotification("provider.messages.snapshot", {
         ...input.body,
-        model: input.model,
+        ...(input.model === undefined ? {} : { model: input.model }),
         stream: true,
       });
     } else if (input.provider === "generate-content") {

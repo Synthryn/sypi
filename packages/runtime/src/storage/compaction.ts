@@ -1,3 +1,4 @@
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -27,6 +28,8 @@ export interface CompactionCheckpoint {
   readonly summaryEffectId: string | null;
   /** The submission that ran the summary when it was prepared ahead by an earlier one. */
   readonly summarySubmissionId?: string;
+  /** Items the provider itself produced for the removed history (OpenAI `compaction`); replayed verbatim, only to the account and model that made them. Never shown or summarised. */
+  readonly opaque?: readonly ControlObject[];
 }
 export interface CompactionAttempt {
   readonly plan: CompactionPlan;
@@ -139,6 +142,36 @@ function parsePayload(payload: string, label: string): unknown {
     throw new Error(`stored compaction ${label} is not valid JSON`);
   }
 }
+/** Bound on the provider items one checkpoint stores (characters of their JSON). */
+export const MAX_OPAQUE_BYTES = 4_000_000;
+
+const pendingOpaque = new Map<string, readonly ControlObject[]>();
+/** Holds provider items from a native compaction until the checkpoint for its summary effect is built. */
+export function stagePendingOpaque(effectId: string, items: readonly ControlObject[]): void {
+  if (pendingOpaque.size >= 8) pendingOpaque.delete(pendingOpaque.keys().next().value as string);
+  pendingOpaque.set(effectId, items);
+}
+/** `checkpoint` with the staged provider items of its summary effect, when it has any. */
+export function withPendingOpaque(checkpoint: CompactionCheckpoint): CompactionCheckpoint {
+  const items =
+    checkpoint.summaryEffectId === null ? undefined : pendingOpaque.get(checkpoint.summaryEffectId);
+  return items === undefined || checkpoint.opaque !== undefined
+    ? checkpoint
+    : { ...checkpoint, opaque: items };
+}
+/** The items to replay verbatim, only when provider, account and model all match the ones that made them. */
+export function replayableOpaque(
+  checkpoint: CompactionCheckpoint,
+  binding: { providerId: string; accountBindingId: string; model: string | undefined },
+): readonly ControlObject[] | undefined {
+  const { plan } = checkpoint;
+  return plan.providerId === binding.providerId &&
+    plan.accountBindingId === binding.accountBindingId &&
+    plan.model === binding.model
+    ? checkpoint.opaque
+    : undefined;
+}
+
 function decodeCheckpoint(payload: string): CompactionCheckpoint {
   const checkpoint = parsePayload(payload, "checkpoint");
   if (!isRecord(checkpoint)) throw new Error("invalid compaction checkpoint");
@@ -152,7 +185,14 @@ function decodeCheckpoint(payload: string): CompactionCheckpoint {
     checkpoint["digest"] !== compactionDigest(text) ||
     (checkpoint["summaryEffectId"] !== null && !identifier(checkpoint["summaryEffectId"])) ||
     (checkpoint["summarySubmissionId"] !== undefined &&
-      !identifier(checkpoint["summarySubmissionId"]))
+      !identifier(checkpoint["summarySubmissionId"])) ||
+    (checkpoint["opaque"] !== undefined &&
+      !(
+        Array.isArray(checkpoint["opaque"]) &&
+        checkpoint["opaque"].length > 0 &&
+        checkpoint["opaque"].every(isRecord) &&
+        JSON.stringify(checkpoint["opaque"]).length <= MAX_OPAQUE_BYTES
+      ))
   )
     throw new Error("invalid compaction checkpoint");
   return {
@@ -163,6 +203,9 @@ function decodeCheckpoint(payload: string): CompactionCheckpoint {
     ...(checkpoint["summarySubmissionId"] === undefined
       ? {}
       : { summarySubmissionId: checkpoint["summarySubmissionId"] }),
+    ...(checkpoint["opaque"] === undefined
+      ? {}
+      : { opaque: checkpoint["opaque"] as readonly ControlObject[] }),
   };
 }
 const ATTEMPT_STATUSES = [
@@ -271,7 +314,10 @@ export function applyCompactionCommand(
       throw new Error("compaction checkpoint identity conflict");
     return existing;
   }
-  if ((readLatestCompaction(database, plan.scope)?.plan.id ?? null) !== plan.parentId)
+  const latest = readLatestCompaction(database, plan.scope);
+  // A checkpoint holding another account's provider items was not projected, so its successor starts from nothing.
+  const superseded = plan.parentId === null && latest?.opaque !== undefined;
+  if ((latest?.plan.id ?? null) !== plan.parentId && !superseded)
     throw new Error("stale compaction parent");
   const last = database
     .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")

@@ -30,6 +30,12 @@ import {
   hasCurrentSkillAuthority,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
+import {
+  nativeCompactBody,
+  nativeResponsesSummary,
+  priorNativeItems,
+  supportsNativeCompaction,
+} from "./responses-native-compaction.ts";
 import { continueBeforeSettle } from "./settle.ts";
 import { absorbLoopedStream, guardRound, noteAfterTools } from "./loop-guard.ts";
 import { nudgeCutStream, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
@@ -188,7 +194,37 @@ export async function executeTurn(
         model: selection.model,
         body,
         ...(signal === undefined ? {} : { signal }),
-        summarize: async (summaryBody, effectId) => {
+        summarize: async (summaryBody, effectId, native) => {
+          if (native !== undefined && supportsNativeCompaction(selection)) {
+            const nativeBody = nativeCompactBody(
+              summaryBody,
+              selection.model,
+              priorNativeItems(context.cut.checkpoint, {
+                providerId: context.providerId,
+                accountBindingId: selection.accountId,
+                model: selection.model,
+              }),
+            );
+            const attempt = await nativeResponsesSummary({
+              journal,
+              scope,
+              effectId: `${effectId}:native`,
+              selection,
+              body: nativeBody,
+              intent: buildProviderRequestIntent({
+                provider: nativeProvider,
+                phase: "loop-round",
+                accountId: selection.accountId,
+                model: selection.model,
+                body: nativeBody,
+              }),
+              fits: native,
+              ...(recordUsage === undefined ? {} : { recordUsage }),
+              ...(fetcher === undefined ? {} : { fetcher }),
+              ...(signal === undefined ? {} : { signal }),
+            });
+            if (attempt !== undefined) return attempt;
+          }
           const summary = await requestRound({
             journal,
             scope,

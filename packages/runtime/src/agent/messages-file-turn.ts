@@ -549,7 +549,7 @@ async function executeMessagesFileLoop(
               ...(fetcher === undefined ? {} : { fetcher }),
               ...(signal === undefined ? {} : { signal }),
             });
-          if (native === true) {
+          if (native !== undefined) {
             const nativeId = `${effectId}:native`;
             const attempt = await ask(nativeId, nativeCompactionBody(summaryBody));
             const text =

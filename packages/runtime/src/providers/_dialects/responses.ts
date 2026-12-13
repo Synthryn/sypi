@@ -25,6 +25,8 @@ import {
 } from "./responses-stream.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/responses";
+/** V1 compaction endpoint of the OpenAI route; xai, azure, meta and the subscription backend have none. */
+export const OPENAI_COMPACT_ENDPOINT = `${OPENAI_ENDPOINT}/compact`;
 const XAI_ENDPOINT = "https://api.x.ai/v1/responses";
 const META_ENDPOINT = "https://api.meta.ai/v1/responses";
 const AZURE_RESOURCE_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])\.openai\.azure\.com$/u;

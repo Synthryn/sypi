@@ -1,6 +1,7 @@
 import {
   compactionProjection,
   compactionProjectionKey,
+  replayableOpaque,
   readLatestCompaction,
   replacedCompactionSequences,
   applyCompactionCommand,
@@ -256,7 +257,17 @@ export function captureConversationCut(
     }
 
     const highWater = conversationSequence(database);
-    const latestCheckpoint = readLatestCompaction(database, request.scope);
+    const latest = readLatestCompaction(database, request.scope);
+    // Provider items another account or model cannot read: the history they replaced is sent as it was.
+    const latestCheckpoint =
+      latest?.opaque !== undefined &&
+      replayableOpaque(latest, {
+        providerId: request.providerId,
+        accountBindingId: request.accountBindingId,
+        model: request.model ?? latest.plan.model,
+      }) === undefined
+        ? undefined
+        : latest;
     const checkpoint =
       latestCheckpoint?.plan.boundary === "next-run" &&
       latestCheckpoint.plan.scope.submissionId === request.scope.submissionId

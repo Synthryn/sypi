@@ -48,6 +48,8 @@ export interface ConversationRecord extends ConversationRecordInput {
 export interface ConversationRequestCutInput
   extends ConversationScope, ConversationProviderBinding {
   readonly requestId: string;
+  /** The model this request goes to; a checkpoint holding another model's provider items is then not applied. */
+  readonly model?: string;
 }
 
 export interface ConversationRequestCut extends ConversationRequestCutInput {
@@ -156,6 +158,7 @@ export interface ConversationCutRequest {
   readonly requestId: string;
   readonly providerId: string;
   readonly accountBindingId: string;
+  readonly model?: string;
 }
 
 function identifier(value: unknown, label: string): asserts value is string {
@@ -320,15 +323,19 @@ export function prepareConversationWrite(input: ConversationRecordInput): Conver
 
 export function prepareConversationCut(input: ConversationRequestCutInput): ConversationCutRequest {
   if (
-    !exactKeys(input, [
-      "identity",
-      "clientId",
-      "submissionId",
-      "profileId",
-      "requestId",
-      "providerId",
-      "accountBindingId",
-    ])
+    !exactKeys(
+      input,
+      [
+        "identity",
+        "clientId",
+        "submissionId",
+        "profileId",
+        "requestId",
+        "providerId",
+        "accountBindingId",
+      ],
+      ["model"],
+    )
   ) {
     throw new TypeError("conversation request cut has unsupported fields");
   }
@@ -341,11 +348,13 @@ export function prepareConversationCut(input: ConversationRequestCutInput): Conv
   identifier(input.requestId, "conversation request id");
   identifier(input.providerId, "provider id");
   identifier(input.accountBindingId, "provider account binding id");
+  if (input.model !== undefined) identifier(input.model, "model");
   return {
     scope,
     requestId: input.requestId,
     providerId: input.providerId,
     accountBindingId: input.accountBindingId,
+    ...(input.model === undefined ? {} : { model: input.model }),
   };
 }
 
