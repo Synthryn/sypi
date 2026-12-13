@@ -1,5 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
+import { startOwnedSession } from "../../../../packages/runtime/src/commands/process-runner.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 
 /** Direct children of `pid`, read from /proc (`comm` may hold spaces, so split after its `)`). */
@@ -18,28 +21,57 @@ function children(pid: number): number[] {
 
 const threads = (pid: number) => readdirSync(`/proc/${pid}/task`).length;
 
-// Every host is a session anchor plus the plugin's own process, and CI caps tasks per container:
-// the thread count of an idle host is what bounds how many plugins fit.
+// CI caps tasks per container, so what an idle host costs in threads bounds how many plugins fit.
 it.skipIf(process.platform !== "linux")(
-  "an idle plugin host keeps its anchor at three threads and its plugin at four",
+  "an idle Node plugin host is one thread of the runtime and starts no process",
   async () => {
     await managedFixture(async ({ management, hosting, artifactPath, sha256 }) => {
-      hosting.only = new Set(["profile"]); // one host, so the one anchor below is its anchor
-      const before = new Set(children(process.pid));
+      hosting.only = new Set(["profile"]); // one host
       const review = await management.review("user", artifactPath, sha256);
+      const before = { threads: threads(process.pid), children: new Set(children(process.pid)) };
       await management.approve("user", review.reviewId);
-      const anchors = children(process.pid).filter(
-        (pid) => !before.has(pid) && children(pid).length > 0,
-      );
-      expect(anchors).toHaveLength(1);
-      const [anchor] = anchors as [number];
-      const plugins = children(anchor);
-      expect(plugins).toHaveLength(1);
-      const [plugin] = plugins as [number];
-      // Approval returns once the host answered its handshake, so both processes are up and idle.
-      expect(threads(anchor)).toBeLessThanOrEqual(3);
-      expect(threads(plugin)).toBeLessThanOrEqual(4);
+      // Approval returns once the host answered its handshake, so the plugin is up and idle.
+      expect(children(process.pid).filter((pid) => !before.children.has(pid))).toEqual([]);
+      expect(threads(process.pid) - before.threads).toBeLessThanOrEqual(1);
     });
+  },
+  30000,
+);
+
+// Any other entry keeps a process of its own behind a session anchor.
+it.skipIf(process.platform !== "linux")(
+  "a session anchor runs at three threads",
+  async () => {
+    const stateRoot = mkdtempSync(join(tmpdir(), "anchor-threads-"));
+    const before = new Set(children(process.pid));
+    const session = startOwnedSession({
+      executable: realpathSync("/bin/sleep"),
+      argv: ["30"],
+      cwd: stateRoot,
+      env: {},
+      deadlineMs: 30000,
+      cleanupBudgetMs: 1000,
+      terminationGraceMs: 150,
+      maxStdoutBytes: 0,
+      maxStderrBytes: 4096,
+      maxPendingStdinBytes: 131072,
+      registry: join(stateRoot, "registry"),
+      onStdout: () => {},
+    });
+    try {
+      let anchors: number[] = [];
+      for (let tries = 0; anchors.length === 0 && tries < 200; tries++) {
+        await new Promise((done) => setTimeout(done, 10));
+        anchors = children(process.pid).filter(
+          (pid) => !before.has(pid) && children(pid).length > 0,
+        );
+      }
+      expect(anchors).toHaveLength(1);
+      expect(threads(anchors[0] as number)).toBeLessThanOrEqual(3);
+    } finally {
+      await session.stop();
+      rmSync(stateRoot, { recursive: true, force: true });
+    }
   },
   30000,
 );

@@ -336,9 +336,6 @@ export function createHostSupervisor(
           if (relative(directory, entry).startsWith(".."))
             throw new Error("entry escapes staged package");
           args[0] = entry;
-          // A flag, not NODE_OPTIONS, so processes the plugin starts keep their own defaults.
-          // One V8 worker keeps an idle host at four threads; libuv's pool stays lazy.
-          args.unshift("--v8-pool-size=1");
         } else {
           executable = realpathSync(resolve(directory, manifest.entry.command));
           if (relative(directory, executable).startsWith(".."))
