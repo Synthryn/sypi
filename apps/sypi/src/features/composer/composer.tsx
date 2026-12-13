@@ -9,27 +9,22 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
-import { fill } from "../../text/template.ts";
 import { useReceiveFiles } from "../images/receive.ts";
 import { CHEATSHEET_OPEN, opensCheatsheet } from "../cheatsheet/trigger.ts";
-import { MESSAGE_EDIT_CANCEL, MESSAGE_RESEND } from "../prompt-history/ids.ts";
+import { MESSAGE_EDIT_CANCEL } from "../prompt-history/ids.ts";
 import {
   diffEdit,
-  expandPastes,
   matchesChord,
   cutWord,
   memoryOf,
-  parseSlash,
-  resolveSlash,
   visualRows,
   type ComposerMemory,
 } from "./model.ts";
 import { ARGUMENT_KINDS } from "./arguments.ts";
-import { bareExit } from "./bare-exit.ts";
-import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
-import { invokeSkills, namesSkill } from "./skill-invoke.ts";
+import { findTrigger, type ShellLine } from "./providers.ts";
+import { submitDraft } from "./submit-draft.ts";
 import { useDoubleEscape } from "./use-double-escape.ts";
-import { composerKey, enterVimStart } from "./preset-keys.ts";
+import { composerKey } from "./preset-keys.ts";
 import {
   CompletionEmpty,
   CompletionList,
@@ -57,8 +52,8 @@ import { fieldInk } from "../../ui/text-box.tsx";
 import { useGhost } from "./ghost.ts";
 import { usePasteImage } from "./use-paste-image.ts";
 
-/** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
-export const COMPOSER_SEND = "session.send";
+export { COMPOSER_SEND } from "./submit-draft.ts";
+/** Action id the composer stops a run with; the runtime adapter registers the real handler. */
 export const RUN_STOP = "run.stop";
 
 export interface ComposerProps {
@@ -136,86 +131,24 @@ export function Composer(props: ComposerProps): ReactElement {
     return sources.shell(line.command, { addToContext: line.addToContext });
   };
 
-  const submitNow = async (): Promise<void> => {
-    // The store, not this render's closure: under load a key or click can run before the render
-    // that shows the latest text, and a stale draft would send nothing.
-    const id = shownSession(client, sessionId);
-    const sent = selectDraft(client.get(), id);
-    const typed = expandPastes(sent, remembered.pastes).trimEnd();
-    // Images alone are a prompt too: the runtime needs some text to send them with.
-    const withImages = typed.trim() === "" && (intake?.drafts.get()[id]?.length ?? 0) > 0;
-    const text = withImages ? app.images.emptyPrompt : typed;
-    if (text.trim() === "" && editing !== undefined) {
-      setNotice(app.promptHistory.editEmpty);
-      return;
-    }
-    if (text.trim() === "") {
-      // Enter on an empty composer is how a stopped run is continued; the send action decides.
-      await actions.run(COMPOSER_SEND);
-      return;
-    }
-    if (
-      editing === undefined &&
-      (await bareExit({ text, config, client, sessionId: id, actions, refuse: setNotice }))
-    )
-      return;
-    // An edited message is sent as typed: it is not a command.
-    const shell = editing === undefined ? shellCommand(text, config) : undefined;
-    const invoked =
-      shell === undefined && editing === undefined && namesSkill(text, config)
-        ? await invokeSkills(text, config, (...args) => sources.skills(...args), workspace)
-        : undefined;
-    if (invoked?.ok === false) return setNotice(invoked.reason);
-    const slash =
-      config.slashEnabled && editing === undefined && invoked === undefined
-        ? parseSlash(text, config.slashPrefix)
-        : undefined;
-    const command = await resolveSlash(slash?.name, catalog, actions, app.actions);
-    // A word no action answers to is a typo; a name holding `/` is a path ("/usr/bin/node is missing"), a message.
-    if (slash !== undefined && command === undefined && !slash.name.includes("/")) {
-      setNotice(
-        fill(app.slashCommands.unknownNotice, { command: config.slashPrefix + slash.name }),
-      );
-      return;
-    }
-    // A command is done with its text the moment it is submitted, so the next one can be typed
-    // while it runs, whether it then works or answers with a refusal.
-    if (command !== undefined) {
-      setDraft("");
-      cursor.current = 0;
-    }
-    const refuse = setNotice;
-    let said: string | undefined;
-    try {
-      const result =
-        shell !== undefined
-          ? await runShell(shell)
-          : command === undefined
-            ? await actions.run(
-                editing === undefined ? COMPOSER_SEND : MESSAGE_RESEND,
-                invoked?.text ?? text,
-              )
-            : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
-      if (!result.ok) return refuse(result.reason);
-      said = result.message;
-    } catch (error) {
-      return refuse(error instanceof Error ? error.message : String(error));
-    }
-    if (config.historySize > 0 && remembered.history.at(-1) !== text) {
-      remembered.history = [...remembered.history, text].slice(-config.historySize);
-    }
-    remembered.position = undefined;
-    remembered.pastes = [];
-    // An action that put new text in the composer (a prompt template, say) keeps it there.
-    const replaced = selectDraft(client.get(), shownSession(client, sessionId));
-    cursor.current = replaced === (command === undefined ? sent : "") ? 0 : replaced.length;
-    // Sent text leaves the session it was sent from, even if another one is shown by now.
-    const from = selectDraft(client.get(), id) === sent ? id : shownSession(client, sessionId);
-    if (selectDraft(client.get(), from) === sent) setDraft("", from);
-    enterVimStart(context.app, app);
-    // A command's own words about what it did (`/effort` naming the level) outlast its text.
-    if (said !== undefined) setNotice(said);
-  };
+  const submitNow = (): Promise<void> =>
+    submitDraft({
+      client,
+      sessionId,
+      editing,
+      remembered,
+      intake,
+      app,
+      appStore: context.app,
+      actions,
+      catalog,
+      sources,
+      workspace,
+      cursor,
+      setDraft,
+      setNotice,
+      runShell,
+    });
   /** Enter is acted on once, in order, in the session shown when its turn comes. */
   const submit = useSubmit(client, sessionId, submitNow);
 
