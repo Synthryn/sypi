@@ -1,3 +1,4 @@
+import { HOST_TOOLS_SERVER } from "../../../../packages/protocol/src/host-tools-contract.ts";
 import type {
   ControlObject,
   ControlValue,
@@ -27,7 +28,6 @@ const isObject = (value: unknown): value is ControlObject =>
 export function createHostTools(
   control: RuntimeControl,
   enabled: boolean,
-  allow: readonly string[],
   emit: (event: Record<string, unknown>) => void,
 ): {
   readonly handlers: Record<string, Handler>;
@@ -38,6 +38,7 @@ export function createHostTools(
   const consent = new Map<string, ControlObject>(); // prompts the caller has not answered
   const waiting = new Set<string>(); // calls the host has not answered
   const hostTools = control.hostTools;
+  const offered = new Set<string>(); // names this connection registered with the runtime
   const stop = hostTools?.onFrame((frame) => {
     if (frame.type === "cancel") {
       waiting.delete(frame.callId);
@@ -52,14 +53,15 @@ export function createHostTools(
       });
     }
   });
+  // Only a prompt for a host tool this connection registered is ours: the runtime raises the same
+  // notice for configured MCP servers, whose prompts belong to the session's own consent flow.
   const stopApprovals = hostTools?.onApproval((approval) => {
     const id = approval["approvalId"];
     const tool = approval["tool"];
+    const selector = approval["selector"];
     if (typeof id !== "string" || typeof tool !== "string" || hostTools === undefined) return;
-    if (allow.includes(tool)) {
-      void hostTools.decide(approval, true);
-      return;
-    }
+    if (!enabled || !offered.has(tool) || !isObject(selector)) return;
+    if (selector["serverIdentity"] !== HOST_TOOLS_SERVER) return;
     consent.set(id, approval);
     emit({
       type: "approval_request",
@@ -67,7 +69,7 @@ export function createHostTools(
       tool,
       arguments: JSON.stringify(approval["arguments"] ?? {}),
       scope: "this call",
-      prompt: `Allow the host tool "${tool}"?`,
+      prompt: `Run the host tool "${tool}"? It runs in the program driving this session.`,
     });
   });
   const settle = (result: { ok: boolean; reason?: string }): RpcResult =>
@@ -87,7 +89,12 @@ export function createHostTools(
         const tools = message["tools"];
         if (!Array.isArray(tools) || !tools.every(isObject))
           return refused("tools must be an array of tool declarations");
-        return settle(await hostTools.set(tools));
+        const result = await hostTools.set(tools);
+        if (result.ok) {
+          offered.clear();
+          for (const tool of tools) offered.add(tool["name"] as string);
+        }
+        return settle(result);
       },
       async host_tool_result(message) {
         const id = callId(message);

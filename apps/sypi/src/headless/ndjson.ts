@@ -141,12 +141,7 @@ export async function runNdjson(
     );
   };
 
-  const hostTools = createHostTools(
-    control,
-    session.hostToolsEnabled === true,
-    options.allow,
-    send,
-  );
+  const hostTools = createHostTools(control, session.hostToolsEnabled === true, send);
   const rpc = {
     ...hostTools.handlers,
     ...createRpc(session, client, {

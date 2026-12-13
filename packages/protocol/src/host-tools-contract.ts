@@ -19,6 +19,9 @@ export const HOST_TOOL_LIMITS = Object.freeze({
   timeoutMs: 60_000,
 });
 
+/** The server identity every host tool carries in the runtime's consent notices; configured servers are `sha256:` digests. */
+export const HOST_TOOLS_SERVER = "host-tools";
+
 export const HOST_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u;
 
 /** What the program that connected declares: the model sees `name`, `description` and `parameters`. */

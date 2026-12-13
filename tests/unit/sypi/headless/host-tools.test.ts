@@ -6,6 +6,15 @@ const LOOKUP = {
   description: "Look a word up in the host's dictionary.",
   parameters: { type: "object", properties: { word: { type: "string" } } },
 };
+/** Answers the consent prompt of the host tool `lookup`; `--allow` never does. */
+const allowLookup = async (session: ReturnType<typeof ndjson>): Promise<void> => {
+  const request = await session.next({ type: "approval_request", tool: "lookup" }, 30_000);
+  session.input.send({
+    type: "approval_answer",
+    approvalId: request["approvalId"],
+    choice: "once",
+  });
+};
 const asks = (body: string): Response =>
   body.includes('"role":"tool"')
     ? sse({ content: "All done." }, "stop")
@@ -36,6 +45,7 @@ describe("sypi --mode ndjson host tools", () => {
     session.input.send({ type: "set_host_tools", id: 1, tools: [LOOKUP] });
     await session.next({ type: "response", command: "set_host_tools", id: 1 });
     session.input.send({ type: "prompt", text: "define it" });
+    await allowLookup(session);
     const call = await session.next({ type: "host_tool_call", name: "lookup" }, 30_000);
     expect(call["arguments"]).toEqual({ word: "ponytail" });
     session.input.send({
@@ -69,6 +79,7 @@ describe("sypi --mode ndjson host tools", () => {
     await session.next({ type: "ready" });
     session.input.send({ type: "set_host_tools", tools: [LOOKUP] });
     session.input.send({ type: "prompt", text: "define it" });
+    await allowLookup(session);
     await session.next({ type: "host_tool_call", name: "lookup" }, 30_000);
     session.input.end();
     expect(await session.finished).toBe(0);

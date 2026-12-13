@@ -1,10 +1,11 @@
 import type { AdmittedSubmission, SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { catalogueEntry } from "../mcp/catalogue-validation.ts";
 import type { CurrentMcpCatalogueEntry, CurrentMcpToolInvocation } from "../mcp/tool-catalogue.ts";
-import type { HostToolDeclaration } from "../../../protocol/src/host-tools-contract.ts";
+import {
+  HOST_TOOLS_SERVER,
+  type HostToolDeclaration,
+} from "../../../protocol/src/host-tools-contract.ts";
 import type { HostToolRegistry } from "./registry.ts";
-
-export const HOST_TOOLS_SERVER = "host-tools";
 
 /**
  * The tools `connectionId` offers, as model tools bound to that connection. The list is read

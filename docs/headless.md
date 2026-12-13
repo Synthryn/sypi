@@ -186,7 +186,7 @@ With `headless.hostTools` on (it is off by default), the program driving `--mode
 | `host_tool_result` | `id`, `content` (array), optional `isError`                | Answers a `host_tool_call`                                                    |
 | `host_tool_update` | `id`                                                       | Keeps a slow call alive; its time limit restarts                              |
 
-You receive `host_tool_call` (`id`, `name`, `arguments`) when the model calls one, and `host_tool_cancel` (`id`) when the call is stopped. Each call still asks first: an `approval_request` names the tool, and `--allow <name>` answers it. The tools belong to this input stream: when it ends, every call still waiting fails at once and the tools are gone. Names of built-in tools are refused.
+You receive `host_tool_call` (`id`, `name`, `arguments`) when the model calls one, and `host_tool_cancel` (`id`) when the call is stopped. Each call still asks first: an `approval_request` names the tool and waits for your `approval_answer`; `--allow` never answers it, it covers commands only. Only your own tools reach you this way: prompts of configured MCP servers stay with the session. The tools belong to this input stream: when it ends, every call still waiting fails at once and the tools are gone. Names of built-in tools are refused.
 
 ### Events you receive
 
