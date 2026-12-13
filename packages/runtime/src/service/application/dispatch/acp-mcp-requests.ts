@@ -139,7 +139,7 @@ export async function handleAcpMcpRequest(
           workspaceIdentity: hooks.workspaceIdentity,
           credential: hooks.credential,
           settings: hooks.settings,
-          launch: mcpLauncher(scoped, folder, windows),
+          launch: mcpLauncher(scoped, folder, () => sessionId),
         });
       },
     });

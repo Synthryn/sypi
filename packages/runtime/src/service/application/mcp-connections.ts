@@ -96,7 +96,17 @@ export function mcpConnectionsIn(
         profileId,
       );
     },
-    launch: mcpLauncher(ctx, folder, windows),
+    launch: mcpLauncher(
+      ctx,
+      folder,
+      (profileId) =>
+        (
+          (workspace === ctx.launchWorkspace
+            ? [...ctx.shownSessions()]
+            : windows().map((window) => window.session)
+          ).find((shown) => shown.profile.id === profileId) ?? ctx.seed
+        ).identity.sessionId,
+    ),
   });
   ctx.folderMcp.set(workspace.identity, mcpConnections);
   return mcpConnections;
@@ -105,16 +115,15 @@ export function mcpConnectionsIn(
 type McpLaunch = ConstructorParameters<typeof McpConnectionRuntime>[0]["launch"];
 
 /**
- * Starts an MCP server's command in `folder` under its grants and approvals; `windows` are the
- * windows whose session shows the launch.
+ * Starts an MCP server's command in `folder` under its grants and approvals. `approvalSession`
+ * names the session a launch of that profile asks its command approval in.
  */
 export function mcpLauncher(
   ctx: RuntimeContext,
   folder: Pick<FolderOwners, "workspace" | "grants" | "commands" | "addedRoots">,
-  windows: () => RuntimeContext["windows"] extends Map<string, infer W> ? W[] : never,
+  approvalSession: (profileId: string) => string,
 ): McpLaunch {
   const { mcpAdmission, mcpCredentials } = ctx;
-  const { workspace } = folder;
   return async ({ profileId, server, signal, isCurrent, onStdout }) => {
     const loaded = ctx.profileCatalog.loadProfile(profileId);
     if (loaded?.status !== "available") throw new Error("profile is unavailable");
@@ -158,12 +167,7 @@ export function mcpLauncher(
     });
     ctx.mcpCommandOperations.set(execution.runId, {
       session: control,
-      sessionId: (
-        (workspace === ctx.launchWorkspace
-          ? [...ctx.shownSessions()]
-          : windows().map((window) => window.session)
-        ).find((shown) => shown.profile.id === profileId) ?? ctx.seed
-      ).identity.sessionId,
+      sessionId: approvalSession(profileId),
       execution,
       submissionId: scope.submissionId,
     });
