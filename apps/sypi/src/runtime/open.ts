@@ -9,6 +9,7 @@ import { networkStamp } from "../../../../packages/runtime/src/service/runtime-w
 import {
   attachOrStartRuntime,
   findRuntimeEntry,
+  type RuntimeEndpoint,
   takeEarlyLaunch,
   waitForRuntimeExit,
 } from "./attach.ts";
@@ -51,15 +52,18 @@ export async function connectRuntimeFor(
   );
   // Not static imports: the connection and package-catalog code (a hundred modules) loads while
   // the runtime starts, so the screen can be drawn before either is done.
-  const open = async (): Promise<RuntimeSession> => {
-    const [endpoint, { connectRuntime }, { findCheckout }] = await Promise.all([
-      takeEarlyLaunch(stateDirectory, workspace, runtimeArgs) ??
-        attachOrStartRuntime(stateDirectory, workspace, runtimeArgs),
-      import("./connect.ts"),
-      import("./extensions-artifact.ts"),
-    ]);
-    const checkout = findCheckout(dirname(fileURLToPath(import.meta.url)));
-    return connectRuntime(endpoint, workspace, client, { ...extensions, checkout }, systemText);
+  const open = (): Promise<RuntimeSession> => {
+    const modules = Promise.all([import("./connect.ts"), import("./extensions-artifact.ts")]);
+    // Runs while the launcher still holds the launch lease, so the runtime it started stays ours.
+    const attach = async (endpoint: RuntimeEndpoint): Promise<RuntimeSession> => {
+      const [{ connectRuntime }, { findCheckout }] = await modules;
+      const checkout = findCheckout(dirname(fileURLToPath(import.meta.url)));
+      return connectRuntime(endpoint, workspace, client, { ...extensions, checkout }, systemText);
+    };
+    return (
+      takeEarlyLaunch(stateDirectory, workspace, runtimeArgs, attach) ??
+      attachOrStartRuntime(stateDirectory, workspace, runtimeArgs, undefined, attach)
+    );
   };
   // A runtime keeps the proxy choice it started with, so one started with another is replaced too.
   const proxy = access.tuning?.["networkProxy"];

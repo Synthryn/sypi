@@ -50,7 +50,8 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     if (
       ctx.closing ||
       !ctx.idleWait ||
-      attachedClients.size > 0 ||
+      // Only windows keep the runtime: a model or plugin connection is not someone attending it.
+      controllingUsers.size > 0 ||
       ctx.mcpConnectionRequests.size > 0 ||
       // Turn dispatches are judged by their turns below; every other dispatch is live work.
       ctx.activeDispatches.size > ctx.turnDispatches.size ||
@@ -154,17 +155,19 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     clientInstanceId: string,
   ) => {
     attachedClients.add(connectionId);
+    if (!ctx.closing && principal === "user") {
+      controllingUsers.add(connectionId);
+      ctx.clientInstances.set(connectionId, clientInstanceId);
+      ctx.clientActivity.set(connectionId, { sessionId: undefined, lastActiveMs: Date.now() });
+      clearDetachTimer();
+    }
     updateIdle();
-    if (ctx.closing || principal !== "user") return;
-    controllingUsers.add(connectionId);
-    ctx.clientInstances.set(connectionId, clientInstanceId);
-    ctx.clientActivity.set(connectionId, { sessionId: undefined, lastActiveMs: Date.now() });
-    clearDetachTimer();
   };
   ctx.connectionAuthenticated = connectionAuthenticated;
   const connectionClosed = (connectionId: string, principal: PrivateLocalPrincipal | undefined) => {
     ctx.cancelMcpConnectionRequests(connectionId);
     attachedClients.delete(connectionId);
+    const controlled = controllingUsers.delete(connectionId);
     updateIdle();
     for (const sessionId of ctx.pluginAttachments.get(connectionId) ?? [])
       ctx.sessionPluginEvent(sessionId, "session.detached");
@@ -182,7 +185,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     if (
       ctx.closing ||
       principal !== "user" ||
-      !controllingUsers.delete(connectionId) ||
+      !controlled ||
       ctx.detachSettings.behavior !== "stop" ||
       controllingUsers.size !== 0
     ) {

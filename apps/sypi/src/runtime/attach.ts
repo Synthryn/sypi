@@ -132,23 +132,29 @@ async function awaitReady(child: ChildProcess, stateDirectory: string): Promise<
 /**
  * Attach to the runtime serving this state directory, or start one. The runtime owns its own
  * session, so closing the terminal cannot kill admitted work. One launcher at a time starts a
- * runtime per state directory; concurrent launchers wait and attach.
+ * runtime per state directory; concurrent launchers wait and attach. A launcher that starts or
+ * replaces a runtime keeps the launch lease until `attach` (its own connection) finishes, so no
+ * other workspace's launcher can retire that runtime before its window is on it.
  */
-export async function attachOrStartRuntime(
+export async function attachOrStartRuntime<T = RuntimeEndpoint>(
   stateDirectory: string,
   workspaceDirectory: string,
   runtimeArgs: readonly string[],
   entry: URL = findRuntimeEntry(),
-): Promise<RuntimeEndpoint> {
+  attach?: (endpoint: RuntimeEndpoint) => Promise<T>,
+): Promise<T> {
+  const connect = attach ?? ((endpoint: RuntimeEndpoint) => Promise.resolve(endpoint as T));
   const socketPath = resolve(stateDirectory, "runtime.sock");
   const endpoint = {
     socketPath,
     userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
   };
   // A runtime this launcher saw starting belongs to a launcher about to attach to it; only one that
-  // was already serving on the first look is a leftover that may be asked to leave.
+  // was already serving on the first look, with no launcher holding the lease, is a leftover that
+  // may be asked to leave.
   let waited = false;
-  const attachLive = async (): Promise<RuntimeEndpoint | undefined> => {
+  /** The endpoint when the runtime serves this workspace, the other workspace it serves, or undefined. */
+  const probe = async (): Promise<RuntimeEndpoint | string | undefined> => {
     const socket = await lstat(socketPath).catch((error: unknown) => {
       if (
         error !== null &&
@@ -167,32 +173,23 @@ export async function attachOrStartRuntime(
         `A SyPi runtime that does not report its workspace is using ${stateDirectory}; quit it or choose another --state-directory`,
       );
     }
-    const wanted = realpathSync(workspaceDirectory);
-    if (served !== wanted) {
-      if (waited) {
-        throw new Error(
-          `The SyPi runtime using ${stateDirectory} was just started for ${served}; choose another --state-directory to work in ${wanted} at the same time`,
-        );
-      }
-      const busy = await retireIdle(endpoint);
-      if (busy !== undefined) {
-        throw new Error(
-          `The SyPi runtime using ${stateDirectory} serves ${served} and cannot switch to ${wanted} because ${busy}; wait for it, or choose another --state-directory`,
-        );
-      }
-      await waitForRuntimeExit(stateDirectory);
-      return undefined;
-    }
-    return endpoint;
+    return served === realpathSync(workspaceDirectory) ? endpoint : served;
   };
+  const justStarted = (served: string) =>
+    new Error(
+      `The SyPi runtime using ${stateDirectory} was just started for ${served}; choose another --state-directory to work in ${realpathSync(workspaceDirectory)} at the same time`,
+    );
   let deadline = Date.now() + LAUNCH_WAIT_MS;
   let lease: PrivateFileLease | undefined;
+  let leftover = false;
   for (;;) {
-    const live = await attachLive();
-    if (live) return live;
-    if (!runtimeAlive(stateDirectory)) {
+    const found = await probe();
+    if (typeof found === "object") return connect(found);
+    if (found !== undefined && waited) throw justStarted(found);
+    if (found !== undefined || !runtimeAlive(stateDirectory)) {
       try {
         lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
+        leftover = found !== undefined;
         break;
       } catch (error) {
         if (!(error instanceof PrivateFileBusyError)) break;
@@ -207,14 +204,24 @@ export async function attachOrStartRuntime(
     await delay(50);
   }
   try {
-    waited ||= lease !== undefined; // a runtime that came up before the lease was ours is fresh
-    const live = lease ? await attachLive() : undefined;
-    if (live) return live;
+    const found = lease ? await probe() : undefined;
+    if (typeof found === "object") return await connect(found);
+    if (found !== undefined) {
+      // A runtime that came up before the lease was ours is fresh, not the leftover seen first.
+      if (!leftover) throw justStarted(found);
+      const busy = await retireIdle(endpoint);
+      if (busy !== undefined) {
+        throw new Error(
+          `The SyPi runtime using ${stateDirectory} serves ${found} and cannot switch to ${realpathSync(workspaceDirectory)} because ${busy}; wait for it, or choose another --state-directory`,
+        );
+      }
+      await waitForRuntimeExit(stateDirectory);
+    }
     await awaitReady(forkRuntime(entry, runtimeArgs, stateDirectory), stateDirectory);
+    return await connect(endpoint);
   } finally {
     lease?.release();
   }
-  return endpoint;
 }
 
 /**
@@ -285,9 +292,11 @@ export function beginEarlyLaunch(
     lease.release();
     throw error;
   }
-  const ready = awaitReady(child, stateDirectory)
-    .then(() => ({ socketPath, userCredentialPath: resolve(stateDirectory, "runtime-user.token") }))
-    .finally(() => lease.release());
+  // The lease is kept until the claimer's own connection is on the runtime (see takeEarlyLaunch).
+  const ready = awaitReady(child, stateDirectory).then(() => ({
+    socketPath,
+    userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
+  }));
   // A failure is reported where the client claims the launch, not as an unhandled rejection.
   ready.catch(() => {});
   earlyLaunch = {
@@ -313,16 +322,21 @@ export function cancelEarlyLaunch(): void {
   }
 }
 
-/** The early launch for exactly these parameters, claimed once; otherwise undefined. */
-export function takeEarlyLaunch(
+/**
+ * The early launch for exactly these parameters, claimed once and passed to `attach`; otherwise
+ * undefined. Its launch lease is released only once `attach` settles.
+ */
+export function takeEarlyLaunch<T = RuntimeEndpoint>(
   stateDirectory: string,
   workspaceDirectory: string,
   runtimeArgs: readonly string[],
-): Promise<RuntimeEndpoint> | undefined {
+  attach?: (endpoint: RuntimeEndpoint) => Promise<T>,
+): Promise<T> | undefined {
   if (earlyLaunch?.key !== launchKey(stateDirectory, workspaceDirectory, runtimeArgs)) {
     return undefined;
   }
-  const { endpoint } = earlyLaunch;
+  const { endpoint, lease } = earlyLaunch;
   earlyLaunch = undefined;
-  return endpoint;
+  const connect = attach ?? ((ready: RuntimeEndpoint) => Promise.resolve(ready as T));
+  return endpoint.then(connect).finally(() => lease.release());
 }

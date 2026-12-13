@@ -10,6 +10,7 @@ import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run, type RuntimeControl } from "../../../../apps/sypi/src/cli/uninstall.ts";
+import { acquirePrivateFileLock } from "../../../../packages/runtime/src/storage/private-files.ts";
 import type {
   SecretBackend,
   SecretItem,
@@ -245,6 +246,33 @@ describe("sypi --uninstall", () => {
       await run(["--apply", "--confirm", "uninstall"], dead.io, { ...dead.deps, runtime: gone }),
     ).toBe(0);
     expect(asked).toEqual([]);
+  });
+
+  it("leaves a runtime a launcher is still connecting to, and deletes nothing", async () => {
+    const starting = scene();
+    const asked: string[] = [];
+    const runtime: RuntimeControl = {
+      alive: () => true,
+      retire: () => {
+        asked.push("retire");
+        return Promise.resolve(undefined);
+      },
+      waitForExit: () => Promise.resolve(),
+    };
+    const held = acquirePrivateFileLock(join(starting.home, "state", "runtime-launch"));
+    try {
+      expect(
+        await run(["--apply", "--confirm", "uninstall"], starting.io, {
+          ...starting.deps,
+          runtime,
+        }),
+      ).toBe(1);
+    } finally {
+      held.release();
+    }
+    expect(asked).toEqual([]);
+    expect(starting.io.stderr.join("")).toContain("SyPi is starting in");
+    expect(existsSync(starting.home)).toBe(true);
   });
 
   it.each([

@@ -194,6 +194,14 @@ async function stopRuntimes(
 ): Promise<string | undefined> {
   for (const state of states) {
     if (!existsSync(state)) continue;
+    // The lease comes first (never waited for): a launcher holding it is still connecting its window.
+    try {
+      leases.push(acquirePrivateFileLock(join(state, "runtime-launch")));
+    } catch (error) {
+      return error instanceof PrivateFileBusyError
+        ? `SyPi is starting in ${state}. Try again in a moment.`
+        : `could not lock ${state}: ${message(error)}`;
+    }
     if (runtime.alive(state)) {
       try {
         const busy = await runtime.retire(state);
@@ -203,13 +211,6 @@ async function stopRuntimes(
       } catch (error) {
         return `could not stop the SyPi runtime in ${state}: ${message(error)}`;
       }
-    }
-    try {
-      leases.push(acquirePrivateFileLock(join(state, "runtime-launch")));
-    } catch (error) {
-      return error instanceof PrivateFileBusyError
-        ? `SyPi is starting in ${state}. Try again in a moment.`
-        : `could not lock ${state}: ${message(error)}`;
     }
     if (runtime.alive(state)) return `SyPi started again in ${state}. Quit it, then run again.`;
     await reapStaleSessions(sessionRegistryDirectory(state)).catch(() => 0);

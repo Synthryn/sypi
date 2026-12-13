@@ -80,6 +80,48 @@ test("idle shutdown waits for attached clients and retained work, then stops aft
   }
 }, 10_000);
 
+test("only a window keeps the runtime from idling: a model connection alone does not", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-idle-window-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "work");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const runtime = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    idleTimeoutMs: 25,
+  });
+  const window = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  const model = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.model,
+  });
+  let idle = false;
+  const idlePromise = runtime.waitForIdle().then(() => {
+    idle = true;
+    return null;
+  });
+  try {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await vi.advanceTimersByTimeAsync(100);
+    assert.equal(idle, false, "an open window keeps the runtime");
+    await window.close();
+    await vi.advanceTimersByTimeAsync(100);
+    assert.equal(idle, true, "the model connection left open does not keep it");
+    await idlePromise;
+  } finally {
+    vi.useRealTimers();
+    await window.close();
+    await model.close();
+    await runtime.waitForActiveDispatches();
+    await runtime.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 10_000);
+
 test("the default idle deadline reclaims only after 30 seconds", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-idle-default-"));
   const stateDirectory = join(directory, "state");
