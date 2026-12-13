@@ -68,11 +68,11 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc
 import { keyOf } from "../../sessions/child-fallback.ts";
 import {
   admittedFallback,
-  fallbackCause,
   nextFallback,
   newFallbackState,
 } from "../../sessions/provider-fallback.ts";
 import { accountRouting, modelChain } from "./account-routing.ts";
+import { resendCause } from "./resend-decision.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
@@ -866,29 +866,21 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
             : undefined;
     const promptText =
       isRecord(prompt) && typeof prompt["text"] === "string" ? prompt["text"] : undefined;
-    // A turn is sent again only when no request of it got a reply: nothing was said or done that a second model could repeat.
-    const cause =
-      status === "provider-failed" &&
-      observed.responded !== true &&
-      observed.rejection !== "request-refused" &&
-      promptText !== undefined &&
-      root &&
-      childSignal === undefined &&
-      submitted === undefined &&
-      turnRole !== "vision" &&
-      // A closed window's turn resends while any window shows its session.
-      (ctx.windows.get(connectionId)?.session ?? (ctx.isShown(current) && current)) === current &&
-      // A resend is admitted under the selection of the moment it is made: only if that is still the one this turn had.
-      issueClientSelectionToken(ctx.trustedSelection(current, connectionId)) ===
-        captured.selection &&
-      !ctx.packageDelegations.has(submissionKey) &&
-      !isUnattendedSubmission(admitted) &&
-      !isReadOnlySubmission(admitted)
-        ? fallbackCause(
-            { status: observed.status, unreachable: observed.rejection === "provider-unreachable" },
-            policy.on,
-          )
-        : undefined;
+    const cause = resendCause(ctx, {
+      status,
+      observed,
+      promptText,
+      root,
+      childSignal,
+      submitted,
+      turnRole,
+      current,
+      connectionId,
+      captured,
+      submissionKey,
+      admitted,
+      on: policy.on,
+    });
     const tried = new Set([
       ...(resent?.tried ?? []),
       ...(rolled ? [keyOf(rolled)] : []),
