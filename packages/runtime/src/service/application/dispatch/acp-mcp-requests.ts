@@ -1,0 +1,139 @@
+import { createMcpClientHandlers, type McpClientServices } from "../../../mcp/client-handlers.ts";
+import { McpConnectionRuntime } from "../../../mcp/connection-runtime.ts";
+import { parseAcpMcpServer, type AcpMcpServer } from "../../../mcp/acp-passthrough.ts";
+import type { ManagedFileExecution } from "../../../tools/managed-files/types.ts";
+import { askDialog } from "../../../tools/dialog.ts";
+import { identifier, objectParams, response, rpcError } from "../rpc-frames.ts";
+import type { RuntimeContext } from "../context.ts";
+import { ownersOf, type FolderOwners } from "../folder-owners.ts";
+import { appendEvent } from "../session-state.ts";
+import { mcpLauncher } from "../mcp-connections.ts";
+import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+/** The tools of a run: the folder's configured servers, with the ACP session's own servers in front of same-named ones. */
+export function selectWithAcp(
+  ctx: RuntimeContext,
+  folder: Pick<FolderOwners, "workspace" | "mcp">,
+  admitted: {
+    readonly execution: ManagedFileExecution;
+    readonly admission: { readonly scope: { readonly identity: { readonly sessionId: string } } };
+  },
+  references: Readonly<Record<string, string>>,
+) {
+  const folderId = folder.workspace.identity;
+  const { sessionId } = admitted.admission.scope.identity;
+  return [
+    ...folder.mcp.select(admitted.execution, ctx.acpMcp.visible(folderId, sessionId, references)),
+    ...ctx.acpMcp.select(folderId, sessionId, admitted.execution),
+  ];
+}
+
+export async function handleAcpMcpRequest(
+  ctx: RuntimeContext,
+  { call, connectionId }: DispatchRequest,
+): Promise<DispatchResult> {
+  if (call.method !== "client.acp.mcp.attach" && call.method !== "client.acp.mcp.detach")
+    return UNHANDLED;
+  const attach = call.method === "client.acp.mcp.attach";
+  const params = objectParams(
+    call.params,
+    attach ? ["sessionId", "profileId", "servers", "stdioApproved"] : ["sessionId"],
+  );
+  const stdio = params?.["stdioApproved"];
+  if (
+    !params ||
+    !identifier(params["sessionId"]) ||
+    (attach &&
+      (!identifier(params["profileId"]) ||
+        !Array.isArray(params["servers"]) ||
+        !Array.isArray(stdio) ||
+        stdio.some((name) => typeof name !== "string")))
+  )
+    return rpcError(call, -32602, "invalid ACP MCP parameters");
+  const workspace = ctx.workspaceOf(connectionId);
+  if (!workspace.identityIsCurrent())
+    return rpcError(call, -32004, "runtime workspace identity changed");
+  const sessionId = params["sessionId"];
+  if (!attach) {
+    await ctx.acpMcp.close(workspace.identity, sessionId);
+    return response(call, {});
+  }
+  const profileId = params["profileId"] as string;
+  if (ctx.profileCatalog.loadProfile(profileId)?.status !== "available")
+    return rpcError(call, -32004, "profile is unavailable");
+  if (ctx.closing) return rpcError(call, -32004, "runtime is closing");
+  const approved = new Set(stdio as string[]);
+  const failed: { name: string; error: string }[] = [];
+  const servers: AcpMcpServer[] = [];
+  for (const raw of params["servers"] as unknown[]) {
+    const name = (raw as { name?: unknown } | null)?.name;
+    try {
+      servers.push(parseAcpMcpServer(raw, typeof name === "string" && approved.has(name)));
+    } catch (error) {
+      failed.push({
+        name: typeof name === "string" ? name : "?",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const folder = await ownersOf(ctx, workspace);
+  const windows = () =>
+    [...ctx.windows.values()].filter(
+      (window) =>
+        workspace === ctx.launchWorkspace || window.workspace?.identity === workspace.identity,
+    );
+  const services: McpClientServices = {
+    policy: () => ctx.mcpClient,
+    folders: async () => [workspace.directory, ...(await folder.addedRoots())],
+    dialog: (serverId, spec, signal) => {
+      const asked = windows().reduce(
+        (latest, window) => (window.generation > latest.generation ? window : latest),
+        { session: ctx.seed, generation: -1 },
+      ).session;
+      return askDialog({
+        broker: ctx.runTools.asks,
+        sink: (event) => appendEvent(asked, event, ctx.fanout),
+        identity: asked.identity,
+        origin: { id: serverId, origin: "mcp" },
+        spec,
+        signal,
+      });
+    },
+    rootsConsent: new Map(),
+  };
+  const controller = new AbortController();
+  ctx.mcpConnectionRequests.set(
+    connectionId,
+    (ctx.mcpConnectionRequests.get(connectionId) ?? new Set()).add(controller),
+  );
+  try {
+    const opened = await ctx.acpMcp.open({
+      folder: workspace.identity,
+      sessionId,
+      connectionId,
+      profileId,
+      servers,
+      signal: controller.signal,
+      build: (hooks) => {
+        // The launcher reads a stdio server's environment from the credential store; a session
+        // server's values come from the editor and are never stored.
+        const scoped = Object.create(ctx, {
+          mcpCredentials: { value: { readEnv: (_p: string, server: never) => hooks.env(server) } },
+        }) as RuntimeContext;
+        return new McpConnectionRuntime({
+          budget: () => ctx.mcpBudget,
+          client: (id, server) => createMcpClientHandlers(id, server, services),
+          workspaceIdentity: hooks.workspaceIdentity,
+          credential: hooks.credential,
+          settings: hooks.settings,
+          launch: mcpLauncher(scoped, folder, windows),
+        });
+      },
+    });
+    return response(call, { connected: opened.connected, failed: [...failed, ...opened.failed] });
+  } finally {
+    const owned = ctx.mcpConnectionRequests.get(connectionId);
+    owned?.delete(controller);
+    if (owned?.size === 0) ctx.mcpConnectionRequests.delete(connectionId);
+  }
+}

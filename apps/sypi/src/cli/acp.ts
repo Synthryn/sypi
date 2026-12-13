@@ -2,6 +2,7 @@ import type { Readable, Writable } from "node:stream";
 import { openRuntime, resolveWorkspace } from "../headless/index.ts";
 import {
   acpAskQuestions,
+  acpMcpPassthrough,
   acpEditorFiles,
   acpEditorWrites,
   acpEnabled,
@@ -62,6 +63,7 @@ export async function runAcpCommand(
   const thoughts = settings.get(acpThoughts);
   const editorWrites = settings.get(acpEditorWrites);
   const askQuestions = settings.get(acpAskQuestions);
+  const mcpPassthrough = settings.get(acpMcpPassthrough);
   settings.close();
   if (!enabled) {
     streams.stderr("sypi: the editor server is turned off (acp.enabled is false)\n");
@@ -91,6 +93,7 @@ export async function runAcpCommand(
         editorFiles,
         editorWrites,
         askQuestions,
+        mcpPassthrough,
         version: version(),
       },
       streams.stdin,

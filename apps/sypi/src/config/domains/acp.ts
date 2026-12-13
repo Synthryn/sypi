@@ -1,4 +1,4 @@
-import { boolSetting } from "../registry.ts";
+import { boolSetting, choiceSetting } from "../registry.ts";
 
 const UI = { tab: "Agents", group: "Editor server (sypi --acp)" } as const;
 
@@ -47,10 +47,21 @@ export const acpAskQuestions = boolSetting({
   ui: { ...UI, label: "Ask the agent's questions in the editor" },
 });
 
+export const acpMcpPassthrough = choiceSetting({
+  id: "acp.mcpPassthrough",
+  default: "off",
+  options: ["off", "remote", "all"] as const,
+  description:
+    "Connect the MCP servers an editor lists when it opens a session, for that session only (never saved to the profile). remote: http and sse servers. all: also stdio servers, each started only after you allow its exact command and arguments in the editor. Tool calls still ask for MCP consent.",
+  hot: false,
+  ui: { ...UI, label: "MCP servers from the editor" },
+});
+
 export const ACP_SETTINGS = [
   acpEnabled,
   acpEditorFiles,
   acpThoughts,
   acpEditorWrites,
   acpAskQuestions,
+  acpMcpPassthrough,
 ] as const;

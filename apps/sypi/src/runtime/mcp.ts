@@ -3,6 +3,7 @@ import type {
   McpProjectFileView,
 } from "../../../../packages/runtime/src/mcp/project-file.ts";
 import { failure, type ControlResult } from "./control.ts";
+import type { AcpMcpHost } from "./mcp-acp.ts";
 
 /** Where a remote server's OAuth sign-in stands; tokens never reach the client. */
 export interface McpOAuthInfo {
@@ -97,7 +98,7 @@ export type McpListing =
   | { readonly ok: false; readonly reason: string };
 
 /** What the MCP settings ask of the runtime, which owns the configuration files. */
-export interface McpSource {
+export interface McpSource extends AcpMcpHost {
   list(): Promise<McpListing>;
   /** Add the server or replace the one with this id (its scope stays). */
   save(draft: McpServerDraft): Promise<ControlResult>;

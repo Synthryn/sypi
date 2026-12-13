@@ -17,6 +17,7 @@ import { handlePluginRequest } from "./plugin-requests.ts";
 import { handleCommandInvokeRequest } from "./command-invoke-requests.ts";
 import { handleQueueRequest } from "./queue-requests.ts";
 import { handleMcpRequest } from "./mcp-requests.ts";
+import { handleAcpMcpRequest } from "./acp-mcp-requests.ts";
 import { handleMcpContextRequest } from "./mcp-context-requests.ts";
 import { handleMcpProjectFileRequest } from "./mcp-project-file-requests.ts";
 import { handleSkillsRequest } from "./skills-requests.ts";
@@ -48,6 +49,7 @@ const HANDLERS = [
   handleCommandInvokeRequest,
   handleQueueRequest,
   handleMcpRequest,
+  handleAcpMcpRequest,
   handleMcpContextRequest,
   handleMcpProjectFileRequest,
   handleSkillsRequest,
@@ -118,6 +120,8 @@ export async function dispatchCore(
     "client.plugin.secret.set",
     "client.plugin.secret.status",
     "client.plugin.secret.clear",
+    "client.acp.mcp.attach",
+    "client.acp.mcp.detach",
     "client.mcp.connection.list",
     "client.mcp.connection.connect",
     "client.mcp.connection.disconnect",

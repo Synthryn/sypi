@@ -192,6 +192,12 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
     return { hasSecret: stored && oauth.state === "none", oauth: oauthInfo(oauth) };
   };
   return {
+    async attachAcpServers(sessionId, servers, stdioApproved) {
+      const profileId = profile();
+      if (profileId === undefined) throw new Error("no profile is open");
+      return peer.attachAcpMcp(profileId, sessionId, servers, stdioApproved);
+    },
+    detachAcpServers: (sessionId) => peer.detachAcpMcp(sessionId),
     async list(): Promise<McpListing> {
       const profileId = profile();
       if (profileId === undefined) return { ok: false, reason: "no profile is open" };

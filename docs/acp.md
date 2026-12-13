@@ -76,15 +76,32 @@ are never given from the editor; set them in SyPi.
 
 ## Settings
 
-| Key                | Default | Meaning                                                                                                            |
-| ------------------ | ------- | ------------------------------------------------------------------------------------------------------------------ |
-| `acp.enabled`      | on      | When off, `sypi --acp` exits with an error. The server only runs when an editor starts it, so it is on by default. |
-| `acp.editorFiles`  | on      | Read linked workspace files through the editor, so unsaved changes are seen. Off reads them from disk.             |
-| `acp.thoughts`     | on      | Send the model's thinking to the editor. Off sends only the answer.                                                |
-| `acp.editorWrites` | on      | After SyPi writes or edits a file, send the new text to the editor so an open buffer matches. See below.           |
-| `acp.askQuestions` | on      | Put the agent's questions to you in the editor. Off answers them as skipped.                                       |
+| Key                  | Default | Meaning                                                                                                                                         |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `acp.enabled`        | on      | When off, `sypi --acp` exits with an error. The server only runs when an editor starts it, so it is on by default.                              |
+| `acp.editorFiles`    | on      | Read linked workspace files through the editor, so unsaved changes are seen. Off reads them from disk.                                          |
+| `acp.thoughts`       | on      | Send the model's thinking to the editor. Off sends only the answer.                                                                             |
+| `acp.editorWrites`   | on      | After SyPi writes or edits a file, send the new text to the editor so an open buffer matches. See below.                                        |
+| `acp.askQuestions`   | on      | Put the agent's questions to you in the editor. Off answers them as skipped.                                                                    |
+| `acp.mcpPassthrough` | off     | Connect the MCP servers the editor lists in a session: `off`, `remote` (http and sse) or `all` (also stdio). See "MCP servers from the editor". |
 
 They are read when `sypi --acp` starts.
+
+## MCP servers from the editor
+
+With `acp.mcpPassthrough` off (the default) the `mcpServers` of `session/new`, `session/load` and
+`session/resume` are ignored and `initialize` reports no MCP transports.
+
+- `remote` connects the editor's `http` and `sse` servers.
+- `all` also starts `stdio` servers. Before each launch the editor shows you the exact command and
+  arguments; refusing starts nothing. The command runs in the session's folder under that folder's
+  command approval, and the allowance covers that session only.
+
+The servers belong to the session. They are never saved to your profile, and they disconnect when the
+session closes, is replaced by another attach, or the editor disconnects. A server of the same name as
+one of yours wins only inside that session. A server that fails to connect, or a stdio server you
+refuse, becomes a notice in the session; `session/new` still succeeds. Every tool call still asks for
+MCP consent, and a server whose responses echo its own header or env values is dropped.
 
 ## Limits
 
@@ -95,8 +112,6 @@ They are read when `sypi --acp` starts.
   run the command itself, outside SyPi's approval gate and sandbox, and the protocol has no way to
   show a terminal for a command that already ran elsewhere. A command's output reaches the editor as
   the output of its tool call instead. File reads and writes do use `fs/*` (see above).
-- MCP servers the editor lists in `session/new` are ignored; SyPi uses its own MCP settings.
-  Honoring them would add a second, per-session source of tool permissions.
 - SyPi also sends `available_commands_update` (plugin commands), `usage_update` (after each run),
   `session_info_update` (title) and `config_option_update` (after `session/set_config_option`).
 - `session/list` carries no `updatedAt`. Replay on `session/load` has text only, not tool calls.

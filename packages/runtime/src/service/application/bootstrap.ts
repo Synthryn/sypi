@@ -1,3 +1,4 @@
+import { AcpMcpSessions } from "../../mcp/acp-passthrough.ts";
 import { openQuitSettings } from "../quit-settings.ts";
 import { direnvSecrets } from "../../commands/command-env.ts";
 import { UsagePoller } from "../usage-poller.ts";
@@ -69,6 +70,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
     throw new TypeError("idle timeout must be an integer from 0 to 2147483647 ms");
   const selectMcpTools = ctx.options.selectMcpTools;
   ctx.selectMcpTools = selectMcpTools;
+  ctx.acpMcp = new AcpMcpSessions();
   const filePolicy = Object.freeze({
     grants: Object.freeze(
       (ctx.options.grants ?? []).map((grant) =>

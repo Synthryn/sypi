@@ -288,6 +288,14 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     decision: GrantDecision,
     choice?: DisplayedGrantChoice,
   ): Promise<void>;
+  /** Connect the servers an editor attached to one ACP session; they live until `detachAcpMcp` or the session's connection ends. */
+  attachAcpMcp(
+    profileId: string,
+    sessionId: string,
+    servers: readonly unknown[],
+    stdioApproved: readonly string[],
+  ): Promise<{ connected: string[]; failed: { name: string; error: string }[] }>;
+  detachAcpMcp(sessionId: string): Promise<void>;
   listMcpConnections(profileId: string): Promise<readonly McpConnectionStatus[]>;
   connectMcpServer(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;
   disconnectMcpServer(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;

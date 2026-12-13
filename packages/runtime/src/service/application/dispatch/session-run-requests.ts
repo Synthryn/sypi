@@ -34,6 +34,7 @@ import { withSessionModel } from "../../../sessions/session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { ownersOf, type FolderOwners } from "../folder-owners.ts";
 import { queuePolicyOf } from "../queue-folders.ts";
+import { selectWithAcp } from "./acp-mcp-requests.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleSessionRunRequest(
@@ -288,7 +289,7 @@ export async function handleSessionRunRequest(
             indexQueue(receipt);
             const capturedMcpTools =
               selectMcpTools === undefined
-                ? folder.mcp.select(admitted.execution, receipt.enqueue.references)
+                ? selectWithAcp(ctx, folder, admitted, receipt.enqueue.references)
                 : captureSelectedMcpTools(
                     selectMcpTools(
                       Object.freeze({

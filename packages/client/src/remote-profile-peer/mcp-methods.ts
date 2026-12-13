@@ -5,10 +5,14 @@ import { record } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
 
+const INVALID_ATTACH = "private runtime returned an invalid ACP MCP attach result";
+
 export function mcpMethods(
   ctx: PeerContext,
 ): Pick<
   RemoteProfilePeerWithTransfer,
+  | "attachAcpMcp"
+  | "detachAcpMcp"
   | "listMcpConnections"
   | "connectMcpServer"
   | "disconnectMcpServer"
@@ -35,6 +39,34 @@ export function mcpMethods(
 > {
   const { call } = ctx;
   return {
+    async attachAcpMcp(profileId, sessionId, servers, stdioApproved) {
+      const result = await call("client.acp.mcp.attach", {
+        profileId,
+        sessionId,
+        servers,
+        stdioApproved,
+      });
+      const connected = record(result) ? result["connected"] : undefined;
+      const failed = record(result) ? result["failed"] : undefined;
+      if (!Array.isArray(connected) || !connected.every((n) => typeof n === "string"))
+        throw new Error(INVALID_ATTACH);
+      if (!Array.isArray(failed)) throw new Error(INVALID_ATTACH);
+      return {
+        connected: connected.map(String),
+        failed: failed.map((item) => {
+          if (
+            !record(item) ||
+            typeof item["name"] !== "string" ||
+            typeof item["error"] !== "string"
+          )
+            throw new Error(INVALID_ATTACH);
+          return { name: item["name"], error: item["error"] };
+        }),
+      };
+    },
+    async detachAcpMcp(sessionId) {
+      await call("client.acp.mcp.detach", { sessionId });
+    },
     async listMcpConnections(profileId) {
       return mcpConnections(await call("client.mcp.connection.list", { profileId }), profileId);
     },

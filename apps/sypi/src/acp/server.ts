@@ -19,11 +19,12 @@ import { ContentError, promptOf } from "./content.ts";
 import { planUpdates } from "./mapping.ts";
 import { toolReporter } from "./tools.ts";
 import { availableCommands, sendUsageThen, watchSessionInfo } from "./updates.ts";
+import { acpMcp } from "./mcp.ts";
 import { askQuestion, type AskEvent } from "./ask.ts";
 import { peerFiles, writeSyncer } from "./write-sync.ts";
 import { permissionRequest, picked } from "./permission.ts";
 import {
-  configOptions,
+  setConfigOption,
   initializeResult,
   checkCwd,
   listPage,
@@ -92,6 +93,7 @@ export async function runAcp(
   const files = peerFiles(peer, () => session.sessionId);
   const writer = writeSyncer(client, options.workspace, files);
   const syncsWrites = (): boolean => options.editorWrites && editorWrites && editorReads;
+  const mcp = acpMcp(session, options.mcpPassthrough, peer, update);
   const rpc = createRpc(session, client, rpcState(peer, busy, arm));
 
   function arm(): void {
@@ -290,7 +292,7 @@ export async function runAcp(
     if (method === "initialize") {
       ({ reads: editorReads, writes: editorWrites } = editorCapabilities(params));
       initialized = true;
-      return initializeResult(session, options.version);
+      return initializeResult(session, options.version, options.mcpPassthrough);
     }
     if (!initialized) throw new RpcError(INVALID_REQUEST, "initialize first");
     switch (method) {
@@ -312,6 +314,7 @@ export async function runAcp(
         });
         known.add(prepared.sessionId);
         modes.set(prepared.sessionId, "agent");
+        await mcp.attach(prepared.sessionId, params);
         arm();
         setImmediate(() => update(prepared.sessionId, availableCommands(session))); // after the reply
         return { sessionId: prepared.sessionId, ...(await sessionState(session, "agent")) };
@@ -323,6 +326,7 @@ export async function runAcp(
         if (id === undefined) throw new RpcError(INVALID_PARAMS, "sessionId is required");
         await activate(id);
         known.add(id);
+        await mcp.attach(id, params);
         if (method === "session/load")
           for (const body of await replayOf(session, id)) update(id, body);
         return sessionState(session, modes.get(id) ?? "agent");
@@ -346,6 +350,7 @@ export async function runAcp(
         known.delete(id);
         modes.delete(id);
         planSent.delete(id);
+        await mcp.detach(id);
         return {};
       }
       case "session/prompt":
@@ -365,17 +370,9 @@ export async function runAcp(
       }
       case "session/set_config_option": {
         const id = owned(str(params["sessionId"]));
-        const configId = params["configId"];
-        const value = str(params["value"]);
-        if (value === undefined) throw new RpcError(INVALID_PARAMS, "value is required");
         await activate(id);
         idle();
-        if (configId === "model") await command("set_model", { model: value });
-        else if (configId === "effort") await command("set_effort", { effort: value });
-        else throw new RpcError(INVALID_PARAMS, `unknown option "${String(configId)}"`);
-        const configs = await configOptions(session);
-        update(id, { sessionUpdate: "config_option_update", configOptions: configs });
-        return { configOptions: configs };
+        return { configOptions: await setConfigOption(session, command, update, id, params) };
       }
       default:
         throw new RpcError(METHOD_NOT_FOUND, `method "${method}" is not supported`);
@@ -389,6 +386,7 @@ export async function runAcp(
 
   await ended;
   for (const stop of stops) stop();
+  await mcp.detachAll();
   watch?.stop();
   for (const approvalId of awaiting) void control.approve(approvalId, "deny");
   awaiting.clear();

@@ -1,3 +1,4 @@
+import { mcpCapabilities, type McpPassthrough } from "./mcp.ts";
 import { realpathSync } from "node:fs";
 import { INVALID_PARAMS, RpcError } from "../../../../packages/runtime/src/acp/rpc.ts";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
@@ -132,6 +133,7 @@ async function authMethodsOf(session: RuntimeSession): Promise<Record<string, un
 export async function initializeResult(
   session: RuntimeSession,
   version: string,
+  mcp: McpPassthrough,
 ): Promise<Record<string, unknown>> {
   const listing = await session.models.models();
   return {
@@ -143,7 +145,7 @@ export async function initializeResult(
         audio: false,
         embeddedContext: true,
       },
-      mcpCapabilities: { http: false, sse: false },
+      mcpCapabilities: mcpCapabilities(mcp),
       sessionCapabilities: { list: {}, resume: {}, fork: {}, close: {} },
     },
     agentInfo: { name: "sypi", title: "SyPi", version },
@@ -185,4 +187,23 @@ export function checkCwd(params: Record<string, unknown>, workspace: string): vo
       INVALID_PARAMS,
       `this server works in ${workspace}; start one for ${cwd} with sypi --acp --workspace`,
     );
+}
+
+/** Sets the model or the effort through the session command `command`; the refreshed options. */
+export async function setConfigOption(
+  session: RuntimeSession,
+  command: (name: string, message: Record<string, unknown>) => Promise<unknown>,
+  update: (sessionId: string, body: Record<string, unknown>) => void,
+  sessionId: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  const { configId, value } = params;
+  if (typeof value !== "string" || value === "")
+    throw new RpcError(INVALID_PARAMS, "value is required");
+  if (configId === "model") await command("set_model", { model: value });
+  else if (configId === "effort") await command("set_effort", { effort: value });
+  else throw new RpcError(INVALID_PARAMS, `unknown option "${String(configId)}"`);
+  const configs = await configOptions(session);
+  update(sessionId, { sessionUpdate: "config_option_update", configOptions: configs });
+  return configs;
 }

@@ -49,6 +49,7 @@ import type { ContributorReceiptStore } from "../../storage/contributor-receipts
 import type { UsageReceiptStore } from "../../storage/usage-receipts.ts";
 import type { createChildUsage } from "../../usage/child-usage.ts";
 import type { McpSettingsStore } from "../../mcp/settings.ts";
+import type { AcpMcpSessions } from "../../mcp/acp-passthrough.ts";
 import type { McpBudget, McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
 import type { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
@@ -518,6 +519,8 @@ export interface RuntimeContext {
   mcpOAuth: McpOAuth;
   /** The launch folder's MCP connections. */
   mcpConnections: McpConnectionRuntime;
+  /** The MCP servers editors attached to their ACP sessions; never saved. */
+  acpMcp: AcpMcpSessions;
   /** Every built folder's MCP connections, by folder identity. */
   folderMcp: Map<string, McpConnectionRuntime>;
   /** Builds a folder's MCP connections; the launch folder's are `mcpConnections`. */

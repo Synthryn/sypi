@@ -186,6 +186,7 @@ export async function startPrivateRuntimeApplication(
       await step(() => ctx.usage.close());
       await step(() => ctx.accounts.closeAgents());
       await step(() => ctx.mcpOAuth.close());
+      await step(() => ctx.acpMcp.closeAll());
       // The launch folder's first, as before folders had their own.
       for (const connections of ctx.folderMcp.values()) await step(() => connections.close());
       clearInterval(retentionTimer);

@@ -532,6 +532,8 @@ export async function startPrivateLocalService(input: {
             call.method === "client.side.cancel" ||
             call.method === "client.handoff.summarize" ||
             call.method === "client.mcp.connection.connect" ||
+            // Starting a session's stdio server asks for command consent on this connection.
+            call.method === "client.acp.mcp.attach" ||
             call.method === "client.mcp.connection.refresh" ||
             call.method === "client.mcp.context.page" ||
             call.method === "client.mcp.context.invoke" ||

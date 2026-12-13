@@ -1,3 +1,4 @@
+import type { McpPassthrough } from "./mcp.ts";
 import type { HeadlessEvent } from "../headless/watch.ts";
 
 /** What `sypi --acp` was started with. */
@@ -14,6 +15,8 @@ export interface AcpOptions {
   readonly editorWrites: boolean;
   /** `acp.askQuestions`. */
   readonly askQuestions: boolean;
+  /** `acp.mcpPassthrough`. */
+  readonly mcpPassthrough: McpPassthrough;
   readonly version: string;
 }
 
