@@ -78,6 +78,11 @@ export async function managedFixture(
     idleStopMinutes?: () => number;
     holdsHost?: (instanceId: string) => boolean;
   } = {},
+  /** Further contributions the fixture plugin declares, with the hooks its manifest lists. */
+  extra: {
+    contributions?: readonly ContributionDescriptor[];
+    hooks?: NonNullable<PluginManifest["hooks"]>;
+  } = {},
 ) {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -187,6 +192,7 @@ export async function managedFixture(
         phase,
         handler: { id: phase, inputContract: "observer-v1", outputContract: "observed-v1" },
       });
+  contributions.push(...(extra.contributions ?? []));
   const manifest = JSON.parse(
     readFileSync(new URL("../../plugins/notifications/sypi-plugin.json", import.meta.url), "utf8"),
   ) as PluginManifest;
@@ -221,6 +227,7 @@ export async function managedFixture(
         }
       : {}),
     hooks: [
+      ...(extra.hooks ?? []),
       { event: "run.settled", activation: "on-demand" },
       ...(consentEffects ? [{ event: "config.changed", activation: "on-demand" as const }] : []),
       ...(lifecycleObservers

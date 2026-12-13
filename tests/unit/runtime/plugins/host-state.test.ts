@@ -442,6 +442,38 @@ it("host dispatch retires queued revoked and failed work without sending it", ()
   expect(permitted.outcome("invocation")).toBe("completed");
 });
 
+it("a withdrawn invocation ends failed, holds nothing and leaves the host serving", () => {
+  const model = active();
+  const empty = model.ledger.snapshot();
+  const refused = invoke(model, "refused");
+  model.withdraw(refused.id);
+  expect(model.outcome("refused")).toBe("failed");
+  expect(model.ledger.snapshot()).toEqual(empty);
+  expect(() => model.markSent(refused.id, 4)).toThrow("unknown outgoing request");
+  // Its deadline passing is not a missed answer: the host stays active.
+  model.tick(200000);
+  expect(model.phase).toBe("active");
+  const next = invoke(model, "next", 200001);
+  expect(model.markSent(next.id, 200002)).toMatchObject({ method: "plugin.invoke" });
+});
+
+it("only an unsent invocation can be withdrawn, and a refusal changes nothing", () => {
+  const model = active();
+  const call = invoke(model);
+  model.markSent(call.id, 4);
+  const before = model.ledger.snapshot();
+  expect(() => model.withdraw(call.id)).toThrow("only an unsent invocation can be withdrawn");
+  expect(model.outcome("invocation")).toBe("pending");
+  expect(model.ledger.snapshot()).toEqual(before);
+  expect(() => model.withdraw("missing")).toThrow("unknown outgoing request");
+  const idle = active();
+  const shutdown = idle.shutdown("revoked", 4);
+  const held = idle.ledger.snapshot();
+  expect(() => idle.withdraw(shutdown.id)).toThrow("only an unsent invocation can be withdrawn");
+  expect(idle.ledger.snapshot()).toEqual(held);
+  expect(idle.markSent(shutdown.id, 5)).toMatchObject({ method: "plugin.shutdown" });
+});
+
 it("host noncancelling drain preserves admitted work before bounded shutdown", () => {
   const model = active();
   const call = model.invoke(

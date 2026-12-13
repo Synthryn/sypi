@@ -149,6 +149,8 @@ export class ProcessPluginHost {
   /** The stopped worker's result while the host is parked. */
   private parked: OwnedCommandResult | undefined;
   private waking: Promise<void> | undefined;
+  /** Calls waiting for the wake, by invocation: a cancel answers them without waiting for it. */
+  private readonly wakeWaiters = new Map<string, () => void>();
   private closing = false;
   private lastBusy = 0;
   /** True while the worker is stopped for idleness and the next call will start it again. */
@@ -411,7 +413,9 @@ export class ProcessPluginHost {
   }
   private send(request: PluginHostRequest): void {
     this.wake();
-    const outgoing = this.model.markSent(request.id, this.clock.now());
+    this.transmit(this.model.markSent(request.id, this.clock.now()));
+  }
+  private transmit(outgoing: PluginHostRequest): void {
     this.core.correlations.set(outgoing.id, outgoing.method);
     this.write(outgoing);
   }
@@ -518,15 +522,18 @@ export class ProcessPluginHost {
   ): Promise<PluginInvocationResult> {
     if (this.asleep()) {
       const started = performance.now();
-      return this.resume().then(() =>
-        this.invoke(
-          invocationId,
-          scope,
-          handler,
-          input,
-          Math.max(1, Math.floor(remainingMs - (performance.now() - started))),
-        ),
-      );
+      const cancelled = deferred<PluginInvocationResult>();
+      this.wakeWaiters.set(invocationId, () => cancelled.resolve({ status: "cancelled" }));
+      const woken = this.resume()
+        .then(async (): Promise<PluginInvocationResult> => {
+          if (!this.wakeWaiters.delete(invocationId)) return cancelled.promise;
+          const left = Math.floor(remainingMs - (performance.now() - started));
+          // The wake used the whole budget: nothing was sent, so the call ends here.
+          if (left < 1) return { status: "failed", effects: "none", reason: "deadline" };
+          return this.invoke(invocationId, scope, handler, input, left);
+        })
+        .finally(() => this.wakeWaiters.delete(invocationId));
+      return Promise.race([woken, cancelled.promise]);
     }
     const controller = this.core.reviewed.some(
       (descriptor) => descriptor.kind === "controller" && descriptor.handler.id === handler.id,
@@ -564,6 +571,8 @@ export class ProcessPluginHost {
       this.retainOccurrence(invocationId, occurrenceId, remainingMs);
     }
     let request: PluginHostRequest;
+    // Queue and send are one dispatch: validation time between them must not expire the call.
+    const queued = this.clock.now();
     try {
       const lease = this.input.generations?.acquire(
         this.input.instance.generation,
@@ -579,7 +588,7 @@ export class ProcessPluginHost {
         validators,
         remainingMs,
         invocationId,
-        this.clock.now(),
+        queued,
         occurrenceId,
         () => {
           // Validators can reenter; sample wire and byte capacity only after validation.
@@ -592,18 +601,40 @@ export class ProcessPluginHost {
         },
       );
     } catch (error) {
-      this.leases.get(invocationId)?.release();
-      this.leases.delete(invocationId);
-      if (occurrenceId) this.input.effects?.close(occurrenceId);
-      this.closeOccurrence(invocationId);
+      this.abandon(invocationId, occurrenceId);
       throw error;
     }
+    this.wake();
+    let outgoing: PluginHostRequest;
+    try {
+      outgoing = this.model.markSent(request.id, queued);
+    } catch (error) {
+      // A refused send reached no worker: the call is withdrawn, holds nothing and ran nothing.
+      this.model.withdraw(request.id);
+      this.abandon(invocationId, occurrenceId);
+      const reason = error instanceof Error ? error.message : String(error);
+      return Promise.resolve({ status: "failed", effects: "none", reason: `not sent: ${reason}` });
+    }
+    this.transmit(outgoing);
+    // Answers arrive asynchronously, so the waiter exists only once the call is on the wire.
     const waiter = deferred<PluginInvocationResult>();
     this.waiters.set(invocationId, waiter);
-    this.send(request);
     return waiter.promise;
   }
+  /** Releases what a call holds when it never reached the worker. */
+  private abandon(invocationId: string, occurrenceId: string | undefined): void {
+    this.leases.get(invocationId)?.release();
+    this.leases.delete(invocationId);
+    if (occurrenceId) this.input.effects?.close(occurrenceId);
+    this.closeOccurrence(invocationId);
+  }
   cancel(invocationId: string, scope: PluginHostScope): void {
+    const unwoken = this.wakeWaiters.get(invocationId);
+    if (unwoken) {
+      this.wakeWaiters.delete(invocationId);
+      unwoken();
+      return;
+    }
     const request = this.model.cancel(invocationId, scope, "user", this.clock.now());
     this.closeOccurrence(invocationId);
     if (request) this.send(request);

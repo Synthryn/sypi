@@ -532,6 +532,20 @@ export class PluginHostStateModel {
     pending.sent = true;
     return structuredClone(pending.request);
   }
+  /** An invocation whose send was refused never reached the worker; it ends failed and holds nothing. */
+  withdraw(requestId: string): void {
+    const pending = this.pending.get(requestId) ?? refuse("unknown outgoing request");
+    if (pending.sent || pending.request.method !== "plugin.invoke")
+      refuse("only an unsent invocation can be withdrawn");
+    const { invocationId } = pending.request.params;
+    if (this.invocations.get(invocationId)?.terminal !== "pending")
+      refuse("only an unsent invocation can be withdrawn");
+    const history = this.allocation(`invocation:${invocationId}`);
+    this.remove(requestId);
+    this.retainedIds.splice(this.retainedIds.indexOf(history), 1);
+    this.ledger.releaseAllocation(this.instance.instanceId, history);
+    this.terminal(invocationId, "failed");
+  }
   ping(nonce: string, now: number): PluginHostRequest {
     this.clock(now);
     if (
