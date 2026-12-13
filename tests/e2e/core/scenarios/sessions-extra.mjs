@@ -85,6 +85,8 @@ export default [
       await t.step("two turns, then a second session", async () => {
         await sendAndWait(first, "turn-one", "reply-one");
         await sendAndWait(first, "turn-two", "reply-two");
+        // reply text is drawn while the turn still runs, and a busy session refuses Ctrl+N (session-switch.ts)
+        await first.waitFor(/runtime.*\bidle\b/u, { timeoutMs: 30000 });
         await first.press("Ctrl+N");
         await first.waitGone("reply-two", { timeoutMs: 20000 });
         await sendAndWait(first, "fresh start");

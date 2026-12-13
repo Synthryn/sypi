@@ -54,7 +54,8 @@ export default [
       await app.waitFor("name of the new profile");
       await app.type("Second");
       await app.press("Enter");
-      await app.waitFor("Second", { timeoutMs: 15000 });
+      // "Second" is also the typed name while the profile is still being created: wait for its editor
+      await app.waitFor(/Name\s+Second/u, { timeoutMs: 15000 });
       await app.clickId("profile-use");
       await app.press("Esc");
       await app.waitFor("Message SyPi", { timeoutMs: 15000 });
