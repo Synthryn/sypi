@@ -19,7 +19,7 @@ export async function askRoleChain(
   role: ModelRole | undefined,
   ask: (provider: PrivateRuntimeProvider) => Promise<SideAnswer>,
 ): Promise<SideAnswer> {
-  const own = ctx.providerForRole(profile, role);
+  const own = ctx.providerForRole(profile, role, undefined, { peek: true });
   if (!own)
     return {
       status: "failed",

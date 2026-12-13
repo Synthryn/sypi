@@ -363,3 +363,21 @@ test("the paid ping warmer stands down while touches hold the cache, and resumes
   expect(keepaliveHeld("s1")).toBe(false);
   expect(pings.length).toBeGreaterThan(0);
 });
+
+test("a session that moves accounts renews the record on the account that sent its latest request", async () => {
+  const time = fakeClock();
+  const keepalive = new CacheKeepalive(() => true, time.clock);
+  const calls: string[] = [];
+  const touchOn =
+    (account: string): Touch =>
+    async (id) => {
+      calls.push(`${account}:${id}`);
+      return 200;
+    };
+  keepalive.arm("r1", touchOn("a"));
+  await time.advance(TOUCH_INTERVAL_MS);
+  keepalive.arm("r2", touchOn("b"));
+  await time.advance(TOUCH_INTERVAL_MS);
+  expect(calls).toEqual(["a:r1", "b:r2"]);
+  keepalive.stop();
+});

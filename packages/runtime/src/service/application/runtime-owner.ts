@@ -19,6 +19,7 @@ import {
 import { resolveChildWork } from "../../profiles/child-work.ts";
 import { refsOf, roleRef, routeForRole } from "../../profiles/model-roles.ts";
 import { isLocalRole, localRoleMayUse } from "../../sessions/provider-fallback.ts";
+import { AccountAffinity, accountForTurn } from "./account-routing.ts";
 import { selectPluginTools, type SelectedModelTool } from "../../plugins/tools.ts";
 import { resolvePluginCustomization } from "../../profiles/customization.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
@@ -88,11 +89,14 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.providerStall = DEFAULT_STREAM_STALL;
   ctx.requestTuning = undefined;
 
+  ctx.accountAffinity = new AccountAffinity();
+
   /** The role's provider, else the profile's own; both come from the admitted profile alone. */
   const providerForRole = (
     profile: ResolvedProfile,
     role: ModelRole | undefined,
     serviceTier?: string,
+    affinity?: { key?: string; peek?: boolean },
   ) => {
     const policy = ctx.modelFallback.policy;
     if (isLocalRole(policy, role) && role !== undefined) {
@@ -107,8 +111,9 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
         );
       if (!bound || !localRoleMayUse(policy, bound)) return undefined;
     }
+    const own = providerBindingFor(profile, ctx.providers);
     const routed = routeForRole(
-      providerBindingFor(profile, ctx.providers),
+      own,
       rolesOf(profile),
       ctx.providers,
       role,
@@ -121,10 +126,20 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
           ? withModelControls(provider, { effort })
           : provider,
     );
+    const account = accountForTurn(
+      policy,
+      ctx.providers,
+      profile,
+      own,
+      routed,
+      ctx.accountAffinity,
+      affinity?.key,
+      affinity?.peek,
+    );
     return (
-      routed &&
+      account &&
       withRequestTuning(
-        routed,
+        account,
         ctx.requestTuning,
         (model) => ctx.accounts.supportedWindow(model),
         serviceTier,

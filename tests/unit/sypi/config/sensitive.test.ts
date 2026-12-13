@@ -48,6 +48,7 @@ const MUST_EXCLUDE_PROJECT = [
   "models.accountPolicies",
   "models.accountReservePct",
   "models.accountRouting",
+  "models.accountSelection",
   "models.fallbackOn",
   "models.fallbackRevert",
   "pluginViews.clipboardRead",

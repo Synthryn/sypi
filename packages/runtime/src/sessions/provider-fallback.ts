@@ -34,13 +34,15 @@ export interface AccountQuota {
 export interface QuotaPolicy {
   readonly reservePct: number;
   readonly accounts: readonly AccountQuota[];
+  /** `headroom`: each turn runs on the best account of the profile's model instead of its pinned one. */
+  readonly select?: "headroom";
 }
 
 /** A signed-in binding as account routing sees it. */
 export interface PoolBinding extends ChildModelRef {
   readonly family: string;
   readonly model: string;
-  readonly windows: readonly { usedPercent: number | null; resetsAt: string }[];
+  readonly windows: readonly { name?: string; usedPercent: number | null; resetsAt: string }[];
 }
 
 /** Whether routing may send a request to `binding`: not disabled, and no live window within the reserve of its limit. */
@@ -51,6 +53,69 @@ export function quotaAllows(quota: QuotaPolicy, binding: PoolBinding, now = Date
   return !binding.windows.some(
     (w) => w.usedPercent !== null && w.usedPercent >= left && Date.parse(w.resetsAt) > now,
   );
+}
+
+/** A short window this full counts as hot: an account in it ranks behind every cooler one. */
+const HOT_PCT = 85;
+const SHORT = ["five-hour", "primary"];
+const WEEKLY = ["seven-day", "secondary"];
+
+/** The highest used percent among the live windows named `names`; undefined when none is measured. */
+function usedIn(b: PoolBinding, names: readonly string[], now: number): number | undefined {
+  const used = b.windows
+    .filter(
+      (w) =>
+        w.name !== undefined &&
+        names.includes(w.name) &&
+        w.usedPercent !== null &&
+        Date.parse(w.resetsAt) > now,
+    )
+    .map((w) => w.usedPercent as number);
+  return used.length === 0 ? undefined : Math.max(...used);
+}
+
+/** Whether `binding` may keep or take a turn: routing allows it and its short window is not hot. */
+export const accountHealthy = (quota: QuotaPolicy, binding: PoolBinding, now = Date.now()) =>
+  quotaAllows(quota, binding, now) && (usedIn(binding, SHORT, now) ?? 0) < HOT_PCT;
+
+/**
+ * The accounts a turn may run on, best first: cool short window, then the user's priority, measured
+ * before unmeasured, lowest weekly then short usage; listing order breaks ties. Accounts routing
+ * does not allow are left out.
+ */
+export function rankAccounts(
+  quota: QuotaPolicy,
+  bindings: readonly PoolBinding[],
+  now = Date.now(),
+): readonly PoolBinding[] {
+  const priority = (b: PoolBinding) =>
+    quota.accounts.find((a) => a.credentialReference === b.credentialReference)?.priority ?? 0;
+  const keyed = bindings
+    .filter((b) => quotaAllows(quota, b, now))
+    .map((b, index) => {
+      const short = usedIn(b, SHORT, now);
+      const weekly = usedIn(b, WEEKLY, now);
+      const measured = short !== undefined || weekly !== undefined;
+      return {
+        b,
+        index,
+        hot: (short ?? 0) >= HOT_PCT,
+        measured,
+        weekly: weekly ?? 0,
+        short: short ?? 0,
+      };
+    });
+  return keyed
+    .toSorted(
+      (x, y) =>
+        Number(x.hot) - Number(y.hot) ||
+        priority(x.b) - priority(y.b) ||
+        Number(!x.measured) - Number(!y.measured) ||
+        x.weekly - y.weekly ||
+        x.short - y.short ||
+        x.index - y.index,
+    )
+    .map((k) => k.b);
 }
 
 /** The other accounts serving the model that failed, best priority first (a stable sort keeps listing order within one). */

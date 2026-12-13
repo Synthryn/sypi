@@ -24,6 +24,7 @@ import type { RuntimeChildWork } from "../../sessions/child-work.ts";
 import type { ChildWorktrees, ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
 import type { ChildSettings } from "./child-work-policy.ts";
 import type { ProviderPermits } from "../../sessions/provider-permits.ts";
+import type { AccountAffinity } from "./account-routing.ts";
 import type { ModelFallbackState } from "../../sessions/provider-fallback.ts";
 import type {
   StreamStallPolicy,
@@ -580,10 +581,14 @@ export interface RuntimeContext {
   /** Models a person approved for helpers, by the session they approved them in; only that session's runs see them. */
   helperModels: Map<string, readonly ChildModelRef[]>;
   editFormats: EditFormatPolicy | undefined;
+  /** Which account each profile's turns run on under `models.accountSelection = headroom`. */
+  accountAffinity: AccountAffinity;
   providerForRole: (
     profile: ResolvedProfile,
     role: ModelRole | undefined,
     serviceTier?: string,
+    /** `key`: what the account stays pinned under (the profile when omitted); `peek`: read the choice without remembering it. */
+    affinity?: { key?: string; peek?: boolean },
   ) => PrivateRuntimeProvider | undefined;
   childWorktrees: ChildWorktrees;
   worktreeLeftovers: Map<string, ChildWorktreeLeftover>;

@@ -134,3 +134,15 @@ it("sends context promotion targets only when promotion is on", () => {
     open('[models]\ncontextPromotion = "on"').policy().modelFallback.promotion,
   ).toBeUndefined();
 });
+
+it("selects accounts by headroom only when asked, and leaves the default policy without quota", () => {
+  expect(open().policy().modelFallback).not.toHaveProperty("quota");
+  expect(open('[models]\naccountSelection = "headroom"').policy().modelFallback).toHaveProperty(
+    "quota",
+    { reservePct: 10, accounts: [], select: "headroom" },
+  );
+  expect(open('[models]\naccountRouting = "on"').policy().modelFallback).toHaveProperty("quota", {
+    reservePct: 10,
+    accounts: [],
+  });
+});

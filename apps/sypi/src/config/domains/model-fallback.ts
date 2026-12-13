@@ -142,6 +142,16 @@ const accountRouting = sensitive(
     ui: { ...FALLBACKS, label: "Account routing" },
   }),
 );
+const accountSelection = sensitive(
+  choiceSetting({
+    id: "models.accountSelection",
+    default: "pinned",
+    options: ["pinned", "headroom"],
+    description:
+      "pinned: each profile's turns run on the account it is bound to. headroom: each turn runs on the best signed-in account serving the same model (cool short usage window first, then your account priority, measured usage before unmeasured, then the lowest weekly usage), skipping disabled accounts and accounts within the reserve. A conversation stays on its account while that account is healthy. Also applies the same skipping when a turn fails and other accounts are tried.",
+    ui: { ...FALLBACKS, label: "Account selection" },
+  }),
+);
 const accountReserve = sensitive(
   intSetting({
     id: "models.accountReservePct",
@@ -190,6 +200,7 @@ const accountPolicies = sensitive(
 
 export const MODEL_FALLBACK_SETTINGS: readonly SettingDefinition[] = [
   accountRouting,
+  accountSelection,
   accountReserve,
   accountPolicies,
   contextPromotion,
@@ -206,6 +217,7 @@ export interface ModelFallbackConfig {
   readonly fallbackRevert: "next-turn" | "stay";
   readonly fallbackOn: "all" | "rate-limit" | "unavailable";
   readonly accountRouting: "off" | "on";
+  readonly accountSelection: "pinned" | "headroom";
   readonly accountReservePct: number;
   readonly accountPolicies: readonly AccountPolicy[];
   readonly contextPromotion: "off" | "on";
@@ -220,6 +232,7 @@ export const modelFallbackConfig = (
   fallbackRevert: get(fallbackRevert),
   fallbackOn: get(fallbackOn),
   accountRouting: get(accountRouting),
+  accountSelection: get(accountSelection),
   accountReservePct: get(accountReserve),
   accountPolicies: get(accountPolicies),
   contextPromotion: get(contextPromotion),

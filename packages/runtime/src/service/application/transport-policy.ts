@@ -33,12 +33,17 @@ const whole = (value: unknown, min: number, max: number): value is number =>
 function parseQuota(value: unknown): QuotaPolicy | undefined {
   if (
     !isRecord(value) ||
-    !exactKeys(value, ["reservePct", "accounts"]) ||
+    !exactKeys(value, [
+      "reservePct",
+      "accounts",
+      ...(value["select"] === undefined ? [] : ["select"]),
+    ]) ||
     !whole(value["reservePct"], 0, 99) ||
     !Array.isArray(value["accounts"]) ||
     value["accounts"].length > 32
   )
     return undefined;
+  if (value["select"] !== undefined && value["select"] !== "headroom") return undefined;
   const accounts: AccountQuota[] = [];
   for (const item of value["accounts"] as unknown[]) {
     if (
@@ -55,7 +60,11 @@ function parseQuota(value: unknown): QuotaPolicy | undefined {
       return undefined;
     accounts.push(item as unknown as AccountQuota);
   }
-  return { reservePct: value["reservePct"], accounts };
+  return {
+    reservePct: value["reservePct"],
+    accounts,
+    ...(value["select"] === undefined ? {} : { select: "headroom" as const }),
+  };
 }
 
 /** `family/model` or `family/*`; a role name has no slash, so the two key kinds never collide. */

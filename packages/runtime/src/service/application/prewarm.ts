@@ -9,6 +9,13 @@ export function prewarmSession(ctx: RuntimeContext, session: SessionContext): vo
   const own = session.state.model;
   const provider = own
     ? providerBindingForReferences(own.credentialReference, own.modelReference, ctx.providers)
-    : ctx.providerForRole(ctx.profileCatalog.resolveSaved(session.profile.id), undefined);
+    : ctx.providerForRole(
+        ctx.profileCatalog.resolveSaved(session.profile.id),
+        undefined,
+        undefined,
+        {
+          peek: true,
+        },
+      );
   if (provider) void prewarmConnection(provider);
 }

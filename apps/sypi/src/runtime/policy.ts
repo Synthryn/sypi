@@ -86,10 +86,13 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
         : { localRoles: modelRoles.localRoles, localAllowRemote: modelRoles.allowRemoteLocal }),
       revert: config.models.fallbackRevert,
       on: config.models.fallbackOn,
-      ...(config.models.accountRouting === "on"
+      ...(config.models.accountRouting === "on" || config.models.accountSelection === "headroom"
         ? {
             quota: {
               reservePct: config.models.accountReservePct,
+              ...(config.models.accountSelection === "headroom"
+                ? { select: "headroom" as const }
+                : {}),
               accounts: config.models.accountPolicies.map((account) => ({
                 credentialReference: account.credential,
                 priority: account.priority,
