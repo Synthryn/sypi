@@ -24,7 +24,11 @@ async function withMode<T>(
 it("a held command approval does not hold up the session/new reply", async () => {
   await withMode("all", async (config, root) => {
     const runtime = await start();
-    const held = Promise.withResolvers<unknown>();
+    const held = {
+      resolve: (_answer: unknown) => {},
+      promise: Promise.resolve<unknown>(undefined),
+    };
+    held.promise = new Promise<unknown>((resolve) => (held.resolve = resolve));
     const e = await editor(runtime, {
       args: ["--config-file", config],
       env: { SYPI_HOME: root },
