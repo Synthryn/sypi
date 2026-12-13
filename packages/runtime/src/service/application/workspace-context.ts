@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { canonicalSkillProjectIdentity } from "../../skills/settings.ts";
+import { workspaceProfileSelection } from "../../profiles/workspace-selection.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** One folder the runtime serves windows in. */
@@ -24,6 +25,16 @@ export function workspaceContext(directory: string, identity: string): Workspace
       }
     },
   };
+}
+
+/** Where the folder remembers the profile its windows start on. */
+export function selectionOf(
+  ctx: RuntimeContext,
+  workspace: WorkspaceContext,
+): RuntimeContext["profileSelection"] {
+  return workspace === ctx.launchWorkspace
+    ? ctx.profileSelection
+    : workspaceProfileSelection(ctx.stateDirectory, workspace.directory);
 }
 
 /** The real path of an existing absolute folder, or undefined. */

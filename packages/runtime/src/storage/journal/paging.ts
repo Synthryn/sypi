@@ -304,19 +304,20 @@ export function pagingMethods({
       if (nextCursor === current) throw new Error("nonprogressing conversation text cursor");
       return Object.freeze({ messages, cursor: current, nextCursor });
     },
-    pageSessionCatalog: async (unverifiedScope, unverifiedQuery, cursor) => {
+    pageSessionCatalog: async (unverifiedScope, unverifiedQuery, cursor, folder = null) => {
       assertOpen();
       const scope = checkedSessionDiscoveryScope(unverifiedScope);
       const query = prepareSessionCatalogQuery(unverifiedQuery);
       const position =
         cursor === undefined
           ? null
-          : readSessionCatalogCursor(cursor, scope, query, sessionPageCursorKey);
+          : readSessionCatalogCursor(cursor, scope, query, folder, sessionPageCursorKey);
       const value = await request<unknown>({
         type: "session-catalog-page",
         scope,
         query,
         position,
+        folder,
       });
       assertOpen();
       if (
@@ -363,6 +364,7 @@ export function pagingMethods({
           ? signSessionCatalogCursor(
               scope,
               query,
+              folder,
               {
                 ...current,
                 after: {
@@ -382,7 +384,7 @@ export function pagingMethods({
         sessions: Object.freeze(rows.slice(0, SESSION_CATALOG_PAGE_SIZE)),
         sequenceCut: current.sequenceCut,
         revision: current.revision,
-        cursor: signSessionCatalogCursor(scope, query, current, sessionPageCursorKey),
+        cursor: signSessionCatalogCursor(scope, query, folder, current, sessionPageCursorKey),
         nextCursor,
         truncated: nextCursor !== null,
       });

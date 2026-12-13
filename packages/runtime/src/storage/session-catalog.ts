@@ -191,8 +191,13 @@ export function updateSessionMetadata(
   return { status: "updated", metadata: Object.freeze({ ...values, revision: next }) };
 }
 
-function cursorBinding(scope: JournalSessionDiscoveryScope, query: SessionCatalogQuery): string {
+function cursorBinding(
+  scope: JournalSessionDiscoveryScope,
+  query: SessionCatalogQuery,
+  folder: string | null,
+): string {
   return JSON.stringify([
+    folder,
     scope.runtimeId,
     scope.historyId,
     scope.clientId,
@@ -207,11 +212,12 @@ function cursorBinding(scope: JournalSessionDiscoveryScope, query: SessionCatalo
 export function signSessionCatalogCursor(
   scope: JournalSessionDiscoveryScope,
   query: SessionCatalogQuery,
+  folder: string | null,
   position: SessionCatalogPosition,
   key: Uint8Array,
 ): string {
   const payload = Buffer.from(
-    JSON.stringify({ purpose, binding: cursorBinding(scope, query), ...position }),
+    JSON.stringify({ purpose, binding: cursorBinding(scope, query, folder), ...position }),
   ).toString("base64url");
   return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
 }
@@ -221,6 +227,7 @@ export function readSessionCatalogCursor(
   cursor: string,
   scope: JournalSessionDiscoveryScope,
   query: SessionCatalogQuery,
+  folder: string | null,
   key: Uint8Array,
 ): SessionCatalogPosition {
   if (
@@ -250,7 +257,7 @@ export function readSessionCatalogCursor(
   if (
     !catalogRecord(value, ["purpose", "binding", "sequenceCut", "revision", "after"]) ||
     value["purpose"] !== purpose ||
-    value["binding"] !== cursorBinding(scope, query) ||
+    value["binding"] !== cursorBinding(scope, query, folder) ||
     !catalogSequence(value["sequenceCut"]) ||
     !catalogSequence(value["revision"])
   )
@@ -301,11 +308,14 @@ export function querySessionCatalog(
   unverifiedQuery: SessionCatalogQuery,
   cohort: SessionCatalogCohort,
   position: SessionCatalogPosition | null,
+  folder: string | null = null,
 ): {
   readonly sequenceCut: string;
   readonly revision: string;
   readonly sessions: readonly SessionCatalogRow[];
 } {
+  if (folder !== null && (typeof folder !== "string" || !folder))
+    throw new TypeError("invalid session catalogue folder");
   const query = prepareSessionCatalogQuery(unverifiedQuery);
   const revision = sessionCatalogRevision(database);
   if (
@@ -345,12 +355,14 @@ export function querySessionCatalog(
     .prepare(`${cohort.sql}, catalogued AS MATERIALIZED (
     SELECT metadata.*, catalogue.title, coalesce(catalogue.title_key, sypi_session_catalog_key_v1(metadata.session_id)) AS title_key,
       coalesce(catalogue.pinned, 0) AS pinned, coalesce(catalogue.archived, 0) AS archived,
-      coalesce(catalogue.revision, '0') AS metadata_revision
+      coalesce(catalogue.revision, '0') AS metadata_revision,
+      (SELECT json_extract(home.state_json, '$.cwd') FROM session_home_v2 AS home
+        WHERE home.runtime_id = ? AND home.history_id = ? AND home.session_id = metadata.session_id) AS cwd
     FROM metadata LEFT JOIN session_catalogue_v1 AS catalogue
       ON catalogue.runtime_id = ? AND catalogue.history_id = ? AND catalogue.session_id = metadata.session_id
   ) SELECT session_id, submission_id, admission_sequence, profile_id, recovery,
     title, pinned, archived, metadata_revision FROM catalogued
-    WHERE instr(title_key, ?) > 0 AND (? IS NULL OR profile_id COLLATE BINARY = ? COLLATE BINARY)
+    WHERE (? IS NULL OR cwd = ? OR cwd IS NULL) AND instr(title_key, ?) > 0 AND (? IS NULL OR profile_id COLLATE BINARY = ? COLLATE BINARY)
       AND (? IS NULL OR recovery = ?) AND (? = 'all' OR archived = ?)
       AND (? = 0 OR pinned = 1)
       AND (? IS NULL OR pinned < ? OR (pinned = ? AND ${orderedAfter}))
@@ -359,6 +371,10 @@ export function querySessionCatalog(
       ...cohort.args,
       scope.runtimeId,
       scope.historyId,
+      scope.runtimeId,
+      scope.historyId,
+      folder,
+      folder,
       sessionTitleKey(query.title),
       query.profileId,
       query.profileId,

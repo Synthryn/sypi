@@ -1,5 +1,6 @@
 import type { HistoryPosition } from "../../sessions/history-page.ts";
 import { type SessionCatalogPosition } from "../session-catalog.ts";
+import type { SessionFolder } from "../session-home.ts";
 import type {
   SessionCatalogQuery,
   SessionMetadataValues,
@@ -186,6 +187,7 @@ export type JournalCommand =
       readonly scope: JournalSessionDiscoveryScope;
       readonly query: SessionCatalogQuery;
       readonly position: SessionCatalogPosition | null;
+      readonly folder: string | null;
     }
   | {
       readonly type: "session-metadata-update";
@@ -239,6 +241,7 @@ export type JournalCommand =
       readonly type: "session-home-latest";
       readonly scope: { readonly runtimeId: string; readonly historyId: string };
       readonly profileId: string;
+      readonly folder: SessionFolder | null;
     }
   | {
       readonly type: "session-search-sessions";

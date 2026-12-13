@@ -26,6 +26,7 @@ import { CLIENT_ID, HISTORY_ID } from "../runtime-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 import { ownersOf } from "../folder-owners.ts";
+import { chatElsewhere, folderElsewhere } from "../session-home.ts";
 
 export async function handleSessionCatalogRequest(
   ctx: RuntimeContext,
@@ -33,6 +34,12 @@ export async function handleSessionCatalogRequest(
 ): Promise<DispatchResult> {
   const { call, connectionId } = rpcRequest;
   const own = () => ctx.windowOf(connectionId).session;
+  const windowFolder = () => ctx.windowOf(connectionId).workspace ?? ctx.launchWorkspace;
+  // A window lists and changes only the chats of its folder and those that recorded none yet.
+  const elsewhere = async (sessionId: string) => {
+    const cwd = await folderElsewhere(ctx, windowFolder(), sessionId);
+    return cwd === undefined ? undefined : rpcError(call, -32004, chatElsewhere(cwd));
+  };
   const { activeTurns, profileCatalog, views, workspaceDirectory, stateDirectory } = ctx;
   switch (call.method) {
     case "client.session.fork": {
@@ -170,10 +177,7 @@ export async function handleSessionCatalogRequest(
       )
         return rpcError(call, -32602, "invalid directories request");
       // Each window lists and changes the directories added to its own folder.
-      const folder = await ownersOf(
-        ctx,
-        ctx.windowOf(connectionId).workspace ?? ctx.launchWorkspace,
-      );
+      const folder = await ownersOf(ctx, windowFolder());
       const current = folder.directories.read();
       let wanted: readonly string[] | string = current;
       if (action === "add")
@@ -243,6 +247,7 @@ export async function handleSessionCatalogRequest(
           { runtimeId, historyId: HISTORY_ID, clientId: null },
           query,
           typeof cursor === "string" ? cursor : undefined,
+          windowFolder().directory,
         ),
       );
     }
@@ -250,6 +255,8 @@ export async function handleSessionCatalogRequest(
       const params = objectParams(call.params, ["sessionId"]);
       if (!params || !catalogIdentifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid session metadata target");
+      const refused = await elsewhere(params["sessionId"]);
+      if (refused) return refused;
       const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
       return response(call, {
         metadata: await ctx.journal.getSessionMetadata(
@@ -272,6 +279,8 @@ export async function handleSessionCatalogRequest(
       } catch {
         return rpcError(call, -32602, "invalid session metadata");
       }
+      const refused = await elsewhere(params["sessionId"]);
+      if (refused) return refused;
       const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
       return response(
         call,
@@ -287,6 +296,8 @@ export async function handleSessionCatalogRequest(
       const params = objectParams(call.params, ["sessionId"]);
       if (!params || !catalogIdentifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid session delete target");
+      const refused = await elsewhere(params["sessionId"]);
+      if (refused) return refused;
       if (params["sessionId"] === own().identity.sessionId)
         return response(call, {
           status: "refused",

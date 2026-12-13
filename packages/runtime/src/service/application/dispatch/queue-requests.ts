@@ -24,6 +24,7 @@ import { EffectRefusal } from "../../../plugins/effects.ts";
 import { queueRow } from "../queue.ts";
 import { providerBindingIdentity, providerBindingFor } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
+import { ownersToResume } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleQueueRequest(
@@ -52,7 +53,6 @@ export async function handleQueueRequest(
     providers,
     selectMcpTools,
     commandApprovalOptionsFor,
-    runtime,
     rememberSession,
     fanout,
     prepareQueuedPlugins,
@@ -271,7 +271,11 @@ export async function handleQueueRequest(
               digest(JSON.stringify(commandApprovalOptionsFor(entry.receipt.enqueue.profileId)))
           )
             return rpcError(call, -32004, "frozen selection bindings unavailable");
-          const admitted = await runtime.rehydrate(scope);
+          // The run resumes with the owners of the folder it was admitted in.
+          const owners = ownersToResume(ctx, entry.receipt.enqueue.frozenSelection);
+          if (owners === undefined)
+            return rpcError(call, -32004, "frozen workspace is unavailable");
+          const admitted = await (await owners).files.rehydrate(scope);
           if (admitted.status !== "admitted")
             return rpcError(call, -32004, "frozen selection could not be revalidated");
           current ??= initialSession(

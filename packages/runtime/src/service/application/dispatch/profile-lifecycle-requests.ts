@@ -6,7 +6,7 @@ import {
 } from "../../../profiles/import-export.ts";
 import { randomUUID } from "node:crypto";
 import { debuglog } from "node:util";
-import { bindWorkspace } from "../workspace-context.ts";
+import { bindWorkspace, selectionOf, type WorkspaceContext } from "../workspace-context.ts";
 import {
   encodeRpcNotification,
   parseRpcEnvelope,
@@ -27,10 +27,18 @@ import {
   isRecord,
 } from "../rpc-frames.ts";
 import { resolvedView, profileSummary } from "../profile-view.ts";
-import { homeOfSession, restoredSession } from "../session-home.ts";
+import {
+  chatElsewhere,
+  folderElsewhere,
+  homeOfSession,
+  recordSessionCwd,
+  restoredSession,
+  sessionToResume,
+} from "../session-home.ts";
 import { historyScope, sessionIdentity } from "../session-state.ts";
 import { prewarmSession } from "../prewarm.ts";
 import type { RuntimeContext } from "../context.ts";
+import type { SessionContext } from "../runtime-state.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 const debug = debuglog("sypi");
@@ -75,8 +83,14 @@ export async function handleProfileLifecycleRequest(
           : objectParams(call.params, []);
       if (!params) return rpcError(call, -32602, "invalid parameters");
       if ("workspace" in params) {
+        const unbound = ctx.windows.get(connectionId)?.workspace === undefined;
         const refused = bindWorkspace(ctx, connectionId, params["workspace"]);
         if (refused) return rpcError(call, refused.code, refused.message);
+        const workspace = ctx.windowOf(connectionId).workspace;
+        // A window opening another folder starts on that folder's profile and chat, never on one
+        // recorded in the launch folder.
+        if (unbound && workspace !== undefined && workspace !== ctx.launchWorkspace)
+          await startIn(ctx, connectionId, workspace);
       }
       const current = ctx.windowOf(connectionId).session;
       await refreshRunningWindow(current);
@@ -428,11 +442,11 @@ export async function handleProfileLifecycleRequest(
       if ("error" in entry) return rpcError(call, entry.error.code, entry.error.message);
       // Opening the profile in use stays in its session. Another returns to the session last open in
       // it while this runtime runs, else resumes the one it worked in last, else starts one.
-      const profileId = entry.profile.definition.id;
-      const sessionId =
-        ctx.sessionOfProfile(profileId)?.identity.sessionId ??
-        (await ctx.journal.latestSessionOf(historyScope(stateDirectory), profileId)) ??
-        randomUUID();
+      const sessionId = await sessionToResume(
+        ctx,
+        windowFolder(ctx, connectionId),
+        entry.profile.definition.id,
+      );
       return enterSession(ctx, rpcRequest, entry.profile, sessionId);
     }
     case "client.session.create": {
@@ -445,6 +459,12 @@ export async function handleProfileLifecycleRequest(
       const params = objectParamsWithOptional(call.params, ["sessionId"], ["whileIdle"]);
       if (!params || !identifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid session identity");
+      const elsewhere = await folderElsewhere(
+        ctx,
+        windowFolder(ctx, connectionId),
+        params["sessionId"],
+      );
+      if (elsewhere !== undefined) return rpcError(call, -32004, chatElsewhere(elsewhere));
       const home = await homeOfSession(ctx, params["sessionId"]);
       const entry = idleProfileEntry(ctx, { ...params, profileId: home });
       if ("error" in entry)
@@ -489,6 +509,50 @@ function idleProfileEntry(
   return { profile: entry };
 }
 
+function windowFolder(ctx: RuntimeContext, connectionId: string): WorkspaceContext {
+  return ctx.windowOf(connectionId).workspace ?? ctx.launchWorkspace;
+}
+
+/**
+ * Puts a window just bound to `workspace` on the folder's remembered profile (the launch window's when
+ * that is missing or unavailable) and on the chat it resumes there.
+ */
+async function startIn(
+  ctx: RuntimeContext,
+  connectionId: string,
+  workspace: WorkspaceContext,
+): Promise<void> {
+  const remembered = selectionOf(ctx, workspace).read();
+  const named = remembered === undefined ? undefined : ctx.profileCatalog.loadProfile(remembered);
+  const profile =
+    named?.status === "available" ? named.definition : ctx.windowOf(connectionId).session.profile;
+  await moveWindow(ctx, connectionId, profile, await sessionToResume(ctx, workspace, profile.id));
+}
+
+/** Moves only this window to `sessionId`, homed on `profile`, recording the window's folder on it. */
+async function moveWindow(
+  ctx: RuntimeContext,
+  connectionId: string,
+  profile: AvailableProfile["definition"],
+  sessionId: string,
+): Promise<SessionContext> {
+  const identity = sessionIdentity(ctx.stateDirectory, sessionId);
+  await ctx.loadSessionRecovery(identity);
+  const session = ctx.sessions.get(sessionId) ?? (await restoredSession(ctx, profile, identity));
+  await recordSessionCwd(ctx, session, false, windowFolder(ctx, connectionId).directory);
+  // Re-inserted last, so `sessionOfProfile` finds the session most recently open in a profile.
+  ctx.sessions.delete(sessionId);
+  ctx.rememberSession(session);
+  // Only this window moves; in-flight submissions retain their session through persistence and
+  // publication.
+  ctx.enterWindow(connectionId, session);
+  prewarmSession(ctx, session);
+  await ctx.refreshAssistantWindow(session);
+  // Plugin hosts follow the open sessions: this one gets its own, one no longer open retires.
+  await ctx.reconcileSessionHosts();
+  return session;
+}
+
 /** Makes `sessionId`, homed on `entry`'s profile, the selected session and answers with its snapshot. */
 async function enterSession(
   ctx: RuntimeContext,
@@ -496,26 +560,16 @@ async function enterSession(
   entry: AvailableProfile,
   sessionId: string,
 ): Promise<Uint8Array> {
-  const { profileCatalog, views, providers, stateDirectory } = ctx;
-  ctx.profileSelection.remember(entry.definition.id);
+  const { profileCatalog, views, providers } = ctx;
+  const workspace = windowFolder(ctx, connectionId);
+  // The folder remembers the profile; a window opened later there starts where this one went, and
+  // in the launch folder so does the next launch.
+  selectionOf(ctx, workspace).remember(entry.definition.id);
   ctx.onboarding = undefined;
   ctx.skillSettingsGeneration++;
   profileCatalog.openDraft(connectionId, entry.definition.id);
-  const identity = sessionIdentity(stateDirectory, sessionId);
-  await ctx.loadSessionRecovery(identity);
-  const session =
-    ctx.sessions.get(sessionId) ?? (await restoredSession(ctx, entry.definition, identity));
-  // Re-inserted last, so `sessionOfProfile` finds the session most recently open in a profile.
-  ctx.sessions.delete(sessionId);
-  ctx.rememberSession(session);
-  // Only this window moves; in-flight submissions retain their session through persistence and
-  // publication. A window opened later starts where this one went, as does the next launch.
-  ctx.enterWindow(connectionId, session);
-  ctx.seed = session;
-  prewarmSession(ctx, session);
-  await ctx.refreshAssistantWindow(session);
-  // Plugin hosts follow the open sessions: this one gets its own, one no longer open retires.
-  await ctx.reconcileSessionHosts();
+  const session = await moveWindow(ctx, connectionId, entry.definition, sessionId);
+  if (workspace === ctx.launchWorkspace) ctx.seed = session;
   const outgoing = response(
     call,
     ctx.snapshotFor(

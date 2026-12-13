@@ -34,10 +34,10 @@ import type { RuntimeCommandApprovalOptions } from "../../sessions/command-execu
 import type { TrustedClientSubmitContext } from "../../sessions/client-submit.ts";
 import type { ManagedFileOwnerPort } from "../../tools/managed-files/types.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
-import { initialSession, appendEvent, historyScope, sessionIdentity } from "./session-state.ts";
+import { initialSession, appendEvent, sessionIdentity } from "./session-state.ts";
 import { assertChildProviderBinding, providerBindingFor, rolesOf } from "./provider-binding.ts";
 import { controlValue } from "./rpc-frames.ts";
-import { restoredSession } from "./session-home.ts";
+import { latestSessionIn, recordSessionCwd, restoredSession } from "./session-home.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
 import { ownersOfAdmitted, type FolderOwners } from "./folder-owners.ts";
@@ -48,15 +48,13 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     throw new Error("selected private profile is unavailable");
   if (ctx.rememberedProfileId !== ctx.startupProfileId)
     ctx.profileSelection.remember(ctx.startupProfileId);
-  // The runtime resumes the session its remembered profile worked in last.
+  // The runtime resumes the session its remembered profile worked in last in the launch folder.
   const startupId =
-    (await ctx.journal.latestSessionOf(
-      historyScope(ctx.stateDirectory),
-      selectedEntry.definition.id,
-    )) ?? randomUUID();
+    (await latestSessionIn(ctx, ctx.launchWorkspace, selectedEntry.definition.id)) ?? randomUUID();
   const startupIdentity = sessionIdentity(ctx.stateDirectory, startupId);
   await ctx.loadSessionRecovery(startupIdentity);
   ctx.seed = await restoredSession(ctx, selectedEntry.definition, startupIdentity);
+  await recordSessionCwd(ctx, ctx.seed, false, ctx.launchWorkspace.directory);
   const historyPages = new SessionHistoryPages();
   ctx.historyPages = historyPages;
   ctx.historySelectionGeneration = 0;

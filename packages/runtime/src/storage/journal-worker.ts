@@ -111,6 +111,7 @@ async function startWorker(databasePath: string): Promise<void> {
                   message.position?.sequenceCut ?? null,
                 ),
                 message.position,
+                message.folder,
               ),
             );
             break;
@@ -350,7 +351,8 @@ async function startWorker(databasePath: string): Promise<void> {
             value = null;
             break;
           case "session-home-latest":
-            value = latestSessionOf(database, message.scope, message.profileId) ?? null;
+            value =
+              latestSessionOf(database, message.scope, message.profileId, message.folder) ?? null;
             break;
           case "session-search-sessions":
             value = sqliteSessionSource(database, message.scope, message.profileId).sessions(

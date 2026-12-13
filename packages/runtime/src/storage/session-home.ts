@@ -64,10 +64,23 @@ const PROFILE_SESSIONS = `(
   UNION SELECT ?
 )`;
 
-/** The newest admission any session of `profileId` has, as `[runtime, history, profile, profile, runtime, history]`. */
+/** A folder a lookup is limited to; `unrecorded` also admits sessions that recorded no folder. */
+export interface SessionFolder {
+  readonly directory: string;
+  readonly unrecorded: boolean;
+}
+
+/** Whether row `h`'s session is in the folder, as `[directory, directory, unrecorded]`; a null directory admits all. */
+const IN_FOLDER = `(? IS NULL OR json_extract(h.state_json, '$.cwd') = ?
+  OR (? = 1 AND json_extract(h.state_json, '$.cwd') IS NULL))`;
+
+/** The newest admission any session of `profileId` in the folder has, as `[runtime, history, profile, profile, runtime, history, ...folder]`. */
 const LATEST_ADMISSION = `SELECT s.session_id, s.admission_sequence FROM ${PROFILE_SESSIONS} c
   JOIN journal_submissions s
     ON s.runtime_id = ? AND s.history_id = ? AND s.session_id = c.session_id
+  LEFT JOIN session_home_v2 h
+    ON h.runtime_id = s.runtime_id AND h.history_id = s.history_id AND h.session_id = c.session_id
+  WHERE ${IN_FOLDER}
   ORDER BY length(s.admission_sequence) DESC, s.admission_sequence DESC LIMIT 1`;
 
 /**
@@ -79,7 +92,20 @@ export function latestSessionOf(
   database: DatabaseSync,
   scope: { readonly runtimeId: string; readonly historyId: string },
   profileId: string,
+  folder: SessionFolder | null = null,
 ): string | undefined {
+  if (
+    folder !== null &&
+    (typeof folder.directory !== "string" ||
+      !folder.directory ||
+      typeof folder.unrecorded !== "boolean")
+  )
+    throw new TypeError("invalid session folder");
+  const inFolder = [
+    folder?.directory ?? null,
+    folder?.directory ?? null,
+    Number(folder?.unrecorded ?? false),
+  ];
   const args = [
     scope.runtimeId,
     scope.historyId,
@@ -87,6 +113,7 @@ export function latestSessionOf(
     profileId,
     scope.runtimeId,
     scope.historyId,
+    ...inFolder,
   ];
   const latest = database.prepare(LATEST_ADMISSION).get(...args) as
     | { readonly session_id: string; readonly admission_sequence: string }
@@ -102,9 +129,10 @@ export function latestSessionOf(
            >= (length(?), ?)
          AND NOT EXISTS (SELECT 1 FROM journal_submissions s WHERE s.runtime_id = h.runtime_id
            AND s.history_id = h.history_id AND s.session_id = h.session_id)
+         AND ${IN_FOLDER}
        ORDER BY h.created_at DESC, h.rowid DESC LIMIT 1`,
     )
-    .get(scope.runtimeId, scope.historyId, profileId, sequence, sequence) as
+    .get(scope.runtimeId, scope.historyId, profileId, sequence, sequence, ...inFolder) as
     | { readonly session_id: string }
     | undefined;
   return touched?.session_id ?? latest?.session_id;
@@ -147,6 +175,9 @@ export function writeSessionState(
       homeProfileId,
       identity.runtimeId,
       identity.historyId,
+      null,
+      null,
+      0,
     ) as { readonly admission_sequence: string } | undefined;
   const stamped = JSON.stringify({
     ...(JSON.parse(stateJson) as object),

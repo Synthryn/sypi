@@ -14,7 +14,7 @@ import { restrictGrants } from "../unattended-grants.ts";
 import type { RuntimeContext } from "./context.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import { digest } from "./rpc-frames.ts";
-import type { WorkspaceContext } from "./workspace-context.ts";
+import { folderIdentity, workspaceContext, type WorkspaceContext } from "./workspace-context.ts";
 
 /** What runs, approvals and grants in one folder work with; built on the folder's first request. */
 export interface FolderOwners {
@@ -79,6 +79,28 @@ export function ownersOfAdmitted(
     ctx.folderOwners.get(identity) ??
     Promise.reject(new Error("this run's folder is not open in this runtime"))
   );
+}
+
+/**
+ * The owners a queued run resumes with: those of the folder it was admitted in, opened again after a
+ * restart, or undefined once that folder was moved, removed or relinked. A run admitted before
+ * folders were recorded resumes in the launch folder.
+ */
+export function ownersToResume(
+  ctx: RuntimeContext,
+  frozen: { readonly execution?: unknown } | undefined,
+): Promise<FolderOwners> | undefined {
+  const execution = frozen?.execution as FrozenFileSelection | undefined;
+  const identity = execution?.workspaceIdentity;
+  if (!execution || !identity || identity === ctx.launchWorkspace.identity)
+    return ownersOf(ctx, ctx.launchWorkspace);
+  if (folderIdentity(execution.workspaceRoot) !== identity) return undefined;
+  let workspace = ctx.workspaces.get(identity);
+  if (workspace === undefined) {
+    workspace = workspaceContext(execution.workspaceRoot, identity);
+    ctx.workspaces.set(identity, workspace);
+  }
+  return ownersOf(ctx, workspace);
 }
 
 /**

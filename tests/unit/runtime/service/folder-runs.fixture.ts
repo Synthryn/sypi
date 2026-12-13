@@ -57,8 +57,15 @@ export interface Fixture {
   /** The next command approval any window heard, left for the test to answer. */
   commandAsked: () => Promise<ControlObject>;
   window: (clientInstanceId: string, workspace: string) => Promise<Window>;
-  /** Closes every window and the runtime, then starts it again in `launch` with `commandGrants`. */
-  restart: (launch: string, commandGrants?: RuntimeCommandGrant[]) => Promise<void>;
+  /**
+   * Closes every window and the runtime, runs `whileStopped` on the stopped runtime's state
+   * directory, then starts it again in `launch` with `commandGrants`.
+   */
+  restart: (
+    launch: string,
+    commandGrants?: RuntimeCommandGrant[],
+    whileStopped?: (stateDirectory: string) => void,
+  ) => Promise<void>;
 }
 
 // Every message asks to read the path it names after "read:", to create the file it names after
@@ -225,8 +232,9 @@ export async function withFolders(
       connections = [];
       await application.close();
     };
-    const restart = async (launch: string, grants?: RuntimeCommandGrant[]) => {
+    const restart: Fixture["restart"] = async (launch, grants, whileStopped) => {
       await stop();
+      whileStopped?.(stateDirectory);
       application = await start(launch, grants);
     };
     let serial = 0;

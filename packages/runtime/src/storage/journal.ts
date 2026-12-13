@@ -2,6 +2,7 @@ import type { ConversationFork, ConversationForkInput, linkHandoff } from "./con
 import type { ConversationImport, ConversationImportInput, PackSource } from "./session-pack.ts";
 import type { SessionForkLink as ForkLink } from "../../../protocol/src/session-fork.ts";
 import type { HistoryPosition, HistoryRead } from "../sessions/history-page.ts";
+import type { SessionFolder } from "./session-home.ts";
 import {
   catalogSequence,
   parseSessionMetadata,
@@ -260,10 +261,11 @@ export interface PrivateJournal extends QueueJournal {
     homeProfileId: string,
     stateJson: string,
   ): Promise<void>;
-  /** The session of `profileId` that admitted work most recently. */
+  /** The session of `profileId` that admitted work most recently, among those `folder` admits. */
   latestSessionOf(
     scope: { readonly runtimeId: string; readonly historyId: string },
     profileId: string,
+    folder?: SessionFolder,
   ): Promise<string | undefined>;
   /** Searches the newest sessions of `profileId`; see `searchSessions`. */
   searchSessions(
@@ -292,10 +294,15 @@ export interface PrivateJournal extends QueueJournal {
   ): Promise<RecordedSessionSummary | undefined>;
   discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
   pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
+  /**
+   * `folder` lists only sessions recorded in that folder, plus those that recorded none, which any
+   * folder may still take up.
+   */
   pageSessionCatalog(
     scope: JournalSessionDiscoveryScope,
     query: SessionCatalogQuery,
     cursor?: string,
+    folder?: string | null,
   ): Promise<SessionCatalogPage>;
   getSessionMetadata(
     scope: JournalSessionDiscoveryScope,
@@ -587,9 +594,13 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
       (await request<string | null>({ type: "session-state-read", identity })) ?? undefined,
     writeSessionState: (identity, homeProfileId, stateJson) =>
       request({ type: "session-state-write", identity, homeProfileId, stateJson }),
-    latestSessionOf: async (scope, profileId) =>
-      (await request<string | null>({ type: "session-home-latest", scope, profileId })) ??
-      undefined,
+    latestSessionOf: async (scope, profileId, folder) =>
+      (await request<string | null>({
+        type: "session-home-latest",
+        scope,
+        profileId,
+        folder: folder ?? null,
+      })) ?? undefined,
     searchSessions: (scope, profileId, search, mask) =>
       searchSessions(
         {
