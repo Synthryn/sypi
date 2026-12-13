@@ -419,6 +419,12 @@ export async function fixture({ isolation = true } = {}) {
     rpc,
     send,
     workspaceDirectory,
+    /** Connects another window to the runtime; the caller closes it. */
+    connect: () =>
+      connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+      }),
     setChildCommand: (name: string) => {
       childCommand = name;
     },

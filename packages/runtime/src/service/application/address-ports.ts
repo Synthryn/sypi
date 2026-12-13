@@ -128,14 +128,22 @@ export function mcpAddressPort(ctx: RuntimeContext): McpPort {
   // One run's reads reuse a server's listing instead of paging the whole list again; a run holds
   // at most MAX_LISTINGS servers' listings, and any stale or missing entry is listed afresh.
   const listings = new WeakMap<AddressRun, Map<string, Listing>>();
+  // The run's folder's connections; a run admitted before folders were recorded ran in the launch one.
+  const connectionsOf = (run: AddressRun) =>
+    ctx.folderMcp.get(run.workspaceIdentity ?? ctx.launchWorkspace.identity);
+  const mcpOf = (run: AddressRun) => {
+    const connections = connectionsOf(run);
+    if (connections === undefined) throw new Error("this run's folder is not open in this runtime");
+    return connections;
+  };
   const resourceEntries = async (run: AddressRun, serverId: string): Promise<Listing> => {
     const found: McpContextEntry[] = [];
-    let page = await ctx.mcpConnections.pageContexts(run.profileId, serverId);
+    let page = await mcpOf(run).pageContexts(run.profileId, serverId);
     for (let pages = 1; ; pages++) {
       found.push(...page.entries.filter((entry) => entry.family === "resources"));
       if (page.nextCursor === undefined) break;
       if (pages >= MAX_PAGES) return remember(run, serverId, { entries: found, truncated: true });
-      page = await ctx.mcpConnections.pageContexts(run.profileId, serverId, page.nextCursor);
+      page = await mcpOf(run).pageContexts(run.profileId, serverId, page.nextCursor);
     }
     return remember(run, serverId, { entries: found, truncated: false });
   };
@@ -158,7 +166,7 @@ export function mcpAddressPort(ctx: RuntimeContext): McpPort {
         const listed = held ?? (await resourceEntries(run, serverId));
         const entry = listed.entries.find((candidate) => candidate.target === uri);
         if (entry !== undefined)
-          return ctx.mcpConnections.selectContext(run.profileId, serverId, entry.reference);
+          return mcpOf(run).selectContext(run.profileId, serverId, entry.reference);
         if (held === undefined)
           return {
             status: "unavailable",
@@ -198,7 +206,7 @@ export function mcpAddressPort(ctx: RuntimeContext): McpPort {
     };
   return {
     servers: (run) =>
-      Object.keys(ctx.mcpConnections.references(run.profileId))
+      Object.keys(connectionsOf(run)?.references(run.profileId) ?? {})
         .filter((name) => name.startsWith("mcp:"))
         .map((name) => name.slice(4)),
     async resources(run, serverId) {

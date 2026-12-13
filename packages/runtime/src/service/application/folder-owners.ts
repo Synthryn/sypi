@@ -7,6 +7,7 @@ import {
 } from "../../sessions/command-execution.ts";
 import type { RuntimeFileExecutionOwner } from "../../sessions/file-execution.ts";
 import type { FrozenFileSelection } from "../../sessions/file-execution-context.ts";
+import type { McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
 import { resolveAddedRoots } from "../../tools/added-roots.ts";
 import type { GrantEnforcement, GrantService } from "../grants.ts";
 import { restrictGrants } from "../unattended-grants.ts";
@@ -27,6 +28,7 @@ export interface FolderOwners {
   readonly directories: RuntimeContext["workspaceDirectories"];
   /** The physical roots added to the folder, as every session there sees them now. */
   addedRoots(): Promise<readonly string[]>;
+  readonly mcp: McpConnectionRuntime;
 }
 
 /** The grants a run in the folder works under; a pre-approved unattended run sees only `listed`. */
@@ -214,5 +216,5 @@ async function buildOwners(
   const directories = openWorkspaceDirectories(ctx.stateDirectory, workspace.directory);
   const addedRoots = addedRootsIn(ctx, workspace.directory, directories);
   const partial = { workspace, legacyProfileId, grants, commands, directories, addedRoots };
-  return { ...partial, files: ctx.fileOwnerFor(partial) };
+  return { ...partial, files: ctx.fileOwnerFor(partial), mcp: ctx.mcpFor(partial) };
 }

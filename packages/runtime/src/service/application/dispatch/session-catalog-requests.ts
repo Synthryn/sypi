@@ -188,7 +188,7 @@ export async function handleSessionCatalogRequest(
       if (typeof wanted === "string") return response(call, { ok: false, reason: wanted });
       if (wanted !== current) {
         folder.directories.write(wanted);
-        ctx.mcpConnections.rootsChanged();
+        folder.mcp.rootsChanged();
       }
       return response(call, {
         ok: true,

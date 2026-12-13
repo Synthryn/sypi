@@ -136,6 +136,8 @@ export async function httpRevisionFixture(version, options = {}) {
   const messages = [];
   const listeners = new Set();
   const listenerEvents = new EventEmitter();
+  const answers = new Map();
+  let streams = 0;
   const peer = revisionPeer(version, (message) => emit(message), options);
   const server = createServer(async (request, response) => {
     if (version === "2026-07-28" && request.method !== "POST") {
@@ -144,6 +146,10 @@ export async function httpRevisionFixture(version, options = {}) {
     }
     if (request.method === "GET" && version === "2024-11-05") {
       stream = response;
+      streams += 1;
+      response.on("close", () => {
+        streams -= 1;
+      });
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.write("event: endpoint\ndata: /messages?session=fixture\n\n");
       return;
@@ -226,7 +232,11 @@ export async function httpRevisionFixture(version, options = {}) {
       peer(message);
       return;
     }
-    if (version === "2024-11-05") {
+    if (message.method === undefined && answers.has(message.id)) {
+      answers.get(message.id)(message);
+      answers.delete(message.id);
+      response.writeHead(202).end();
+    } else if (version === "2024-11-05") {
       emit = (value) => stream.write(`event: message\ndata: ${JSON.stringify(value)}\n\n`);
       peer(message);
       response.writeHead(202).end();
@@ -255,6 +265,10 @@ export async function httpRevisionFixture(version, options = {}) {
   return {
     endpoint: `http://127.0.0.1:${server.address().port}/mcp`,
     messages,
+    /** Open 2024-11-05 event streams, which `listeners` does not count. */
+    get streams() {
+      return streams;
+    },
     get listeners() {
       return listeners.size;
     },
@@ -268,6 +282,15 @@ export async function httpRevisionFixture(version, options = {}) {
         };
         listenerEvents.on("change", changed);
       });
+    },
+    /** Asks the client `method` over the 2024-11-05 event stream and resolves with its answer. */
+    request(method, params = {}) {
+      const id = `fixture-${answers.size + messages.length}`;
+      const answered = new Promise((resolve) => answers.set(id, resolve));
+      stream.write(
+        `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n\n`,
+      );
+      return answered;
     },
     notify(method, params = {}) {
       for (const listener of listeners) {

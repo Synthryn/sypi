@@ -28,6 +28,7 @@ import {
 } from "../rpc-frames.ts";
 import { initialSession, appendEvent } from "../session-state.ts";
 import type { RuntimeContext } from "../context.ts";
+import { ownersOf } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleMcpContextRequest(
@@ -37,7 +38,6 @@ export async function handleMcpContextRequest(
   const { call, connectionId, sendFrame } = rpcRequest;
   const {
     profileCatalog,
-    mcpConnections,
     mcpContextOperations,
     stateDirectory,
     grantService,
@@ -63,7 +63,9 @@ export async function handleMcpContextRequest(
       return response(
         call,
         controlValue(
-          await mcpConnections.pageContexts(
+          await (
+            await ownersOf(ctx, workspace)
+          ).mcp.pageContexts(
             params["profileId"],
             params["serverId"],
             typeof params["cursor"] === "string" ? params["cursor"] : undefined,
@@ -145,6 +147,7 @@ export async function handleMcpContextRequest(
           reason: "context-operation-capacity",
         });
       let selected: SelectedMcpContext;
+      const mcpConnections = (await ownersOf(ctx, workspace)).mcp;
       try {
         selected = request.reference.startsWith("command:")
           ? await mcpConnections.selectPromptCommand(

@@ -11,6 +11,7 @@ import type { OwnedSession } from "../../commands/process-runner.ts";
 import { randomUUID } from "node:crypto";
 import { initialSession, appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { approveCommandsIn, type FolderOwners } from "./folder-owners.ts";
 
 export function installMcpConnections(ctx: RuntimeContext): void {
   const mcpAdmission = new RuntimeSubmissionAdmission({
@@ -25,12 +26,43 @@ export function installMcpConnections(ctx: RuntimeContext): void {
   ctx.mcpOAuth = mcpOAuth;
   ctx.mcpBudget = DEFAULT_MCP_BUDGET;
   ctx.mcpClient = DEFAULT_MCP_CLIENT_POLICY;
+  ctx.folderMcp = new Map();
+  ctx.mcpFor = (folder) => mcpConnectionsIn(ctx, folder);
+  ctx.mcpConnections = mcpConnectionsIn(ctx, {
+    workspace: ctx.launchWorkspace,
+    grants: ctx.grantService,
+    commands: ctx.commandExecution,
+    addedRoots: ctx.addedRoots,
+  });
+}
+
+/** Reconciles every built folder's MCP connections with what is configured now. */
+export async function reconcileMcp(ctx: RuntimeContext): Promise<void> {
+  await Promise.all([...ctx.folderMcp.values()].map((mcp) => mcp.reconcile()));
+}
+
+/**
+ * The folder's MCP connections: its servers, started in the folder under its grants, told the
+ * folder and its added directories as roots. Credentials and OAuth are shared by every folder.
+ */
+export function mcpConnectionsIn(
+  ctx: RuntimeContext,
+  folder: Pick<FolderOwners, "workspace" | "grants" | "commands" | "addedRoots">,
+): McpConnectionRuntime {
+  const { mcpAdmission, mcpCredentials } = ctx;
+  const { workspace } = folder;
+  // The launch folder's questions go to any window; another folder's to its own windows.
+  const windows = () =>
+    [...ctx.windows.values()].filter(
+      (window) =>
+        workspace === ctx.launchWorkspace || window.workspace?.identity === workspace.identity,
+    );
   const clientServices: McpClientServices = {
     policy: () => ctx.mcpClient,
-    folders: async () => [ctx.workspaceDirectory, ...(await ctx.addedRoots())],
-    // MCP connections belong to the runtime, so a question appears in the session entered last.
+    folders: async () => [workspace.directory, ...(await folder.addedRoots())],
+    // A question appears in the session entered last.
     dialog: (serverId, spec, signal) => {
-      const asked = [...ctx.windows.values()].reduce(
+      const asked = windows().reduce(
         (latest, window) => (window.generation > latest.generation ? window : latest),
         { session: ctx.seed, generation: -1 },
       ).session;
@@ -54,14 +86,13 @@ export function installMcpConnections(ctx: RuntimeContext): void {
       debounceMs: ctx.mcpClient.notificationDebounceMs,
     }),
     client: (profileId, server) => createMcpClientHandlers(profileId, server, clientServices),
-    workspaceIdentity: ctx.workspaceIdentity,
+    workspaceIdentity: workspace.identity,
     credential: (profileId, server) => mcpCredentials.read(profileId, server),
     settings: (profileId) => {
-      if (!ctx.launchWorkspace.identityIsCurrent())
-        throw new Error("runtime workspace identity changed");
+      if (!workspace.identityIsCurrent()) throw new Error("runtime workspace identity changed");
       return resolveEffectiveMcpSettings(
         ctx.mcpSettingsStore.read(),
-        ctx.workspaceIdentity,
+        workspace.identity,
         profileId,
       );
     },
@@ -84,7 +115,7 @@ export function installMcpConnections(ctx: RuntimeContext): void {
       const admitted = {
         admission: result.admission,
         execution,
-        grantAuthority: await ctx.grantService.enforcement.capture(profileId),
+        grantAuthority: await folder.grants.enforcement.capture(profileId),
       };
       const conversation = { ...scope, profileId };
       await ctx.journal.conversation.appendRecord({
@@ -109,7 +140,10 @@ export function installMcpConnections(ctx: RuntimeContext): void {
       ctx.mcpCommandOperations.set(execution.runId, {
         session: control,
         sessionId: (
-          [...ctx.shownSessions()].find((shown) => shown.profile.id === profileId) ?? ctx.seed
+          (workspace === ctx.launchWorkspace
+            ? [...ctx.shownSessions()]
+            : windows().map((window) => window.session)
+          ).find((shown) => shown.profile.id === profileId) ?? ctx.seed
         ).identity.sessionId,
         execution,
         submissionId: scope.submissionId,
@@ -130,13 +164,13 @@ export function installMcpConnections(ctx: RuntimeContext): void {
         resolveSession = resolveReady;
         rejectSession = rejectReady;
       });
-      const executor = ctx.commandExecution.createTurnExecutor({
+      const executor = folder.commands.createTurnExecutor({
         admitted,
         journal: ctx.journal,
         approval: ctx.commandApprovalOptionsFor(profileId),
-        grants: ctx.grantService.enforcement,
+        grants: folder.grants.enforcement,
         ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
-        requestUserApproval: ctx.requestCommandApproval,
+        requestUserApproval: approveCommandsIn(ctx, folder),
         isCurrentOperation: () => !signal.aborted && isCurrent(),
         session: {
           maxPendingStdinBytes: 1024 * 1024,
@@ -185,5 +219,6 @@ export function installMcpConnections(ctx: RuntimeContext): void {
       }
     },
   });
-  ctx.mcpConnections = mcpConnections;
+  ctx.folderMcp.set(workspace.identity, mcpConnections);
+  return mcpConnections;
 }

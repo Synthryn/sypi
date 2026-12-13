@@ -74,6 +74,7 @@ export function addressRunFor(input: {
   /** Read when the run's instructions are described, after its tools exist. */
   readonly writeTool?: (() => boolean) | undefined;
   readonly consent?: AddressConsent | undefined;
+  readonly workspaceIdentity?: string | null | undefined;
 }): AddressRun {
   const { journal, scope, originals } = input;
   const effects = async () =>
@@ -91,6 +92,7 @@ export function addressRunFor(input: {
     runId: input.child?.child.execution.runId ?? input.execution.runId,
     ...(input.child ? { parentRunId: input.child.parent.execution.runId } : {}),
     profileId: input.execution.profileId,
+    ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
     scope,
     profile: input.profile,
     configRevision: input.execution.configRevision,

@@ -12,6 +12,8 @@ import {
   objectParams,
 } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
+import { ownersOf } from "../folder-owners.ts";
+import { reconcileMcp } from "../mcp-connections.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleMcpRequest(
@@ -24,12 +26,11 @@ export async function handleMcpRequest(
     mcpConnectionRequests,
     updateIdle,
     mcpSettingsStore,
-    workspaceIdentity,
     mcpOAuth,
-    mcpConnections,
     mcpCredentials,
   } = ctx;
   const workspace = ctx.workspaceOf(connectionId);
+  const workspaceIdentity = workspace.identity;
   switch (call.method) {
     case "client.mcp.connection.list":
     case "client.mcp.connection.connect":
@@ -48,6 +49,7 @@ export async function handleMcpRequest(
         return rpcError(call, -32004, "profile is unavailable");
       if (!workspace.identityIsCurrent())
         return rpcError(call, -32004, "runtime workspace identity changed");
+      const mcpConnections = (await ownersOf(ctx, workspace)).mcp;
       if (!list) {
         if (call.method === "client.mcp.connection.connect") {
           if (ctx.closing) return rpcError(call, -32004, "runtime is closing");
@@ -127,7 +129,7 @@ export async function handleMcpRequest(
           AbortSignal.timeout(15_000),
         );
       else mcpCredentials.clear(profileId, server);
-      await mcpConnections.reconcile();
+      await reconcileMcp(ctx);
       return response(call, {});
     }
     case "client.mcp.oauth.begin":
@@ -167,14 +169,14 @@ export async function handleMcpRequest(
             return response(call, await mcpOAuth.begin(profileId, remote, deadline));
           case "client.mcp.oauth.complete":
             await mcpOAuth.complete(profileId, remote, params["pasted"] as string);
-            await mcpConnections.reconcile();
+            await reconcileMcp(ctx);
             return response(call, mcpOAuth.status(profileId, remote));
           case "client.mcp.oauth.cancel":
             mcpOAuth.cancel(profileId, remote.id);
             return response(call, mcpOAuth.status(profileId, remote));
           case "client.mcp.oauth.signout":
             await mcpOAuth.signOut(profileId, remote, deadline);
-            await mcpConnections.reconcile();
+            await reconcileMcp(ctx);
             return response(call, mcpOAuth.status(profileId, remote));
           default:
             return response(call, mcpOAuth.status(profileId, remote));
@@ -225,7 +227,7 @@ export async function handleMcpRequest(
           return rpcError(call, -32602, "the server does not declare that variable");
         mcpCredentials.setEnv(profileId, server, params["name"], params["value"] as string);
       } else mcpCredentials.clearEnv(profileId, server, params["name"]);
-      await mcpConnections.reconcile();
+      await reconcileMcp(ctx);
       return response(call, {});
     }
     case "client.mcp.header.set":
@@ -269,7 +271,7 @@ export async function handleMcpRequest(
           return rpcError(call, -32602, "the server does not declare that header");
         mcpCredentials.setHeader(profileId, server, params["name"], params["value"] as string);
       } else mcpCredentials.clearHeaders(profileId, server, params["name"]);
-      await mcpConnections.reconcile();
+      await reconcileMcp(ctx);
       return response(call, {});
     }
     case "client.mcp.settings.get":
@@ -331,7 +333,7 @@ export async function handleMcpRequest(
               mcpCredentials.clearHeaders(profileId, removing.definition, name);
         }
       }
-      await mcpConnections.reconcile();
+      await reconcileMcp(ctx);
       return response(call, changed);
     }
     default:

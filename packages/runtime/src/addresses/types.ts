@@ -58,6 +58,8 @@ export interface AddressRun {
   /** The parent run when this run is a subagent; its inbox is read through `@agents/inbox`. */
   readonly parentRunId?: string;
   readonly profileId: string;
+  /** The folder the run was admitted in; absent for a run admitted before folders were recorded. */
+  readonly workspaceIdentity?: string;
   /** What a package kind needs to be called under this run's identity and configuration. */
   readonly scope: JournalScope;
   readonly profile: ProfileAdmissionSnapshot;

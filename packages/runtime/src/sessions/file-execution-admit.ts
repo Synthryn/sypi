@@ -199,6 +199,7 @@ export function executeAdmission(
             profile: admission.profile,
             policy: frozen?.policy ?? ctx.policy,
             root: frozen?.workspaceRoot ?? ctx.workspaceRoot,
+            workspaceIdentity: ctx.workspaceIdentity,
             skills: skillInstructions.skills,
             skillFiles: createSkillFiles(skillSources, (grantId) =>
               ctx.owner.isRevokedNow(grantId),

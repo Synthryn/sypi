@@ -27,6 +27,8 @@ export interface Window {
   /** What `client.runtime.open` returned to this window. */
   opened: ControlObject;
   rpc: (method: string, params?: ControlObject) => Promise<ControlObject>;
+  /** Every notification this window was sent, as JSON, in order. */
+  notices: string[];
   /** Sends `text`, with any files attached, and resolves with the run's terminal status. */
   run: (text: string, attachments?: ControlObject[]) => Promise<unknown>;
   /** Sends `text` and resolves once the runtime took it in. */
@@ -38,6 +40,8 @@ export interface Fixture {
   folders: { a: string; b: string };
   /** What each tool call returned to the model, in order. */
   results: string[];
+  /** Every request the model was sent, in order. */
+  requests: string[];
   /** The file each file approval named, by approval, in order. */
   asked: Map<string, string>;
   /**
@@ -126,7 +130,7 @@ function model(body: string, results: string[]): Response {
         content: "made\n",
       },
     });
-  const path = /read:([\w./-]+)/.exec(last)?.[1] ?? "missing";
+  const path = decodeURIComponent(/read:([%\w./-]+)/.exec(last)?.[1] ?? "missing");
   return reply({ type: "tool_use", id: `read-${results.length}`, name: "read", input: { path } });
 }
 
@@ -152,6 +156,7 @@ export async function withFolders(
       writeFileSync(join(folder, "f.txt"), `text of folder ${name}\n`);
     }
     const results: string[] = [];
+    const requests: string[] = [];
     const asked = new Map<string, string>();
     const keep: Fixture["keep"] = {};
     const pause: Fixture["model"] = { asked: 0 };
@@ -171,6 +176,7 @@ export async function withFolders(
       fetcher: async (_url: unknown, init?: RequestInit) => {
         pause.asked += 1;
         await pause.until;
+        requests.push(init?.body as string);
         return model(init?.body as string, results);
       },
     };
@@ -221,8 +227,10 @@ export async function withFolders(
       const peer = createRemoteProfilePeer(connection);
       // Each window hears every run's end in a shared session; a run waits for its own.
       const finished = new Map<unknown, (status: unknown) => void>();
+      const notices: string[] = [];
       connection.onFrame((frame) => {
         const envelope = parseRpcEnvelope(frame);
+        if (envelope.kind === "notification") notices.push(JSON.stringify(envelope.params));
         if (envelope.kind === "notification" && envelope.method === "runtime.approval.pending") {
           const approval = envelope.params as unknown as PrivateRuntimeApproval;
           // Every window hears each approval; the first to hear it answers.
@@ -261,6 +269,7 @@ export async function withFolders(
       return {
         opened,
         rpc,
+        notices,
         submit: async (text) => {
           await rpc("client.session.submit", {
             sequenceId: `${clientInstanceId}-${++serial}`,
@@ -285,7 +294,17 @@ export async function withFolders(
       };
     }
     try {
-      await run({ folders, results, asked, keep, model: pause, commandAsked, window, restart });
+      await run({
+        folders,
+        results,
+        requests,
+        asked,
+        keep,
+        model: pause,
+        commandAsked,
+        window,
+        restart,
+      });
     } finally {
       await stop();
     }

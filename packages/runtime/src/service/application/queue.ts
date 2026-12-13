@@ -198,7 +198,12 @@ export function installQueue(ctx: RuntimeContext): void {
       selectionRevision: digest(JSON.stringify(admission)),
       selectionReferences: {
         workspace: ctx.workspaceIdentity,
-        ...(ctx.selectMcpTools ? {} : ctx.mcpConnections.references(current.profile.id)),
+        // A folder with no MCP connections built yet has nothing connected to refer to.
+        ...(ctx.selectMcpTools
+          ? {}
+          : ctx.folderMcp
+              .get(ctx.workspaceOf(connectionId).identity)
+              ?.references(current.profile.id)),
         skills: String(ctx.skillSettingsGeneration),
         commandApproval: digest(JSON.stringify(ctx.commandApprovalOptionsFor(current.profile.id))),
         // A saved binding whose account was removed must not make the runtime unopenable;

@@ -63,7 +63,6 @@ export async function handleSessionRunRequest(
     prepareQueuedPlugins,
     indexQueue,
     selectMcpTools,
-    mcpConnections,
     queuePauses,
     executeQueued,
     fanout,
@@ -161,10 +160,6 @@ export async function handleSessionRunRequest(
                 submissionId: params["sequenceId"],
               })
             : undefined;
-        if (!delegation) await mcpConnections.wake(current.profile.id);
-        const trusted = delegation?.selection ?? trustedSelection(current, connectionId);
-        const approvalSettingsForRequest =
-          delegation?.approvalSettings ?? commandApprovalOptionsFor(current.profile.id);
         // Work runs in the window's folder; a package's delegated work stays in the launch folder
         // until packages are hosted per folder.
         let folder: FolderOwners;
@@ -174,6 +169,10 @@ export async function handleSessionRunRequest(
           const reason = error instanceof Error ? error.message : String(error);
           return rpcError(call, -32012, `${reason}. Request was not admitted`);
         }
+        if (!delegation) await folder.mcp.wake(current.profile.id);
+        const trusted = delegation?.selection ?? trustedSelection(current, connectionId);
+        const approvalSettingsForRequest =
+          delegation?.approvalSettings ?? commandApprovalOptionsFor(current.profile.id);
         if (!prior) {
           if (ctx.queueMode === "single-controller" && ctx.queueController !== trusted.clientId)
             return rpcError(call, -32006, "only the selected queue controller may enqueue");
@@ -285,7 +284,7 @@ export async function handleSessionRunRequest(
             indexQueue(receipt);
             const capturedMcpTools =
               selectMcpTools === undefined
-                ? mcpConnections.select(admitted.execution, receipt.enqueue.references)
+                ? folder.mcp.select(admitted.execution, receipt.enqueue.references)
                 : captureSelectedMcpTools(
                     selectMcpTools(
                       Object.freeze({

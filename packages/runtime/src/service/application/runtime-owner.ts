@@ -79,6 +79,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       directories: ctx.workspaceDirectories,
       addedRoots: ctx.addedRoots,
       files: runtime,
+      mcp: ctx.mcpConnections,
     }),
   );
   const providerPermits = new ProviderPermits(2);
@@ -465,15 +466,15 @@ function fileOwnerIn(
     workspaceIdentity: folder.workspace.identity,
     grants: folder.grants.enforcement,
     addedRoots: folder.addedRoots,
-    mcpInstructions: (profileId) =>
-      ctx.mcpClient.injectInstructions
-        ? [
-            ctx.mcpConnections.instructions(profileId),
-            ctx.mcpConnections.instructionsNotice(profileId),
-          ]
+    mcpInstructions: (profileId) => {
+      // Read when the run starts, so the folder's connections exist by then.
+      const connections = ctx.folderMcp.get(folder.workspace.identity);
+      return ctx.mcpClient.injectInstructions && connections
+        ? [connections.instructions(profileId), connections.instructionsNotice(profileId)]
             .filter((part) => part !== "")
             .join("\n\n")
-        : "",
+        : "";
+    },
     commandPolicyConfigured: ctx.options.commandPolicy !== undefined,
     generations: () => ctx.options.pluginRoute?.dispatcher.generations,
     captureCustomization: (snapshot) => {

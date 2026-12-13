@@ -505,7 +505,14 @@ export interface RuntimeContext {
   mcpAdmission: RuntimeSubmissionAdmission;
   mcpCredentials: McpCredentials;
   mcpOAuth: McpOAuth;
+  /** The launch folder's MCP connections. */
   mcpConnections: McpConnectionRuntime;
+  /** Every built folder's MCP connections, by folder identity. */
+  folderMcp: Map<string, McpConnectionRuntime>;
+  /** Builds a folder's MCP connections; the launch folder's are `mcpConnections`. */
+  mcpFor: (
+    folder: Pick<FolderOwners, "workspace" | "grants" | "commands" | "addedRoots">,
+  ) => McpConnectionRuntime;
   /** Read when a server connects; the user's MCP timeout and session settings. */
   mcpBudget: McpBudget;
   /** Read when a server connects or a run is admitted; what MCP servers may reach in the client. */

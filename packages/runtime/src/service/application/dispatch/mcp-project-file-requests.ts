@@ -6,12 +6,14 @@ import {
 } from "../../../mcp/settings.ts";
 import { identifier, objectParams, response, rpcError } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
+import { ownersOf } from "../folder-owners.ts";
+import type { WorkspaceContext } from "../workspace-context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
-function read(ctx: RuntimeContext, profileId: string) {
+function read(ctx: RuntimeContext, workspace: WorkspaceContext, profileId: string) {
   const settings = resolveEffectiveMcpSettings(
     ctx.mcpSettingsStore.read(),
-    ctx.workspaceIdentity,
+    workspace.identity,
     profileId,
   );
   const saved: Record<string, McpServerSetting> = Object.create(null);
@@ -20,14 +22,19 @@ function read(ctx: RuntimeContext, profileId: string) {
     if (entry.source === "project") saved[id] = entry.definition;
     else taken.add(id);
   }
-  return readMcpProjectFile(ctx.workspaceDirectory, saved, taken);
+  return readMcpProjectFile(workspace.directory, saved, taken);
 }
 
 /** Saves one reviewed candidate as a disabled project server; nothing from the file runs. */
-function save(ctx: RuntimeContext, profileId: string, definition: McpServerSetting): void {
+function save(
+  ctx: RuntimeContext,
+  workspace: WorkspaceContext,
+  profileId: string,
+  definition: McpServerSetting,
+): void {
   const target: McpSettingsTarget = {
     scope: "project",
-    workspaceIdentity: ctx.workspaceIdentity,
+    workspaceIdentity: workspace.identity,
     profileId,
   };
   const outcome = ctx.mcpSettingsStore.set(
@@ -61,7 +68,8 @@ export async function handleMcpProjectFileRequest(
     (approve && (typeof params["id"] !== "string" || typeof params["digest"] !== "string"))
   )
     return rpcError(call, -32602, "invalid MCP project file parameters");
-  if (!ctx.workspaceOf(connectionId).identityIsCurrent())
+  const workspace = ctx.workspaceOf(connectionId);
+  if (!workspace.identityIsCurrent())
     return rpcError(call, -32004, "runtime workspace identity changed");
   const profileId = params["profileId"];
   if (ctx.profileCatalog.loadProfile(profileId)?.status !== "available")
@@ -72,7 +80,8 @@ export async function handleMcpProjectFileRequest(
     return response(call, { mode, file: MCP_PROJECT_FILE, present: false, candidates: [] });
   }
   try {
-    let result = read(ctx, profileId);
+    const { mcp } = await ownersOf(ctx, workspace);
+    let result = read(ctx, workspace, profileId);
     if (approve) {
       const entry = result.entries.find(
         ({ candidate }) => candidate.id === params["id"] && candidate.digest === params["digest"],
@@ -83,20 +92,20 @@ export async function handleMcpProjectFileRequest(
           -32602,
           "the file no longer lists that exact server; review it again",
         );
-      save(ctx, profileId, entry.definition);
-      await ctx.mcpConnections.reconcile();
+      save(ctx, workspace, profileId, entry.definition);
+      await mcp.reconcile();
       return response(call, { approved: entry.candidate.id });
     }
     let saved = false;
     if (mode === "on") {
       for (const { candidate, definition } of result.entries)
         if (candidate.state === "pending" && definition) {
-          save(ctx, profileId, definition);
+          save(ctx, workspace, profileId, definition);
           saved = true;
         }
       if (saved) {
-        await ctx.mcpConnections.reconcile();
-        result = read(ctx, profileId);
+        await mcp.reconcile();
+        result = read(ctx, workspace, profileId);
       }
     }
     return response(call, {
