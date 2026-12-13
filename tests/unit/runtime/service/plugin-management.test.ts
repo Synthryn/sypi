@@ -154,6 +154,24 @@ it("a restart that recommits the same packages keeps a pending review approvable
   });
 }, 30000);
 
+it("an in-place update of another package voids a pending review", async () => {
+  await managedFixture(async ({ management, replacement }) => {
+    const approve = async (artifact: { artifactPath: string; sha256: string }) =>
+      management.approve(
+        "user",
+        (await management.review("user", artifact.artifactPath, artifact.sha256)).reviewId,
+      );
+    await approve(replacement("other-package"));
+    const third = replacement("third-package");
+    const pending = await management.review("user", third.artifactPath, third.sha256);
+    // Same origin and id, new content: the reviewed graph is no longer the installed one.
+    await approve(replacement("other-package", undefined, "0.2.0"));
+    await expect(management.approve("user", pending.reviewId)).rejects.toThrow(
+      "installed graph changed; review again",
+    );
+  });
+}, 30000);
+
 it("install review approval activates once and new admissions use the new generation", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
     expect(runtime.dispatcher.discover("profile")).toEqual([]);
