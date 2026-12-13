@@ -52,6 +52,11 @@ function frames(chunk: Buffer): string[] {
   return out;
 }
 
+/** Writes `data` unless the server already ended or dropped the link: a client frame can still arrive after the close frame went out. */
+function send(socket: Duplex, data: Buffer): void {
+  if (socket.writable) socket.write(data);
+}
+
 export async function fakeGateway(interval = 60): Promise<FakeGateway> {
   const received: unknown[] = [];
   const sockets = new Set<Duplex>();
@@ -72,7 +77,7 @@ export async function fakeGateway(interval = 60): Promise<FakeGateway> {
       for (const text of frames(chunk)) {
         const sent = JSON.parse(text) as { op?: number };
         received.push(sent);
-        if (sent.op === 1 && !api.mute) socket.write(frame(JSON.stringify({ op: 11 })));
+        if (sent.op === 1 && !api.mute) send(socket, frame(JSON.stringify({ op: 11 })));
       }
     });
     // The Gateway's first frame on a new link: how often to beat.
@@ -87,14 +92,14 @@ export async function fakeGateway(interval = 60): Promise<FakeGateway> {
     received,
     connections: () => accepted,
     push: (payload) => {
-      for (const socket of sockets) socket.write(frame(JSON.stringify(payload)));
+      for (const socket of sockets) send(socket, frame(JSON.stringify(payload)));
     },
     hangUp: (code) => {
       // A close frame carries the code the Gateway ends with; without one the connection just drops.
       const end = code === undefined ? undefined : Buffer.from([0x88, 2, code >> 8, code & 255]);
       for (const socket of sockets) {
-        if (end) socket.end(end);
-        else socket.destroy();
+        if (end === undefined) socket.destroy();
+        else if (socket.writable) socket.end(end);
       }
     },
     close: () =>
