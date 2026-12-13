@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { TextArea } from "sytui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button, IconButton } from "../../../../apps/sypi/src/ui/button.tsx";
 import { ListRow } from "../../../../apps/sypi/src/ui/list.tsx";
 import { TextBox } from "../../../../apps/sypi/src/ui/text-box.tsx";
 import { mountKit } from "../ui/testing.tsx";
+import { mountFeature } from "./testing.tsx";
+import { composerFeature } from "../../../../apps/sypi/src/features/composer/index.ts";
 import { ModalSheet, standardModal } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
-import { COMPOSER_FIELD_ID } from "../../../../apps/sypi/src/ui/modals-open.ts";
 
 const sheet = (
   <ModalSheet
@@ -161,21 +161,14 @@ function DraftPage() {
   );
 }
 
-/** A composer that never had focus, under a sheet already open (as Ctrl+K opens the palette with nothing focused). */
-function ComposerPage() {
-  const [draft, setDraft] = useState("");
+/** A sheet already open over a composer that never had focus, as Ctrl+K opens the palette with nothing focused. */
+function PaletteSheet() {
   const [open, setOpen] = useState(true);
+  if (!open) return null;
   return (
-    <div className="flex flex-col">
-      <Button label="Earlier" onPress={() => undefined} />
-      <TextArea id={COMPOSER_FIELD_ID} aria-label="Composer" value={draft} onChange={setDraft} />
-      <span>{`draft:${draft}`}</span>
-      {open && (
-        <ModalSheet label="Palette" title="Palette sheet" width={50} onClose={() => setOpen(false)}>
-          <Button label="Run" onPress={() => undefined} />
-        </ModalSheet>
-      )}
-    </div>
+    <ModalSheet label="Palette" title="Palette sheet" width={50} onClose={() => setOpen(false)}>
+      <Button label="Run" onPress={() => undefined} />
+    </ModalSheet>
   );
 }
 
@@ -185,7 +178,13 @@ describe("modal sheet focus hand-back", () => {
   });
 
   it("text typed straight after closing a sheet opened with nothing focused lands in the composer", async () => {
-    const t = await mountKit(<ComposerPage />, settings, { columns: 120, rows: 30 });
+    const t = await mountFeature(composerFeature, ["composer", "sheet"], {
+      settings: { ...settings, composer: { autoFocus: false } },
+      columns: 120,
+      rows: 30,
+      before: ({ slots }) => slots.declare("sheet", () => <PaletteSheet />),
+    });
+    await t.settle();
     try {
       expect(t.view.frame()).toContain("Palette sheet");
       // No timer runs between the close and the typing, as when keys arrive under load: they must
@@ -193,7 +192,8 @@ describe("modal sheet focus hand-back", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       await t.view.user.keyboard("{Escape}hello");
       expect(t.view.frame()).not.toContain("Palette sheet");
-      expect(t.view.frame()).toContain("draft:hello");
+      await t.settle();
+      expect(t.view.frame()).toContain("hello");
     } finally {
       await t.view.unmount();
     }
