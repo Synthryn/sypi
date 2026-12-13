@@ -236,6 +236,8 @@ export interface GrantService {
   starterOffer(profileId: string, starter: Starter): Promise<StarterOffer>;
   confirmStarter(offer: StarterOffer): Promise<AuthoritySnapshot>;
   readonly enforcement: GrantEnforcement;
+  /** The same grants, fences and approvals, matched and offered for another folder. */
+  forWorkspace(workspaceId: string, legacyProfileId: string): GrantService;
 }
 
 /** Trusted adapters supply original admitted identity; clients may only select issued ids. */
@@ -331,7 +333,8 @@ export function createGrantService(options: {
       },
     };
   };
-  return {
+  const view = (workspaceId: string, legacyProfileId: string | undefined): GrantService => ({
+    forWorkspace: view,
     async starterOffer(profileId, starter) {
       const authority = await capture(profileId);
       const selectors: GrantSelector[] =
@@ -353,7 +356,7 @@ export function createGrantService(options: {
         id: randomUUID(),
         profileId,
         starter,
-        workspaceId: options.workspaceId,
+        workspaceId: workspaceId,
         incarnation: authority.incarnation,
         epoch: authority.epoch,
         selectors,
@@ -400,7 +403,7 @@ export function createGrantService(options: {
       match(profileId, snapshot, operation) {
         if (!current(profileId, snapshot)) return undefined;
         const grant = snapshot.grants.find((candidate) =>
-          matchesGrant(candidate, profileId, options.workspaceId, operation),
+          matchesGrant(candidate, profileId, workspaceId, operation),
         );
         if (!grant) return undefined;
         return makeClaim(grant.id, profileId, snapshot);
@@ -443,7 +446,7 @@ export function createGrantService(options: {
         if (claim?.current()) return claim;
         const snapshot = await capture(execution.profileId);
         const grant = snapshot.grants.find((candidate) =>
-          matchesGrant(candidate, execution.profileId, options.workspaceId, operation),
+          matchesGrant(candidate, execution.profileId, workspaceId, operation),
         );
         return grant ? makeClaim(grant.id, execution.profileId, snapshot) : undefined;
       },
@@ -462,7 +465,7 @@ export function createGrantService(options: {
       const displayed: ApprovalOffers = {
         approvalId: target.approvalId,
         profileId: target.execution.profileId,
-        workspaceId: options.workspaceId,
+        workspaceId: workspaceId,
         incarnation: authority.incarnation,
         epoch: authority.epoch,
         revision: randomUUID(),
@@ -473,7 +476,7 @@ export function createGrantService(options: {
       const receipts = new Map<string, ConsentOffer>();
       for (const selector of target.selectors) {
         for (const scope of [
-          { kind: "workspace", workspaceId: options.workspaceId },
+          { kind: "workspace", workspaceId: workspaceId },
           { kind: "all-workspaces" },
         ] as GrantScope[]) {
           if (target.persistentUnavailableReason && scope.kind === "all-workspaces") continue;
@@ -522,7 +525,7 @@ export function createGrantService(options: {
             approvalId: target.approvalId,
             consentId: randomUUID(),
             profileId: displayed.profileId,
-            workspaceId: options.workspaceId,
+            workspaceId: workspaceId,
             incarnation: authority.incarnation,
             expectedEpoch: authority.epoch,
             userOrigin: "private-local-user",
@@ -621,8 +624,8 @@ export function createGrantService(options: {
     },
     async read(profileId) {
       const authority = await capture(profileId);
-      if (options.legacyProfileId)
-        authority.legacySources = (await options.store.read(options.legacyProfileId)).legacySources;
+      if (legacyProfileId)
+        authority.legacySources = (await options.store.read(legacyProfileId)).legacySources;
       return authority;
     },
     async revoke(input: Parameters<GrantStore["revoke"]>[0]): Promise<AuthoritySnapshot> {
@@ -647,7 +650,8 @@ export function createGrantService(options: {
       options.notify("runtime.grants.changed", { profileId: input.profileId, ...authority });
       return authority;
     },
-  };
+  });
+  return view(options.workspaceId, options.legacyProfileId);
 }
 
 export const GRANT_ROUTES: Record<string, true> = {

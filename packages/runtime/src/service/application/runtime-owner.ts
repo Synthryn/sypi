@@ -39,6 +39,7 @@ import { controlValue } from "./rpc-frames.ts";
 import { restoredSession } from "./session-home.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { ownersOfAdmitted, type FolderOwners } from "./folder-owners.ts";
 
 export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   const selectedEntry = ctx.profileCatalog.loadProfile(ctx.startupProfileId);
@@ -61,63 +62,25 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.rememberSession(ctx.seed);
   await ctx.refreshAssistantWindow(ctx.seed);
   ctx.skillSettingsGeneration = 0;
-  const runtime = new RuntimeFileExecutionOwner({
-    workspaceRoot: ctx.workspaceDirectory,
-    originalsDirectory: join(ctx.stateDirectory, "originals"),
-    policy: ctx.filePolicy,
-    profiles: ctx.profileCatalog,
-    journal: ctx.journal,
-    skillSettings: ctx.skillSettingsStore,
-    workspaceIdentity: ctx.workspaceIdentity,
-    grants: ctx.grantService.enforcement,
+  ctx.fileOwnerFor = (folder) => fileOwnerIn(ctx, folder);
+  const runtime = ctx.fileOwnerFor({
+    workspace: ctx.launchWorkspace,
+    grants: ctx.grantService,
     addedRoots: ctx.addedRoots,
-    mcpInstructions: (profileId) =>
-      ctx.mcpClient.injectInstructions
-        ? [
-            ctx.mcpConnections.instructions(profileId),
-            ctx.mcpConnections.instructionsNotice(profileId),
-          ]
-            .filter((part) => part !== "")
-            .join("\n\n")
-        : "",
-    commandPolicyConfigured: ctx.options.commandPolicy !== undefined,
-    generations: () => ctx.options.pluginRoute?.dispatcher.generations,
-    captureCustomization: (snapshot) => {
-      // Roles are frozen here but bound when a child starts (validateRole): one role whose model
-      // is gone refuses that child, not every message the session sends.
-      resolveChildWork(snapshot.profile.sections.pluginConfiguration.values["hostChildWork"]);
-      const resolved = resolvePluginCustomization(
-        snapshot.profile,
-        ctx.options.pluginRoute?.dispatcher.discover(snapshot.profile.profileId) ?? [],
-      );
-      if (resolved.provider && !providerBindingFor(snapshot.profile, ctx.providers))
-        throw new TypeError("selected provider binding is unavailable; request was not admitted");
-      return resolved;
-    },
-    checkResumeBindings: async (snapshot) =>
-      providerBindingFor(snapshot.profile, ctx.providers) !== undefined,
-    ...(ctx.cliSkillSelection === undefined ? {} : { selectedSkillIds: ctx.cliSkillSelection }),
-    owner: {
-      requestRead: async (request, signal) => {
-        const approval = await ctx.requestApproval(request, "read", signal);
-        return approval ? { approvalId: approval.approvalId } : undefined;
-      },
-      requestEdit: async (request) => {
-        const approval = await ctx.requestApproval(request, "edit");
-        return approval
-          ? {
-              approvalId: approval.approvalId,
-              ...(approval.selected === undefined ? {} : { selected: approval.selected }),
-            }
-          : undefined;
-      },
-      requestWrite: (request) => ctx.requestApproval(request, request.operation),
-      isRevoked: (grantId) => ctx.revokedFileGrantIds.has(grantId),
-      isRevokedNow: (...grantIds) =>
-        grantIds.some((grantId) => ctx.revokedFileGrantIds.has(grantId)),
-    } satisfies ManagedFileOwnerPort,
   });
   ctx.runtime = runtime;
+  ctx.folderOwners.set(
+    ctx.launchWorkspace.identity,
+    Promise.resolve({
+      workspace: ctx.launchWorkspace,
+      legacyProfileId: ctx.legacyProfileId,
+      grants: ctx.grantService,
+      commands: ctx.commandExecution,
+      directories: ctx.workspaceDirectories,
+      addedRoots: ctx.addedRoots,
+      files: runtime,
+    }),
+  );
   const providerPermits = new ProviderPermits(2);
   ctx.providerPermits = providerPermits;
   ctx.providerRetry = DEFAULT_TRANSIENT_RETRY;
@@ -249,7 +212,10 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       if (!ctx.childWork.retains(parentRunId)) ctx.childFamilies.delete(parentRunId);
     },
     worktrees: childWorktrees,
+    // Worktrees are made from the launch folder, so only its children can be isolated.
     runtime,
+    isolates: async (parent) =>
+      (await ownersOfAdmitted(ctx, parent.admission.frozenSelection)).files === runtime,
     validateRole: (role) => assertChildProviderBinding(role, ctx.providers),
     journal: ctx.journal,
     publish: (snapshot) => {
@@ -481,4 +447,73 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     }
   >();
   ctx.packageDelegations = packageDelegations;
+}
+
+/** A folder's file owner: its tools are rooted in the folder and its approvals asked there. */
+function fileOwnerIn(
+  ctx: RuntimeContext,
+  folder: Pick<FolderOwners, "workspace" | "grants" | "addedRoots">,
+): RuntimeFileExecutionOwner {
+  return new RuntimeFileExecutionOwner({
+    workspaceRoot: folder.workspace.directory,
+    originalsDirectory: join(ctx.stateDirectory, "originals"),
+    policy: ctx.filePolicy,
+    profiles: ctx.profileCatalog,
+    journal: ctx.journal,
+    skillSettings: ctx.skillSettingsStore,
+    workspaceIdentity: folder.workspace.identity,
+    grants: folder.grants.enforcement,
+    addedRoots: folder.addedRoots,
+    mcpInstructions: (profileId) =>
+      ctx.mcpClient.injectInstructions
+        ? [
+            ctx.mcpConnections.instructions(profileId),
+            ctx.mcpConnections.instructionsNotice(profileId),
+          ]
+            .filter((part) => part !== "")
+            .join("\n\n")
+        : "",
+    commandPolicyConfigured: ctx.options.commandPolicy !== undefined,
+    generations: () => ctx.options.pluginRoute?.dispatcher.generations,
+    captureCustomization: (snapshot) => {
+      // Roles are frozen here but bound when a child starts (validateRole): one role whose model
+      // is gone refuses that child, not every message the session sends.
+      resolveChildWork(snapshot.profile.sections.pluginConfiguration.values["hostChildWork"]);
+      const resolved = resolvePluginCustomization(
+        snapshot.profile,
+        ctx.options.pluginRoute?.dispatcher.discover(snapshot.profile.profileId) ?? [],
+      );
+      if (resolved.provider && !providerBindingFor(snapshot.profile, ctx.providers))
+        throw new TypeError("selected provider binding is unavailable; request was not admitted");
+      return resolved;
+    },
+    checkResumeBindings: async (snapshot) =>
+      providerBindingFor(snapshot.profile, ctx.providers) !== undefined,
+    ...(ctx.cliSkillSelection === undefined ? {} : { selectedSkillIds: ctx.cliSkillSelection }),
+    owner: {
+      requestRead: async (request, signal) => {
+        const approval = await ctx.requestApproval(
+          request,
+          "read",
+          folder.workspace.directory,
+          signal,
+        );
+        return approval ? { approvalId: approval.approvalId } : undefined;
+      },
+      requestEdit: async (request) => {
+        const approval = await ctx.requestApproval(request, "edit", folder.workspace.directory);
+        return approval
+          ? {
+              approvalId: approval.approvalId,
+              ...(approval.selected === undefined ? {} : { selected: approval.selected }),
+            }
+          : undefined;
+      },
+      requestWrite: (request) =>
+        ctx.requestApproval(request, request.operation, folder.workspace.directory),
+      isRevoked: (grantId) => ctx.revokedFileGrantIds.has(grantId),
+      isRevokedNow: (...grantIds) =>
+        grantIds.some((grantId) => ctx.revokedFileGrantIds.has(grantId)),
+    } satisfies ManagedFileOwnerPort,
+  });
 }

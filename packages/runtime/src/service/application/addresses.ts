@@ -554,7 +554,9 @@ export function installAddresses(ctx: RuntimeContext): void {
  * run, so they are empty here.
  */
 export function userAddressRun(ctx: RuntimeContext, connectionId: string): AddressRun {
-  const current = ctx.windowOf(connectionId).session;
+  const window = ctx.windowOf(connectionId);
+  const current = window.session;
+  const folder = window.workspace?.directory ?? ctx.workspaceDirectory;
   const admitted = ctx.admitPluginConfig(connectionId, current.profile.id);
   if (admitted.status !== "admitted") throw new AddressError("the profile is not available");
   return {
@@ -567,12 +569,11 @@ export function userAddressRun(ctx: RuntimeContext, connectionId: string): Addre
     configRevision: ctx.pluginConfigRevision(connectionId, current.profile.id),
     writes: false,
     sessionSearch: { ...ctx.runTools.addresses.sessionSearch },
-    workspaceRoot: ctx.workspaceDirectory,
+    workspaceRoot: folder,
     workspaceReadable: ctx.filePolicy.grants.some(
       (grant) =>
         grant.operations.includes("read") &&
-        (ctx.workspaceDirectory === grant.directory ||
-          ctx.workspaceDirectory.startsWith(`${grant.directory}/`)),
+        (folder === grant.directory || folder.startsWith(`${grant.directory}/`)),
     ),
     settings: [...profileSettings(admitted.snapshot), ...ctx.runTools.addresses.policySettings],
     skills: [],

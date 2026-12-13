@@ -1,5 +1,6 @@
 import type { UsagePoller } from "../usage-poller.ts";
 import type { WorkspaceContext } from "./workspace-context.ts";
+import type { FolderOwners } from "./folder-owners.ts";
 import type { ConversationScope, ToolCard } from "../../storage/conversation.ts";
 import type { McpClientPolicy } from "../../mcp/client-policy.ts";
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
@@ -171,6 +172,8 @@ export interface RuntimeContext {
   launchWorkspace: WorkspaceContext;
   /** Every folder a window has opened, by identity, the launch folder included. */
   workspaces: Map<string, WorkspaceContext>;
+  /** Each folder's owners, by identity; the launch folder's are set at startup, others on first use. */
+  folderOwners: Map<string, Promise<FolderOwners>>;
   cliSkillSelection: readonly string[] | undefined;
   skillSettingsStore: SkillSettingsStore;
   mcpSettingsStore: McpSettingsStore;
@@ -467,11 +470,13 @@ export interface RuntimeContext {
       "grantId" | "resourcePath" | "ceilingGrantId" | "workspaceRoot" | "addedRoot"
     >,
     operation: PrivateRuntimeApprovalOperation,
+    folder: string,
   ) => string | undefined;
   addedRoots: () => Promise<readonly string[]>;
   requestApproval: (
     target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
     operation: PrivateRuntimeApprovalOperation,
+    folder: string,
     signal?: AbortSignal,
   ) => Promise<ManagedFileApprovalDecision | undefined>;
   mcpConnectionRequests: Map<string, Set<AbortController>>;
@@ -483,9 +488,11 @@ export interface RuntimeContext {
       readonly sessionId: string;
     }
   >;
+  /** Asks about a command a run in `folder` (the launch folder when omitted) wants to run. */
   requestCommandApproval: (
     prompt: RuntimeCommandApprovalPrompt,
     consentAction: CommandAction,
+    folder?: string,
   ) => Promise<{
     readonly status: "approved" | "denied";
     readonly binding: string;
@@ -542,6 +549,10 @@ export interface RuntimeContext {
   historySelectionGeneration: number;
   skillSettingsGeneration: number;
   runtime: RuntimeFileExecutionOwner;
+  /** Builds a folder's file owner; the launch folder's is `runtime`. */
+  fileOwnerFor: (
+    folder: Pick<FolderOwners, "workspace" | "grants" | "addedRoots">,
+  ) => RuntimeFileExecutionOwner;
   providerPermits: ProviderPermits;
   /** Read at each provider request, so a changed setting applies to the next one. */
   providerRetry: TransientRetryPolicy;

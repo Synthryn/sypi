@@ -66,6 +66,8 @@ export interface ChildCaller {
 }
 export interface ChildWorkOwnerOptions {
   readonly runtime: RuntimeFileExecutionOwner;
+  /** False where the parent's folder cannot give its children a worktree. */
+  readonly isolates: (parent: Admitted) => Promise<boolean>;
   readonly journal: QueueJournal & { readonly children: ChildWorkStore };
   readonly validateRole?: (role: ChildRoleBinding) => void;
   readonly execute: (

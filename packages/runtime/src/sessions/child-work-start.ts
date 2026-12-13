@@ -138,6 +138,8 @@ export async function startChild(
   assertCurrent();
   let tree: ChildWorktree | undefined;
   if (effect.isolation === "worktree") {
+    if (!(await host.input.isolates(family.parent)))
+      throw new EffectRefusal("unavailable", "isolated child work is unavailable in this folder");
     if (!host.input.worktrees || host.input.settings?.().isolation === false)
       throw new EffectRefusal("unavailable", "worktree isolation is not available");
     tree = await host.input.worktrees.create(child.execution.runId).catch((error: unknown) => {

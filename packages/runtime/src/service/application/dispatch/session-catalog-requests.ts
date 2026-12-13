@@ -25,6 +25,7 @@ import { releaseDirenv } from "../command-environment-prompts.ts";
 import { CLIENT_ID, HISTORY_ID } from "../runtime-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+import { ownersOf } from "../folder-owners.ts";
 
 export async function handleSessionCatalogRequest(
   ctx: RuntimeContext,
@@ -32,14 +33,7 @@ export async function handleSessionCatalogRequest(
 ): Promise<DispatchResult> {
   const { call, connectionId } = rpcRequest;
   const own = () => ctx.windowOf(connectionId).session;
-  const {
-    activeTurns,
-    profileCatalog,
-    views,
-    workspaceDirectories,
-    workspaceDirectory,
-    stateDirectory,
-  } = ctx;
+  const { activeTurns, profileCatalog, views, workspaceDirectory, stateDirectory } = ctx;
   switch (call.method) {
     case "client.session.fork": {
       const params = objectParamsWithOptional(
@@ -175,11 +169,16 @@ export async function handleSessionCatalogRequest(
         (path !== undefined && (typeof path !== "string" || path.length > 4096))
       )
         return rpcError(call, -32602, "invalid directories request");
-      const current = workspaceDirectories.read();
+      // Each window lists and changes the directories added to its own folder.
+      const folder = await ownersOf(
+        ctx,
+        ctx.windowOf(connectionId).workspace ?? ctx.launchWorkspace,
+      );
+      const current = folder.directories.read();
       let wanted: readonly string[] | string = current;
       if (action === "add")
         wanted = await addWorkspaceDirectory(current, path as string, {
-          workspace: workspaceDirectory,
+          workspace: folder.workspace.directory,
           stateDirectory,
         });
       else if (action === "remove")
@@ -188,13 +187,13 @@ export async function handleSessionCatalogRequest(
           : `${path as string} was not added`;
       if (typeof wanted === "string") return response(call, { ok: false, reason: wanted });
       if (wanted !== current) {
-        workspaceDirectories.write(wanted);
+        folder.directories.write(wanted);
         ctx.mcpConnections.rootsChanged();
       }
       return response(call, {
         ok: true,
         directories: [...wanted],
-        warnings: broadRoots(wanted, { workspace: workspaceDirectory, stateDirectory }).map(
+        warnings: broadRoots(wanted, { workspace: folder.workspace.directory, stateDirectory }).map(
           (broad) => ({ ...broad }),
         ),
       });

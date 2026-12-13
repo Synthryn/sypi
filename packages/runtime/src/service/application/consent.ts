@@ -2,11 +2,11 @@ import { markDeniedByPerson, type PluginConsentTarget } from "../../plugins/disp
 import { reapStaleSessions, sessionRegistryDirectory } from "../../commands/session-registry.ts";
 import { chosenContextWindow } from "../../providers/_shared/model-controls.ts";
 import { createContextControl } from "../context-control.ts";
-import { resolveAddedRoots } from "../../tools/added-roots.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   createGrantRoutes,
   createGrantService,
+  type GrantService,
   commandApprovalConsent,
   fileConsentSelectors,
 } from "../grants.ts";
@@ -20,7 +20,6 @@ import { randomUUID } from "node:crypto";
 import { join, resolve, sep } from "node:path";
 import type { JournalScope } from "../../storage/journal.ts";
 import {
-  RuntimeCommandExecutionOwner,
   type RuntimeCommandApprovalPrompt,
   type RuntimeCommandSettingsSummary,
   type RuntimeCommandApprovalOptions,
@@ -52,6 +51,7 @@ import {
 } from "./approval-encoding.ts";
 import { sameExecution, appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { addedRootsIn, commandOwnerIn, legacyProfileIdOf } from "./folder-owners.ts";
 
 /** An approval "for this session" belongs to that session alone, even where another shares its profile. */
 export const sessionCommandKey = (sessionId: string, action: CommandAction) =>
@@ -130,7 +130,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       notify(ctx.fanout, "runtime.plugin.approval.pending", target.target);
     });
   }
-  const legacyProfileId = `legacy-command:${digest(ctx.workspaceIdentity)}`;
+  const legacyProfileId = legacyProfileIdOf(ctx.workspaceIdentity);
   ctx.legacyProfileId = legacyProfileId;
   const grantService = createGrantService({
     store: ctx.journal.grants,
@@ -148,10 +148,22 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     },
   });
   ctx.grantService = grantService;
+  // A reusable grant is offered for the folder of the run that asked; approvals with no folder are
+  // the launch folder's.
+  const offeredIn = (approvalId: string): GrantService => {
+    const folder = (pendingApprovals.get(approvalId) ?? pendingCommandApprovals.get(approvalId))
+      ?.folder;
+    const workspace = [...ctx.workspaces.values()].find(
+      (open) => open.directory === folder && open !== ctx.launchWorkspace,
+    );
+    return workspace
+      ? grantService.forWorkspace(workspace.identity, legacyProfileIdOf(workspace.identity))
+      : grantService;
+  };
   const starterProfiles = new Map<string, "General" | "Review" | "Planning">();
   ctx.starterProfiles = starterProfiles;
   const grantRoutes = createGrantRoutes({
-    service: grantService,
+    service: { ...grantService, offers: (target) => offeredIn(target.approvalId).offers(target) },
     file: (target) => {
       const supplied = encodeApprovalBinding(target);
       const pending = supplied && pendingApprovals.get(supplied.approvalId);
@@ -199,7 +211,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         ...commandApprovalConsent(
           action,
           pending.request.action,
-          ctx.workspaceDirectory,
+          pending.folder,
           pending.isolatedRoot,
         ),
       };
@@ -352,34 +364,10 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     }
   >();
   ctx.commandApprovalChannels = commandApprovalChannels;
-  const commandExecution = new RuntimeCommandExecutionOwner({
-    workspaceRoot: ctx.workspaceDirectory,
-    originalsDirectory: join(ctx.stateDirectory, "originals"),
-    registry: sessionRegistryDirectory(ctx.stateDirectory),
-    ...(ctx.options.commandPolicy === undefined ? {} : { policy: ctx.options.commandPolicy }),
-  });
-  ctx.commandExecution = commandExecution;
   // Commands and jobs a killed predecessor left running have no one to answer to.
   void reapStaleSessions(sessionRegistryDirectory(ctx.stateDirectory)).catch(() => 0);
-  const legacySources = (await ctx.journal.grants.read(legacyProfileId)).legacySources;
-  for (const grant of commandExecution.settingsSummary({}).grants) {
-    const old = legacySources.find((source) => source.sourceId === grant.id);
-    if (!old)
-      await ctx.journal.grants.recordLegacy(legacyProfileId, {
-        sourceId: grant.id,
-        executable: grant.executable,
-        directory: grant.directory,
-        requireUserApproval: grant.requireUserApproval,
-        status: "configured",
-      });
-    else if (
-      old.executable !== grant.executable ||
-      old.directory !== grant.directory ||
-      old.requireUserApproval !== grant.requireUserApproval
-    )
-      throw new Error("legacy configured command source changed; choose a new source id");
-    else if (old.status !== "configured") commandExecution.revokeGrant(grant.id);
-  }
+  const commandExecution = await commandOwnerIn(ctx, ctx.workspaceDirectory, legacyProfileId);
+  ctx.commandExecution = commandExecution;
   const commandModes = new Map<string, RuntimeCommandApprovalOptions["mode"]>();
   ctx.commandModes = commandModes;
   for (const profile of ctx.profileCatalog.listProfiles()) {
@@ -416,6 +404,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       "grantId" | "resourcePath" | "ceilingGrantId" | "workspaceRoot" | "addedRoot"
     >,
     operation: PrivateRuntimeApprovalOperation,
+    folder: string,
   ): string | undefined => {
     if (!target.grantId.startsWith("consent:")) return target.grantId;
     // The tool names the grant it actually used (e.g. a Skill's admitting grant).
@@ -423,7 +412,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     const permission = operation === "read" ? "read" : operation === "edit" ? "edit" : "write";
     return ctx.filePolicy.grants.find((grant) => {
       const directory = resolve(
-        target.addedRoot === true ? target.workspaceRoot : ctx.workspaceDirectory,
+        target.addedRoot === true ? target.workspaceRoot : folder,
         grant.directory,
       );
       return (
@@ -434,33 +423,22 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   };
   ctx.fileApprovalCeiling = fileApprovalCeiling;
   /** The physical roots added to the workspace, as every session there sees them now. */
-  const addedRoots = async (): Promise<readonly string[]> => {
-    try {
-      return await resolveAddedRoots(
-        ctx.workspaceDirectories.read(),
-        ctx.workspaceDirectory,
-        ctx.stateDirectory,
-      );
-    } catch (error) {
-      // Fail closed: no root is added while the saved list cannot be read.
-      ctx.reportFailure("the added directories cannot be read; none are applied", error);
-      return [];
-    }
-  };
-  ctx.addedRoots = addedRoots;
+  ctx.addedRoots = addedRootsIn(ctx, ctx.workspaceDirectory, ctx.workspaceDirectories);
   const requestApproval = (
     target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
     operation: PrivateRuntimeApprovalOperation,
+    folder: string,
     signal?: AbortSignal,
   ): Promise<ManagedFileApprovalDecision | undefined> =>
     ctx.runTools.awaitingApproval(
       target.execution.runId,
-      askFileApproval(target, operation, signal),
+      askFileApproval(target, operation, folder, signal),
     );
   ctx.requestApproval = requestApproval;
   const askFileApproval = (
     target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
     operation: PrivateRuntimeApprovalOperation,
+    folder: string,
     signal?: AbortSignal,
   ): Promise<ManagedFileApprovalDecision | undefined> => {
     const selectedProvider = [...ctx.activeTurns.values()].find(
@@ -471,7 +449,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     const request: RuntimeApprovalRequest = Object.freeze({ operation, principal, target });
     return new Promise((resolveApproval, rejectApproval) => {
       const channel = approvalChannels.get(target.execution.runId);
-      const ceiling = fileApprovalCeiling(target, operation);
+      const ceiling = fileApprovalCeiling(target, operation, folder);
       if (
         !channel ||
         channel.signal.aborted ||
@@ -494,6 +472,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       pendingApprovals.set(approvalId, {
         request,
         replacementDigest: projected.replacementDigest,
+        folder,
         resolve: resolveApproval,
       });
       const active = [...ctx.activeTurns.values()].find((turn) =>
@@ -572,15 +551,17 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   const requestCommandApproval = (
     prompt: RuntimeCommandApprovalPrompt,
     consentAction: CommandAction,
+    folder = ctx.workspaceDirectory,
   ) =>
     ctx.runTools.awaitingApproval(
       prompt.execution.runId,
-      askCommandApproval(prompt, consentAction),
+      askCommandApproval(prompt, consentAction, folder),
     );
   ctx.requestCommandApproval = requestCommandApproval;
   const askCommandApproval = (
     prompt: RuntimeCommandApprovalPrompt,
     consentAction: CommandAction,
+    folder: string,
   ): Promise<{
     readonly status: "approved" | "denied";
     readonly binding: string;
@@ -621,6 +602,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       pendingCommandApprovals.set(request.approvalId, {
         request,
         ...(isolatedRoot !== undefined && { isolatedRoot }),
+        folder,
         resolve: resolveDecision,
       });
       if (!active) {

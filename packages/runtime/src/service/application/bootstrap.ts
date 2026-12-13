@@ -126,6 +126,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.workspaceIdentity = workspaceIdentity;
   ctx.launchWorkspace = workspaceContext(workspaceDirectory, workspaceIdentity);
   ctx.workspaces = new Map([[workspaceIdentity, ctx.launchWorkspace]]);
+  ctx.folderOwners = new Map();
   const cliSkillSelection =
     ctx.options.selectedSkillIds === undefined
       ? undefined

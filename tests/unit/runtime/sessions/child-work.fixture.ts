@@ -234,6 +234,7 @@ export async function fixture(
   const published: ChildWorkSnapshot[] = [];
   const children = new RuntimeChildWork({
     runtime,
+    isolates: () => Promise.resolve(true),
     journal,
     publish: (snapshot) => void published.push(snapshot),
     worktrees,

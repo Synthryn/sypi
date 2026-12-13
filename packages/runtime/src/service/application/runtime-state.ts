@@ -65,6 +65,8 @@ export class ChangeNotifyingMap<K, V> extends Map<K, V> {
 export interface PendingApproval {
   readonly request: RuntimeApprovalRequest;
   readonly replacementDigest: string;
+  /** The folder of the run that asked, which the request's configured grants are resolved in. */
+  readonly folder: string;
   readonly resolve: (value: ManagedFileApprovalDecision | undefined) => void;
 }
 
@@ -72,6 +74,8 @@ export interface PendingCommandApproval {
   readonly request: PrivateRuntimeCommandApproval;
   /** The isolated agent's copy the command runs in; kept off the client-visible request. */
   readonly isolatedRoot?: string;
+  /** The folder of the run that asked. */
+  readonly folder: string;
   readonly resolve: (value: {
     readonly status: "approved" | "denied";
     readonly binding: string;

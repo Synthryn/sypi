@@ -31,6 +31,7 @@ import { providerBindingFor, providerBindingForReferences } from "../provider-bi
 import { recordSessionCwd } from "../session-home.ts";
 import { withSessionModel } from "../../../sessions/session-state.ts";
 import type { RuntimeContext } from "../context.ts";
+import { ownersOf, type FolderOwners } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleSessionRunRequest(
@@ -56,9 +57,6 @@ export async function handleSessionRunRequest(
     commandApprovalOptionsFor,
     submittingProfiles,
     options,
-    runtime,
-    workspaceDirectory,
-    addedRoots,
     stateDirectory,
     userShell,
     queue,
@@ -167,6 +165,15 @@ export async function handleSessionRunRequest(
         const trusted = delegation?.selection ?? trustedSelection(current, connectionId);
         const approvalSettingsForRequest =
           delegation?.approvalSettings ?? commandApprovalOptionsFor(current.profile.id);
+        // Work runs in the window's folder; a package's delegated work stays in the launch folder
+        // until packages are hosted per folder.
+        let folder: FolderOwners;
+        try {
+          folder = await ownersOf(ctx, ctx.windowOf(connectionId).workspace || ctx.launchWorkspace);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          return rpcError(call, -32012, `${reason}. Request was not admitted`);
+        }
         if (!prior) {
           if (ctx.queueMode === "single-controller" && ctx.queueController !== trusted.clientId)
             return rpcError(call, -32006, "only the selected queue controller may enqueue");
@@ -218,14 +225,14 @@ export async function handleSessionRunRequest(
             }
           }
           const submit = createClientSubmitHandler({
-            runtime,
+            runtime: folder.files,
             trusted,
             ...(delegation
               ? { captured: delegation.captured }
               : {
                   resolveContext: async (attachments) => {
                     const files = await resolveAttachments(
-                      workspaceDirectory,
+                      folder.workspace.directory,
                       attachments,
                       (path, text) =>
                         runToolsFor(ctx.journal)?.hars.attach(
@@ -233,7 +240,7 @@ export async function handleSessionRunRequest(
                           path,
                           text,
                         ) ?? "HAR queries are unavailable",
-                      await addedRoots(),
+                      await folder.addedRoots(),
                       stateDirectory,
                     );
                     if (!files.ok) return files;
@@ -253,6 +260,7 @@ export async function handleSessionRunRequest(
               ctx,
               current,
               ctx.runTools.addresses.privateConnections.has(connectionId),
+              folder.workspace.directory,
             );
           }
           const admittedResult = await submit(frame);

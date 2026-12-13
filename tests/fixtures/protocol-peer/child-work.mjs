@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 
 /** Exercises negotiated effects from a real plugin process, not a host-side child mock. */
+const REFUSALS = {
+  "worktree isolation is not available": "refused-isolation-off",
+  "isolated child work is unavailable in this folder": "refused-isolation-folder",
+};
+
 export async function exerciseChildren(frame, request, instanceId) {
   const parentRunId = frame.params.scope.runId;
   const effect = async (spec) => {
@@ -29,6 +34,7 @@ export async function exerciseChildren(frame, request, instanceId) {
   const { contextRevision, roles, effectiveLimits } = offered.value;
   if (roles.length === 0) return "no-child-roles";
   const isolated = mode === "child-isolated";
+  const one = mode === "child-one";
   const start = (index) =>
     effect({
       kind: "child.start",
@@ -42,7 +48,10 @@ export async function exerciseChildren(frame, request, instanceId) {
       ...(isolated ? { isolation: "worktree" } : {}),
     });
   const first = await start(0);
-  if (isolated) {
+  // The tool's output marker is short, so each known refusal reason maps to its own marker.
+  if ((isolated || one) && first.status === "refused")
+    return REFUSALS[first.reason] ?? "refused-other";
+  if (isolated || one) {
     assert.equal(first.status, "completed");
     const done = await effect({
       kind: "child.await",
@@ -50,7 +59,7 @@ export async function exerciseChildren(frame, request, instanceId) {
       childRunId: first.value.child.execution.runId,
     });
     assert.equal(done.status, "completed");
-    return "isolated-completed";
+    return isolated ? "isolated-completed" : "one-completed";
   }
   if (mode === "child-unbound") {
     assert.equal(first.status, "refused");

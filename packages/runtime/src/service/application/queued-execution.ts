@@ -17,7 +17,7 @@ import type { SelectedModelTool } from "../../plugins/tools.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
 import { runToolsFor } from "../../agent/run-tools.ts";
 import { consentMcpTools } from "../../mcp/tool-consent.ts";
-import { restrictGrants, registerUnattendedRun } from "../../service/unattended-grants.ts";
+import { registerUnattendedRun } from "../../service/unattended-grants.ts";
 import {
   isReadOnlySubmission,
   isUnattendedSubmission,
@@ -74,6 +74,7 @@ import {
 import { accountRouting, modelChain } from "./account-routing.ts";
 import { promotionOffer, resendCause, resendNotice } from "./resend-decision.ts";
 import type { RuntimeContext } from "./context.ts";
+import { approveCommandsIn, ownersOfAdmitted, runGrants } from "./folder-owners.ts";
 
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
 export const providerSlots = (
@@ -106,11 +107,10 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         runtimeId: current.identity.runtimeId,
       });
     const actualExecution = executionOf(admitted);
+    const folder = await ownersOfAdmitted(ctx, admitted.admission.frozenSelection);
     // A pre-approved unattended run sees only its listed grants and is never put to a person.
     const listed = unattendedGrantIds(admitted.admission, admitted.grantAuthority !== undefined);
-    const grants = listed
-      ? restrictGrants(ctx.grantService.enforcement, listed)
-      : ctx.grantService.enforcement;
+    const grants = runGrants(folder, listed);
     const priorSubmission = current.projection.submissions.find(
       (submission) =>
         submission.clientId === admitted.admission.scope.clientId &&
@@ -128,7 +128,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       if (!admitted.commandAuthorityAvailable) return undefined;
       // An isolated child's commands run in its own copy and are always asked.
       const childRoot = isolatedCommandRoot(admitted, ctx.workspaceDirectory);
-      const owned = ctx.commandExecution.createTurnExecutor({
+      const owned = folder.commands.createTurnExecutor({
         admitted,
         ...(childRoot === undefined ? {} : { isolatedRoot: childRoot }),
         journal: ctx.journal,
@@ -142,7 +142,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           : {}),
         approval: approvalSettingsForRequest,
         ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
-        requestUserApproval: ctx.requestCommandApproval,
+        requestUserApproval: approveCommandsIn(ctx, folder),
         agentEnvironment: direnvPorts({
           broker: ctx.runTools.asks,
           sink: (event) => appendEvent(current, event, ctx.fanout),
@@ -151,7 +151,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         grants,
       });
       return Object.freeze({
-        timeoutMs: ctx.commandExecution.commandTimeoutMs,
+        timeoutMs: folder.commands.commandTimeoutMs,
         ...(owned.decide === undefined ? {} : { decide: owned.decide }),
         execute: async (input: Parameters<typeof owned.execute>[0]) => {
           const result = await owned.execute(input);
@@ -469,7 +469,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         }
       },
       journal: ctx.journal,
-      workspaceDirectory: ctx.workspaceDirectory,
+      workspaceDirectory: folder.workspace.directory,
       reportFailure: (failure: SessionViewFailure, detail: string) => {
         observed.rejection = failure;
         observed.detail = ctx.redactor.text("transcript", detail).slice(0, 400);

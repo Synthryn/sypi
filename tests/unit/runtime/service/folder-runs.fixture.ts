@@ -1,0 +1,305 @@
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../../packages/client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import {
+  encodeRpcRequest,
+  parseRpcEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import type { AgentAccess } from "../../../../packages/runtime/src/providers/antigravity/agent.ts";
+import type { RuntimeCommandGrant } from "../../../../packages/runtime/src/sessions/command-execution.ts";
+import type {
+  PrivateRuntimeApproval,
+  PrivateRuntimeProvider,
+} from "../../../../packages/runtime/src/service/application/types.ts";
+import { reply } from "../../../helpers/messages-reply.ts";
+import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
+
+// A run works in the folder of the window that sent it, though the runtime started in another.
+
+export interface Window {
+  /** What `client.runtime.open` returned to this window. */
+  opened: ControlObject;
+  rpc: (method: string, params?: ControlObject) => Promise<ControlObject>;
+  /** Sends `text`, with any files attached, and resolves with the run's terminal status. */
+  run: (text: string, attachments?: ControlObject[]) => Promise<unknown>;
+  /** Sends `text` and resolves once the runtime took it in. */
+  submit: (text: string) => Promise<void>;
+  close: () => Promise<void>;
+}
+
+export interface Fixture {
+  folders: { a: string; b: string };
+  /** What each tool call returned to the model, in order. */
+  results: string[];
+  /** The file each file approval named, by approval, in order. */
+  asked: Map<string, string>;
+  /**
+   * How the next file approvals are answered: once, unless a scope to keep them for is set, or not
+   * at all while `hold` is set.
+   */
+  keep: { scope?: "workspace" | "all-workspaces"; hold?: true };
+  /** While set, the model answers nothing until it settles; `asked` counts its requests. */
+  model: { until?: Promise<void> | undefined; asked: number };
+  /** The next command approval any window heard, left for the test to answer. */
+  commandAsked: () => Promise<ControlObject>;
+  window: (clientInstanceId: string, workspace: string) => Promise<Window>;
+  /** Closes every window and the runtime, then starts it again in `launch` with `commandGrants`. */
+  restart: (launch: string, commandGrants?: RuntimeCommandGrant[]) => Promise<void>;
+}
+
+// Every message asks to read the path it names after "read:", to create the file it names after
+// "write:", or to run a command that leaves the marker it names after "run:", then ends once a
+// result came back. A message that only attaches files ends at once.
+function model(body: string, results: string[]): Response {
+  const request = JSON.parse(body) as { messages: { content: unknown }[] };
+  const last = JSON.stringify(request.messages.at(-1)?.content ?? "");
+  if (last.includes("tool_result") || last.includes("attach:")) {
+    results.push(last);
+    return reply({ type: "text", text: "Done." });
+  }
+  const marker = /run:(\w+)/.exec(last)?.[1];
+  if (marker !== undefined)
+    return reply({
+      type: "tool_use",
+      id: `run-${results.length}`,
+      name: "command",
+      input: {
+        executable: realpathSync(process.execPath),
+        argv: ["-e", `require("fs").writeFileSync("${marker}.txt", "ran")`],
+        cwd: ".",
+        why: "leave a marker",
+      },
+    });
+  const created = /write:([\w.]+)/.exec(last)?.[1];
+  if (created !== undefined)
+    return reply({
+      type: "tool_use",
+      id: `write-${results.length}`,
+      name: "write",
+      input: {
+        path: created,
+        mode: "create",
+        expectedRevision: "target-absent",
+        content: "made\n",
+      },
+    });
+  const path = /read:([\w./-]+)/.exec(last)?.[1] ?? "missing";
+  return reply({ type: "tool_use", id: `read-${results.length}`, name: "read", input: { path } });
+}
+
+export async function withFolders(
+  run: (f: Fixture) => Promise<void>,
+  options: {
+    /** Where the launch folder's read grant points, relative to it. */
+    readGrant?: (folders: Fixture["folders"]) => string;
+    /** An agent that takes the runs instead of the model. */
+    agent?: AgentAccess;
+    /** The command grants the runtime is configured with. */
+    commandGrants?: RuntimeCommandGrant[];
+  } = {},
+): Promise<void> {
+  const { readGrant = () => ".", agent, commandGrants } = options;
+  await withShortStateDirectory("sypi-folder-runs-", async (state) => {
+    const root = realpathSync(state);
+    const stateDirectory = join(root, "state");
+    const folders = { a: join(root, "a"), b: join(root, "b") };
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    for (const [name, folder] of Object.entries(folders)) {
+      mkdirSync(folder);
+      writeFileSync(join(folder, "f.txt"), `text of folder ${name}\n`);
+    }
+    const results: string[] = [];
+    const asked = new Map<string, string>();
+    const keep: Fixture["keep"] = {};
+    const pause: Fixture["model"] = { asked: 0 };
+    const commands = new Map<string, ControlObject>();
+    const heard: ControlObject[] = [];
+    const waiting: ((approval: ControlObject) => void)[] = [];
+    const commandAsked = () =>
+      new Promise<ControlObject>((resolve) => {
+        const next = heard.shift();
+        if (next === undefined) waiting.push(resolve);
+        else resolve(next);
+      });
+    const base = {
+      label: "Folder runs",
+      credentialReference: "folder-credential",
+      modelReference: "folder-model",
+      fetcher: async (_url: unknown, init?: RequestInit) => {
+        pause.asked += 1;
+        await pause.until;
+        return model(init?.body as string, results);
+      },
+    };
+    const selection = { accountId: "folder-account", apiKey: "synthetic-key", model: "synthetic" };
+    const provider: PrivateRuntimeProvider =
+      agent === undefined
+        ? {
+            ...base,
+            kind: "messages",
+            selection,
+            maxOutputTokens: 32,
+            toolDescriptions: { read: "Read a file.", write: "Create a file." },
+          }
+        : { ...base, kind: "acp", selection, agent };
+    const start = async (launch: string, grants: RuntimeCommandGrant[] | undefined) =>
+      startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory: launch,
+        grants: [
+          { id: "root", directory: readGrant(folders), operations: ["read"] },
+          { id: "writes", directory: ".", operations: ["write"] },
+        ],
+        commandPolicy: {
+          limits: { deadlineMs: 10_000 },
+          ...(grants === undefined ? {} : { grants }),
+        },
+        provider,
+      });
+    let application = await start(folders.a, commandGrants);
+    let connections: PrivateLocalConnection[] = [];
+    const stop = async () => {
+      await Promise.all(connections.map(async (connection) => connection.close()));
+      connections = [];
+      await application.close();
+    };
+    const restart = async (launch: string, grants?: RuntimeCommandGrant[]) => {
+      await stop();
+      application = await start(launch, grants);
+    };
+    let serial = 0;
+    async function window(clientInstanceId: string, workspace: string): Promise<Window> {
+      const connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+        clientInstanceId,
+      });
+      connections.push(connection);
+      const peer = createRemoteProfilePeer(connection);
+      // Each window hears every run's end in a shared session; a run waits for its own.
+      const finished = new Map<unknown, (status: unknown) => void>();
+      connection.onFrame((frame) => {
+        const envelope = parseRpcEnvelope(frame);
+        if (envelope.kind === "notification" && envelope.method === "runtime.approval.pending") {
+          const approval = envelope.params as unknown as PrivateRuntimeApproval;
+          // Every window hears each approval; the first to hear it answers.
+          if (!asked.has(approval.approvalId)) {
+            asked.set(approval.approvalId, approval.resourcePath);
+            if (keep.hold === undefined) void answerFile(peer, approval, keep.scope);
+          }
+        }
+        if (
+          envelope.kind === "notification" &&
+          envelope.method === "runtime.command.approval.pending"
+        ) {
+          const approval = envelope.params as ControlObject;
+          const id = approval["approvalId"] as string;
+          if (!commands.has(id)) {
+            commands.set(id, approval);
+            const waiter = waiting.shift();
+            if (waiter === undefined) heard.push(approval);
+            else waiter(approval);
+          }
+        }
+        if (envelope.kind === "notification" && envelope.method === "runtime.session.terminal") {
+          const ended = envelope.params as ControlObject;
+          finished.get(ended["submissionId"])?.(ended["status"]);
+        }
+      });
+      const rpc = async (method: string, params: ControlObject = {}) => {
+        const response = parseRpcEnvelope(
+          await connection.sendFrame(encodeRpcRequest(method, `f-${++serial}`, params)),
+        );
+        if (response.kind !== "response" || "error" in response)
+          throw new Error(`${method} failed: ${JSON.stringify(response)}`);
+        return response.result as ControlObject;
+      };
+      const opened = await rpc("client.runtime.open", { workspace });
+      return {
+        opened,
+        rpc,
+        submit: async (text) => {
+          await rpc("client.session.submit", {
+            sequenceId: `${clientInstanceId}-${++serial}`,
+            payload: { text },
+            selectionRevision: opened["selectionRevision"],
+          });
+        },
+        close: async () => {
+          connections = connections.filter((entry) => entry !== connection);
+          await connection.close();
+        },
+        run: (text, attachments) =>
+          new Promise((resolve, reject) => {
+            const sequenceId = `${clientInstanceId}-${++serial}`;
+            finished.set(sequenceId, resolve);
+            rpc("client.session.submit", {
+              sequenceId,
+              payload: attachments === undefined ? { text } : { text, attachments },
+              selectionRevision: opened["selectionRevision"],
+            }).catch(reject);
+          }),
+      };
+    }
+    try {
+      await run({ folders, results, asked, keep, model: pause, commandAsked, window, restart });
+    } finally {
+      await stop();
+    }
+  });
+}
+
+/** Allows a file approval once, or keeps it for `scope` through the offer for that scope. */
+async function answerFile(
+  peer: ReturnType<typeof createRemoteProfilePeer>,
+  approval: PrivateRuntimeApproval,
+  scope: Fixture["keep"]["scope"],
+): Promise<void> {
+  if (scope === undefined) return peer.decideApproval(approval, "allow-once");
+  const displayed = await peer.getApprovalOffers(approval);
+  const offer = displayed.offers.find((entry) => entry.scope.kind === scope);
+  return peer.decideApproval(approval, scope === "workspace" ? "always-workspace" : "always-all", {
+    displayed,
+    offerId: offer?.id ?? "none offered",
+    highRiskConfirmed: false,
+  });
+}
+
+/** The target an approval notice names, as the approval calls take it. */
+export function targetOf(raised: ControlObject): ControlObject {
+  return {
+    approvalId: raised["approvalId"],
+    callId: raised["callId"],
+    execution: raised["execution"],
+    binding: (raised["bindings"] as ControlObject)["decision"],
+  };
+}
+
+/** Remembers the exact command for this folder, or for every folder. */
+export async function remember(
+  window: Window,
+  raised: ControlObject,
+  scope: "workspace" | "all-workspaces",
+) {
+  const target = targetOf(raised);
+  const offers = await window.rpc("client.command.approval.offers.get", { target });
+  const offer = (offers["offers"] as ControlObject[]).find(
+    (entry) =>
+      (entry["scope"] as ControlObject)["kind"] === scope &&
+      (entry["selector"] as ControlObject)["mode"] === "exact",
+  );
+  await window.rpc("client.command.approval.decide", {
+    target,
+    decision: scope === "workspace" ? "always-workspace" : "always-all",
+    offerId: offer?.["id"] ?? "none offered",
+    revision: offers["revision"],
+    expectedEpoch: offers["epoch"],
+    highRiskConfirmed: offer?.["highRisk"] === true,
+  });
+}

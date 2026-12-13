@@ -161,7 +161,8 @@ export async function handleGrantRequest(
       await serializeQueue(async () => {
         for (const [approvalId, pending] of pendingApprovals) {
           const target = pending.request.target;
-          if (fileApprovalCeiling(target, pending.request.operation) !== grantId) continue;
+          if (fileApprovalCeiling(target, pending.request.operation, pending.folder) !== grantId)
+            continue;
           const entry = approvalRecords.get(approvalId);
           if (entry) await commitApproval(approvalId, entry.target, "denied");
         }
