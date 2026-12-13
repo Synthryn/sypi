@@ -176,6 +176,18 @@ from that session's next run.
 | `bash`, `abort_bash`                     | `command`                                | Run a command through the session's own command tool / stop it |
 | `btw`, `btw_cancel`                      | `text` / `askId`                         | A side question; the answer arrives as a `btw_answer` event    |
 
+### Host tools
+
+With `headless.hostTools` on (it is off by default), the program driving `--mode ndjson` can offer the model tools of its own. While it is off, `set_host_tools` is refused with `headless.hostTools is off` and nothing is registered.
+
+| Command            | Fields                                                     | What it does                                                                  |
+| ------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `set_host_tools`   | `tools`: `{ name, description, parameters }` (JSON schema) | Replaces your tools; a bad or clashing name is refused and named in the error |
+| `host_tool_result` | `id`, `content` (array), optional `isError`                | Answers a `host_tool_call`                                                    |
+| `host_tool_update` | `id`                                                       | Keeps a slow call alive; its time limit restarts                              |
+
+You receive `host_tool_call` (`id`, `name`, `arguments`) when the model calls one, and `host_tool_cancel` (`id`) when the call is stopped. Each call still asks first: an `approval_request` names the tool, and `--allow <name>` answers it. The tools belong to this input stream: when it ends, every call still waiting fails at once and the tools are gone. Names of built-in tools are refused.
+
 ### Events you receive
 
 ```json
