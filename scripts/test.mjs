@@ -113,6 +113,7 @@ function configFor(pathFromRoot) {
       "plugins/prompt-suggest/test/",
       "plugins/spelling/test/",
       "plugins/codemode/test/",
+      "plugins/custom-tools/test/",
       "plugins/mcp-market/test/",
       "plugins/docs-gen/test/",
       "plugins/api-mock/test/",
