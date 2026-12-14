@@ -4,6 +4,7 @@
     "correctness": "error",
     "suspicious": "error"
   },
+  "jsPlugins": ["./scripts/lint/dispatch-core.mjs"],
   "plugins": ["react", "unicorn", "typescript", "oxc", "promise", "import", "node", "vitest"],
   "rules": {
     // expect(actual, message) is supported vitest API, not a mistake
@@ -84,6 +85,20 @@
     "no-warning-comments": "error"
   },
   "overrides": [
+    {
+      // A saved reset is never spent by an internal path: see scripts/lint/dispatch-core.mjs.
+      "files": ["**/packages/runtime/src/**"],
+      "rules": { "dispatch-core/marked-reentry": "error" }
+    },
+    {
+      // Where dispatchCore is defined and installed, and the client socket path (never a re-entry).
+      "files": [
+        "**/packages/runtime/src/service/application/dispatch/router.ts",
+        "**/packages/runtime/src/service/application/context.ts",
+        "**/packages/runtime/src/service/application/request-dispatch.ts"
+      ],
+      "rules": { "dispatch-core/marked-reentry": "off" }
+    },
     {
       // Command-line tools report directly to their owned terminal.
       "files": ["scripts/**"],
