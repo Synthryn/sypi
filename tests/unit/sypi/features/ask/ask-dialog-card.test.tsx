@@ -71,6 +71,29 @@ describe("plugin dialog card", () => {
     }
   });
 
+  it.each([36, 45, 50])(
+    "keeps the whole asks-again sentence and the whole title on a phone %i columns wide",
+    async (columns) => {
+      const t = await mount({}, { columns, rows: 40 });
+      try {
+        const { asksAgain, title } = t.config.get().ask;
+        await t.ask("d1", { ...CONFIRM, timeoutAnswersNothing: true }, Date.now() + 90_000);
+        // The sentence may wrap: compare the card's words, not its rows.
+        const words = t.view
+          .frame()
+          .split("\n")
+          // The card's rounded frame is drawn in half blocks at each row's ends.
+          .map((row) => row.replace(/[▐▌▄▀]/g, " ").trim())
+          .join(" ")
+          .replace(/\s+/g, " ");
+        expect(words).toContain(asksAgain);
+        expect(t.view.frame()).toContain(title);
+      } finally {
+        await t.view.unmount();
+      }
+    },
+  );
+
   it("keeps the typing box for an ordinary question and an input dialog", async () => {
     const t = await mount();
     try {

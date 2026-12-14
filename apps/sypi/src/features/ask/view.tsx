@@ -16,6 +16,7 @@ import { KeyHints } from "../key-hints.tsx";
 import { PermissionCard } from "./permission.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
+import { useNarrow } from "../../shell/responsive.ts";
 import { isDialog, cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
@@ -103,6 +104,7 @@ function AskCard({
   const limit = cardLimit(settings, screenRows);
   const list = useRef<DirectHandle>(null);
   const metrics = useMetrics();
+  const narrow = useNarrow();
   const more = useMoreBelow();
   // A short window keeps the answers one row tall so the question keeps its room.
   const size = screenRows < settings.compactBelowRows ? "compact" : undefined;
@@ -181,6 +183,7 @@ function AskCard({
       : typing
         ? settings.hintsSingle
         : settings.hintsDialogSingle;
+  const asksAgain = ask.timeoutAnswersNothing === true;
   const press = (run: () => void) => () => {
     run();
     refocus();
@@ -196,8 +199,12 @@ function AskCard({
             text={fill(settings.countdown, { time: timeLeft(ask.deadline, now) })}
           />
         )}
-        {ask.timeoutAnswersNothing === true && <Chip text={settings.asksAgain} />}
+        {asksAgain && !narrow && <Chip text={settings.asksAgain} />}
       </DockHeader>
+      {/* A phone has no room beside the title: the note keeps its whole sentence on lines of its own. */}
+      {asksAgain && narrow && (
+        <span className="text-subtle break-words shrink-0">{settings.asksAgain}</span>
+      )}
       {ask.origin !== undefined && (
         <div className="flex flex-col shrink-0" data-testid="ask-origin">
           <span className="text-subtle break-words">{ask.origin.id}</span>
