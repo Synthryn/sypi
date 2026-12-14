@@ -6,19 +6,19 @@ import { expect } from "../lib/expect.mjs";
 import { ensurePacked } from "../lib/plugin-pack.mjs";
 import { installed } from "./kit.js";
 
-async function pluginDir(name) {
+export async function pluginDir(name) {
   const dir = fileURLToPath(new URL(`../../../../plugins/${name}`, import.meta.url));
   await ensurePacked(dir);
   return dir;
 }
 
-async function ready(t, opts) {
+export async function ready(t, opts) {
   const app = t.launch(opts);
   await app.waitFor("Message SyPi", { timeoutMs: 30000 });
   return app;
 }
 
-async function slash(app, command) {
+export async function slash(app, command) {
   await app.type(command);
   await app.waitFor(command);
   await app.expectStable(undefined, { ms: 300 });
@@ -26,7 +26,7 @@ async function slash(app, command) {
 }
 
 /** /extensions, landing on the Extensions tab (it sometimes opens on Bundles: noted, then switched). */
-async function openExtensions(app, t) {
+export async function openExtensions(app, t) {
   await slash(app, "/extensions");
   await app.waitFor(/Plugin folder path|Tap the kinds of work you do\./u);
   if ((await app.find("Tap the kinds of work you do.")).length > 0) {
@@ -47,7 +47,7 @@ async function openExtensions(app, t) {
  * Types a folder into the path field after a click on it (plugin-host.path-click-focus covers the click
  * itself). Sheet fields show no terminal cursor, so the typed text is the evidence the field has the focus.
  */
-async function typePath(app, dir) {
+export async function typePath(app, dir) {
   await app.clickId("extensions-path");
   // Typed keys land in the focused control: a path typed with the field unfocused (or the sheet gone) would go to the composer.
   await app.expectFocused("extensions-path");
@@ -61,7 +61,7 @@ async function typePath(app, dir) {
  * soon as it contributes, but the review sheet stays up until the reply: a click or Escape before then
  * lands on the review (or on the scrim of a sheet that is still being laid out), not on the page beneath it.
  */
-async function confirmInstall(app) {
+export async function confirmInstall(app) {
   await app.clickId("extension-review-confirm");
   await app.waitIdGone("extension-review-confirm", { timeoutMs: 40000 });
 }
