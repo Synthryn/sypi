@@ -421,17 +421,15 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
         attachRunning();
         return;
       }
-      // A folder that just opened joins the selected graph, so a single writer running elsewhere
-      // keeps its host and lease instead of being quiesced for a migration it cannot win. Changes
-      // within a folder that already has bindings (a profile enabling) still select a new graph.
+      // New bindings with no live host (a folder that just opened, or a profile newly shown or
+      // enabled) join the selected graph, so a single writer already running keeps its host and
+      // lease instead of being quiesced for a migration it cannot win. Dropping a binding still
+      // selects a new graph.
       if (
         retainUnchangedHosts &&
         kept &&
         expected.every(
-          (item) =>
-            selected.some(matches(item)) ||
-            (!selected.some(({ folder }) => folder.identity === item.folder) &&
-              ![...hosts.values()].some(matches(item))),
+          (item) => selected.some(matches(item)) || ![...hosts.values()].some(matches(item)),
         ) &&
         (await join(graph, automatic))
       )

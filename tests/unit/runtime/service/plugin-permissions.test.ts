@@ -1253,7 +1253,8 @@ it("production admission retains frozen tools while another profile enables befo
           shutdown.mockClear();
           const enabled = await otherPeer.setPluginEnabled("fixture", "managed", "profile", true);
           expect(pinnedGeneration).toBeTypeOf("string");
-          expect(enabled.generation).not.toBe(pinnedGeneration);
+          // The other profile's host joins the generation the admission pinned; nothing is replaced.
+          expect(enabled.generation).toBe(pinnedGeneration);
           expect(shutdown).not.toHaveBeenCalled();
           release();
           expect(parseRpcEnvelope(await submitting)).toMatchObject({
