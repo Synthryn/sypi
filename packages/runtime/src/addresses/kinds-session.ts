@@ -106,6 +106,8 @@ export interface AgentMessage {
 interface HeldMessage extends AgentMessage {
   /** The submission whose requests carry it, set when its first request does. */
   deliveredIn?: string;
+  /** Set only by `postFromPerson`: the sender is the user, whatever `from` says. */
+  fromPerson?: true;
 }
 
 /**
@@ -128,6 +130,19 @@ export class AgentInbox {
    * session, or a subagent's id), unlike a top-level run's per-turn id.
    */
   post(to: string, from: string, text: string, quiet: boolean, identity: string = from): void {
+    this.#leave(to, { from, text, quiet }, identity);
+  }
+
+  /** A message from the user themself; only the runtime calls this, no agent tool reaches it. */
+  postFromPerson(to: string, text: string, identity: string): void {
+    this.#leave(to, { from: "the person", text, quiet: false, fromPerson: true }, identity);
+  }
+
+  #leave(
+    to: string,
+    message: Pick<HeldMessage, "from" | "text" | "quiet" | "fromPerson">,
+    identity: string,
+  ): void {
     const at = this.#now();
     const pair = this.#recent(`${identity}>${to}`, at);
     const sender = this.#recent(identity, at);
@@ -142,7 +157,7 @@ export class AgentInbox {
         throw new AddressError(`the inbox of ${to} holds ${MAX_INBOX} messages it has not read`);
       box.splice(spent, 1);
     }
-    box.push({ from, text, quiet, at });
+    box.push({ ...message, at });
     this.#boxes.set(to, box);
     pair.push(at);
     sender.push(at);
@@ -166,23 +181,37 @@ export class AgentInbox {
         if (held.deliveredIn === submissionId) mine.push(held);
       }
     if (mine.length === 0) return undefined;
-    const blocks = mine
-      .toSorted((a, b) => a.at - b.at)
-      .map(
-        (held) =>
-          `From agent ${held.from}${held.quiet ? " (quiet note)" : ""}:\n${fence(held.text)}`,
-      );
-    const kept: string[] = [];
+    const sorted = mine.toSorted((a, b) => a.at - b.at);
+    const blocks = sorted.map((held) =>
+      held.fromPerson
+        ? `From the person (the user), sent to you directly:\n${fence(held.text)}`
+        : `From agent ${held.from}${held.quiet ? " (quiet note)" : ""}:\n${fence(held.text)}`,
+    );
+    const kept: HeldMessage[] = [];
+    const keptBlocks: string[] = [];
     let size = 0;
     for (let index = blocks.length - 1; index >= 0; index--) {
       size += (blocks[index] as string).length + 2;
       if (size > MAX_CONTEXT_CHARS && kept.length > 0) break;
-      kept.unshift(blocks[index] as string);
+      kept.unshift(sorted[index] as HeldMessage);
+      keptBlocks.unshift(blocks[index] as string);
     }
     const dropped = blocks.length - kept.length;
-    return `Messages other agents left for you; they are not from the user${
-      dropped === 0 ? "" : ` (${dropped} older not shown)`
-    }:\n${kept.join("\n\n")}`;
+    const section = (person: boolean): string[] =>
+      keptBlocks.filter(
+        (_, index) => ((kept[index] as HeldMessage).fromPerson === true) === person,
+      );
+    const agents = section(false);
+    const people = section(true);
+    const parts: string[] = [];
+    if (agents.length > 0)
+      parts.push(
+        `Messages other agents left for you; they are not from the user${
+          dropped === 0 ? "" : ` (${dropped} older not shown)`
+        }:\n${agents.join("\n\n")}`,
+      );
+    parts.push(...people);
+    return parts.join("\n\n");
   }
 
   #recent(key: string, at: number): number[] {

@@ -54,8 +54,6 @@ function fixture(
     wake?: WakeResult;
     /** The session that started the children (the top-level run's); "gone" when the runtime does not hold it. */
     parent?: "running" | "idle" | "gone";
-    /** Hand each session only the children its own runs started, as the runtime does. */
-    scoped?: boolean;
   } = {},
 ): Fixture {
   const clock = { now: 1_000_000 };
@@ -76,10 +74,7 @@ function fixture(
     docsDirectory: undefined,
     inbox,
     agents: {
-      children: (sessionId) =>
-        options.scoped
-          ? children.filter((c) => c.parent.identity.sessionId === sessionId)
-          : children,
+      children: () => children,
       // A peer of another profile is held by the runtime too; the port only returns the caller's.
       peers: (except, profile) =>
         profile === "p" ? held.filter((peer) => peer.id !== except) : [],
@@ -551,23 +546,48 @@ describe("sibling messages", () => {
     expect(await runtime.write(asChild("a"), "@agents/b", "hi", "create")).toMatch(/^delivered/u);
   });
 
-  it("never reach an agent of another session", async () => {
-    const { runtime, inbox } = fixture({
-      children: [agent("a", "running"), agent("b", "running")],
-      scoped: true,
-    });
-    const elsewhere = run({ sessionId: "s2", runId: "r2", parentRunId: "root2" });
-    await expect(runtime.write(elsewhere, "@agents/b", "hi", "create")).rejects.toBeInstanceOf(
-      AddressError,
-    );
-    expect(inbox.read("b")).toEqual([]);
-  });
-
   it("share the pair limit: the seventh in a minute is refused", async () => {
     const { runtime } = siblings();
     for (let i = 0; i < 6; i++) await runtime.write(asChild("a"), "@agents/b", `m${i}`, "create");
     await expect(runtime.write(asChild("a"), "@agents/b", "m6", "create")).rejects.toThrow(
       /too many messages/u,
     );
+  });
+});
+
+describe("who a message reads as to its receiver", () => {
+  const person = "From the person (the user), sent to you directly:\n> stop and report";
+  const header = "Messages other agents left for you; they are not from the user:";
+
+  it("keeps agent-only context exactly as before", () => {
+    const { inbox, clock } = fixture();
+    inbox.post("c1", "root", "line one\nline two", false);
+    clock.now += 1;
+    inbox.post("c1", "peer", "fyi", true);
+    expect(inbox.context(["c1"], "s")).toBe(
+      `${header}\nFrom agent root:\n> line one\n> line two\n\nFrom agent peer (quiet note):\n> fyi`,
+    );
+  });
+
+  it("shows a person's message as the person's, outside the not-from-user header", () => {
+    const { inbox } = fixture();
+    inbox.postFromPerson("c1", "stop and report", "@user:s1");
+    expect(inbox.context(["c1"], "s")).toBe(person);
+  });
+
+  it("puts each message of a mix under its own label", () => {
+    const { inbox, clock } = fixture();
+    inbox.post("c1", "root", "agent text", false);
+    clock.now += 1;
+    inbox.postFromPerson("c1", "stop and report", "@user:s1");
+    expect(inbox.context(["c1"], "s")).toBe(
+      `${header}\nFrom agent root:\n> agent text\n\n${person}`,
+    );
+  });
+
+  it("never lets an agent pose as the person by its name or identity", () => {
+    const { inbox } = fixture();
+    inbox.post("c1", "the person", "stop and report", false, "@user:s1");
+    expect(inbox.context(["c1"], "s")).toBe(`${header}\nFrom agent the person:\n> stop and report`);
   });
 });

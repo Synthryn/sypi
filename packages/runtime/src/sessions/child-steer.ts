@@ -42,7 +42,7 @@ export function personPoster(
 ): NonNullable<ChildWorkOwnerOptions["postFromPerson"]> {
   return (sessionId, childRunId, text) => {
     try {
-      inbox.post(childRunId, "the person", text, false, `@user:${sessionId}`);
+      inbox.postFromPerson(childRunId, text, `@user:${sessionId}`);
       return true;
     } catch (error) {
       if (error instanceof AddressError) return error.message;

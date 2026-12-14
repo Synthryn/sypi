@@ -41,6 +41,10 @@ test("a steer reaches a running child's inbox as the person, without interruptin
     );
     expect(await f.children.steerByUser(id, "look at src/")).toEqual({ delivery: "delivered" });
     expect(inbox.read(id)).toMatchObject([{ from: "the person", text: "look at src/" }]);
+    // What the child's next request carries names the person, not an agent that is not the user.
+    expect(inbox.context([id], "sub-1")).toBe(
+      "From the person (the user), sent to you directly:\n> look at src/",
+    );
     expect(aborted).toBe(false);
     expect(f.published.findLast((s) => s.child.execution.runId === id)?.lifecycle).toBe("running");
   } finally {
