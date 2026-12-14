@@ -2,9 +2,36 @@ import type { ToolKind } from "../../config/domains/tools.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { maskForDisplay } from "../../redaction.ts";
 import { waitSummary } from "./call-model.ts";
-import { summarize, type Call } from "./model.ts";
+import { diffOf, linesOf, str, summarize, type Call } from "./model.ts";
 import { displayNameOf, toolNaming, type PluginNaming } from "./plugin-names.ts";
 import { batchSize, delegatedLabels, pluginText, pluginTitle } from "./plugin-text.ts";
+
+/** Added and removed line counts shown on edit/write headers. */
+export interface DiffStats {
+  readonly added: number;
+  readonly removed: number;
+}
+
+/** Counts added/removed lines for `edit` and `write` calls so headers can show `+N -M` chips. */
+export function diffStats(kind: ToolKind, parsed: Call, output: string): DiffStats | undefined {
+  if (kind === "edit") {
+    const raw = diffOf(parsed, output);
+    let added = 0;
+    let removed = 0;
+    for (const line of linesOf(raw)) {
+      if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
+      else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
+    }
+    return added > 0 || removed > 0 ? { added, removed } : undefined;
+  }
+  if (kind === "write") {
+    const content = str(parsed.args, "content", "text");
+    if (content === "") return undefined;
+    const added = linesOf(content).length;
+    return added > 0 ? { added, removed: 0 } : undefined;
+  }
+  return undefined;
+}
 
 /** What a tool call's header says, shared by the full card and the minimal line. */
 export interface CallHeader {
@@ -19,6 +46,8 @@ export interface CallHeader {
   /** A package's own tool (not a built-in kind). */
   readonly packaged: boolean;
   readonly failedPackage: boolean;
+  /** Inline `+N -M` counts for edit and write calls. */
+  readonly stats: DiffStats | undefined;
 }
 
 export function callHeader(
@@ -73,5 +102,6 @@ export function callHeader(
     labels,
     packaged: tool !== undefined,
     failedPackage,
+    stats: diffStats(kind, parsed, call.output),
   };
 }

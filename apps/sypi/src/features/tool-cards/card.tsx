@@ -9,9 +9,12 @@ import {
 } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import type { IconId } from "../../theme/tokens.ts";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Chevron, Collapse } from "../../ui/collapse.tsx";
+import { OnCardProvider } from "../../ui/ground.ts";
+import { Icon } from "../../ui/icon.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { useContextTarget } from "../context-menu/target.ts";
@@ -22,8 +25,49 @@ import { callHeader } from "./header.ts";
 import { cardKind, filePathOf, parseCall } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
-import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
+import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
 import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
+
+/** Default semantic icon for each tool kind when `tools.icon*` is left empty. */
+const KIND_ICON: Readonly<Record<ToolKind, IconId>> = {
+  read: "book",
+  search: "search",
+  edit: "edit",
+  write: "note",
+  bash: "terminal",
+  mcp: "plug",
+  web: "globe",
+  skill: "command",
+  har: "box",
+  plugin: "plug",
+  wait: "clock",
+  ask: "ask",
+  other: "tool",
+};
+
+/** Pure 7-bit ASCII fallback glyphs per tool kind when ASCII mode is enabled. */
+const ASCII_KIND_ICON: Readonly<Record<ToolKind, string>> = {
+  read: "b",
+  search: "/",
+  edit: "e",
+  write: "n",
+  bash: "$",
+  mcp: "~",
+  web: "@",
+  skill: "/",
+  har: "#",
+  plugin: "~",
+  wait: "o",
+  ask: "q",
+  other: ">",
+};
+
+const DEFAULT_SPINNER = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f";
+const ASCII_SPINNER = "|/-\\";
+
+/** Guarantees an ASCII glyph when ASCII appearance mode is enabled. */
+export const asciiSafe = (ascii: boolean, glyph: string, fallback: string): string =>
+  ascii && Array.from(glyph).some((ch) => (ch.codePointAt(0) ?? 0) >= 0x80) ? fallback : glyph;
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -72,9 +116,12 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const names = useStore(pluginNames, (s) => s);
   const target = useContextTarget("tool", { toolCallId });
   const running = call?.status === "running";
+  const ascii = config.appearance.ascii;
+  const spinnerFrames =
+    ascii && t.spinnerFrames === DEFAULT_SPINNER ? ASCII_SPINNER : t.spinnerFrames;
   const spinner = useSpinner(
     running && !config.progress.reduceMotion,
-    t.spinnerFrames,
+    spinnerFrames,
     waiting ? config.progress.waitingTickMs : config.intent.spinnerMs,
   );
   if (call === undefined || sessionId === undefined) return <></>;
@@ -97,14 +144,27 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
       : startFolded === toggled;
   const status =
     call.status === "running"
-      ? { glyph: spinner, color: "bg-selected text-accent" }
+      ? { glyph: asciiSafe(ascii, spinner, "*"), color: "bg-selected text-accent" }
       : call.status === "done"
-        ? { glyph: theme.icons.success, color: "bg-success-soft text-success" }
+        ? {
+            glyph: asciiSafe(ascii, theme.icons.success, "+"),
+            color: "bg-success-soft text-success",
+          }
         : call.status === "unknown"
-          ? { glyph: theme.icons.warning, color: "bg-warning-soft text-warning" }
-          : { glyph: theme.icons.danger, color: "bg-danger-soft text-danger" };
+          ? {
+              glyph: asciiSafe(ascii, theme.icons.warning, "!"),
+              color: "bg-warning-soft text-warning",
+            }
+          : {
+              glyph: asciiSafe(ascii, theme.icons.danger, "x"),
+              color: "bg-danger-soft text-danger",
+            };
   const { gap, padCard } = theme.spacing[config.density];
-  const { heading, summary, ranBy, batch, labels, packaged, failedPackage } = callHeader(
+  const padX = padCard.replace(/^p-/u, "px-");
+  const compactDensity = config.chat.toolDensity === "compact";
+  const closedGlyph = ascii && t.closedGlyph === "\u25b8" ? ">" : t.closedGlyph;
+  const openGlyph = ascii && t.openGlyph === "\u25be" ? "v" : t.openGlyph;
+  const { heading, summary, ranBy, batch, labels, packaged, failedPackage, stats } = callHeader(
     call,
     kind,
     parsed,
@@ -115,101 +175,132 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
-    <div
-      {...target}
-      className={`flex flex-col w-full bg-raised rounded-block ${config.chat.toolDensity === "compact" ? padCard.replace(/^p-/u, "px-") : padCard}`}
-    >
-      <button
-        data-testid={`tool-card-${toolCallId}`}
-        className={`flex flex-col w-full ${PRESSED_ON_CARD}`}
-        onClick={() => client.toggleExpanded(sessionId, toolCallId)}
+    <div {...target} className={`flex flex-col w-full ${compactDensity ? "" : "pb-row-1"}`}>
+      <Rounded
+        fill="bg-raised"
+        radius="rounded-card"
+        outline="border-hair"
+        pad=""
+        cellPad=""
+        className="flex flex-col w-full"
       >
-        <div
-          className={`flex flex-row flex-nowrap items-center w-full ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
-        >
-          <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />
-          {t.icons[kind] !== "" && (
-            <Capped
-              fill="bg-surface"
-              radius="rounded-chip"
-              pad="px-chip-x"
-              capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-              frame="shrink-0"
-              className="text-accent"
-            >
-              {t.icons[kind]}
-            </Capped>
-          )}
-          <span
-            className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
+        <OnCardProvider value>
+          <button
+            data-testid={`tool-card-${toolCallId}`}
+            aria-expanded={open}
+            className={`flex flex-col w-full ${padX} data-[hovered]:bg-mist ${PRESSED_ON_CARD}`}
+            onClick={() => client.toggleExpanded(sessionId, toolCallId)}
           >
-            {heading}
-          </span>
-          {summary !== "" && (
-            <span
-              className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
+            <div
+              className={`flex flex-row flex-nowrap items-center w-full ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
             >
-              {summary}
-            </span>
+              <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
+              {t.icons[kind] !== "" ? (
+                <Capped
+                  fill="bg-surface"
+                  radius="rounded-chip"
+                  pad="px-chip-x"
+                  capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+                  frame="shrink-0"
+                  className="text-accent"
+                >
+                  {asciiSafe(ascii, t.icons[kind], ASCII_KIND_ICON[kind])}
+                </Capped>
+              ) : ascii ? (
+                <span aria-hidden="true" className="shrink-0 text-subtle">
+                  {asciiSafe(true, theme.icons[KIND_ICON[kind]], ASCII_KIND_ICON[kind])}
+                </span>
+              ) : (
+                <Icon name={KIND_ICON[kind]} className="text-subtle" />
+              )}
+              <span
+                className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
+              >
+                {heading}
+              </span>
+              {summary !== "" && (
+                <span
+                  className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
+                >
+                  {summary}
+                </span>
+              )}
+              {stats !== undefined && stats.added > 0 && (
+                <span className={`shrink-0 ${theme.typography.mono} text-success`}>
+                  {`+${stats.added}`}
+                </span>
+              )}
+              {stats !== undefined && stats.removed > 0 && (
+                <span className={`shrink-0 ${theme.typography.mono} text-danger`}>
+                  {`-${stats.removed}`}
+                </span>
+              )}
+              {ranBy !== "" && (
+                <Capped
+                  fill="bg-surface"
+                  radius="rounded-chip"
+                  pad="px-chip-x"
+                  capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
+                  frame="shrink-0"
+                  className="text-subtle"
+                >
+                  {ranBy}
+                </Capped>
+              )}
+              {t.showElapsed && timing !== undefined && (
+                <span className="shrink-0 text-subtle">
+                  {formatElapsed(timing.elapsedMs, config.intent)}
+                </span>
+              )}
+              <span className={`shrink-0 px-chip-x rounded-chip ${status.color}`}>
+                {status.glyph}
+              </span>
+            </div>
+          </button>
+          {(kind === "plugin" || packaged) && batch !== undefined && (
+            <div className={padX}>
+              <AgentStrip callId={toolCallId} count={batch} running={running} labels={labels} />
+            </div>
           )}
-          {ranBy !== "" && (
-            <Capped
-              fill="bg-surface"
-              radius="rounded-chip"
-              pad="px-chip-x"
-              capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-              frame="shrink-0"
-              className="text-subtle"
-            >
-              {ranBy}
-            </Capped>
-          )}
-          {t.showElapsed && timing !== undefined && (
-            <span className="shrink-0 text-subtle">
-              {formatElapsed(timing.elapsedMs, config.intent)}
-            </span>
-          )}
-          <span className={`shrink-0 px-chip-x rounded-chip ${status.color}`}>{status.glyph}</span>
-        </div>
-      </button>
-      {(kind === "plugin" || packaged) && batch !== undefined && (
-        <AgentStrip callId={toolCallId} count={batch} running={running} labels={labels} />
-      )}
-      <Collapse open={open}>
-        {waiting &&
-          kind === "edit" && (
-            // Nothing to copy or open yet: the change is in the approval panel.
-            <span className="text-subtle">{config.approvals.waiting}</span>
-          )}
-        {!(waiting && kind === "edit") && (
-          <Body
-            client={client}
-            sessionId={sessionId}
-            cardId={toolCallId}
-            kind={kind}
-            call={parsed}
-            output={waiting ? config.approvals.waiting : call.output}
-            exitCode={call.exitCode}
-            failed={failedPackage}
-          />
-        )}
-        {((editable && !waiting) || (!waiting && call.original !== undefined)) && (
-          <div className="flex flex-row flex-wrap items-center gap-x-2">
-            {editable && (
-              <Button
-                label={editorLabel}
-                variant="quiet"
-                size="compact"
-                iconOnly={false}
-                onPress={() => void actions.run("panes.nvim.open", file)}
-              />
-            )}
-            {!waiting && call.original !== undefined && (
-              <OriginalButton original={call.original} tool={call.name} />
-            )}
-          </div>
-        )}
-      </Collapse>
+          <Collapse open={open}>
+            <div className={`flex flex-col border-t border-hair ${padX}`}>
+              {waiting &&
+                kind === "edit" && (
+                  // Nothing to copy or open yet: the change is in the approval panel.
+                  <span className="text-subtle">{config.approvals.waiting}</span>
+                )}
+              {!(waiting && kind === "edit") && (
+                <Body
+                  client={client}
+                  sessionId={sessionId}
+                  cardId={toolCallId}
+                  kind={kind}
+                  call={parsed}
+                  output={waiting ? config.approvals.waiting : call.output}
+                  exitCode={call.exitCode}
+                  failed={failedPackage}
+                />
+              )}
+              {((editable && !waiting) || (!waiting && call.original !== undefined)) && (
+                <div className="flex flex-row flex-wrap items-center gap-x-2">
+                  {editable && (
+                    <Button
+                      label={editorLabel}
+                      variant="quiet"
+                      size="compact"
+                      iconOnly={false}
+                      onPress={() => void actions.run("panes.nvim.open", file)}
+                    />
+                  )}
+                  {!waiting && call.original !== undefined && (
+                    <OriginalButton original={call.original} tool={call.name} />
+                  )}
+                </div>
+              )}
+            </div>
+          </Collapse>
+        </OnCardProvider>
+      </Rounded>
     </div>
   );
 }

@@ -19,12 +19,13 @@ describe("the composer card", () => {
     }
   });
 
-  it("puts the icon buttons, the field and Send on one line in a wide window, stacks them in a narrow one", async () => {
+  it("renders the two-zone layout with the text field above the bottom toolbar on wide and narrow viewports", async () => {
     const wide = await mount({}, { columns: 120 });
     const narrow = await mount({}, { columns: 50 });
     try {
-      const line = wide.view.frame().split("\n")[rowWith(wide.view.frame(), "Message SyPi")] ?? "";
-      expect(line).toContain("Send");
+      const wideFrame = wide.view.frame();
+      expect(rowWith(wideFrame, "Send")).toBeGreaterThan(rowWith(wideFrame, "Message SyPi"));
+      expect(wideFrame).toContain("ctx 0%");
       const stacked = narrow.view.frame();
       expect(rowWith(stacked, "Send")).toBeGreaterThan(rowWith(stacked, "Message SyPi"));
     } finally {
@@ -35,17 +36,16 @@ describe("the composer card", () => {
 
   it("draws the model button as the current model's provider, a generic glyph before one is known", async () => {
     const { view, context, settle } = await mount({}, { columns: 120 });
-    const fieldRow = (): string =>
-      view.frame().split("\n")[rowWith(view.frame(), "Message SyPi")] ?? "";
+    const toolbarRow = (): string => view.frame().split("\n")[rowWith(view.frame(), "Send")] ?? "";
     try {
-      expect(fieldRow()).toContain("\u25cf");
+      expect(toolbarRow()).toContain("\u25cf");
       context.app.set((s) => ({
         ...s,
         runtime: { profile: "test", workspace: "/w", model: "openrouter/z-ai/glm-5" },
       }));
       await settle();
-      expect(fieldRow()).toContain("\u21c9");
-      expect(fieldRow()).not.toContain("\u25cf");
+      expect(toolbarRow()).toContain("\u21c9");
+      expect(toolbarRow()).not.toContain("\u25cf");
     } finally {
       await view.unmount();
     }
@@ -63,7 +63,7 @@ describe("the composer card", () => {
     }
   });
 
-  it("keeps one quiet hint under the card in a wide window, with the keys bound now", async () => {
+  it("keeps one quiet hint in a wide window, with the keys bound now", async () => {
     const hinted = await mount({}, { columns: 120 });
     const hidden = await mount({ ui: { hints: false } }, { columns: 120 });
     const custom = await mount({ ui: { hintText: "{send} sends" } }, { columns: 120 });
@@ -122,6 +122,39 @@ describe("the composer card", () => {
     } finally {
       await plain.view.unmount();
       await line.view.unmount();
+    }
+  });
+
+  it("shows inline clickable ContextGauge wired to context.open and both Stop and Queue while running", async () => {
+    const { view, client, context, actions, settle } = await mount({}, { columns: 120 });
+    const opened: string[] = [];
+    actions.provide({
+      id: "context.open",
+      title: "Context window",
+      run: () => void opened.push("context"),
+    });
+    try {
+      context.app.set((s) => ({
+        ...s,
+        context: { percent: 42, certainty: "known" },
+      }));
+      await settle();
+      expect(view.frame()).toContain("ctx 42%");
+      await view.user.press(view.getByRole("button", { name: /Context window/u }));
+      expect(opened).toEqual(["context"]);
+
+      client.push(
+        { type: "session.opened", sessionId: "s1", seq: 1, title: "S" },
+        { type: "run.started", sessionId: "s1", seq: 2, runId: "r1" },
+      );
+      client.flush();
+      client.switchSession("s1");
+      await settle();
+      const runningRow = view.frame().split("\n")[rowWith(view.frame(), "Stop")] ?? "";
+      expect(runningRow).toContain("Stop");
+      expect(runningRow).toContain("Queue");
+    } finally {
+      await view.unmount();
     }
   });
 });

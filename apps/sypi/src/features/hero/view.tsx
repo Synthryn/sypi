@@ -5,6 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { fitBox } from "../images/view.tsx";
 import { toRuns } from "./art/ansi.ts";
+import { toAscii } from "./art/ascii.ts";
 import { toBraille, type Run } from "./art/braille.ts";
 import { loadMountain, loadUserArt, type Mountain, type UserArt } from "./art/load.ts";
 import { encodeIndexed } from "./art/png.ts";
@@ -31,10 +32,12 @@ function Lines({
   lines,
   canvas,
   opacity,
+  ascii = false,
 }: {
   lines: readonly (readonly Run[])[];
   canvas: string;
   opacity: number;
+  ascii?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
   // Cells must sit on the grid: the monospace face, never the proportional one.
@@ -54,7 +57,7 @@ function Lines({
                     },
                   })}
             >
-              {text.replaceAll(" ", NO_BREAK)}
+              {ascii ? text : text.replaceAll(" ", NO_BREAK)}
             </span>
           ))}
         </div>
@@ -90,8 +93,11 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
     [hero.art, hero.file],
   );
   const proven = useGraphicsProven();
-  // Unproven graphics paint on cells, which would print the picture's name: braille until a probe answers.
-  const pixels = hero.render !== "cells" && graphics && (proven || hero.render === "image");
+  const ascii = config.appearance.ascii;
+  // Unproven graphics paint on cells, which would print the picture's name: cells until a probe answers.
+  // ASCII mode always renders the ASCII density summit rather than pixels.
+  const pixels =
+    !ascii && hero.render !== "cells" && graphics && (proven || hero.render === "image");
   const columns = Math.min(hero.maxColumns, room?.columns ?? 0);
   const rows = Math.min(hero.maxRows, (room?.rows ?? 0) - 1);
   // The picture fades by its palette: a handful of steps, each encoded once.
@@ -105,15 +111,8 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
       }),
     );
   }, [pixels, mountain, hero.tint, hero.fill, theme, step]);
-  const braille = useMemo(() => {
-    // ASCII mode draws no braille at all.
-    if (
-      pixels ||
-      config.appearance.ascii ||
-      mountain === undefined ||
-      user !== undefined ||
-      rows < hero.minRows
-    )
+  const cellArt = useMemo(() => {
+    if (pixels || mountain === undefined || user !== undefined || rows < hero.minRows)
       return undefined;
     // A dot is square when a cell is twice as tall as wide: columns x 2 dots by rows x 4 dots.
     const scale = Math.min(
@@ -126,25 +125,15 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
       1,
       Math.round((wide * 2 * mountain.dots.height) / mountain.dots.width / 4),
     );
-    return toBraille(mountain.dots, {
+    const opts = {
       columns: wide,
       rows: high,
       tint: hero.tint,
       theme,
       threshold: hero.detail / 100,
-    });
-  }, [
-    pixels,
-    config.appearance.ascii,
-    mountain,
-    user,
-    columns,
-    rows,
-    hero.minRows,
-    hero.tint,
-    hero.detail,
-    theme,
-  ]);
+    };
+    return ascii ? toAscii(mountain.dots, opts) : toBraille(mountain.dots, opts);
+  }, [pixels, ascii, mountain, user, columns, rows, hero.minRows, hero.tint, hero.detail, theme]);
   // While the landing rests the room is followed both ways; while it moves the artwork only gives way.
   const measure = (event: DirectLayoutEvent): void => {
     const { width, height } = event.contentRect;
@@ -193,8 +182,10 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
       />,
     );
   }
-  if (braille === undefined) return frame(null);
-  return frame(<Lines lines={braille} canvas={theme.colors.canvas} opacity={opacity} />);
+  if (cellArt === undefined) return frame(null);
+  return frame(
+    <Lines lines={cellArt} canvas={theme.colors.canvas} opacity={opacity} ascii={ascii} />,
+  );
 }
 
 function UserArtView({

@@ -307,6 +307,16 @@ describe("the landing's settings", () => {
     await shell.settle();
     expect(art(shell.view.frame())).toBe(0);
   });
+
+  it("renders pure ASCII density summit art in ASCII mode", async () => {
+    const { shell } = await landing({ appearance: { ascii: true } });
+    const frame = shell.view.frame();
+    const composerRow = rowOf(frame, "COMPOSER");
+    const artRegion = frame.split("\n").slice(0, composerRow).join("\n");
+    // No braille characters at all; crisp ASCII density characters (. : * #) draw the peaks.
+    expect(art(frame)).toBe(0);
+    expect((artRegion.match(/[.:*#]/gu) ?? []).length).toBeGreaterThan(30);
+  });
 });
 
 describe("a small window", () => {

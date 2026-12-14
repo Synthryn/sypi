@@ -4,8 +4,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
 import { Rounded } from "../../ui/rounded.tsx";
 
-/** What the + button offers: a mention of a workspace file, or an image by its path. */
-export type AttachChoice = "file" | "image";
+/** What the + button offers: clipboard image paste, image path selection, or a workspace file mention. */
+export type AttachChoice = "paste-image" | "image" | "file";
 
 export interface AttachOption {
   readonly id: AttachChoice;
@@ -15,8 +15,9 @@ export interface AttachOption {
 }
 
 export const ATTACH_OPTIONS: readonly AttachOption[] = [
+  { id: "paste-image", title: "Paste image", detail: "from clipboard", icon: "copy" },
+  { id: "image", title: "Select image", detail: "paste or drop its path", icon: "image" },
   { id: "file", title: "File or folder", detail: "@ mention", icon: "attach" },
-  { id: "image", title: "Image", detail: "paste or drop its path", icon: "box" },
 ];
 
 /** The menu over the composer opened by +: one row per choice; tap, or arrows and Enter, to pick. */

@@ -14,6 +14,8 @@ import {
 } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { GemMark } from "../../shell/gem-mark.tsx";
+import { regionsFor } from "../../shell/regions.ts";
+import { useDrawn } from "../../shell/sidebars.tsx";
 import { Slot, useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -164,6 +166,14 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const state = useStore(data.state, (s) => s);
   const directory = useStore(app, (s) => s.runtime?.workspace);
   const model = useStore(app, (s) => s.runtime?.model);
+  const zen = useStore(app, (s) => s.zen === true);
+  const prefs = useStore(app, (s) => s.sidebars);
+  const leftDrawn = useDrawn("sidebar.left");
+  // When the left Sessions sidebar is docked alongside the hero landing, keep the landing calm
+  // (centered mountain hero + centered composer + single hint line) instead of duplicating sessions.
+  const sidebarDocked =
+    leftDrawn && regionsFor(config.layout, columns, windowRows, zen, prefs).left;
+  const calmLanding = landing && sidebarDocked;
   const root = useRef<DirectHandle>(null);
   const everything = useFocusManagerRef(root);
   const left = useRef<DirectHandle>(null);
@@ -201,39 +211,41 @@ export function HomeView(props: HomeViewProps): ReactElement {
     />
   );
   const failed = state.sessionsError !== undefined;
-  const shown = [
-    // The landing has no use for an empty list: the suggestions above are what to do.
-    ui.show.sessions &&
-      !(landing && state.sessions !== undefined && recent.length === 0 && !failed) && {
-        id: "sessions",
-        card: sessionCard(ui.text.sessionsTitle, recent, state.sessionsError),
-      },
-    !landing &&
-      ui.show.pinned &&
-      pinned.length > 0 && { id: "pinned", card: sessionCard(ui.text.pinnedTitle, pinned) },
-    !landing && config.projects.card && { id: "projects", card: <Slot id={PROJECTS_CARD} /> },
-    !landing &&
-      ui.show.workspace &&
-      directory !== undefined && {
-        id: "workspace",
-        card: (
-          <WorkspaceCard
-            heading={ui.text.workspaceTitle}
-            directory={directory}
-            info={state.workspace}
-            words={ui.text}
-          />
-        ),
-      },
-    !landing &&
-      ui.show.usage && {
-        id: "usage",
-        card: <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
-      },
-    !landing &&
-      ui.show.tips &&
-      !config.launch.quiet && { id: "tips", card: <TipCard data={data} actions={actions} /> },
-  ].flatMap((entry, at) => (entry === false ? [] : [{ ...entry, at }]));
+  const shown = calmLanding
+    ? []
+    : [
+        // The landing has no use for an empty list: the suggestions above are what to do.
+        ui.show.sessions &&
+          !(landing && state.sessions !== undefined && recent.length === 0 && !failed) && {
+            id: "sessions",
+            card: sessionCard(ui.text.sessionsTitle, recent, state.sessionsError),
+          },
+        !landing &&
+          ui.show.pinned &&
+          pinned.length > 0 && { id: "pinned", card: sessionCard(ui.text.pinnedTitle, pinned) },
+        !landing && config.projects.card && { id: "projects", card: <Slot id={PROJECTS_CARD} /> },
+        !landing &&
+          ui.show.workspace &&
+          directory !== undefined && {
+            id: "workspace",
+            card: (
+              <WorkspaceCard
+                heading={ui.text.workspaceTitle}
+                directory={directory}
+                info={state.workspace}
+                words={ui.text}
+              />
+            ),
+          },
+        !landing &&
+          ui.show.usage && {
+            id: "usage",
+            card: <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
+          },
+        !landing &&
+          ui.show.tips &&
+          !config.launch.quiet && { id: "tips", card: <TipCard data={data} actions={actions} /> },
+      ].flatMap((entry, at) => (entry === false ? [] : [{ ...entry, at }]));
   // Under the centred composer the dashboard is as wide as the composer and sits in a window of
   // its own: it needs no heading, and it stacks by the width it has.
   const width = landing ? Math.min(ui.width, config.hero.composerWidth) : ui.width;
@@ -288,7 +300,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
             {column(side(shown, false), right)}
           </div>
         )}
-        {landing && !config.launch.quiet && directory !== undefined && (
+        {landing && !calmLanding && !config.launch.quiet && directory !== undefined && (
           <InfoLine data={data} directory={directory} />
         )}
         {!landing && ui.show.pluginCards && <PluginCards />}

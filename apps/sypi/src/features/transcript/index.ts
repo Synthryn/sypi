@@ -24,7 +24,7 @@ export function declareMessages(
 ): void {
   slots.declare("message.user", userMessage(client, metas));
   slots.declare("message.assistant", assistantMessage(client, metas));
-  slots.declare("message.thinking", thinkingBlock(client));
+  slots.declare("message.thinking", thinkingBlock(client, metas));
   declareMinimalMessages(slots, client, metas);
 }
 /** Declared by the transcript; the palette's message results run it with a message id. */

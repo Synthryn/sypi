@@ -48,7 +48,7 @@ describe("approval dock", () => {
       await t.ask("a1");
       await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
       await t.view.user.press(t.view.getByRole("button", { name: /Deny/u }));
-      await pickMore(t, /Always allow/u);
+      await t.view.user.press(t.view.getByRole("button", { name: /Always allow/u }));
       expect(t.control.answers).toEqual([
         ["a1", "once"],
         ["a1", "deny"],
@@ -119,14 +119,14 @@ describe("approval dock", () => {
 });
 
 describe("session grant", () => {
-  it("is offered for a command beside the exact command and its directory, and answers `session`", async () => {
+  it("is offered directly on wide viewports beside the exact command and its directory, and answers `session`", async () => {
     const t = await mount({ approvals: { showKeys: false } });
     try {
       await t.ask("c1", COMMAND);
       expect(t.view.frame()).toContain("command: npm test");
       expect(t.view.frame()).toContain("directory: /work/project");
-      expect(t.view.frame()).not.toContain("Allow for session");
-      await pickMore(t, /Allow for session/u);
+      expect(t.view.frame()).toContain("Allow for session");
+      await t.view.user.press(t.view.getByRole("button", { name: /Allow for session/u }));
       await t.actions.run("approval.allowSession");
       expect(t.control.answers).toEqual([
         ["c1", "session"],
@@ -149,14 +149,17 @@ describe("session grant", () => {
     }
   });
 
-  it("keeps every button visible at the default width with its key shown", async () => {
-    const t = await mount();
+  it("keeps all 4 direct buttons visible at wide width (>= 80 cols) with their keys shown", async () => {
+    const t = await mount({}, 16, 120);
     try {
       await t.ask("c1", COMMAND);
-      for (const label of ["Allow once", "Deny"]) expect(t.view.frame()).toContain(label);
-      await openMore(t);
-      for (const label of ["Allow for session", "Always allow"])
+      for (const label of ["Allow once", "Allow for session", "Always allow", "Deny"]) {
         expect(t.view.frame()).toContain(label);
+      }
+      expect(t.view.frame()).toContain("(alt+o)");
+      expect(t.view.frame()).toContain("(alt+y)");
+      expect(t.view.frame()).toContain("(ctrl+g)");
+      expect(t.view.frame()).toContain("(ctrl+x)");
     } finally {
       await t.view.unmount();
     }
@@ -189,11 +192,9 @@ describe("session grant", () => {
     const t = await mount({ approvals: { showKeys: false, session: "For this run" } });
     try {
       await t.ask("a1");
-      await openMore(t);
       expect(t.view.frame()).not.toContain("For this run");
       await t.resolve("a1");
       await t.ask("c1", COMMAND);
-      await openMore(t);
       expect(t.view.frame()).toContain("For this run");
     } finally {
       await t.view.unmount();
@@ -278,7 +279,7 @@ describe("pattern grants", () => {
     const t = await mount({ approvals: { showKeys: false, alwaysProgram: "Trust program" } });
     try {
       await t.ask("c1", COMMAND);
-      await openMore(t);
+      expect(t.view.queryByRole("button", { name: "More answers" })).toBeNull();
       expect(t.view.frame()).not.toContain("Trust program");
       await t.resolve("c1");
       await t.ask("c2", PATTERNS);

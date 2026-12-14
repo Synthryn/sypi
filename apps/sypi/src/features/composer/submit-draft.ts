@@ -78,8 +78,11 @@ export async function submitDraft(deps: SubmitDeps): Promise<void> {
       ? parseSlash(text, config.slashPrefix)
       : undefined;
   const command = await resolveSlash(slash?.name, catalog, actions, app.actions);
-  // A word no action answers to is a typo; a name holding `/` is a path ("/usr/bin/node is missing"), a message.
+  // A word no action answers to is an unknown command: clear the draft and tell the user;
+  // a name holding `/` is a path ("/usr/bin/node is missing"), a message.
   if (slash !== undefined && command === undefined && !slash.name.includes("/")) {
+    setDraft("", id);
+    cursor.current = 0;
     setNotice(fill(app.slashCommands.unknownNotice, { command: config.slashPrefix + slash.name }));
     return;
   }

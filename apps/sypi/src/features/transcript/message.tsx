@@ -155,42 +155,40 @@ function Frame({
       </div>
     );
   }
-  // The bubble holds the words alone. Who and when are footnotes under it; the author's small
-  // mark stands in the margin at the bubble's side, so both sides keep the same margin to the
-  // content column.
   const user = role === "user";
-  // Yours is the raised bubble, the reply a calmer surface of its own, the page showing between
-  // them; code sits darker inside it. A failed reply takes the danger tint.
-  const flat = !user && !failed;
-  const tint = failed ? "bg-danger-soft" : user ? "bg-raised" : "bg-surface";
-  const shape = flat
-    ? `max-w-full rounded-bubble ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`
-    : `${BUBBLE_WIDTH[t.bubbleWidth]} rounded-bubble ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
-  const bubble = `flex flex-col ${wide || flat ? "flex-1 min-w-0 " : ""}${shape} ${tint}`;
   const note = !continued && header(false);
-  const right = user && config.chat.userAlign === "right";
-  const side = right ? "justify-end" : "justify-start";
-  // Beside a left-hand bubble the mark's column is kept (empty for yours) so the two sides line up.
-  const mark = !right && glyph !== "" && (
-    <span
-      className={`${theme.typography.chrome} ${dim ? "text-subtle" : "text-accent"}${continued || user ? " invisible" : ""}`}
-    >
-      {glyph}
-    </span>
-  );
+  const unboxed = !user && !failed;
+  const replyHead =
+    !user && !continued && (glyph !== "" || note !== false) ? (
+      <div className={`flex flex-row items-center min-w-0 pb-col-1 ${gap}`}>
+        {glyph !== "" && (
+          <span
+            className={`shrink-0 ${theme.typography.chrome} ${dim ? "text-subtle" : "text-accent"}`}
+          >
+            {glyph}
+          </span>
+        )}
+        {note}
+      </div>
+    ) : null;
+  // Assistant prose sits unboxed on canvas; user turns sit in a tinted bubble and failed turns take danger-soft.
+  const pad = `${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
+  const widthClass = user ? BUBBLE_WIDTH[t.bubbleWidth] : "flex-1 min-w-0 max-w-full";
+  const bubble = unboxed
+    ? "flex flex-col flex-1 min-w-0 w-full"
+    : `flex flex-col ${wide && user ? "flex-1 min-w-0 " : ""}${widthClass} rounded-card ${pad} ${failed ? "bg-danger-soft" : "bg-surface"}`;
+  const side = user && config.chat.userAlign === "right" ? "justify-end" : "justify-start";
+  const hasFooter =
+    (user && note !== false) || footer !== undefined || (!user && !continued && turn !== undefined);
   return (
-    <div className="flex flex-col" {...hover}>
+    <div className="flex flex-col w-full" {...hover}>
+      {replyHead}
       <div className={`flex flex-row ${gap} ${side}`}>
-        {mark}
         <div className={bubble}>{children}</div>
       </div>
-      {(note !== false || footer !== undefined) && (
-        // Under the bubble, on its own side; a left-hand note clears the mark's column.
+      {hasFooter && (
         <div className={`flex flex-row items-center pt-col-1 ${gap} ${side}`}>
-          {!right && glyph !== "" && (
-            <span className={`${theme.typography.chrome} invisible`}>{glyph}</span>
-          )}
-          {note}
+          {user && note}
           {footer}
           <ReplyFootnote turn={turn} role={role} continued={continued} />
         </div>

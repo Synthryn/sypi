@@ -1,11 +1,15 @@
 import { Markdown } from "sytui";
+import { Chevron, Collapse } from "../../ui/collapse.tsx";
 import { PRESSED } from "../../ui/surfaces.tsx";
 import type { ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { selectBlock, selectMessage, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ThinkingProps } from "./message.tsx";
+import { isStreaming } from "./streaming.ts";
+import type { TurnMetas } from "./turn-meta.ts";
 
 /** First non-empty line of a thinking block: the collapsed summary. */
 const summaryOf = (text: string): string =>
@@ -14,34 +18,72 @@ const summaryOf = (text: string): string =>
     .find((line) => line.trim() !== "")
     ?.trim() ?? "";
 
-export function thinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
+const NO_METAS: Store<TurnMetas> = createStore<TurnMetas>({});
+
+/** Heading for a reasoning disclosure: `Thought for Ns` once timed, `Thinking…` while streaming. */
+function thinkingHeading(
+  label: string,
+  live: boolean,
+  secs: number | undefined,
+  ascii: boolean,
+): string {
+  const ellipsis = ascii ? "..." : "\u2026";
+  if (label === "Thinking") {
+    if (live) return `Thinking${ellipsis}`;
+    if (secs !== undefined) return `Thought for ${secs}s`;
+    return "Thinking";
+  }
+  if (live) return `${label}${ellipsis}`;
+  if (secs !== undefined) return `${label} ${ascii ? "-" : "\u00b7"} ${secs}s`;
+  return label;
+}
+
+export function thinkingBlock(
+  client: ClientStore,
+  metas: Store<TurnMetas> = NO_METAS,
+): (props: ThinkingProps) => ReactElement {
   return function ThinkingBlock({ blockId }) {
     const { theme, config } = useEnvironment();
     const t = config.transcript;
     const block = useStore(client, (s) => selectBlock(s, blockId));
-    const sessionId = useStore(client, (s) => selectMessage(s, block?.messageId ?? "")?.sessionId);
+    const messageId = block?.messageId ?? "";
+    const sessionId = useStore(client, (s) => selectMessage(s, messageId)?.sessionId);
+    const live = useStore(client, (s) => messageId !== "" && isStreaming(s, messageId));
+    const meta = useStore(metas, (all) => (messageId === "" ? undefined : all[messageId]));
     const toggled = useStore(
       client,
       (s) => sessionId !== undefined && blockId in selectSessionUi(s, sessionId).expanded,
     );
     if (block === undefined || sessionId === undefined) return <></>;
     const open = t.thinkingCollapsed === toggled;
+    const secs =
+      meta?.startedAt !== undefined && meta.endedAt !== undefined
+        ? Math.max(1, Math.round((meta.endedAt - meta.startedAt) / 1000))
+        : undefined;
+    const ascii = config.appearance.ascii;
+    const heading = thinkingHeading(t.thinkingLabel, live, secs, ascii);
+    const closedGlyph = ascii && t.thinkingClosedGlyph === "\u25b8" ? ">" : t.thinkingClosedGlyph;
+    const openGlyph = ascii && t.thinkingOpenGlyph === "\u25be" ? "v" : t.thinkingOpenGlyph;
+    const summary = summaryOf(block.text);
     return (
-      <div className="flex flex-col">
+      <div className="flex flex-col text-subtle">
         <button
           data-testid={`thinking-${blockId}`}
-          className={`flex flex-row gap-1 ${PRESSED} ${theme.typography.chrome} text-subtle`}
+          aria-expanded={open}
+          className={`flex flex-row items-center gap-1 self-start rounded-control ${PRESSED} ${theme.typography.chrome} text-subtle data-[hovered]:bg-mist data-[hovered]:text-ink`}
           onClick={() => client.toggleExpanded(sessionId, blockId)}
         >
-          <span>{open ? t.thinkingOpenGlyph : t.thinkingClosedGlyph}</span>
-          <span className="italic">{t.thinkingLabel}</span>
-          {!open && <span className="truncate">{summaryOf(block.text)}</span>}
+          <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
+          <span className="italic">{heading}</span>
+          {!open && summary !== "" && <span className="truncate">{summary}</span>}
         </button>
-        {open && (
-          <div className="text-subtle">
+        <Collapse open={open}>
+          <div
+            className={`ml-col-1 border-l border-hair pl-col-2 italic text-subtle ${theme.typography.footnote}`}
+          >
             <Markdown source={block.text} streaming={false} />
           </div>
-        )}
+        </Collapse>
       </div>
     );
   };

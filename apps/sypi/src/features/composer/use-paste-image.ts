@@ -6,7 +6,7 @@ import type { ImageIntake, ReceiveFiles } from "../images/intake.ts";
 
 export const COMPOSER_PASTE_IMAGE = "composer.pasteImage";
 
-/** Paste image: attaches the clipboard's images through the terminal (Kitty clipboard protocol); the key is Ctrl+V as in OMP. */
+/** Paste image: attaches clipboard images through the terminal (Kitty clipboard protocol) on Ctrl+V. */
 export function usePasteImage(view: {
   readonly actions: ActionRegistry;
   readonly client: ClientStore;

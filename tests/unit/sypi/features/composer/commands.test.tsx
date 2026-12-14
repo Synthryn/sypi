@@ -28,7 +28,8 @@ describe("composer + button", () => {
     try {
       await m.view.user.press(m.view.getByRole("button", { name: "Attach" }));
       await m.settle();
-      await m.view.user.hover(m.view.getByText("Image"));
+      expect(m.view.frame()).toContain("Paste image");
+      await m.view.user.hover(m.view.getByText("Select image"));
       await m.settle();
       await m.view.user.keyboard("{Enter}");
       await m.settle();
@@ -63,7 +64,7 @@ describe("composer chords", () => {
 });
 
 describe("composer slash commands", () => {
-  it("an unknown command says so, keeps the text and is not sent to the model", async () => {
+  it("an unknown command says so, clears the draft and is not sent to the model", async () => {
     const m = await mount();
     try {
       await m.view.user.keyboard("/nonexistentcmd");
@@ -71,7 +72,7 @@ describe("composer slash commands", () => {
       await m.settle();
       expect(m.sent).toEqual([]);
       expect(m.view.frame()).toContain("Unknown command /nonexistentcmd");
-      expect(m.view.frame()).toContain("/nonexistentcmd");
+      expect(selectDraft(m.client.get(), "")).toBe("");
     } finally {
       await m.view.unmount();
     }

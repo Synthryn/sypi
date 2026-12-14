@@ -21,7 +21,7 @@ import {
   type ComposerMemory,
 } from "./model.ts";
 import { ARGUMENT_KINDS } from "./arguments.ts";
-import { findTrigger, type ShellLine } from "./providers.ts";
+import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
 import { submitDraft } from "./submit-draft.ts";
 import { useDoubleEscape } from "./use-double-escape.ts";
 import { composerKey } from "./preset-keys.ts";
@@ -165,6 +165,7 @@ export function Composer(props: ComposerProps): ReactElement {
     applyDropped(outcome, { client, sessionId, cursor, setNotice });
   const attach = useAttachMenu({
     images: intake !== undefined,
+    actions,
     input,
     client,
     sessionId,
@@ -172,6 +173,8 @@ export function Composer(props: ComposerProps): ReactElement {
     setDraft,
     setNotice,
   });
+  const shell = editing === undefined ? shellCommand(draft, config) : undefined;
+  const shellMode = shell === undefined ? undefined : shell.addToContext ? "share" : "local";
 
   usePasteImage({ actions, client, sessionId, intake, receive, setNotice });
   const doubleEscape = useDoubleEscape(config, actions, setNotice);
@@ -283,6 +286,7 @@ export function Composer(props: ComposerProps): ReactElement {
       notice={notice}
       completion={open || pasteMenu.open ? undefined : ghost.word}
       running={running}
+      shell={shellMode}
       onAttach={actions.get("images.attach") === undefined ? undefined : attach.toggle}
       onSend={() => void submit()}
       onStop={() => void actions.run(RUN_STOP)}

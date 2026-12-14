@@ -1,10 +1,12 @@
 import { useState, type RefObject } from "react";
 import type { DirectHandle } from "sytui";
+import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { liveSessionId } from "../../runtime/pending.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import type { PasteOutcome } from "../images/intake.ts";
 import { ATTACH_OPTIONS, type AttachChoice } from "./attach-menu.tsx";
+import { COMPOSER_PASTE_IMAGE } from "./use-paste-image.ts";
 
 /**
  * The menu the + button opens. `key` handles the keys of the open menu (arrows, Enter, Esc) and
@@ -12,6 +14,7 @@ import { ATTACH_OPTIONS, type AttachChoice } from "./attach-menu.tsx";
  */
 export function useAttachMenu(view: {
   readonly images: boolean;
+  readonly actions: ActionRegistry;
   readonly input: RefObject<DirectHandle | null>;
   readonly client: ClientStore;
   readonly sessionId: string;
@@ -19,7 +22,7 @@ export function useAttachMenu(view: {
   readonly setDraft: (value: string) => void;
   readonly setNotice: (notice: string) => void;
 }) {
-  const { images, input, client, sessionId, cursor, setDraft, setNotice } = view;
+  const { images, actions, input, client, sessionId, cursor, setDraft, setNotice } = view;
   /** The row the arrow keys moved to while the menu is open. */
   const [at, setAt] = useState<number | undefined>(undefined);
   const options = ATTACH_OPTIONS.filter((option) => option.id === "file" || images);
@@ -27,6 +30,10 @@ export function useAttachMenu(view: {
   const pick = (choice: AttachChoice): void => {
     setAt(undefined);
     input.current?.focus();
+    if (choice === "paste-image") {
+      void actions.run(COMPOSER_PASTE_IMAGE);
+      return;
+    }
     if (choice === "image") {
       setNotice("Paste or drop the path of an image file to attach it");
       return;

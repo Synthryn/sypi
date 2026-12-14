@@ -45,6 +45,7 @@ export function ApprovalDock({
   // Card actions take the regular button size; a short window keeps them one row.
   const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
   const narrow = columns < config.responsive.narrowColumns;
+  const wide = !narrow && columns >= 80;
   // The approval whose long command is shown in full.
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   // The approval whose diff is shown in full.
@@ -137,7 +138,14 @@ export function ApprovalDock({
       ? `${label[choice]} (${chord})`
       : label[choice];
   };
-  // The answers beyond Allow and Deny sit in a menu: for the session, always, by change, a grant.
+  const inlineChoices = wide
+    ? choices
+    : choices.filter(([choice]) => choice === "once" || choice === "deny");
+  const menuChoices = wide
+    ? []
+    : choices.filter(([choice]) => choice !== "once" && choice !== "deny");
+  // On wide viewports (>= 80 cols) all 4 direct answers sit in DockActions; narrow screens fold
+  // session/always into the secondary menu alongside by-change review and wide pattern grants.
   const more: {
     readonly id: string;
     readonly text: string;
@@ -146,13 +154,11 @@ export function ApprovalDock({
     readonly testKey?: string;
     readonly run: () => void;
   }[] = [
-    ...choices
-      .filter(([choice]) => choice !== "once" && choice !== "deny")
-      .map(([choice]) => ({
-        id: choice,
-        text: chordLabel(choice),
-        run: () => void approvals.decide(current.id, choice),
-      })),
+    ...menuChoices.map(([choice]) => ({
+      id: choice,
+      text: chordLabel(choice),
+      run: () => void approvals.decide(current.id, choice),
+    })),
     ...(plan === undefined
       ? []
       : [
@@ -303,24 +309,22 @@ export function ApprovalDock({
         </>
       ) : (
         <DockActions>
-          <Button
-            testId="approval-once"
-            label={chordLabel("once")}
-            icon="success"
-            variant="primary"
-            size={tight}
-            iconOnly={false}
-            onPress={() => void approvals.decide(current.id, "once")}
-          />
-          <Button
-            testId="approval-deny"
-            label={chordLabel("deny")}
-            icon="danger"
-            variant="cancel"
-            size={tight}
-            iconOnly={false}
-            onPress={() => void approvals.decide(current.id, "deny")}
-          />
+          {inlineChoices.map(([choice]) => (
+            <Button
+              key={choice}
+              testId={`approval-${choice}`}
+              label={chordLabel(choice)}
+              {...(choice === "once"
+                ? { icon: "success" as const }
+                : choice === "deny"
+                  ? { icon: "danger" as const }
+                  : {})}
+              variant={choice === "once" ? "primary" : choice === "deny" ? "cancel" : "secondary"}
+              size={tight}
+              iconOnly={false}
+              onPress={() => void approvals.decide(current.id, choice)}
+            />
+          ))}
           {more.length > 0 && (
             <MenuTrigger
               onOpenChange={(open) => {

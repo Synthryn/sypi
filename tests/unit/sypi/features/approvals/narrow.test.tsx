@@ -59,12 +59,12 @@ const rowsBetween = async (settings: Record<string, Record<string, unknown>>, co
 };
 
 describe("the answers menu", () => {
-  it("has thumb-sized rows where targets are large, on any window width", async () => {
-    expect(await rowsBetween({ ui: { minTarget: "always" } }, 150)).toBeGreaterThanOrEqual(3);
+  it("has thumb-sized rows where targets are large, on narrow screens where session/always fold into the menu", async () => {
+    expect(await rowsBetween({ ui: { minTarget: "always" } }, 70)).toBeGreaterThanOrEqual(3);
     expect(await rowsBetween({ ui: { minTarget: "always" } }, 40)).toBeGreaterThanOrEqual(3);
   });
 
   it("stays one row each where targets are not enlarged", async () => {
-    expect(await rowsBetween({ ui: { minTarget: "never" } }, 150)).toBe(1);
+    expect(await rowsBetween({ ui: { minTarget: "never" } }, 70)).toBe(1);
   });
 });

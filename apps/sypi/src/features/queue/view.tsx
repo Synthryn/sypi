@@ -3,7 +3,11 @@ import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Badge } from "../../ui/badge.tsx";
 import { Button } from "../../ui/button.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
+import { px } from "../../ui/space.ts";
+import type { Tone } from "../../ui/tone.ts";
 import {
   buttonLabel,
   rowLine,
@@ -13,10 +17,14 @@ import {
   type QueueControl,
   type SessionQueueView,
 } from "./model.ts";
-import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
-import { px } from "../../ui/space.ts";
 
-/** Above the composer: the messages waiting for the provider, each removable, and the way to go on. */
+function rowTone(state: string, paused: boolean): Tone {
+  if (state === "running") return "accent";
+  if (state === "suspended" || (state === "queued" && paused)) return "warning";
+  return "muted";
+}
+
+/** Above the composer: per-session messages waiting for the provider, in a hairline card. */
 export function QueuePanel({
   view: scoped,
   control,
@@ -33,50 +41,41 @@ export function QueuePanel({
   const narrow = columns < settings.collapseBelowColumns;
   const open = !narrow || ui.expanded;
   const { gap, padCard } = theme.spacing[config.density];
-  const resume = (
-    <Button
-      testId="queue-continue"
-      label={settings.continueLabel}
-      variant="primary"
-      size="compact"
-      iconOnly={false}
-      onPress={() => void control.continue(view.session)}
-    />
-  );
-  const pill = (
-    <Capped
-      fill="bg-warning-soft"
-      radius="rounded-chip"
-      pad="px-chip-x"
-      capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-      frame="self-start"
-      className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}
-    >
-      <span className="text-warning">{theme.icons.warning}</span>
-      <span className="text-ink">{titleLine(settings, view)}</span>
-      {resume}
-    </Capped>
-  );
   return (
     <Rounded
-      fill="bg-raised"
+      fill="bg-surface"
       radius="rounded-card"
+      outline="border-hair"
       pad={padCard}
       cellPad={px(1)}
       className={`flex flex-col ${theme.typography.chrome}`}
     >
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
         {view.paused ? (
-          pill
+          <Badge tone="warning" icon="warning">
+            {titleLine(settings, view)}
+          </Badge>
         ) : (
           <span className={`flex-1 min-w-0 ${theme.typography.strong} text-ink`}>
             {titleLine(settings, view)}
           </span>
         )}
+        {view.paused && <div className="flex-1" />}
+        {view.paused && (
+          <Button
+            testId="queue-continue"
+            label={settings.continueLabel}
+            variant="quiet"
+            size="compact"
+            iconOnly={false}
+            onPress={() => void control.continue(view.session)}
+          />
+        )}
         {view.rows.some((row) => row.state === "running") && (
           <Button
             testId="queue-stop-continue"
             label={settings.stopContinueLabel}
+            variant="quiet"
             size="compact"
             iconOnly={false}
             onPress={() => void control.stopContinue()}
@@ -86,6 +85,7 @@ export function QueuePanel({
           <Button
             testId="queue-toggle"
             label={ui.expanded ? settings.collapseLabel : settings.expandLabel}
+            variant="quiet"
             size="compact"
             iconOnly={false}
             onPress={() => control.toggle()}
@@ -95,16 +95,9 @@ export function QueuePanel({
       {open &&
         view.rows.map((row, index) => (
           <div key={row.id} className={`flex flex-row items-center ${gap}`}>
-            <Capped
-              fill={row.state === "running" ? "bg-info-soft" : "bg-raised"}
-              radius="rounded-chip"
-              pad="px-chip-x"
-              capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-              frame="shrink-0"
-              className={row.state === "running" ? "text-info" : "text-subtle"}
-            >
+            <Badge tone={rowTone(row.state, view.paused)}>
               {stateLabel(settings, row, view.paused)}
-            </Capped>
+            </Badge>
             <span className="text-ink flex-1 min-w-0 truncate">
               {rowLine(settings, row, index, view.paused)}
             </span>
@@ -112,7 +105,7 @@ export function QueuePanel({
               <Button
                 testId={`queue-resume-${index}`}
                 label={buttonLabel(settings.resumeLabel, index)}
-                variant="primary"
+                variant="quiet"
                 size="compact"
                 iconOnly={false}
                 onPress={() => void control.resume(row.id)}
@@ -122,6 +115,7 @@ export function QueuePanel({
               <Button
                 testId={`queue-edit-${index}`}
                 label={buttonLabel(settings.editLabel, index)}
+                variant="quiet"
                 size="compact"
                 iconOnly={false}
                 onPress={() => void control.edit(row)}
@@ -131,7 +125,7 @@ export function QueuePanel({
               <Button
                 testId={`queue-remove-${index}`}
                 label={buttonLabel(settings.removeLabel, index)}
-                variant="destructive"
+                variant="quiet"
                 size="compact"
                 iconOnly={false}
                 onPress={() => void control.remove(row.id)}

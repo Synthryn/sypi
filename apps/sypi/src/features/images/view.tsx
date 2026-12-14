@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { Image } from "sytui";
 import type { ImagesConfig } from "../../config/domains/images.ts";
+import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { formatSize } from "../tool-cards/web-model.ts";
@@ -12,6 +13,8 @@ import { Card } from "../../ui/surfaces.tsx";
 /** The terminal's image decoder takes at most this many bytes of a picture. */
 const DRAWABLE_BYTES = 1024 * 1024;
 const DRAWABLE_TYPES = ["image/png", "image/jpeg"];
+/** Default `images.placeholder` setting value; formatted as `[image: <name> <size>]`. */
+const DEFAULT_PLACEHOLDER = "{name}  {width}x{height}  {size}";
 
 /** The box of `columns` x `rows` cells that holds a picture of `width` x `height` pixels within the limits. */
 export function fitBox(
@@ -40,7 +43,7 @@ export function undrawable(image: ImageData, t: ImagesConfig): string | undefine
 const dimension = (value: number | undefined, t: ImagesConfig): string =>
   value === undefined ? t.unknownSize : String(value);
 
-/** The card drawn where a picture cannot be: its name, size and a button to open it. */
+/** The card drawn where a picture cannot be: `[image: <name> <size>]` and a button to open it. */
 export function PlaceholderCard({
   image,
   path,
@@ -52,6 +55,7 @@ export function PlaceholderCard({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const t = config.images;
+  const ascii = config.appearance.ascii;
   const { gap } = theme.spacing[config.density];
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
@@ -62,16 +66,55 @@ export function PlaceholderCard({
       result.ok ? undefined : fill(t.openFailed, { name: image.name, reason: result.reason }),
     );
   };
-  const label = fill(t.placeholder, {
-    name: image.name,
-    width: dimension(image.width, t),
-    height: dimension(image.height, t),
-    size: formatSize(image.bytes).replace(" ", "\u00a0"),
-  });
+  const rawSize = formatSize(image.bytes);
+  const dims = `${dimension(image.width, t)}x${dimension(image.height, t)}`;
+  const usingDefault = t.placeholder === DEFAULT_PLACEHOLDER;
+  const label = usingDefault
+    ? `[image: ${image.name} ${rawSize}]`
+    : fill(t.placeholder, {
+        name: image.name,
+        width: dimension(image.width, t),
+        height: dimension(image.height, t),
+        size: ascii ? rawSize : rawSize.replace(" ", "\u00a0"),
+      });
+  if (ascii) {
+    const rule = `+${"-".repeat(Math.max(12, label.length + 2))}+`;
+    return (
+      <div className="flex flex-col bg-surface px-col-1 text-ink">
+        <span aria-hidden="true" className="text-subtle overflow-hidden whitespace-nowrap">
+          {rule}
+        </span>
+        <div className={`flex flex-row items-center ${gap}`}>
+          <span aria-hidden="true" className="text-subtle">
+            |
+          </span>
+          <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
+          {usingDefault && <span className="shrink-0 text-subtle">{dims}</span>}
+          <Button
+            label={opened ?? t.openLabel}
+            size="compact"
+            variant="quiet"
+            iconOnly={false}
+            testId="image-open"
+            onPress={() => void show()}
+          />
+          <span aria-hidden="true" className="text-subtle">
+            |
+          </span>
+        </div>
+        {note !== undefined && <span className="text-subtle">{`| ${note}`}</span>}
+        {failure !== undefined && <span className="text-danger">{`| ${failure}`}</span>}
+        <span aria-hidden="true" className="text-subtle overflow-hidden whitespace-nowrap">
+          {rule}
+        </span>
+      </div>
+    );
+  }
   return (
-    <Card fill="bg-surface" outline="border-border">
-      <div className={`flex flex-row ${gap}`}>
+    <Card fill="bg-surface" outline="border-hair">
+      <div className={`flex flex-row items-center ${gap}`}>
         <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
+        {usingDefault && <span className="shrink-0 text-subtle">{dims}</span>}
         <Button
           label={opened ?? t.openLabel}
           size="compact"
@@ -88,8 +131,9 @@ export function PlaceholderCard({
 }
 
 /**
- * A picture inline: drawn as pixels on a graphics terminal, within the size settings and the width
- * of what holds it; a placeholder card on every other route or when it cannot be drawn.
+ * A picture inline: drawn as pixels on a graphics terminal (Full and Minimal), within the size
+ * settings and the width of what holds it; a placeholder card on every other route or when it
+ * cannot be drawn.
  */
 export function ImageView({
   image,
@@ -107,10 +151,12 @@ export function ImageView({
   readonly drawn?: boolean;
 }): ReactElement {
   const { config, graphics } = useEnvironment();
+  const routeGraphics = useGraphics();
+  const hasGraphics = graphics || routeGraphics;
   const t = config.images;
   // The width the card has, reported by the host on first layout and whenever the box changes.
   const [room, setRoom] = useState(0);
-  if (!graphics || !t.enabled || !drawn) return <PlaceholderCard image={image} path={path} />;
+  if (!hasGraphics || !t.enabled || !drawn) return <PlaceholderCard image={image} path={path} />;
   const reason = undrawable(image, t);
   if (reason !== undefined)
     return <PlaceholderCard image={image} path={path} note={fill(t.undrawable, { why: reason })} />;

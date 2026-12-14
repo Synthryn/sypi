@@ -81,14 +81,14 @@ describe("chat settings are in the registry", () => {
 });
 
 describe("chat.userAlign", () => {
-  it("moves your bubble to the left edge, level with the reply", async () => {
+  it("moves your bubble to the left edge while assistant prose stays unboxed on canvas", async () => {
     const m = await conversation({ user: "hello" });
     const right = columnOf(m, "hello");
     expect(right).toBeGreaterThan(40);
     await apply(m, { chat: { userAlign: "left" } });
     expect(columnOf(m, "hello")).toBeLessThan(10);
-    // Your bubble and the reply's both start at the left edge, so their text is level.
-    expect(columnOf(m, "hello") - columnOf(m, "sure")).toBe(0);
+    // Assistant prose sits flat on canvas at the gutter; the left-aligned user bubble adds 2 cols of inner padding.
+    expect(columnOf(m, "hello") - columnOf(m, "sure")).toBe(2);
   });
 });
 

@@ -9,15 +9,19 @@ import {
 } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { useContextTarget } from "../context-menu/target.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Body } from "./body.tsx";
-import { useSpinner, type ToolCardProps } from "./card.tsx";
+import { asciiSafe, useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
-import { cardKind, parseCall } from "./model.ts";
+import { cardKind, filePathOf, parseCall } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
+
+const DEFAULT_SPINNER = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f";
+const ASCII_SPINNER = "|/-\\";
 
 const STATUS_TONE = {
   running: "text-accent",
@@ -49,25 +53,33 @@ function MinimalToolLine({
   );
   const names = useStore(pluginNames, (s) => s);
   const target = useContextTarget("tool", { toolCallId });
+  const ascii = config.appearance.ascii;
+  const spinnerFrames =
+    ascii && t.spinnerFrames === DEFAULT_SPINNER ? ASCII_SPINNER : t.spinnerFrames;
   const spinner = useSpinner(
     call?.status === "running" && !config.progress.reduceMotion,
-    t.spinnerFrames,
+    spinnerFrames,
     waiting ? config.progress.waitingTickMs : config.intent.spinnerMs,
   );
   if (call === undefined || sessionId === undefined) return <></>;
 
   const kind = cardKind(call);
   const parsed = parseCall(call.name, call.input);
+  const file = filePathOf(kind, parsed);
+  // A card that returned pictures starts open in Minimal too so Kitty graphics render inline.
+  const pictured =
+    config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
   const failed = call.status === "failed";
-  const open = config.chat.toolActivity === "concise" && !failed ? false : failed !== toggled;
+  const startOpen = failed || pictured;
+  const open = config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled;
   const glyph =
     call.status === "running"
-      ? spinner
+      ? asciiSafe(ascii, spinner, "*")
       : call.status === "done"
-        ? theme.icons.success
+        ? asciiSafe(ascii, theme.icons.success, "+")
         : call.status === "unknown"
-          ? theme.icons.warning
-          : theme.icons.danger;
+          ? asciiSafe(ascii, theme.icons.warning, "!")
+          : asciiSafe(ascii, theme.icons.danger, "x");
   const header = callHeader(call, kind, parsed, names, config);
   return (
     <div {...target} className="flex flex-col w-full">

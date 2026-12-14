@@ -1,5 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { linesOf } from "./model.ts";
 import { pluginText } from "./plugin-text.ts";
 
 /** A button that shows a package's limits and guidance in words; nothing when it said none. */
@@ -7,6 +9,10 @@ export function PluginDetails({ details }: { readonly details: string }): ReactE
   const { config, theme } = useEnvironment();
   const [shown, setShown] = useState(false);
   if (details === "" || config.tools.pluginDetails === "") return null;
+  const ascii = config.appearance.ascii;
+  const openGlyph = ascii && config.tools.openGlyph === "\u25be" ? "v" : config.tools.openGlyph;
+  const closedGlyph =
+    ascii && config.tools.closedGlyph === "\u25b8" ? ">" : config.tools.closedGlyph;
   return (
     <div className="flex flex-col">
       <button
@@ -14,14 +20,14 @@ export function PluginDetails({ details }: { readonly details: string }): ReactE
         className={`self-start text-accent ${theme.typography.chrome}`}
         onClick={() => setShown(!shown)}
       >
-        {shown ? config.tools.openGlyph : config.tools.closedGlyph} {config.tools.pluginDetails}
+        {shown ? openGlyph : closedGlyph} {config.tools.pluginDetails}
       </button>
       {shown && <span className="text-subtle break-words">{details}</span>}
     </div>
   );
 }
 
-/** A package's text in plain words; its limits and guidance sit behind the details button. */
+/** A package's text in plain words; long outputs collapse behind a Show more toggle. */
 export function PluginBody({
   output,
   prefix = "",
@@ -31,10 +37,27 @@ export function PluginBody({
   readonly prefix?: string;
 }): ReactElement {
   const { config } = useEnvironment();
-  const { text, details } = pluginText(output, config.tools);
+  const t = config.tools;
+  const [expanded, setExpanded] = useState(false);
+  const { text, details } = pluginText(output, t);
+  const full = prefix + text;
+  const lines = linesOf(full);
+  const limit = Math.min(t.bodyRows, 8);
+  const hidden = Math.max(0, lines.length - limit);
+  const shown = expanded || hidden === 0 ? full : lines.slice(0, limit).join("\n");
   return (
     <div className="flex flex-col">
-      <span className="text-ink break-words">{prefix + text}</span>
+      <span className="text-ink break-words">{shown}</span>
+      {hidden > 0 && (
+        <Button
+          label={expanded ? t.lessLabel : t.moreLabel.replace("{n}", String(hidden))}
+          variant="quiet"
+          size="compact"
+          iconOnly={false}
+          className="self-start text-accent"
+          onPress={() => setExpanded((was) => !was)}
+        />
+      )}
       <PluginDetails details={details} />
     </div>
   );

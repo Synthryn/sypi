@@ -126,4 +126,38 @@ describe("the chat bubble", () => {
     await m.settle();
     expect(right()).toBe(wide + 20);
   });
+
+  it("renders assistant prose unboxed on canvas while user messages sit in a tinted bubble", async () => {
+    const m = await mountFeature(transcriptFeature, ["transcript"], { columns: 60 });
+    mounted = m;
+    m.client.switchSession("s1");
+    m.emit(
+      { sessionId: "s1", seq: 1, type: "message.started", messageId: "u", role: "user" },
+      {
+        sessionId: "s1",
+        seq: 2,
+        type: "block.delta",
+        messageId: "u",
+        blockId: "u-b",
+        text: "user-prompt",
+      },
+      { sessionId: "s1", seq: 3, type: "message.started", messageId: "a", role: "assistant" },
+      {
+        sessionId: "s1",
+        seq: 4,
+        type: "block.delta",
+        messageId: "a",
+        blockId: "a-b",
+        text: "assistant-reply",
+      },
+    );
+    await m.settle();
+    const lines = m.view.frame().split("\n");
+    const userRow = lines.find((line) => line.includes("user-prompt")) ?? "";
+    const assistantRow = lines.find((line) => line.includes("assistant-reply")) ?? "";
+    const headRow = lines.find((line) => line.includes("\u25c7")) ?? "";
+    // User bubble is right-aligned with inner padding; assistant prose starts directly at the gutter below ReplyHead.
+    expect(userRow.indexOf("user-prompt")).toBeGreaterThan(30);
+    expect(assistantRow.indexOf("assistant-reply")).toBe(headRow.search(/\S/u));
+  });
 });
