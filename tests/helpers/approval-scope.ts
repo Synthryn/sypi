@@ -128,6 +128,7 @@ export async function startEditRun() {
     ctx: seam.ctx,
     connect,
     submit: submitEdit,
+    send: sendEdit,
     file: () => readFileSync(file, "utf8"),
     initial: before,
     edited: after,
@@ -139,18 +140,23 @@ export async function startEditRun() {
   };
 }
 
-/** Submits the edit request from `window`; resolves with the turn's terminal notice. */
-async function submitEdit(window: {
-  call: Call;
-  connection: PrivateLocalConnection;
-}): Promise<ControlObject> {
+/** Submits the edit request from `window`; resolves once the runtime accepted it. */
+async function sendEdit(window: { call: Call }): Promise<void> {
   const opened = result(await window.call("client.runtime.open", {})) as ControlObject;
-  const terminal = notification(window.connection, "runtime.session.terminal");
   await window.call("client.session.submit", {
     sequenceId: "scope-submission",
     payload: { text: "Edit the notes." },
     selectionRevision: opened["selectionRevision"],
   });
+}
+
+/** Submits the edit request from `window`; resolves with the turn's terminal notice. */
+async function submitEdit(window: {
+  call: Call;
+  connection: PrivateLocalConnection;
+}): Promise<ControlObject> {
+  const terminal = notification(window.connection, "runtime.session.terminal");
+  await sendEdit(window);
   return terminal;
 }
 

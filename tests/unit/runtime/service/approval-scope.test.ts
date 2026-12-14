@@ -121,7 +121,7 @@ it("an approval pending with no window attached waits for the next controlling w
   const first = await run.connect("first");
   await first.peer.openWorkspace();
   const pending = notification(first.connection, "runtime.approval.pending");
-  void run.submit(first);
+  await run.send(first);
   await pending;
   await first.connection.close();
   await vi.waitFor(() => expect(run.ctx?.controllingUsers.size).toBe(0));
@@ -129,8 +129,10 @@ it("an approval pending with no window attached waits for the next controlling w
   const second = await run.connect("second");
   const reopened = await shownApproval(second);
   expect(JSON.stringify(reopened)).toContain(MARKER);
+  const finished = notification(second.connection, "runtime.session.terminal");
   await second.peer.decideApproval(reopened, "allow-once");
-  await vi.waitFor(() => expect(run.file()).toBe(run.edited));
+  await finished;
+  expect(run.file()).toBe(run.edited);
 });
 
 it("a non-controlling open gets no pendingApproval, a controller's open keeps it with its arguments untouched", async () => {
@@ -139,7 +141,7 @@ it("a non-controlling open gets no pendingApproval, a controller's open keeps it
   await window.peer.openWorkspace();
   const wake = run.application.openWakeSession();
   const pending = notification(window.connection, "runtime.approval.pending");
-  void run.submit(window);
+  await run.send(window);
   await pending;
 
   const open = encodeRpcRequest("client.runtime.open", "open", {});
@@ -151,6 +153,9 @@ it("a non-controlling open gets no pendingApproval, a controller's open keeps it
   expect(JSON.stringify(windowOpen["pendingApproval"])).toContain(MARKER);
   // The controller path returns the handler's reply as built: asking again yields the same bytes.
   expect(Buffer.from(await window.connection.sendFrame(open))).toEqual(Buffer.from(reply));
+  const finished = notification(window.connection, "runtime.session.terminal");
+  await window.peer.decideApproval(await shownApproval(window), "allow-once");
+  await finished;
 });
 
 it("a snapshot notification sent to a non-controller lacks pendingApproval; a controller's keeps it", async () => {
@@ -160,7 +165,7 @@ it("a snapshot notification sent to a non-controller lacks pendingApproval; a co
   const wake = run.application.openWakeSession();
   const wakeFrames = record(wake.connection);
   const pending = notification(window.connection, "runtime.approval.pending");
-  void run.submit(window);
+  await run.send(window);
   await pending;
   const snapshot = object(result(await window.call("client.runtime.open", {})));
   expect(JSON.stringify(snapshot["pendingApproval"])).toContain(MARKER);
@@ -170,6 +175,9 @@ it("a snapshot notification sent to a non-controller lacks pendingApproval; a co
   expect(JSON.stringify((await controllerSeen).params)).toContain(MARKER);
   await vi.waitFor(() => expect(wakeFrames.join("")).toContain("runtime.session.stop.state"));
   expect(wakeFrames.join("")).not.toContain("pendingApproval");
+  const finished = notification(window.connection, "runtime.session.terminal");
+  await window.peer.decideApproval(await shownApproval(window), "allow-once");
+  await finished;
 });
 
 it("a wake connection never receives the call's arguments in a queue snapshot, a profile-less snapshot notice or an offers reply", async () => {
@@ -180,7 +188,7 @@ it("a wake connection never receives the call's arguments in a queue snapshot, a
   const wakeFrames = record(wake.connection);
   const windowFrames = record(window.connection);
   const pending = notification(window.connection, "runtime.approval.pending");
-  void run.submit(window);
+  await run.send(window);
   await pending;
   const approval = await shownApproval(window);
 
@@ -226,4 +234,7 @@ it("a wake connection never receives the call's arguments in a queue snapshot, a
   expect(wakeFrames.join("")).not.toContain(MARKER);
   expect(wakeFrames.join("")).not.toContain("pendingApproval");
   expect(windowFrames.join("")).toContain(MARKER);
+  const finished = notification(window.connection, "runtime.session.terminal");
+  await window.peer.decideApproval(approval, "allow-once");
+  await finished;
 });
