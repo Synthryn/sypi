@@ -42,11 +42,39 @@ function git(cwd, args) {
   execFileSync("git", ["-C", cwd, ...args], { stdio: "ignore" });
 }
 
+/** Drops // and /* *\/ comments outside strings so JSON.parse reads the lint config. */
+function stripJsonComments(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '"') {
+      const start = i;
+      for (i += 1; text[i] !== '"'; i += 1) if (text[i] === "\\") i += 1;
+      out += text.slice(start, i + 1);
+    } else if (char === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+      out += "\n";
+    } else if (char === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i + 2) + 1;
+    } else {
+      out += char;
+    }
+  }
+  return out;
+}
+
+/** The repository files the lint config loads as JS plugins, top level and per override. */
+function lintPluginFiles() {
+  const config = JSON.parse(stripJsonComments(readFileSync(join(ROOT, ".oxlintrc.json"), "utf8")));
+  return [config, ...(config.overrides ?? [])].flatMap((entry) => entry.jsPlugins ?? []);
+}
+
 function initHookRepo(dir) {
   git(dir, ["init", "-q"]);
   git(dir, ["config", "user.email", "test@example.invalid"]);
   git(dir, ["config", "user.name", "Hook test"]);
-  for (const config of [".gitignore", ".oxlintrc.json", ".oxfmtrc.json"]) {
+  for (const config of [".gitignore", ".oxlintrc.json", ".oxfmtrc.json", ...lintPluginFiles()]) {
+    mkdirSync(dirname(join(dir, config)), { recursive: true });
     copyFileSync(join(ROOT, config), join(dir, config));
   }
   writeFileSync(join(dir, "package.json"), '{\n  "type": "module"\n}\n');
