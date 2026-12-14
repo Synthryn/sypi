@@ -80,6 +80,7 @@ import type { RuntimeControl } from "./runtime/control.ts";
 import { listSkills } from "./runtime/skills.ts";
 import type { Store } from "./state/create-store.ts";
 import type { ThemeCatalog } from "./theme/registry.ts";
+import { dockPillsFeature } from "./features/dock-pills/index.tsx";
 import { tokenRateFeature } from "./features/token-rate/index.ts";
 
 /**
@@ -308,5 +309,6 @@ export function lateFeatures(deps: {
     instructionsFeature({ control }),
     findBarFeature,
     tokenRateFeature(),
+    dockPillsFeature(),
   ];
 }

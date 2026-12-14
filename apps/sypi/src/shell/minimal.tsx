@@ -46,6 +46,7 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
           </div>
           <Slot id="intent" />
           <Slot id="stop" />
+          <Slot id="session.pills" />
           <Slot id="session.dock" />
         </div>
         <div

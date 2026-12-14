@@ -42,6 +42,7 @@ import {
   density,
   dockMaxRows,
   dockMinRows,
+  dockPills,
   hintsOneRow,
   leftSidebarMinColumns,
   leftSidebarWidth,
@@ -276,4 +277,5 @@ export const SETTINGS = createRegistry([
   labelContinue,
   labelStopFailed,
   ...TOKEN_RATE_SETTINGS,
+  dockPills,
 ]);

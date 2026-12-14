@@ -3,7 +3,7 @@ import type { SlotRegistry } from "../slots/registry.ts";
 import type { Store } from "../state/create-store.ts";
 
 /** What a full-screen page takes over while open: it replaces the transcript, the rest steps aside. */
-const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
+const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock", "session.pills"] as const;
 
 /** Steps the slots around the transcript aside for a page: their defaults and everything added below `priority`. */
 export function hideForPage(slots: SlotRegistry, owner: string, priority: number) {

@@ -12,10 +12,29 @@ import { countTodos, selectPhases, TodoList } from "./view.tsx";
  */
 export const todos: Feature = {
   id: "todos",
-  install({ slots, client, config, actions }) {
+  install({ slots, client, app, config, actions }) {
     doneClock(client);
     slots.declare("todos", () => <TodoList client={client} placement="bottom" />);
     slots.declare("todos", () => <TodoList client={client} placement="minimal" />, "minimal");
+    // `done/total` for the status line and the dock pills; nothing while there is no plan.
+    const progress = (): string => {
+      const items = selectPhases(client.get()).flatMap((phase) => phase.items);
+      return items.length === 0
+        ? ""
+        : `${items.filter((item) => item.status === "done").length}/${items.length}`;
+    };
+    slots.declare("statusline.segment.todos", () => {
+      const text = progress();
+      return text === "" ? null : `${text} todos`;
+    });
+    let counted = progress();
+    // The status line redraws on app changes, so a changed count nudges it.
+    const nudge = (): void => {
+      const now = progress();
+      if (now === counted) return;
+      counted = now;
+      app.set((state) => ({ ...state }));
+    };
     let offered: Registration | undefined;
     const sync = (): void => {
       const { todos: setting, layout } = config.get();
@@ -35,7 +54,7 @@ export const todos: Feature = {
       }
     };
     sync();
-    const stops = [client.subscribe(sync), config.subscribe(sync)];
+    const stops = [client.subscribe(sync), client.subscribe(nudge), config.subscribe(sync)];
     const undo = [
       actions.provide({
         id: "todos.toggle",

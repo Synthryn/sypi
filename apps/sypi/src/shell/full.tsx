@@ -197,6 +197,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             )}
             {show.dock && (!zen || config.zen.todos) && <Slot id="intent" />}
             <Slot id="stop" />
+            <Slot id="session.pills" />
             <Slot id="session.dock" />
             <div
               className={`flex flex-col shrink min-h-0 w-full ${staged === undefined ? "" : "self-center"}`}

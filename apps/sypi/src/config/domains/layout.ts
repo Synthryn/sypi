@@ -103,6 +103,14 @@ export const dockMaxRows = intSetting({
   ui: ui("Heights", "Approval panel max height"),
 });
 
+export const dockPills = boolSetting({
+  id: "layout.dockPills",
+  default: false,
+  description:
+    "Show a row of pills above the composer: the jobs, agents and todo counts and any package's status segment, each only while it has something to say.",
+  ui: ui("Dock", "Status pills above the composer"),
+});
+
 export const todosInSidebar = boolSetting({
   id: "layout.todosInSidebar",
   default: true,

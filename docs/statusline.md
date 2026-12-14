@@ -156,3 +156,11 @@ A package contributes `statusline.segment.<id>` through the slot registry (see [
 Segments declared by an installed, enabled extension appear as
 `statusline.segment.<extension id>.<segment id>` and disappear when it is removed or turned off.
 A segment renders a string, or `null` to hide.
+
+## Pills above the composer
+
+Set `layout.dockPills` (off by default) to also show a row of pills directly above the composer.
+The row takes the `jobs`, `agents` and `todos` segments (`todos` reads `done/total todos` while the
+agent has a plan) and every segment a package contributes, in that order. A segment with no text
+makes no pill, so the row is empty, and not drawn, when nothing is running. Pills are read-only
+and a full-screen page hides the row. The status line itself is unchanged.
