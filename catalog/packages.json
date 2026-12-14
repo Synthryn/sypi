@@ -38,7 +38,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Browserless web search and fetch",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/8c8ec7d3e094b5141d2a6cba3db1b0259a432587/plugins/search-fetch",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f91ba90a22b553bb9eca45e2d980407e8256c5df/plugins/search-fetch",
       "manifestSha256": "sha256:99d155f870f1c59750f223b0eca1e23ffa28e0a85433cd5bdd0351edd13cc685",
       "artifactSha256": "sha256:563945333626183e50716ce77fc70ea49d00cde88464e835375f6614afb108f1"
     },
@@ -48,7 +48,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Consented host notifications",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/11ef7af48d5e064feae8ee869a99a9de6deecc86/plugins/notifications",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f91ba90a22b553bb9eca45e2d980407e8256c5df/plugins/notifications",
       "manifestSha256": "sha256:303131fd35d596ca72f34ee036b79db70b78ff51b04513e5461990e30f7678c2",
       "artifactSha256": "sha256:1969dfaf0dca633c4f8b032e15d36078ee01447e7ad97fb9174522343efa0d8b"
     },
@@ -58,7 +58,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/89c94f9e5a489a98fe6ffa543584a4ca5c223083/plugins/code-intelligence",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f91ba90a22b553bb9eca45e2d980407e8256c5df/plugins/code-intelligence",
       "manifestSha256": "sha256:e34cd3776dda77da9c68f5821672d54d51ad0c942be0e863c3b9b6cf4f2fc893",
       "artifactSha256": "sha256:cfd51de6ceff5c83d6af9e13832049a2960d051e266d8c0555c26171a138bded"
     },
@@ -79,7 +79,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Deterministic result projections and stored originals",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/26e2a81a18ebd595b093c5a21ab18c6f9b3c407e/plugins/reducer",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f91ba90a22b553bb9eca45e2d980407e8256c5df/plugins/reducer",
       "manifestSha256": "sha256:e788ce559b094a56049c70d2b78bc17416e922e23fdf3da2d7e625c390cc2244",
       "artifactSha256": "sha256:d9daf55d76ce26ab514c92eda83aabeadea017a4a95459c0aa1e0b630e1f692f"
     },
@@ -89,7 +89,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/552f14cc8930035d761a4298159ebeb40cf76af0/plugins/browser",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f91ba90a22b553bb9eca45e2d980407e8256c5df/plugins/browser",
       "manifestSha256": "sha256:a096b8c673771a7fb8a5693fcc57411c18bc3272bfd643cd182c1c390002a0df",
       "artifactSha256": "sha256:a9de7ecedc7245be85a85201095d651b8b9578653fdc44921b4c94d8ec37059e"
     },
@@ -119,7 +119,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read PDFs, zip/tar archives, SQLite databases and JSON files as bounded results",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/3aa75a5fd6801ed880c39e33d879a1481ccfcd50/plugins/reader-formats",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f91ba90a22b553bb9eca45e2d980407e8256c5df/plugins/reader-formats",
       "manifestSha256": "sha256:b8aee66f161d2bea179e515c2498c2d49e8cd5c2f58e7c47fb58543299ec6186",
       "artifactSha256": "sha256:522f046872ebfae543c122f4c31444b5f2b4b1f47d027ffd54bc14e5591de948"
     },
@@ -239,7 +239,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read and edit Jupyter notebooks as In/Out cell cards with diff-previewed edits",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/notebook",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f91ba90a22b553bb9eca45e2d980407e8256c5df/plugins/notebook",
       "manifestSha256": "sha256:03583d068a5a6e28870778ce92b42f73eef7c41f5282d2a102430aed3bf287d6",
       "artifactSha256": "sha256:ad48d5bd552c6c5d1d78c03f37e3fe526fc62da4931295b82e07b1dd2e3ca83d"
     },
@@ -709,7 +709,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read, search and write folders of Markdown notes as the @vault address; writes ask every time",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/vault",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f91ba90a22b553bb9eca45e2d980407e8256c5df/plugins/vault",
       "manifestSha256": "sha256:80e6c88bbac3cb79237f1b7344340e06413d4428606dd8ead03af4c5ed9e4796",
       "artifactSha256": "sha256:d70750a6a5bd936f1e121d2c7959b60020b3b98168316b3b602a696c68ffb1d8"
     },
