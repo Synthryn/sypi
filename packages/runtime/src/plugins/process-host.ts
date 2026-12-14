@@ -309,6 +309,7 @@ export class ProcessPluginHost {
   ): Launch {
     const { input } = this;
     const { model, core } = this.open();
+    core.launchRevision = env["SYPI_PLUGIN_REGISTRY_REVISION"];
     let session: PlacedSession;
     try {
       for (const item of input.handlers) {

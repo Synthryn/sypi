@@ -198,11 +198,15 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
         )
       )
         throw changed();
-      result = host.input.contributions.registry.describe(
-        { instanceId, generation, package: pkg },
-        host.reviewed,
-        request.params,
-      );
+      const { registry } = host.input.contributions;
+      // A worker knows the registry only by the revision it was started with; other plugins'
+      // changes since then do not conflict with its first description of its own contributions.
+      const params =
+        request.params.expectedRegistryRevision === host.launchRevision
+          ? { ...request.params, expectedRegistryRevision: registry.revision }
+          : request.params;
+      host.launchRevision = undefined;
+      result = registry.describe({ instanceId, generation, package: pkg }, host.reviewed, params);
       if (result.status !== "described") throw changed();
       host.registrationGate.resolve();
     } else if (request.method === "host.events.subscribe") {

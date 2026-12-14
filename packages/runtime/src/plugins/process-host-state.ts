@@ -103,6 +103,8 @@ export class HostCore {
   parking = false;
   /** True when this launch woke a parked package: it must describe what was already reviewed. */
   resumed = false;
+  /** The registry revision this worker was started with; its first describe may present it after other plugins changed the registry. */
+  launchRevision: string | undefined;
   /** Why the package's last view was refused; its earlier view stays until a valid one replaces it. */
   viewFailure: string | undefined;
 
