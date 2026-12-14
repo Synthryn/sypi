@@ -316,7 +316,7 @@ export interface RuntimeContext {
     captureRestore?: (restore: () => void) => void,
     manifest?: PluginManifest,
   ) => void;
-  installedForProfile: (profileId: string) => InstalledPlugins;
+  installedForProfile: (profileId: string, folderIdentity?: string) => InstalledPlugins;
   networkSecrets: NetworkSecrets;
   pluginSecrets: PluginSecrets;
   channelSubmissions: Map<string, () => void>;
@@ -359,6 +359,8 @@ export interface RuntimeContext {
   enterWindow: (connectionId: string, session: SessionContext) => WindowContext;
   /** Binds the connection's window to `workspace`; kept only while the connection is attached. */
   bindWindow: (connectionId: string, workspace: WorkspaceContext) => void;
+  /** Told each time a person's window enters a session or binds its folder. */
+  windowListeners: Set<(window: WindowContext) => void>;
   /** The folder a request from the connection works in. */
   workspaceOf: (connectionId: string) => WorkspaceContext;
   /** Whether the connection is authenticated and not yet closed. */

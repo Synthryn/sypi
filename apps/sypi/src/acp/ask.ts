@@ -1,7 +1,20 @@
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
+import { unanswered } from "../headless/print.ts";
 import type { HeadlessEvent } from "../headless/watch.ts";
 
 export type AskEvent = Extract<HeadlessEvent, { type: "ask_request" }>;
+
+/**
+ * The message an unanswered question from SyPi itself for a plugin leaves in the chat, so it is
+ * never skipped silently; `undefined` for a question the agent asked.
+ */
+export const pluginNotice = (event: AskEvent) =>
+  event.origin === undefined
+    ? undefined
+    : {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: `[sypi] ${unanswered(event.question)}` },
+      };
 
 const SKIP = { optionId: "skip", name: "Skip", kind: "reject_once" } as const;
 

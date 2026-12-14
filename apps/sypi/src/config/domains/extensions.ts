@@ -89,6 +89,21 @@ const labels = labelSettings("extensions", "Plugin manager", {
     "Permissions",
     "Heading over the permissions a package asks for.",
   ],
+  everyFolderLabel: [
+    "Every folder text",
+    "These apply in every folder.",
+    "Shown under the permissions of a package being installed or updated: they hold in every folder.",
+  ],
+  needsPermissionLabel: [
+    "Needs permission text",
+    "Needs permission in this folder",
+    "Shown on a plugin that has permission only in another folder and does not run in this one.",
+  ],
+  givePermissionLabel: [
+    "Give permission button",
+    "Give it permission",
+    "Label of the button that lets a plugin work in every folder.",
+  ],
   inheritLabel: [
     "Inherited permissions text",
     "Uses the permissions of your profile",

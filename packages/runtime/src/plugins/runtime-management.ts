@@ -81,7 +81,8 @@ export function createPluginManagement(
             configRevision: profile.configRevision,
             operationDigest: review.sha256,
             riskRevision: review.sha256,
-            scope: { kind: "workspace", workspaceId: launch.identity },
+            // The package is enabled for the whole profile, so its permissions follow it to every folder.
+            scope: { kind: "all-workspaces" },
             selector: selector(
               review.manifest.identity.origin,
               review.manifest.identity.id,
@@ -299,15 +300,15 @@ export function createPluginManagement(
       if (
         !selected.length &&
         !folders().some((folder) =>
-          input
-            .profiles(folder.identity)
-            .some(
-              (profile) =>
-                (input.hosted?.(folder.identity, profile.profileId) ?? true) &&
-                profile.packages.some(
-                  (item) => item.origin === origin && item.packageId === id && item.enabled,
-                ),
-            ),
+          input.profiles(folder.identity).some(
+            (profile) =>
+              (input.hosted?.(folder.identity, profile.profileId) ?? true) &&
+              profile.packages.some(
+                (item) => item.origin === origin && item.packageId === id && item.enabled,
+              ) &&
+              // A folder still waiting on its permission question owes no host.
+              !ctx.heldForFolderPermission(origin, id, folder.identity, profile.profileId),
+          ),
         )
       )
         return { state: "disabled", remaining: [] };

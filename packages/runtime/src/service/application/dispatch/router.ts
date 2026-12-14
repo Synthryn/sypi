@@ -116,6 +116,7 @@ export async function dispatchCore(
     "client.plugins.approve",
     "client.plugins.enabled.set",
     "client.plugins.restart",
+    "client.plugins.permission",
     "client.network.destinations.list",
     "client.network.destinations.set",
     "client.network.destinations.remove",

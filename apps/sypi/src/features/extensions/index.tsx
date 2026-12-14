@@ -15,7 +15,8 @@ import { createExtensions } from "./model.ts";
 import { createSources, fetchIndexOverHttps, saveSourceList, type FetchIndex } from "./sources.ts";
 import { createPluginProfile } from "./profile.ts";
 import { offerMovedPackages } from "./upgrade.ts";
-import { ExtensionsManager, ExtensionsSheet } from "./view.tsx";
+import { ExtensionsSheet } from "./sheet.tsx";
+import { ExtensionsManager } from "./view.tsx";
 
 export const EXTENSIONS_OPEN = "extensions.open";
 

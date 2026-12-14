@@ -43,6 +43,8 @@ export type HeadlessEvent =
       readonly question: string;
       readonly mode: "single" | "multiple" | "text";
       readonly options: readonly string[];
+      /** Set when SyPi itself asks on a plugin's behalf, never the model: which plugin. */
+      readonly origin?: { readonly id: string; readonly origin: string };
     }
   | {
       readonly type: "done";
@@ -194,6 +196,7 @@ export function watchRun(
         question: ask.question,
         mode: ask.mode,
         options: ask.options.map((option) => option.label),
+        ...(ask.origin === undefined ? {} : { origin: ask.origin }),
       });
     }
     if (runs.length === 0 || runs.some((run) => run.status === "running")) return;

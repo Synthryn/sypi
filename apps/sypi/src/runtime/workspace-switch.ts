@@ -6,7 +6,7 @@ import {
 } from "./control.ts";
 import type { RuntimeSession } from "./connect.ts";
 import type { ProfileEditorSource } from "./profile-editor.ts";
-import type { PluginFailure } from "./plugin-outcomes.ts";
+import type { PluginFailure, PluginPermissionAnswer } from "./plugin-outcomes.ts";
 import { createStore } from "../state/create-store.ts";
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
@@ -75,6 +75,10 @@ export function withWorkspaceSwitch(options: {
   const fireOpenFile = (request: PluginOpenFile): void => {
     for (const listener of openFileListeners) listener(request);
   };
+  const permissionListeners = new Set<(answer: PluginPermissionAnswer) => void>();
+  const firePermission = (answer: PluginPermissionAnswer): void => {
+    for (const listener of permissionListeners) listener(answer);
+  };
   const failureListeners = new Set<(failure: PluginFailure) => void>();
   const fireFailure = (failure: PluginFailure): void => {
     for (const listener of failureListeners) listener(failure);
@@ -84,6 +88,7 @@ export function withWorkspaceSwitch(options: {
   let unsubscribeOpenFile = current.control.onPluginOpenFile?.(fireOpenFile);
   let unsubscribeOpenUrl = current.control.onPluginOpenUrl?.(fireOpenUrl);
   let unsubscribeHandoff = current.control.onPluginHandoff?.(fireHandoff);
+  let unsubscribePermission = current.control.onPluginPermission?.(firePermission);
   // The pauses and agents shown always mirror the runtime currently attached.
   const pauses = createStore(current.subscription.pauses.get());
   const agents = createStore(current.subagents.agents.get());
@@ -160,6 +165,7 @@ export function withWorkspaceSwitch(options: {
     unsubscribeOpenFile?.();
     unsubscribeOpenUrl?.();
     unsubscribeHandoff?.();
+    unsubscribePermission?.();
     unsubscribeExtensions?.();
     current = next;
     runtimes++;
@@ -169,6 +175,7 @@ export function withWorkspaceSwitch(options: {
     unsubscribeOpenFile = next.control.onPluginOpenFile?.(fireOpenFile);
     unsubscribeOpenUrl = next.control.onPluginOpenUrl?.(fireOpenUrl);
     unsubscribeHandoff = next.control.onPluginHandoff?.(fireHandoff);
+    unsubscribePermission = next.control.onPluginPermission?.(firePermission);
     unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
     unsubscribeViews = next.pluginViews?.subscribe(() => fireAll(viewListeners));
     // The new runtime holds nothing sent to the last, so whoever sent it sends it again.
@@ -237,6 +244,12 @@ export function withWorkspaceSwitch(options: {
         return (listener: (note: string) => void) => {
           handoffListeners.add(listener);
           return () => void handoffListeners.delete(listener);
+        };
+      }
+      if (key === "onPluginPermission") {
+        return (listener: (answer: PluginPermissionAnswer) => void) => {
+          permissionListeners.add(listener);
+          return () => void permissionListeners.delete(listener);
         };
       }
       if (key === "onPluginOpenFile") {

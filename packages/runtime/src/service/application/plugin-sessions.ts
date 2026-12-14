@@ -18,7 +18,7 @@ import type { SessionContext } from "./runtime-state.ts";
 import { controlValue } from "./rpc-frames.ts";
 import type { Admitted } from "./queued-execution.ts";
 import { classifyUsageRequest } from "./session-state.ts";
-import type { RuntimeContext } from "./context.ts";
+import type { RuntimeContext, WindowContext } from "./context.ts";
 import { runHostScope, shownSessionOf } from "./folder-owners.ts";
 import { releaseIdleFolders } from "./folder-hosts.ts";
 import { sessionFolder } from "./queue-folders.ts";
@@ -38,6 +38,11 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   ctx.rememberSession = rememberSession;
   ctx.sessionOfProfile = sessionOfProfile;
   ctx.windows = new Map();
+  ctx.windowListeners = new Set();
+  const entered = (connectionId: string, window: WindowContext) => {
+    ctx.windows.set(connectionId, window);
+    for (const listener of ctx.windowListeners) listener(window);
+  };
   // A request still in flight after its connection closed must not bring the window back.
   ctx.enterWindow = (connectionId, session) => {
     const window = {
@@ -45,12 +50,12 @@ export function installPluginSessions(ctx: RuntimeContext): void {
       generation: ++ctx.historySelectionGeneration,
       workspace: ctx.windows.get(connectionId)?.workspace,
     };
-    if (ctx.isAttached(connectionId)) ctx.windows.set(connectionId, window);
+    if (ctx.isAttached(connectionId)) entered(connectionId, window);
     return window;
   };
   ctx.bindWindow = (connectionId, workspace) => {
     if (ctx.isAttached(connectionId))
-      ctx.windows.set(connectionId, { ...ctx.windowOf(connectionId), workspace });
+      entered(connectionId, { ...ctx.windowOf(connectionId), workspace });
   };
   ctx.workspaceOf = (id) => ctx.windows.get(id)?.workspace ?? ctx.launchWorkspace;
   ctx.windowOf = (connectionId) =>

@@ -346,6 +346,16 @@ export class InstallReceiptStore {
         review.manifest.identity.origin === origin && review.manifest.identity.id === id,
     )?.review.manifest.state.schema;
   }
+  /** An installed package's review, read without cloning the whole graph; callers must not mutate it. */
+  activeReview(
+    origin: string,
+    id: string,
+  ): Readonly<GraphRevision["packages"][number]["review"]> | undefined {
+    return this.read().active.packages.find(
+      ({ review }) =>
+        review.manifest.identity.origin === origin && review.manifest.identity.id === id,
+    )?.review;
+  }
   /** True for an installed package that declares no executable entry, so it never has a host. */
   isDeclarative(origin: string, id: string): boolean {
     return (

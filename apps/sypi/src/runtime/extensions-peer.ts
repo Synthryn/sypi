@@ -186,6 +186,7 @@ export function peerExtensions(
             enabled: item.enabled,
             trust: item.label,
             ...(item.state === "failed" ? { failed: true } : {}),
+            ...(item.permission === undefined ? {} : { permission: item.permission }),
             ...(entry === undefined ? {} : { source: { kind: "catalog", id: entry.id } as const }),
             ...(item.update === undefined ? {} : { update: item.update }),
             data: {
@@ -292,6 +293,11 @@ export function peerExtensions(
       run(async () => {
         const { binding } = await find(id);
         await plugins.restartPlugin(binding.manifest.identity.origin, id);
+      }),
+    givePermission: (id) =>
+      run(async () => {
+        const { binding } = await find(id);
+        await plugins.answerPluginPermission(binding.manifest.identity.origin, id, "allow");
       }),
     settleUpdate: (id, mode) =>
       run(async () => {

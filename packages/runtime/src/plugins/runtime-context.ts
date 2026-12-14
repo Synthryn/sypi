@@ -26,6 +26,7 @@ import type { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import type { PluginRemovalController } from "./removal.ts";
 import type { PluginHostReservationModel } from "./host-reservations.ts";
 import type { MigratedPluginDataError } from "./state-migration.ts";
+import type { AskFolderPermission } from "./folder-permission.ts";
 
 export interface PluginRuntimeProfile {
   readonly profileId: string;
@@ -62,6 +63,8 @@ export interface PluginRuntimeInput {
    * Default: every profile in every folder.
    */
   hosted?(folderIdentity: string, profileId: string): boolean;
+  /** Asks the person, in a window of the folder, to let a plugin granted elsewhere start there. */
+  askFolderPermission?: AskFolderPermission;
   /** All durable profile identities, including profiles currently refused admission. */
   purgeProfiles(): readonly string[];
   grants?: GrantStore;
@@ -184,6 +187,22 @@ export interface PluginRuntimeContext {
     capability: string,
     folderIdentity: string,
     snapshot?: AuthoritySnapshot,
+  ) => boolean;
+  /**
+   * Whether a plugin granted only in another folder waits for the person (or was refused) before
+   * it starts in this one; the first evaluation asks.
+   */
+  readonly awaitsFolderPermission: (
+    review: GraphRevision["packages"][number]["review"],
+    folderIdentity: string,
+    profileId: string,
+  ) => boolean;
+  /** Whether that question holds the package back in the folder, without asking. */
+  readonly heldForFolderPermission: (
+    origin: string,
+    id: string,
+    folderIdentity: string,
+    profileId: string,
   ) => boolean;
   /** Folder defaults to the one the instance's host serves, else the launch folder. */
   readonly enabled: (instance: PluginHostInstance, folderIdentity?: string) => boolean;

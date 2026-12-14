@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askQuestion, type AskEvent } from "../../../../apps/sypi/src/acp/ask.ts";
+import { askQuestion, pluginNotice, type AskEvent } from "../../../../apps/sypi/src/acp/ask.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +41,32 @@ describe("sypi --acp: multiple-choice questions", () => {
     });
     expect(sent).toBe(3);
     expect(answer?.selected).toEqual(["one", "two", "three"]);
+  });
+});
+
+describe("sypi --acp: SyPi's own question for a plugin", () => {
+  const question: AskEvent = {
+    type: "ask_request",
+    askId: "p1",
+    question:
+      "Notes has permission only in /a. Give it permission in every folder?\nIt may use: fs.read.",
+    mode: "single",
+    options: ["Give it permission", "Don't allow"],
+  };
+  const permission: AskEvent = { ...question, origin: { id: "notes", origin: "user" } };
+
+  it("tells the editor where to answer instead of skipping it silently", () => {
+    expect(pluginNotice(permission)).toEqual({
+      sessionUpdate: "agent_message_chunk",
+      content: {
+        type: "text",
+        text: "[sypi] Notes has permission only in /a. Give it permission in every folder? Not answered here; open SyPi in this folder to answer.",
+      },
+    });
+  });
+
+  it("adds nothing for the model's own question", () => {
+    expect(pluginNotice(question)).toBeUndefined();
   });
 });
 

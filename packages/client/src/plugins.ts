@@ -77,6 +77,15 @@ export interface PluginManagementPeer {
     enabled: boolean | null,
   ): Promise<InstalledPlugins>;
   restartPlugin(origin: string, packageId: string): Promise<InstalledPlugins>;
+  /**
+   * Answers whether a plugin granted only in another folder may work in every folder; the answer
+   * holds for every folder. Refused when nothing holds the plugin back in this window's folder.
+   */
+  answerPluginPermission(
+    origin: string,
+    packageId: string,
+    choice: "allow" | "deny",
+  ): Promise<InstalledPlugins>;
 }
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -209,8 +218,18 @@ function assertInstalledPlugins(value: unknown): asserts value is InstalledPlugi
           "global",
           "project",
           ...(Object.hasOwn(item, "update") ? ["update"] : []),
+          ...(Object.hasOwn(item, "permission") ? ["permission"] : []),
         ]) &&
-        ["active", "disabled", "failed", "removal-incomplete"].includes(String(item["state"])) &&
+        ["active", "disabled", "failed", "removal-incomplete", "needs-permission"].includes(
+          String(item["state"]),
+        ) &&
+        // Only a package held back in this folder says where it has permission.
+        (item["state"] === "needs-permission"
+          ? object(item["permission"]) &&
+            exact(item["permission"], ["folder", "refused"]) &&
+            impactText(item["permission"]["folder"], 65536) &&
+            typeof item["permission"]["refused"] === "boolean"
+          : item["permission"] === undefined) &&
         (item["update"] === undefined ||
           (object(item["update"]) &&
             exact(item["update"], [
@@ -478,6 +497,11 @@ export function pluginManagementMethods(
     async restartPlugin(origin, packageId) {
       requireIds(origin, packageId);
       return installed(await call("client.plugins.restart", { origin, packageId }));
+    },
+    async answerPluginPermission(origin, packageId, choice) {
+      requireIds(origin, packageId);
+      if (choice !== "allow" && choice !== "deny") throw new TypeError("invalid permission answer");
+      return installed(await call("client.plugins.permission", { origin, packageId, choice }));
     },
     updatePlugin(artifactPath, sha256) {
       return this.reviewPlugin(artifactPath, sha256);

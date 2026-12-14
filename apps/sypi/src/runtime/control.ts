@@ -14,7 +14,7 @@ import type { InstructionPreviewControl } from "./instructions.ts";
 import type { JobOutputResult } from "./job-control.ts";
 import type { OriginalsControl } from "./originals.ts";
 import type { PackControl } from "./pack-control.ts";
-import type { PluginFailure } from "./plugin-outcomes.ts";
+import type { PluginOutcomeControl } from "./plugin-outcomes.ts";
 import type { SavedRequestsControl } from "./saved-requests.ts";
 import type { StatsSource } from "./stats-source.ts";
 
@@ -59,7 +59,7 @@ export interface ImagePart {
   readonly data: string;
 }
 
-export interface RuntimeControl extends AddressControl, ContextControl {
+export interface RuntimeControl extends AddressControl, ContextControl, PluginOutcomeControl {
   /**
    * Submit `text` to the active session with `files` (read inside the workspace) and `images`.
    * Resolves once admitted or refused; one unreadable file refuses it all. `role` picks the model.
@@ -143,8 +143,6 @@ export interface RuntimeControl extends AddressControl, ContextControl {
   /** Called when a package asks to open an address in the person's browser (consent already given); returns the unsubscribe. */
   onPluginOpenUrl?: (listener: (url: string) => void) => () => void;
   onPluginHandoff?: (listener: (note: string) => void) => () => void;
-  /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
-  onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
   /** Older saved messages of the active session; absent when the runtime keeps none. */
   history?: HistoryControl | undefined;
   /** Token and cost totals of the active session's requests; `undefined` with no session open. */

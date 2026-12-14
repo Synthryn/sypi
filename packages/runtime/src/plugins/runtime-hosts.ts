@@ -45,7 +45,7 @@ export function createHostSupervisor(
   const { retirementFailures, removing, presentation, scrubber, channels, jobs, removal } = ctx;
   const { updateDrained } = ctx;
   const { launch, granted, enabled, admitting, channelHost, migrationRefusal } = ctx;
-  const { hostFolders, hostsProfile } = ctx;
+  const { hostFolders, hostsProfile, awaitsFolderPermission } = ctx;
   const { settleDrainedRetirements, discard } = retirement;
   // `selected` is read once per pass: copying the whole generation per package made every
   // approval quadratic in the number of installed plugins.
@@ -154,6 +154,7 @@ export function createHostSupervisor(
                     item.packageId === identity.id &&
                     item.enabled,
                 ))) &&
+            !awaitsFolderPermission(pkg.review, folder.identity, profile.profileId) &&
             !reusableBinding(
               selected,
               pkg.review.sha256,
@@ -294,7 +295,8 @@ export function createHostSupervisor(
                           item.origin === review.manifest.identity.origin &&
                           item.packageId === review.manifest.identity.id &&
                           item.enabled,
-                      )),
+                      )) &&
+                    !awaitsFolderPermission(review, folder.identity, profile.profileId),
                 )
                 .map((profile) => ({
                   instance: {

@@ -28,6 +28,10 @@ export function approvalRefusal(approval: Approval): string {
   );
 }
 
+/** What a client that cannot answer SyPi's question for a plugin says instead of answering. */
+export const unanswered = (question: string) =>
+  `${question.split("\n", 1)[0]} Not answered here; open SyPi in this folder to answer.`;
+
 export const usageOf = (usage: SessionUsage | undefined) =>
   usage === undefined
     ? null
@@ -147,7 +151,11 @@ export async function runPrint(
             .finally(() => settle({ ok: false, error: reason }));
         }
       } else if (event.type === "ask_request") {
-        if (!stopped) {
+        if (event.origin !== undefined) {
+          // SyPi asked for a plugin (e.g. permission in this folder): the run goes on without it.
+          out.stderr(`sypi: warning: ${unanswered(event.question)}\n`);
+          void control.answerAsk?.(event.askId, null);
+        } else if (!stopped) {
           stopped = true;
           void control
             .answerAsk?.(event.askId, null)

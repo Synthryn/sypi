@@ -26,8 +26,10 @@ export async function handlePluginRequest(
   rpcRequest: DispatchRequest,
 ): Promise<DispatchResult> {
   const { call, connectionId, frame } = rpcRequest;
-  const current = ctx.windowOf(connectionId).session;
-  const installedForProfile = () => ctx.installedForProfile(current.profile.id);
+  const window = ctx.windowOf(connectionId);
+  const current = window.session;
+  const folderIdentity = (window.workspace ?? ctx.launchWorkspace).identity;
+  const installedForProfile = () => ctx.installedForProfile(current.profile.id, folderIdentity);
   const {
     networkDestinations,
     networkSecrets,
@@ -135,6 +137,27 @@ export async function handlePluginRequest(
     }
     case "client.plugins.list": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      return response(call, installedForProfile());
+    }
+    case "client.plugins.permission": {
+      const params = objectParams(call.params, ["origin", "packageId", "choice"]);
+      if (
+        !params ||
+        !identifier(params["origin"]) ||
+        !identifier(params["packageId"]) ||
+        (params["choice"] !== "allow" && params["choice"] !== "deny")
+      )
+        return rpcError(call, -32602, "invalid plugin permission answer");
+      if (!managedPlugins) return rpcError(call, -32601, "plugin activation unavailable");
+      // The answer holds for every folder, as from the prompt.
+      const answered = await managedPlugins.answerFolderPermission(
+        params["origin"],
+        params["packageId"],
+        folderIdentity,
+        current.profile.id,
+        params["choice"],
+      );
+      if (!answered) return rpcError(call, -32010, "nothing-to-answer");
       return response(call, installedForProfile());
     }
     case "client.plugins.resources": {

@@ -50,6 +50,12 @@ export async function managedFixture(
         workspaceIdentity: string,
       ): readonly { host: ProcessPluginHost; instance: PluginHostInstance }[];
       releaseFolder(workspaceIdentity: string): Promise<void>;
+      folderPermission(
+        origin: string,
+        id: string,
+        folderIdentity: string,
+        profileId: string,
+      ): { folder: string; refused: boolean } | undefined;
     };
     journal: QueueJournal & { grants: GrantStore };
     consent: GrantService;

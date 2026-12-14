@@ -476,6 +476,19 @@ function checkLegacySource(source: unknown): asserts source is LegacyCommandSour
       oneOf(["configured", "revoked", "migrated"], source["status"]),
   );
 }
+/** The answer recorded for one offer, if the person gave one. */
+export function recordedChoice(
+  database: DatabaseSync,
+  approvalId: string,
+): ConsentChoice | undefined {
+  const row = database
+    .prepare("SELECT receipt_json FROM authority_consents_v4 WHERE approval_id = ?")
+    .get(approvalId);
+  if (!row) return undefined;
+  const receipt = jsonColumn(row["receipt_json"], "receipt_json");
+  checkReceipt(receipt);
+  return receipt.choice;
+}
 function checkReceipt(receipt: unknown): asserts receipt is ConsentReceipt {
   check(isRecord(receipt));
   validateOffer(receipt["offer"]);
@@ -602,7 +615,7 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
       return applyGrantCommand(database, {
         kind: "resolve",
         offer: issued,
-        choice: "workspace",
+        choice: offer.scope.kind,
         createdAt: command.createdAt,
       });
     });

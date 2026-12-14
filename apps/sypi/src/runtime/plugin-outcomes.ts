@@ -7,6 +7,21 @@ export interface PluginFailure {
   readonly reason: string;
 }
 
+/** This window's answer to whether a plugin with permission only in `folder` may work in every folder. */
+export interface PluginPermissionAnswer {
+  readonly name: string;
+  readonly folder: string;
+  readonly choice: "allow" | "deny";
+}
+
+/** The plugin outcomes the runtime reports to the client. */
+export interface PluginOutcomeControl {
+  /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
+  onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
+  /** Called when this window answered whether a plugin may work in every folder; returns the unsubscribe. */
+  onPluginPermission?: (listener: (answer: PluginPermissionAnswer) => void) => () => void;
+}
+
 /** Outcomes and watches kept at once; a runtime that never reports one cannot grow them. */
 const KEPT = 64;
 

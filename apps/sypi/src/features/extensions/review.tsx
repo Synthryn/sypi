@@ -54,14 +54,20 @@ export function wrapPath(path: string, width: number): string[] {
 function Permissions({
   details,
   labels,
+  everyFolder = false,
 }: {
   readonly details: ExtensionDetails;
   readonly labels: ExtensionsConfig;
+  /** An install or update grants what it asks for in every folder; the review says so. */
+  readonly everyFolder?: boolean;
 }): ReactElement {
   const { permissions } = details;
   return (
     <div className="flex flex-col">
       <Heading>{labels.permissionsLabel}</Heading>
+      {everyFolder && permissions.mode === "required" && permissions.capabilities.length > 0 && (
+        <span className="text-subtle break-words">{labels.everyFolderLabel}</span>
+      )}
       {permissions.mode === "inherit-profile" ? (
         <span className="text-ink break-words">{labels.inheritLabel}</span>
       ) : permissions.capabilities.length === 0 ? (
@@ -215,7 +221,7 @@ export function ReviewBody({
       {details.trust !== undefined && (
         <Listed heading={labels.trustLabel} items={[details.trust]} />
       )}
-      <Permissions details={details} labels={labels} />
+      <Permissions details={details} labels={labels} everyFolder />
       <Listed
         heading={labels.hostValuesLabel}
         items={(details.hostValues ?? []).map((value) => hostValueLabels(labels)[value])}

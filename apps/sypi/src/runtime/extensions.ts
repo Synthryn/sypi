@@ -102,6 +102,11 @@ export interface InstalledExtension extends ExtensionDetails {
   readonly problem?: string;
   /** The runtime stopped it and keeps it down until restarted. */
   readonly failed?: boolean;
+  /**
+   * It has permission only in `folder` and does not run in this one; `refused` when the person said
+   * "Don't allow". Giving it permission makes it work in every folder.
+   */
+  readonly permission?: { readonly folder: string; readonly refused: boolean };
 }
 
 /** A catalog entry that is not necessarily installed. */
@@ -191,6 +196,8 @@ export interface ExtensionsSource {
   setEnabled(id: string, enabled: boolean): Promise<ControlResult>;
   /** Clears a stopped package's halt and starts it again. */
   restart?(id: string): Promise<ControlResult>;
+  /** Lets a package with permission only in another folder work in every folder. */
+  givePermission?(id: string): Promise<ControlResult>;
   /** Memory and recent CPU of the packages that are running now, by id; a stopped one is absent. */
   resources?(): Promise<readonly ExtensionResources[]>;
   /** Without `options` the person's default (`extensions.purgeOnRemove`) applies. */

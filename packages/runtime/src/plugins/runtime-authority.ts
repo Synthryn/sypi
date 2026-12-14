@@ -9,6 +9,7 @@ import {
   type AuthoritySnapshot,
   applyGrantCommand,
   matchesGrant,
+  recordedChoice,
 } from "../permissions/grants.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -75,17 +76,23 @@ const revocationEpoch = (snapshot: AuthoritySnapshot) => snapshot.epoch - snapsh
 /** Reads a profile's persisted grants from the journal; the read-only handle opens on first use. */
 export function createAuthority(stateDirectory: string) {
   let authorityDatabase: DatabaseSync | undefined;
-  const authority = (profileId: string): AuthoritySnapshot => {
+  const read = <T>(query: (database: DatabaseSync) => T): T => {
     authorityDatabase ??= new DatabaseSync(join(stateDirectory, "journal.sqlite"), {
       readOnly: true,
     });
     authorityDatabase.exec("BEGIN");
     try {
-      return applyGrantCommand(authorityDatabase, { kind: "read", profileId }) as AuthoritySnapshot;
+      return query(authorityDatabase);
     } finally {
       authorityDatabase.exec("ROLLBACK");
     }
   };
+  const authority = (profileId: string) =>
+    read(
+      (database) => applyGrantCommand(database, { kind: "read", profileId }) as AuthoritySnapshot,
+    );
+  /** The person's answer to the offer `approvalId`, if any. */
+  const answered = (approvalId: string) => read((database) => recordedChoice(database, approvalId));
   const granted = (
     instance: PluginHostInstance,
     capability: string,
@@ -103,6 +110,7 @@ export function createAuthority(stateDirectory: string) {
   return {
     authority,
     granted,
+    answered,
     close: () => {
       if (authorityDatabase?.isOpen) authorityDatabase.close();
     },

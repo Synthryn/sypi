@@ -208,6 +208,16 @@ const labels = labelSettings("extensionOps", "Plugin updates and removal", {
     "Dismiss",
     "Button on that notice that closes it for good.",
   ],
+  permissionAllowedToast: [
+    "Permission given toast",
+    "{name} can now work in every folder.",
+    "Shown after a plugin was given permission in every folder; {name} is the plugin. Empty shows nothing.",
+  ],
+  permissionRefusedToast: [
+    "Permission refused toast",
+    "{name} stays off outside {folder}. You can give it permission on the Plugins page.",
+    "Shown after a plugin was not allowed outside the folder it has permission in; {name} and {folder} fill in. Empty shows nothing.",
+  ],
   problemToast: [
     "Problem toast text",
     "{name}: {problem}",

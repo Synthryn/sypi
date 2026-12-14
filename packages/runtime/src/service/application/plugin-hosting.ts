@@ -41,6 +41,7 @@ import type { PrivateRuntimeProvider } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
 import { folderShowing, ownersOf, shownSessionOf } from "./folder-owners.ts";
 import { hostedIn, hostFolders } from "./folder-hosts.ts";
+import { folderPermissionPrompt } from "./folder-permission-prompt.ts";
 import { backgroundModelPorts } from "./background-model.ts";
 import { sessionReadPorts } from "./plugin-session-reads.ts";
 
@@ -182,7 +183,8 @@ export function installPluginHosting(ctx: RuntimeContext): void {
       ctx.profileCatalog.discardDraft(editor, profileId);
     }
   }
-  function installedForProfile(profileId: string) {
+  /** The installed packages as the profile sees them in the folder (default: the launch folder). */
+  function installedForProfile(profileId: string, folderIdentity = ctx.launchWorkspace.identity) {
     const installed = ctx.options.pluginManagement?.list() ?? {
       generation: "initial",
       packages: [],
@@ -198,13 +200,32 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             (entry) =>
               entry.origin === identity.origin && entry.packageId === identity.id && entry.enabled,
           );
+        // A package granted only in another folder stays off here until the person answers.
+        const permission =
+          enabled && (item.state === "active" || item.state === "disabled")
+            ? ctx.managedPlugins?.folderPermission(
+                identity.origin,
+                identity.id,
+                folderIdentity,
+                profileId,
+              )
+            : undefined;
+        const label = `${item.label}. Current profile: ${enabled ? "enabled" : "inactive"}.`;
+        if (permission)
+          return {
+            ...item,
+            enabled,
+            state: "needs-permission" as const,
+            permission,
+            label: `${label} Needs permission in this folder.`,
+          };
         return {
           ...item,
           enabled,
           // Only a running package reads as disabled for a profile that does not enable it;
           // failed or unfinished cleanup must stay visible.
           state: enabled || item.state !== "active" ? item.state : ("disabled" as const),
-          label: `${item.label}. Current profile: ${enabled ? "enabled" : "inactive"}.`,
+          label,
         };
       }),
     };
@@ -467,6 +488,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           purgeProfiles: () => ctx.profileCatalog.listProfiles().map(({ id }) => id),
           folders: () => hostFolders(ctx),
           hosted: (folderIdentity, profileId) => hostedIn(ctx, folderIdentity, profileId),
+          askFolderPermission: folderPermissionPrompt(ctx),
           profiles: (workspaceIdentity = ctx.workspaceIdentity) => {
             const ids = ctx.profileCatalog.listProfiles().map(({ id }) => id);
             const skillRevision = ctx.skillSettingsStore.read().revision;

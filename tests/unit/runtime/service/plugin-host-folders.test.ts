@@ -174,15 +174,19 @@ it("a fenced single-writer channel host refreshes the same whichever folder show
 it("grants cover the folder they were given in, channel hosts included (T-c)", async () => {
   await twoFolders(false, async ({ a, b, fixture }) => {
     const { runtime } = fixture;
-    // The approval granted the launch folder only: B's host holds nothing, A's holds its capabilities.
-    expect(
-      runtime.permissions({ profileId: "profile", workspaceIdentity: a }).length,
-    ).toBeGreaterThan(0);
-    expect(runtime.permissions({ profileId: "profile", workspaceIdentity: b })).toEqual([]);
+    const held = (workspaceIdentity: string) =>
+      [...runtime.permissions({ profileId: "profile", workspaceIdentity })].toSorted();
+    // The install approval covers every folder: B's host holds exactly what A's holds.
+    expect(held(a).length).toBeGreaterThan(0);
+    expect(held(b)).toEqual(held(a));
     // No folder named means the launch folder.
     expect(runtime.permissions({ profileId: "profile" })).toEqual(
       runtime.permissions({ profileId: "profile", workspaceIdentity: a }),
     );
+    // A grant kept to one folder still reaches that folder alone.
+    await moveGrants(fixture, a);
+    expect(held(a).length).toBeGreaterThan(0);
+    expect(held(b)).toEqual([]);
   });
   await twoFolders(true, async ({ b, fixture }) => {
     // A channel package is one launch-folder host, so a launch-folder grant covers it for B too.
@@ -318,5 +322,66 @@ it("discovers only what the folder's own host owns (T-f)", async () => {
     expect(owners()).toEqual(inA);
     await fixture.runtime.releaseFolder(b);
     expect(owners(b)).toEqual([]);
+  });
+}, 60000);
+
+// What a refresh expects to run agrees with what it starts: a package held back in a folder counts
+// as neither running there nor replacing a writer there, so even an explicit refresh keeps a single
+// writer (a concurrent one restarts on any explicit refresh).
+for (const [name, state, retained] of [
+  ["a package", undefined, [true]],
+  ["a single-writer package", { schema: 1, concurrentGenerationWrites: false }, [true, false]],
+] as const)
+  it(`once ${name} is kept to A, a refresh stops its host in B and keeps A's running`, async () => {
+    await twoFolders(
+      false,
+      async ({ a, b, fixture }) => {
+        const { runtime } = fixture;
+        const ids = (folder: string) =>
+          runtime.hostsOf(folder).map(({ instance }) => instance.instanceId);
+        const inA = ids(a);
+        expect(inA).toHaveLength(1);
+        await moveGrants(fixture, a);
+        for (const retainUnchangedHosts of retained) {
+          await runtime.refresh({ retainUnchangedHosts });
+          expect(ids(b)).toEqual([]);
+          expect(ids(a)).toEqual(inA);
+        }
+      },
+      state ? { state } : {},
+    );
+  }, 60000);
+
+it("a package owed a host in a folder free to run it reads failed while another folder waits on its question", async () => {
+  await twoFolders(false, async ({ a, b, fixture }) => {
+    const { management, runtime, profiles } = fixture;
+    // Kept to A alone, so B waits on the folder question while A may run it.
+    await moveGrants(fixture, a);
+    const entry = profiles
+      .flatMap((profile) => profile.packages)
+      .find((item) => item.packageId === "managed");
+    if (!entry) throw new Error("profile entry missing");
+    entry.enabled = false;
+    await runtime.refresh({ retainUnchangedHosts: true });
+    expect([...runtime.hostsOf(a), ...runtime.hostsOf(b)]).toEqual([]);
+    expect(management.list().packages[0]).toMatchObject({ state: "disabled" });
+    // Enabled again before any host starts: A owes one, so the package is not merely held back.
+    entry.enabled = true;
+    expect(management.list().packages[0]).toMatchObject({
+      state: "failed",
+      remaining: ["no active host"],
+    });
+  });
+}, 60000);
+
+it("a channel package kept to one folder waits on the question for its launch-folder host, asked from any folder", async () => {
+  await twoFolders(true, async ({ a, b, fixture }) => {
+    await moveGrants(fixture, b);
+    // Its one host runs in A, which holds nothing, so both folders show A's open question.
+    for (const folder of [a, b])
+      expect(fixture.runtime.folderPermission("fixture", "managed", folder, "profile")).toEqual({
+        folder: b,
+        refused: false,
+      });
   });
 }, 60000);

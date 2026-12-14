@@ -65,6 +65,8 @@ export interface Extensions {
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
   /** Starts a stopped extension again; its reason stays until it runs. */
   readonly restart: (id: string) => Promise<void>;
+  /** Lets an extension with permission only in another folder work in every folder. */
+  readonly givePermission: (id: string) => Promise<void>;
   /** Removes `id`, after a yes when `confirmRemove` is on. */
   readonly remove: (id: string) => Promise<void>;
   /** Removes `id` and deletes its stored data; always asks, whatever `confirmRemove` says. */
@@ -250,6 +252,15 @@ export function createExtensions(
       patch({ switching: id });
       try {
         await change(source.restart(id));
+      } finally {
+        patch({ switching: undefined });
+      }
+    },
+    async givePermission(id) {
+      if (state.get().switching !== undefined || source.givePermission === undefined) return;
+      patch({ switching: id });
+      try {
+        await change(source.givePermission(id));
       } finally {
         patch({ switching: undefined });
       }

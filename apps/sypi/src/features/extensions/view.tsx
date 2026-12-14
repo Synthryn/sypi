@@ -8,7 +8,6 @@ import { Button } from "../../ui/button.tsx";
 import { Btn, Card, Field, Heading, Row } from "./kit.tsx";
 import type { Bundles } from "./bundles.ts";
 import { graphemes } from "../../text/graphemes.ts";
-import { SheetPage } from "../sheet-page.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { px } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
@@ -20,7 +19,6 @@ import type { PluginProfile } from "./profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import { fill } from "../../text/template.ts";
 import { ResourceLine, type Usage } from "./resources.tsx";
-import { BundleActions } from "./bundle-views.tsx";
 import { BundlesPanel, ManagerTabs } from "./manager-tabs.tsx";
 import { SourcesPanel } from "./sources-view.tsx";
 import type { Sources } from "./sources.ts";
@@ -71,6 +69,9 @@ function ExtensionCard({
           <ResourceLine usage={usage} />
           {extension.problem !== undefined && (
             <span className="text-warning break-words">{extension.problem}</span>
+          )}
+          {extension.permission !== undefined && (
+            <span className="text-warning break-words">{labels.needsPermissionLabel}</span>
           )}
         </div>
         {open && <InstalledDetails details={extension} />}
@@ -140,6 +141,14 @@ function ExtensionCard({
               }
               onClick={() => void extensions.setEnabled(extension.id, !extension.enabled)}
             />
+            {extension.permission !== undefined && (
+              <Btn
+                testId={`extension-permission-${extension.id}`}
+                disabled={switching}
+                label={switching ? labels.pendingLabel : labels.givePermissionLabel}
+                onClick={() => void extensions.givePermission(extension.id)}
+              />
+            )}
             {extension.failed === true && extension.enabled && (
               <Btn
                 testId={`extension-restart-${extension.id}`}
@@ -174,7 +183,7 @@ function ExtensionCard({
   );
 }
 
-type ManagerTab = "extensions" | "bundles";
+export type ManagerTab = "extensions" | "bundles";
 
 /** The extension manager: installed cards, the catalog, a local-path field and the review step. */
 export function ExtensionsManager({
@@ -347,54 +356,5 @@ export function ExtensionsManager({
         </>
       )}
     </div>
-  );
-}
-
-/** The manager as a full-size sheet over the app, behind `extensions.open`. */
-export function ExtensionsSheet({
-  extensions,
-  bundles,
-  profile,
-  views,
-  sources,
-}: {
-  readonly extensions: Extensions;
-  readonly bundles?: Bundles | undefined;
-  readonly profile?: PluginProfile | undefined;
-  readonly views?: PluginViews | undefined;
-  readonly sources?: Sources | undefined;
-}): ReactElement | null {
-  const { config } = useEnvironment();
-  const labels = config.extensions;
-  const open = useStore(extensions.state, (s) => s.open);
-  const [tab, setTab] = useState<ManagerTab>("extensions");
-  useEffect(() => {
-    if (!open) setTab("extensions");
-  }, [open]);
-  if (!open) return null;
-  const onBundles = bundles !== undefined && tab === "bundles";
-  return (
-    <SheetPage
-      label="Plugins"
-      title={labels.title}
-      closeLabel={labels.closeLabel}
-      // Esc inside the combined review goes back to the bundle list, not out of the page.
-      onClose={() =>
-        bundles?.state.get().review === undefined ? extensions.close() : bundles.cancelReview()
-      }
-      footer={onBundles ? <BundleActions bundles={bundles} /> : undefined}
-    >
-      <ExtensionsManager
-        autoFocus
-        tab={tab}
-        onTab={setTab}
-        extensions={extensions}
-        bundles={bundles}
-        profile={profile}
-        views={views}
-        sources={sources}
-        onClose={extensions.close}
-      />
-    </SheetPage>
   );
 }

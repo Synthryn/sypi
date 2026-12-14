@@ -113,7 +113,12 @@ export interface InstalledPlugins {
     readonly binding: ApprovalBinding;
     readonly label: string;
     readonly enabled: boolean;
-    readonly state: "active" | "disabled" | "failed" | "removal-incomplete";
+    readonly state: "active" | "disabled" | "failed" | "removal-incomplete" | "needs-permission";
+    /**
+     * Set with "needs-permission" only: the folder the package has permission in, and whether the
+     * person said "Don't allow".
+     */
+    readonly permission?: { readonly folder: string; readonly refused: boolean };
     readonly remaining: readonly string[];
     readonly update?: PluginUpdateProgress;
     readonly stateData: {

@@ -20,7 +20,7 @@ import { planUpdates } from "./mapping.ts";
 import { toolReporter } from "./tools.ts";
 import { availableCommands, sendUsageThen, watchSessionInfo } from "./updates.ts";
 import { acpMcp } from "./mcp.ts";
-import { askQuestion, type AskEvent } from "./ask.ts";
+import { askQuestion, pluginNotice, type AskEvent } from "./ask.ts";
 import { peerFiles, writeSyncer } from "./write-sync.ts";
 import { permissionRequest, picked } from "./permission.ts";
 import {
@@ -182,6 +182,8 @@ export async function runAcp(
     const answer = options.askQuestions
       ? await askQuestion(id, event, send, () => !asking.has(event.askId))
       : null;
+    const notice = answer === null ? pluginNotice(event) : undefined;
+    if (notice) update(id, notice);
     // A cancel or close has already skipped it.
     if (asking.delete(event.askId))
       await control.answerAsk?.(event.askId, turn?.cancelled === true ? null : answer);

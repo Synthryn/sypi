@@ -15,6 +15,7 @@ import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manife
 import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
 import { realpathSync } from "node:fs";
 import { createAuthority, effectCapabilities } from "./runtime-authority.ts";
+import { createFolderPermission } from "./folder-permission.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { randomUUID } from "node:crypto";
@@ -70,8 +71,38 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     manifest.channels
       ? folders().some((folder) => input.hosted?.(folder.identity, profileId) ?? true)
       : (input.hosted?.(folderIdentity, profileId) ?? true);
-  const { authority, granted, close: closeAuthority } = createAuthority(input.stateDirectory);
+  const {
+    authority,
+    granted,
+    answered,
+    close: closeAuthority,
+  } = createAuthority(input.stateDirectory);
+  const folderPermission = createFolderPermission({
+    authority,
+    answered,
+    grants: input.grants,
+    ask: input.askFolderPermission,
+    configRevision: (folderIdentity, profileId) =>
+      input.profiles(folderIdentity).find((profile) => profile.profileId === profileId)
+        ?.configRevision,
+    allowed: () => api.refresh({ retainUnchangedHosts: true }),
+  });
   const generations = new PluginGenerationRegistry();
+  const installedReview = (origin: string, id: string) => store.activeReview(origin, id);
+  // A channel package's one host runs in the launch folder, so that folder's question holds it back.
+  const hostFolderOf = (
+    review: { manifest: Pick<PluginManifest, "channels"> },
+    folderIdentity: string,
+  ) => (review.manifest.channels ? launch.identity : folderIdentity);
+  /** What holds an installed package back in the folder: see folderPermission.status. */
+  const heldBack = (origin: string, id: string, folderIdentity: string, profileId: string) => {
+    // A closed runtime starts nothing and its grant store is shut: its packages read failed.
+    if (ctx.state.closed) return undefined;
+    const review = installedReview(origin, id);
+    return (
+      review && folderPermission.status(review, hostFolderOf(review, folderIdentity), profileId)
+    );
+  };
   let closing: Promise<void> | undefined;
   const registry = new ContributionRegistry(randomUUID(), portableContributionMode);
   const dispatcher = new PluginCommandDispatcher(registry, generations, () =>
@@ -262,6 +293,10 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     },
     authority,
     granted,
+    awaitsFolderPermission: (review, folderIdentity, profileId) =>
+      folderPermission.awaits(review, folderIdentity, profileId),
+    heldForFolderPermission: (origin, id, folderIdentity, profileId) =>
+      !!heldBack(origin, id, folderIdentity, profileId),
     enabled,
     admitting,
     activate,
@@ -362,7 +397,8 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
                     item.origin === review.manifest.identity.origin &&
                     item.packageId === review.manifest.identity.id &&
                     item.enabled,
-                )
+                ) &&
+                !folderPermission.awaits(review, folder.identity, profile.profileId)
                   ? [
                       {
                         folder: folder.identity,
@@ -472,6 +508,25 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
       } finally {
         restarting.delete(key);
       }
+    },
+    /**
+     * Whether a package granted only in another folder is held back in this one: the folder it
+     * has permission in and whether the person refused, or undefined.
+     */
+    folderPermission: heldBack,
+    /** Answers that question for every folder; false when nothing held the package back. */
+    async answerFolderPermission(
+      origin: string,
+      id: string,
+      folderIdentity: string,
+      profileId: string,
+      choice: "allow" | "deny",
+    ) {
+      const review = installedReview(origin, id);
+      return (
+        !!review &&
+        folderPermission.answer(review, hostFolderOf(review, folderIdentity), profileId, choice)
+      );
     },
     /** Memory and recent CPU of every running package, sampled now; a stopped one is absent. */
     async resources(): Promise<readonly PackageResources[]> {
