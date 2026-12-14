@@ -24,7 +24,7 @@ export const todos: Feature = {
         : `${items.filter((item) => item.status === "done").length}/${items.length}`;
     };
     slots.declare("statusline.segment.todos", () => {
-      const text = progress();
+      const text = config.get().todos.enabled ? progress() : "";
       return text === "" ? null : `${text} todos`;
     });
     let counted = progress();

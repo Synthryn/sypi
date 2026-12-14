@@ -35,6 +35,21 @@ async function mount(on: boolean) {
   return m;
 }
 
+const plan = (done: number) => ({
+  type: "todo.updated" as const,
+  sessionId: "s1",
+  seq: done + 1,
+  phases: [
+    {
+      name: "P",
+      items: ["a", "b", "c"].map((content, at) => ({
+        content,
+        status: at < done ? ("done" as const) : ("pending" as const),
+      })),
+    },
+  ],
+});
+
 describe("dock pills", () => {
   it("draws nothing while layout.dockPills is off", async () => {
     const m = await mount(false);
@@ -72,25 +87,30 @@ describe("dock pills", () => {
     stop();
   });
 
-  it("shows the todo count as done/total", async () => {
+  it("shows the todo count as done/total and updates it", async () => {
     const m = await mount(true);
     const uninstall = todos.install({ ...m });
     m.client.switchSession("s1");
-    m.emit({
-      type: "todo.updated",
-      sessionId: "s1",
-      seq: 1,
-      phases: [
-        {
-          name: "P",
-          items: [
-            { content: "a", status: "done" },
-            { content: "b", status: "pending" },
-            { content: "c", status: "pending" },
-          ],
-        },
-      ],
-    });
+    m.emit(plan(1));
+    await m.settle();
+    expect(m.view.frame()).toContain("[1/3 todos]");
+    m.emit(plan(2));
+    await m.settle();
+    expect(m.view.frame()).toContain("[2/3 todos]");
+    uninstall();
+  });
+
+  it("hides the todo pill while todos are disabled and follows the setting", async () => {
+    const m = await mount(true);
+    const uninstall = todos.install({ ...m });
+    m.client.switchSession("s1");
+    m.emit(plan(1));
+    await m.settle();
+    expect(m.view.frame()).toContain("[1/3 todos]");
+    m.config.set(configWith({ layout: { dockPills: true }, todos: { enabled: false } }));
+    await m.settle();
+    expect(m.view.frame()).not.toContain("todos]");
+    m.config.set(configWith({ layout: { dockPills: true }, todos: { enabled: true } }));
     await m.settle();
     expect(m.view.frame()).toContain("[1/3 todos]");
     uninstall();
