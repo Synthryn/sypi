@@ -4,6 +4,7 @@ import { DIFF_CLASSES } from "../../../../apps/sypi/src/features/tool-cards/diff
 import { contrast, flatten } from "../../../../apps/sypi/src/theme/color.ts";
 import {
   auditContrast,
+  CELL_COLOR_ROLES,
   MINIMUM_LAYER_STEP,
   resolveTheme,
 } from "../../../../apps/sypi/src/theme/derive.ts";
@@ -139,6 +140,15 @@ describe("theme token derivation", () => {
     const theme = resolveTheme("daylight", new Map([[light.id, light]]));
     expect(theme.scheme).toBe("light");
     expect(contrast(theme.colors.warning, theme.colors.surface)).toBeGreaterThanOrEqual(AA);
+  });
+
+  it("derives opaque 6-digit hex cell-route tokens (no alpha channel) for every built-in theme", () => {
+    expect(catalog.themes).toHaveLength(68);
+    for (const theme of catalog.themes) {
+      for (const cellRole of CELL_COLOR_ROLES) {
+        expect(theme.colors[cellRole], `${theme.id}.${cellRole}`).toMatch(/^#[0-9a-f]{6}$/u);
+      }
+    }
   });
 
   it("reports an authored pair below AA and accepts a sound one", () => {

@@ -34,6 +34,15 @@ const SWATCH: Readonly<Record<ColorRole, string>> = {
   warningSoft: "bg-warning-soft",
   dangerSoft: "bg-danger-soft",
   infoSoft: "bg-info-soft",
+  borderSolid: "bg-border-solid",
+  subtleLow: "bg-subtle-low",
+  inkDim: "bg-ink-dim",
+  subtleDim: "bg-subtle-dim",
+  accentDim: "bg-accent-dim",
+  successDim: "bg-success-dim",
+  warningDim: "bg-warning-dim",
+  dangerDim: "bg-danger-dim",
+  infoDim: "bg-info-dim",
 };
 
 function Sample({

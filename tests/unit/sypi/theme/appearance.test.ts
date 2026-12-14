@@ -7,10 +7,14 @@ import {
   asciiTheme,
   colorVisionTheme,
   highContrastTheme,
+  squareTheme,
 } from "../../../../apps/sypi/src/theme/appearance.ts";
 import { contrast, flatten, parseHex } from "../../../../apps/sypi/src/theme/color.ts";
+import { themeVariables } from "../../../../apps/sypi/src/theme/css.ts";
+import { CELL_COLOR_ROLES } from "../../../../apps/sypi/src/theme/derive.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { ICON_IDS } from "../../../../apps/sypi/src/theme/tokens.ts";
 
 const { themes } = buildCatalog(builtinThemes());
 
@@ -45,6 +49,27 @@ describe("ASCII mode", () => {
     const config = testConfig({ appearance: { asciiMap: { "\u2026": "~" } } });
     expect(asciify("\u2026", config.appearance)).toBe("~");
   });
+
+  it("zeroes every radius token, flattens hairline borders, and never falls back to ? for any icon", () => {
+    const base = themes[0];
+    if (base === undefined) throw new Error("no theme");
+    const result = applyAppearance(base, testConfig({ appearance: { ascii: true } }));
+    const vars = themeVariables(result.theme);
+    const radii = Object.entries(vars).filter(([name]) => name.startsWith("--radius-"));
+    expect(radii.length).toBeGreaterThanOrEqual(15);
+    expect(radii.filter(([, value]) => value !== "0px")).toEqual([]);
+    expect(vars["--color-hair"]).toBe(result.theme.colors.borderSolid);
+    expect(vars["--color-hair"]).toMatch(/^#[0-9a-f]{6}$/u);
+    for (const id of ICON_IDS) {
+      const glyph = result.theme.icons[id];
+      expect(glyph, `ascii icon ${id}`).toMatch(/^[\x21-\x7e]+$/u);
+      expect(glyph, `ascii icon ${id}`).not.toBe("?");
+    }
+    const squared = squareTheme(base);
+    expect(Object.values(squared.radius)).toEqual(["0px", "0px", "0px", "0px", "0px"]);
+    expect(Object.values(squared.componentRadius).every((v) => v === "0px")).toBe(true);
+    expect(squared.icons).toEqual(base.icons);
+  });
 });
 
 describe("high contrast", () => {
@@ -77,6 +102,10 @@ describe("high contrast", () => {
     const lifted = highContrastTheme(theme, 12);
     expect(lifted.colors.subtle).not.toBe(theme.colors.subtle);
     expect(lifted.colors.canvas).toBe(theme.colors.canvas);
+    expect(lifted.colors.subtleDim).not.toBe(theme.colors.subtleDim);
+    for (const role of CELL_COLOR_ROLES) {
+      expect(lifted.colors[role], role).toMatch(/^#[0-9a-f]{6}$/u);
+    }
   });
 });
 

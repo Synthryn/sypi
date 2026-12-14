@@ -35,6 +35,11 @@ describe("the kit's icons", () => {
     }
     const ascii = BUILTIN_ICON_PACKS.find((pack) => pack.id === "ascii");
     expect(UI_ICONS.map((id) => ascii?.icons[id]).join("")).toMatch(/^[\x20-\x7e]{10,}$/u);
+    for (const id of ICON_IDS) {
+      const glyph = ascii?.icons[id];
+      expect(glyph, `ascii ${id}`).toMatch(/^[\x21-\x7e]+$/u);
+      expect(glyph, `ascii ${id}`).not.toBe("?");
+    }
   });
 });
 
@@ -61,28 +66,37 @@ describe("the default themes", () => {
 
   it("are the tokens of DESIGN.md (dark)", () => {
     expect(catalog.get("synthryn")?.colors).toEqual({
-      canvas: "#1a1a1f",
-      surface: "#26262c",
-      raised: "#33333b",
-      overlay: "#40404a",
-      ink: "#f3f3f7",
-      subtle: "#b8b8c2",
+      canvas: "#131316",
+      surface: "#222227",
+      raised: "#2f2f35",
+      overlay: "#3a3a41",
+      ink: "#ececf0",
+      subtle: "#aaaab4",
       border: "#ffffff17",
       accent: "#f16a46",
       onAccent: "#111111",
-      selected: "#64413e",
+      selected: "#523a38",
       focus: "#a6a0f5",
       mist: "#ffffff0d",
       scrim: "#000000cc",
-      placeholder: "#8c8c95",
-      success: "#5ac369",
-      warning: "#d7a53d",
-      danger: "#fb908b",
-      info: "#6cb1ff",
-      successSoft: "#2d3c35",
-      warningSoft: "#3f382e",
-      dangerSoft: "#443539",
-      infoSoft: "#30394a",
+      placeholder: "#84848c",
+      success: "#43ba54",
+      warning: "#d39b26",
+      danger: "#fa827c",
+      info: "#5ba8ff",
+      successSoft: "#27372d",
+      warningSoft: "#3b3327",
+      dangerSoft: "#402f33",
+      infoSoft: "#2a3545",
+      borderSolid: "#39393c",
+      subtleLow: "#717178",
+      inkDim: "#8a8a8e",
+      subtleDim: "#66666d",
+      accentDim: "#8d4330",
+      successDim: "#2d6f38",
+      warningDim: "#7d5e1f",
+      dangerDim: "#92504e",
+      infoDim: "#3b6596",
     });
   });
 
@@ -110,7 +124,26 @@ describe("the default themes", () => {
       warningSoft: "#dfd5c3",
       dangerSoft: "#e5d1c7",
       infoSoft: "#d5d6d4",
+      borderSolid: "#bdb7ab",
+      subtleLow: "#90897f",
+      inkDim: "#757169",
+      subtleDim: "#999387",
+      accentDim: "#ca8a73",
+      successDim: "#799c75",
+      warningDim: "#a79267",
+      dangerDim: "#be7f76",
+      infoDim: "#8196ac",
     });
+  });
+
+  it("exposes --color-hair from border on pixels and from opaque borderSolid on cell terminals", () => {
+    const dark = catalog.get("synthryn");
+    if (dark === undefined) throw new Error("no default theme");
+    expect(themeVariables(dark)["--color-hair"]).toBe(dark.colors.border);
+    expect(themeVariables(dark, { cell: true })["--color-hair"]).toBe(dark.colors.borderSolid);
+    expect(themeVariables(dark)["--color-border-solid"]).toBe(dark.colors.borderSolid);
+    expect(themeVariables(dark)["--color-subtle-low"]).toBe(dark.colors.subtleLow);
+    expect(themeVariables(dark)["--color-ink-dim"]).toBe(dark.colors.inkDim);
   });
 
   it("dim the page behind a modal with the theme's scrim, lighter on a light theme", () => {
@@ -147,16 +180,40 @@ describe("radius tokens", () => {
   it("cascade: one base radius restyles every component kind that aliases it", () => {
     if (base === undefined) throw new Error("no default theme");
     const before = themeVariables(base);
+    expect([
+      before["--radius-sm"],
+      before["--radius-control"],
+      before["--radius-card"],
+      before["--radius-dialog"],
+      before["--radius-pill"],
+    ]).toEqual(["0.25rem", "0.5rem", "0.75rem", "1.25rem", "9999px"]);
     const after = themeVariables(applyOverrides(base, { radius: { control: "0px" } }));
-    for (const kind of ["control", "field", "row", "block"]) {
-      expect(before[`--radius-${kind}`]).toBe("0.5rem");
+    for (const kind of ["control", "button", "field", "row", "block"]) {
+      expect(before[`--radius-${kind}`], kind).toBe("0.5rem");
       expect(after[`--radius-${kind}`], kind).toBe("0px");
     }
-    for (const kind of ["button", "chip", "tooltip", "pill", "card", "bubble"]) {
+    for (const kind of ["sm", "chip", "tooltip", "pill", "card", "bubble"]) {
       expect(after[`--radius-${kind}`], kind).toBe(before[`--radius-${kind}`]);
     }
     const pill = themeVariables(applyOverrides(base, { radius: { pill: "0.25rem" } }));
-    expect([pill["--radius-button"], pill["--radius-chip"]]).toEqual(["0.25rem", "0.25rem"]);
+    expect([pill["--radius-button"], pill["--radius-chip"], pill["--radius-tooltip"]]).toEqual([
+      "0.5rem",
+      "0.25rem",
+      "0.25rem",
+    ]);
+  });
+
+  it("zeroes every radius variable in square mode", () => {
+    if (base === undefined) throw new Error("no default theme");
+    const vars = themeVariables(base, { square: true });
+    const radii = Object.entries(vars).filter(([name]) => name.startsWith("--radius-"));
+    expect(radii.length).toBeGreaterThanOrEqual(15);
+    expect(radii.filter(([, value]) => value !== "0px")).toEqual([]);
+  });
+
+  it("accepts radius.sm in theme specs", () => {
+    const parsed = parseThemeSpec({ id: "tight", name: "Tight", radius: { sm: "2px" } });
+    expect("spec" in parsed).toBe(true);
   });
 
   it("restyles SyTUI's own rounded-md / rounded-lg / rounded-xl parts with the base radii", () => {

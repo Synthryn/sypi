@@ -25,6 +25,15 @@ export const COLOR_ROLES = [
   "warningSoft",
   "dangerSoft",
   "infoSoft",
+  "borderSolid",
+  "subtleLow",
+  "inkDim",
+  "subtleDim",
+  "accentDim",
+  "successDim",
+  "warningDim",
+  "dangerDim",
+  "infoDim",
 ] as const;
 export type ColorRole = (typeof COLOR_ROLES)[number];
 
@@ -83,20 +92,30 @@ export interface SpacingSet {
  * which (one rule; a theme restyles the token, not the component):
  * - `dialog`: modal sheets, the composer, the tour card: what floats over or anchors the page.
  * - `card`: panels, cards, toasts, popovers and menus, message bubbles, the settings groups.
- * - `control`: text and search fields, list rows and the selection highlight, segmented tabs, and
- *   any block that sits inside a card or bubble (tool cards, code blocks, result blocks).
- * - `pill`: buttons, chips, badges, tags, key caps, tooltips, round icon buttons.
+ * - `control`: buttons, text and search fields, list rows and the selection highlight, segmented
+ *   tabs, and any block that sits inside a card or bubble (tool cards, code blocks, result blocks).
+ * - `sm`: compact inline frames, badges and small nested inlays.
+ * - `pill`: chips, status badges, tags, key caps, round icon buttons.
  * Nesting: an inner block never takes a larger radius than its container (a card in a card is a
  * `control`); pills are capsules and exempt. Colour follows the same idea: focus is `ring`, the
  * selection highlight is `selected`, chip tones come from `TONE` in `ui/surfaces.tsx`.
  */
 export interface Radius {
+  readonly sm: string;
   readonly control: string;
   readonly card: string;
   readonly dialog: string;
   /** Chips, badges and round icon buttons. */
   readonly pill: string;
 }
+
+export const RADIUS_KEYS = [
+  "sm",
+  "control",
+  "card",
+  "dialog",
+  "pill",
+] as const satisfies readonly (keyof Radius)[];
 
 /**
  * The radius each component kind takes (`rounded-button`, `rounded-field`...). They alias the base
@@ -127,7 +146,7 @@ export const COMPONENT_RADIUS_KEYS = [
 /** The component radii of a theme that states none: each follows the base token of its kind. */
 export function componentRadiusDefaults(radius: Radius): ComponentRadius {
   return {
-    button: radius.pill,
+    button: radius.control,
     chip: radius.pill,
     tooltip: radius.pill,
     field: radius.control,
@@ -292,9 +311,10 @@ export const BASE_DESIGN = {
     compact: { gap: "gap-1", pad: "px-1", padCard: "px-2" },
   },
   radius: {
+    sm: "0.25rem",
     control: "0.5rem",
-    card: "1rem",
-    dialog: "1.5rem",
+    card: "0.75rem",
+    dialog: "1.25rem",
     pill: "9999px",
   },
   space: {

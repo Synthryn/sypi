@@ -52,6 +52,13 @@ export function flatten(value: string, background: string): string {
   return mix(value, background, Number.parseInt(alpha, 16) / 255);
 }
 
+/** Opaque `#rrggbb` blend of `value` over `background`, optionally boosting its alpha for cell borders. */
+export function solidColor(value: string, background: string, boost = 1): string {
+  const alpha = HEX.exec(value)?.[2];
+  if (alpha === undefined) return toHex(parseHex(value));
+  return mix(value, background, Math.min(1, (Number.parseInt(alpha, 16) / 255) * boost));
+}
+
 function channel(v: number): number {
   const s = v / 255;
   return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;

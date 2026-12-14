@@ -1,8 +1,9 @@
-import { auditContrast, resolveTheme } from "./derive.ts";
+import { auditContrast, CELL_COLOR_ROLES, deriveCellColors, resolveTheme } from "./derive.ts";
 import type { IconPack } from "./icons/table.ts";
 import {
   componentRadiusDefaults,
   componentSpaceDefaults,
+  type ColorRole,
   type Theme,
   type ThemeSpec,
 } from "./tokens.ts";
@@ -92,7 +93,15 @@ const apart = <T extends object>(resolved: T, base: T): Partial<T> =>
 
 /** `theme` with the user's token overrides laid over it (the `theme.overrides` setting). */
 export function applyOverrides(theme: Theme, patch: Omit<ThemeSpec, "id" | "name">): Theme {
-  // Only the component tokens the theme set apart from their base scale stay fixed; the rest keep following the base an override may change.
+  // Only the component tokens and cell-derived colours the theme set apart from their base stay fixed; the rest keep following the base an override may change.
+  const derivedCell = deriveCellColors(theme.colors);
+  const cellRoleSet = new Set<string>(CELL_COLOR_ROLES);
+  const baseColors = Object.fromEntries(
+    Object.entries(theme.colors).filter(
+      ([role, value]) =>
+        !cellRoleSet.has(role) || value !== derivedCell[role as keyof typeof derivedCell],
+    ),
+  ) as Partial<Record<ColorRole, string>>;
   const specs = new Map<string, ThemeSpec>([
     [
       theme.id,
@@ -100,7 +109,7 @@ export function applyOverrides(theme: Theme, patch: Omit<ThemeSpec, "id" | "name
         id: theme.id,
         name: theme.name,
         scheme: theme.scheme,
-        colors: theme.colors,
+        colors: baseColors,
         typography: theme.typography,
         spacing: theme.spacing,
         radius: theme.radius,

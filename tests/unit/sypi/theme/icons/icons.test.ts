@@ -14,6 +14,7 @@ import {
   ICON_KEYS,
   UNICODE_ICONS,
 } from "../../../../../apps/sypi/src/theme/icons/table.ts";
+import { ICON_IDS } from "../../../../../apps/sypi/src/theme/tokens.ts";
 
 const theme = buildCatalog(builtinThemes()).themes[0];
 if (theme === undefined) throw new Error("no theme");
@@ -56,11 +57,20 @@ describe("icon pack table", () => {
     ]);
   });
 
-  it("ascii pack draws only ASCII", () => {
+  it("ascii pack draws every IconId in printable ASCII with zero ? fallbacks", () => {
     const ascii = BUILTIN_ICON_PACKS.find((pack) => pack.id === "ascii");
-    const glyphs = Object.values(ascii?.icons ?? {});
-    expect(glyphs.length).toBeGreaterThan(0);
-    expect(glyphs.filter((glyph) => !/^\p{ASCII}*$/u.test(glyph))).toEqual([]);
+    if (ascii === undefined) throw new Error("ascii pack missing");
+    for (const id of ICON_IDS) {
+      const glyph = ascii.icons[id];
+      expect(glyph, `ascii ${id}`).toMatch(/^[\x21-\x7e]+$/u);
+      expect(glyph, `ascii ${id}`).not.toBe("?");
+    }
+    const entries = Object.entries(ascii.icons);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const [key, glyph] of entries) {
+      expect(glyph, `ascii ${key}`).toMatch(/^[\x20-\x7e]+$/u);
+      expect(glyph, `ascii ${key}`).not.toBe("?");
+    }
   });
 
   it("classes paths by extension", () => {
@@ -140,6 +150,17 @@ describe("applying a pack", () => {
     const out = drawn({ appearance: { icons: "dots" } }, [pack]);
     expect(out.theme.icons.success).toBe("o");
     expect(out.config.todos.glyphs.done).toBe("O");
+  });
+
+  it("uses the complete ASCII pack whenever appearance.ascii is enabled, regardless of selected pack", () => {
+    const out = drawn({ appearance: { ascii: true, icons: "emoji" } });
+    for (const id of ICON_IDS) {
+      const glyph = out.theme.icons[id];
+      expect(glyph, id).toMatch(/^[\x21-\x7e]+$/u);
+      expect(glyph, id).not.toBe("?");
+    }
+    expect(out.config.todos.glyphs.done).toBe("[x]");
+    expect(out.config.jobs.glyphs.running).toBe("*");
   });
 });
 

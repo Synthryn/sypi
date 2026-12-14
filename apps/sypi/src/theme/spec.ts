@@ -8,6 +8,7 @@ import {
   COMPONENT_SPACE_KEYS,
   ICON_IDS,
   MODAL_KEYS,
+  RADIUS_KEYS,
   SPACE_KEYS,
   type ThemeSpec,
 } from "./tokens.ts";
@@ -27,7 +28,7 @@ const SECTION_KEYS: Record<string, readonly string[]> = {
     "footnote",
     "caption",
   ],
-  radius: ["control", "card", "dialog", "pill"],
+  radius: RADIUS_KEYS,
   componentRadius: COMPONENT_RADIUS_KEYS,
   space: SPACE_KEYS,
   componentSpace: COMPONENT_SPACE_KEYS,

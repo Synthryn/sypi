@@ -5,6 +5,7 @@ import {
   isHexColor,
   mix,
   readableOn,
+  solidColor,
   withAlpha,
 } from "./color.ts";
 import {
@@ -37,6 +38,43 @@ export const MINIMUM_LAYER_STEP = 1.15;
 
 /** The body text colour a theme gets when it states none. */
 export const INK = { dark: "#ededed", light: "#1d1b18" } as const;
+
+/** Cell-route pre-blended tokens derived from base roles against the canvas (no alpha channel). */
+const DIMMED_ROLES = ["ink", "subtle", "accent", "success", "warning", "danger", "info"] as const;
+
+export const CELL_COLOR_ROLES = [
+  "borderSolid",
+  "subtleLow",
+  "inkDim",
+  "subtleDim",
+  "accentDim",
+  "successDim",
+  "warningDim",
+  "dangerDim",
+  "infoDim",
+] as const satisfies readonly ColorRole[];
+
+export type CellColorRole = (typeof CELL_COLOR_ROLES)[number];
+
+/** Pre-blended opaque `#rrggbb` variants for cell terminals that cannot alpha-blend. */
+export function deriveCellColors(
+  colors: Readonly<
+    Pick<
+      Record<ColorRole, string>,
+      "canvas" | "border" | "ink" | "subtle" | "accent" | "success" | "warning" | "danger" | "info"
+    >
+  >,
+): Record<CellColorRole, string> {
+  const flatCanvas = flatten(colors.canvas, colors.canvas);
+  const derived: Partial<Record<CellColorRole, string>> = {
+    borderSolid: solidColor(colors.border, flatCanvas, 1.8),
+    subtleLow: mix(flatten(colors.subtle, flatCanvas), flatCanvas, 0.62),
+  };
+  for (const role of DIMMED_ROLES) {
+    derived[`${role}Dim`] = mix(flatten(colors[role], flatCanvas), flatCanvas, 0.55);
+  }
+  return derived as Record<CellColorRole, string>;
+}
 
 /** The tint of a selected row: as much of the accent as still leaves every text colour readable on it. */
 function selectedTint(accent: string, ground: string, texts: readonly string[]): string {
@@ -151,7 +189,9 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
       authored.placeholder ??
       ensureContrast(mix(subtle, surface, 0.7), grounds, MINIMUM_PLACEHOLDER_CONTRAST),
     focus: authored.focus ?? accent,
-    onAccent: authored.onAccent ?? readableOn(accent, "#ffffff", "#111111"),
+    onAccent:
+      authored.onAccent ??
+      ensureContrast(readableOn(accent, "#ffffff", "#111111"), [accent], MINIMUM_TEXT_CONTRAST),
     selected:
       authored.selected ?? selectedOn(accent, raised, flatten(overlay, canvas), [ink, subtle]),
   };
@@ -168,6 +208,15 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     }
     colors[role as ColorRole] = color;
     colors[soft] = tinted(color);
+  }
+  const cellColors = deriveCellColors(
+    colors as Pick<
+      Record<ColorRole, string>,
+      "canvas" | "border" | "ink" | "subtle" | "accent" | "success" | "warning" | "danger" | "info"
+    >,
+  );
+  for (const role of CELL_COLOR_ROLES) {
+    colors[role] = authored[role] ?? cellColors[role];
   }
   const complete = Object.fromEntries(COLOR_ROLES.map((role) => [role, colors[role] as string]));
   const density = (d: Density) =>

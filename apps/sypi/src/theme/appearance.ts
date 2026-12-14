@@ -1,7 +1,10 @@
 import type { AppearanceConfig } from "../config/domains/appearance.ts";
 import type { SypiConfig } from "../config/schema.ts";
 import { ensureContrast, flatten, mix } from "./color.ts";
-import type { ColorRole, ColorScheme, Theme } from "./tokens.ts";
+import { deriveCellColors } from "./derive.ts";
+import { applyIconPack } from "./icons/apply.ts";
+import { ASCII_ICONS } from "./icons/packs.ts";
+import type { ColorRole, ColorScheme, ComponentRadius, Radius, Theme } from "./tokens.ts";
 
 /** Roles that carry text on the canvas and its surfaces. */
 const TEXT_ROLES: readonly ColorRole[] = [
@@ -18,11 +21,153 @@ const TEXT_ROLES: readonly ColorRole[] = [
 /** Lowest contrast a border keeps against the canvas in high contrast mode. */
 const BORDER_RATIO = 3;
 
-/** `text` with every non-ASCII character replaced through the map, else the fallback. */
+/** Zeroed radii applied in ASCII and legacy square modes so every corner stays square. */
+export const ZERO_RADIUS: Radius = {
+  sm: "0px",
+  control: "0px",
+  card: "0px",
+  dialog: "0px",
+  pill: "0px",
+};
+
+export const ZERO_COMPONENT_RADIUS: ComponentRadius = {
+  button: "0px",
+  chip: "0px",
+  tooltip: "0px",
+  field: "0px",
+  row: "0px",
+  block: "0px",
+  bubble: "0px",
+};
+
+/** Built-in ASCII fallbacks for common UI symbols, arrows, status marks and box-drawing glyphs. */
+const ASCII_GLYPH_FALLBACKS: Readonly<Record<string, string>> = {
+  "\u00b6": "b",
+  "\u03a8": "Y",
+  "\u03bb": "</>",
+  "\u2013": "-",
+  "\u2016": "|",
+  "\u2018": "'",
+  "\u2019": "'",
+  "\u2022": "*",
+  "\u2047": "q",
+  "\u2190": "<",
+  "\u2192": ">",
+  "\u2193": "v",
+  "\u2194": "<->",
+  "\u2195": "v",
+  "\u2197": ">",
+  "\u21af": "!",
+  "\u21b5": "Enter",
+  "\u21b6": "<",
+  "\u21b7": ">",
+  "\u21ba": "h",
+  "\u21bb": "r",
+  "\u21c4": "~",
+  "\u21c9": "R",
+  "\u21e9": "s",
+  "\u2211": "#",
+  "\u2234": "m",
+  "\u2261": "=",
+  "\u2263": "d",
+  "\u2295": "@",
+  "\u2298": "x",
+  "\u229b": "A",
+  "\u229e": "~",
+  "\u2301": "~",
+  "\u2302": "h",
+  "\u2304": "v",
+  "\u2317": "#",
+  "\u2318": "/",
+  "\u231b": "~",
+  "\u2325": "Y",
+  "\u2328": "k",
+  "\u232b": "x",
+  "\u23f3": "~",
+  "\u23fb": "z",
+  "\u24c2": "M",
+  "\u2500": "-",
+  "\u2501": "#",
+  "\u2502": "|",
+  "\u250c": "+",
+  "\u2510": "+",
+  "\u2514": "+",
+  "\u2518": "+",
+  "\u251c": "+",
+  "\u2524": "+",
+  "\u252c": "+",
+  "\u2534": "+",
+  "\u253c": "+",
+  "\u2550": "=",
+  "\u2551": "|",
+  "\u256d": "+",
+  "\u256e": "+",
+  "\u256f": "+",
+  "\u2570": "+",
+  "\u2580": "-",
+  "\u2584": "-",
+  "\u2588": "#",
+  "\u258c": "|",
+  "\u2590": "|",
+  "\u2591": "-",
+  "\u25a1": "[ ]",
+  "\u25a2": "#",
+  "\u25a3": "#",
+  "\u25a4": "s",
+  "\u25aa": "/",
+  "\u25ab": "-",
+  "\u25ad": "t",
+  "\u25b4": "^",
+  "\u25b6": ">",
+  "\u25bc": "v",
+  "\u25c0": "<",
+  "\u25c1": "<",
+  "\u25c8": "#",
+  "\u25c9": "@",
+  "\u25cc": "o",
+  "\u25cd": "@",
+  "\u25ce": "m",
+  "\u25e2": ">",
+  "\u25e9": "i",
+  "\u25ea": "[-]",
+  "\u25eb": "|",
+  "\u25f4": "o",
+  "\u2601": "~",
+  "\u2605": "G",
+  "\u2610": "[ ]",
+  "\u2611": "[x]",
+  "\u2623": "b",
+  "\u262f": "z",
+  "\u266b": "m",
+  "\u2691": "!",
+  "\u2697": "t",
+  "\u26a0": "!",
+  "\u26e8": "#",
+  "\u2708": "^",
+  "\u2709": "@",
+  "\u270e": "e",
+  "\u2712": "n",
+  "\u2714": "+",
+  "\u2718": "x",
+  "\u271a": "+",
+  "\u2726": "A",
+  "\u2735": "A",
+  "\u273a": "O",
+  "\u2750": "/",
+  "\u275d": '"',
+  "\u29c9": "c",
+};
+
+const isPureAscii = (text: string): boolean => /^\p{ASCII}*$/u.test(text);
+
+/** `text` with every non-ASCII character replaced through the map, built-in UI fallbacks, else the fallback. */
 export function asciify(text: string, mode: AppearanceConfig): string {
   let out = "";
   for (const ch of text) {
-    out += (ch.codePointAt(0) ?? 0) < 128 ? ch : (mode.asciiMap[ch] ?? mode.asciiFallback);
+    out +=
+      (ch.codePointAt(0) ?? 0) < 128
+        ? ch
+        : (mode.asciiMap[ch] ?? ASCII_GLYPH_FALLBACKS[ch] ?? mode.asciiFallback);
   }
   return out;
 }
@@ -39,9 +184,28 @@ function asciiValue<T>(value: T, mode: AppearanceConfig): T {
   return value;
 }
 
-/** The theme with each icon in ASCII. */
+/** The theme with every radius zeroed so corners render square. */
+export function squareTheme(theme: Theme): Theme {
+  return {
+    ...theme,
+    radius: ZERO_RADIUS,
+    componentRadius: ZERO_COMPONENT_RADIUS,
+  };
+}
+
+/** The theme in ASCII mode: square corners, opaque hairline border, and curated ASCII icons with no `?` fallbacks. */
 export function asciiTheme(theme: Theme, mode: AppearanceConfig): Theme {
-  return { ...theme, icons: asciiValue(theme.icons, mode) };
+  const icons = Object.fromEntries(
+    Object.entries(theme.icons).map(([id, glyph]) => {
+      if (isPureAscii(glyph) && glyph !== "?") return [id, glyph];
+      return [id, ASCII_ICONS[id] ?? asciify(glyph, mode)];
+    }),
+  ) as Theme["icons"];
+  return {
+    ...squareTheme(theme),
+    colors: { ...theme.colors, border: theme.colors.borderSolid },
+    icons,
+  };
 }
 
 /** The settings views read, every drawn string in ASCII; `theme`, `actions` and `appearance` hold paths, ids and the replacement table itself, so they stay as they are. */
@@ -61,6 +225,7 @@ export function highContrastTheme(theme: Theme, ratio: number): Theme {
   colors.ink = theme.scheme === "dark" ? "#ffffff" : "#000000";
   colors.onAccent = ensureContrast(flatten(theme.colors.onAccent, canvas), [colors.accent], ratio);
   colors.border = ensureContrast(flatten(theme.colors.border, canvas), [canvas], BORDER_RATIO);
+  Object.assign(colors, deriveCellColors(colors));
   return { ...theme, colors };
 }
 
@@ -96,6 +261,7 @@ export function colorVisionTheme(theme: Theme, vision: keyof typeof COLOR_VISION
     colors[role] = ensureContrast(hue, [...grounds, soft], 3);
     colors[`${role}Soft`] = soft;
   }
+  Object.assign(colors, deriveCellColors(colors));
   return { ...theme, colors };
 }
 
@@ -107,7 +273,7 @@ export function applyAppearance(
   const mode = config.appearance;
   const seen = mode.colorVision === "off" ? theme : colorVisionTheme(theme, mode.colorVision);
   const colored = mode.highContrast ? highContrastTheme(seen, mode.contrastRatio) : seen;
-  return mode.ascii
-    ? { theme: asciiTheme(colored, mode), config: asciiConfig(config) }
-    : { theme: colored, config };
+  if (!mode.ascii) return { theme: colored, config };
+  const iconed = applyIconPack(colored, config, []);
+  return { theme: asciiTheme(iconed.theme, mode), config: asciiConfig(iconed.config) };
 }

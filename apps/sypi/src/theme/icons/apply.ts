@@ -28,7 +28,9 @@ export function applyIconPack(
   config: SypiConfig,
   userPacks: readonly IconPack[],
 ): { readonly theme: Theme; readonly config: SypiConfig } {
-  const { icons: id, iconOverrides } = config.appearance;
+  const { icons: selected, iconOverrides, ascii } = config.appearance;
+  // ASCII mode always resolves through the complete built-in ASCII pack so no glyph falls back to `?`.
+  const id = ascii ? "ascii" : selected;
   const pack = packOf(id, userPacks)?.icons ?? {};
   if (Object.keys(pack).length === 0 && Object.keys(iconOverrides).length === 0) {
     return { theme, config };

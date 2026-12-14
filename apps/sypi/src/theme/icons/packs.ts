@@ -25,7 +25,7 @@ const ASCII: IconPack = {
     panels: "|",
     settings: "*",
     close: "x",
-    search: "?",
+    search: "/",
     attach: "+",
     mode: "~",
     more: "...",
@@ -58,7 +58,7 @@ const ASCII: IconPack = {
     "subagents.glyphs.failed": "x",
     "subagents.glyphs.stopped": "#",
     "center.iconRun": ">",
-    "center.iconApproval": "?",
+    "center.iconApproval": "!",
     "center.iconJob": "*",
     "center.iconPlugin": "#",
     "center.iconSystem": "-",
@@ -250,6 +250,9 @@ const MINIMAL: IconPack = {
     fileArchive: "",
   },
 };
+
+/** Exported lookup for ASCII mode so theme icons never fall back to `?`. */
+export const ASCII_ICONS: Readonly<Record<string, string>> = ASCII.icons;
 
 /** The packs that ship with the client; a user pack with the same id replaces one. */
 export const BUILTIN_ICON_PACKS: readonly IconPack[] = [
