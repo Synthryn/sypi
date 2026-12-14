@@ -45,7 +45,7 @@ export function createHostSupervisor(
   const { retirementFailures, removing, presentation, scrubber, channels, jobs, removal } = ctx;
   const { updateDrained } = ctx;
   const { launch, granted, enabled, admitting, channelHost, migrationRefusal } = ctx;
-  const { hostFolders } = ctx;
+  const { hostFolders, hostsProfile } = ctx;
   const { settleDrainedRetirements, discard } = retirement;
   // `selected` is read once per pass: copying the whole generation per package made every
   // approval quadratic in the number of installed plugins.
@@ -147,7 +147,7 @@ export function createHostSupervisor(
             (approvingProfiles.get(packageKey(identity.origin, identity.id))?.profileId ===
               profile.profileId ||
               // Profiles without a live session start no host, so they replace no writer.
-              ((input.hosted?.(folder.identity, profile.profileId) ?? true) &&
+              (hostsProfile(pkg.review.manifest, folder.identity, profile.profileId) &&
                 profile.packages.some(
                   (item) =>
                     item.origin === identity.origin &&
@@ -276,7 +276,7 @@ export function createHostSupervisor(
                         ),
                       )
                     ) &&
-                    (input.hosted?.(folder.identity, profile.profileId) ?? true) &&
+                    hostsProfile(review.manifest, folder.identity, profile.profileId) &&
                     !migrationRefusal(
                       review.manifest.identity.origin,
                       review.manifest.identity.id,

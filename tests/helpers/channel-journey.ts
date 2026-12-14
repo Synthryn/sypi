@@ -22,6 +22,7 @@ import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-
 import { parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
+import { workspaceProfileSelection } from "../../packages/runtime/src/profiles/workspace-selection.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import { fakeChatServer } from "./fake-chat-server.ts";
 import { makePluginFixtureWritable } from "./plugin-activation.ts";
@@ -131,6 +132,8 @@ export interface JourneyOptions {
   approvers?: string;
   /** A folder beside the launch workspace for the watching client's window to work in. */
   folder?: string;
+  /** A second profile, `launch`, that the launch folder shows instead of the channel's profile. */
+  launchProfile?: boolean;
 }
 
 /** A runtime with the channel package installed, its fake chat server and a client watching. */
@@ -143,7 +146,22 @@ export async function channelJourney(options: JourneyOptions) {
   if (options.folder) mkdirSync(join(root, options.folder));
   const marker = join(root, "fired.txt");
   const server = await fakeChatServer();
-  openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  if (options.launchProfile) {
+    store.create(
+      {
+        id: "launch",
+        displayName: "Launch",
+        revision: "saved",
+        sections: {
+          authReferences: { local: { credentialReference: "credential", modelReference: "model" } },
+        },
+      },
+      [],
+    );
+    workspaceProfileSelection(stateDirectory, workspaceDirectory).remember("launch");
+  }
+  store.create(
     {
       id: "profile",
       displayName: "Profile",

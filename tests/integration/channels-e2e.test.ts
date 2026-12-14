@@ -263,3 +263,22 @@ it("a channel message for a session that works in another folder runs its turn i
     await j.close();
   }
 }, 30_000);
+
+it("a channel message reaches its profile's chat when only another folder's window shows that profile", async () => {
+  const j = await channelJourney({
+    folder: "b",
+    launchProfile: true,
+    respond: () => modelReply({ type: "text", text: "From b." }),
+  });
+  try {
+    // The launch folder shows `launch`; only folder b's window shows the channel's profile.
+    await j.server.next((frame) => frame["kind"] === "hello");
+    j.server.push(inbound("U1", "who answers?"));
+    expect((await j.server.next(said))["text"]).toBe("From b.");
+    expect(await j.record((entry) => entry["event"] === "routed")).toMatchObject({
+      profileId: "profile",
+    });
+  } finally {
+    await j.close();
+  }
+}, 30_000);

@@ -53,6 +53,15 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   };
   const hostFolders = (manifest: Pick<PluginManifest, "channels">) =>
     manifest.channels ? [launch] : folders();
+  // A channel package's one launch-folder host serves its profile wherever a folder hosts it.
+  const hostsProfile = (
+    manifest: Pick<PluginManifest, "channels">,
+    folderIdentity: string,
+    profileId: string,
+  ) =>
+    manifest.channels
+      ? folders().some((folder) => input.hosted?.(folder.identity, profileId) ?? true)
+      : (input.hosted?.(folderIdentity, profileId) ?? true);
   const { authority, granted, close: closeAuthority } = createAuthority(input.stateDirectory);
   const generations = new PluginGenerationRegistry();
   let closing: Promise<void> | undefined;
@@ -207,6 +216,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     launch,
     folders,
     hostFolders,
+    hostsProfile,
     generations,
     registry,
     dispatcher,
@@ -295,7 +305,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
                     ),
                   )
                 ) &&
-                (input.hosted?.(folder.identity, profile.profileId) ?? true) &&
+                hostsProfile(review.manifest, folder.identity, profile.profileId) &&
                 !migrationRefusal(
                   review.manifest.identity.origin,
                   review.manifest.identity.id,

@@ -39,7 +39,17 @@ type Started = {
 async function twoFolders(
   channel: boolean,
   check: (ctx: { a: string; b: string; started: Started[]; fixture: Fixture }) => Promise<void>,
-  options: { holdsHost?: (instanceId: string) => boolean } = {},
+  {
+    hostedIn,
+    state,
+    ...options
+  }: {
+    holdsHost?: (instanceId: string) => boolean;
+    /** The one folder whose windows show the profiles. */
+    hostedIn?: (b: string) => string;
+    /** The channel package's state declaration: a separate package, so installing it migrates nothing. */
+    state?: PluginManifest["state"];
+  } = {},
 ) {
   const b = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-folder-b-")));
   const started: Started[] = [];
@@ -68,8 +78,12 @@ async function twoFolders(
     await managedFixture(
       async (fixture) => {
         fixture.hosting.only = new Set(["profile"]);
+        if (hostedIn) fixture.hosting.folder = hostedIn(b);
+        if (state)
+          for (const profile of fixture.profiles)
+            profile.packages.push({ origin: "fixture", packageId: "writer", enabled: true });
         const artifact = channel
-          ? fixture.replacement("managed", undefined, "0.1.1", channelManifest)
+          ? fixture.replacement(state ? "writer" : "managed", state, "0.1.1", channelManifest)
           : fixture;
         const { management } = fixture;
         await management.approve(
@@ -156,6 +170,109 @@ it("keeps one launch-folder host for a channel package however many folders run 
     expect(fixture.runtime.hostsOf(a)).toHaveLength(1);
     expect(fixture.runtime.hostsOf(b)).toEqual([]);
   });
+}, 60000);
+
+it("starts a channel package's launch-folder host for a profile shown only in B, until B lets go (T-b2)", async () => {
+  await twoFolders(
+    true,
+    async ({ a, b, started, fixture }) => {
+      const { runtime } = fixture;
+      expect(workspaces(started)).toEqual([a]);
+      const [host, ...more] = runtime.hostsOf(a);
+      expect(more).toEqual([]);
+      expect(host?.instance.profileId).toBe("profile");
+      expect(runtime.hostsOf(b)).toEqual([]);
+      // B's chat reaches it: the launch-folder host holds the channel grant for B.
+      expect(runtime.permissions({ profileId: "profile", workspaceIdentity: b })).toContain(
+        "channel",
+      );
+      // B's last window closed: no folder shows the profile any more.
+      fixture.hosting.folder = join(b, "closed");
+      await runtime.refresh({ retainUnchangedHosts: true });
+      expect(runtime.hostsOf(a)).toEqual([]);
+    },
+    { hostedIn: (b) => b },
+  );
+}, 60000);
+
+it("keeps a single-writer channel host while only B shows its profile as another plugin starts and stops (T-b3)", async () => {
+  await twoFolders(
+    true,
+    async ({ a, b, fixture }) => {
+      const { runtime, management, profiles } = fixture;
+      const [host] = runtime.hostsOf(a);
+      expect(host?.instance.profileId).toBe("profile");
+      for (const profile of profiles)
+        profile.packages.push({ origin: "fixture", packageId: "second", enabled: true });
+      const second = fixture.replacement("second");
+      await management.approve(
+        "user",
+        (await management.review("user", second.artifactPath, second.sha256)).reviewId,
+        "profile",
+      );
+      expect(runtime.hostsOf(b).map(({ instance }) => instance.package.id)).toEqual(["second"]);
+      for (const profile of profiles)
+        for (const item of profile.packages) if (item.packageId === "second") item.enabled = false;
+      await runtime.refresh({ retainUnchangedHosts: true });
+      expect(runtime.hostsOf(b)).toEqual([]);
+      // The channel host carries on through both changes: it was never retired and restarted.
+      expect(runtime.hostsOf(a).map(({ instance }) => instance.instanceId)).toEqual([
+        host?.instance.instanceId,
+      ]);
+    },
+    { hostedIn: (b) => b, state: { schema: 1, concurrentGenerationWrites: false } },
+  );
+}, 60000);
+
+// An explicit refresh restarts concurrent writers and keeps a single writer, wherever its profile shows.
+for (const [name, state, restarts] of [
+  ["restarts a channel host", undefined, true],
+  ["keeps a single-writer channel host", { schema: 1, concurrentGenerationWrites: false }, false],
+] as const)
+  it(`an explicit refresh ${name} whose profile only B shows, as in the launch folder (T-b4)`, async () => {
+    await twoFolders(
+      true,
+      async ({ a, fixture }) => {
+        const { runtime } = fixture;
+        const [before] = runtime.hostsOf(a);
+        expect(before?.instance.profileId).toBe("profile");
+        await runtime.refresh({ retainUnchangedHosts: false });
+        const [after, ...more] = runtime.hostsOf(a);
+        expect(more).toEqual([]);
+        expect(after?.instance.profileId).toBe("profile");
+        expect(after?.instance.instanceId === before?.instance.instanceId).toBe(!restarts);
+      },
+      { hostedIn: (b) => b, ...(state ? { state } : {}) },
+    );
+  }, 60000);
+
+it("a fenced single-writer channel host refreshes the same whichever folder shows its profile (T-b5b)", async () => {
+  const outcomes: unknown[] = [];
+  for (const hostedIn of [undefined, (b: string) => b])
+    await twoFolders(
+      true,
+      async ({ a, fixture }) => {
+        const { runtime } = fixture;
+        const [before] = runtime.hostsOf(a);
+        expect(before?.instance.profileId).toBe("profile");
+        before?.host.fence();
+        outcomes.push(
+          await runtime.refresh({ retainUnchangedHosts: true }).then(
+            () =>
+              runtime
+                .hostsOf(a)
+                .map(({ instance }) => instance.instanceId === before?.instance.instanceId),
+            (error: unknown) => String(error).replace(/lease .*/, "lease"),
+          ),
+        );
+      },
+      {
+        ...(hostedIn ? { hostedIn } : {}),
+        state: { schema: 1, concurrentGenerationWrites: false },
+      },
+    );
+  expect(outcomes).toHaveLength(2);
+  expect(outcomes[1]).toEqual(outcomes[0]);
 }, 60000);
 
 it("grants cover the folder they were given in, channel hosts included (T-c)", async () => {

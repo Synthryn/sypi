@@ -5,7 +5,7 @@ import type { GraphRevision } from "./install-receipts.ts";
 export function createRetirement(ctx: PluginRuntimeContext) {
   const { generations, hosts, retirements, retirementFailures, presentation, events, dispatcher } =
     ctx;
-  const { removal, retainedWriterPackages, endedHosts, input } = ctx;
+  const { removal, retainedWriterPackages, endedHosts, hostsProfile } = ctx;
   const settleDrainedRetirements = () =>
     Promise.all(
       [...retirements.entries()]
@@ -95,14 +95,17 @@ export function createRetirement(ctx: PluginRuntimeContext) {
    * generation's own retirement removes it from the books later (stopping again is a no-op).
    */
   const retireIdleWriters = async (graph: GraphRevision) => {
-    const idle = [...hosts.values()].filter(
-      ({ host, instance, folder }) =>
+    const idle = [...hosts.values()].filter(({ host, instance, folder }) => {
+      const manifest = graph.packages.find(
+        ({ review }) => review.sha256 === instance.package.digest,
+      )?.review.manifest;
+      return (
         !endedHosts.has(host) &&
         generations.selects(instance) &&
-        input.hosted?.(folder.identity, instance.profileId) === false &&
-        graph.packages.find(({ review }) => review.sha256 === instance.package.digest)?.review
-          .manifest.state.concurrentGenerationWrites === false,
-    );
+        manifest?.state.concurrentGenerationWrites === false &&
+        !hostsProfile(manifest, folder.identity, instance.profileId)
+      );
+    });
     await Promise.allSettled(idle.map(({ host }) => host.shutdown("drained")));
   };
   const discard = async (graph: GraphRevision, created?: ReadonlySet<string>) => {

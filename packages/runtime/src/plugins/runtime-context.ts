@@ -133,6 +133,12 @@ export interface PluginRuntimeContext {
   readonly folders: () => readonly HostFolder[];
   /** The folders a package runs in: a channel package has one host, in the launch folder. */
   readonly hostFolders: (manifest: Pick<PluginManifest, "channels">) => readonly HostFolder[];
+  /** Whether a package's host in this folder serves the profile: a channel's when any folder does. */
+  readonly hostsProfile: (
+    manifest: Pick<PluginManifest, "channels">,
+    folderIdentity: string,
+    profileId: string,
+  ) => boolean;
   readonly generations: PluginGenerationRegistry;
   readonly registry: ContributionRegistry;
   readonly dispatcher: PluginCommandDispatcher;

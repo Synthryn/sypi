@@ -57,7 +57,7 @@ export async function managedFixture(
     workspace: string;
     stateDirectory: string;
     inadmissibleProfiles: Set<string>;
-    hosting: { only?: ReadonlySet<string> };
+    hosting: { only?: ReadonlySet<string>; folder?: string };
     profiles: {
       profileId: string;
       configRevision: string;
@@ -277,8 +277,11 @@ export async function managedFixture(
     },
   ];
   const inadmissibleProfiles = new Set<string>();
-  /** When set, only these profiles get plugin hosts (the runtime hosts the profiles in use). */
-  const hosting: { only?: ReadonlySet<string> } = {};
+  /**
+   * When set, only these profiles get plugin hosts (the runtime hosts the profiles in use), and only
+   * in `folder`: the one folder whose windows show them.
+   */
+  const hosting: { only?: ReadonlySet<string>; folder?: string } = {};
   const consent = createGrantService({
     store: journal.grants,
     workspaceId: workspace,
@@ -296,7 +299,8 @@ export async function managedFixture(
       request: (target) => new Promise((settle) => consentRequests.push({ target, settle })),
     },
     ...runtimeOptions,
-    hosted: (_folder, profileId) => hosting.only?.has(profileId) ?? true,
+    hosted: (folder, profileId) =>
+      (hosting.folder ?? folder) === folder && (hosting.only?.has(profileId) ?? true),
     profiles: () => profiles.filter(({ profileId }) => !inadmissibleProfiles.has(profileId)),
     purgeProfiles: () => profiles.map(({ profileId }) => profileId),
     ...(profileEnablement
