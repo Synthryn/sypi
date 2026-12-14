@@ -12,25 +12,33 @@ export class PinRefusal extends Error {
   }
 }
 
-// Packs every entry even after a refusal and returns the refusals in catalog order.
-export function packEach(entries, pack) {
-  const refusals = [];
-  for (const entry of entries) {
-    try {
-      pack(entry);
-    } catch (error) {
-      refusals.push(
-        error instanceof PinRefusal
-          ? { id: entry.id, kind: error.kind, fix: error.fix }
-          : {
-              id: entry.id,
-              kind: "error",
-              fix: error instanceof Error ? error.message : String(error),
-            },
-      );
+// Packs every entry even after a refusal, at most `concurrency` at a time, and returns the
+// refusals in catalog order whatever order the packs finish in.
+export async function packEach(entries, pack, concurrency = 1) {
+  const outcomes = Array.from({ length: entries.length });
+  let next = 0;
+  async function worker() {
+    while (next < entries.length) {
+      const index = next++;
+      const entry = entries[index];
+      try {
+        await pack(entry);
+      } catch (error) {
+        outcomes[index] =
+          error instanceof PinRefusal
+            ? { id: entry.id, kind: error.kind, fix: error.fix }
+            : {
+                id: entry.id,
+                kind: "error",
+                fix: error instanceof Error ? error.message : String(error),
+              };
+      }
     }
   }
-  return refusals;
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(concurrency, entries.length)) }, worker),
+  );
+  return outcomes.filter((outcome) => outcome !== undefined);
 }
 
 export function report(refusals) {

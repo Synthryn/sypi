@@ -56,9 +56,9 @@ function repo() {
   return { root, write, git, pinned, bundle };
 }
 
-test("verification packs every package after a refusal and reports each one", () => {
+test("verification packs every package after a refusal and reports each one", async () => {
   const packed = [];
-  const refusals = packEach([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }], (entry) => {
+  const refusals = await packEach([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }], (entry) => {
     packed.push(entry.id);
     if (entry.id === "a") throw new PinRefusal("archive", "differs", "inlined x.ts changed");
     if (entry.id === "c") throw new PinRefusal("source", "differs", "point source at HEAD");
@@ -72,6 +72,29 @@ test("verification packs every package after a refusal and reports each one", ()
     "  d: error: tar exploded",
     "After fixing any source or build lines, run: node scripts/catalog.mjs --update",
   ]);
+});
+
+test("parallel packs stay within the limit and report refusals in catalog order", async () => {
+  const ids = ["a", "b", "c", "d", "e", "f", "g"];
+  let running = 0;
+  let peak = 0;
+  const refusals = await packEach(
+    ids.map((id) => ({ id })),
+    async (entry) => {
+      running++;
+      peak = Math.max(peak, running);
+      // Earlier packages take longest, so they finish after the later ones.
+      await new Promise((done) => setTimeout(done, (ids.length - ids.indexOf(entry.id)) * 5));
+      running--;
+      if (entry.id !== "c") throw new PinRefusal("archive", "differs", `repack ${entry.id}`);
+    },
+    3,
+  );
+  assert.equal(peak, 3);
+  assert.deepEqual(
+    refusals.map(({ id }) => id),
+    ["a", "b", "d", "e", "f", "g"],
+  );
 });
 
 test("archive drift names the inlined repository file that changed since the pin", (t) => {

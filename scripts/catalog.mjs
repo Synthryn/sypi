@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -10,6 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { c, t } from "tar";
@@ -63,29 +64,39 @@ class BuildFailure extends PinRefusal {
 }
 
 const failed = [];
-const refusals = packEach(entries, (entry) => {
-  const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
-  // --stale keeps an archive that matches its pin while the repository files it inlines are
-  // unchanged; a changed shared file would make a fresh pack differ, as verification reports.
-  if (
-    stale &&
-    existsSync(artifact) &&
-    sha256Of(artifact) === entry.artifactSha256 &&
-    inlinedDrift(root, join(root, "plugins", entry.id), scripts(artifact), entry.artifactSha256)
-      .changed?.length === 0
-  )
-    return;
-  try {
-    pack(entry, artifact);
-  } catch (error) {
-    // A build must not stop on one package under edit; the install refuses it with the reason.
-    // A package that no longer builds is broken for everyone, so it still fails the build.
-    if (!stale || error instanceof BuildFailure) throw error;
-    failed.push(
-      `${entry.id}: ${error instanceof PinRefusal ? `${error.message}; ${error.fix}` : error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-});
+// Packages build independently; six at a time fills the CI runner without oversubscribing it.
+const concurrency = Math.min(6, availableParallelism());
+const refusals = await packEach(
+  entries,
+  async (entry) => {
+    const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
+    // --stale keeps an archive that matches its pin while the repository files it inlines are
+    // unchanged; a changed shared file would make a fresh pack differ, as verification reports.
+    if (
+      stale &&
+      existsSync(artifact) &&
+      sha256Of(artifact) === entry.artifactSha256 &&
+      inlinedDrift(root, join(root, "plugins", entry.id), scripts(artifact), entry.artifactSha256)
+        .changed?.length === 0
+    )
+      return;
+    const log = [];
+    try {
+      await pack(entry, artifact, log);
+    } catch (error) {
+      // A build must not stop on one package under edit; the install refuses it with the reason.
+      // A package that no longer builds is broken for everyone, so it still fails the build.
+      if (!stale || error instanceof BuildFailure) throw error;
+      failed.push(
+        `${entry.id}: ${error instanceof PinRefusal ? `${error.message}; ${error.fix}` : error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      if (log.length > 0) process.stdout.write(log.join(""));
+    }
+  },
+  concurrency,
+);
+failed.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 if (failed.length > 0)
   console.warn(`Not rebuilt (installs refuse these):\n  ${failed.join("\n  ")}`);
 if (refusals.length > 0) {
@@ -113,7 +124,7 @@ function sha256Of(file) {
   return `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`;
 }
 
-function pack(entry, artifact) {
+async function pack(entry, artifact, log) {
   const cwd = join(root, "plugins", entry.id);
   const revision = new URL(entry.source).pathname.match(
     /\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u,
@@ -133,14 +144,15 @@ function pack(entry, artifact) {
       "refused by the host validator",
       `fix the manifest the host validator refuses: ${JSON.stringify(graph)}`,
     );
-  const diff = spawnSync("git", ["diff", "--exit-code", revision[1], "--", `plugins/${entry.id}`], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  const untracked = spawnSync(
+  const diff = await run(
+    "git",
+    ["diff", "--exit-code", revision[1], "--", `plugins/${entry.id}`],
+    root,
+  );
+  const untracked = await run(
     "git",
     ["ls-files", "--others", "--exclude-standard", "--", `plugins/${entry.id}`],
-    { cwd: root, encoding: "utf8" },
+    root,
   );
   if (diff.status !== 0 || untracked.status !== 0 || untracked.stdout.trim())
     throw new PinRefusal(
@@ -160,10 +172,10 @@ function pack(entry, artifact) {
       "manifest differs from the entry",
       "review identity, version and manifestSha256 against sypi-plugin.json before regenerating",
     );
-  install(cwd, entry.id);
+  await install(cwd, entry.id, log);
   rmSync(join(cwd, "dist"), { recursive: true, force: true });
-  const build = spawnSync("pnpm", ["run", "build"], { cwd, stdio: "inherit" });
-  if (build.error) throw build.error;
+  const build = await run("pnpm", ["run", "build"], cwd);
+  log.push(build.stdout, build.stderr);
   if (build.status !== 0) throw new BuildFailure(`pnpm run build failed in plugins/${entry.id}`);
   const metadata = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
   const files = [
@@ -204,11 +216,11 @@ function pack(entry, artifact) {
       ),
     );
   entry.artifactSha256 = sha256;
-  console.log(`${entry.id}@${entry.version}: ${sha256}`);
+  log.push(`${entry.id}@${entry.version}: ${sha256}\n`);
 }
 
 // Installs a package's dependencies unless they were installed against the current host archive.
-function install(cwd, id) {
+async function install(cwd, id, log) {
   const metadata = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
   const usesHost = metadata.devDependencies?.[name] !== undefined;
   if (usesHost && hostSha256 === undefined)
@@ -217,12 +229,36 @@ function install(cwd, id) {
   const want = usesHost ? hostSha256 : "none";
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === want) return;
   rmSync(join(cwd, "node_modules"), { recursive: true, force: true });
-  const result = spawnSync(
+  const result = await run(
     "pnpm",
     ["install", "--ignore-workspace", "--ignore-scripts", "--lockfile=false"],
-    { cwd, stdio: "inherit" },
+    cwd,
   );
-  if (result.error) throw result.error;
+  log.push(result.stdout, result.stderr);
   if (result.status !== 0) throw new BuildFailure(`pnpm install failed in plugins/${id}`);
   writeFileSync(stamp, want);
+}
+
+// Captures a command's output so packages built side by side print whole, one after another.
+function run(command, commandArgs, cwd) {
+  return new Promise((resolveRun, reject) => {
+    // Side-by-side git reads must not race for the index lock an opportunistic refresh takes.
+    const child = spawn(command, commandArgs, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    });
+    const stdout = [];
+    const stderr = [];
+    child.stdout.on("data", (chunk) => stdout.push(chunk));
+    child.stderr.on("data", (chunk) => stderr.push(chunk));
+    child.on("error", reject);
+    child.on("close", (status) =>
+      resolveRun({
+        status,
+        stdout: Buffer.concat(stdout).toString("utf8"),
+        stderr: Buffer.concat(stderr).toString("utf8"),
+      }),
+    );
+  });
 }

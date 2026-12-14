@@ -93,6 +93,8 @@ void test("tier routing uses trusted event refs and never lowers the selected ti
       }),
       "staging",
     );
+    // The nightly run lands on the default branch at the dev tier, so it qualifies like a dev push.
+    assert.equal(await select({ eventName: "schedule", ref: "refs/heads/dev" }), "dev");
     assert.equal(await select({ eventName: "unknown", ref: "refs/heads/dev" }), "master");
 
     const invalid = await runSelector({
@@ -107,14 +109,65 @@ void test("tier routing uses trusted event refs and never lowers the selected ti
   }
 });
 
+void test("only a push to dev selects affected unit tests; every other run asks for the full suite", async () => {
+  const step = workflow.jobs.unit.steps.find((candidate) => candidate.id === "select");
+  assert.ok(step?.run);
+  const directory = await mkdtemp(join(tmpdir(), "sypi-ci-select-"));
+  try {
+    // Stand in for node: record the selection arguments the step passes.
+    await writeFile(
+      join(directory, "node"),
+      `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(join(directory, "args"))}\n`,
+      { mode: 0o755 },
+    );
+    const run = async (eventName, ref) => {
+      const result = spawnSync("/bin/bash", ["-e", "-c", step.run], {
+        encoding: "utf8",
+        env: {
+          PATH: `${directory}:/usr/bin:/bin`,
+          EVENT_NAME: eventName,
+          REF: ref,
+          BASE_SHA: "a".repeat(40),
+          HEAD_SHA: "b".repeat(40),
+          RUNNER_TEMP: directory,
+          GITHUB_OUTPUT: join(directory, "github"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return (await readFile(join(directory, "args"), "utf8")).trim().split("\n");
+    };
+    const dev = await run("push", "refs/heads/dev");
+    assert.deepEqual(dev.slice(0, 5), [
+      "scripts/unit-selection.mjs",
+      "--base",
+      "a".repeat(40),
+      "--head",
+      "b".repeat(40),
+    ]);
+    for (const [eventName, ref] of [
+      ["push", "refs/heads/staging"],
+      ["push", "refs/heads/master"],
+      ["schedule", "refs/heads/dev"],
+      ["workflow_dispatch", "refs/heads/dev"],
+      ["pull_request", "refs/pull/1/head"],
+    ]) {
+      const args = await run(eventName, ref);
+      assert.equal(args[1], "--full", `${eventName} ${ref}`);
+      assert.ok(!args.includes("--base"), `${eventName} ${ref}`);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 void test("every cross-layer integration journey runs in a workflow test step", () => {
   // The full run's lanes (its base lane covers tests/integration) may be spread over steps, but
   // together the steps run each lane exactly once. A bare invocation is the whole run.
   const lanes = Object.values(workflow.jobs)
     .flatMap((job) => job.steps ?? [])
     .flatMap((step) => {
-      const match = /\bnode scripts\/test-unit\.mjs((?:\s+--lane\s+\S+)*)\s*$/u.exec(
-        step.run ?? "",
+      const match = /\bnode scripts\/test-unit\.mjs((?:\s+--(?:files|lane)\s+\S+)*)\s*$/u.exec(
+        (step.run ?? "").replaceAll("\\\n", " "),
       );
       if (!match) return [];
       const picked = [...match[1].matchAll(/--lane\s+(\S+)/gu)].map(([, name]) => name);
@@ -127,25 +180,41 @@ void test("every cross-layer integration journey runs in a workflow test step", 
   assert.deepEqual(lanes.toSorted(), ["base", "client", "serial"]);
 });
 
-void test("the gate fails unless both unit jobs and node:test succeed", () => {
+void test("the gate fails unless the unit job and node:test succeed with a named unit scope", () => {
   const step = workflow.jobs.gate.steps.find(
-    (candidate) => candidate.name === "require the full unit and node:test suites",
+    (candidate) => candidate.name === "require the unit and node:test suites",
   );
   assert.ok(step?.run);
   const gate = (results) =>
     spawnSync("/bin/bash", ["-e", "-c", step.run], {
+      encoding: "utf8",
       env: {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
+        TIER: "dev",
         UNIT_RESULT: "success",
-        UNIT_CLIENT_RESULT: "success",
+        UNIT_SCOPE: "full",
+        UNIT_COUNT: "",
+        UNIT_FILES: "[]",
         NODE_TESTS_RESULT: "success",
         ...results,
       },
-    }).status;
-  assert.equal(gate({}), 0);
-  for (const name of ["UNIT_RESULT", "UNIT_CLIENT_RESULT", "NODE_TESTS_RESULT"]) {
+    });
+  assert.equal(gate({}).status, 0);
+  for (const name of ["UNIT_RESULT", "NODE_TESTS_RESULT"]) {
     for (const result of ["failure", "cancelled", "skipped", ""]) {
-      assert.equal(gate({ [name]: result }), 1, `${name}=${result}`);
+      assert.equal(gate({ [name]: result }).status, 1, `${name}=${result}`);
     }
   }
+  // A missing or unknown selection is a failure, never a silent pass.
+  for (const scope of ["", "partial"]) assert.equal(gate({ UNIT_SCOPE: scope }).status, 1, scope);
+  const files = ["tests/unit/a.test.ts", "tests/unit/sypi/b.test.tsx"];
+  const affected = { UNIT_SCOPE: "affected", UNIT_COUNT: "2", UNIT_FILES: JSON.stringify(files) };
+  const dev = gate(affected);
+  assert.equal(dev.status, 0, dev.stderr);
+  assert.match(dev.stdout, /AFFECTED-ONLY run of 2 test files/u);
+  for (const file of files) assert.match(dev.stdout, new RegExp(`^  ${file}$`, "mu"));
+  // Staging and master never accept an affected-only run.
+  for (const tier of ["staging", "master"])
+    assert.equal(gate({ ...affected, TIER: tier }).status, 1, tier);
+  assert.equal(gate({ TIER: "staging" }).status, 0);
 });

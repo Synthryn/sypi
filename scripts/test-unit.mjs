@@ -2,14 +2,16 @@
 // Local full unit run: every Vitest file under the source roots on one machine, no selection.
 //
 //   node scripts/test-unit.mjs [VITEST ARGS...]
-//   node scripts/test-unit.mjs --lane base|client|serial [--lane ...]
+//   node scripts/test-unit.mjs [--files SELECTION.json] --lane base|client|serial [--lane ...]
 //   node scripts/test-unit.mjs --node [--list]
 //
 // `--node` runs every tracked `*.test.mjs` (node:test) file except the ones that need inputs only
 // a prepared package job has; `--list` prints that selection without running it. CI runs both
 // forms (the `unit` jobs), and keeps its literal selections through scripts/test.mjs for the
 // qualification job. `--lane` runs only the named lanes of the full run, so CI can spread them
-// over jobs that together still run every lane. Two machine facts are handled here rather than
+// over jobs that together still run every lane. `--files` narrows the picked lanes to the test
+// files of an affected-only selection (scripts/unit-selection.mjs); a full selection changes
+// nothing, and a lane none of the files belong to does not run. Two machine facts are handled here rather than
 // left to the caller:
 //  - private runtime sockets must fit the platform path limit (103 bytes on macOS), so TMPDIR is
 //    the canonical short `/tmp` (on macOS `/private/tmp`), not the per-user `/var/folders/...`;
@@ -136,6 +138,21 @@ for (let index = argv.indexOf("--lane"); index !== -1; index = argv.indexOf("--l
   }
   pickedLanes.push(name);
 }
+let affected;
+const filesIndex = argv.indexOf("--files");
+if (filesIndex !== -1) {
+  const [, path] = argv.splice(filesIndex, 2);
+  if (path === undefined || pickedLanes.length === 0) {
+    console.error("test-unit: --files takes a selection file and narrows picked --lane lanes");
+    process.exit(2);
+  }
+  const selection = JSON.parse(readFileSync(path, "utf8"));
+  if (selection.scope === "affected") affected = selection.files;
+  else if (selection.scope !== "full") {
+    console.error(`test-unit: ${path} is not a unit selection`);
+    process.exit(2);
+  }
+}
 if (pickedLanes.length > 0 && argv.length > 0) {
   console.error("test-unit: --lane selects whole lanes; pass Vitest arguments without it");
   process.exit(2);
@@ -188,7 +205,22 @@ const lanes = args.length
       serial: { workers: "1", selection: serialFiles },
     })
       .filter(([name]) => pickedLanes.length === 0 || pickedLanes.includes(name))
-      .map(([, lane]) => lane);
+      .flatMap(([name, lane]) => {
+        if (affected === undefined) return [lane];
+        const files = affected.filter((path) =>
+          name === "client"
+            ? inClient(path)
+            : name === "serial"
+              ? serialFiles.includes(path)
+              : !inClient(path) && !serialFiles.includes(path),
+        );
+        console.log(`test-unit: ${name} lane, affected-only: ${files.length} test files`);
+        return files.length === 0 ? [] : [{ ...lane, selection: files }];
+      });
+function inClient(path) {
+  return path.startsWith("tests/unit/sypi/");
+}
+
 let status = 0;
 for (const lane of lanes) {
   const result = spawnSync(

@@ -108,23 +108,14 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
 
   assert.deepEqual(forgejo.jobs.package.needs, ["history", "check"]);
   assert.deepEqual(forgejo.jobs.check.needs, ["history"]);
-  assert.deepEqual(forgejo.jobs.gate.needs, [
-    "history",
-    "check",
-    "package",
-    "unit",
-    "unit-client",
-    "node-tests",
-  ]);
-  // The unit jobs share the runner's cores, so the client lane waits for the others, then runs
-  // whatever they concluded.
-  assert.deepEqual(forgejo.jobs["unit-client"].needs, ["history", "unit"]);
-  assert.equal(forgejo.jobs["unit-client"].if, "always()");
+  assert.deepEqual(forgejo.jobs.gate.needs, ["history", "check", "package", "unit", "node-tests"]);
   assert.equal(forgejo.jobs.gate.if, "always()");
   assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
   assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
   // SYPI-423 (0eee4eca734d17ebf8b9afc863bc77f089cf6e0b), approved stage cutover.
   assert.deepEqual(forgejo.on.push.branches, ["dev", "staging", "master", "sypi/reworkv2"]);
+  // Affected-only dev pushes rely on a nightly full suite on the dev tip.
+  assert.equal(forgejo.on.schedule.length, 1);
   assert.equal(forgejo.on.workflow_dispatch.inputs.tier.default, "dev");
   assert.deepEqual(forgejo.on.workflow_dispatch.inputs.tier.options, ["dev", "staging", "master"]);
   assert.equal(forgejo.permissions.contents, "read");
@@ -139,7 +130,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   assert.equal(forgejo.env.npm_config_jobs, "1");
 
   const jobs = Object.values(forgejo.jobs);
-  assert.equal(jobs.length, 7);
+  assert.equal(jobs.length, 6);
   assert.deepEqual(Object.keys(forgejo.jobs).toSorted(), [
     "check",
     "gate",
@@ -147,11 +138,17 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
     "node-tests",
     "package",
     "unit",
-    "unit-client",
   ]);
+  // The unit job must never cut its lane steps short: their limits plus setup fit inside it.
+  const laneSeconds = forgejo.jobs.unit.steps
+    .map((step) => /timeout --signal=TERM --kill-after=10s (\d+)s/u.exec(step.run ?? "")?.[1])
+    .filter((seconds) => seconds !== undefined)
+    .reduce((sum, seconds) => sum + Number(seconds), 0);
+  assert.equal(laneSeconds, 1800);
+  assert.ok(forgejo.jobs.unit["timeout-minutes"] * 60 >= laneSeconds + 300);
   for (const job of jobs) {
     assert.equal(job["runs-on"], "homelab");
-    assert.ok(job["timeout-minutes"] <= 20);
+    assert.ok(job["timeout-minutes"] <= (job === forgejo.jobs.unit ? 40 : 20));
     assert.ok(job.container.image);
     assert.equal(job.strategy?.matrix, undefined);
     assert.equal(
@@ -159,7 +156,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
       false,
     );
   }
-  for (const jobName of ["history", "check", "package", "unit", "unit-client", "node-tests"]) {
+  for (const jobName of ["history", "check", "package", "unit", "node-tests"]) {
     const checkout = forgejo.jobs[jobName].steps.find((step) => step.uses);
     assert.equal(
       checkout.uses,

@@ -136,6 +136,53 @@ void test("an unknown lane, or a lane mixed with Vitest arguments, is refused be
   }
 });
 
+void test("an affected-only selection narrows each picked lane to its own files and skips empty lanes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-unit-selection-"));
+  try {
+    const selection = (value) => {
+      const path = join(dir, `${Math.random()}.json`);
+      writeFileSync(path, JSON.stringify(value));
+      return path;
+    };
+    const files = [
+      "plugins/memory/test/store.test.ts",
+      serialFiles[1],
+      "tests/unit/runtime/turns.test.ts",
+      "tests/unit/sypi/shell/idle.test.tsx",
+    ];
+    const affected = selection({ scope: "affected", files });
+    const base = run(["--files", affected, "--lane", "base", "--lane", "serial"]);
+    assert.equal(base.status, 0, base.output);
+    assert.equal(base.calls.length, 2);
+    assert.deepEqual(base.calls[0].slice(-2), [files[0], files[2]]);
+    assert.ok(!base.calls[0].includes("tests") && !base.calls[0].includes(files[3]));
+    assert.deepEqual(base.calls[1].slice(-1), [serialFiles[1]]);
+    const client = run(["--files", affected, "--lane", "client"]);
+    assert.equal(client.calls.length, 1);
+    assert.match(client.calls[0][client.calls[0].indexOf("--config") + 1], /apps\/sypi\//u);
+    assert.deepEqual(client.calls[0].slice(-1), [files[3]]);
+    // A lane none of the files belong to does not run, and says so.
+    const none = run(["--files", selection({ scope: "affected", files: [] }), "--lane", "client"]);
+    assert.equal(none.status, 0, none.output);
+    assert.deepEqual(none.calls, []);
+    assert.match(none.output, /client lane, affected-only: 0 test files/u);
+    // A full selection is the unnarrowed lane.
+    const full = selection({ scope: "full", reasons: ["staging"] });
+    assert.deepEqual(run(["--files", full, "--lane", "base"]).calls, run(["--lane", "base"]).calls);
+    // An unreadable selection, or one without picked lanes, is refused before any run.
+    for (const args of [
+      ["--files", selection({ files }), "--lane", "base"],
+      ["--files", affected],
+    ]) {
+      const refused = run(args);
+      assert.equal(refused.status, 2, refused.output);
+      assert.deepEqual(refused.calls, []);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("explicit Vitest selectors retain one invocation that never reaches client tests", () => {
   const args = [serialFiles[0], "--testNamePattern", "managed replacement"];
   const result = run(args);
