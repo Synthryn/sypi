@@ -727,5 +727,6 @@ export interface RuntimeContext {
     principal: PrivateLocalPrincipal,
     sendFrame: (frame: Uint8Array) => boolean,
     connectionId: string,
+    reentry?: true,
   ) => Promise<Uint8Array | undefined>;
 }

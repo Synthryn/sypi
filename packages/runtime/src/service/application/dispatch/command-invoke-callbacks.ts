@@ -81,6 +81,7 @@ export function packageSubmitter({
             "user",
             sendFrame,
             connectionId,
+            true,
           );
         }
         settled();
@@ -225,6 +226,7 @@ export function packageDelegator({
             "user",
             sendFrame,
             connectionId,
+            true,
           );
           const result = removed && parseRpcEnvelope(removed);
           if (result && result.kind === "response" && !("error" in result)) settle();
@@ -246,6 +248,7 @@ export function packageDelegator({
         "user",
         sendFrame,
         connectionId,
+        true,
       );
       const result = submitted && parseRpcEnvelope(submitted);
       if (!result || result.kind !== "response" || "error" in result)

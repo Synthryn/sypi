@@ -49,6 +49,7 @@ export async function wakeSession(
       "user",
       () => false,
       connectionId,
+      true,
     );
   } finally {
     ctx.windows.delete(connectionId);

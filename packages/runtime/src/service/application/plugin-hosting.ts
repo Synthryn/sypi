@@ -347,6 +347,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             "user",
             () => false,
             connectionId,
+            true,
           );
           const result = submitted && parseRpcEnvelope(submitted);
           if (!result || result.kind !== "response" || "error" in result) return undefined;

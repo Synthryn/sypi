@@ -8,6 +8,8 @@ export interface DispatchRequest {
   readonly principal: PrivateLocalPrincipal;
   readonly sendFrame: (frame: Uint8Array) => boolean;
   readonly connectionId: string;
+  /** Set by internal paths that re-enter dispatch on a person's behalf; never by a client. */
+  readonly reentry?: true;
 }
 
 /** Returned by a handler that does not own the request's method. */

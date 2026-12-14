@@ -925,6 +925,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           "user",
           sendFrame,
           connectionId,
+          true,
         );
         const parsed = reply && parseRpcEnvelope(reply);
         accepted = parsed !== undefined && parsed.kind === "response" && !("error" in parsed);

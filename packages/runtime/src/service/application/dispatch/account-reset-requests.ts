@@ -6,17 +6,17 @@ import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.
 /**
  * Saved rate-limit resets. Listing is read-only. Spending is a person's act: it needs a connection
  * that authenticated as a user client window (`controllingUsers`; the router's `userOnly` keeps
- * plugin and model principals out), because internal paths (wake, plugin channel, queued run, command callbacks) re-enter
- * dispatch as "user" on synthetic connection ids that never join that set.
+ * plugin and model principals out) and is refused on `reentry`, which internal paths (wake, plugin
+ * channel, fallback resubmit, package command callbacks) set even when they reuse the window's id.
  */
 export async function handleAccountResetRequest(
   ctx: RuntimeContext,
-  { call, connectionId }: DispatchRequest,
+  { call, connectionId, reentry }: DispatchRequest,
 ): Promise<DispatchResult> {
   if (call.method !== "client.account.resets" && call.method !== "client.account.spendReset")
     return UNHANDLED;
   const spending = call.method === "client.account.spendReset";
-  if (spending && !ctx.controllingUsers.has(connectionId))
+  if (spending && (reentry === true || !ctx.controllingUsers.has(connectionId)))
     return rpcError(call, -32001, "spending a saved reset requires a person's client window");
   const params = objectParams(
     call.params,

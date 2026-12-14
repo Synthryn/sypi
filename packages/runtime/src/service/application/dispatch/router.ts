@@ -72,6 +72,7 @@ export async function dispatchCore(
   principal: PrivateLocalPrincipal,
   sendFrame: (frame: Uint8Array) => boolean,
   connectionId: string,
+  reentry?: true,
 ): Promise<Uint8Array | undefined> {
   let call: RpcCallEnvelope;
   try {
@@ -281,7 +282,14 @@ export async function dispatchCore(
     principal !== "user"
   )
     return rpcError(call, -32001, "user principal required");
-  const rpcRequest: DispatchRequest = { frame, call, principal, sendFrame, connectionId };
+  const rpcRequest: DispatchRequest = {
+    frame,
+    call,
+    principal,
+    sendFrame,
+    connectionId,
+    ...(reentry ? { reentry } : {}),
+  };
   for (const handle of EARLY_HANDLERS) {
     const handled = await handle(ctx, rpcRequest);
     if (handled !== UNHANDLED) return handled;
@@ -310,6 +318,6 @@ export async function dispatchCore(
 }
 
 export function installDispatchCore(ctx: RuntimeContext): void {
-  ctx.dispatchCore = (frame, principal, sendFrame, connectionId) =>
-    dispatchCore(ctx, frame, principal, sendFrame, connectionId);
+  ctx.dispatchCore = (frame, principal, sendFrame, connectionId, reentry) =>
+    dispatchCore(ctx, frame, principal, sendFrame, connectionId, reentry);
 }
