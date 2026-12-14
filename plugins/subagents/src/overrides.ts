@@ -73,7 +73,7 @@ export function spawnChoice(
   effort?: string;
   accountPool?: AccountPool;
   serviceTier?: string;
-  compaction?: RoleOverride["compaction"];
+  compaction?: NonNullable<RoleOverride["compaction"]>;
 } {
   return {
     ...modelChoice(task, role, override, pool, approved),
