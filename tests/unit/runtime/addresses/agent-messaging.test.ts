@@ -54,6 +54,8 @@ function fixture(
     wake?: WakeResult;
     /** The session that started the children (the top-level run's); "gone" when the runtime does not hold it. */
     parent?: "running" | "idle" | "gone";
+    /** Hand each session only the children its own runs started, as the runtime does. */
+    scoped?: boolean;
   } = {},
 ): Fixture {
   const clock = { now: 1_000_000 };
@@ -74,7 +76,10 @@ function fixture(
     docsDirectory: undefined,
     inbox,
     agents: {
-      children: () => children,
+      children: (sessionId) =>
+        options.scoped
+          ? children.filter((c) => c.parent.identity.sessionId === sessionId)
+          : children,
       // A peer of another profile is held by the runtime too; the port only returns the caller's.
       peers: (except, profile) =>
         profile === "p" ? held.filter((peer) => peer.id !== except) : [],
@@ -530,5 +535,39 @@ describe("nested subagents", () => {
       /top-level/u,
     );
     expect(stopped).toEqual([]);
+  });
+});
+
+describe("sibling messages", () => {
+  const siblings = () => fixture({ children: [agent("a", "running"), agent("b", "running")] });
+
+  it("reach a sibling only while the model may write to addresses", async () => {
+    const { runtime, inbox } = siblings();
+    const readOnly = { ...asChild("a"), writes: false };
+    await expect(runtime.write(readOnly, "@agents/b", "hi", "create")).rejects.toThrow(
+      /read-only/u,
+    );
+    expect(inbox.read("b")).toEqual([]);
+    expect(await runtime.write(asChild("a"), "@agents/b", "hi", "create")).toMatch(/^delivered/u);
+  });
+
+  it("never reach an agent of another session", async () => {
+    const { runtime, inbox } = fixture({
+      children: [agent("a", "running"), agent("b", "running")],
+      scoped: true,
+    });
+    const elsewhere = run({ sessionId: "s2", runId: "r2", parentRunId: "root2" });
+    await expect(runtime.write(elsewhere, "@agents/b", "hi", "create")).rejects.toBeInstanceOf(
+      AddressError,
+    );
+    expect(inbox.read("b")).toEqual([]);
+  });
+
+  it("share the pair limit: the seventh in a minute is refused", async () => {
+    const { runtime } = siblings();
+    for (let i = 0; i < 6; i++) await runtime.write(asChild("a"), "@agents/b", `m${i}`, "create");
+    await expect(runtime.write(asChild("a"), "@agents/b", "m6", "create")).rejects.toThrow(
+      /too many messages/u,
+    );
   });
 });

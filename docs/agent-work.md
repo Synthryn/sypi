@@ -183,6 +183,7 @@ with their own roles (a role is a model, instructions, tools and limits you bind
   agent reads it as its next input, and a finished or stopped one is revived with it. `agent-collect` reports named
   agents and their results (`wait` waits for each to finish). Both need the usual tool consent. What an agent
   sends back is context, never approval.
+- **Between siblings.** A child can write to another child of the same session at `@agents/<id>` when the profile's `addresses` setting allows model writes; read-only refuses it, another session's agent is unreachable, and the same per-pair message limit applies. `agent-message` stays parent-to-own-child; there is no other channel.
 - **Revive.** `agent-revive`, `agent-message` to a finished agent, or **Revive** on a stopped or failed agent in the
   agents list (`subagents.revive`, default on, `subagents.reviveLabel`) starts the agent again from its saved
   transcript. It is a new run (a new id) of the same agent, on the role, model, tools and file grants it first had;
