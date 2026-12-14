@@ -104,4 +104,31 @@ describe("the agents list as a hub", () => {
     await t.settle();
     expect(t.view.queryByRole("textbox", { name: "Steer" })).toBeNull();
   });
+
+  it("with directSteer, sends the person's words to that agent itself and not through the main agent", async () => {
+    const sent: string[] = [];
+    const t = await mount({ subagents: { directSteer: true } }, undefined, { sent });
+    await t.set(...family);
+    t.subagents.open("a", false);
+    await t.settle();
+    const box = t.view.getByRole("textbox", { name: "Steer (to this agent)" });
+    await t.view.user.type(box, "use the cache");
+    await t.view.user.keyboard("{Enter}");
+    await t.settle();
+    expect(t.calls).toEqual([["client.child.steer", "a"]]);
+    expect(t.steered).toEqual(["use the cache"]);
+    expect(sent).toEqual([]);
+  });
+
+  it("shows the runtime's refusal of a direct steer in the box", async () => {
+    const t = await mount({ subagents: { directSteer: true } });
+    await t.set(...family);
+    t.failWith("that agent has finished; Revive it to send a message");
+    t.subagents.open("a", false);
+    await t.settle();
+    await t.view.user.type(t.view.getByRole("textbox", { name: "Steer (to this agent)" }), "hi");
+    await t.view.user.keyboard("{Enter}");
+    await t.settle();
+    expect(t.frame()).toContain("Revive it to send a message");
+  });
 });

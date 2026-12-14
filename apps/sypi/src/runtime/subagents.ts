@@ -51,6 +51,8 @@ export interface SubagentSource {
   stop(id: string): Promise<ControlResult>;
   /** Ask the runtime to resume this finished or stopped child from its saved transcript. */
   revive(id: string): Promise<ControlResult>;
+  /** Send this child one message of the person's own, queued for its next step; never interrupts it. */
+  steer(id: string, text: string): Promise<ControlResult>;
   /**
    * Replaces the agents with the runtime's queue readback, then reads the own entries of every
    * child still live (and of a finished one once), so the live view streams what it does.
@@ -62,8 +64,8 @@ export interface SubagentSource {
 export type SubagentRead = (childRunId: string) => Promise<readonly RuntimeEntry[] | undefined>;
 
 export type SubagentCall = (
-  method: "client.child.stop" | "client.child.revive",
-  params: { readonly childRunId: string },
+  method: "client.child.stop" | "client.child.revive" | "client.child.steer",
+  params: { readonly childRunId: string; readonly text?: string },
 ) => Promise<ControlResult>;
 
 const NOT_CONNECTED: ControlResult = { ok: false, reason: "no runtime is connected" };
@@ -111,6 +113,8 @@ export function createSubagentSource(call?: SubagentCall, read?: SubagentRead): 
     stop: (id) => call?.("client.child.stop", { childRunId: id }) ?? Promise.resolve(NOT_CONNECTED),
     revive: (id) =>
       call?.("client.child.revive", { childRunId: id }) ?? Promise.resolve(NOT_CONNECTED),
+    steer: (id, text) =>
+      call?.("client.child.steer", { childRunId: id, text }) ?? Promise.resolve(NOT_CONNECTED),
     follow(children, now) {
       latest = children;
       agents.set(agentsFromQueue(children, agents.get(), now, entries));

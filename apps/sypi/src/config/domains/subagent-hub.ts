@@ -35,6 +35,19 @@ const hubSteering = boolSetting({
     "Show a steering box on a running agent's view. What you type is sent to the main agent as a request to pass it on to that agent (needs the model's address writes to be allowed).",
   ui: ui("Hub", "Steering box"),
 });
+const directSteer = boolSetting({
+  id: "subagents.directSteer",
+  default: false,
+  description:
+    "Send what you type in an agent's Steer box straight to that agent, as a message from you that it reads at its next step, instead of asking the main agent to pass it on. It never interrupts a request in progress; a finished agent is revived with its Revive button, not by a message.",
+  ui: ui("Hub", "Steer agents directly"),
+});
+const directSteerLabel = text(
+  "directSteerLabel",
+  "Steer (to this agent)",
+  "Direct steer label",
+  "Label of the steering box while subagents.directSteer is on.",
+);
 const filterHint = text(
   "filterHint",
   "Filter agents",
@@ -72,6 +85,8 @@ export const SUBAGENT_HUB_SETTINGS = [
   hubFilter,
   hubInbox,
   hubSteering,
+  directSteer,
+  directSteerLabel,
   filterHint,
   steerLabel,
   reviveLabel,
@@ -85,6 +100,8 @@ export interface SubagentHubConfig {
   readonly filter: boolean;
   readonly inbox: boolean;
   readonly steering: boolean;
+  readonly directSteer: boolean;
+  readonly directSteerLabel: string;
   readonly filterHint: string;
   readonly steerLabel: string;
   readonly reviveLabel: string;
@@ -101,6 +118,8 @@ export function subagentHubConfig(
     filter: get(hubFilter),
     inbox: get(hubInbox),
     steering: get(hubSteering),
+    directSteer: get(directSteer),
+    directSteerLabel: get(directSteerLabel),
     filterHint: get(filterHint),
     steerLabel: get(steerLabel),
     reviveLabel: get(reviveLabel),

@@ -82,9 +82,12 @@ export async function mount(
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   const calls: [string, string][] = [];
+  /** The text of each direct steer the runtime was asked to send. */
+  const steered: string[] = [];
   let reply: ControlResult = { ok: true };
   const call: SubagentCall = (method, params) => {
     calls.push([method, params.childRunId]);
+    if (params.text !== undefined) steered.push(params.text);
     return Promise.resolve(reply);
   };
   const source = createSubagentSource(call, read);
@@ -121,6 +124,7 @@ export async function mount(
     source,
     subagents,
     calls,
+    steered,
     set,
     failWith: (reason: string) => (reply = { ok: false, reason }),
     frame: () => mounted?.view.frame() ?? "",

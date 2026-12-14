@@ -178,7 +178,7 @@ function Scroller({ client, agentId }: { client: ClientStore; agentId: string })
   );
 }
 
-/** One line the person types to steer a running agent; Enter sends it (to the main agent, to pass on). */
+/** One line the person types to steer a running agent; Enter sends it (to the main agent, to pass on, or straight to the agent with subagents.directSteer). */
 function SteerBox({
   agent,
   steer,
@@ -199,7 +199,7 @@ function SteerBox({
   return (
     <div className="flex flex-col">
       <TextBox
-        label={hub.steerLabel}
+        label={hub.directSteer ? hub.directSteerLabel : hub.steerLabel}
         testId="agents-steer"
         value={message}
         onChange={setMessage}

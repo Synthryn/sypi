@@ -85,6 +85,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "agents.open": "agents",
   "agents.close": "close",
   "agents.stop": "stop",
+  "subagents.steer": "send",
   "jobs.open": "jobs",
   "jobs.close": "close",
   "jobs.cancel": "stop",

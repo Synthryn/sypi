@@ -197,6 +197,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "agents.open", title: "Open a subagent", keys: [keys.agents], slash: ["agents"] },
     { id: "agents.close", title: "Close the subagent view", palette: false },
     { id: "agents.stop", title: "Stop a subagent", keys: [keys.agentsStop] },
+    { id: "subagents.steer", title: "Steer a subagent directly", palette: false },
     { id: "jobs.open", title: "Open a background job", slash: ["jobs"] },
     { id: "jobs.close", title: "Close the job view", palette: false },
     { id: "zen.toggle", title: "Zen mode", keys: [keys.zen], slash: ["zen"] },

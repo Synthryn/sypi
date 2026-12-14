@@ -49,9 +49,17 @@ export function subagentsFeature(deps: {
   const feature: Feature = {
     id: "subagents",
     install: ({ slots, app, actions, config }) => {
-      // Steering asks the main agent, which holds the authority to write to an agent, to pass it on.
-      const steer = (agent: SubagentView, message: string): ActionResult | Promise<ActionResult> =>
-        actions.run("session.send", steerPrompt(config.get().subagents.hub, agent, message));
+      // Steering asks the main agent, which holds the authority to write to an agent, to pass it on;
+      // with subagents.directSteer it goes to the agent itself, as the person's own message.
+      const steer = (
+        agent: SubagentView,
+        message: string,
+      ): ActionResult | Promise<ActionResult> => {
+        const hub = config.get().subagents.hub;
+        return hub.directSteer
+          ? actions.run(AGENT_ACTIONS.steer, `${agent.id} ${message}`)
+          : actions.run("session.send", steerPrompt(hub, agent, message));
+      };
       const props = { source: deps.source, subagents, steer };
       const native = createNative({
         config,
@@ -128,6 +136,15 @@ export function subagentsFeature(deps: {
         actions.provide({
           id: AGENT_ACTIONS.close,
           run: () => subagents.close(),
+        }),
+        actions.provide({
+          id: AGENT_ACTIONS.steer,
+          run: (argument = "") => {
+            const split = argument.search(/\s/);
+            return split < 0
+              ? { ok: false, reason: "subagents.steer needs an agent and a message" }
+              : deps.source.steer(argument.slice(0, split), argument.slice(split + 1));
+          },
         }),
         actions.provide({
           id: AGENT_ACTIONS.stop,

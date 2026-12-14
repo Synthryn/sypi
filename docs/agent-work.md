@@ -221,8 +221,10 @@ The agents list (`agents.open`, or **All agents** in the tray) is a small hub:
   closes (`subagents.hubInbox`).
 - **Steering.** A running agent's view has a **Steer** box (`subagents.hubSteering`). What you type is
   sent to the main agent as a request to pass it on by writing to that agent's `@agents/<id>` address,
-  so it works only while the model may write to agent addresses; there is no direct line from the
-  client to an agent.
+  so it works only while the model may write to agent addresses. With `subagents.directSteer` (off by
+  default) the box is labelled **Steer (to this agent)** and sends your words straight to that agent as a
+  message from you, which it reads at its next step; it never interrupts a request in progress, and a
+  finished agent refuses it and points to Revive. The runtime allows a few such messages a minute per agent.
 - **Revive.** A stopped or failed agent shows a **Revive** button (`subagents.revive`, label `subagents.reviveLabel`); the
   runtime restarts it from its saved transcript, or says why not (revive off, still working, too many detached).
 

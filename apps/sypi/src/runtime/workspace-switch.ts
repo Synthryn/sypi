@@ -122,6 +122,7 @@ export function withWorkspaceSwitch(options: {
     agents,
     stop: (id) => current.subagents.stop(id),
     revive: (id) => current.subagents.revive(id),
+    steer: (id, text) => current.subagents.steer(id, text),
     follow: (children, now) => current.subagents.follow(children, now),
   };
   const queue: QueueSource = {

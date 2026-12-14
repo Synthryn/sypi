@@ -12,6 +12,7 @@ export const AGENT_ACTIONS = {
   open: "agents.open",
   close: "agents.close",
   stop: "agents.stop",
+  steer: "subagents.steer",
 } as const;
 
 /** A finished agent the person may bring back: one they stopped, or one that failed. */
