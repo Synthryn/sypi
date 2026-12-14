@@ -41,9 +41,12 @@ it("a model-fallback resubmit on the person's window cannot spend a saved reset"
 it("package command callbacks cannot spend a saved reset, even when they cancel a queued turn", async () => {
   let release!: () => void;
   const run = await start({ first: { gate: new Promise<void>((resolve) => (release = resolve)) } });
-  // The run that captures the admitted configuration also holds the primary model's first request.
-  const busy = run.submit("busy");
+  // The helper answers the first primary request and holds the second: a warm-up turn captures
+  // the admitted configuration, then "busy" stays active so later submissions really queue.
+  await run.submit("warm-up");
   await vi.waitFor(() => expect(run.scope()).toBeDefined());
+  const busy = run.submit("busy");
+  await vi.waitFor(() => expect([...run.ctx.activeTurns.keys()]).toEqual(["busy"]));
   const scope = run.scope() as ControlObject;
   let packageSubmit!: (...args: unknown[]) => Promise<string>;
   vi.spyOn(run.dispatcher, "invoke").mockImplementation(((...args: unknown[]) => {
@@ -113,10 +116,11 @@ it("package command callbacks cannot spend a saved reset, even when they cancel 
   expect(outcomeOf(removes[1])).toMatchObject(REFUSED);
   expect(removes.map((probe) => probe.reentry)).toEqual([undefined, true]);
 
-  // The package's own model submission, on the same window the person submitted from.
+  // Warm-up, busy and queued-by-person come from the person; the package's own model submission
+  // re-enters on the same window they submitted from.
   const submits = seam.probes.filter((probe) => probe.method === "client.session.submit");
-  expect(submits.map((probe) => probe.reentry)).toEqual([undefined, undefined, true]);
-  expect(submits[2]?.connectionId).toBe(submits[0]?.connectionId);
+  expect(submits.map((probe) => probe.reentry)).toEqual([undefined, undefined, undefined, true]);
+  expect(submits[3]?.connectionId).toBe(submits[0]?.connectionId);
   expect(outcomeOf(submits[0])).toMatchObject(RESET);
-  expect(outcomeOf(submits[2])).toMatchObject(REFUSED);
+  expect(outcomeOf(submits[3])).toMatchObject(REFUSED);
 });
