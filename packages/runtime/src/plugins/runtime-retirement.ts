@@ -28,7 +28,13 @@ export function createRetirement(ctx: PluginRuntimeContext) {
     );
     for (const { instance } of hosts.values()) {
       const generation = instance.generation;
-      if (selected.has(instance.instanceId) || retirements.has(generation)) continue;
+      // A candidate generation's hosts belong to its activation, which discards them if it fails.
+      if (
+        selected.has(instance.instanceId) ||
+        retirements.has(generation) ||
+        generations.isPrepared(generation)
+      )
+        continue;
       const targets = [...hosts.values()].filter(
         (target) =>
           target.instance.generation === generation && !selected.has(target.instance.instanceId),
