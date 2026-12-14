@@ -179,6 +179,9 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   assert.match(forgejo.jobs.package.if, /needs[.]check[.]outputs[.]tier != 'dev'/u);
   for (const name of [
     "run maintained protocol and measurement tests",
+    "run cross-layer integration journeys",
+    "run workflow impact, kill, migration and history journeys",
+    "run plugin management, presentation and journal boundaries",
     "run plugin and permission boundaries",
     "run notifications protocol and policy boundaries",
     "run notifications installed SDK consumer",
@@ -197,7 +200,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   const selections = forgejo.jobs.package.steps.filter((step) =>
     step.run?.startsWith("node scripts/test.mjs "),
   );
-  assert.equal(selections.length, 8);
+  assert.equal(selections.length, 10);
   for (const step of selections) {
     assert.match(step.run, /--process-scope group/u);
     assert.match(step.run, /--deadline-ms 120000/u);
