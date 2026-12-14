@@ -111,7 +111,7 @@ it("delivers a note larger than one host string in pages that rebuild it, instea
             },
           },
         },
-        permissionCeiling: runtime.permissions("profile"),
+        permissionCeiling: runtime.permissions({ profileId: "profile" }),
       },
     });
     const address = tools[0];

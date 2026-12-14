@@ -196,7 +196,8 @@ it("installed language tools require separate consent, propose managed edits, an
           submissionId: "submission",
           clientId: "user",
           admittedConfig: {},
-          permissionCeiling: scope.generation === "before" ? [] : runtime.permissions("profile"),
+          permissionCeiling:
+            scope.generation === "before" ? [] : runtime.permissions({ profileId: "profile" }),
         },
       });
     expect(select()).toEqual([]);

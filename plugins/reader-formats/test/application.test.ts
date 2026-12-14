@@ -136,7 +136,7 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
         submissionId: "submission",
         clientId: "user",
         admittedConfig: {},
-        permissionCeiling: runtime.permissions("profile"),
+        permissionCeiling: runtime.permissions({ profileId: "profile" }),
       },
     });
     expect(

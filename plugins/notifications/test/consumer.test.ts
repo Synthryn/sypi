@@ -345,7 +345,7 @@ async function fixture(
     const calls = vi.spyOn(peer, "invoke");
     const command = async (preferences?: unknown) => {
       const record = dispatcher
-        .discover(scope.profileId)
+        .discover({ profileId: scope.profileId })
         .find(({ descriptor }) => descriptor.kind === "command");
       if (!record) throw new Error("notification command unavailable");
       await rpc("client.command.invoke", {

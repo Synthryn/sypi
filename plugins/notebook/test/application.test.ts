@@ -112,7 +112,7 @@ it("installs through review, reads under consent, edits only after approval and 
         submissionId: "submission",
         clientId: "user",
         admittedConfig: {},
-        permissionCeiling: runtime.permissions("profile"),
+        permissionCeiling: runtime.permissions({ profileId: "profile" }),
       },
     });
     const tool = (id: string) => {

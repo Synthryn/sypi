@@ -312,7 +312,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
           submissionId: "submission",
           clientId: "user",
           admittedConfig: admittedProfile(),
-          permissionCeiling: runtime.permissions("profile"),
+          permissionCeiling: runtime.permissions({ profileId: "profile" }),
         },
       });
     const enabled = select();
@@ -465,7 +465,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       expect(headers["api-key"]).toBeUndefined();
       expect(headers["cookie"]).toBeUndefined();
     }
-    const permissions = runtime.permissions("profile");
+    const permissions = runtime.permissions({ profileId: "profile" });
     const installations = management.list();
     const approvalCount = approvals.length;
     expect(await invoke(fetch, "hostile", `${url}hostile`)).toMatchObject({
@@ -488,7 +488,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
         },
       ],
     });
-    expect(runtime.permissions("profile")).toEqual(permissions);
+    expect(runtime.permissions({ profileId: "profile" })).toEqual(permissions);
     expect(management.list()).toEqual(installations);
     expect(readdirSync(workspace)).toEqual([]);
     expect(approvals.slice(approvalCount).map((approval) => approval.capability)).toEqual([

@@ -258,7 +258,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
           submissionId: "submission",
           clientId: "user",
           admittedConfig: admittedProfile(),
-          permissionCeiling: runtime.permissions("profile"),
+          permissionCeiling: runtime.permissions({ profileId: "profile" }),
         },
       });
     };

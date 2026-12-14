@@ -101,7 +101,7 @@ it("installed original reader preserves 8192 bytes and command provenance within
         submissionId: "submission",
         clientId: "user",
         admittedConfig: config,
-        permissionCeiling: runtime.permissions("profile"),
+        permissionCeiling: runtime.permissions({ profileId: "profile" }),
       },
     });
     if (!tool) throw new Error("Original reader not installed");
