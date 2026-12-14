@@ -1,20 +1,22 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
+import { processPlacement } from "../../../../packages/runtime/src/plugins/placement.ts";
+import { parseManifest } from "../../../../packages/runtime/src/plugins/manifest-parse.ts";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 
-const crash = (host: ProcessPluginHost) =>
-  (host as unknown as { session: { stop(): Promise<unknown> } }).session.stop();
-
-const base = JSON.parse(
-  readFileSync(
-    new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
-    "utf8",
+const base = parseManifest(
+  JSON.parse(
+    readFileSync(
+      new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+      "utf8",
+    ),
   ),
-) as PluginManifest;
+);
 const channelManifest: Partial<PluginManifest> = {
   channels: [{ id: "chat", label: "Chat", hosts: ["127.0.0.1"] }],
   settings: [
@@ -26,7 +28,12 @@ const channelManifest: Partial<PluginManifest> = {
 };
 
 type Fixture = Parameters<Parameters<typeof managedFixture>[0]>[0];
-type Started = { workspace: string | undefined; host: ProcessPluginHost };
+type Started = {
+  workspace: string | undefined;
+  host: ProcessPluginHost;
+  /** Kills the worker process, as a crash does. */
+  crash(): Promise<unknown>;
+};
 
 /** The fixture workspace (A) plus a second folder (B); every worker start is recorded. */
 async function twoFolders(
@@ -38,8 +45,23 @@ async function twoFolders(
   const started: Started[] = [];
   const real = ProcessPluginHost.start.bind(ProcessPluginHost);
   const spy = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (input) => {
-    const host = await real(input);
-    started.push({ workspace: input.env?.["SYPI_PLUGIN_WORKSPACE"], host });
+    const placement = input.placement ?? processPlacement;
+    let stop: (() => Promise<unknown>) | undefined;
+    const host = await real({
+      ...input,
+      placement: {
+        start(launch) {
+          const session = placement.start(launch);
+          stop = () => session.stop();
+          return session;
+        },
+      },
+    });
+    started.push({
+      workspace: input.env?.["SYPI_PLUGIN_WORKSPACE"],
+      host,
+      crash: async () => stop?.(),
+    });
     return host;
   });
   try {
@@ -73,6 +95,46 @@ async function twoFolders(
   }
 }
 
+/** Replaces the profile's active plugin grants with the same ones scoped to one other folder. */
+async function moveGrants({ journal }: Fixture, folder: string) {
+  const { grants: store } = journal;
+  const { grants } = await store.read("profile");
+  const moved = grants.filter((grant) => grant.status === "active");
+  for (const grant of moved) {
+    const now = await store.read("profile");
+    await store.revoke({
+      profileId: "profile",
+      incarnation: now.incarnation,
+      expectedEpoch: now.epoch,
+      grantId: grant.id,
+      expectedRevision: grant.revision,
+      revokedAt: new Date().toISOString(),
+    });
+  }
+  const now = await store.read("profile");
+  const consentId = randomUUID();
+  await store.approve(
+    moved.map((grant) => ({
+      approvalId: randomUUID(),
+      consentId,
+      profileId: "profile",
+      workspaceId: folder,
+      incarnation: now.incarnation,
+      expectedEpoch: now.epoch,
+      userOrigin: "user",
+      executionId: consentId,
+      configRevision: "config",
+      operationDigest: grant.id,
+      riskRevision: grant.id,
+      scope: { kind: "workspace", workspaceId: folder },
+      selector: grant.selector,
+      grantId: randomUUID(),
+      highRiskConfirmed: true,
+    })),
+    new Date().toISOString(),
+  );
+}
+
 const workspaces = (started: Started[]) =>
   started.map((item) => item.workspace).toSorted((x, y) => (x ?? "").localeCompare(y ?? ""));
 
@@ -104,6 +166,10 @@ it("grants cover the folder they were given in, channel hosts included (T-c)", a
       runtime.permissions({ profileId: "profile", workspaceIdentity: a }).length,
     ).toBeGreaterThan(0);
     expect(runtime.permissions({ profileId: "profile", workspaceIdentity: b })).toEqual([]);
+    // No folder named means the launch folder.
+    expect(runtime.permissions({ profileId: "profile" })).toEqual(
+      runtime.permissions({ profileId: "profile", workspaceIdentity: a }),
+    );
   });
   await twoFolders(true, async ({ b, fixture }) => {
     // A channel package is one launch-folder host, so a launch-folder grant covers it for B too.
@@ -111,28 +177,65 @@ it("grants cover the folder they were given in, channel hosts included (T-c)", a
       "channel",
     );
   });
-}, 120000);
+  await twoFolders(true, async ({ a, b, fixture }) => {
+    await moveGrants(fixture, b);
+    // A grant for B alone does not authorize the launch-folder host, however it is asked.
+    for (const workspaceIdentity of [a, b])
+      expect(fixture.runtime.permissions({ profileId: "profile", workspaceIdentity })).toEqual([]);
+  });
+}, 180000);
+
+/** Crashes the package's host in a folder until its restart budget is spent and it halts. */
+async function exhaust(folder: string, started: Started[]) {
+  const latest = () => started.findLast((item) => item.workspace === folder);
+  for (let round = 0; round < 4; round++) {
+    const before = started.length;
+    await latest()?.crash();
+    if (round === 3) break;
+    // Each recovery restarts the host before the next crash.
+    await vi.waitFor(() => expect(started.length).toBeGreaterThan(before), { timeout: 10000 });
+  }
+}
+const stateOf = (fixture: Fixture) => fixture.management.list().packages[0]?.state;
 
 it("halts a crashing package in one folder only (T-d)", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
-    const inB = started.find((item) => item.workspace === b)?.host;
-    if (!inB) throw new Error("no host in B");
-    // Three crashes in B exhaust its budget; each recovery restarts the host before the next.
-    let current = inB;
-    for (let round = 0; round < 4; round++) {
-      const before = started.length;
-      await crash(current);
-      if (round === 3) break;
-      await vi.waitFor(() => expect(started.length).toBeGreaterThan(before), { timeout: 10000 });
-      current = started.findLast((item) => item.workspace === b)?.host ?? current;
-    }
-    await vi.waitFor(() => expect(fixture.management.list().packages[0]?.state).toBe("failed"), {
-      timeout: 10000,
-    });
+    await exhaust(b, started);
+    await vi.waitFor(() => expect(stateOf(fixture)).toBe("failed"), { timeout: 10000 });
     // A's host is untouched: still the one first started, still alive.
     const aHosts = fixture.runtime.hostsOf(a);
     expect(aHosts).toHaveLength(1);
     expect(aHosts[0]?.host).toBe(started.find((item) => item.workspace === a)?.host);
+  });
+}, 120000);
+
+it("counts crashes per folder, so two folders' crashes never add up to a halt (T-i)", async () => {
+  await twoFolders(false, async ({ a, b, started, fixture }) => {
+    // Two crashes each: four in all, over the budget of three if they were counted together.
+    for (let round = 0; round < 2; round++)
+      for (const folder of [a, b]) {
+        const before = started.length;
+        await started.findLast((item) => item.workspace === folder)?.crash();
+        await vi.waitFor(() => expect(started.length).toBeGreaterThan(before), { timeout: 10000 });
+      }
+    expect(stateOf(fixture)).not.toBe("failed");
+    // The crashed host leaves the list as its replacement arrives.
+    await vi.waitFor(() => {
+      expect(fixture.runtime.hostsOf(a)).toHaveLength(1);
+      expect(fixture.runtime.hostsOf(b)).toHaveLength(1);
+    });
+  });
+}, 60000);
+
+it("releasing one folder keeps another folder's halt (T-g)", async () => {
+  await twoFolders(false, async ({ a, b, started, fixture }) => {
+    await exhaust(a, started);
+    await vi.waitFor(() => expect(stateOf(fixture)).toBe("failed"), { timeout: 10000 });
+    const halt = fixture.management.list().packages[0]?.remaining;
+    expect(halt?.[0]).toContain("stopped");
+    await fixture.runtime.releaseFolder(b);
+    // A's halt reason is still what the list reports, not a fallback.
+    expect(fixture.management.list().packages[0]?.remaining).toEqual(halt);
   });
 }, 120000);
 
@@ -158,6 +261,33 @@ it("releases one folder's hosts and leaves the other folder and held hosts (T-e)
     },
     { holdsHost: (instanceId) => held.has(instanceId) },
   );
+}, 60000);
+
+it("releasing one folder keeps another folder's pending restart (T-j)", async () => {
+  await twoFolders(false, async ({ a, b, started, fixture }) => {
+    const before = started.length;
+    await started.findLast((item) => item.workspace === a)?.crash();
+    // The restart waits a beat before judging which hosts died; B's release lands inside it.
+    await fixture.runtime.releaseFolder(b);
+    await vi.waitFor(
+      () => expect(started.slice(before).map((item) => item.workspace)).toContain(a),
+      { timeout: 10000 },
+    );
+  });
+}, 60000);
+
+it("keeps a host that holds itself up through its folder's release (T-h)", async () => {
+  await twoFolders(false, async ({ b, fixture }) => {
+    const { runtime } = fixture;
+    const hostB = runtime.hostsOf(b)[0];
+    if (!hostB) throw new Error("host missing");
+    const holds = vi.spyOn(hostB.host, "holds").mockReturnValue(["relay"]);
+    await runtime.releaseFolder(b);
+    expect(runtime.hostsOf(b)).toHaveLength(1);
+    holds.mockReturnValue([]);
+    await runtime.releaseFolder(b);
+    expect(runtime.hostsOf(b)).toEqual([]);
+  });
 }, 60000);
 
 it("discovers only what the folder's own host owns (T-f)", async () => {

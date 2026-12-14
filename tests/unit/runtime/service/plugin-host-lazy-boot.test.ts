@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
@@ -31,7 +31,7 @@ async function afterFirstBoot(
     fixture: Fixture;
     launched: () => string[];
     reboot: (build?: string, workspace?: string) => Promise<ReturnType<typeof createPluginRuntime>>;
-    record: (profileId: string) => string;
+    record: (profileId: string, workspace?: string) => string;
     run: (
       dispatcher: PluginCommandDispatcher,
       profileId: string,
@@ -67,8 +67,11 @@ async function afterFirstBoot(
           "profile",
         );
         await runtime.close();
-        const record = (profileId: string) =>
-          join(stateDir(stateDirectory, profileId), ".sypi-reviewed.json");
+        const record = (profileId: string, workspace = fixture.workspace) =>
+          join(
+            stateDir(stateDirectory, profileId),
+            `.sypi-reviewed-${createHash("sha256").update(workspace).digest("hex").slice(0, 16)}.json`,
+          );
         for (const profileId of PROFILES) expect(existsSync(record(profileId))).toBe(true);
         started.length = 0;
         const reopened: { close(): Promise<void> }[] = [];
@@ -382,7 +385,42 @@ it(
       await reboot(BUILD, elsewhere);
       expect(launched().toSorted()).toEqual([...PROFILES].toSorted());
       for (const profileId of PROFILES)
-        expect(saved(record(profileId)).key.workspaceId).toBe(elsewhere);
+        expect(saved(record(profileId, elsewhere)).key.workspaceId).toBe(elsewhere);
+    });
+  },
+  LONG.timeout,
+);
+
+it(
+  "folders sharing a state directory keep their own records and each wakes lazily",
+  async () => {
+    await afterFirstBoot(async ({ launched, reboot, record, fixture }) => {
+      const elsewhere = join(fixture.workspace, "..", "elsewhere");
+      mkdirSync(elsewhere);
+      await (await reboot(BUILD, elsewhere)).close();
+      for (const profileId of PROFILES) {
+        expect(saved(record(profileId)).key.workspaceId).toBe(fixture.workspace);
+        expect(saved(record(profileId, elsewhere)).key.workspaceId).toBe(elsewhere);
+      }
+      const started = launched().length;
+      await (await reboot()).close();
+      await (await reboot(BUILD, elsewhere)).close();
+      expect(launched().slice(started)).toEqual([]);
+    });
+  },
+  LONG.timeout,
+);
+
+it(
+  "a record left under the old single file name is ignored",
+  async () => {
+    await afterFirstBoot(async ({ launched, reboot, record }) => {
+      const legacy = join(dirname(record("profile")), ".sypi-reviewed.json");
+      copyFileSync(record("profile"), legacy);
+      rmSync(record("profile"));
+      await reboot();
+      expect(launched()).toEqual(["profile"]);
+      expect(existsSync(record("profile"))).toBe(true);
     });
   },
   LONG.timeout,

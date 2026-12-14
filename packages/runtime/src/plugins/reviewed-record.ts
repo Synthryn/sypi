@@ -10,7 +10,9 @@ import type {
 import { isContributionDescriptor } from "../../../protocol/src/plugin-contribution-validation.ts";
 import type { PluginHostInstance } from "../../../protocol/src/plugin-host-contract.ts";
 
-const FILE = ".sypi-reviewed.json";
+/** One record per folder: folders share an instance's state directory, so each needs its own file. */
+const fileName = (key: ReviewedKey) =>
+  `.sypi-reviewed-${createHash("sha256").update(key.workspaceId).digest("hex").slice(0, 16)}.json`;
 const MAX_BYTES = 4 * 1024 * 1024;
 
 /** What a package's contributions were reviewed against; any difference means the worker must run to say so again. */
@@ -77,7 +79,7 @@ export function readReviewedRecord(
 ): ReviewedRecord | undefined {
   let value: unknown;
   try {
-    value = readPrivateJson(join(directory, FILE), MAX_BYTES);
+    value = readPrivateJson(join(directory, fileName(key)), MAX_BYTES);
   } catch {
     return undefined;
   }
@@ -109,7 +111,7 @@ export function reviewedRecorder(
   key: ReviewedKey,
   initial?: ReviewedRecord,
 ): ReviewedRecorder {
-  const path = join(directory, FILE);
+  const path = join(directory, fileName(key));
   let state = initial;
   const save = () => {
     if (!state) return;
