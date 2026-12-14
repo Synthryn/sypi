@@ -16,7 +16,9 @@ export const CATALOG_BUDGET_BYTES = 786_432;
 
 const clip = (text: string) =>
   text.length <= MAX_CATALOG_TEXT ? text : `${text.slice(0, MAX_CATALOG_TEXT - 1)}\u2026`;
-const bytesOf = (entry: SettingCatalogEntry) => Buffer.byteLength(JSON.stringify(entry)) + 1;
+// Metered as pushed (`toWire`), not as held: the fields the wire leaves out cost nothing.
+const bytesOf = (entry: SettingCatalogEntry) =>
+  Buffer.byteLength(JSON.stringify(toWire(entry))) + 1;
 
 const textOf = (value: unknown): string =>
   typeof value === "string" ? value : JSON.stringify(value);
@@ -79,7 +81,7 @@ export function settingCatalog(
 }
 
 /**
- * The entries that fit the push's byte budget, in order. An entry whose value would overflow it
+ * The entries whose wire form fits the push's byte budget, in order. An entry whose value would overflow it
  * loses the value (marked `valueOmitted`); the first that still does not fit ends the list.
  */
 export function withinBudget(all: readonly SettingCatalogEntry[]): SettingCatalogEntry[] {

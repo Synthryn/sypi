@@ -164,6 +164,8 @@ interface PluginSources {
 /** Every setting the agent can read about, and the way to hear that the list changed by itself. */
 export interface CatalogSource {
   read(): readonly SettingCatalogEntry[];
+  /** How many settings the last `read` left out (past the entry cap or the push budget). */
+  dropped?(): number;
   subscribe(listener: () => void): () => void;
 }
 
@@ -215,12 +217,17 @@ export function catalogSource(
     packages?.extensions.onChanged?.(() => void refresh()),
     packages?.editor.onChanged?.(() => void refresh()),
   ];
+  let dropped = 0;
   return {
     refresh,
-    read: () =>
-      withinBudget(
+    read: () => {
+      const entries = withinBudget(
         [...settingCatalog(registry, settings), ...plugins].slice(0, MAX_CATALOG_ENTRIES),
-      ),
+      );
+      dropped = registry.definitions.length + plugins.length - entries.length;
+      return entries;
+    },
+    dropped: () => dropped,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -258,6 +265,7 @@ export function followRuntimePolicy(
   let attached = 0;
   let sending = false;
   let waitingToBegin = true;
+  let warnedDropped = 0; // told once per new count, once a session can show it
   let changedWhileSending = false;
   let waiters: (() => void)[] = [];
   /** Wakes whoever waits for the runtime to hold the latest policy. */
@@ -274,6 +282,16 @@ export function followRuntimePolicy(
       return;
     }
     const entries = catalog.read();
+    const dropped = catalog.dropped?.() ?? 0;
+    if (dropped !== warnedDropped && client.get().activeSessionId !== undefined) {
+      warnedDropped = dropped;
+      const [was, it] = dropped === 1 ? ["setting was", "it"] : ["settings were", "them"];
+      if (dropped > 0)
+        postNotice(
+          client,
+          `${dropped} ${was} left out of the list the agent reads, so it cannot see or change ${it}.`,
+        );
+    }
     const revision = catalogRevision(entries);
     const base = runtimePolicy(config.get());
     const dirty = sentApprovals.pending();

@@ -38,7 +38,7 @@ export function settingRefusal(key: string, sensitive: boolean): string | undefi
 export const MAX_CATALOG_TEXT = 8192;
 
 /** Most settings one catalog lists; the client stops there and the runtime ignores any beyond. */
-export const MAX_CATALOG_ENTRIES = 4096;
+export const MAX_CATALOG_ENTRIES = 8192;
 
 export const SETTING_SOURCES = ["default", "global", "project", "profile", "live"] as const;
 export type SettingSource = (typeof SETTING_SOURCES)[number];

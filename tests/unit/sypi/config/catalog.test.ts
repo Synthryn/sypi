@@ -125,8 +125,26 @@ it("stops listing before the push could overflow the control frame", () => {
   const registry = createRegistry([...SETTINGS.definitions, ...many]);
   const catalog = settingCatalog(registry, open(registry));
   expect(catalog.length).toBeLessThan(registry.definitions.length);
-  expect(Buffer.byteLength(JSON.stringify(catalog))).toBeLessThanOrEqual(CATALOG_BUDGET_BYTES);
+  expect(Buffer.byteLength(JSON.stringify(catalog.map(toWire)))).toBeLessThanOrEqual(
+    CATALOG_BUDGET_BYTES,
+  );
   expect(CATALOG_BUDGET_BYTES).toBeLessThan(MAX_CONTROL_FRAME_BYTES);
+});
+
+it("meters the catalog as pushed, so fields the wire leaves out do not crowd settings off it", () => {
+  const entries = Array.from({ length: 4000 }, (_, i) => ({
+    id: `e.s${i}`,
+    type: "string" as const,
+    description: "d".repeat(100),
+    sensitive: false,
+    value: "v",
+    live: true,
+    global: true,
+  }));
+  const pushed = entries.map(({ sensitive: _s, live: _l, global: _g, ...rest }) => rest);
+  expect(Buffer.byteLength(JSON.stringify(entries))).toBeGreaterThan(CATALOG_BUDGET_BYTES);
+  expect(Buffer.byteLength(JSON.stringify(pushed))).toBeLessThan(CATALOG_BUDGET_BYTES);
+  expect(withinBudget(entries)).toEqual(entries);
 });
 
 it("lists the whole real registry", () => {

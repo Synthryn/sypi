@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
+import { createRegistry, textSetting } from "../../../../apps/sypi/src/config/registry.ts";
+import { MAX_CATALOG_ENTRIES } from "../../../../packages/protocol/src/setting-protection.ts";
 import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
@@ -237,4 +239,41 @@ it("sends nothing when stopped before the screen is drawn, and settled does not 
   await done;
   await new Promise((resolve) => setImmediate(resolve));
   expect(sent).toHaveLength(0);
+});
+
+it("tells the person how many settings the agent's list left out past the entry cap", async () => {
+  const { config } = open();
+  const registry = createRegistry(
+    Array.from({ length: MAX_CATALOG_ENTRIES + 100 }, (_, i) =>
+      textSetting({
+        id: `t.s${i}`,
+        default: "",
+        description: "T.",
+        ui: { tab: "Interface", group: "Bulk", label: `S${i}` },
+      }),
+    ),
+  );
+  const settings = new Settings({ registry, home: join(root, "home") });
+  const client = createClientStore({ schedule: () => () => undefined });
+  client.switchSession("s1");
+  const sent: RuntimePolicy[] = [];
+  const stop = followRuntimePolicy(
+    {
+      setPolicy: async (policy) => {
+        sent.push(policy);
+        return { ok: true };
+      },
+    },
+    config,
+    client,
+    catalogSource(registry, settings),
+  );
+  await stop.settled();
+  expect(sent[0]?.addresses.settingCatalog?.entries).toHaveLength(MAX_CATALOG_ENTRIES);
+  client.flush();
+  const said = Object.values(client.get().entities.blocks).map((block) => block.text);
+  expect(said).toEqual([
+    "100 settings were left out of the list the agent reads, so it cannot see or change them.",
+  ]);
+  stop();
 });
