@@ -127,11 +127,10 @@ async function answerQuestion(t, dir, granted, answer, toast) {
   });
   const name = granted.split("/").at(-1);
   expect((await app.text()).includes(name), `the question does not name ${granted}`);
-  // A timeout leaves the folder question unanswered (639dc2fca), so the card promises to ask again instead of
-  // counting down. At 45 columns the header cuts the hint to "Asks again later if you …".
+  // A timeout leaves the folder question unanswered (639dc2fca), so the card promises to ask again instead of counting down.
   const card = (await app.text()).replace(/\s+/gu, " ");
   expect(
-    card.includes("Asks again later") && !card.includes("Answers itself"),
+    card.includes("Asks again later if you don't answer") && !card.includes("Answers itself"),
     `the card still counts down:\n${card}`,
   );
   await app.tapId(`ask-option-${answer}`);
