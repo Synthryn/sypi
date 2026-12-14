@@ -11,23 +11,29 @@ const SOURCE = /\.(?:[cm]?js|json|d\.ts)$/u;
 const ROOT_PACKAGES = ["yaml", "eventsource-parser", "tar", "smol-toml"];
 // pnpm hoists nothing, so tar's own dependencies are only reachable beside tar.
 const TAR_PACKAGES = ["@isaacs/fs-minipass", "chownr", "minipass", "minizlib", "yallist"];
-const PACKED_PLUGINS = ["notifications", "plan", "subagents"];
 const WORKFLOW = ".forgejo/workflows/ci.yml";
 const PLUGIN_TEST = /--files plugins\/([a-z0-9-]+)\//gu;
-const OTHER_TEST = /--files ((?:tests|apps|packages)\/\S+)/gu;
+const SELECTED_TEST = /--files ((?:tests|apps|packages|plugins)\/\S+)/gu;
 const PLUGIN_IMPORT = /["'](?:\.\.\/)+plugins\/([a-z0-9-]+)\//gu;
+// A plugin's own pack output; catalog archives under .cache/catalog are pinned for every plugin.
+const PLUGIN_ARCHIVE = /(?<!\.cache\/catalog\/)sypi-([a-z0-9-]+)-0\.1\.0\.tgz/gu;
 
 // Plugins that the workflow's selected tests load in the test process: those with their own
-// tests selected, and those a selected core test imports directly. Every other plugin runs its
+// tests selected, and those a selected test imports directly. Every other plugin runs its
 // SDK copy only in its own child process, outside the import guard, so walking every plugin's
 // copy would overflow the cap. A selected test that reaches another plugin's copy is refused
-// by the guard by name, which is how a stale derivation shows up.
-function inProcessPlugins() {
+// by the guard by name, which is how a stale derivation shows up. `packed` holds the plugins
+// whose packed archive a selected test reads; the workflow must pack them before this runs.
+function selectedPlugins() {
   const workflow = readFileSync(WORKFLOW, "utf8");
-  const ids = new Set([...workflow.matchAll(PLUGIN_TEST)].map((match) => match[1]));
-  for (const [, file] of workflow.matchAll(OTHER_TEST))
-    for (const match of readFileSync(file, "utf8").matchAll(PLUGIN_IMPORT)) ids.add(match[1]);
-  return ids;
+  const inProcess = new Set([...workflow.matchAll(PLUGIN_TEST)].map((match) => match[1]));
+  const packed = new Set();
+  for (const [, file] of workflow.matchAll(SELECTED_TEST)) {
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(PLUGIN_IMPORT)) inProcess.add(match[1]);
+    for (const match of source.matchAll(PLUGIN_ARCHIVE)) packed.add(match[1]);
+  }
+  return { inProcess, packed };
 }
 
 const args = process.argv.slice(2);
@@ -56,7 +62,7 @@ try {
 
   if (withPlugins) {
     const catalog = JSON.parse(readFileSync("catalog/packages.json", "utf8"));
-    const inProcess = inProcessPlugins();
+    const { inProcess, packed } = selectedPlugins();
     for (const { id, version } of catalog.packages) {
       const plugin = resolve("plugins", id);
       const sdk = join(plugin, "node_modules/sypi");
@@ -79,7 +85,13 @@ try {
     collect(realpathSync(resolve("plugins/code-intelligence/node_modules/typescript")));
     collect(realpathSync(resolve("plugins/code-intelligence/node_modules/web-tree-sitter")));
     add(resolve("catalog/packages.json"));
-    for (const id of PACKED_PLUGINS) add(resolve("plugins", id, `sypi-${id}-0.1.0.tgz`));
+    for (const id of packed) {
+      const archive = resolve("plugins", id, `sypi-${id}-0.1.0.tgz`);
+      if (!existsSync(archive)) {
+        throw new Error(`a selected test reads ${archive}; pack plugins/${id} before this step`);
+      }
+      add(archive);
+    }
   }
 
   if (files.size > MAX_FILES) {

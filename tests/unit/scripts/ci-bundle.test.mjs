@@ -229,13 +229,15 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       new URL("../../../scripts/test-inputs.mjs", import.meta.url),
       join(directory, "scripts/test-inputs.mjs"),
     );
-    // The script reads the workflow's selections and the core tests they name.
+    // The script reads the workflow's selections and the tests they name.
     const workflowText = readFileSync(
       new URL("../../../.forgejo/workflows/ci.yml", import.meta.url),
       "utf8",
     );
     await file(".forgejo/workflows/ci.yml", workflowText);
-    for (const [, selected] of workflowText.matchAll(/--files ((?:tests|apps|packages)\/\S+)/gu))
+    for (const [, selected] of workflowText.matchAll(
+      /--files ((?:tests|apps|packages|plugins)\/\S+)/gu,
+    ))
       await file(selected, readFileSync(new URL(`../../../${selected}`, import.meta.url), "utf8"));
     await file("node_modules/vitest/dist/index.js");
     // pnpm layout: tar's dependencies sit beside tar in its store directory, not at the top.
@@ -310,7 +312,7 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       "plugins/reducer/node_modules/sypi/dist/packages/protocol/src/result-projection-contract.d.ts",
       "export interface Projection {}",
     );
-    for (const packageName of ["notifications", "plan", "subagents"])
+    for (const packageName of ["notifications", "plan", "subagents", "search-fetch"])
       await file(`plugins/${packageName}/sypi-${packageName}-0.1.0.tgz`, "reviewed archive");
     await file(
       "catalog/packages.json",
@@ -375,6 +377,25 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       !inputs.some(({ id }) => id.includes("/node_modules/tar/") && !id.includes("/.pnpm/")),
     );
     assert.ok(inputs.some(({ id }) => id.endsWith("/.cache/catalog/sypi-search-fetch-0.1.0.tgz")));
+    // Every plugin archive a selected test reads is packed by an earlier package step.
+    const steps = workflow.jobs.package.steps;
+    const closureStep = steps.findIndex(
+      (step) => step.name === "prepare the selected runner input",
+    );
+    const packed = inputs.flatMap(
+      ({ id }) => /\/plugins\/([a-z0-9-]+)\/sypi-\1-0\.1\.0\.tgz$/u.exec(id)?.[1] ?? [],
+    );
+    assert.deepEqual(packed.toSorted(), ["notifications", "plan", "search-fetch", "subagents"]);
+    for (const id of packed)
+      assert.ok(
+        steps
+          .slice(0, closureStep)
+          .some(
+            (step) =>
+              step["working-directory"] === `plugins/${id}` && step.run?.includes("pnpm run pack"),
+          ),
+        id,
+      );
     assert.ok(inputs.some(({ id }) => id.endsWith("/reducer/dist/main.js")));
     assert.ok(
       inputs.some(({ id }) =>

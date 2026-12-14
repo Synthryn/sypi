@@ -16,7 +16,8 @@ import test from "node:test";
 const SCRIPT = new URL("../../../scripts/test-inputs.mjs", import.meta.url).pathname;
 const TAR_STORE = "node_modules/.pnpm/tar@7.5.22/node_modules";
 
-// Selects notifications' own tests and a core test that imports reader directly.
+// Selects notifications' own tests, which read its packed archive, and a core test that
+// imports reader directly and installs reader's catalog archive.
 const WORKFLOW = `jobs:
   package:
     steps:
@@ -39,7 +40,11 @@ function fixture(plugins) {
   file(".forgejo/workflows/ci.yml", WORKFLOW);
   file(
     "tests/integration/reader.test.ts",
-    'import { read } from "../../plugins/reader/src/read.ts";',
+    'import { read } from "../../plugins/reader/src/read.ts";\nresolve(".cache/catalog/sypi-reader-0.1.0.tgz");',
+  );
+  file(
+    "plugins/notifications/test/policy.test.ts",
+    'resolve(import.meta.dirname, "../sypi-notifications-0.1.0.tgz");',
   );
   for (const name of ["tar", "@isaacs/fs-minipass", "chownr", "minipass", "minizlib", "yallist"])
     file(`${TAR_STORE}/${name}/index.js`);
@@ -61,8 +66,7 @@ function fixture(plugins) {
   );
   file("plugins/code-intelligence/node_modules/typescript/lib/typescript.js");
   file("plugins/code-intelligence/node_modules/web-tree-sitter/web-tree-sitter.js");
-  for (const id of ["notifications", "plan", "subagents"])
-    file(`plugins/${id}/sypi-${id}-0.1.0.tgz`, "archive");
+  file("plugins/notifications/sypi-notifications-0.1.0.tgz", "archive");
   return { root, file };
 }
 
@@ -110,6 +114,7 @@ void test("records canonical tar dependencies and installed plugins only", () =>
     assert.ok(ids.includes(join(root, "plugins/goal/node_modules/sypi/package.json")));
     assert.ok(ids.includes(join(root, ".cache/catalog/sypi-goal-0.1.0.tgz")));
     assert.ok(ids.includes(join(root, ".cache/catalog/sypi-stats-0.1.0.tgz")));
+    assert.ok(ids.includes(join(root, "plugins/notifications/sypi-notifications-0.1.0.tgz")));
 
     const npmOnly = run(root);
     assert.equal(npmOnly.status, 0, npmOnly.stderr);
@@ -134,6 +139,21 @@ void test("refuses a half-installed catalog plugin", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }
+});
+
+void test("refuses when a selected test reads a plugin archive that was not packed", () => {
+  const { root } = fixture({ notifications: { sdk: true, dist: true } });
+  try {
+    rmSync(join(root, "plugins/notifications/sypi-notifications-0.1.0.tgz"));
+    const result = run(root, "--plugins");
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /a selected test reads \S+\/plugins\/notifications\/sypi-notifications-0\.1\.0\.tgz; pack plugins\/notifications before this step/u,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
