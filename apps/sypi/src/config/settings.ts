@@ -3,12 +3,14 @@ import { basename, dirname } from "node:path";
 import {
   equal,
   isRecord,
+  movedIds,
   LayerStamp,
   layerDir,
   layerFiles,
   parentConfigDirs,
   MANAGED_FILE,
   readSettingsFile,
+  winnersOf,
   writeManagedFile,
   type Entry,
   type FileScope,
@@ -90,6 +92,10 @@ export class Settings {
   readonly #live = new Map<string, Entry>();
   readonly #resolved = new Map<string, unknown>();
   readonly #applied = new Map<string, unknown>();
+  /** The winners of the last reload: only ids whose winner moved can change value. */
+  #winnersSeen = new Map<string, unknown>();
+  /** Non-hot ids whose value waits for a restart. */
+  readonly #pending = new Set<string>();
   readonly #listeners = new Map<string, Set<(value: never, previous: never) => void>>();
   readonly #observers = new Set<(changes: ChangeSet) => void>();
   #problems: readonly Problem[] = [];
@@ -134,9 +140,7 @@ export class Settings {
 
   /** Ids with a changed value waiting for a restart. */
   get pendingRestart(): readonly string[] {
-    return this.#registry.definitions
-      .filter((d) => !equal(this.#resolved.get(d.id), this.#applied.get(d.id)))
-      .map((d) => d.id);
+    return this.#inOrder(this.#pending).map((d) => d.id);
   }
 
   get<T>(definition: SettingDefinition<T>): T;
@@ -252,27 +256,30 @@ export class Settings {
     }
 
     const changed: string[] = [];
-    const restart: string[] = [];
     const notify: (() => void)[] = [];
     const first = this.#resolved.size === 0;
-    const winners = this.#winners();
-    for (const definition of this.#registry.definitions) {
+    const winners = winnersOf(this.#live, this.#files);
+    // Every write reloads, so walking all ~2800 definitions each time made a run of edits quadratic.
+    const moved = movedIds(this.#winnersSeen, winners);
+    this.#winnersSeen = winners;
+    const definitions = first ? this.#registry.definitions : this.#inOrder(moved);
+    for (const definition of definitions) {
       const top = winners.has(definition.id) ? winners.get(definition.id) : definition.default;
       const reuse = this.#resolved.get(definition.id);
       const value = equal(top, reuse) ? reuse : top;
       this.#resolved.set(definition.id, value);
       const previous = this.#applied.get(definition.id);
       if (first) this.#applied.set(definition.id, value);
-      else if (!equal(value, previous)) {
-        if (definition.hot) {
-          this.#applied.set(definition.id, value);
-          changed.push(definition.id);
-          for (const listener of this.#listeners.get(definition.id) ?? []) {
-            notify.push(() => (listener as (a: unknown, b: unknown) => void)(value, previous));
-          }
-        } else restart.push(definition.id);
-      }
+      else if (equal(value, previous)) this.#pending.delete(definition.id);
+      else if (definition.hot) {
+        this.#applied.set(definition.id, value);
+        changed.push(definition.id);
+        for (const listener of this.#listeners.get(definition.id) ?? []) {
+          notify.push(() => (listener as (a: unknown, b: unknown) => void)(value, previous));
+        }
+      } else this.#pending.add(definition.id);
     }
+    const restart = this.pendingRestart;
     const problemsChanged = !equal(problems, this.#problems);
     this.#problems = problems;
     const changes: ChangeSet = { changed, restart, problems };
@@ -302,6 +309,10 @@ export class Settings {
     this.#listeners.clear();
   }
 
+  #inOrder(ids: ReadonlySet<string>): readonly SettingDefinition[] {
+    return ids.size === 0 ? [] : this.#registry.definitions.filter((d) => ids.has(d.id));
+  }
+
   #places(): SettingsOptions & { readonly parents: readonly string[] } {
     return { ...this.#options, parents: this.#parents };
   }
@@ -329,19 +340,6 @@ export class Settings {
     } catch (error) {
       (this.#options.onError ?? ((e) => process.stderr.write(`sypi: ${String(e)}\n`)))(error);
     }
-  }
-
-  /** Every set setting's winning value, from the entries rather than from each definition: a start sets a handful of ~1000. */
-  #winners(): Map<string, unknown> {
-    const winners = new Map<string, unknown>();
-    for (const scope of SCOPES) {
-      // Lowest layer first, a later file within a layer after an earlier one: the last write wins.
-      if (scope === "live") for (const [id, entry] of this.#live) winners.set(id, entry.value);
-      else
-        for (const entries of this.#files.get(scope)?.values() ?? [])
-          for (const [id, entry] of entries) winners.set(id, entry.value);
-    }
-    return winners;
   }
 
   /** Winning value first; the built-in default is always last. */

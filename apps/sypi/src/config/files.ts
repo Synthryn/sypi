@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { stringify } from "smol-toml";
-import type { SettingsRegistry } from "./registry.ts";
+import { SCOPES, type SettingsRegistry } from "./registry.ts";
 import { locateKey, parseToml } from "./toml.ts";
 
 /** A rejected file or value: where it is and what is wrong. `key` is empty for a whole-file error. */
@@ -57,6 +57,31 @@ export function equal(a: unknown, b: unknown): boolean {
     return keys.length === Object.keys(b).length && keys.every((key) => equal(a[key], b[key]));
   }
   return false;
+}
+
+/** Ids that appeared, went or changed value between two winner maps. */
+export function movedIds(before: Map<string, unknown>, after: Map<string, unknown>): Set<string> {
+  const ids = new Set<string>();
+  for (const [id, value] of after)
+    if (!before.has(id) || !equal(value, before.get(id))) ids.add(id);
+  for (const id of before.keys()) if (!after.has(id)) ids.add(id);
+  return ids;
+}
+
+/** Every set setting's winning value, from the entries rather than from each definition: a start sets a handful of ~1000. */
+export function winnersOf(
+  live: ReadonlyMap<string, Entry>,
+  files: ReadonlyMap<FileScope, ReadonlyMap<string, ReadonlyMap<string, Entry>>>,
+): Map<string, unknown> {
+  const winners = new Map<string, unknown>();
+  for (const scope of SCOPES) {
+    // Lowest layer first, a later file within a layer after an earlier one: the last write wins.
+    if (scope === "live") for (const [id, entry] of live) winners.set(id, entry.value);
+    else
+      for (const entries of files.get(scope)?.values() ?? [])
+        for (const [id, entry] of entries) winners.set(id, entry.value);
+  }
+  return winners;
 }
 
 /** The folder a file layer reads and `set` writes; `undefined` when the layer has none. */
