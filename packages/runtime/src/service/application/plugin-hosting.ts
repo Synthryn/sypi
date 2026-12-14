@@ -39,7 +39,7 @@ import { CLIENT_ID } from "./runtime-state.ts";
 import { providerBindingFor } from "./provider-binding.ts";
 import type { PrivateRuntimeProvider } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
-import { folderShowing, shownSessionOf } from "./folder-owners.ts";
+import { folderShowing, ownersOf, shownSessionOf } from "./folder-owners.ts";
 import { backgroundModelPorts } from "./background-model.ts";
 import { sessionReadPorts } from "./plugin-session-reads.ts";
 
@@ -577,16 +577,18 @@ export function installPluginHosting(ctx: RuntimeContext): void {
         };
       });
     try {
+      // The impact is the asking window's: its folder's Skills, MCP servers and command grants.
+      const folder = await ownersOf(ctx, ctx.workspaceOf(user));
       const captured = read();
-      const capturedMcp = ctx.mcpConnections.references(profileId);
+      const capturedMcp = folder.mcp.references(profileId);
       const capturedMcpKey = JSON.stringify(capturedMcp);
       const capturedKey = captured.key;
       const current = async () => {
         try {
           return (
-            ctx.launchWorkspace.identityIsCurrent() &&
+            folder.workspace.identityIsCurrent() &&
             read().key === capturedKey &&
-            JSON.stringify(ctx.mcpConnections.references(profileId)) === capturedMcpKey
+            JSON.stringify(folder.mcp.references(profileId)) === capturedMcpKey
           );
         } catch {
           return false;
@@ -604,7 +606,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           throw new Error("profile revision unavailable");
         const selected = resolveEffectiveSkillSettings({
           snapshot: captured.settings,
-          workspaceIdentity: ctx.workspaceIdentity,
+          workspaceIdentity: folder.workspace.identity,
           profileId,
           profileRevision: revision.revision,
           profileSkills: snapshot.profile.sections.skills,
@@ -616,11 +618,11 @@ export function installPluginHosting(ctx: RuntimeContext): void {
       const beforeIds = effective(before),
         afterIds = effective(after);
       const authority = await ctx.grantService.enforcement.capture(profileId);
-      const first = await ctx.runtime.capturePreviewSkills(beforeIds, profileId);
+      const first = await folder.files.capturePreviewSkills(beforeIds, profileId);
       const second =
         JSON.stringify(beforeIds) === JSON.stringify(afterIds)
           ? first
-          : await ctx.runtime.capturePreviewSkills(afterIds, profileId);
+          : await folder.files.capturePreviewSkills(afterIds, profileId);
       const firstSkillIdentity = digest(JSON.stringify(first.skills));
       const secondSkillIdentity =
         second === first ? firstSkillIdentity : digest(JSON.stringify(second.skills));
@@ -629,13 +631,13 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           return false;
         // Installation evidence describes current files, unlike an admitted run's frozen guidance.
         const latestFirst = first.skills.length
-          ? await ctx.runtime.capturePreviewSkills(beforeIds, profileId)
+          ? await folder.files.capturePreviewSkills(beforeIds, profileId)
           : first;
         const latestSecond =
           second === first
             ? latestFirst
             : second.skills.length
-              ? await ctx.runtime.capturePreviewSkills(afterIds, profileId)
+              ? await folder.files.capturePreviewSkills(afterIds, profileId)
               : second;
         return (
           latestFirst.status === "ready" &&
@@ -716,7 +718,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
                 grant.status === "active" &&
                 grant.selector.family === "command" &&
                 (grant.scope.kind === "all-workspaces" ||
-                  grant.scope.workspaceId === ctx.workspaceIdentity),
+                  grant.scope.workspaceId === folder.workspace.identity),
             ),
           externalTools: ctx.selectMcpTools !== undefined || Object.keys(capturedMcp).length > 0,
         }),

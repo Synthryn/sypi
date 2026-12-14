@@ -59,11 +59,12 @@ export interface Fixture {
   window: (clientInstanceId: string, workspace: string) => Promise<Window>;
   /**
    * Closes every window and the runtime, runs `whileStopped` on the stopped runtime's state
-   * directory, then starts it again in `launch` with `commandGrants`.
+   * directory, then starts it again in `launch` with `commandGrants`, or with no command policy
+   * when they are `null`.
    */
   restart: (
     launch: string,
-    commandGrants?: RuntimeCommandGrant[],
+    commandGrants?: RuntimeCommandGrant[] | null,
     whileStopped?: (stateDirectory: string) => void,
   ) => Promise<void>;
 }
@@ -211,7 +212,7 @@ export async function withFolders(
             toolDescriptions: { read: "Read a file.", write: "Create a file." },
           }
         : { ...base, kind: "acp", selection, agent };
-    const start = async (launch: string, grants: RuntimeCommandGrant[] | undefined) =>
+    const start = async (launch: string, grants: RuntimeCommandGrant[] | null | undefined) =>
       startPrivateRuntimeApplication({
         stateDirectory,
         workspaceDirectory: launch,
@@ -219,10 +220,12 @@ export async function withFolders(
           { id: "root", directory: readGrant(folders), operations: ["read"] },
           { id: "writes", directory: ".", operations: ["write", "edit"] },
         ],
-        commandPolicy: {
-          limits: { deadlineMs: 10_000 },
-          ...(grants === undefined ? {} : { grants }),
-        },
+        ...(grants !== null && {
+          commandPolicy: {
+            limits: { deadlineMs: 10_000 },
+            ...(grants === undefined ? {} : { grants }),
+          },
+        }),
         provider,
       });
     let application = await start(folders.a, commandGrants);
