@@ -57,6 +57,16 @@ const OUTCOME_TEXT: Record<SpendOutcome, (ui: SavedResetsConfig) => string> = {
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** The runtime names the account in its failure; the UI names it by label, so drop that prefix once. */
+export function withoutResetsPrefix(accountId: string, message: string): string {
+  const prefix = `saved resets for ${accountId}: `;
+  return message.startsWith(prefix) ? message.slice(prefix.length) : message;
+}
+
+/** A provider's raw window id as it reads inside a line; `anyWindow` when it names none. */
+export const windowText = (ui: SavedResetsConfig, window: string | null): string =>
+  window === null ? ui.anyWindow : fill(ui.windowName, { window });
+
 export const choicesOf = (rows: readonly AccountRow[]): ResetChoice[] =>
   rows.flatMap((row) =>
     row.resets === undefined
@@ -111,7 +121,11 @@ export function createResets(deps: {
           try {
             return { account, resets: await source.list(account.accountId), error: undefined };
           } catch (error) {
-            return { account, resets: undefined, error: reason(error) };
+            return {
+              account,
+              resets: undefined,
+              error: withoutResetsPrefix(account.accountId, reason(error)),
+            };
           }
         }),
       );
@@ -152,10 +166,13 @@ export function createResets(deps: {
         const outcome = await source.spend(choice.row.account.accountId, choice.credit.id);
         message = fill(
           outcome === "reset" && window === null ? ui.resetAny : OUTCOME_TEXT[outcome](ui),
-          { account, window: window ?? ui.anyWindow },
+          { account, window: windowText(ui, window) },
         );
       } catch (error) {
-        message = fill(ui.spendFailed, { account, error: reason(error) });
+        message = fill(ui.spendFailed, {
+          account,
+          error: withoutResetsPrefix(choice.row.account.accountId, reason(error)),
+        });
       }
       patch({ mode: "view", message });
       await self.load();
@@ -168,8 +185,7 @@ export function createResets(deps: {
 export function confirmText(ui: SavedResetsConfig, choice: ResetChoice): string {
   return fill(ui.confirm, {
     account: choice.row.account.label,
-    provider: choice.row.resets.provider,
-    window: choice.credit.window ?? ui.anyWindow,
+    window: windowText(ui, choice.credit.window),
     count: choice.row.resets.available,
   });
 }

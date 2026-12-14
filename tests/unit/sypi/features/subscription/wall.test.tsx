@@ -70,7 +70,7 @@ describe("rate-limit wall with saved resets", () => {
 
   it("names a failed lookup and leaves the pause as it was", async () => {
     const fake = new FakeResets();
-    fake.listError = "http 503";
+    fake.listError = "saved resets for cred1: http 503";
     const t = await mount(fake, true);
     await t.hit();
     expect(t.notices()).toContain("saved resets for openai-codex me@x.test: http 503");

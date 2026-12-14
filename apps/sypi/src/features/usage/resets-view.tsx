@@ -7,6 +7,7 @@ import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import {
   choicesOf,
   confirmText,
+  windowText,
   type AccountRow,
   type ResetsModel,
   type ResetsState,
@@ -32,7 +33,7 @@ function RowLines({ row, ui }: { readonly row: AccountRow; readonly ui: SavedRes
         <span key={credit.id} className="pl-2 text-subtle break-words">
           {fill(ui.credit, {
             title: credit.title ?? credit.id,
-            window: credit.window ?? ui.anyWindow,
+            window: windowText(ui, credit.window),
             expires: credit.expiresAt ?? ui.never,
           })}
         </span>
@@ -64,9 +65,8 @@ export function ResetsSection({ model }: { readonly model: ResetsModel }): React
             >
               {`${at === state.selected ? theme.icons.prompt : " "} ${fill(ui.pickLine, {
                 account: choice.row.account.label,
-                provider: choice.row.resets.provider,
                 title: choice.credit.title ?? choice.credit.id,
-                window: choice.credit.window ?? ui.anyWindow,
+                window: windowText(ui, choice.credit.window),
               })}`}
             </span>
           ))}

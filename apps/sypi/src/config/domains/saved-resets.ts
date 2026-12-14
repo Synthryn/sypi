@@ -16,7 +16,7 @@ const RESETS_TEXT = textTable("savedResets", UI, {
   heading: ["Saved resets", "Heading", "Heading over the accounts' saved resets in /usage."],
   available: ["{account}: {count} available", "Available line", "One account's saved resets."],
   credit: ["{title} · {window} · expires {expires}", "Credit line", "One saved reset."],
-  anyWindow: ["any window", "Unnamed window", "Window of a saved reset that names none."],
+  anyWindow: ["a limit", "Unnamed window", "Window of a saved reset that names none."],
   never: ["never", "No expiry", "Expiry of a saved reset that has none."],
   anyAccount: ["any account", "Any account", "Stands in for the account when none is named."],
   error: ["saved resets for {account}: {error}", "Error line", "A failed read of saved resets."],
@@ -25,9 +25,9 @@ const RESETS_TEXT = textTable("savedResets", UI, {
     "Off notice",
     "Shown by /usage reset while off.",
   ],
-  pickLine: ["{account} ({provider}) · {title} · clears {window}", "Picker line", "One choice."],
+  pickLine: ["{account} · {title} · clears {window}", "Picker line", "One choice."],
   confirm: [
-    "Spend a saved reset on {account} ({provider})? It clears {window} and spends 1 of {count} saved resets. This cannot be undone.",
+    "Spend a saved reset on {account}? It clears {window} and spends 1 of {count} saved resets. This cannot be undone.",
     "Confirm question",
     "The question before a reset is spent.",
   ],
@@ -75,6 +75,11 @@ const RESETS_TEXT = textTable("savedResets", UI, {
     "{count} saved resets on {account} — /usage reset to spend",
     "Wall notice",
     "Shown at a limit wall; spends nothing.",
+  ],
+  windowName: [
+    "the {window} limit",
+    "Window name",
+    "How a reset's window reads inside other lines.",
   ],
 });
 

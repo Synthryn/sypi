@@ -20,7 +20,7 @@ export class FakeResets implements ResetsSource {
     provider: "openai-codex",
     available: 2,
     credits: [
-      { id: "c1", title: "Weekly reset", window: "weekly limit", expiresAt: "2027-01-02" },
+      { id: "c1", title: "Weekly reset", window: "weekly", expiresAt: "2027-01-02" },
       { id: "c2", title: null, window: null, expiresAt: null },
     ],
   };
@@ -93,7 +93,7 @@ describe("saved resets in /usage", () => {
     await m.settle();
     expect(fake.lists).toEqual(["cred1"]);
     expect(m.flat()).toContain("openai-codex me@x.test: 2 available");
-    expect(m.flat()).toContain("Weekly reset · weekly limit · expires 2027-01-02");
+    expect(m.flat()).toContain("Weekly reset · the weekly limit · expires 2027-01-02");
   });
 
   it("names the account and the failure when the endpoint errors", async () => {
@@ -102,8 +102,18 @@ describe("saved resets in /usage", () => {
     const m = await mount(fake, true);
     await m.actions.run(USAGE_OPEN);
     await m.settle();
+    expect(m.flat()).toContain("saved resets for openai-codex me@x.test: http 503");
+    expect(m.flat()).not.toContain("cred1");
+  });
+
+  it("keeps a failure that names a different account intact", async () => {
+    const fake = new FakeResets();
+    fake.listError = "saved resets for cred2: http 503";
+    const m = await mount(fake, true);
+    await m.actions.run(USAGE_OPEN);
+    await m.settle();
     expect(m.flat()).toContain(
-      "saved resets for openai-codex me@x.test: saved resets for cred1: http 503",
+      "saved resets for openai-codex me@x.test: saved resets for cred2: http 503",
     );
   });
 
@@ -114,7 +124,7 @@ describe("saved resets in /usage", () => {
     await m.settle();
     await m.keys("{Enter}");
     expect(m.flat()).toContain(
-      "Spend a saved reset on openai-codex me@x.test (openai-codex)? It clears weekly limit and spends 1 of 2 saved resets.",
+      "Spend a saved reset on openai-codex me@x.test? It clears the weekly limit and spends 1 of 2 saved resets. This cannot be undone.",
     );
     expect(fake.spends).toEqual([]);
     await m.keys("{Escape}");
@@ -145,7 +155,9 @@ describe("saved resets in /usage", () => {
     await m.keys("{Enter}");
     await m.keys("{Enter}");
     expect(fake.spends).toEqual([["cred1", "c1"]]);
-    expect(m.flat()).toContain("Saved reset spent on openai-codex me@x.test: weekly limit cleared");
+    expect(m.flat()).toContain(
+      "Saved reset spent on openai-codex me@x.test: the weekly limit cleared",
+    );
   });
 
   it("spends the credit that was confirmed even if a reload lands first", async () => {
@@ -167,7 +179,7 @@ describe("saved resets in /usage", () => {
 
   it("shows the named failure of a spend and the per-code outcome", async () => {
     const fake = new FakeResets();
-    fake.spendError = "provider said http_500";
+    fake.spendError = "saved resets for cred1: provider said http_500";
     const m = await mount(fake, true);
     await m.actions.run(USAGE_OPEN, "reset");
     await m.settle();
