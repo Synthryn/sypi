@@ -9,6 +9,7 @@ import {
   type DirectHandle,
 } from "sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
+import { useCellCorners } from "../ui/rounded.tsx";
 import type { Modal as ModalWidths } from "../theme/tokens.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
@@ -47,6 +48,7 @@ export function ModalSheet({
   title,
   onClose,
   width,
+  height,
   footer,
   scrollRef,
   closeTestId,
@@ -60,6 +62,8 @@ export function ModalSheet({
   readonly onClose: () => void;
   /** Columns wanted on a window that has room: drawn at the smallest standard size (the theme's `modal` tokens) that holds it, capped to the window. */
   readonly width: number;
+  /** Optional fixed body height in terminal rows on desktop (clamped to the viewport), so search/async modals keep one stable size across loading, empty and filtered states. */
+  readonly height?: number;
   readonly footer?: ReactNode;
   /** The scrolling content box, for a view that pages it from a search field. */
   readonly scrollRef?: Ref<DirectHandle>;
@@ -75,10 +79,11 @@ export function ModalSheet({
   readonly fit?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows } = useRenderContext().viewport;
   const { theme, actions } = useEnvironment();
   const minimal = useUiMode() === "minimal";
   const fullscreen = useFullscreen() && !fit;
+  const cells = useCellCorners();
   const invokerId = useModalOpen(actions);
   const root = useRef<DirectHandle>(null);
   const manager = useFocusManagerRef(root);
@@ -97,17 +102,31 @@ export function ModalSheet({
   }, [manager]);
   const covered = useStore(aboveSheets, (value) => value);
   const standard = standardModal(width, theme.modal);
+  const fixedBodyHeight =
+    !fullscreen && height !== undefined
+      ? Math.max(4, Math.min(height, Math.max(4, rows - 6)))
+      : undefined;
   const frame = (
     <SheetFrame
       title={title}
       onClose={onClose}
+      fill={fullscreen ? "bg-canvas" : "bg-overlay"}
       fullscreen={fullscreen}
       onScroll={scrolled}
       {...(scrollRef === undefined ? {} : { scrollRef })}
       {...(closeTestId === undefined ? {} : { closeTestId })}
       {...(footer === undefined ? {} : { footer })}
     >
-      {children}
+      {fixedBodyHeight === undefined ? (
+        children
+      ) : (
+        <div
+          className="flex flex-col min-h-0 overflow-y-auto"
+          style={{ height: `${fixedBodyHeight}rem` }}
+        >
+          {children}
+        </div>
+      )}
     </SheetFrame>
   );
   const keyed = (
@@ -126,7 +145,7 @@ export function ModalSheet({
       {...(invokerId === undefined ? {} : { invokerId })}
       isDismissable={!covered}
       onOpenChange={(next) => !next && !covered && onClose()}
-      className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-row-1"}`}
+      className={`w-full h-full flex flex-col items-center justify-center ${fullscreen ? "bg-canvas" : "bg-scrim px-2 py-row-1"}`}
     >
       <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
         <Dialog
@@ -146,7 +165,13 @@ export function ModalSheet({
           {fullscreen ? (
             keyed
           ) : (
-            <div className="flex flex-col min-h-0 shrink max-h-full">{keyed}</div>
+            <div
+              className={`flex flex-col min-h-0 shrink max-h-full ${
+                cells ? "" : "rounded-dialog border border-hair bg-overlay"
+              }`}
+            >
+              {keyed}
+            </div>
           )}
         </Dialog>
       </Modal>

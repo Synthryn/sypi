@@ -60,7 +60,7 @@ describe("modal sheet", () => {
 });
 
 describe("modal sheet scrim", () => {
-  it("hides what is behind the sheet, so no text shows through beside the card", async () => {
+  it("dims what is behind the desktop sheet via translucent scrim while centering the card", async () => {
     const behind = (
       <>
         <span>behind-the-sheet</span>
@@ -70,7 +70,7 @@ describe("modal sheet scrim", () => {
     const t = await mountKit(behind, settings, { columns: 120, rows: 30 });
     try {
       expect(t.view.frame()).toContain("Pick one");
-      expect(t.view.frame()).not.toContain("behind-the-sheet");
+      expect(t.view.frame()).toContain("behind-the-sheet");
     } finally {
       await t.view.unmount();
     }

@@ -37,7 +37,6 @@ import {
   scopeWords,
   type ScopeId,
 } from "./scopes.ts";
-import { fill } from "../../text/template.ts";
 
 export const PALETTE_OPEN = "palette.open";
 export const PALETTE_CLEAR_RECENTS = "palette.clearRecents";
@@ -283,16 +282,16 @@ function Palette({
   if (!isOpen) return null;
   const policy = { keep: config.palette.recentsKept, halfLifeDays: config.palette.recentsHalfLife };
   const words = scopeWords(config);
-  const scopes = SCOPE_IDS.map((id) => words[id])
-    .filter((word) => word !== "")
-    .join(" ");
+  const scopeChips = SCOPE_IDS.flatMap((id) =>
+    words[id] === "" ? [] : [{ id, label: words[id], testId: `palette-scope-${id}` }],
+  );
   return (
     <PaletteSheet
       title={config.palette.title}
       placeholder={config.palette.placeholder}
       maxResults={config.palette.maxResults}
       emptyLabel={config.palette.emptyLabel}
-      hints={fill(config.palette.hints, { scopes })}
+      scopeChips={scopeChips}
       width={config.palette.width}
       onClose={() => open.set(false)}
       sources={paletteSources(

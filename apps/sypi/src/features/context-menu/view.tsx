@@ -15,6 +15,17 @@ import type { ResolvedItem } from "./registry.ts";
 /** Hover and focus share the selection tint, a step on the menu's ground: the old darker hover read as a black bar. */
 const ITEM =
   "flex flex-row items-center w-full px-2 text-ink data-[hovered]:bg-selected data-[focus-visible]:bg-selected";
+const DANGER_ITEM =
+  "flex flex-row items-center w-full px-2 text-danger data-[hovered]:bg-selected data-[focus-visible]:bg-selected";
+
+const DESTRUCTIVE_LABEL = /^(?:delete|remove|stop)\b/iu;
+
+/** True when a menu item is explicitly danger-toned or names a destructive action (Delete, Remove, Stop). */
+export function isDangerMenuItem(item: Pick<ResolvedItem, "tone" | "label">): boolean {
+  if (item.tone === "danger") return true;
+  if (item.tone === "default") return false;
+  return DESTRUCTIVE_LABEL.test(item.label.trim());
+}
 
 /** Items of one target and group, in drawing order. */
 function sections(items: readonly ResolvedItem[]): readonly (readonly ResolvedItem[])[] {
@@ -45,6 +56,7 @@ export function ContextMenuView({
   // A touch window gets rows as tall as a tap target.
   const tall = metrics.touch ? "py-row-1" : "";
   const row = useCappedRow(`${ITEM} ${tall} rounded-control gap-2`, "px-2");
+  const dangerRow = useCappedRow(`${DANGER_ITEM} ${tall} rounded-control gap-2`, "px-2");
   if (open === undefined) return null;
   const ui = config.contextMenu;
   const items = menus.registry.resolve(open.targets, { config, copy });
@@ -75,6 +87,7 @@ export function ContextMenuView({
       <Rounded
         fill="bg-overlay"
         radius="rounded-card"
+        outline="border-hair"
         pad="px-1"
         cellPad=""
         frame="w-full"
@@ -98,30 +111,42 @@ export function ContextMenuView({
                     {group[0].heading}
                   </Header>
                 )}
-                {group.map((item) => (
-                  <MenuItem
-                    key={item.key}
-                    id={item.key}
-                    data-testid={`context-menu-item-${item.key}`}
-                    textValue={item.label}
-                    className={row.className}
-                  >
-                    {(state) =>
-                      row.children(
-                        state,
-                        <>
-                          {icons && (
-                            <IconSlot>
-                              {item.icon === undefined ? null : <Icon name={item.icon} />}
-                            </IconSlot>
-                          )}
-                          <span className="truncate">{item.label}</span>
-                        </>,
-                        "flex flex-row items-center gap-2 min-w-0",
-                      )
-                    }
-                  </MenuItem>
-                ))}
+                {group.map((item) => {
+                  const danger = isDangerMenuItem(item);
+                  const styled = danger ? dangerRow : row;
+                  return (
+                    <MenuItem
+                      key={item.key}
+                      id={item.key}
+                      data-testid={`context-menu-item-${item.key}`}
+                      {...(danger ? { "data-tone": "danger" } : {})}
+                      textValue={item.label}
+                      className={styled.className}
+                    >
+                      {(state) =>
+                        styled.children(
+                          state,
+                          <>
+                            {icons && (
+                              <IconSlot>
+                                {item.icon === undefined ? null : (
+                                  <Icon
+                                    name={item.icon}
+                                    {...(danger ? { className: "text-danger" } : {})}
+                                  />
+                                )}
+                              </IconSlot>
+                            )}
+                            <span className={`truncate ${danger ? "text-danger" : ""}`}>
+                              {item.label}
+                            </span>
+                          </>,
+                          "flex flex-row items-center gap-2 min-w-0",
+                        )
+                      }
+                    </MenuItem>
+                  );
+                })}
               </MenuSection>
             ))}
           </Menu>

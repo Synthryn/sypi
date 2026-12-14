@@ -140,6 +140,19 @@ export const signInId = (provider: ProviderEntry): string => `${provider.id}:${p
 export const takesReasoning = (entry: ModelEntry): boolean =>
   entry.efforts.length > 0 || entry.thinking.length > 0;
 
+/** Distinct providers present in the visible model list, in display order. */
+export const availableProviders = (
+  listing: Extract<ModelListing, { ok: true }>,
+  config: ModelsConfig,
+): readonly { readonly id: string; readonly label: string }[] => [
+  ...new Map(
+    visibleModels(listing, config).map((entry) => [
+      entry.provider,
+      { id: entry.provider, label: entry.providerLabel },
+    ]),
+  ).values(),
+];
+
 /**
  * The picker's entries in display order: favourites, recent, every model (grouped by provider or
  * not, as set), the failures to list, and the providers that still need a sign-in.
@@ -157,13 +170,15 @@ export function pickerSources(input: {
   readonly icons: CapabilityIcons;
   /** The saved presets and their words. */
   readonly presets: ModelPresetsConfig;
+  /** Optional provider id to narrow the list to one provider's models. */
+  readonly providerFilter?: string;
   /** The tier control of the model in use and its value, when that model's provider has one. */
   readonly tier?: { readonly control: TierControl; readonly value: string };
   /** The model in use when it takes tiers, and the tier chosen for it in `models.modelTiers`. */
   readonly modelTier?: { readonly entry: ModelEntry; readonly value: string | undefined };
 }): PaletteSource[] {
   const { listing, signedOut, recent, config, marks, roles, unbound, icons, presets, tier } = input;
-  const { modelTier } = input;
+  const { modelTier, providerFilter } = input;
   const favourite = (entry: ModelEntry): boolean => isFavourite(entry, config);
   const item = (entry: ModelEntry, group?: string): PaletteItem => {
     const badges = badgesOf(
@@ -192,9 +207,14 @@ export function pickerSources(input: {
       keywords: `${entry.model} ${entry.provider} ${entry.providerLabel}`,
     };
   };
-  const models = visibleModels(listing, config);
+  const allVisible = visibleModels(listing, config);
+  const models =
+    providerFilter === undefined
+      ? allVisible
+      : allVisible.filter((entry) => entry.provider === providerFilter);
   const byKey = new Map(models.map((entry) => [entry.key, entry]));
   const recents = recent.slice(0, config.recentCount).flatMap((key) => byKey.get(key) ?? []);
+  const scoped = providerFilter !== undefined;
   const sources: PaletteSource[] = [
     ...(tier === undefined
       ? []
@@ -296,6 +316,7 @@ export function pickerSources(input: {
     },
   ];
   return sources.flatMap((source) => {
+    if (scoped && !["favourites", "recent", "models"].includes(source.id)) return [];
     const { items } = source;
     if (source.id === "presets" || source.id === "presetkeep") return [source];
     if (!Array.isArray(items) || items.length === 0) return [];

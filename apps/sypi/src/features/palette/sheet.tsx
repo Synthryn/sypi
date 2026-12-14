@@ -13,15 +13,42 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
 import { clip } from "../../text/graphemes.ts";
 import { fill } from "../../text/template.ts";
+import { EmptyState } from "../../ui/card.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
 import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
+import { FilterChips, type FilterChipItem } from "./filter-chips.tsx";
 import { rank } from "./scopes.ts";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
+
+/** Fixed body height (in rows) for desktop searchable modals so loading, empty, error and loaded states share one frame (R5a). */
+export const paletteBodyRows = (viewportRows: number): number =>
+  Math.max(10, Math.min(28, viewportRows - 10));
+
+/** Leading scope token of `query` (case-insensitive) when it matches one of `words`, plus the remaining text. */
+export function splitScopeQuery(
+  query: string,
+  words: readonly string[],
+): { readonly active: string | undefined; readonly rest: string } {
+  const trimmed = query.trimStart();
+  const token = /^\S+/u.exec(trimmed)?.[0];
+  if (token === undefined) return { active: undefined, rest: "" };
+  const lower = token.toLowerCase();
+  const match = words.find((word) => word !== "" && word.toLowerCase() === lower);
+  if (match === undefined) return { active: undefined, rest: trimmed };
+  return { active: match.toLowerCase(), rest: trimmed.slice(token.length).trimStart() };
+}
+
+/** Toggles or switches the leading `@scope ` prefix in `query`, preserving any search terms after it. */
+export function toggleScopeQuery(query: string, word: string, allWords: readonly string[]): string {
+  const { active, rest } = splitScopeQuery(query, allWords);
+  if (active === word.toLowerCase()) return rest;
+  return rest === "" ? `${word} ` : `${word} ${rest}`;
+}
 
 /** An entry of the palette; `icon` is the glyph in the column before its label. */
 export interface PaletteItem extends CommandPaletteItem {
@@ -100,6 +127,9 @@ export function PaletteSheet({
   maxResults = 100,
   emptyLabel,
   hints = "",
+  scopeChips,
+  headerBar,
+  headerBarRows = 0,
   footer,
   footerRows = 0,
   onKey,
@@ -117,6 +147,12 @@ export function PaletteSheet({
   readonly maxResults?: number;
   readonly emptyLabel: string;
   readonly hints?: string;
+  /** Clickable `@scope` filter chips shown under the list, replacing static hint text. */
+  readonly scopeChips?: readonly FilterChipItem[];
+  /** Optional interactive filter bar shown above the list (e.g. provider filter chips). */
+  readonly headerBar?: ReactNode;
+  /** Rows reserved for `headerBar` so the list keeps a stable height. */
+  readonly headerBarRows?: number;
   /** Shown under the hints, inside the sheet. */
   readonly footer?: ReactNode;
   /** Rows the footer takes; the list gives them up so the footer never scrolls out of the sheet. */
@@ -149,6 +185,31 @@ export function PaletteSheet({
   const { groups, left } = grouped(sources, query, maxResults * shownPages);
   const loadMore = fill(config.responsive.loadMoreLabel, { count: left });
   const results = groups.flatMap((group) => group.results);
+  const scopeWordsList = scopeChips?.map((chip) => chip.label) ?? [];
+  const activeScopeWord =
+    scopeChips === undefined ? undefined : splitScopeQuery(query, scopeWordsList).active;
+  const activeScopeId =
+    activeScopeWord === undefined
+      ? undefined
+      : scopeChips?.find((chip) => chip.label.toLowerCase() === activeScopeWord)?.id;
+  const bodyRows = paletteBodyRows(rows);
+  const scopeChars =
+    scopeChips === undefined ? 0 : scopeChips.reduce((sum, chip) => sum + chip.label.length + 3, 0);
+  const innerCols = Math.max(16, (fullscreen ? columns : Math.min(width, columns - 2)) - 4);
+  const scopeRows =
+    scopeChips !== undefined && scopeChips.length > 0
+      ? Math.max(1, Math.ceil(scopeChars / innerCols))
+      : hints === ""
+        ? 0
+        : 1;
+  const chromeRows =
+    4 +
+    (headerBar === undefined ? 0 : headerBarRows + 1) +
+    (scopeRows > 0 ? scopeRows + 1 : 0) +
+    (footerRows > 0 ? footerRows + 1 : 0);
+  const listRows = fullscreen
+    ? Math.max(4, rows - 6 - chromeRows)
+    : Math.max(4, bodyRows - chromeRows);
   const run = (result: Result | undefined): void => {
     if (result === undefined || result.item.isDisabled === true) return;
     onAction(result.item, result.source);
@@ -216,7 +277,13 @@ export function PaletteSheet({
     </ListBoxItem>
   );
   return (
-    <ModalSheet label={title} title={title} onClose={onClose} width={width}>
+    <ModalSheet
+      label={title}
+      title={title}
+      onClose={onClose}
+      width={width}
+      {...(fullscreen ? {} : { height: bodyRows })}
+    >
       <div
         className="flex flex-col gap-1"
         onKeyDown={(event) => {
@@ -239,18 +306,30 @@ export function PaletteSheet({
             autoFocus
             onEscape={onClose}
           />
+          {headerBar}
           <ListBox
             aria-label={title}
             data-testid="palette-list"
             shouldFocusOnHover
             className="flex flex-col overflow-y-auto"
-            style={{ maxHeight: `${Math.max(4, rows - (narrow ? 9 : 16) - footerRows)}rem` }}
+            style={
+              fullscreen
+                ? { maxHeight: `${listRows}rem` }
+                : { height: `${listRows}rem`, maxHeight: `${listRows}rem` }
+            }
             onAction={(key) =>
               key === LOAD_MORE
                 ? setPages({ query, count: shownPages + 1 })
                 : run(results.find((result) => result.key === String(key)))
             }
-            renderEmptyState={() => <span className="px-2 text-subtle">{emptyLabel}</span>}
+            renderEmptyState={() => (
+              <EmptyState
+                icon="search"
+                title={emptyLabel}
+                className="py-0"
+                testId="palette-empty"
+              />
+            )}
           >
             {groups.map((group) =>
               group.title === "" ? (
@@ -282,7 +361,22 @@ export function PaletteSheet({
             )}
           </ListBox>
         </Autocomplete>
-        {hints === "" ? null : <span className={`px-2 ${theme.typography.footnote}`}>{hints}</span>}
+        {scopeChips !== undefined && scopeChips.length > 0 ? (
+          <FilterChips
+            ariaLabel="Filter by scope"
+            testId="palette-scopes"
+            items={scopeChips}
+            activeId={activeScopeId}
+            onSelect={(id) => {
+              const target = scopeChips.find((chip) => chip.id === id);
+              if (target === undefined) return;
+              typeAhead.release();
+              setQuery((current) => toggleScopeQuery(current, target.label, scopeWordsList));
+            }}
+          />
+        ) : hints === "" ? null : (
+          <span className={`px-2 ${theme.typography.footnote}`}>{hints}</span>
+        )}
         {footer}
       </div>
     </ModalSheet>

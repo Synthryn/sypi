@@ -1,11 +1,14 @@
-import { useMemo, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
+import { testIdKey } from "../../ui/test-id.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { PaletteSheet } from "../palette/sheet.tsx";
-import { destinationName, levelSources, pickerSources } from "./model.ts";
+import { FilterChips } from "../palette/filter-chips.tsx";
+import { paletteBodyRows, PaletteSheet } from "../palette/sheet.tsx";
+import { availableProviders, destinationName, levelSources, pickerSources } from "./model.ts";
 import { catalogHintShown, defaultOnlyProviders } from "./catalog-hint.ts";
 import { PRESET_ROW } from "./preset-rows.ts";
 import { KeyHints, parseHints } from "../key-hints.tsx";
@@ -18,6 +21,8 @@ import type { ModelRole } from "../../../../../packages/protocol/src/model-contr
 import type { Picker } from "./picker.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import { fill } from "../../text/template.ts";
+
+const ALL_PROVIDERS = "__all__";
 
 /** The model picker: a searchable list, then a reasoning level for a model that takes one. */
 export function PickerView({
@@ -58,13 +63,22 @@ export function PickerView({
     const source = current === undefined ? undefined : windowSource(current, savedWindow, text);
     return source === undefined ? [] : [source];
   }, [current, savedWindow, text]);
+  const [providerFilter, setProviderFilter] = useState<string | undefined>(undefined);
+  const providers = useMemo(
+    () => (listing === undefined ? [] : availableProviders(listing, text)),
+    [listing, text],
+  );
+  const activeProvider =
+    providerFilter !== undefined && providers.some((p) => p.id === providerFilter)
+      ? providerFilter
+      : undefined;
   // A stable list: the palette asks function sources again whenever the list changes.
   const sources = useMemo(
     () =>
       listing === undefined
         ? []
         : [
-            ...windows,
+            ...(activeProvider === undefined ? windows : []),
             ...pickerSources({
               listing,
               signedOut,
@@ -75,6 +89,7 @@ export function PickerView({
               unbound,
               icons: theme.icons,
               presets,
+              ...(activeProvider === undefined ? {} : { providerFilter: activeProvider }),
               ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
               ...(modelTier === undefined ? {} : { modelTier }),
             }),
@@ -96,6 +111,7 @@ export function PickerView({
       state.role,
       theme.icons,
       presets,
+      activeProvider,
       control,
       tierValue,
       modelTier,
@@ -129,8 +145,37 @@ export function PickerView({
         )}
       </div>
     ) : undefined;
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows } = useRenderContext().viewport;
+  const bodyRows = paletteBodyRows(rows);
   const across = Math.max(10, Math.min(text.pickerWidth, columns - 2) - 6);
+  const providerChipItems = useMemo(
+    () => [
+      { id: ALL_PROVIDERS, label: "All", testId: "models-provider-all" },
+      ...providers.map((item) => ({
+        id: item.id,
+        label: item.label,
+        testId: `models-provider-${testIdKey(item.id)}`,
+      })),
+    ],
+    [providers],
+  );
+  const providerBar =
+    providers.length > 0 ? (
+      <FilterChips
+        ariaLabel="Filter models by provider"
+        testId="models-provider-chips"
+        items={providerChipItems}
+        activeId={activeProvider ?? ALL_PROVIDERS}
+        onSelect={(id) =>
+          setProviderFilter((selected) =>
+            id === ALL_PROVIDERS || selected === id ? undefined : id,
+          )
+        }
+      />
+    ) : undefined;
+  const providerChars = providerChipItems.reduce((sum, item) => sum + item.label.length + 3, 0);
+  const providerBarRows =
+    providerBar === undefined ? 0 : Math.max(1, Math.ceil(providerChars / across));
   const lines = (words: string): number => Math.ceil(words.length / across);
   const footerRows =
     footer === undefined
@@ -165,8 +210,12 @@ export function PickerView({
         }
         onClose={() => picker.close()}
         width={text.pickerWidth}
+        height={bodyRows}
       >
-        <span className="text-subtle">{text.loadingLabel}</span>
+        <div className="flex flex-col gap-1" data-testid="models-loading">
+          <Loading label={text.loadingLabel} testId="models-loading-indicator" />
+          <Skeleton rows={5} testId="models-loading-skeleton" />
+        </div>
       </ModalSheet>
     );
   }
@@ -176,9 +225,15 @@ export function PickerView({
         label={text.pickerTitle}
         title={text.pickerTitle}
         onClose={() => picker.close()}
-        width={60}
+        width={text.pickerWidth}
+        height={bodyRows}
       >
-        <span className="text-danger break-words">{state.notice}</span>
+        <ErrorState
+          title={text.pickerTitle}
+          detail={state.notice}
+          onRetry={() => void picker.open(state.role, state.query)}
+          testId="models-error-state"
+        />
       </ModalSheet>
     );
   }
@@ -254,6 +309,9 @@ export function PickerView({
       detailsWidth={text.detailsWidth}
       sources={sources}
       hints={switching}
+      {...(providerBar === undefined
+        ? {}
+        : { headerBar: providerBar, headerBarRows: providerBarRows })}
       {...(footer === undefined ? {} : { footer })}
       footerRows={footerRows}
       onKey={onKey}

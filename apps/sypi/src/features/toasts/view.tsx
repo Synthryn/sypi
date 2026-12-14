@@ -16,16 +16,10 @@ import { Rounded } from "../../ui/rounded.tsx";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { modalsOpen } from "../../ui/modals-open.ts";
+import { TONE_EDGE, TONE_TEXT } from "../../ui/tone.ts";
 import { useStore } from "../../state/store.ts";
 import { useCountdown } from "./countdown.ts";
-import type { ToastButton, ToastRequest, ToastTone } from "./hub.ts";
-
-const TONE: Readonly<Record<ToastTone, { readonly look: string; readonly text: string }>> = {
-  info: { look: "bg-overlay", text: "text-info" },
-  success: { look: "bg-overlay", text: "text-success" },
-  warning: { look: "bg-overlay", text: "text-warning" },
-  danger: { look: "bg-overlay", text: "text-danger" },
-};
+import type { ToastButton, ToastRequest } from "./hub.ts";
 
 function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"] }): ReactElement {
   const { theme, config, actions } = useEnvironment();
@@ -43,12 +37,6 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
     : config.toasts.placement.endsWith("start")
       ? -1
       : 0;
-  // Over a fullscreen sheet a top stack would sit on its close icon: it starts below the title row.
-  const sheet = useStore(modalsOpen, (count) => count > 0);
-  const clear =
-    sheet && columns < config.responsive.narrowColumns && config.toasts.placement.startsWith("top")
-      ? "mt-[calc(var(--spacing-row-2)+var(--spacing-row-1))]"
-      : "";
   const [held, setHeld] = useState(false);
   // Typed loosely like the other hosts of these two: the host element has them, its prop type does not list them.
   const within = { onFocusWithin: () => setHeld(true), onBlurWithin: () => setHeld(false) };
@@ -68,28 +56,32 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
   };
   const body = (
     <>
-      <span className={`shrink-0 ${TONE[tone].text}`}>{theme.icons[tone]}</span>
+      <span className={`shrink-0 ${TONE_TEXT[tone]}`}>{theme.icons[tone]}</span>
       <div className="flex flex-col flex-1 min-w-0">
         {request.title !== undefined && (
           <span className={`${theme.typography.strong} text-ink truncate`}>{request.title}</span>
         )}
-        <span className="text-ink">{request.text}</span>
+        <span className={request.title === undefined ? "text-ink" : theme.typography.footnote}>
+          {request.text}
+        </span>
       </div>
     </>
   );
   return (
     <Toast
       toast={toast}
+      data-tone={tone}
       style={{
         width: `${width}ch`,
         maxWidth: "100%",
         ...(edge === 0 || slide >= 1 ? {} : { left: `${edge * lerpCells(12, 0, slide)}ch` }),
       }}
-      className={`relative flex flex-row items-start ${clear} ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} rounded-card ${theme.typography.body}`}
+      className={`relative flex flex-row items-start ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} rounded-card ${theme.typography.body}`}
     >
       <Rounded
-        fill={TONE[tone].look}
+        fill="bg-overlay"
         radius="rounded-card"
+        outline={TONE_EDGE[tone]}
         pad={`px-4 ${metrics.touch ? "py-0" : "py-row-1"}`}
         cellPad="px-2"
         frame="w-full"
@@ -129,7 +121,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
                   ))}
                 </div>
               )}
-              {timed && <span className={TONE[tone].text}>{"\u2581".repeat(lit)}</span>}
+              {timed && <span className={TONE_TEXT[tone]}>{"\u2581".repeat(lit)}</span>}
             </div>
             <KitButton
               label={config.toasts.dismiss}
@@ -157,8 +149,18 @@ export function ToastStack({ queue }: { readonly queue: ToastQueue<ToastRequest>
     sheet && columns >= config.responsive.narrowColumns
       ? config.toasts.placement.replace("top", "bottom")
       : config.toasts.placement;
+  // Clear top-right screen Close [esc] chrome and narrow fullscreen sheet headers without spacing out stacked toasts.
+  const clearTop = placement.startsWith("top")
+    ? sheet && columns < config.responsive.narrowColumns
+      ? "pt-[calc(var(--spacing-row-2)+var(--spacing-row-1))]"
+      : "pt-row-2"
+    : "";
   return (
-    <ToastRegion queue={queue} placement={placement as typeof config.toasts.placement}>
+    <ToastRegion
+      queue={queue}
+      placement={placement as typeof config.toasts.placement}
+      className={({ defaultClassName }) => `${defaultClassName ?? ""} ${clearTop}`.trim()}
+    >
       {({ toast }) => <ToastCard toast={toast} />}
     </ToastRegion>
   );

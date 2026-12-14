@@ -27,6 +27,8 @@ export interface MenuEntry<P = never> {
   readonly label: (target: TargetRef<P>, services: MenuServices) => string;
   /** The icon before the item's text; none leaves the column out unless another item has one. */
   readonly icon?: IconId;
+  /** Semantic tone; `"danger"` styles destructive items (Delete, Remove, Stop) in `text-danger`. */
+  readonly tone?: "default" | "danger";
   /** Items of one group sit together; a rule separates groups. Default `"main"`. */
   readonly group?: string;
   /** Smaller first within the target. Default 0. */
@@ -49,6 +51,7 @@ export interface ResolvedItem {
   readonly id: string;
   readonly label: string;
   readonly icon?: IconId;
+  readonly tone?: "default" | "danger";
   readonly group: string;
   /** The caption of the item's group, when it has one. */
   readonly heading?: string;
@@ -128,6 +131,7 @@ export function createRegistry(): ContextMenuRegistry {
             id: entry.id,
             label,
             ...(entry.icon === undefined ? {} : { icon: entry.icon }),
+            ...(entry.tone === undefined ? {} : { tone: entry.tone }),
             group: `${at}:${entry.group ?? "main"}`,
             ...(heading === "" ? {} : { heading }),
             run: () => entry.run(target, services),
