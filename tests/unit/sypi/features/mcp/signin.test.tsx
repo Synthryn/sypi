@@ -136,18 +136,27 @@ describe("MCP OAuth sign-in", () => {
       begin: (server) => ({ ...SIGN_IN.begin(server), callbackListening: true }),
     });
     let polls = 0;
+    // The browser comes back only after the waiting state has been seen, however slow the frame read.
+    let browserBack = false;
     const source: McpSource = {
       ...base,
       signInStatus: async (id) => {
         polls += 1;
-        // The browser comes back on the third question.
-        if (polls === 3) await base.finishSignIn(id, "from-browser");
+        if (browserBack) {
+          browserBack = false;
+          await base.finishSignIn(id, "from-browser");
+        }
         return base.signInStatus(id);
       },
     };
     const m = await mount(source, { mcp: { signInPollMs: 100 } });
     await press(m, /Sign in/u);
     expect(m.view.frame()).toContain("Waiting for the browser...");
+    // Pending sign-in keeps polling and keeps showing the waiting state.
+    await vi.waitFor(() => expect(polls).toBeGreaterThanOrEqual(2));
+    await m.settle();
+    expect(m.view.frame()).toContain("Waiting for the browser...");
+    browserBack = true;
     await vi.waitFor(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("Signed in as ada@example.com");
