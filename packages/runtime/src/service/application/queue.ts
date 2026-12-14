@@ -97,7 +97,18 @@ export function installQueue(ctx: RuntimeContext): void {
     return queueFor(wholeQueue(), connectionId);
   }
   function queueFor(whole: WholeQueue, connectionId: string): QueueSnapshot {
-    const snapshot = folderPart(whole, ctx.workspaceOf(connectionId).identity);
+    const folder = folderPart(whole, ctx.workspaceOf(connectionId).identity);
+    // A waiting approval's target shows the call's arguments; only a controlling window sees it.
+    const snapshot = ctx.controllingUsers.has(connectionId)
+      ? folder
+      : {
+          ...folder,
+          waitingApprovals: folder.waitingApprovals.map(({ approvalId, identity }) => ({
+            approvalId,
+            target: { approvalId },
+            ...(identity === undefined ? {} : { identity }),
+          })),
+        };
     if (snapshot.children === undefined) return snapshot;
     return {
       ...snapshot,
@@ -182,10 +193,13 @@ export function installQueue(ctx: RuntimeContext): void {
       rows: receipts.map(queueRow),
     };
   }
+  /** Prompts that show a call's arguments go only to windows that control the session. */
+  const CONTROLLER_ONLY = /^runtime\.(?:\w+\.)*(?:approval|consent)\.(?:pending|resolved)$/u;
   function fanout(frame: Uint8Array): boolean {
     let sent = false;
     const notice = parseRpcEnvelope(frame);
     const about = noticeSession(notice);
+    const controllerOnly = notice.kind === "notification" && CONTROLLER_ONLY.test(notice.method);
     // A session snapshot carries the queue its origin window sees; each window gets its own folder's.
     const whole =
       notice.kind === "notification" &&
@@ -195,6 +209,8 @@ export function installQueue(ctx: RuntimeContext): void {
         ? wholeQueue()
         : undefined;
     for (const [connectionId, send] of ctx.savedNoticeChannels) {
+      const controller = ctx.controllingUsers.has(connectionId);
+      if (controllerOnly && !controller) continue;
       // A session's own stream goes only to windows showing it; connections without a window see all.
       const shows = ctx.windows.get(connectionId)?.session.identity.sessionId;
       if (about !== undefined && shows !== undefined && shows !== about) continue;
@@ -205,19 +221,29 @@ export function installQueue(ctx: RuntimeContext): void {
           isRecord(notice.params) &&
           isRecord(notice.params["snapshot"])
         ) {
-          const snapshot = notice.params["snapshot"];
+          const { pendingApproval: held, ...unheld } = notice.params["snapshot"];
+          // The prompt's arguments reach only a controlling window, whatever else the snapshot holds.
+          const snapshot =
+            controller && held !== undefined ? { ...unheld, pendingApproval: held } : unheld;
           const profile = snapshot["profile"];
-          if (isRecord(profile) && typeof profile["id"] === "string") {
+          const profileId =
+            isRecord(profile) && typeof profile["id"] === "string" ? profile["id"] : undefined;
+          if (
+            profileId !== undefined ||
+            whole !== undefined ||
+            (held !== undefined && !controller)
+          ) {
             const { selectionRevision: _originSelection, ...retained } = snapshot;
             outgoing = encodeRpcNotification(
               notice.method,
               controlValue({
                 ...notice.params,
                 snapshot: {
-                  ...retained,
+                  ...(profileId === undefined ? snapshot : retained),
                   ...(whole === undefined ? {} : { queue: queueFor(whole, connectionId) }),
-                  ...(ctx.profileCatalog.loadProfile(profile["id"])?.status === "available"
-                    ? { selectionRevision: selectionToken(profile["id"], connectionId) }
+                  ...(profileId !== undefined &&
+                  ctx.profileCatalog.loadProfile(profileId)?.status === "available"
+                    ? { selectionRevision: selectionToken(profileId, connectionId) }
                     : {}),
                 },
               }) as ControlObject,

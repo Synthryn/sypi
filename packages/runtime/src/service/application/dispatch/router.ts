@@ -1,10 +1,11 @@
 import { McpHttpConnectionError } from "../../../mcp/http-transport-shared.ts";
 import {
+  encodeRpcResponse,
   parseRpcEnvelope,
   type RpcCallEnvelope,
 } from "../../../../../protocol/src/rpc-envelope.ts";
 import type { PrivateLocalPrincipal } from "../../local-service.ts";
-import { rpcError } from "../rpc-frames.ts";
+import { isRecord, rpcError } from "../rpc-frames.ts";
 import { SavedPluginReconciliationError } from "../plugin-sessions.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, UNHANDLED } from "./request.ts";
@@ -66,7 +67,55 @@ const HANDLERS = [
   handleAccountResetRequest,
 ];
 
+/**
+ * An approval or consent prompt is answered only by a connection that controls the session.
+ * Its offers reply names the call's selectors (a command's argv, a file's path), so it is gated too.
+ */
+const DECIDES = new Set([
+  "client.approval.offers.get",
+  "client.command.approval.offers.get",
+  "client.mcp.approval.offers.get",
+  "client.plugin.approval.offers.get",
+  "client.approval.decide",
+  "client.approval.review",
+  "client.command.approval.decide",
+  "client.command.approval.session",
+  "client.mcp.approval.decide",
+  "client.plugin.approval.decide",
+  "client.context.consent.decide",
+]);
+
+/** A snapshot reply (the result itself, or its `snapshot`) shows a pending approval's arguments. */
+function withoutPendingApproval(reply: Uint8Array): Uint8Array {
+  const envelope = parseRpcEnvelope(reply);
+  if (envelope.kind !== "response" || !("result" in envelope) || !isRecord(envelope.result))
+    return reply;
+  const { pendingApproval: _top, snapshot, ...rest } = envelope.result;
+  const inner = isRecord(snapshot) ? snapshot : undefined;
+  if (!("pendingApproval" in envelope.result) && !(inner && "pendingApproval" in inner))
+    return reply;
+  const { pendingApproval: _inner, ...stripped } = inner ?? {};
+  return encodeRpcResponse(envelope.id, {
+    result: inner ? { ...rest, snapshot: stripped } : rest,
+  });
+}
+
 export async function dispatchCore(
+  ctx: RuntimeContext,
+  frame: Uint8Array,
+  principal: PrivateLocalPrincipal,
+  sendFrame: (frame: Uint8Array) => boolean,
+  connectionId: string,
+  reentry?: true,
+): Promise<Uint8Array | undefined> {
+  const reply = await route(ctx, frame, principal, sendFrame, connectionId, reentry);
+  // A controlling connection's reply is returned as built, unparsed.
+  return reply === undefined || ctx.controllingUsers.has(connectionId)
+    ? reply
+    : withoutPendingApproval(reply);
+}
+
+async function route(
   ctx: RuntimeContext,
   frame: Uint8Array,
   principal: PrivateLocalPrincipal,
@@ -283,6 +332,17 @@ export async function dispatchCore(
     principal !== "user"
   )
     return rpcError(call, -32001, "user principal required");
+  // The principal is checked first, so a plugin or agent is told it is not a user.
+  if (DECIDES.has(call.method) && principal !== "user")
+    return rpcError(call, -32001, "user principal required");
+  if (DECIDES.has(call.method) && !ctx.controllingUsers.has(connectionId))
+    return rpcError(
+      call,
+      -32001,
+      ctx.closing
+        ? `${call.method} refused: the runtime is closing and this connection is not a controlling window`
+        : `${call.method} refused: this connection does not control the session`,
+    );
   const rpcRequest: DispatchRequest = {
     frame,
     call,
