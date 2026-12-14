@@ -8,10 +8,27 @@ import { dirname, join, resolve } from "node:path";
 // scripts/test.mjs refuses a larger closure.
 const MAX_FILES = 5000;
 const SOURCE = /\.(?:[cm]?js|json|d\.ts)$/u;
-const ROOT_PACKAGES = ["yaml", "eventsource-parser", "tar"];
+const ROOT_PACKAGES = ["yaml", "eventsource-parser", "tar", "smol-toml"];
 // pnpm hoists nothing, so tar's own dependencies are only reachable beside tar.
 const TAR_PACKAGES = ["@isaacs/fs-minipass", "chownr", "minipass", "minizlib", "yallist"];
 const PACKED_PLUGINS = ["notifications", "plan", "subagents"];
+const WORKFLOW = ".forgejo/workflows/ci.yml";
+const PLUGIN_TEST = /--files plugins\/([a-z0-9-]+)\//gu;
+const OTHER_TEST = /--files ((?:tests|apps|packages)\/\S+)/gu;
+const PLUGIN_IMPORT = /["'](?:\.\.\/)+plugins\/([a-z0-9-]+)\//gu;
+
+// Plugins that the workflow's selected tests load in the test process: those with their own
+// tests selected, and those a selected core test imports directly. Every other plugin runs its
+// SDK copy only in its own child process, outside the import guard, so walking every plugin's
+// copy would overflow the cap. A selected test that reaches another plugin's copy is refused
+// by the guard by name, which is how a stale derivation shows up.
+function inProcessPlugins() {
+  const workflow = readFileSync(WORKFLOW, "utf8");
+  const ids = new Set([...workflow.matchAll(PLUGIN_TEST)].map((match) => match[1]));
+  for (const [, file] of workflow.matchAll(OTHER_TEST))
+    for (const match of readFileSync(file, "utf8").matchAll(PLUGIN_IMPORT)) ids.add(match[1]);
+  return ids;
+}
 
 const args = process.argv.slice(2);
 const out = args.find((arg) => !arg.startsWith("--"));
@@ -39,6 +56,7 @@ try {
 
   if (withPlugins) {
     const catalog = JSON.parse(readFileSync("catalog/packages.json", "utf8"));
+    const inProcess = inProcessPlugins();
     for (const { id, version } of catalog.packages) {
       const plugin = resolve("plugins", id);
       const sdk = join(plugin, "node_modules/sypi");
@@ -48,8 +66,10 @@ try {
       }
       if (existsSync(sdk)) {
         add(join(sdk, "package.json"));
-        collect(join(sdk, "dist/packages/plugin-sdk/src"));
-        collect(join(sdk, "dist/packages/protocol/src"));
+        if (inProcess.has(id)) {
+          collect(join(sdk, "dist/packages/plugin-sdk/src"));
+          collect(join(sdk, "dist/packages/protocol/src"));
+        }
         collect(dist);
       }
       add(join(plugin, "sypi-plugin.json"));
@@ -57,6 +77,7 @@ try {
       add(resolve(".cache/catalog", `sypi-${id}-${version}.tgz`));
     }
     collect(realpathSync(resolve("plugins/code-intelligence/node_modules/typescript")));
+    collect(realpathSync(resolve("plugins/code-intelligence/node_modules/web-tree-sitter")));
     add(resolve("catalog/packages.json"));
     for (const id of PACKED_PLUGINS) add(resolve("plugins", id, `sypi-${id}-0.1.0.tgz`));
   }

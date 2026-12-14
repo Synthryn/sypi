@@ -226,12 +226,21 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       new URL("../../../scripts/test-inputs.mjs", import.meta.url),
       join(directory, "scripts/test-inputs.mjs"),
     );
+    // The script reads the workflow's selections and the core tests they name.
+    const workflowText = readFileSync(
+      new URL("../../../.forgejo/workflows/ci.yml", import.meta.url),
+      "utf8",
+    );
+    await file(".forgejo/workflows/ci.yml", workflowText);
+    for (const [, selected] of workflowText.matchAll(/--files ((?:tests|apps|packages)\/\S+)/gu))
+      await file(selected, readFileSync(new URL(`../../../${selected}`, import.meta.url), "utf8"));
     await file("node_modules/vitest/dist/index.js");
     // pnpm layout: tar's dependencies sit beside tar in its store directory, not at the top.
     const tarStore = "node_modules/.pnpm/tar@7.5.22/node_modules";
     for (const name of [
       "node_modules/yaml",
       "node_modules/eventsource-parser",
+      "node_modules/smol-toml",
       `${tarStore}/tar`,
       `${tarStore}/@isaacs/fs-minipass`,
       `${tarStore}/chownr`,
@@ -317,6 +326,7 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     );
     await file("plugins/code-intelligence/node_modules/typescript/package.json", "{}");
     await file("plugins/code-intelligence/node_modules/typescript/lib/typescript.js");
+    await file("plugins/code-intelligence/node_modules/web-tree-sitter/web-tree-sitter.js");
     await file(
       "plugins/code-intelligence/node_modules/typescript/lib/lib.es2022.d.ts",
       "declare const example: string;",
@@ -340,6 +350,20 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     assert.ok(inputs.some(({ id }) => id.endsWith("/plan/dist/main.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/subagents/dist/main.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/search-fetch/dist/main.js")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/web-tree-sitter/web-tree-sitter.js")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/smol-toml/index.js")));
+    // Plugins with selected tests pin their SDK copy; goal and memory only their child files.
+    for (const id of ["search-fetch", "reducer", "code-intelligence", "plan", "subagents"])
+      assert.ok(
+        inputs.some(({ id: input }) =>
+          input.endsWith(`/${id}/node_modules/sypi/dist/packages/protocol/src/rpc-envelope.js`),
+        ),
+        id,
+      );
+    for (const id of ["goal", "memory"]) {
+      assert.ok(!inputs.some(({ id: input }) => input.includes(`/${id}/node_modules/sypi/dist/`)));
+      assert.ok(inputs.some(({ id: input }) => input.endsWith(`/${id}/dist/main.js`)));
+    }
     assert.ok(inputs.some(({ id }) => id.endsWith("/lib.es2022.d.ts")));
     assert.ok(inputs.some(({ id }) => id.endsWith(`/${tarStore}/tar/index.js`)));
     assert.ok(inputs.some(({ id }) => id.endsWith(`/${tarStore}/@isaacs/fs-minipass/index.js`)));

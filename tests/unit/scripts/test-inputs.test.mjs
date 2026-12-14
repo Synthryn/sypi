@@ -16,6 +16,16 @@ import test from "node:test";
 const SCRIPT = new URL("../../../scripts/test-inputs.mjs", import.meta.url).pathname;
 const TAR_STORE = "node_modules/.pnpm/tar@7.5.22/node_modules";
 
+// Selects notifications' own tests and a core test that imports reader directly.
+const WORKFLOW = `jobs:
+  package:
+    steps:
+      - run: >-
+          node scripts/test.mjs
+          --files plugins/notifications/test/policy.test.ts
+          --files tests/integration/reader.test.ts
+`;
+
 function fixture(plugins) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-test-inputs-"));
   const file = (path, content = "export {};") => {
@@ -25,6 +35,12 @@ function fixture(plugins) {
   file("node_modules/vitest/dist/index.js");
   file("node_modules/yaml/index.js");
   file("node_modules/eventsource-parser/dist/index.js");
+  file("node_modules/smol-toml/dist/index.js");
+  file(".forgejo/workflows/ci.yml", WORKFLOW);
+  file(
+    "tests/integration/reader.test.ts",
+    'import { read } from "../../plugins/reader/src/read.ts";',
+  );
   for (const name of ["tar", "@isaacs/fs-minipass", "chownr", "minipass", "minizlib", "yallist"])
     file(`${TAR_STORE}/${name}/index.js`);
   symlinkSync(join(root, TAR_STORE, "tar"), join(root, "node_modules/tar"), "dir");
@@ -44,6 +60,7 @@ function fixture(plugins) {
     JSON.stringify({ packages: Object.keys(plugins).map((id) => ({ id, version: "0.1.0" })) }),
   );
   file("plugins/code-intelligence/node_modules/typescript/lib/typescript.js");
+  file("plugins/code-intelligence/node_modules/web-tree-sitter/web-tree-sitter.js");
   for (const id of ["notifications", "plan", "subagents"])
     file(`plugins/${id}/sypi-${id}-0.1.0.tgz`, "archive");
   return { root, file };
@@ -60,6 +77,8 @@ function run(root, ...args) {
 void test("records canonical tar dependencies and installed plugins only", () => {
   const { root } = fixture({
     notifications: { sdk: true, dist: true },
+    reader: { sdk: true, dist: true },
+    goal: { sdk: true, dist: true },
     stats: { sdk: false, dist: false },
   });
   try {
@@ -77,6 +96,19 @@ void test("records canonical tar dependencies and installed plugins only", () =>
       ),
     );
     assert.ok(!ids.some((id) => id.startsWith(join(root, "plugins/stats/node_modules"))));
+    assert.ok(ids.includes(join(root, "node_modules/smol-toml/dist/index.js")));
+    assert.ok(
+      ids.includes(
+        join(root, "plugins/code-intelligence/node_modules/web-tree-sitter/web-tree-sitter.js"),
+      ),
+    );
+    const sdkOf = (id) => join(root, `plugins/${id}/node_modules/sypi/dist/packages`);
+    assert.ok(ids.includes(join(sdkOf("reader"), "protocol/src/rpc-envelope.js")));
+    // goal has no selected test, so only its child-process files are pinned.
+    assert.ok(!ids.some((id) => id.startsWith(sdkOf("goal"))));
+    assert.ok(ids.includes(join(root, "plugins/goal/dist/main.js")));
+    assert.ok(ids.includes(join(root, "plugins/goal/node_modules/sypi/package.json")));
+    assert.ok(ids.includes(join(root, ".cache/catalog/sypi-goal-0.1.0.tgz")));
     assert.ok(ids.includes(join(root, ".cache/catalog/sypi-stats-0.1.0.tgz")));
 
     const npmOnly = run(root);
