@@ -1,6 +1,30 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, inkOf } from "../lib/expect.mjs";
-import { sleep } from "../lib/session.mjs";
+import { DEFAULT_REPLY } from "../lib/fixture.mjs";
+import { processesOf, sleep } from "../lib/session.mjs";
 import { seedHistory } from "./kit.js";
+
+/** Count of fake-model replies on screen. */
+const replies = async (app) => (await app.text()).split(DEFAULT_REPLY).length - 1;
+const turn = async (app, words) => {
+  const before = await replies(app);
+  await app.type(words);
+  await app.press("Enter");
+  await app.waitFor(words);
+  await app.waitFor(async () => (await replies(app)) > before, { timeoutMs: 30000 });
+};
+/** The @ popup lists the window's own folder: its file, and never the other folder's. */
+const listsOwn = async (app, own, other) => {
+  await app.type("@only");
+  await app.waitFor(`@only-in-${own}.txt`);
+  await app.expectStable();
+  expect(!(await app.text()).includes(`only-in-${other}.txt`), `${own} lists ${other}'s file`);
+  await app.press("Escape");
+  await app.waitGone(`@only-in-${own}.txt`);
+  await app.press("Ctrl+U");
+  await app.waitGone("@only");
+};
 
 export default [
   {
@@ -122,6 +146,50 @@ export default [
         await second.waitFor("from two");
         await first.type("from one");
         await first.waitFor("from one");
+      });
+    },
+  },
+  {
+    id: "launch.two-folders",
+    area: "launch",
+    title:
+      "Windows in two folders share one runtime: each lists its own folder's files and both answer turns",
+    timeoutMs: 120000,
+    async run(t) {
+      const folder = (name) => {
+        const dir = join(t.fixture.root, name);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `only-in-${name}.txt`), "x\n");
+        return dir;
+      };
+      const [a, b] = [folder("A"), folder("B")];
+      const first = t.launch({ workspace: a });
+      await first.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await turn(first, "turn in A");
+      const runtimes = async () =>
+        (await processesOf(t.fixture.root, 0)).filter(({ command }) =>
+          command.includes("/packages/runtime/src/main.js"),
+        );
+      const before = (await runtimes()).map(({ pid }) => pid);
+      const second = t.launch({ workspace: b });
+      await t.step("the window in B reaches the composer", () =>
+        second.waitFor("Message SyPi", { timeoutMs: 40000 }),
+      );
+      await t.step("B lists B's files and A still lists A's", async () => {
+        await listsOwn(second, "B", "A");
+        await listsOwn(first, "A", "B");
+      });
+      await t.step("both windows answer a turn", async () => {
+        await turn(second, "turn in B");
+        await turn(first, "again in A");
+      });
+      await t.step("B attached to A's runtime instead of starting or replacing one", async () => {
+        const after = (await runtimes()).map(({ pid }) => pid);
+        expect(before.length === 1, `runtimes serving A: ${before.join(",") || "none"}`);
+        expect(
+          JSON.stringify(after) === JSON.stringify(before),
+          `runtime processes changed: ${before.join(",")} -> ${after.join(",")}`,
+        );
       });
     },
   },

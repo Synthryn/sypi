@@ -134,7 +134,15 @@ export async function createFixture(
   }
 
   /** Launches the built client in a PTY on this home. */
-  fixture.launch = ({ cols = 150, rows = 44, args = [], env = {}, cellsOnly = true } = {}) => {
+  /** `workspace`: the folder the window opens in (default the fixture's own); every window shares the one home. */
+  fixture.launch = ({
+    cols = 150,
+    rows = 44,
+    args = [],
+    env = {},
+    cellsOnly = true,
+    workspace = fixture.workspace,
+  } = {}) => {
     // Test-id channel (see inspect.mjs): one file per launch, tailed by the session.
     const inspectFile = join(root, `inspect-${sessions.length + 1}.jsonl`);
     const session = createSession({
@@ -148,12 +156,12 @@ export async function createFixture(
         "--state-directory",
         fixture.state,
         "--workspace",
-        fixture.workspace,
+        workspace,
         ...args,
       ],
       cols,
       rows,
-      cwd: fixture.workspace,
+      cwd: workspace,
       cellsOnly,
       marker: root,
       env: {
