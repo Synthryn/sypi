@@ -316,9 +316,8 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       if (shown.length === 0) userText.delete(assistantDisplayKey(scope));
       else userText.set(assistantDisplayKey(scope), shown.slice(0, MAX_HISTORY_TEXT));
       // A saved turn shows its closing reply as its own row; a running one has none yet.
-      const saved = ctx.views
-        .loadSessionView(scope.identity)
-        .some((view) => view.submissionId === scope.submissionId);
+      const saved =
+        ctx.views.readSessionView(scope.identity, scope.clientId, scope.submissionId) !== undefined;
       const results = await roundEntries(scope, saved);
       if (isCurrent(scope, generation)) toolResults.set(assistantDisplayKey(scope), results);
     } catch {
@@ -565,16 +564,19 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             content: item.content,
           })),
         ...(() => {
+          // One load per build: the loop below has no await, so reloading per entry saw nothing newer.
+          const scopes = new Map(
+            visibleTranscriptEntries(
+              session.profile.id,
+              viewStore.loadSessionView(session.identity),
+              new Set(session.projection.submissions.map((item) => item.submissionId)),
+              startupRecovery.get(session.identity.sessionId),
+            ).map(({ scope }) => [scope.submissionId, scope]),
+          );
           const conversation = [...snapshot.transcript, ...runningEntries(session)].flatMap(
             (entry) => {
               if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
-              const submissionId = entry.id.slice("assistant-".length);
-              const scope = visibleTranscriptEntries(
-                session.profile.id,
-                viewStore.loadSessionView(session.identity),
-                new Set(session.projection.submissions.map((item) => item.submissionId)),
-                startupRecovery.get(session.identity.sessionId),
-              ).find((item) => item.scope.submissionId === submissionId)?.scope;
+              const scope = scopes.get(entry.id.slice("assistant-".length));
               return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
             },
           );
