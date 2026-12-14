@@ -5,7 +5,13 @@ import {
   packageKey,
   channelOf,
   type PluginRuntimeContext,
+  type HostEntry,
+  type HostFolder,
+  hostKey,
+  hostKeyFolder,
+  hostKeyPackage,
 } from "./runtime-context.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
 import { realpathSync } from "node:fs";
 import { createAuthority, effectCapabilities } from "./runtime-authority.ts";
@@ -13,7 +19,7 @@ import { PluginGenerationRegistry } from "./generations.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { randomUUID } from "node:crypto";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
-import { PluginCommandDispatcher } from "./dispatch.ts";
+import { PluginCommandDispatcher, type HostScope } from "./dispatch.ts";
 import { PluginPresentationBackend } from "./dispatch-presentation.ts";
 import { PluginEventPublisher } from "./hooks.ts";
 import type { ProcessPluginHost } from "./process-host.ts";
@@ -35,12 +41,19 @@ import { reapStaleSessions, sessionRegistryDirectory } from "../commands/session
 /** Starts only user-approved staged entries; no optional package imports or ambient environment. */
 export function createPluginRuntime(input: PluginRuntimeInput) {
   const store = new InstallReceiptStore(input);
-  const workspaceId = realpathSync(input.workspaceDirectory);
-  const {
-    authority,
-    granted,
-    close: closeAuthority,
-  } = createAuthority(input.stateDirectory, workspaceId);
+  const launch: HostFolder = {
+    identity: realpathSync(input.workspaceDirectory),
+    root: input.workspaceDirectory,
+  };
+  const folders = (): readonly HostFolder[] => {
+    const extra = new Map<string, HostFolder>();
+    for (const folder of input.folders?.() ?? []) extra.set(folder.identity, folder);
+    extra.delete(launch.identity);
+    return [launch, ...extra.values()];
+  };
+  const hostFolders = (manifest: Pick<PluginManifest, "channels">) =>
+    manifest.channels ? [launch] : folders();
+  const { authority, granted, close: closeAuthority } = createAuthority(input.stateDirectory);
   const generations = new PluginGenerationRegistry();
   let closing: Promise<void> | undefined;
   const registry = new ContributionRegistry(randomUUID(), portableContributionMode);
@@ -48,7 +61,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     presentation.retire(),
   );
   const events = new PluginEventPublisher();
-  const hosts = new Map<string, { host: ProcessPluginHost; instance: PluginHostInstance }>();
+  const hosts = new Map<string, HostEntry>();
   const sampleResources = createResourceSampler();
   const endedHosts = new WeakSet<ProcessPluginHost>();
   const crashes = new Map<string, number[]>();
@@ -67,10 +80,13 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   const { migrationPath, migrationRefusal } = migrationBoundaries(input.stateDirectory);
   const retirementFailures = new Map<string, { instance: PluginHostInstance; failure: string }>();
   const removing = new Map<string, GraphRevision["packages"][number]>();
-  const enabled = (instance: PluginHostInstance) =>
+  const enabled = (
+    instance: PluginHostInstance,
+    folderIdentity = (hosts.get(instance.instanceId)?.folder ?? launch).identity,
+  ) =>
     !disabled.has(packageKey(instance.package.origin, instance.package.id)) &&
     input
-      .profiles()
+      .profiles(folderIdentity)
       .some(
         (profile) =>
           profile.profileId === instance.profileId &&
@@ -81,8 +97,8 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
               item.enabled,
           ),
       );
-  const admitting = (instance: PluginHostInstance) =>
-    enabled(instance) && !quiescing.has(instance.instanceId);
+  const admitting = (instance: PluginHostInstance, folderIdentity?: string) =>
+    enabled(instance, folderIdentity) && !quiescing.has(instance.instanceId);
   const activate = () =>
     input.activate(
       store
@@ -119,7 +135,9 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   /** The live instance a channel frame concerns, only while it is enabled and holds the `channel` grant. */
   const channelHost = (channel: ChannelInstance) => {
     const target = hosts.get(channel.instanceId);
-    return target && admitting(target.instance) && granted(target.instance, "channel")
+    return target &&
+      admitting(target.instance, target.folder.identity) &&
+      granted(target.instance, "channel", target.folder.identity)
       ? target
       : undefined;
   };
@@ -186,7 +204,9 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   const ctx: PluginRuntimeContext = {
     input,
     store,
-    workspaceId,
+    launch,
+    folders,
+    hostFolders,
     generations,
     registry,
     dispatcher,
@@ -254,43 +274,61 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
       if (!automatic) crashHalts.clear();
       const graph = store.currentGraphRevisionForAdmission();
       if (!graph.packages.length) return;
-      const profiles = input.profiles();
       const selected = [...hosts.values()].filter(({ instance }) => generations.selects(instance));
       const expected = graph.packages.flatMap(({ review }) =>
         review.manifest.entry.kind !== "process" ||
-        disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id)) ||
-        (automatic &&
-          !restarting.has(
-            packageKey(review.manifest.identity.origin, review.manifest.identity.id),
-          ) &&
-          crashHalts.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id)))
+        disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
           ? []
-          : profiles.flatMap((profile) =>
-              (input.hosted?.(profile.profileId) ?? true) &&
-              !migrationRefusal(
-                review.manifest.identity.origin,
-                review.manifest.identity.id,
-                review.manifest.state.schema,
-                profile.profileId,
-              ) &&
-              profile.packages.some(
-                (item) =>
-                  item.origin === review.manifest.identity.origin &&
-                  item.packageId === review.manifest.identity.id &&
-                  item.enabled,
-              )
-                ? [{ profileId: profile.profileId, digest: review.sha256 }]
-                : [],
+          : hostFolders(review.manifest).flatMap((folder) =>
+              input.profiles(folder.identity).flatMap((profile) =>
+                !(
+                  automatic &&
+                  !restarting.has(
+                    packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                  ) &&
+                  crashHalts.has(
+                    hostKey(
+                      folder.identity,
+                      review.manifest.identity.origin,
+                      review.manifest.identity.id,
+                      profile.profileId,
+                    ),
+                  )
+                ) &&
+                (input.hosted?.(folder.identity, profile.profileId) ?? true) &&
+                !migrationRefusal(
+                  review.manifest.identity.origin,
+                  review.manifest.identity.id,
+                  review.manifest.state.schema,
+                  profile.profileId,
+                ) &&
+                profile.packages.some(
+                  (item) =>
+                    item.origin === review.manifest.identity.origin &&
+                    item.packageId === review.manifest.identity.id &&
+                    item.enabled,
+                )
+                  ? [
+                      {
+                        folder: folder.identity,
+                        profileId: profile.profileId,
+                        digest: review.sha256,
+                      },
+                    ]
+                  : [],
+              ),
             ),
       );
       const bindingsUnchanged =
         selected.length === expected.length &&
         selected.every(
-          ({ host: selectedHost, instance }) =>
+          ({ host: selectedHost, instance, folder }) =>
             !endedHosts.has(selectedHost) &&
             expected.some(
               (item) =>
-                item.profileId === instance.profileId && item.digest === instance.package.digest,
+                item.folder === folder.identity &&
+                item.profileId === instance.profileId &&
+                item.digest === instance.package.digest,
             ),
         );
       // Explicit refresh still replaces concurrent writers when no bindings changed.
@@ -328,14 +366,46 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
       }
       await settleDrainedRetirements();
     },
+    /** The live hosts a folder runs; a channel package's host belongs to the launch folder. */
+    hostsOf(workspaceIdentity: string): readonly HostEntry[] {
+      return [...hosts.values()].filter(({ folder }) => folder.identity === workspaceIdentity);
+    },
+    /**
+     * Stops a folder's hosts and forgets its crash state. A host something keeps in use (a hold, a
+     * retained loop, an open panel) stays up, exactly as when idle.
+     */
+    async releaseFolder(workspaceIdentity: string): Promise<void> {
+      const targets = api
+        .hostsOf(workspaceIdentity)
+        .filter(
+          ({ host: candidate, instance }) =>
+            candidate.holds().length === 0 &&
+            !dispatcher.retainsLoop(instance.instanceId) &&
+            !(input.holdsHost?.(instance.instanceId) ?? false),
+        );
+      for (const { instance } of targets) events.withdrawConnection(instance.instanceId);
+      await Promise.all(
+        targets.map(async ({ host: stopping, instance }) => {
+          await dispatcher.settleLoops(instance.instanceId, false);
+          await events.settleConnection(instance.instanceId);
+          await stopping.shutdown("drained");
+          hosts.delete(instance.instanceId);
+          dispatcher.unbind(instance.instanceId);
+          removal.unbind(instance.instanceId);
+        }),
+      );
+      for (const map of [crashHalts, crashes])
+        for (const key of map.keys()) if (hostKeyFolder(key) === workspaceIdentity) map.delete(key);
+      for (const key of crashed) if (hostKeyFolder(key) === workspaceIdentity) crashed.delete(key);
+    },
     /** Retries one halted or failed package; its reason stays until the restart succeeds. */
     async restart(origin: string, id: string) {
       const key = packageKey(origin, id);
       restarting.add(key);
       try {
         await api.refresh({ retainUnchangedHosts: true, automatic: true });
-        crashHalts.delete(key);
-        crashes.delete(key);
+        for (const map of [crashHalts, crashes])
+          for (const hostId of map.keys()) if (hostKeyPackage(hostId) === key) map.delete(hostId);
       } finally {
         restarting.delete(key);
       }
@@ -370,7 +440,9 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
       });
     },
     declaredSecret,
-    permissions(profileId: string): readonly EffectCapability[] {
+    permissions(scope: HostScope): readonly EffectCapability[] {
+      const { profileId } = scope;
+      const folderIdentity = scope.workspaceIdentity ?? launch.identity;
       const graph = generations.current().graph;
       return effectCapabilities.filter((capability) =>
         graph.packages.some(
@@ -381,13 +453,14 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
             (review.manifest.permissionMode === "inherit-profile" ||
               review.manifest.requestedCapabilities.includes(capability)) &&
             [...hosts.values()].some(
-              ({ instance }) =>
+              ({ instance, folder }) =>
+                (review.manifest.channels !== undefined || folder.identity === folderIdentity) &&
                 instance.profileId === profileId &&
                 instance.package.digest === review.sha256 &&
                 (review.manifest.permissionMode === "inherit-profile" ||
-                  granted(instance, capability)) &&
+                  granted(instance, capability, folder.identity)) &&
                 (input
-                  .profiles()
+                  .profiles(folderIdentity)
                   .find((profile) => profile.profileId === profileId)
                   ?.permissions?.includes(capability) ??
                   true),
@@ -397,12 +470,14 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     },
     /** Whether this running package was granted `capability` in this profile, by its own manifest and the person's consent. */
     holds(
-      profileId: string,
+      scope: HostScope,
       pkg: { readonly origin: string; readonly id: string },
       capability: EffectCapability,
     ): boolean {
+      const { profileId } = scope;
+      const folderIdentity = scope.workspaceIdentity ?? launch.identity;
       if (disabled.has(packageKey(pkg.origin, pkg.id))) return false;
-      const profile = input.profiles().find((item) => item.profileId === profileId);
+      const profile = input.profiles(folderIdentity).find((item) => item.profileId === profileId);
       if (profile?.permissions?.includes(capability) === false) return false;
       return generations
         .current()
@@ -412,10 +487,11 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
             review.manifest.identity.id === pkg.id &&
             review.manifest.requestedCapabilities.includes(capability) &&
             [...hosts.values()].some(
-              ({ instance }) =>
+              ({ instance, folder }) =>
+                (review.manifest.channels !== undefined || folder.identity === folderIdentity) &&
                 instance.profileId === profileId &&
                 instance.package.digest === review.sha256 &&
-                granted(instance, capability),
+                granted(instance, capability, folder.identity),
             ),
         );
     },

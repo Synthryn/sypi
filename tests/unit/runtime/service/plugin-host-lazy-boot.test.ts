@@ -101,7 +101,7 @@ async function afterFirstBoot(
             },
             run: async (dispatcher, profileId) => {
               const found = dispatcher
-                .discover(profileId)
+                .discover({ profileId: profileId })
                 .find(({ descriptor }) => descriptor.kind === "command");
               if (!found) throw new Error("command missing");
               const configRevision =
@@ -147,7 +147,9 @@ it(
       const next = await reboot();
       expect(launched()).toEqual([]);
       for (const profileId of PROFILES) {
-        const kinds = next.dispatcher.discover(profileId).map(({ descriptor }) => descriptor.kind);
+        const kinds = next.dispatcher
+          .discover({ profileId: profileId })
+          .map(({ descriptor }) => descriptor.kind);
         expect(kinds).toEqual(expect.arrayContaining(["command", "view", "observer"]));
       }
     });
@@ -257,7 +259,7 @@ it(
         const saved: unknown = JSON.parse(readFileSync(record(profileId), "utf8"));
         expect(saved).toMatchObject({ version: 1, descriptors: expect.any(Array) });
       }
-      expect(next.dispatcher.discover("third").length).toBeGreaterThan(0);
+      expect(next.dispatcher.discover({ profileId: "third" }).length).toBeGreaterThan(0);
     });
   },
   LONG.timeout,

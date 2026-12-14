@@ -17,7 +17,7 @@ import type { PluginChildBackend } from "./child-service.ts";
 import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { GenerationLease, PluginGenerationRegistry } from "./generations.ts";
 import type { GrantEnforcement } from "../service/grants.ts";
-import { DispatchState } from "./dispatch-state.ts";
+import { DispatchState, servesScope } from "./dispatch-state.ts";
 import type { PluginConsentTarget } from "./dispatch-effects.ts";
 import type { ToolDeadlinePolicy } from "./tool-deadlines.ts";
 import { invokeCommand } from "./dispatch-command.ts";
@@ -34,16 +34,25 @@ export interface CommandOwner {
     readonly sessionId: string;
   };
   readonly profileId: string;
+  /** The folder the run belongs to; absent is the launch folder. */
+  readonly workspaceIdentity?: string;
   readonly configRevision: string;
   readonly submissionId: string;
   readonly clientId: string;
   readonly admittedConfig: PluginHostJson;
   readonly permissionCeiling: readonly EffectCapability[];
 }
+/** Which host a call addresses: a profile in a folder (absent is the launch folder). */
+export interface HostScope {
+  readonly profileId: string;
+  readonly workspaceIdentity?: string;
+}
 export interface BoundHost {
   readonly host: ProcessPluginHost;
   readonly instance: PluginHostInstance;
   eligible(record: ContributionRecord): boolean;
+  /** Whether the host serves a folder (absent is the launch folder); a host without it serves all. */
+  serves?(workspaceIdentity: string | undefined): boolean;
 }
 export interface CommandDispatch {
   readonly operationId: string;
@@ -101,7 +110,7 @@ export class PluginCommandDispatcher {
   }
   retainCustomizationRun(
     runId: string,
-    profileId: string,
+    scope: HostScope,
     references: readonly { registrationId: string; revision: string }[],
     cancelQueued?: () => Promise<void>,
     parentRunId?: string,
@@ -115,12 +124,12 @@ export class PluginCommandDispatcher {
           .filter((record) =>
             admissionLease.generation.bindings.some(
               ({ instance }) =>
-                instance.profileId === profileId &&
+                instance.profileId === scope.profileId &&
                 this.registry.ownedBy(record.registrationId, instance.instanceId),
             ),
           )
           .map((record) => ({ ...record, state: "eligible" as const }))
-      : state.contributionsForRun(profileId, parentRunId ?? runId);
+      : state.contributionsForRun(scope, parentRunId ?? runId);
     const selected = available.filter(
       (record) =>
         ["loop", "provider", "tool", "transforming-hook", "controller"].includes(
@@ -135,7 +144,8 @@ export class PluginCommandDispatcher {
     const retained = selected.map((record) => {
       const binding = [...state.hosts.values()].find(
         (candidate) =>
-          candidate.instance.profileId === profileId &&
+          candidate.instance.profileId === scope.profileId &&
+          servesScope(candidate, scope) &&
           this.registry.ownedBy(record.registrationId, candidate.instance.instanceId),
       );
       if (!binding) throw new EffectRefusal("not-authorized");
@@ -215,12 +225,12 @@ export class PluginCommandDispatcher {
   setToolDeadlines(policy: ToolDeadlinePolicy): void {
     this.#state.toolDeadlines = policy;
   }
-  discover(profileId: string) {
-    return this.#state.discover(profileId);
+  discover(scope: HostScope) {
+    return this.#state.discover(scope);
   }
-  /** Contribution ids of the tools the active packages offer to this profile. */
-  toolNames(profileId: string): readonly string[] {
-    return this.discover(profileId).flatMap((record) =>
+  /** Contribution ids of the tools the active packages offer to this profile in this folder. */
+  toolNames(scope: HostScope): readonly string[] {
+    return this.discover(scope).flatMap((record) =>
       record.descriptor.kind === "tool" ? [record.descriptor.contributionId] : [],
     );
   }
@@ -232,11 +242,11 @@ export class PluginCommandDispatcher {
   unbind(instanceId: string): void {
     this.#state.hosts.delete(instanceId);
   }
-  contributionsForRun(profileId: string, runId: string, graphRevision?: string) {
-    return this.#state.contributionsForRun(profileId, runId, graphRevision);
+  contributionsForRun(scope: HostScope, runId: string, graphRevision?: string) {
+    return this.#state.contributionsForRun(scope, runId, graphRevision);
   }
-  toolRecord(profileId: string, runId: string, reference: ContributionReference) {
-    return this.#state.toolRecord(profileId, runId, reference);
+  toolRecord(scope: HostScope, runId: string, reference: ContributionReference) {
+    return this.#state.toolRecord(scope, runId, reference);
   }
   invoke(
     reference: ContributionReference,

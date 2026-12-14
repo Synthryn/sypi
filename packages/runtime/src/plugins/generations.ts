@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import type { HostFolder } from "./runtime-context.ts";
 import { randomUUID } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
 import { PluginRefusal } from "./refusal.ts";
@@ -74,6 +75,8 @@ export interface GenerationBinding {
   readonly instance: PluginHostInstance;
   readonly handlers: readonly PluginHostHandler[];
   readonly config: PluginHostJson;
+  /** The folder this host serves; absent is the launch folder. */
+  readonly folder?: HostFolder;
 }
 export interface PluginGeneration {
   readonly graph: GraphRevision;

@@ -235,7 +235,7 @@ it("optional declarations stay absent until explicit host registration and disap
     });
     expect(registry.revision).toBe(revision);
     expect(registry.discover()).toEqual([]);
-    expect(dispatcher.discover("profile")).toEqual([]);
+    expect(dispatcher.discover({ profileId: "profile" })).toEqual([]);
     expect(generations.current().graph.packages).toEqual([]);
     expect(store.loadProfile("profile")).toEqual(configuration);
     await freshRequest();
@@ -321,11 +321,13 @@ it("optional declarations stay absent until explicit host registration and disap
     await host.ready;
     await host.invoke("barrier", scope, handler, "barrier");
     dispatcher.bind({ host, instance, eligible: () => true });
-    expect(dispatcher.discover("profile").map(({ descriptor }) => descriptor)).toEqual([command]);
+    expect(
+      dispatcher.discover({ profileId: "profile" }).map(({ descriptor }) => descriptor),
+    ).toEqual([command]);
     await host.shutdown("drained");
     dispatcher.unbind(instance.instanceId);
     expect(registry.discover()).toEqual([]);
-    expect(dispatcher.discover("profile")).toEqual([]);
+    expect(dispatcher.discover({ profileId: "profile" })).toEqual([]);
     await freshRequest();
   } finally {
     await host?.shutdown("failed");

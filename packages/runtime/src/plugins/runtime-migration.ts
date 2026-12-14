@@ -42,7 +42,7 @@ export async function migratePackages(
   graph: GraphRevision,
   resources: ActivationResources,
 ) {
-  const { input, generations, disabled, workspaceId, authority, migrationPath } = ctx;
+  const { input, generations, disabled, launch, authority, migrationPath } = ctx;
   if (ctx.state.migrationCleanupFailure) throw ctx.state.migrationCleanupFailure;
   const current = generations.current();
   generations.prepare(graph, []);
@@ -92,7 +92,7 @@ export async function migratePackages(
                         matchesGrant(
                           grant,
                           profile.profileId,
-                          workspaceId,
+                          launch.identity,
                           selector(
                             manifest.identity.origin,
                             manifest.identity.id,

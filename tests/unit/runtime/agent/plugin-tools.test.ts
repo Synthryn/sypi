@@ -76,7 +76,7 @@ it.each(["responses", "messages", "generate-content", "bedrock", "chat"] as cons
       journal,
       generations: fixture.generations,
       captureCustomization: (snapshot) =>
-        resolvePluginCustomization(snapshot.profile, dispatcher.discover("profile")),
+        resolvePluginCustomization(snapshot.profile, dispatcher.discover({ profileId: "profile" })),
     });
     const submit = createClientSubmitHandler({
       runtime,

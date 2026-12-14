@@ -64,7 +64,7 @@ export function selectPluginTools(input: {
   )
     throw new TypeError("duplicate selected plugin tool");
   const records = input.dispatcher
-    .contributionsForRun(input.owner.profileId, input.scope.runId, input.scope.generation)
+    .contributionsForRun(input.owner, input.scope.runId, input.scope.generation)
     .filter(
       (record) =>
         record.descriptor.kind === "tool" &&
@@ -98,7 +98,7 @@ export function selectPluginTools(input: {
         },
       });
       const current = () =>
-        input.dispatcher.toolRecord(input.owner.profileId, input.scope.runId, {
+        input.dispatcher.toolRecord(input.owner, input.scope.runId, {
           registrationId: binding.registrationId,
           expectedRevision: binding.registrationRevision,
         }) !== undefined;

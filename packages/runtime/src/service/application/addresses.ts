@@ -117,7 +117,7 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
     const writes = new Map<string, ContributionRecord>();
     const lists = new Map<string, ContributionRecord>();
     const records = route.dispatcher
-      .discover(profileId)
+      .discover({ profileId })
       .toSorted((a, b) => a.key.packageId.localeCompare(b.key.packageId));
     for (const record of records) {
       const { descriptor } = record;
@@ -254,7 +254,7 @@ export function packageHelpTools(ctx: RuntimeContext, profileId: string) {
   const route = ctx.options.pluginRoute;
   if (route === undefined) return [];
   const tools = route.dispatcher
-    .discover(profileId)
+    .discover({ profileId })
     .flatMap((record) =>
       record.descriptor.kind === "tool" &&
       !ADDRESS_CONTRIBUTION_IDS.includes(record.descriptor.contributionId)

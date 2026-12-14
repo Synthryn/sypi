@@ -19,7 +19,7 @@ export function installQueuedPlugins(ctx: RuntimeContext): void {
     let releaseOriginals: (() => void) | undefined;
     const releaseRetainedCustomization = route?.dispatcher.retainCustomizationRun(
       admitted.execution.runId,
-      admitted.execution.profileId,
+      { profileId: admitted.execution.profileId },
       admitted.customization?.bindings ?? [],
       () =>
         ctx.serializeQueue(async () => {

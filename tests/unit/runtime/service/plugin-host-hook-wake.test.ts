@@ -85,7 +85,7 @@ async function withParkedHooks(
         if (!host) throw new Error("no host for the profile");
         const records = () =>
           runtime.dispatcher
-            .discover("profile")
+            .discover({ profileId: "profile" })
             .filter(({ descriptor }) => descriptor.kind === "transforming-hook");
         const reference = (id: string) => {
           const record = records().find(({ descriptor }) => descriptor.contributionId === id);
@@ -372,13 +372,13 @@ it("a kept wake that comes due while its package is parked wakes it and runs the
     const held: string[] = [];
     const problems: string[] = [];
     const views: WakeViews = {
-      records: () => dispatcher.discover("profile"),
+      records: () => dispatcher.discover({ profileId: "profile" }),
       deliveries: () => [],
       subscribe: () => () => undefined,
       profileId: () => "profile",
       run(_packageId, _name, _text, expected) {
         const record = dispatcher
-          .discover(expected.profileId)
+          .discover({ profileId: expected.profileId })
           .find(({ descriptor }) => descriptor.kind === "command");
         if (!record) throw new Error("command missing");
         const done = dispatcher.invoke(

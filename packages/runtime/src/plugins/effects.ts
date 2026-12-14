@@ -173,7 +173,7 @@ type EffectSettlementSink = (owner: EffectOccurrenceInput, outcome: Execute["res
 export class PluginEffectLedger {
   private readonly occurrences = new Map<string, Occurrence>();
   /** The tool names of the active packages in a profile; set by the runtime that owns the registry. */
-  installedTools: ((profileId: string) => readonly string[]) | undefined;
+  installedTools: ((instance: PluginHostInstance) => readonly string[]) | undefined;
   /** True while network use is switched off; a network request is then refused before any approval is asked. */
   offline: (() => boolean) | undefined;
   private readonly authority: EffectAuthority;
@@ -236,7 +236,7 @@ export class PluginEffectLedger {
         input.instance.package.id,
       ),
       ...(params.includeInstalledTools
-        ? { installedTools: this.installedTools?.(input.instance.profileId) ?? [] }
+        ? { installedTools: this.installedTools?.(input.instance) ?? [] }
         : {}),
     };
   }

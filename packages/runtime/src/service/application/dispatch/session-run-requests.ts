@@ -216,7 +216,7 @@ export async function handleSessionRunRequest(
                 );
               const customization = resolvePluginCustomization(
                 profile,
-                options.pluginRoute?.dispatcher.discover(current.profile.id) ?? [],
+                options.pluginRoute?.dispatcher.discover({ profileId: current.profile.id }) ?? [],
               );
               if (customization.provider && !providerBindingFor(profile, providers))
                 throw new TypeError("selected provider binding is unavailable");

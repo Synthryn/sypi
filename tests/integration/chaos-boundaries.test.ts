@@ -225,7 +225,7 @@ it("failed install staging leaves the old generation active, callable and durabl
     }) => {
       const invoke = async (submissionId: string) => {
         const record = runtime.dispatcher
-          .discover("profile")
+          .discover({ profileId: "profile" })
           .find(({ descriptor }) => descriptor.kind === "command");
         if (!record) throw new Error("installed command missing");
         expect(

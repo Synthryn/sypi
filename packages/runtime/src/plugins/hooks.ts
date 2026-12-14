@@ -19,6 +19,8 @@ export interface CommittedPluginEvent {
   readonly event: PluginObserverInput;
   readonly origin: PluginObservationOrigin;
   readonly admittedConfig?: PluginHostJson;
+  /** The folder the event came from; absent is the launch folder. */
+  readonly workspaceIdentity?: string;
 }
 export interface ObserverConnection {
   readonly instance: PluginHostInstance;
@@ -123,6 +125,7 @@ export class PluginEventPublisher {
     string,
     { instance: PluginHostInstance; config: PluginHostJson }
   >();
+  private readonly serving = new Map<string, (workspaceIdentity: string | undefined) => boolean>();
   private readonly transitions = new Set<(value: CommittedPluginEvent) => void>();
   private draining = false;
   get hasConsumers(): boolean {
@@ -134,6 +137,10 @@ export class PluginEventPublisher {
       ({ record: { descriptor } }) =>
         descriptor.kind === "observer" && descriptor.includeText === true,
     );
+  }
+  /** Limits an instance's events to the folders its host serves; unlimited until told. */
+  serve(instanceId: string, serves: (workspaceIdentity: string | undefined) => boolean): void {
+    this.serving.set(instanceId, serves);
   }
   listen(listener: (value: CommittedPluginEvent) => void): () => void {
     this.transitions.add(listener);
@@ -152,7 +159,10 @@ export class PluginEventPublisher {
     if (!owner || (transition === "activated" && this.activated.has(key))) return;
     const captured = owner.instance;
     if (transition === "activated") this.activated.set(key, owner);
-    else this.activated.delete(key);
+    else {
+      this.activated.delete(key);
+      this.serving.delete(instance.instanceId);
+    }
     this.publish({
       admittedConfig: owner.config,
       origin: {
@@ -388,6 +398,7 @@ export class PluginEventPublisher {
   private scoped(subscription: Subscription, value: CommittedPluginEvent): boolean {
     const { instance } = subscription.connection;
     if (value.origin.profileId !== instance.profileId) return false;
+    if (!(this.serving.get(instance.instanceId)?.(value.workspaceIdentity) ?? true)) return false;
     const context = value.event.context;
     if (context.kind === "operation") {
       const scope = context.scope;

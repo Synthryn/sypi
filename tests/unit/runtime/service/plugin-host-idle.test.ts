@@ -30,7 +30,7 @@ const useCommand = async (runtime: Context["runtime"], submissionId: string) => 
 
 function discovered(runtime: Context["runtime"]) {
   return runtime.dispatcher
-    .discover("profile")
+    .discover({ profileId: "profile" })
     .filter((record) => record.descriptor.kind === "command");
 }
 

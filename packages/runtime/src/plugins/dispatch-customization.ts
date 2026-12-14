@@ -1,4 +1,4 @@
-import type { DispatchState } from "./dispatch-state.ts";
+import { servesScope, type DispatchState } from "./dispatch-state.ts";
 import type { CommandOwner } from "./dispatch.ts";
 import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
@@ -60,6 +60,7 @@ export async function invokeCustomization(
     [...d.hosts.values()].find(
       (candidate) =>
         candidate.instance.profileId === owner.profileId &&
+        servesScope(candidate, owner) &&
         candidate.instance.runtimeId === owner.identity.runtimeId &&
         d.registry.ownedBy(record.registrationId, candidate.instance.instanceId) &&
         (candidate.eligible(record) ||

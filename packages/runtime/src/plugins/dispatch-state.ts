@@ -9,8 +9,11 @@ import { type ToolDeadlinePolicy, DEFAULT_TOOL_DEADLINES } from "./tool-deadline
 import { PluginTurnBackend } from "./turn-service.ts";
 import { NestedToolBackend } from "./nested-tools.ts";
 import { PluginChildBackend } from "./child-service.ts";
-import type { BoundHost, CommandOwner } from "./dispatch.ts";
 import { performance } from "node:perf_hooks";
+import type { BoundHost, CommandOwner, HostScope } from "./dispatch.ts";
+
+export const servesScope = (binding: BoundHost, scope: { workspaceIdentity?: string }) =>
+  binding.serves?.(scope.workspaceIdentity) ?? true;
 
 /**
  * The dispatcher's mutable bookkeeping. The dispatcher alone holds it; the extracted invoke
@@ -107,7 +110,7 @@ export class DispatchState {
     );
   }
 
-  discover(profileId: string) {
+  discover(scope: HostScope) {
     let selected: PluginGeneration;
     try {
       selected = this.generations.current();
@@ -130,7 +133,8 @@ export class DispatchState {
           ) &&
           [...this.hosts.values()].some(
             (binding) =>
-              binding.instance.profileId === profileId &&
+              binding.instance.profileId === scope.profileId &&
+              servesScope(binding, scope) &&
               this.registry.ownedBy(record.registrationId, binding.instance.instanceId) &&
               binding.instance.package.digest === record.package.digest &&
               this.generations.declares(binding.instance, record.descriptor) &&
@@ -140,18 +144,19 @@ export class DispatchState {
       .map((record) => ({ ...record, state: "eligible" as const }));
   }
 
-  contributionsForRun(profileId: string, runId: string, graphRevision?: string) {
+  contributionsForRun(scope: HostScope, runId: string, graphRevision?: string) {
     const retained = this.admittedCustomizations.get(runId);
     return retained
       ? retained
           .filter(
             ({ record, binding }) =>
-              binding.instance.profileId === profileId &&
+              binding.instance.profileId === scope.profileId &&
+              servesScope(binding, scope) &&
               this.generations.declares(binding.instance, record.descriptor) &&
               binding.eligible(record),
           )
           .map(({ record }) => record)
-      : this.discover(profileId).filter((record) => {
+      : this.discover(scope).filter((record) => {
           if (graphRevision === undefined) return true;
           for (const { instance } of this.hosts.values())
             if (
@@ -163,12 +168,13 @@ export class DispatchState {
         });
   }
 
-  toolRecord(profileId: string, runId: string, reference: ContributionReference) {
+  toolRecord(scope: HostScope, runId: string, reference: ContributionReference) {
     const retained = this.admittedCustomizations
       .get(runId)
       ?.find(
         ({ record, binding }) =>
-          binding.instance.profileId === profileId &&
+          binding.instance.profileId === scope.profileId &&
+          servesScope(binding, scope) &&
           record.registrationId === reference.registrationId &&
           record.revision === reference.expectedRevision &&
           this.generations.declares(binding.instance, record.descriptor) &&
@@ -176,7 +182,7 @@ export class DispatchState {
       );
     return (
       retained?.record ??
-      this.discover(profileId).find(
+      this.discover(scope).find(
         (record) =>
           record.registrationId === reference.registrationId &&
           record.revision === reference.expectedRevision,

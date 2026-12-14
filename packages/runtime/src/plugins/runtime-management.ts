@@ -1,4 +1,4 @@
-import { type PluginRuntimeContext, packageKey } from "./runtime-context.ts";
+import { type PluginRuntimeContext, packageKey, hostKeyPackage } from "./runtime-context.ts";
 import type { createHostSupervisor } from "./runtime-hosts.ts";
 import type { createRetirement } from "./runtime-retirement.ts";
 import {
@@ -39,13 +39,13 @@ export function createPluginManagement(
     await ctx.state.recovering;
   };
   const { retainedWriterPackages } = ctx;
-  const { workspaceId, activate, attachRunning, migrationPath, migrationRefusal } = ctx;
+  const { launch, folders, activate, attachRunning, migrationPath, migrationRefusal } = ctx;
   const { ready, replacesWriters } = supervisor;
   const { discard, retireObsolete, settleDrainedRetirements } = retirement;
   const host: PluginManagementHost = {
     activeCommands() {
       return input.profiles().flatMap(({ profileId }) =>
-        dispatcher.discover(profileId).flatMap(({ key, descriptor }) =>
+        dispatcher.discover({ profileId }).flatMap(({ key, descriptor }) =>
           descriptor.kind === "command"
             ? [
                 {
@@ -73,7 +73,7 @@ export function createPluginManagement(
             approvalId: randomUUID(),
             consentId: receipt,
             profileId,
-            workspaceId,
+            workspaceId: launch.identity,
             incarnation: snapshot.incarnation,
             expectedEpoch: snapshot.epoch,
             userOrigin: user,
@@ -81,7 +81,7 @@ export function createPluginManagement(
             configRevision: profile.configRevision,
             operationDigest: review.sha256,
             riskRevision: review.sha256,
-            scope: { kind: "workspace", workspaceId },
+            scope: { kind: "workspace", workspaceId: launch.identity },
             selector: selector(
               review.manifest.identity.origin,
               review.manifest.identity.id,
@@ -284,7 +284,9 @@ export function createPluginManagement(
           .map(({ failure }) => failure),
       ];
       if (failures.length) return { state: "failed", remaining: failures };
-      const halted = crashHalts.get(packageKey(origin, id));
+      const halted = [...crashHalts].find(
+        ([hostId]) => hostKeyPackage(hostId) === packageKey(origin, id),
+      )?.[1];
       if (halted && !disabled.has(packageKey(origin, id)))
         return { state: "failed", remaining: [halted] };
       if (disabled.has(packageKey(origin, id))) return { state: "disabled", remaining: [] };
@@ -296,15 +298,17 @@ export function createPluginManagement(
       );
       if (
         !selected.length &&
-        !input
-          .profiles()
-          .some(
-            (profile) =>
-              (input.hosted?.(profile.profileId) ?? true) &&
-              profile.packages.some(
-                (item) => item.origin === origin && item.packageId === id && item.enabled,
-              ),
-          )
+        !folders().some((folder) =>
+          input
+            .profiles(folder.identity)
+            .some(
+              (profile) =>
+                (input.hosted?.(folder.identity, profile.profileId) ?? true) &&
+                profile.packages.some(
+                  (item) => item.origin === origin && item.packageId === id && item.enabled,
+                ),
+            ),
+        )
       )
         return { state: "disabled", remaining: [] };
       if (!selected.length && store.isDeclarative(origin, id))

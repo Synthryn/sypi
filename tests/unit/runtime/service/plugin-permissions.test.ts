@@ -320,7 +320,7 @@ it.each([false, true])(
         const review = await management.review("user", artifactPath, sha256);
         await management.approve("user", review.reviewId, "profile");
         const record = runtime.dispatcher
-          .discover("profile")
+          .discover({ profileId: "profile" })
           .find(({ descriptor }) => descriptor.kind === "command");
         if (!record) throw new Error("command missing");
         let serial = 0;
@@ -335,7 +335,7 @@ it.each([false, true])(
               submissionId: `consent-${++serial}`,
               clientId: "user",
               admittedConfig: {},
-              permissionCeiling: runtime.permissions("profile"),
+              permissionCeiling: runtime.permissions({ profileId: "profile" }),
             },
           ).completed;
         await invoke({});
@@ -446,7 +446,7 @@ it.each([false, true])(
         }
         expect((await journal.grants.read("profile")).grants).toEqual(grantsBefore);
         originalProfile.permissions = [];
-        expect(runtime.permissions("profile")).toEqual([]);
+        expect(runtime.permissions({ profileId: "profile" })).toEqual([]);
       },
       inheritProfile,
       false,
@@ -460,7 +460,7 @@ it("declared effects require current grants for the original profile and ceiling
     await management.approve("user", review.reviewId, "profile");
     const invoke = async (profileId: string, submissionId: string) => {
       const record = runtime.dispatcher
-        .discover(profileId)
+        .discover({ profileId: profileId })
         .find(({ descriptor }) => descriptor.kind === "command");
       if (!record) throw new Error("command missing");
       return runtime.dispatcher.invoke(
@@ -525,7 +525,7 @@ it("admitted effects fence an original profile epoch while matching grants remai
     const review = await management.review("user", artifactPath, sha256);
     await management.approve("user", review.reviewId, "profile");
     const record = runtime.dispatcher
-      .discover("profile")
+      .discover({ profileId: "profile" })
       .find(({ descriptor }) => descriptor.kind === "command");
     if (!record) throw new Error("command missing");
     let serial = 0;
@@ -890,7 +890,7 @@ it("profile refresh retains pending parent tools and child bindings while retiri
       const review = await management.review("user", artifactPath, sha256);
       await management.approve("user", review.reviewId, "profile");
       const record = runtime.dispatcher
-        .discover("profile")
+        .discover({ profileId: "profile" })
         .find((item) => item.descriptor.kind === "tool");
       if (!record || record.descriptor.kind !== "tool") throw new Error("tool missing");
       const reference = { registrationId: record.registrationId, revision: record.revision };
@@ -911,9 +911,11 @@ it("profile refresh retains pending parent tools and child bindings while retiri
         runId: "parent",
         operationId: "parent",
       };
-      const releaseParent = runtime.dispatcher.retainCustomizationRun("parent", "profile", [
-        reference,
-      ]);
+      const releaseParent = runtime.dispatcher.retainCustomizationRun(
+        "parent",
+        { profileId: "profile" },
+        [reference],
+      );
       let releaseChild: (() => void) | undefined;
       let release!: () => void;
       let entered!: () => void;
@@ -987,7 +989,7 @@ it("profile refresh retains pending parent tools and child bindings while retiri
         expect(tool.authorizeInvocation()).toBe(true);
         releaseChild = runtime.dispatcher.retainCustomizationRun(
           "child",
-          "profile",
+          { profileId: "profile" },
           [reference],
           undefined,
           "parent",
@@ -1401,7 +1403,7 @@ it.each(["drain", "cancel"] as const)(
         const initial = await peer.reviewPlugin(artifactPath, sha256);
         await peer.approvePlugin(initial.reviewId);
         const record = runtime.dispatcher
-          .discover("profile")
+          .discover({ profileId: "profile" })
           .find(({ descriptor }) => descriptor.kind === "command");
         if (!record) throw new Error("command missing");
         const started = vi.spyOn(ProcessPluginHost.prototype, "invoke");

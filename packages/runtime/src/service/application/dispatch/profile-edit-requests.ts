@@ -525,7 +525,7 @@ export async function handleProfileEditRequest(
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
         executionOrder: resolvePluginExecutionOrder(
           requested,
-          options.pluginRoute?.dispatcher.discover(profileId) ?? [],
+          options.pluginRoute?.dispatcher.discover({ profileId }) ?? [],
         ),
       });
     }

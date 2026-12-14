@@ -73,7 +73,7 @@ export const selector = (
 const revocationEpoch = (snapshot: AuthoritySnapshot) => snapshot.epoch - snapshot.grants.length;
 
 /** Reads a profile's persisted grants from the journal; the read-only handle opens on first use. */
-export function createAuthority(stateDirectory: string, workspaceId: string) {
+export function createAuthority(stateDirectory: string) {
   let authorityDatabase: DatabaseSync | undefined;
   const authority = (profileId: string): AuthoritySnapshot => {
     authorityDatabase ??= new DatabaseSync(join(stateDirectory, "journal.sqlite"), {
@@ -89,13 +89,14 @@ export function createAuthority(stateDirectory: string, workspaceId: string) {
   const granted = (
     instance: PluginHostInstance,
     capability: string,
+    folderIdentity: string,
     snapshot = authority(instance.profileId),
   ) =>
     snapshot.grants.some((grant) =>
       matchesGrant(
         grant,
         instance.profileId,
-        workspaceId,
+        folderIdentity,
         selector(instance.package.origin, instance.package.id, instance.package.digest, capability),
       ),
     );
@@ -111,6 +112,7 @@ export function createAuthority(stateDirectory: string, workspaceId: string) {
 /** The effect ledger every package host shares, built on first use. */
 export function effectLedger(ctx: PluginRuntimeContext) {
   const { input, generations, dispatcher, presentation, destinations, scrubber, jobs, hosts } = ctx;
+  const { launch } = ctx;
   const { authority, granted, enabled, declaredSecret } = ctx;
   return (ctx.state.effects ??= createPluginEffectLedger({
     ...input,
@@ -132,7 +134,12 @@ export function effectLedger(ctx: PluginRuntimeContext) {
     turns: dispatcher.turns,
     nested: dispatcher.nested,
     children: dispatcher.children,
-    installedTools: (profileId) => dispatcher.toolNames(profileId),
+    installedTools: (instance) =>
+      dispatcher.toolNames({
+        profileId: instance.profileId,
+        workspaceIdentity: (hosts.get(instance.instanceId)?.folder ?? launch).identity,
+      }),
+    workspaceRoot: (instanceId) => hosts.get(instanceId)?.folder.root,
     presentation,
     destinations,
     ...(input.offline ? { offline: input.offline } : {}),
@@ -171,9 +178,12 @@ export function effectLedger(ctx: PluginRuntimeContext) {
                   const destination = destinations.resolve(id, revision);
                   return `${destination.url} (${destination.method}, ${destination.urlPrefix ? "URL-prefix consent" : "exact URL"})`;
                 },
-                (shown) =>
+                (shown, { occurrence }) =>
                   shown.kind === "workspace.write"
-                    ? describeWrite(input.workspaceDirectory, shown)
+                    ? describeWrite(
+                        (hosts.get(occurrence.instance.instanceId)?.folder ?? launch).root,
+                        shown,
+                      )
                     : shown.kind === "url.open"
                       ? `Open ${shown.url} in your browser`
                       : shown.kind === "session.handoff"
@@ -191,8 +201,9 @@ export function effectLedger(ctx: PluginRuntimeContext) {
           throw new EffectRefusal("not-authorized");
         const snapshot = authority(occurrence.instance.profileId);
         const capability = effect.kind === "state.compare-exchange" ? "state.write" : effect.kind;
+        const folder = hosts.get(occurrence.instance.instanceId)?.folder ?? launch;
         const profile = input
-          .profiles()
+          .profiles(folder.identity)
           .find((item) => item.profileId === occurrence.instance.profileId);
         return {
           epoch:
@@ -201,7 +212,7 @@ export function effectLedger(ctx: PluginRuntimeContext) {
               : snapshot.epoch,
           allowed:
             dispatcher.allowsEffects(occurrence) &&
-            (enabled(occurrence.instance) ||
+            (enabled(occurrence.instance, folder.identity) ||
               dispatcher.retainsLoop(occurrence.instance.instanceId)) &&
             hosts.has(occurrence.instance.instanceId) &&
             profile !== undefined &&
@@ -210,7 +221,7 @@ export function effectLedger(ctx: PluginRuntimeContext) {
               profile.permissions === undefined ||
               profile.permissions.includes(capability)) &&
             (occurrence.permissionMode === "inherit-profile" ||
-              granted(occurrence.instance, capability, snapshot)),
+              granted(occurrence.instance, capability, folder.identity, snapshot)),
         };
       },
     },

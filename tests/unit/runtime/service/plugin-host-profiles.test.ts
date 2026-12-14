@@ -20,13 +20,16 @@ import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src
 const commands = (
   runtime: {
     dispatcher: {
-      discover(
-        profile: string,
-      ): readonly { descriptor: { kind: string }; registrationId: string; revision: string }[];
+      discover(scope: {
+        profileId: string;
+      }): readonly { descriptor: { kind: string }; registrationId: string; revision: string }[];
     };
   },
   id: string,
-) => runtime.dispatcher.discover(id).filter(({ descriptor }) => descriptor.kind === "command");
+) =>
+  runtime.dispatcher
+    .discover({ profileId: id })
+    .filter(({ descriptor }) => descriptor.kind === "command");
 
 it("only the hosted profile runs plugin hosts; moving the selection moves them", async () => {
   await managedFixture(async ({ management, runtime, hosting, artifactPath, sha256 }) => {

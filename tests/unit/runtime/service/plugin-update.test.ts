@@ -71,7 +71,7 @@ it.each([
         await expect(management.approve("user", old.reviewId, "profile")).rejects.toThrow(
           "Data was migrated and not rolled back",
         );
-        expect(runtime.dispatcher.discover("profile")).toEqual([]);
+        expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
         // Recover from the persisted schema, not the stale selected graph's schema.
         const compatible = replacement(
           "managed",
@@ -100,7 +100,7 @@ it.each([
         expect(readFileSync(data, "utf8")).toBe(
           schema === 3 ? "migrated: migrated: old" : "migrated: old",
         );
-        expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
+        expect(runtime.dispatcher.discover({ profileId: "profile" })).not.toEqual([]);
       },
     );
   },
@@ -163,7 +163,7 @@ it("explicit purge clears a migration fence only after uninstall and data cleanu
       await expect(management.approve("user", old.reviewId, "profile")).rejects.toThrow(
         "Data was migrated and not rolled back",
       );
-      expect(runtime.dispatcher.discover("profile")).toEqual([]);
+      expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
       const compatible = replacement("managed", { schema: 2, concurrentGenerationWrites: true });
       const recovery = await management.review("user", compatible.artifactPath, compatible.sha256);
       await management.approve("user", recovery.reviewId, "profile");
@@ -203,7 +203,7 @@ it("explicit purge clears a migration fence only after uninstall and data cleanu
       const fresh = await management.review("user", artifactPath, sha256);
       await management.approve("user", fresh.reviewId, "profile");
       expect(existsSync(data)).toBe(false);
-      expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
+      expect(runtime.dispatcher.discover({ profileId: "profile" })).not.toEqual([]);
     },
   );
 });
@@ -244,7 +244,7 @@ it("purge deletes migrated executable data for an inadmissible profile before ol
       // A vanished credential binding removes admission, not the durable profile identity.
       inadmissibleProfiles.add("profile");
       await runtime.refresh();
-      expect(runtime.dispatcher.discover("profile")).toEqual([]);
+      expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
       expect(await management.remove("fixture", "managed", "cancel", true, true)).toEqual({
         status: "removed",
         remaining: [],
@@ -254,7 +254,7 @@ it("purge deletes migrated executable data for an inadmissible profile before ol
       inadmissibleProfiles.delete("profile");
       const fresh = await management.review("user", artifactPath, sha256);
       await management.approve("user", fresh.reviewId, "profile");
-      expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
+      expect(runtime.dispatcher.discover({ profileId: "profile" })).not.toEqual([]);
       expect(existsSync(data)).toBe(false);
     },
   );
@@ -320,7 +320,9 @@ it("a fenced unchanged package does not block another package's schema migration
       expect(readFileSync(data("managed"), "utf8")).toBe("migrated: fenced data");
       expect(readFileSync(data("unrelated"), "utf8")).toBe("migrated: unrelated data");
       expect([
-        ...new Set(runtime.dispatcher.discover("profile").map(({ key }) => key.packageId)),
+        ...new Set(
+          runtime.dispatcher.discover({ profileId: "profile" }).map(({ key }) => key.packageId),
+        ),
       ]).toEqual(["unrelated"]);
       expect(
         management
@@ -373,8 +375,8 @@ it("ordinary saves retain non-concurrent migrated hosts with an excluded enabled
         await runtime.refresh();
         expect(quiesce).not.toHaveBeenCalled();
         expect(runtime.generations.current().bindings).toEqual(selected);
-        expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
-        expect(runtime.dispatcher.discover("other")).toEqual([]);
+        expect(runtime.dispatcher.discover({ profileId: "profile" })).not.toEqual([]);
+        expect(runtime.dispatcher.discover({ profileId: "other" })).toEqual([]);
       } finally {
         quiesce.mockRestore();
       }
@@ -395,7 +397,7 @@ it("unrelated enablement retains a non-concurrent executable and its lifetime wr
       await management.approve("user", review.reviewId, profile.profileId);
       const original = runtime.generations.current().bindings[0]?.instance;
       const record = runtime.dispatcher
-        .discover("profile")
+        .discover({ profileId: "profile" })
         .find(({ descriptor }) => descriptor.kind === "command");
       if (!original || !record) throw new Error("original host missing");
       expect(runtime.generations.drainStatus(original.generation).leases).toEqual(
@@ -418,12 +420,12 @@ it("unrelated enablement retains a non-concurrent executable and its lifetime wr
       expect(started).toHaveBeenCalledTimes(2);
       expect(
         runtime.dispatcher
-          .discover("profile")
+          .discover({ profileId: "profile" })
           .filter(({ descriptor }) => descriptor.kind === "command"),
       ).toHaveLength(1);
       expect(
         runtime.dispatcher
-          .discover("other")
+          .discover({ profileId: "other" })
           .filter(({ descriptor }) => descriptor.kind === "command"),
       ).toHaveLength(1);
       const result = await runtime.dispatcher.invoke(
@@ -610,7 +612,7 @@ it.each(["archive", "readiness"] as const)(
             state: "active",
             update: { state: "refused" },
           });
-          expect(runtime.dispatcher.discover("profile")).toEqual(
+          expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual(
             expect.arrayContaining([
               expect.objectContaining({ descriptor: expect.objectContaining({ kind: "command" }) }),
             ]),
@@ -733,7 +735,7 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
         await vi.waitFor(() =>
           expect(management.list().packages[0]?.update?.state).toBe("draining"),
         );
-        expect(runtime.dispatcher.discover("profile")).toEqual([]);
+        expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
         let settled = false;
         const settling = management
           .settleUpdate("fixture", "managed", "cancel", "user", "profile")
@@ -903,7 +905,7 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
             state: "refused",
             reason: expect.stringContaining("Data was migrated and not rolled back"),
           });
-          expect(runtime.dispatcher.discover("profile")).toEqual([]);
+          expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
           receipt.mockRestore();
           cleanup.mockRestore();
           startup.mockRestore();
@@ -915,7 +917,7 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
           expect(refreshFailure?.includes("Data was migrated and not rolled back")).toBe(
             failure === "refusal cleanup" ? true : undefined,
           );
-          expect(runtime.dispatcher.discover("profile")).toEqual([]);
+          expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
           expect(management.list().packages[0]?.remaining.join(" ")).toContain(
             "Previous-version hosts remain stopped",
           );
@@ -970,7 +972,7 @@ it.each([
           const oldGeneration = management.list().generation;
           const oldHost = hosts[0];
           const record = runtime.dispatcher
-            .discover("profile")
+            .discover({ profileId: "profile" })
             .find(({ descriptor }) => descriptor.kind === "command");
           if (!oldHost || !record) throw new Error("old command missing");
           const migrationDirectories: string[] = [];
@@ -1124,7 +1126,7 @@ it.each([
             output: { result: { status: "completed", effects: "known" } },
           });
           const readRecord = runtime.dispatcher
-            .discover("profile")
+            .discover({ profileId: "profile" })
             .find(({ descriptor }) => descriptor.kind === "command");
           if (!readRecord) throw new Error("selected command missing");
           const read = await runtime.dispatcher.invoke(
@@ -1164,7 +1166,7 @@ it("same-digest reapproval cannot cancel work admitted afterward", async () => {
       await management.approve("user", review.reviewId, "profile");
     }
     const record = runtime.dispatcher
-      .discover("profile")
+      .discover({ profileId: "profile" })
       .find(({ descriptor }) => descriptor.kind === "command");
     if (!record) throw new Error("command missing");
     const barrier = new EventEmitter();
@@ -1226,7 +1228,7 @@ it("failed old executable restart preserves unrelated hosts and frozen contracts
         .current()
         .bindings.find(({ instance }) => instance.package.id === "memory");
       const command = runtime.dispatcher
-        .discover("profile")
+        .discover({ profileId: "profile" })
         .find(({ key, descriptor }) => key.packageId === "memory" && descriptor.kind === "command");
       if (!healthy || !command) throw new Error("unrelated command missing");
       const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
@@ -1240,7 +1242,7 @@ it("failed old executable restart preserves unrelated hosts and frozen contracts
           "restart refused",
         );
         expect(shutdown).toHaveBeenCalledTimes(1);
-        expect(runtime.dispatcher.discover("profile")).toContainEqual(command);
+        expect(runtime.dispatcher.discover({ profileId: "profile" })).toContainEqual(command);
         expect(
           await runtime.dispatcher.invoke(
             { registrationId: command.registrationId, expectedRevision: command.revision },

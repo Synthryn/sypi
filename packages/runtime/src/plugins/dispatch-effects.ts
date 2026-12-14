@@ -4,6 +4,7 @@ import type { GrantSelector } from "../permissions/grants.ts";
 import type {
   PluginHostJson,
   PluginHostEffectSpec,
+  PluginHostInstance,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import {
   type EffectAuthority,
@@ -78,7 +79,10 @@ export function pluginConsentPreparation(
   ) => Promise<boolean>,
   networkDestination?: (id: string, revision: string) => string,
   /** The text the approval dock shows for an effect, when it is more than the effect itself. */
-  describe?: (effect: PluginHostEffectSpec | ToolConsentEffect) => string | undefined,
+  describe?: (
+    effect: PluginHostEffectSpec | ToolConsentEffect,
+    context: EffectBackendContext,
+  ) => string | undefined,
 ): (
   effect: PluginHostEffectSpec | ToolConsentEffect,
   context: EffectBackendContext,
@@ -175,7 +179,7 @@ export function pluginConsentPreparation(
           occurrenceId: context.occurrenceId,
           actionId: context.actionId,
           actionRevision: context.actionRevision,
-          operation: describe?.(effect) ?? JSON.stringify(effect),
+          operation: describe?.(effect, context) ?? JSON.stringify(effect),
           selector,
         },
       };
@@ -237,7 +241,9 @@ export async function createPluginEffectLedger(input: {
   readonly nested?: NestedToolBackend;
   readonly children?: PluginChildBackend;
   readonly generations?: PluginGenerationRegistry;
-  readonly installedTools?: (profileId: string) => readonly string[];
+  readonly installedTools?: (instance: PluginHostInstance) => readonly string[];
+  /** The folder root a host works in; absent or unknown is `workspaceDirectory`. */
+  readonly workspaceRoot?: (instanceId: string) => string | undefined;
   /** What the application offers packages beyond their own state: jobs, the editor, secrets. */
   readonly host?: {
     readonly services: PluginHostServices;
@@ -261,6 +267,21 @@ export async function createPluginEffectLedger(input: {
   };
   // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
   const { NetworkRequestBackend } = await import("./backends/network.ts");
+  // One backend per folder root, picked by the host asking; state stays per profile, not per folder.
+  const perFolder = (make: (root: string) => EffectBackend): EffectBackend => {
+    const made = new Map<string, EffectBackend>();
+    const backendFor = (context: EffectBackendContext) => {
+      const root =
+        input.workspaceRoot?.(context.occurrence.instance.instanceId) ?? input.workspaceDirectory;
+      let backend = made.get(root);
+      if (!backend) made.set(root, (backend = make(root)));
+      return backend;
+    };
+    return {
+      capMs: make(input.workspaceDirectory).capMs,
+      prepare: (effect, context) => backendFor(context).prepare(effect, context),
+    };
+  };
   const state = new PrivateEffectState(
     input.stateDirectory,
     input.workspaceDirectory,
@@ -273,22 +294,25 @@ export async function createPluginEffectLedger(input: {
       "state.read": state,
       "state.compare-exchange": state,
       "desktop.submit": scrubbed(createDesktopBackend()),
-      "workspace.open": createOpenBackend(input.workspaceDirectory, input.host?.services ?? {}),
+      "workspace.open": perFolder((root) => createOpenBackend(root, input.host?.services ?? {})),
       "url.open": createUrlOpenBackend(input.host?.services ?? {}),
       "session.handoff": createSessionHandoffBackend(input.host?.services ?? {}),
       "dialog.ask": createDialogBackend(input.host?.services ?? {}),
-      "workspace.write": createWriteBackend(input.workspaceDirectory),
+      "workspace.write": perFolder(createWriteBackend),
       ...(input.host?.jobs ? { "job.register": createJobBackend(input.host.jobs) } : {}),
       ...(input.host?.services.secrets
         ? { "secret.read": createSecretBackend(input.host.services.secrets, input.host.secrets) }
         : {}),
       "network.request": refusedOffline(
-        new NetworkRequestBackend(
-          input.destinations,
-          input.credentials,
-          undefined,
-          input.workspaceDirectory,
-          input.host?.responseBytes,
+        perFolder(
+          (root) =>
+            new NetworkRequestBackend(
+              input.destinations,
+              input.credentials,
+              undefined,
+              root,
+              input.host?.responseBytes,
+            ),
         ),
         input.offline,
       ),

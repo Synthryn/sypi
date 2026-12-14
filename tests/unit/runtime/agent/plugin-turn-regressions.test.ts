@@ -140,7 +140,10 @@ async function fixture(loop: boolean, compact = false) {
       isRevokedNow: () => false,
     },
     captureCustomization: (snapshot) =>
-      resolvePluginCustomization(snapshot.profile, plugin.dispatcher.discover("profile")),
+      resolvePluginCustomization(
+        snapshot.profile,
+        plugin.dispatcher.discover({ profileId: "profile" }),
+      ),
   });
   const submit = createClientSubmitHandler({
     runtime,

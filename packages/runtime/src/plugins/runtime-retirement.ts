@@ -96,10 +96,10 @@ export function createRetirement(ctx: PluginRuntimeContext) {
    */
   const retireIdleWriters = async (graph: GraphRevision) => {
     const idle = [...hosts.values()].filter(
-      ({ host, instance }) =>
+      ({ host, instance, folder }) =>
         !endedHosts.has(host) &&
         generations.selects(instance) &&
-        input.hosted?.(instance.profileId) === false &&
+        input.hosted?.(folder.identity, instance.profileId) === false &&
         graph.packages.find(({ review }) => review.sha256 === instance.package.digest)?.review
           .manifest.state.concurrentGenerationWrites === false,
     );

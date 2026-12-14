@@ -85,7 +85,7 @@ async function withParkedObserver(
             }),
           observed: async () => {
             const record = runtime.dispatcher
-              .discover("profile")
+              .discover({ profileId: "profile" })
               .find(({ descriptor }) => descriptor.kind === "command");
             if (!record) throw new Error("command missing");
             const result = await runtime.dispatcher.invoke(

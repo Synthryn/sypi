@@ -463,7 +463,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             request: (target, context) => ctx.requestPluginConsent(target, context),
           },
           purgeProfiles: () => ctx.profileCatalog.listProfiles().map(({ id }) => id),
-          hosted: (profileId) =>
+          hosted: (_folderIdentity, profileId) =>
             // Startup migration asks before the seed session is restored; it will show the startup profile.
             (Object.hasOwn(ctx, "seed")
               ? [...ctx.shownSessions()].some((shown) => shown.profile.id === profileId)
@@ -517,9 +517,10 @@ export function installPluginHosting(ctx: RuntimeContext): void {
                   [...ctx.sessions.values()].some(
                     (current) => current.identity.sessionId === identity.sessionId,
                   ),
-                permissions: (profile) => managedPlugins.permissions(profile.profileId),
+                permissions: (profile) =>
+                  managedPlugins.permissions({ profileId: profile.profileId }),
                 holds: (profileId, pkg, capability) =>
-                  managedPlugins.holds(profileId, pkg, capability),
+                  managedPlugins.holds({ profileId }, pkg, capability),
               },
             };
             managedPlugins.dispatcher.bindToolConsent(

@@ -1,4 +1,4 @@
-import type { DispatchState } from "./dispatch-state.ts";
+import { servesScope, type DispatchState } from "./dispatch-state.ts";
 import type { CommandOwner, CommandDispatch } from "./dispatch.ts";
 import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
@@ -51,6 +51,7 @@ export function invokeCommand(
     (binding) =>
       d.generations.selects(binding.instance, generation) &&
       binding.instance.profileId === owner.profileId &&
+      servesScope(binding, owner) &&
       binding.instance.runtimeId === owner.identity.runtimeId &&
       d.registry.ownedBy(record.registrationId, binding.instance.instanceId) &&
       binding.instance.package.digest === record.package.digest &&
@@ -70,9 +71,7 @@ export function invokeCommand(
           ) &&
           item.descriptor.kind === "command" &&
           item.descriptor.name === descriptor.name &&
-          d
-            .discover(owner.profileId)
-            .some((visible) => visible.registrationId === item.registrationId),
+          d.discover(owner).some((visible) => visible.registrationId === item.registrationId),
       )
   )
     throw new EffectRefusal("undeclared-contribution");

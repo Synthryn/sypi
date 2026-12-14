@@ -426,7 +426,7 @@ it.each(["refresh", "drain"] as const)(
           const review = await management.review("user", artifactPath, sha256);
           await management.approve("user", review.reviewId, "profile");
           await commandBarrier(runtime.dispatcher);
-          const records = runtime.dispatcher.discover("profile");
+          const records = runtime.dispatcher.discover({ profileId: "profile" });
           const loop = records.find(({ descriptor }) => descriptor.kind === "loop");
           const view = records.find(({ descriptor }) => descriptor.kind === "view");
           const instance = started.mock.calls
@@ -557,7 +557,7 @@ it.each(["refresh", "drain"] as const)(
           expect(runtime.generations.current().graph.revision).not.toBe(instance.generation);
           expect(
             runtime.dispatcher
-              .discover("profile")
+              .discover({ profileId: "profile" })
               .some((record) => record.registrationId === view.registrationId),
           ).toBe(false);
           expect(runtime.contributions.presentation.snapshot()).toHaveLength(1);
@@ -611,9 +611,11 @@ it("disable withdraws commands views and observers before acknowledgement", asyn
     const review = await management.review("user", artifactPath, sha256);
     await management.approve("user", review.reviewId, "profile");
     await commandBarrier(runtime.dispatcher);
-    expect(runtime.dispatcher.discover("profile").map(({ descriptor }) => descriptor.kind)).toEqual(
-      ["observer", "command", "view"],
-    );
+    expect(
+      runtime.dispatcher
+        .discover({ profileId: "profile" })
+        .map(({ descriptor }) => descriptor.kind),
+    ).toEqual(["observer", "command", "view"]);
     expect(runtime.events.hasConsumers).toBe(true);
     const installed = management.list();
     runtime.events.publish({
@@ -643,7 +645,7 @@ it("disable withdraws commands views and observers before acknowledgement", asyn
     });
     await vi.waitFor(() => expect(runtime.contributions.presentation.snapshot()).toHaveLength(1));
     const acknowledgement = management.setEnabled("fixture", "managed", "project", false);
-    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
     expect(runtime.dispatcher.registry.discover()).toEqual([]);
     expect(runtime.contributions.presentation.snapshot()).toEqual([]);
     expect(runtime.events.hasConsumers).toBe(false);
@@ -951,7 +953,7 @@ it("production lifecycle observations deliver activation and deactivation with t
         );
         await Promise.all(observations.mock.results.map(({ value }) => value));
         const command = runtime.dispatcher
-          .discover("profile")
+          .discover({ profileId: "profile" })
           .find(({ descriptor }) => descriptor.kind === "command");
         if (!command) throw new Error("command missing");
         const result = await runtime.dispatcher.invoke(

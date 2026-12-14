@@ -51,13 +51,17 @@ export interface PluginRuntimeInput {
     /** The reviewed manifest: its tools and suggested child roles are offered once enabled. */
     manifest: PluginManifest,
   ): void;
-  profiles(): readonly PluginRuntimeProfile[];
+  /** The profiles as one folder sees them; absent is the launch folder. */
+  profiles(workspaceIdentity?: string): readonly PluginRuntimeProfile[];
+  /** Folders besides the launch folder that run packages; the launch folder is always included. */
+  folders?(): readonly HostFolder[];
   /**
-   * Whether a profile gets plugin host processes. A host is a process per package per profile,
-   * so only the profiles in use (the selected session, runs still in flight) are hosted; a
-   * profile chosen later is hosted by the refresh its selection triggers. Default: every profile.
+   * Whether a profile gets plugin host processes in a folder. A host is a process per folder per
+   * package per profile, so only the folders and profiles in use (the selected session, runs still
+   * in flight) are hosted; one chosen later is hosted by the refresh its selection triggers.
+   * Default: every profile in every folder.
    */
-  hosted?(profileId: string): boolean;
+  hosted?(folderIdentity: string, profileId: string): boolean;
   /** All durable profile identities, including profiles currently refused admission. */
   purgeProfiles(): readonly string[];
   grants?: GrantStore;
@@ -90,7 +94,31 @@ export const channelOf = (instance: PluginHostInstance): ChannelInstance => ({
   packageId: instance.package.id,
 });
 
-export type HostEntry = { host: ProcessPluginHost; instance: PluginHostInstance };
+/** A folder a package host serves: `identity` is its key, `root` the directory on disk. */
+export type HostFolder = { readonly identity: string; readonly root: string };
+export type HostEntry = {
+  host: ProcessPluginHost;
+  instance: PluginHostInstance;
+  folder: HostFolder;
+};
+
+/** One host per folder, package and profile in a generation. */
+export const hostKey = (
+  folderIdentity: string,
+  origin: string,
+  packageId: string,
+  profileId: string,
+) => JSON.stringify([folderIdentity, packageKey(origin, packageId), profileId]);
+const hostKeyParts = (key: string): [folder: string, pkg: string] => {
+  const parts: unknown = JSON.parse(key);
+  if (!Array.isArray(parts) || typeof parts[0] !== "string" || typeof parts[1] !== "string")
+    throw new Error("invalid host key");
+  return [parts[0], parts[1]];
+};
+/** The package key inside a host key. */
+export const hostKeyPackage = (key: string): string => hostKeyParts(key)[1];
+/** The folder identity inside a host key. */
+export const hostKeyFolder = (key: string): string => hostKeyParts(key)[0];
 
 /**
  * The state one plugin runtime shares across its host supervision, retirement, migration and
@@ -99,13 +127,19 @@ export type HostEntry = { host: ProcessPluginHost; instance: PluginHostInstance 
 export interface PluginRuntimeContext {
   readonly input: PluginRuntimeInput;
   readonly store: InstallReceiptStore;
-  readonly workspaceId: string;
+  /** The folder the runtime was launched in: hosts without a folder of their own live here. */
+  readonly launch: HostFolder;
+  /** Every folder that runs packages, the launch folder first. */
+  readonly folders: () => readonly HostFolder[];
+  /** The folders a package runs in: a channel package has one host, in the launch folder. */
+  readonly hostFolders: (manifest: Pick<PluginManifest, "channels">) => readonly HostFolder[];
   readonly generations: PluginGenerationRegistry;
   readonly registry: ContributionRegistry;
   readonly dispatcher: PluginCommandDispatcher;
   readonly events: PluginEventPublisher;
   readonly hosts: Map<string, HostEntry>;
   readonly endedHosts: WeakSet<ProcessPluginHost>;
+  /** Crash budget and halts are per host: keys come from `hostKey`. */
   readonly crashes: Map<string, number[]>;
   readonly crashHalts: Map<string, string>;
   /** Package key to the notice that its host started with defaults in place of damaged settings. */
@@ -142,10 +176,12 @@ export interface PluginRuntimeContext {
   readonly granted: (
     instance: PluginHostInstance,
     capability: string,
+    folderIdentity: string,
     snapshot?: AuthoritySnapshot,
   ) => boolean;
-  readonly enabled: (instance: PluginHostInstance) => boolean;
-  readonly admitting: (instance: PluginHostInstance) => boolean;
+  /** Folder defaults to the one the instance's host serves, else the launch folder. */
+  readonly enabled: (instance: PluginHostInstance, folderIdentity?: string) => boolean;
+  readonly admitting: (instance: PluginHostInstance, folderIdentity?: string) => boolean;
   readonly activate: () => void;
   readonly declaredSecret: (
     origin: string,

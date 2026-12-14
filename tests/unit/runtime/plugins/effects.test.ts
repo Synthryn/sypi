@@ -1217,7 +1217,7 @@ it("a package reads the installed tool names of its profile only when it asks", 
     {},
     () => 0,
   );
-  ledger.installedTools = (profileId) => {
+  ledger.installedTools = ({ profileId }) => {
     asked.push(profileId);
     return ["eval.run", "notebook.read"];
   };

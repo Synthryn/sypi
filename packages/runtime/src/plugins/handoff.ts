@@ -19,7 +19,7 @@ export async function handoffTool(input: {
   readonly signal: AbortSignal;
 }): Promise<string> {
   const record = input.dispatcher
-    .discover(input.owner.profileId)
+    .discover(input.owner)
     .find(
       ({ descriptor, key }) =>
         descriptor.kind === "tool" &&

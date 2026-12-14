@@ -257,7 +257,7 @@ export class AttachmentContributions {
       return fallback as T;
     };
     const records = this.dispatcher
-      .discover(entry.profileId)
+      .discover({ profileId: entry.profileId })
       .map((record) =>
         record.descriptor.kind === "view"
           ? { ...record, descriptor: portable(record.descriptor) }

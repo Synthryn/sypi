@@ -1,4 +1,11 @@
-import { type PluginRuntimeContext, packageKey, channelOf } from "./runtime-context.ts";
+import {
+  type PluginRuntimeContext,
+  type HostFolder,
+  packageKey,
+  channelOf,
+  hostKey,
+  hostKeyPackage,
+} from "./runtime-context.ts";
 import type { createRetirement } from "./runtime-retirement.ts";
 import type { ProcessPluginHost } from "./process-host.ts";
 import { REGISTRATION_DEADLINE_MS } from "./process-host-state.ts";
@@ -37,7 +44,8 @@ export function createHostSupervisor(
     ctx;
   const { retirementFailures, removing, presentation, scrubber, channels, jobs, removal } = ctx;
   const { updateDrained } = ctx;
-  const { workspaceId, granted, enabled, admitting, channelHost, migrationRefusal } = ctx;
+  const { launch, granted, enabled, admitting, channelHost, migrationRefusal } = ctx;
+  const { hostFolders } = ctx;
   const { settleDrainedRetirements, discard } = retirement;
   // `selected` is read once per pass: copying the whole generation per package made every
   // approval quadratic in the number of installed plugins.
@@ -45,6 +53,7 @@ export function createHostSupervisor(
     selected: PluginGeneration | undefined,
     digest: string,
     profileId: string,
+    folderIdentity: string,
     retainAll: boolean,
   ) => {
     if (!hosts.size || !selected) return undefined;
@@ -58,14 +67,20 @@ export function createHostSupervisor(
         instance.profileId === profileId &&
         generations.selects(instance, selected) &&
         target !== undefined &&
+        target.folder.identity === folderIdentity &&
         !endedHosts.has(target.host) &&
         !target.host.removalStatus().failure
       );
     });
   };
-  const noteExit = (host: ProcessPluginHost, instance: PluginHostInstance) => {
+  const noteExit = (host: ProcessPluginHost, instance: PluginHostInstance, folder: HostFolder) => {
     const reason = host.removalStatus().failure;
-    const key = packageKey(instance.package.origin, instance.package.id);
+    const key = hostKey(
+      folder.identity,
+      instance.package.origin,
+      instance.package.id,
+      instance.profileId,
+    );
     // A host we shut down ourselves has no failure; the rest died.
     if (ctx.state.closed || reason === undefined || crashHalts.has(key)) return;
     const now = Date.now();
@@ -89,7 +104,10 @@ export function createHostSupervisor(
       // loaded machine can fail several starts in a row, so back off to ~3 s in total.
       await new Promise((wake) => setTimeout(wake, 50 * 2 ** (attempt - 1)));
       if (ctx.state.closed) return;
-      const keys = [...crashed].filter((key) => !disabled.has(key) && !removing.has(key));
+      const keys = [...crashed].filter((key) => {
+        const pkg = hostKeyPackage(key);
+        return !disabled.has(pkg) && !removing.has(pkg);
+      });
       crashed.clear();
       if (!keys.length) return;
       try {
@@ -117,23 +135,33 @@ export function createHostSupervisor(
     const replacing =
       pkg !== undefined &&
       !disabled.has(packageKey(identity.origin, identity.id)) &&
-      input.profiles().some(
-        (profile) =>
-          !migrationRefusal(
-            identity.origin,
-            identity.id,
-            pkg.review.manifest.state.schema,
-            profile.profileId,
-          ) &&
-          (approvingProfiles.get(packageKey(identity.origin, identity.id))?.profileId ===
-            profile.profileId ||
-            // Profiles without a live session start no host, so they replace no writer.
-            ((input.hosted?.(profile.profileId) ?? true) &&
-              profile.packages.some(
-                (item) =>
-                  item.origin === identity.origin && item.packageId === identity.id && item.enabled,
-              ))) &&
-          !reusableBinding(selected, pkg.review.sha256, profile.profileId, retainAll),
+      hostFolders(pkg.review.manifest).some((folder) =>
+        input.profiles(folder.identity).some(
+          (profile) =>
+            !migrationRefusal(
+              identity.origin,
+              identity.id,
+              pkg.review.manifest.state.schema,
+              profile.profileId,
+            ) &&
+            (approvingProfiles.get(packageKey(identity.origin, identity.id))?.profileId ===
+              profile.profileId ||
+              // Profiles without a live session start no host, so they replace no writer.
+              ((input.hosted?.(folder.identity, profile.profileId) ?? true) &&
+                profile.packages.some(
+                  (item) =>
+                    item.origin === identity.origin &&
+                    item.packageId === identity.id &&
+                    item.enabled,
+                ))) &&
+            !reusableBinding(
+              selected,
+              pkg.review.sha256,
+              profile.profileId,
+              folder.identity,
+              retainAll,
+            ),
+        ),
       );
     const previous = store.activeStateDeclaration(identity.origin, identity.id);
     const state = pkg?.review.manifest.state;
@@ -225,83 +253,92 @@ export function createHostSupervisor(
               review.manifest.entry.kind === "process" &&
               !disabled.has(
                 packageKey(review.manifest.identity.origin, review.manifest.identity.id),
-              ) &&
-              // A crash restart keeps every other halted package down until someone restarts it.
-              !(
-                skipHalted &&
-                !restarting.has(
-                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
-                ) &&
-                crashHalts.has(
-                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
-                )
               ),
           )
           .flatMap(({ review }) =>
-            input
-              .profiles()
-              .filter(
-                (profile) =>
-                  (input.hosted?.(profile.profileId) ?? true) &&
-                  !migrationRefusal(
-                    review.manifest.identity.origin,
-                    review.manifest.identity.id,
-                    review.manifest.state.schema,
-                    profile.profileId,
-                  ) &&
-                  (profile.profileId ===
-                    approvingProfiles.get(
-                      packageKey(review.manifest.identity.origin, review.manifest.identity.id),
-                    )?.profileId ||
-                    profile.packages.some(
-                      (item) =>
-                        item.origin === review.manifest.identity.origin &&
-                        item.packageId === review.manifest.identity.id &&
-                        item.enabled,
-                    )),
-              )
-              .map((profile) => ({
-                instance: {
-                  runtimeId: input.runtimeId,
-                  instanceId: randomUUID(),
-                  profileId: profile.profileId,
-                  configRevision: profile.configRevision,
-                  generation: graph.revision,
-                  stateNamespace: review.manifest.identity.id,
-                  package: {
-                    origin: review.manifest.identity.origin,
-                    id: review.manifest.identity.id,
-                    digest: review.sha256,
-                    version: (() => {
-                      const parts = review.manifest.identity.version.split(".").map(Number);
-                      const major = parts[0],
-                        minor = parts[1],
-                        patch = parts[2];
-                      if (major === undefined || minor === undefined || patch === undefined)
-                        throw new Error("invalid package version");
-                      return { major, minor, patch };
-                    })(),
+            hostFolders(review.manifest).flatMap((folder) =>
+              input
+                .profiles(folder.identity)
+                .filter(
+                  (profile) =>
+                    // A crash restart keeps every other halted host down until someone restarts it.
+                    !(
+                      skipHalted &&
+                      !restarting.has(
+                        packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                      ) &&
+                      crashHalts.has(
+                        hostKey(
+                          folder.identity,
+                          review.manifest.identity.origin,
+                          review.manifest.identity.id,
+                          profile.profileId,
+                        ),
+                      )
+                    ) &&
+                    (input.hosted?.(folder.identity, profile.profileId) ?? true) &&
+                    !migrationRefusal(
+                      review.manifest.identity.origin,
+                      review.manifest.identity.id,
+                      review.manifest.state.schema,
+                      profile.profileId,
+                    ) &&
+                    (profile.profileId ===
+                      approvingProfiles.get(
+                        packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                      )?.profileId ||
+                      profile.packages.some(
+                        (item) =>
+                          item.origin === review.manifest.identity.origin &&
+                          item.packageId === review.manifest.identity.id &&
+                          item.enabled,
+                      )),
+                )
+                .map((profile) => ({
+                  instance: {
+                    runtimeId: input.runtimeId,
+                    instanceId: randomUUID(),
+                    profileId: profile.profileId,
+                    configRevision: profile.configRevision,
+                    generation: graph.revision,
+                    stateNamespace: review.manifest.identity.id,
+                    package: {
+                      origin: review.manifest.identity.origin,
+                      id: review.manifest.identity.id,
+                      digest: review.sha256,
+                      version: (() => {
+                        const parts = review.manifest.identity.version.split(".").map(Number);
+                        const major = parts[0],
+                          minor = parts[1],
+                          patch = parts[2];
+                        if (major === undefined || minor === undefined || patch === undefined)
+                          throw new Error("invalid package version");
+                        return { major, minor, patch };
+                      })(),
+                    },
                   },
-                },
-                handlers: [],
-                config: profile.config,
-              }))
-              .flatMap((binding) => {
-                const reused = reusableBinding(
-                  live,
-                  binding.instance.package.digest,
-                  binding.instance.profileId,
-                  retainAll,
-                );
-                if (reused) return [reused];
-                // A crash restart keeps running what an update is draining but starts nothing new.
-                return skipHalted &&
-                  updateDrained.has(
-                    packageKey(binding.instance.package.origin, binding.instance.package.id),
-                  )
-                  ? []
-                  : [binding];
-              }),
+                  handlers: [],
+                  config: profile.config,
+                  folder,
+                }))
+                .flatMap((binding) => {
+                  const reused = reusableBinding(
+                    live,
+                    binding.instance.package.digest,
+                    binding.instance.profileId,
+                    folder.identity,
+                    retainAll,
+                  );
+                  if (reused) return [reused];
+                  // A crash restart keeps running what an update is draining but starts nothing new.
+                  return skipHalted &&
+                    updateDrained.has(
+                      packageKey(binding.instance.package.origin, binding.instance.package.id),
+                    )
+                    ? []
+                    : [binding];
+                }),
+            ),
           );
     generations.prepare(graph, bindings, restoring);
     if (!restoring) registry.prepare(graph.revision);
@@ -309,6 +346,7 @@ export function createHostSupervisor(
     try {
       for (const binding of bindings) {
         if (hosts.has(binding.instance.instanceId)) continue;
+        const folder = binding.folder ?? launch;
         created.add(binding.instance.instanceId);
         resources.signal.throwIfAborted();
         if (
@@ -355,9 +393,9 @@ export function createHostSupervisor(
             (capability) =>
               (manifest.permissionMode === "inherit-profile" ||
                 (manifest.requestedCapabilities.includes(capability) &&
-                  granted(binding.instance, capability))) &&
+                  granted(binding.instance, capability, folder.identity))) &&
               (input
-                .profiles()
+                .profiles(folder.identity)
                 .find((profile) => profile.profileId === binding.instance.profileId)
                 ?.permissions?.includes(capability) ??
                 true),
@@ -376,7 +414,7 @@ export function createHostSupervisor(
           input.build ?? "",
           binding.instance,
           portableContributionMode,
-          workspaceId,
+          folder.identity,
         );
         const host = await resources.retainHost(
           ProcessPluginHost.start({
@@ -390,10 +428,10 @@ export function createHostSupervisor(
               ),
               SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
               SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
-              SYPI_PLUGIN_WORKSPACE: workspaceId,
+              SYPI_PLUGIN_WORKSPACE: folder.identity,
               ...hostValueEnvironment(manifest.hostValues, {
                 stateDirectory: input.stateDirectory,
-                workspaceId,
+                workspaceId: folder.identity,
                 packageId: binding.instance.package.id,
                 processEnv: process.env,
                 configuration: admittedPackageConfiguration(
@@ -446,7 +484,7 @@ export function createHostSupervisor(
             contributions: {
               registry,
               eligible: () =>
-                enabled(binding.instance) ||
+                enabled(binding.instance, folder.identity) ||
                 (generations.isPrepared(binding.instance.generation) &&
                   approvingProfiles.get(
                     packageKey(binding.instance.package.origin, binding.instance.package.id),
@@ -478,19 +516,24 @@ export function createHostSupervisor(
           }),
         );
         resources.signal.throwIfAborted();
-        hosts.set(binding.instance.instanceId, { host, instance: binding.instance });
+        hosts.set(binding.instance.instanceId, { host, instance: binding.instance, folder });
         void host.completed.then(() => {
           endedHosts.add(host);
           jobs?.closeInstance(binding.instance.instanceId);
           channels?.closeInstance(binding.instance.instanceId);
-          noteExit(host, binding.instance);
+          noteExit(host, binding.instance, folder);
           return undefined;
         });
         removal.bind({ host, instance: binding.instance });
+        // A channel package has one host, which serves every folder.
+        const serves = (identity: string | undefined) =>
+          manifest.channels !== undefined || (identity ?? launch.identity) === folder.identity;
+        events.serve(binding.instance.instanceId, serves);
         dispatcher.bind({
           host,
           instance: binding.instance,
-          eligible: () => admitting(binding.instance),
+          eligible: () => admitting(binding.instance, folder.identity),
+          serves,
         });
         let timer: NodeJS.Timeout | undefined;
         try {

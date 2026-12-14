@@ -1,4 +1,4 @@
-import type { DispatchState } from "./dispatch-state.ts";
+import { servesScope, type DispatchState } from "./dispatch-state.ts";
 import type { CommandOwner } from "./dispatch.ts";
 import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
@@ -25,7 +25,7 @@ export async function invokeTool(
   parentCallId?: string,
 ): Promise<PluginInvocationResult> {
   const owner = structuredClone(ownerInput);
-  const record = d.toolRecord(owner.profileId, runId, reference);
+  const record = d.toolRecord(owner, runId, reference);
   const consent = d.toolConsent;
   if (!record || record.descriptor.kind !== "tool" || !consent)
     throw new EffectRefusal("not-authorized");
@@ -36,6 +36,7 @@ export async function invokeTool(
   const binding = [...d.hosts.values()].find(
     (candidate) =>
       candidate.instance.profileId === owner.profileId &&
+      servesScope(candidate, owner) &&
       candidate.instance.runtimeId === owner.identity.runtimeId &&
       d.registry.ownedBy(record.registrationId, candidate.instance.instanceId) &&
       candidate.eligible(record),
@@ -68,10 +69,7 @@ export async function invokeTool(
   if (signal?.aborted) controller.abort();
   // Discovery withdrawal fences new calls; admitted work drains under its lease and live consent.
   const current = () => {
-    if (
-      controller.signal.aborted ||
-      (!dispatched && !d.toolRecord(owner.profileId, runId, reference))
-    )
+    if (controller.signal.aborted || (!dispatched && !d.toolRecord(owner, runId, reference)))
       throw new EffectRefusal("not-authorized");
   };
   const occurrence: EffectOccurrenceInput = {

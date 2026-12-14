@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { c } from "tar";
 import assert from "node:assert/strict";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
+import type { PluginHostInstance } from "../../packages/protocol/src/plugin-host-contract.ts";
+import type { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
 import {
   portableContributionMode,
   type ContributionDescriptor,
@@ -35,12 +37,19 @@ export async function managedFixture(
       dispatcher: PluginCommandDispatcher;
       events: PluginEventPublisher;
       generations: PluginGenerationRegistry;
-      permissions(profileId: string): readonly EffectCapability[];
+      permissions(scope: {
+        profileId: string;
+        workspaceIdentity?: string;
+      }): readonly EffectCapability[];
       contributions: { presentation: PluginPresentationBackend };
       close(): Promise<void>;
       refresh(options?: { retainUnchangedHosts?: boolean }): Promise<void>;
       restart(origin: string, id: string): Promise<void>;
       resources(): Promise<readonly PackageResources[]>;
+      hostsOf(
+        workspaceIdentity: string,
+      ): readonly { host: ProcessPluginHost; instance: PluginHostInstance }[];
+      releaseFolder(workspaceIdentity: string): Promise<void>;
     };
     journal: QueueJournal & { grants: GrantStore };
     consent: GrantService;
@@ -78,6 +87,7 @@ export async function managedFixture(
     idleStopMinutes?: () => number;
     holdsHost?: (instanceId: string) => boolean;
     build?: string;
+    folders?: () => readonly { identity: string; root: string }[];
   } = {},
   /** Further contributions the fixture plugin declares, with the hooks its manifest lists. */
   extra: {
@@ -286,7 +296,7 @@ export async function managedFixture(
       request: (target) => new Promise((settle) => consentRequests.push({ target, settle })),
     },
     ...runtimeOptions,
-    hosted: (profileId) => hosting.only?.has(profileId) ?? true,
+    hosted: (_folder, profileId) => hosting.only?.has(profileId) ?? true,
     profiles: () => profiles.filter(({ profileId }) => !inadmissibleProfiles.has(profileId)),
     purgeProfiles: () => profiles.map(({ profileId }) => profileId),
     ...(profileEnablement
@@ -372,7 +382,7 @@ export async function managedFixture(
 }
 export async function commandBarrier(dispatcher: PluginCommandDispatcher) {
   const record = dispatcher
-    .discover("profile")
+    .discover({ profileId: "profile" })
     .find(({ descriptor }) => descriptor.kind === "command");
   if (!record) throw new Error("command missing");
   const result = await dispatcher.invoke(

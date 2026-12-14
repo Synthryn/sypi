@@ -310,7 +310,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       const route = ctx.options.pluginRoute;
       const releaseChildTools = route?.dispatcher.retainCustomizationRun(
         admitted.execution.runId,
-        admitted.execution.profileId,
+        { profileId: admitted.execution.profileId },
         [
           ...narrowed.flatMap((tool) =>
             "plugin" in tool
@@ -503,7 +503,8 @@ function fileOwnerIn(
       resolveChildWork(snapshot.profile.sections.pluginConfiguration.values["hostChildWork"]);
       const resolved = resolvePluginCustomization(
         snapshot.profile,
-        ctx.options.pluginRoute?.dispatcher.discover(snapshot.profile.profileId) ?? [],
+        ctx.options.pluginRoute?.dispatcher.discover({ profileId: snapshot.profile.profileId }) ??
+          [],
       );
       if (resolved.provider && !providerBindingFor(snapshot.profile, ctx.providers))
         throw new TypeError("selected provider binding is unavailable; request was not admitted");

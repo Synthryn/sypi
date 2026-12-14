@@ -177,7 +177,10 @@ it.each([
         isRevokedNow: () => false,
       },
       captureCustomization: (snapshot) =>
-        resolvePluginCustomization(snapshot.profile, fixture.dispatcher.discover("profile")),
+        resolvePluginCustomization(
+          snapshot.profile,
+          fixture.dispatcher.discover({ profileId: "profile" }),
+        ),
     });
     const submit = createClientSubmitHandler({
       runtime,
@@ -369,11 +372,9 @@ it.each([
       },
     });
     try {
-      expect(fixture.dispatcher.discover("profile").map((item) => item.descriptor.kind)).toEqual([
-        "tool",
-        "loop",
-        "provider",
-      ]);
+      expect(
+        fixture.dispatcher.discover({ profileId: "profile" }).map((item) => item.descriptor.kind),
+      ).toEqual(["tool", "loop", "provider"]);
       const submission = await submit(
         encodeRpcRequest("client.session.submit", "first", {
           sequenceId: "first",
@@ -453,7 +454,7 @@ it.each([
       ]);
       expect(readFileSync(file, "utf8")).toBe("before");
       fixture.setEnabled(false);
-      expect(fixture.dispatcher.discover("profile")).toEqual([]);
+      expect(fixture.dispatcher.discover({ profileId: "profile" })).toEqual([]);
       approve();
       await running;
       expect(asks).toBe(1);
@@ -553,7 +554,7 @@ it.each([
         try {
           resolvePluginCustomization(
             profiles.resolve("client", "profile"),
-            fixture.dispatcher.discover("profile"),
+            fixture.dispatcher.discover({ profileId: "profile" }),
           );
         } catch (error) {
           message = error instanceof Error ? error.message : String(error);

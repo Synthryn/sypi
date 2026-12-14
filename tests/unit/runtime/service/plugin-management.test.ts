@@ -42,7 +42,7 @@ it("three sequential installs and repeated enable save refreshes retire drained 
           await management.approve("user", review.reviewId, profile.profileId);
           expect(
             runtime.dispatcher
-              .discover("profile")
+              .discover({ profileId: "profile" })
               .filter(({ descriptor }) => descriptor.kind === "command"),
           ).toHaveLength(profile.packages.length);
         }
@@ -107,7 +107,7 @@ it("runs every enabled plugin when a profile enables more than the former limit 
       );
       await runtime.refresh();
       const commands = runtime.dispatcher
-        .discover("profile")
+        .discover({ profileId: "profile" })
         .filter(({ descriptor }) => descriptor.kind === "command");
       expect(commands).toHaveLength(65);
       expect(new Set(commands.map((record) => record.package.id))).toEqual(new Set(packageIds));
@@ -180,12 +180,12 @@ it("an in-place update of another package voids a pending review", async () => {
 
 it("install review approval activates once and new admissions use the new generation", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
-    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
     const review = await management.review("user", artifactPath, sha256);
-    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
     await management.approve("user", review.reviewId);
     const record = runtime.dispatcher
-      .discover("profile")
+      .discover({ profileId: "profile" })
       .find(({ descriptor }) => descriptor.kind === "command");
     if (!record) throw new Error("installed command missing");
     const invoke = (submissionId: string) =>
@@ -212,8 +212,8 @@ it("install review approval activates once and new admissions use the new genera
     await expect(management.approve("user", review.reviewId)).rejects.toThrow(
       "This review is no longer open; review the plugin again.",
     );
-    expect(runtime.dispatcher.discover("profile")).toHaveLength(3);
-    const other = runtime.dispatcher.discover("other");
+    expect(runtime.dispatcher.discover({ profileId: "profile" })).toHaveLength(3);
+    const other = runtime.dispatcher.discover({ profileId: "other" });
     expect(other).toHaveLength(3);
     expect(other.map((item) => item.registrationId)).not.toContain(record.registrationId);
     const profile = profiles[0];
@@ -246,9 +246,9 @@ it.each(["drain", "cancel"] as const)(
       const review = await management.review("user", artifactPath, sha256);
       await management.approve("user", review.reviewId);
       await commandBarrier(runtime.dispatcher);
-      expect(runtime.dispatcher.discover("profile")).toHaveLength(3);
+      expect(runtime.dispatcher.discover({ profileId: "profile" })).toHaveLength(3);
       const result = management.remove("fixture", "managed", mode);
-      expect(runtime.dispatcher.discover("profile")).toEqual([]);
+      expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
       expect(runtime.events.hasConsumers, JSON.stringify(await result)).toBe(false);
       expect(await result).toEqual({ status: "removed", remaining: [] });
       expect(runtime.events.hasConsumers).toBe(false);
@@ -276,7 +276,7 @@ it("replacement digest requires fresh approval and truthful live state follows e
     expect(
       (await management.setEnabled("fixture", "managed", "project", false)).packages[0],
     ).toMatchObject({ state: "disabled", enabled: false, remaining: [] });
-    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
     expect(
       (await management.setEnabled("fixture", "managed", "project", true)).packages[0],
     ).toMatchObject({ state: "active", enabled: true, remaining: [] });
@@ -292,7 +292,7 @@ it("artifact bytes changed after review cannot be approved and install nothing",
       "artifact digest mismatch",
     );
     expect(management.list().packages).toEqual([]);
-    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
     // The consumed review cannot be retried; restored bytes need a fresh review.
     writeFileSync(artifactPath, reviewed);
     await expect(management.approve("user", review.reviewId)).rejects.toThrow(
@@ -312,8 +312,8 @@ it("profile activation is explicit and project disable still wins", async () => 
     other.packages = [];
     const review = await management.review("user", artifactPath, sha256);
     await management.approve("user", review.reviewId, "profile");
-    expect(runtime.dispatcher.discover("profile").length).toBeGreaterThan(0);
-    expect(runtime.dispatcher.discover("other")).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "profile" }).length).toBeGreaterThan(0);
+    expect(runtime.dispatcher.discover({ profileId: "other" })).toEqual([]);
     other.config = {
       // e841cc628: an admission is read only for the profile it names.
       profileId: "other",
@@ -328,14 +328,14 @@ it("profile activation is explicit and project disable still wins", async () => 
       },
     };
     await runtime.refresh();
-    expect(runtime.dispatcher.discover("other")).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "other" })).toEqual([]);
     other.packages = [{ origin: "fixture", packageId: "managed", enabled: true }];
     await runtime.refresh();
-    expect(runtime.dispatcher.discover("other").length).toBeGreaterThan(0);
+    expect(runtime.dispatcher.discover({ profileId: "other" }).length).toBeGreaterThan(0);
     await management.setEnabled("fixture", "managed", "project", false);
     await runtime.refresh();
-    expect(runtime.dispatcher.discover("profile")).toEqual([]);
-    expect(runtime.dispatcher.discover("other")).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
+    expect(runtime.dispatcher.discover({ profileId: "other" })).toEqual([]);
   });
 });
 
@@ -677,7 +677,7 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
       // Uncertain cleanup blocks replacement without withdrawing the unaffected graph.
       const previousGraph = runtime.generations.current().graph.revision;
       const controlRegistration = runtime.dispatcher
-        .discover("profile")
+        .discover({ profileId: "profile" })
         .find(
           ({ key, descriptor }) => key.packageId === "control" && descriptor.kind === "command",
         );
@@ -696,11 +696,13 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
       });
       expect(runtime.generations.current().graph.revision).toBe(previousGraph);
       expect(
-        runtime.dispatcher.discover("profile").some(({ key }) => key.packageId === "managed"),
+        runtime.dispatcher
+          .discover({ profileId: "profile" })
+          .some(({ key }) => key.packageId === "managed"),
       ).toBe(false);
       expect(
         runtime.dispatcher
-          .discover("profile")
+          .discover({ profileId: "profile" })
           .find(({ registrationId }) => registrationId === controlRegistration.registrationId)?.key
           .packageId,
       ).toBe("control");
@@ -898,11 +900,11 @@ it("install review reports live profile command collisions and refuses changed r
       await management.approve("user", fresh.reviewId, "profile");
       expect(
         runtime.dispatcher
-          .discover("profile")
+          .discover({ profileId: "profile" })
           .filter(({ descriptor }) => descriptor.kind === "command")
           .map(({ key }) => key.packageId),
       ).toEqual(["neighbor"]);
-      expect(runtime.dispatcher.discover("other")).toEqual([]);
+      expect(runtime.dispatcher.discover({ profileId: "other" })).toEqual([]);
       const sameOwner = await management.review("user", next.artifactPath, next.sha256);
       expect(sameOwner.registry).toEqual({
         status: "observed",
@@ -1107,7 +1109,7 @@ it.each([false, true])(
           ).toEqual(["survivor"]);
           expect(
             runtime.dispatcher
-              .discover("other")
+              .discover({ profileId: "other" })
               .filter(({ descriptor }) => descriptor.kind === "command")
               .map(({ key }) => key.packageId),
           ).toEqual(["survivor"]);
@@ -1155,7 +1157,7 @@ it("refused survivor readiness retains the prior graph and unrelated registratio
       );
       const generation = management.list().generation;
       const before = runtime.dispatcher
-        .discover("other")
+        .discover({ profileId: "other" })
         .find(({ descriptor }) => descriptor.kind === "command");
       if (!before) throw new Error("surviving command unavailable before removal");
       const profile = profiles[0];
@@ -1175,7 +1177,7 @@ it("refused survivor readiness retains the prior graph and unrelated registratio
         expect(management.list().generation).toBe(generation);
         expect(
           runtime.dispatcher
-            .discover("other")
+            .discover({ profileId: "other" })
             .find(({ descriptor }) => descriptor.kind === "command")?.registrationId,
         ).toBe(before.registrationId);
       } finally {
@@ -1187,7 +1189,7 @@ it("refused survivor readiness retains the prior graph and unrelated registratio
       });
       expect(
         runtime.dispatcher
-          .discover("other")
+          .discover({ profileId: "other" })
           .filter(({ descriptor }) => descriptor.kind === "command")
           .map(({ key }) => key.packageId),
       ).toEqual(["survivor"]);
@@ -1228,7 +1230,7 @@ it.each(["empty", "disabled"])(
         expect(
           management.list().packages.map(({ binding }) => binding.manifest.identity.id),
         ).toEqual(expected);
-        expect(runtime.dispatcher.discover("other")).toEqual([]);
+        expect(runtime.dispatcher.discover({ profileId: "other" })).toEqual([]);
       },
     );
   },

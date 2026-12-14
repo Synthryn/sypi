@@ -297,7 +297,7 @@ it.each([
       expect(aborted).toBe(paused);
       if (!fixture.management.remove) throw new Error("removal unavailable");
       const removal = fixture.management.remove("fixture", "route", mode, true);
-      expect(fixture.dispatcher.discover("profile")).toEqual([]);
+      expect(fixture.dispatcher.discover({ profileId: "profile" })).toEqual([]);
       if (mode === "drain") release();
       if (hold) {
         await finalWrite.reached;
