@@ -52,7 +52,7 @@ export function parseModelsDev(json: unknown): CatalogData {
   return wholeCatalog(data);
 }
 
-/** pi.dev: `{ provider: { id: model } }`; `thinkingLevelMap` maps a level to the provider's own string. */
+/** pi.dev: `{ provider: { id: model } }`; `thinkingLevelMap` keys are the levels, a `null` value marks one unsupported. */
 export function parsePiDev(json: unknown): CatalogData {
   const top = record(json);
   if (top === undefined) throw new Error("pi.dev: not an object");
@@ -73,7 +73,9 @@ export function parsePiDev(json: unknown): CatalogData {
             ? null
             : m["reasoning"] === true
               ? {
-                  efforts: strings(Object.values(levels ?? {})),
+                  efforts: Object.entries(levels ?? {})
+                    .filter(([level, wire]) => level !== "off" && wire !== null)
+                    .map(([level]) => level),
                   thinking:
                     levels !== undefined && levels["off"] !== null && levels["off"] !== undefined
                       ? ["on", "off"]
@@ -129,6 +131,15 @@ export function parseOpenRouter(json: unknown): CatalogData {
                 efforts: strings(reasoning["supported_efforts"]),
                 thinking: reasoning["mandatory"] === false ? ["on", "off"] : [],
               },
+        // Only a hint: the merge uses it when no source says anything about reasoning.
+        reasoningParameter:
+          reasoning !== undefined || !Array.isArray(params)
+            ? undefined
+            : params.includes("reasoning")
+              ? "levels"
+              : params.includes("include_reasoning")
+                ? "toggle"
+                : undefined,
         pricing: {
           input: toMillion(pricing?.["prompt"]),
           output: toMillion(pricing?.["completion"]),

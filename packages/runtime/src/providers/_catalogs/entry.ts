@@ -16,6 +16,8 @@ export interface CatalogModel {
   vision?: boolean;
   /** `null` = the catalog says the model has no reasoning controls, which ends the cascade. */
   reasoning?: CatalogReasoning | null;
+  /** OpenRouter's `supported_parameters` named reasoning without a record; see `mergeFacts`. */
+  reasoningParameter?: "levels" | "toggle";
   pricing?: { input: number; output: number };
   releaseDate?: string;
   deprecated?: true;
@@ -89,6 +91,9 @@ export function cleanModel(raw: Record<string, unknown>): CatalogModel {
     ...(typeof raw["tools"] === "boolean" ? { tools: raw["tools"] } : {}),
     ...(typeof raw["vision"] === "boolean" ? { vision: raw["vision"] } : {}),
     ...(reasoning === undefined ? {} : { reasoning }),
+    ...(raw["reasoningParameter"] === "levels" || raw["reasoningParameter"] === "toggle"
+      ? { reasoningParameter: raw["reasoningParameter"] }
+      : {}),
     ...(input === undefined || output === undefined ? {} : { pricing: { input, output } }),
     ...(releaseDate === undefined || !Number.isFinite(Date.parse(releaseDate))
       ? {}

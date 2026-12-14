@@ -38,6 +38,8 @@ const first = <T>(
   return undefined;
 };
 
+const PARAMETER_EFFORTS = ["minimal", "low", "medium", "high", "xhigh"];
+
 /** Every field takes the first source (in `facts` order) that supplies it. */
 export function mergeFacts(id: string, facts: readonly CatalogModel[]): ProviderModelInfo {
   const maxOutputTokens = first(facts, (f) => f.maxOutputTokens) ?? null;
@@ -62,14 +64,25 @@ export function mergeFacts(id: string, facts: readonly CatalogModel[]): Provider
     pieces.min !== undefined && max !== null && max >= pieces.min
       ? { min: pieces.min, max }
       : undefined;
-  const reasoning =
-    pieces.efforts === undefined && pieces.thinking === undefined && budget === undefined
-      ? null
-      : {
-          efforts: pieces.efforts ?? [],
-          thinking: pieces.thinking ?? [],
-          ...(budget === undefined ? {} : { budget }),
-        };
+  const said =
+    pieces.efforts !== undefined || pieces.thinking !== undefined || budget !== undefined;
+  // OpenRouter naming a reasoning parameter is the weakest source: it counts only when no source
+  // (not even a "no controls" one) said anything, and the dialect then cuts the levels it cannot phrase.
+  const parameter =
+    said || facts.some((f) => f.reasoning === null)
+      ? undefined
+      : first(facts, (f) => f.reasoningParameter);
+  const reasoning = said
+    ? {
+        efforts: pieces.efforts ?? [],
+        thinking: pieces.thinking ?? [],
+        ...(budget === undefined ? {} : { budget }),
+      }
+    : parameter === "levels"
+      ? { efforts: [...PARAMETER_EFFORTS], thinking: [] }
+      : parameter === "toggle"
+        ? { efforts: [], thinking: ["on" as const, "off" as const] }
+        : null;
 
   return {
     id,
