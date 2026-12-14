@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import {
+  listPrivateJsonFiles,
   openPrivateSubdirectory,
   readPrivateJson,
   readPrivateUtf8,
@@ -256,6 +257,67 @@ it("releases a lock whose folder was removed while held, and still refuses other
     } finally {
       rmSync(other, { recursive: true, force: true });
     }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("listing refuses every unsafe entry without reading it", () => {
+  const unsafe: [string, (path: string, directory: string) => void, RegExp][] = [
+    [
+      "link.json",
+      (path, directory) => {
+        writeFileSync(join(directory, "target.json"), "{}", { mode: 0o600 });
+        symlinkSync(join(directory, "target.json"), path);
+      },
+      /cannot contain symlinks/u,
+    ],
+    ["wide.json", (path) => writeFileSync(path, "{}", { mode: 0o644 }), /mode 0600/u],
+    [
+      "hardlink.json",
+      (path, directory) => {
+        writeFileSync(join(directory, "first.json"), "{}", { mode: 0o600 });
+        linkSync(join(directory, "first.json"), path);
+      },
+      /mode 0600/u,
+    ],
+    ["wide.json.lock", (path) => writeFileSync(path, "", { mode: 0o644 }), /mode 0600/u],
+    ["notes.txt", (path) => writeFileSync(path, "", { mode: 0o600 }), /unsupported entry/u],
+    ["nested", (path) => mkdirSync(path, { mode: 0o700 }), /unsupported entry/u],
+  ];
+  for (const [name, plant, refusal] of unsafe) {
+    const { root, path } = createPrivateDirectory();
+    try {
+      writeFileSync(join(path, "safe.json"), "{}", { mode: 0o600 });
+      expect(listPrivateJsonFiles(path)).toEqual([join(path, "safe.json")]);
+      plant(join(path, name), path);
+      expect(() => listPrivateJsonFiles(path), name).toThrow(refusal);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+it("a file swapped after listing is refused when read, never followed", () => {
+  const { root, path } = createPrivateDirectory();
+  try {
+    const secret = join(root, "secret.json");
+    writeFileSync(secret, '{"secret":true}', { mode: 0o600 });
+    const listed = join(path, "view.json");
+    const swaps: [string, () => void, RegExp][] = [
+      ["symlink", () => symlinkSync(secret, listed), /ELOOP/],
+      ["hardlink", () => linkSync(secret, listed), /mode 0600/],
+      ["wrong mode", () => writeFileSync(listed, '{"wide":true}', { mode: 0o644 }), /mode 0600/],
+    ];
+    for (const [swap, replace, refusal] of swaps) {
+      rmSync(listed, { force: true });
+      writeFileSync(listed, "{}", { mode: 0o600 });
+      expect(listPrivateJsonFiles(path)).toEqual([listed]);
+      rmSync(listed);
+      replace();
+      expect(() => readPrivateUtf8(listed, 1024), swap).toThrow(refusal);
+    }
+    expect(readFileSync(secret, "utf8")).toBe('{"secret":true}');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

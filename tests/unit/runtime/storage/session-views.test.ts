@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -6,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
   realpathSync,
+  symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -231,6 +233,69 @@ it("a continuation marker keeps its title through save and load, and unknown tit
     expect(() =>
       store.saveMarker(identity, { ...base, id: "x", summary: "s", title: "other" as never }),
     ).toThrow(TypeError);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("loading a session's views reads only its own files and still refuses an unsafe folder", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-view-listing-"));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  try {
+    const store = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    const mine = { runtimeId: "runtime", historyId: "history", sessionId: "mine" };
+    const other = { ...mine, sessionId: "other" };
+    const contribution = {
+      deliveryId: "delivery",
+      profileId: "profile",
+      pluginOrigin: "fixture",
+      pluginId: "plugin",
+      packageDigest: "digest",
+      packageVersion: "1.0.0",
+      generation: "generation",
+      configRevision: "config",
+      operationId: null,
+      runId: null,
+      content: "Readable notice",
+    };
+    // Contribution files carry the session digest that also prefixes the session's view files.
+    const directory = join(stateDirectory, "session-views");
+    const sessionOf = (identity: typeof mine) => {
+      const before = new Set(readdirSync(directory));
+      store.saveContribution(identity, contribution);
+      const name = readdirSync(directory).find((entry) => !before.has(entry)) ?? "";
+      return name.replace(/-contributions\.json$/u, "");
+    };
+    const mineSession = sessionOf(mine);
+    const otherSession = sessionOf(other);
+    expect(mineSession).toMatch(/^[a-f0-9]{64}$/u);
+    expect(otherSession).toMatch(/^[a-f0-9]{64}$/u);
+    expect(store.loadSessionView(mine)).toEqual([]);
+
+    // Another session's unreadable view is not this session's to read.
+    const otherView = join(directory, `${otherSession}.${"b".repeat(64)}.json`);
+    writeFileSync(otherView, "{broken", { mode: 0o600 });
+    expect(store.loadSessionView(mine)).toEqual([]);
+    expect(() => store.loadSessionView(other)).toThrow(/JSON/u);
+
+    // A corrupt file named as this session's view is never skipped.
+    const ownView = join(directory, `${mineSession}.${"c".repeat(64)}.json`);
+    writeFileSync(ownView, "{broken", { mode: 0o600 });
+    expect(() => store.loadSessionView(mine)).toThrow(/JSON/u);
+    rmSync(ownView);
+    expect(store.loadSessionView(mine)).toEqual([]);
+
+    // Unsafe entries anywhere in the folder still refuse every load, as before.
+    chmodSync(otherView, 0o644);
+    expect(() => store.loadSessionView(mine)).toThrow(/mode 0600/u);
+    rmSync(otherView);
+    symlinkSync(join(directory, `${otherSession}-contributions.json`), otherView);
+    expect(() => store.loadSessionView(mine)).toThrow(/cannot contain symlinks/u);
+    rmSync(otherView);
+    expect(store.loadSessionView(mine)).toEqual([]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

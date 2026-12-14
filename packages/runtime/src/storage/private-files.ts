@@ -14,6 +14,7 @@ import {
   realpathSync,
   unlinkSync,
   writeFileSync,
+  type Stats,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -117,10 +118,15 @@ export function openPrivateSubdirectory(
   return area;
 }
 
-function privateRegularFile(path: string, fd: number): void {
-  const stat = fstatSync(fd);
+function privateRegularStat(path: string, stat: Stats): void {
   if (!stat.isFile() || stat.uid !== ownerId() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0)
     throw new TypeError(`private state file must be owner-owned regular mode 0600: ${path}`);
+}
+
+function privateRegularFile(path: string, fd: number): Stats {
+  const stat = fstatSync(fd);
+  privateRegularStat(path, stat);
+  return stat;
 }
 
 function readPrivateBytes(path: string, maxBytes: number): Buffer | undefined {
@@ -137,8 +143,7 @@ function readPrivateBytes(path: string, maxBytes: number): Buffer | undefined {
     throw error;
   }
   try {
-    privateRegularFile(path, fd);
-    const stat = fstatSync(fd);
+    const stat = privateRegularFile(path, fd);
     if (stat.size > maxBytes) throw new RangeError(`private state file exceeds ${maxBytes} bytes`);
     const bytes = readFileSync(fd);
     if (bytes.length > maxBytes)
@@ -376,13 +381,10 @@ export function listPrivateJsonFiles(directory: string): readonly string[] {
     if (stat.isSymbolicLink())
       throw new TypeError(`private state cannot contain symlinks: ${path}`);
     if (!stat.isFile()) throw new TypeError(`private state contains an unsupported entry: ${path}`);
+    // The lstat above already describes this entry, so listing checks it instead of opening every
+    // file. Listing reads no content; readPrivateBytes rechecks the descriptor it actually reads.
     if (name.endsWith(".json")) {
-      const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      try {
-        privateRegularFile(path, fd);
-      } finally {
-        closeSync(fd);
-      }
+      privateRegularStat(path, stat);
       files.push(path);
       continue;
     }
@@ -391,12 +393,7 @@ export function listPrivateJsonFiles(directory: string): readonly string[] {
       /\.json\.lock\.reap-[a-f0-9]{32}$/u.test(name) ||
       /\.json\.tmp-[a-f0-9]{24}$/u.test(name)
     ) {
-      const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      try {
-        privateRegularFile(path, fd);
-      } finally {
-        closeSync(fd);
-      }
+      privateRegularStat(path, stat);
       continue;
     }
     throw new TypeError(`private state contains an unsupported entry: ${path}`);
