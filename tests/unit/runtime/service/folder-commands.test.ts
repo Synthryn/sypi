@@ -142,6 +142,15 @@ it("a configured command source is moved into a grant kept for the folder of the
       expect(moved["grants"]).toEqual([
         expect.objectContaining({ scope: { kind: "workspace", workspaceId: folders.b } }),
       ]);
+      // The source is shown as moved in /B's record; the launch folder's still has it configured.
+      expect(moved["legacySources"]).toEqual([
+        expect.objectContaining({ sourceId: "node-here", status: "migrated" }),
+      ]);
+      const a = await window("window-a", folders.a);
+      const profileId = (a.opened["profile"] as ControlObject)["id"];
+      await expect(a.rpc("client.profile.grants.list", { profileId })).resolves.toMatchObject({
+        legacySources: [expect.objectContaining({ sourceId: "node-here", status: "configured" })],
+      });
     },
     { commandGrants: source(false) },
   );
