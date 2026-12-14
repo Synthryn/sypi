@@ -4,6 +4,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { HeadlessOptions } from "./args.ts";
 import { prepareSession } from "./session.ts";
 import { createGuard } from "./limits.ts";
+import { decideMcp, mcpPrompts, mcpRefusal, type McpPrompt } from "./mcp-consent.ts";
 import { quiesce, watchRun, type HeadlessEvent } from "./watch.ts";
 
 export interface Output {
@@ -195,6 +196,25 @@ export async function runPrint(
     session.readback,
     options.waitAsync,
   );
+  const refuseMcp = async (consent: McpPrompt, error: string): Promise<void> => {
+    stopped = true;
+    await decideMcp(control, consent, false);
+    await control.stop();
+    settle({ ok: false, error });
+  };
+  const approveMcp = async (consent: McpPrompt): Promise<void> => {
+    const decided = await decideMcp(control, consent, true);
+    if (decided.ok || stopped) return;
+    await refuseMcp(consent, `approval for MCP tool "${consent.tool}" failed: ${decided.reason}`);
+  };
+  const stopMcp = mcpPrompts(
+    control,
+    (runId) => watch.owns(runId),
+    (consent) => {
+      if (options.allow.includes(consent.tool)) void approveMcp(consent);
+      else if (!stopped) void refuseMcp(consent, mcpRefusal(consent));
+    },
+  );
   await guard.begin();
   const sent = await control.send(prompt).catch((error: unknown) => {
     // A run stopped by a limit can end its own request with a failure.
@@ -207,6 +227,7 @@ export async function runPrint(
     settledOutcome.ok && refusal !== undefined ? { ok: false, error: refusal } : settledOutcome;
   guard.end();
   watch.stop();
+  stopMcp();
   if (thinking) out.stderr("\n");
   if (!options.json && text !== "" && !text.endsWith("\n")) out.stdout("\n");
   return finish(

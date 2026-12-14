@@ -4,6 +4,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { HeadlessOptions } from "./args.ts";
 import { createHostTools, type HostToolsGate } from "./host-tools.ts";
 import { createGuard } from "./limits.ts";
+import { createMcpConsent } from "./mcp-consent.ts";
 import { usageOf } from "./print.ts";
 import { createRpc, PROTOCOL_VERSIONS } from "./rpc.ts";
 import { pushEvents } from "./push.ts";
@@ -60,7 +61,7 @@ export async function runNdjson(
   const offered = new Set<string>(); // approvals this run raised: the only ones it may answer
   let closed = false; // input ended: nobody is left to answer
   let approvalFailed = false;
-  let watch: { readonly stop: () => void } | undefined;
+  let watch: ReturnType<typeof watchRun> | undefined;
 
   const runsGoing = (): boolean => {
     client.flush();
@@ -142,6 +143,15 @@ export async function runNdjson(
   };
 
   const hostTools = createHostTools(control, session.hostToolsEnabled === true, send);
+  const mcp = createMcpConsent(control, (runId) => watch?.owns(runId) === true, {
+    allowed: (tool) => options.allow.includes(tool),
+    send,
+    closed: () => closed,
+    failed: (message) => {
+      approvalFailed = true;
+      send({ type: "error", message });
+    },
+  });
   const rpc = {
     ...hostTools.handlers,
     ...createRpc(session, client, {
@@ -246,7 +256,9 @@ export async function runNdjson(
       typeof message["choice"] === "string" &&
       CHOICES.includes(message["choice"])
     ) {
-      const hostAnswer = hostTools.answer(message["approvalId"], message["choice"] !== "deny");
+      const hostAnswer =
+        hostTools.answer(message["approvalId"], message["choice"] !== "deny") ??
+        mcp.answer(message["approvalId"], message["choice"]);
       answered(
         reply,
         "approval_answer",
@@ -287,6 +299,7 @@ export async function runNdjson(
   }
   closed = true;
   await hostTools.close();
+  await mcp.close();
   if (busy()) {
     client.flush();
     for (const approval of Object.values(client.get().entities.approvals)) {
@@ -308,6 +321,7 @@ export async function runNdjson(
       });
   }
   watch?.stop();
+  mcp.stop();
   stopPush();
   return approvalFailed ? 1 : 0;
 }

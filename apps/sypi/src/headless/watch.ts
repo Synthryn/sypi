@@ -69,7 +69,7 @@ export function watchRun(
   /** Re-reads the runtime; a call whose outcome the run's end beat to the client waits for it. */
   readback?: () => Promise<void>,
   continuous = false,
-): { readonly stop: () => void } {
+): { readonly stop: () => void; readonly owns: (runId: string) => boolean } {
   client.flush();
   const before = client.get().entities;
   const sessionId = client.get().activeSessionId;
@@ -259,7 +259,15 @@ export function watchRun(
     );
   };
   const stop = client.subscribe(look);
-  return { stop };
+  return {
+    stop,
+    /** Whether the run is one this session started since the watch began (read fresh, not from the last look). */
+    owns: (runId) => {
+      client.flush();
+      const run = client.get().entities.runs[runId];
+      return run !== undefined && run.sessionId === sessionId && !knownRuns.has(runId);
+    },
+  };
 }
 
 /**
