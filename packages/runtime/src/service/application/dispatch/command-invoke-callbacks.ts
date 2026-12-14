@@ -114,6 +114,7 @@ export function packageSubmitter({
         "user",
         sendFrame,
         connectionId,
+        true,
       );
       const result = submitted && parseRpcEnvelope(submitted);
       if (!result || result.kind !== "response" || "error" in result)
