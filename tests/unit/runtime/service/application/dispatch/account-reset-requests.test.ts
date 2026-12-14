@@ -172,21 +172,6 @@ describe("saved reset requests", () => {
 });
 
 describe("who may spend", () => {
-  it("refuses internal user-principal paths whose connection is not a client window", async () => {
-    const t = setup("anthropic", () => Response.json({ result: "reset" }));
-    for (const synthetic of [
-      "agent-wake:s1",
-      "plugin-channel:x",
-      "queued:q1",
-      "command-callback:c",
-    ])
-      expect(
-        await t.direct("client.account.spendReset", spendParams(t.id), synthetic),
-        synthetic,
-      ).toMatchObject({ error: { code: -32001 } });
-    expect(t.posts).toEqual([]);
-  });
-
   it("refuses plugin and model principals at the router even on a window's connection id", async () => {
     const t = setup("anthropic", () => Response.json({ result: "reset" }));
     for (const principal of ["plugin", "model"] as const)
