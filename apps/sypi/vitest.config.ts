@@ -15,7 +15,11 @@ export default defineConfig({
     // Tests write fake keys; the default macOS store would put them in the real keychain.
     env: { SYPI_CREDENTIAL_STORE: "file" },
     // A test must not drive the tmux or rex it happens to run in.
-    setupFiles: ["tests/unit/sypi/testing/no-multiplexer.ts"],
+    setupFiles: [
+      "tests/unit/sypi/testing/no-multiplexer.ts",
+      // A React development warning fails the test that caused it.
+      "tests/unit/sypi/testing/fail-on-console.ts",
+    ],
     // UI journeys mount the whole app and take 5-20 s under load; the repository default is 5 s.
     testTimeout: 15000,
   },

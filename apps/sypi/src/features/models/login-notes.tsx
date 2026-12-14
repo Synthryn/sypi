@@ -18,8 +18,12 @@ export function LoginNotes({
           {fill(config.models.storageWarning, { warning: storageWarning })}
         </span>
       )}
-      {notes.map((note) => (
-        <span key={note} className={note.startsWith("WARNING:") ? "text-warning" : "text-subtle"}>
+      {notes.map((note, index) => (
+        // A provider may list the same note twice; position keeps each row distinct.
+        <span
+          key={`${index}:${note}`}
+          className={note.startsWith("WARNING:") ? "text-warning" : "text-subtle"}
+        >
           {note}
         </span>
       ))}
