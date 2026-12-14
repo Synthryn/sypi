@@ -185,7 +185,8 @@ export function createHostSupervisor(
     graph: GraphRevision,
     resources: ActivationResources,
     retainAll = true,
-    restoring = false,
+    // "restore" rebinds the selected graph's hosts; "join" adds a folder's hosts to it.
+    mode: "select" | "restore" | "join" = "select",
     skipHalted = false,
   ) => {
     if (ctx.state.migrationCleanupFailure) throw ctx.state.migrationCleanupFailure;
@@ -234,6 +235,7 @@ export function createHostSupervisor(
     await settleDrainedRetirements();
     resources.signal.throwIfAborted();
     const live = generations.selectedSnapshot();
+    const restoring = mode === "restore";
     const bindings: GenerationBinding[] = restoring
       ? generations.current().bindings.map((binding) =>
           hosts.has(binding.instance.instanceId)
@@ -340,8 +342,8 @@ export function createHostSupervisor(
                 }),
             ),
           );
-    generations.prepare(graph, bindings, restoring);
-    if (!restoring) registry.prepare(graph.revision);
+    generations.prepare(graph, bindings, mode !== "select");
+    if (mode === "select") registry.prepare(graph.revision);
     const created = new Set<string>();
     try {
       for (const binding of bindings) {

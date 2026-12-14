@@ -1,113 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
-import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
-import { processPlacement } from "../../../../packages/runtime/src/plugins/placement.ts";
-import { parseManifest } from "../../../../packages/runtime/src/plugins/manifest-parse.ts";
-import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
-
-const base = parseManifest(
-  JSON.parse(
-    readFileSync(
-      new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
-      "utf8",
-    ),
-  ),
-);
-const channelManifest: Partial<PluginManifest> = {
-  channels: [{ id: "chat", label: "Chat", hosts: ["127.0.0.1"] }],
-  settings: [
-    ...(base.settings ?? []),
-    { id: "chatSenders", kind: "text", label: "Who may message" },
-    { id: "chatApprovers", kind: "text", label: "Who may approve" },
-  ],
-  requestedCapabilities: [...base.requestedCapabilities, "channel"],
-};
-
-type Fixture = Parameters<Parameters<typeof managedFixture>[0]>[0];
-type Started = {
-  workspace: string | undefined;
-  host: ProcessPluginHost;
-  /** Kills the worker process, as a crash does. */
-  crash(): Promise<unknown>;
-};
-
-/** The fixture workspace (A) plus a second folder (B); every worker start is recorded. */
-async function twoFolders(
-  channel: boolean,
-  check: (ctx: { a: string; b: string; started: Started[]; fixture: Fixture }) => Promise<void>,
-  {
-    hostedIn,
-    state,
-    ...options
-  }: {
-    holdsHost?: (instanceId: string) => boolean;
-    /** The one folder whose windows show the profiles. */
-    hostedIn?: (b: string) => string;
-    /** The channel package's state declaration: a separate package, so installing it migrates nothing. */
-    state?: PluginManifest["state"];
-  } = {},
-) {
-  const b = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-folder-b-")));
-  const started: Started[] = [];
-  const real = ProcessPluginHost.start.bind(ProcessPluginHost);
-  const spy = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (input) => {
-    const placement = input.placement ?? processPlacement;
-    let stop: (() => Promise<unknown>) | undefined;
-    const host = await real({
-      ...input,
-      placement: {
-        start(launch) {
-          const session = placement.start(launch);
-          stop = () => session.stop();
-          return session;
-        },
-      },
-    });
-    started.push({
-      workspace: input.env?.["SYPI_PLUGIN_WORKSPACE"],
-      host,
-      crash: async () => stop?.(),
-    });
-    return host;
-  });
-  try {
-    await managedFixture(
-      async (fixture) => {
-        fixture.hosting.only = new Set(["profile"]);
-        if (hostedIn) fixture.hosting.folder = hostedIn(b);
-        if (state)
-          for (const profile of fixture.profiles)
-            profile.packages.push({ origin: "fixture", packageId: "writer", enabled: true });
-        const artifact = channel
-          ? fixture.replacement(state ? "writer" : "managed", state, "0.1.1", channelManifest)
-          : fixture;
-        const { management } = fixture;
-        await management.approve(
-          "user",
-          (await management.review("user", artifact.artifactPath, artifact.sha256)).reviewId,
-          "profile",
-        );
-        await check({ a: fixture.workspace, b, started, fixture });
-      },
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      undefined,
-      { ...options, folders: () => [{ identity: b, root: b }] },
-    );
-  } finally {
-    spy.mockRestore();
-    rmSync(b, { recursive: true, force: true });
-  }
-}
+import {
+  twoFolders,
+  workspaces,
+  type Fixture,
+  type Started,
+} from "./plugin-host-folders.fixture.ts";
 
 /** Replaces the profile's active plugin grants with the same ones scoped to one other folder. */
 async function moveGrants({ journal }: Fixture, folder: string) {
@@ -148,9 +47,6 @@ async function moveGrants({ journal }: Fixture, folder: string) {
     new Date().toISOString(),
   );
 }
-
-const workspaces = (started: Started[]) =>
-  started.map((item) => item.workspace).toSorted((x, y) => (x ?? "").localeCompare(y ?? ""));
 
 it("runs one host per folder, each told its own workspace (T-a)", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {

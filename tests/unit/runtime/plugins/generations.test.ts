@@ -10,6 +10,7 @@ import { portableContributionMode } from "../../../../packages/protocol/src/plug
 import { expect, it } from "vitest";
 import {
   PluginGenerationRegistry,
+  type GenerationBinding,
   type GenerationPurpose,
 } from "../../../../packages/runtime/src/plugins/generations.ts";
 
@@ -333,4 +334,59 @@ it("leases on a prepared generation share one frozen copy the registry never see
   expect(registry.current().graph.revision).toBe("candidate");
   first.release();
   second.release();
+});
+
+const joinBinding = (
+  instanceId: string,
+  config: Record<string, string> = {},
+): GenerationBinding => ({
+  instance: {
+    runtimeId: "runtime",
+    instanceId,
+    profileId: "profile",
+    configRevision: "config",
+    generation: "one",
+    stateNamespace: "state",
+    package: {
+      origin: "fixture",
+      id: instanceId,
+      digest: "digest",
+      version: { major: 1, minor: 0, patch: 0 },
+    },
+  },
+  handlers: [],
+  config,
+});
+
+it("a join extends the selected graph only between migrations and never changes a hosted binding", async () => {
+  const registry = new PluginGenerationRegistry();
+  const graph = { revision: "one", packages: [] };
+  registry.commit(graph, [], () => graph);
+  const ids = () => registry.current().bindings.map(({ instance }) => instance.instanceId);
+  const joined = (bindings: GenerationBinding[], hosted: string[]) => {
+    registry.prepare(graph, bindings, true);
+    try {
+      registry.join(graph, new Set(hosted));
+    } catch (error) {
+      registry.discard(graph.revision);
+      throw error;
+    }
+  };
+  expect(registry.joinable({ revision: "two", packages: [] })).toBe(false);
+  const release = await registry.quiesceWriters("one", "/state", 0, true);
+  expect(registry.joinable(graph)).toBe(false);
+  expect(() => joined([joinBinding("a")], [])).toThrow("join graph is not selected");
+  release();
+  joined([joinBinding("a")], []);
+  expect(ids()).toEqual(["a"]);
+  expect(() => joined([joinBinding("a", { changed: "yes" })], ["a"])).toThrow(
+    "join changed a hosted binding",
+  );
+  expect(() => joined([joinBinding("b")], ["a"])).toThrow("join changed a hosted binding");
+  expect(ids()).toEqual(["a"]);
+  joined([joinBinding("a"), joinBinding("b")], ["a"]);
+  expect(ids()).toEqual(["a", "b"]);
+  // A's host already stopped (its folder left): its binding may go.
+  joined([joinBinding("b")], ["b"]);
+  expect(ids()).toEqual(["b"]);
 });

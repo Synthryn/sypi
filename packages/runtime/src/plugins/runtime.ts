@@ -38,6 +38,14 @@ import { pluginStateWriterIdentity } from "./state-migration.ts";
 import type { EffectCapability } from "./effects.ts";
 import { reapStaleSessions, sessionRegistryDirectory } from "../commands/session-registry.ts";
 
+/** Whether a host is the expected one: same folder, profile and package build. */
+const matches =
+  (item: { folder: string; profileId: string; digest: string }) =>
+  ({ folder, instance }: HostEntry) =>
+    item.folder === folder.identity &&
+    item.profileId === instance.profileId &&
+    item.digest === instance.package.digest;
+
 /** Starts only user-approved staged entries; no optional package imports or ambient environment. */
 export function createPluginRuntime(input: PluginRuntimeInput) {
   const store = new InstallReceiptStore(input);
@@ -268,6 +276,43 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   const supervisor = createHostSupervisor(ctx, retirement, (options) => api.refresh(options));
   const { ready, replacesWriters } = supervisor;
   const host = createPluginManagement(ctx, supervisor, retirement);
+  /** False when a migration began before the hold: the caller activates the graph instead. */
+  const join = async (graph: GraphRevision, automatic: boolean) => {
+    const release = generations.holdActivation();
+    try {
+      if (!generations.joinable(graph)) return false;
+      const resources = store.beginActivation(graph.packages.map(({ review }) => review));
+      const hosted = new Set(hosts.keys());
+      // Parked and dormant hosts are entries too and keep their bindings; a halted one may drop out.
+      const running = new Set(
+        [...hosts].filter(([, entry]) => !endedHosts.has(entry.host)).map(([id]) => id),
+      );
+      let joined = false;
+      // Status reads a pass in flight as active, whichever way the graph is being reached.
+      ctx.state.activating++;
+      try {
+        // A failed start discards the hosts this pass created and the prepared bindings itself.
+        await ready(graph, resources, true, "join", automatic);
+        try {
+          generations.join(graph, running);
+        } catch (error) {
+          const created = [...hosts.keys()].filter((id) => !hosted.has(id));
+          await retirement.discard(graph, new Set(created));
+          throw error;
+        }
+        joined = true;
+        registry.publish(graph.revision);
+        activate();
+        attachRunning();
+        return true;
+      } finally {
+        ctx.state.activating--;
+        await resources.release(joined);
+      }
+    } finally {
+      release();
+    }
+  };
   const api = {
     dispatcher,
     events,
@@ -329,18 +374,10 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
               ),
             ),
       );
-      const bindingsUnchanged =
-        selected.length === expected.length &&
-        selected.every(
-          ({ host: selectedHost, instance, folder }) =>
-            !endedHosts.has(selectedHost) &&
-            expected.some(
-              (item) =>
-                item.folder === folder.identity &&
-                item.profileId === instance.profileId &&
-                item.digest === instance.package.digest,
-            ),
-        );
+      const kept = selected.every(
+        (entry) => !endedHosts.has(entry.host) && expected.some((item) => matches(item)(entry)),
+      );
+      const bindingsUnchanged = selected.length === expected.length && kept;
       // Explicit refresh still replaces concurrent writers when no bindings changed.
       if (retainUnchangedHosts && bindingsUnchanged) {
         activate();
@@ -348,6 +385,21 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
         attachRunning();
         return;
       }
+      // A folder that just opened joins the selected graph, so a single writer running elsewhere
+      // keeps its host and lease instead of being quiesced for a migration it cannot win. Changes
+      // within a folder that already has bindings (a profile enabling) still select a new graph.
+      if (
+        retainUnchangedHosts &&
+        kept &&
+        expected.every(
+          (item) =>
+            selected.some(matches(item)) ||
+            (!selected.some(({ folder }) => folder.identity === item.folder) &&
+              ![...hosts.values()].some(matches(item))),
+        ) &&
+        (await join(graph, automatic))
+      )
+        return;
       const packages = graph.packages.map(({ review, directory }) => ({
         review,
         directory,
@@ -359,7 +411,8 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
       try {
         const result = await activateLocalGraph(store, {
           ...host.activation,
-          ready: (candidate, resources) => ready(candidate, resources, retainAll, false, automatic),
+          ready: (candidate, resources) =>
+            ready(candidate, resources, retainAll, "select", automatic),
           generations: {
             registry: generations,
             bindings: (candidate) => generations.preparedBindings(candidate.revision),

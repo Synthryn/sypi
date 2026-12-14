@@ -272,6 +272,32 @@ export class PluginGenerationRegistry {
     this.prepared.delete(graph.revision);
   }
 
+  /** True when a folder may join the selected graph without a state migration in flight. */
+  joinable(graph: GraphRevision): boolean {
+    const selected = this.selectedSnapshot();
+    return !this.migrating && !this.fences.size && isDeepStrictEqual(selected?.graph, graph);
+  }
+  /**
+   * Adds the hosts of folders that just opened to the selected graph. Running bindings stay exactly
+   * as they are, so their state-writer leases and every lease's frozen view are untouched; the
+   * binding of a host that already stopped (its folder left) is replaced, never doubled.
+   */
+  join(graph: GraphRevision, hosted: ReadonlySet<string>): void {
+    if (!this.joinable(graph)) throw new Error("join graph is not selected");
+    const bindings = this.preparedBindings(graph.revision);
+    const previous = this.selectedOrThrow().bindings;
+    if (
+      previous.some(
+        (binding) =>
+          hosted.has(binding.instance.instanceId) &&
+          !bindings.some((other) => isDeepStrictEqual(other, binding)),
+      )
+    )
+      throw new Error("join changed a hosted binding");
+    this.entry(graph.revision).snapshot = deepFreeze(structuredClone({ graph, bindings }));
+    this.prepared.delete(graph.revision);
+  }
+
   /** Commit must be synchronous: durable graph selection and live selection share one turn. */
   commit(
     graph: GraphRevision,

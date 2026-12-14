@@ -255,7 +255,7 @@ export function createPluginManagement(
       const resources = store.beginActivation(graph.packages.map(({ review }) => review));
       let restored = false;
       try {
-        await ready(graph, resources, true, true);
+        await ready(graph, resources, true, "restore");
         generations.restoreBindings(graph);
         registry.publish(graph.revision);
         activate();
