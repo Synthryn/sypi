@@ -171,7 +171,8 @@ export class AgentInbox {
    * What a request of `submissionId` carries from these mailboxes: the messages that arrived and
    * those it already carried. The first request to see a message claims it for its submission, so
    * a later turn does not repeat it. Each message is fenced (every body line quoted) so its text
-   * cannot pose as another sender's label; over the limit, the oldest whole messages drop.
+   * cannot pose as another sender's label; over the limit, the oldest whole agent messages drop
+   * (and are counted), never the person's own.
    */
   context(mailboxes: readonly string[], submissionId: string): string | undefined {
     const mine: HeldMessage[] = [];
@@ -187,22 +188,23 @@ export class AgentInbox {
         ? `From the person (the user), sent to you directly:\n${fence(held.text)}`
         : `From agent ${held.from}${held.quiet ? " (quiet note)" : ""}:\n${fence(held.text)}`,
     );
-    const kept: HeldMessage[] = [];
-    const keptBlocks: string[] = [];
+    // The person's own words are never dropped: their blocks are counted first (each is at most
+    // MAX_MESSAGE_BYTES, the inbox at most MAX_INBOX), then agent blocks fill the rest newest first.
+    const person = sorted.map((held) => held.fromPerson === true);
+    const keep = [...person];
     let size = 0;
+    for (const [index, block] of blocks.entries()) if (person[index]) size += block.length + 2;
+    let kept = keep.filter(Boolean).length;
     for (let index = blocks.length - 1; index >= 0; index--) {
+      if (person[index]) continue;
       size += (blocks[index] as string).length + 2;
-      if (size > MAX_CONTEXT_CHARS && kept.length > 0) break;
-      kept.unshift(sorted[index] as HeldMessage);
-      keptBlocks.unshift(blocks[index] as string);
+      if (size > MAX_CONTEXT_CHARS && kept > 0) break;
+      keep[index] = true;
+      kept++;
     }
-    const dropped = blocks.length - kept.length;
-    const section = (person: boolean): string[] =>
-      keptBlocks.filter(
-        (_, index) => ((kept[index] as HeldMessage).fromPerson === true) === person,
-      );
-    const agents = section(false);
-    const people = section(true);
+    const dropped = blocks.length - kept;
+    const agents = blocks.filter((_, index) => keep[index] && !person[index]);
+    const people = blocks.filter((_, index) => person[index]);
     const parts: string[] = [];
     if (agents.length > 0)
       parts.push(
@@ -210,6 +212,7 @@ export class AgentInbox {
           dropped === 0 ? "" : ` (${dropped} older not shown)`
         }:\n${agents.join("\n\n")}`,
       );
+    else if (dropped > 0) parts.push(`(${dropped} older agent messages not shown)`);
     parts.push(...people);
     return parts.join("\n\n");
   }
