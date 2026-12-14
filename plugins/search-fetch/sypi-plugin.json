@@ -125,7 +125,7 @@
     {
       "kind": "tool",
       "contributionId": "web.search",
-      "description": "Search the web through the engines configured for this profile (SearXNG, Tavily, Exa, Brave, Kagi, DuckDuckGo); the first that answers wins, or the one engine the profile chose. Returns title, url, snippet and engine per result.",
+      "description": "Search the web through the engines this profile configured, and only those; the first that answers wins, or the one engine the profile chose. Returns title, url, snippet and engine per result.",
       "handler": {
         "id": "web.search",
         "inputContract": "web-search-input-v3",
@@ -142,8 +142,22 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"],
-            "description": "Use only this configured engine instead of the fallback order."
+            "enum": [
+              "searxng",
+              "tavily",
+              "exa",
+              "brave",
+              "kagi",
+              "duckduckgo",
+              "jina",
+              "perplexity",
+              "firecrawl",
+              "parallel",
+              "hackernews",
+              "startpage",
+              "ecosia"
+            ],
+            "description": "Use only this configured engine instead of the fallback order. An engine the profile did not configure is refused."
           },
           "limit": {
             "type": "integer",
@@ -153,7 +167,7 @@
           "recency": {
             "type": "string",
             "enum": ["day", "week", "month", "year"],
-            "description": "Only recent results. Kagi ignores it."
+            "description": "Only recent results. Engines without a freshness filter ignore it."
           }
         },
         "required": ["query"],
@@ -168,7 +182,21 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"]
+            "enum": [
+              "searxng",
+              "tavily",
+              "exa",
+              "brave",
+              "kagi",
+              "duckduckgo",
+              "jina",
+              "perplexity",
+              "firecrawl",
+              "parallel",
+              "hackernews",
+              "startpage",
+              "ecosia"
+            ]
           },
           "truncated": {
             "type": "boolean"
@@ -193,7 +221,21 @@
                 },
                 "engine": {
                   "type": "string",
-                  "enum": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"]
+                  "enum": [
+                    "searxng",
+                    "tavily",
+                    "exa",
+                    "brave",
+                    "kagi",
+                    "duckduckgo",
+                    "jina",
+                    "perplexity",
+                    "firecrawl",
+                    "parallel",
+                    "hackernews",
+                    "startpage",
+                    "ecosia"
+                  ]
                 }
               },
               "required": ["title", "url", "snippet", "engine"],
@@ -202,13 +244,27 @@
           },
           "skipped": {
             "type": "array",
-            "maxItems": 4,
+            "maxItems": 13,
             "items": {
               "type": "object",
               "properties": {
                 "engine": {
                   "type": "string",
-                  "enum": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"]
+                  "enum": [
+                    "searxng",
+                    "tavily",
+                    "exa",
+                    "brave",
+                    "kagi",
+                    "duckduckgo",
+                    "jina",
+                    "perplexity",
+                    "firecrawl",
+                    "parallel",
+                    "hackernews",
+                    "startpage",
+                    "ecosia"
+                  ]
                 },
                 "reason": {
                   "type": "string",
@@ -272,8 +328,22 @@
       "id": "searchEngine",
       "kind": "choice",
       "label": "Search engine",
-      "help": "The one engine web.search uses; set with Search destination. Blank: search is off.",
-      "choices": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"]
+      "help": "The one engine web.search uses; set with Search destination. Blank: search is off. Each engine is opt in: nothing is sent to one you did not set up.",
+      "choices": [
+        "searxng",
+        "tavily",
+        "exa",
+        "brave",
+        "kagi",
+        "duckduckgo",
+        "jina",
+        "perplexity",
+        "firecrawl",
+        "parallel",
+        "hackernews",
+        "startpage",
+        "ecosia"
+      ]
     },
     {
       "id": "searchDestination",

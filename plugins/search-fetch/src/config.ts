@@ -1,5 +1,5 @@
 import { isPluginHostId } from "sypi/sdk/host";
-import { ENGINE_IDS, ENGINES, type EngineId } from "./engines.ts";
+import { ENGINE_IDS, ENGINES, type EngineId } from "./engines/index.ts";
 
 export interface Destination {
   destinationId: string;

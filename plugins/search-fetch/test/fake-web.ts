@@ -39,6 +39,13 @@ export async function fakeWeb(): Promise<Fake> {
       seen.push({ line: `${request.method} ${url.pathname}`, auth, body, search: url.search });
       const query =
         url.searchParams.get("q") ?? (body ? (JSON.parse(body) as { query?: string }).query : "");
+      if (url.pathname.startsWith("/jina/"))
+        return json(response, {
+          data: [
+            { title: "Jina hit", url: "https://jina.example/a", description: "jina says" },
+            { title: "Not web", url: "javascript:alert(1)", description: "dropped" },
+          ],
+        });
       switch (url.pathname) {
         case "/searxng":
           return json(response, {
@@ -96,6 +103,49 @@ export async function fakeWeb(): Promise<Fake> {
               { t: 1, list: ["related search"] },
             ],
           });
+        case "/perplexity/search":
+          return json(response, {
+            results: [
+              { title: "Perplexity hit", url: "https://pplx.example/p", snippet: "pplx says" },
+              { title: "Not web", url: "ftp://pplx.example/", snippet: "dropped" },
+            ],
+          });
+        case "/firecrawl/v1/search":
+          return json(response, {
+            success: true,
+            data: [
+              { title: "Firecrawl hit", url: "https://fc.example/f", description: "fc says" },
+              { title: "Not web", url: "file:///etc/passwd", description: "dropped" },
+            ],
+          });
+        case "/parallel/v1/search":
+          return json(response, {
+            results: [
+              { title: "Parallel hit", url: "https://par.example/p", excerpts: ["par", "says"] },
+              { title: "Not web", url: "data:text/html,x", excerpts: ["dropped"] },
+            ],
+          });
+        case "/hn/api/v1/search":
+          return json(response, {
+            hits: [
+              {
+                title: "HN story",
+                url: "https://hn.example/s",
+                objectID: "1",
+                points: 42,
+                num_comments: 7,
+              },
+              { title: "Ask HN: rust?", url: null, objectID: "2", points: 3, num_comments: 1 },
+            ],
+          });
+        case "/startpage/sp/search":
+        case "/startpage-changed/sp/search":
+        case "/ecosia/search":
+        case "/ecosia-changed/search":
+        case "/startpage-inner/sp/search":
+        case "/ecosia-inner/search":
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          return response.end(fixture(`${url.pathname.split("/")[1]}.html`));
         case "/":
           response.writeHead(200, { "content-type": "text/html" });
           return response.end("<html><body><main><p>Home page html</p></main></body></html>");

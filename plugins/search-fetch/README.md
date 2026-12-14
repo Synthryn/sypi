@@ -79,13 +79,16 @@ separated) and `safesearch` (0, 1 or 2), each sent to SearXNG as the query param
 ## Search engines
 
 Each engine in `search.engines` has its own destination and consent. `search.order` lists the
-engines to try, first to last (default: SearXNG, Tavily, Exa, DuckDuckGo, restricted to the
-configured ones). An engine that errors, is cut by its size cap or finds nothing hands over to the
+engines to try, first to last (default: the configured engines, in the table's order below).
+**Opt in only:** the plugin knows more engines than you use. It sends a query only to an engine
+you configured with a destination you created; it never picks, adds or falls back to any other,
+and a model that names an unconfigured engine is refused before any request. Each of these services
+may keep the queries it receives — retention unknown — your choice. An engine that errors, is cut by its size cap or finds nothing hands over to the
 next; the result names the engine that answered and lists the engines it skipped with the reason.
 The tool's optional `engine` argument uses one configured engine only. Every result is
 `{title, url, snippet, engine}`; at most ten, default eight (`limit`). Optional `recency`
-(`day`, `week`, `month`, `year`) keeps only recent results on engines with a freshness filter; Kagi
-ignores it.
+(`day`, `week`, `month`, `year`) keeps only recent results on engines with a freshness filter; the others
+ignore it.
 
 | Engine       | Key  | Destination to create                                                                                |
 | ------------ | ---- | ---------------------------------------------------------------------------------------------------- |
@@ -95,6 +98,19 @@ ignores it.
 | `exa`        | yes  | `POST`, exact URL `https://api.exa.ai/search`, stored token, return body                             |
 | `brave`      | yes  | `GET`, URL prefix `https://api.search.brave.com/res/v1/`, scheme `X-Subscription-Token`, return body |
 | `kagi`       | yes  | `GET`, URL prefix `https://kagi.com/api/v0/`, scheme `Bot`, return body                              |
+| `jina`       | yes  | `GET`, URL prefix `https://s.jina.ai/`, scheme `Bearer`, return body                                 |
+| `perplexity` | yes  | `POST`, exact URL `https://api.perplexity.ai/search` (Search API, not chat), `Bearer`, return body   |
+| `firecrawl`  | yes  | `POST`, exact URL `https://api.firecrawl.dev/v1/search`, `Bearer`, return body                       |
+| `parallel`   | yes  | `POST`, exact URL `https://api.parallel.ai/v1/search`, scheme `X-API-Key`, return body               |
+| `hackernews` | none | `GET`, URL prefix `https://hn.algolia.com/api/v1/`, max response 49152 (Hacker News stories only)    |
+| `startpage`  | none | `GET`, URL prefix `https://www.startpage.com/sp/`, max response 98304 (HTML)                         |
+| `ecosia`     | none | `GET`, URL prefix `https://www.ecosia.org/`, max response 98304 (HTML)                               |
+
+Data note for every engine: retention unknown — your choice. Startpage and Ecosia are read from their
+HTML pages and have no freshness filter on Ecosia; if a page is not one SyPi can read (a
+challenge page, a changed layout) the engine fails with "`<engine>` returned a page SyPi couldn't
+read" and only the next configured engine is tried. Google and Mojeek are not offered: their APIs
+take the key in the URL, which a destination credential cannot carry.
 
 - **Keys:** store the key as the destination's credential (scheme `Bearer`) and enable
   `returnCredentialedResponseBody` on that destination, otherwise the host withholds the answer.
