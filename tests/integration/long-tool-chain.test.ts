@@ -153,9 +153,10 @@ it("a turn that uses its request budget stops with a continuation status and Con
 
 it("zero removes the request budget", async () => {
   const f = await start();
+  await f.peer.setContextSettings(f.profileId, { updates: { maxModelRequestsPerTurn: 3 } });
   await f.peer.setContextSettings(f.profileId, { updates: { maxModelRequestsPerTurn: 0 } });
-  expect((await f.submit("chain 25")).params).toMatchObject({ status: "completed" });
-  expect(f.bodies).toHaveLength(26);
+  expect((await f.submit("chain 5")).params).toMatchObject({ status: "completed" });
+  expect(f.bodies).toHaveLength(6);
 });
 
 it("Stop in the middle of a chain ends the turn without finishing the chain", async () => {
