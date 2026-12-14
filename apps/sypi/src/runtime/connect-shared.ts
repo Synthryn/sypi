@@ -1,3 +1,4 @@
+import type { ResetsSource } from "./resets.ts";
 import type { ChildDelegationPolicy } from "./child-delegation.ts";
 import type { PrivateRuntimeCommandApproval } from "../../../../packages/runtime/src/service/application/types.ts";
 import type {
@@ -194,6 +195,8 @@ export interface RuntimeSession {
   readonly control: RuntimeControl;
   /** Accounts the runtime holds back while a provider usage window is used up. */
   readonly subscription: SubscriptionSource;
+  /** Saved rate-limit resets; only a confirmed /usage dialog may spend one. */
+  readonly resets?: ResetsSource | undefined;
   /** The session's child runs and the stop of one of them. */
   readonly subagents: SubagentSource;
   /** The messages waiting for the provider, withdrawn, resumed or let go on. */

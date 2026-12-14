@@ -265,6 +265,9 @@ export function withWorkspaceSwitch(options: {
     },
     control,
     subscription,
+    get resets() {
+      return current.resets;
+    },
     leftovers,
     subagents,
     queue,

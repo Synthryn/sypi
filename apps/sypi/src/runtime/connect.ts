@@ -21,6 +21,7 @@ import type { RuntimeEndpoint } from "./attach.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { peerLeftovers } from "./leftovers.ts";
 import { createSubscriptionSource, loadPauses } from "./subscription.ts";
+import { resetsSource } from "./resets.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { openPluginSurface, outcomeControls } from "./plugins.ts";
@@ -341,6 +342,7 @@ export async function connectRuntime(
       status: servedStatus(session, opened.runtime.profile.label, workspace),
       control,
       subscription,
+      resets: resetsSource(request),
       leftovers,
       subagents,
       queue,

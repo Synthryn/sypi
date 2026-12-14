@@ -126,6 +126,7 @@ import {
 } from "./domains/storage.ts";
 import { projectConfig, type ProjectConfig } from "./domains/project-config.ts";
 import { dockPills } from "./domains/layout.ts";
+import { savedResetsConfig, type SavedResetsConfig } from "./domains/saved-resets.ts";
 import { tokenRateConfig, type TokenRateConfig } from "./domains/token-rate.ts";
 
 /** Each feature domain's view of the applied settings (`config/domains/<area>.ts`). */
@@ -247,6 +248,8 @@ export interface DomainConfig {
   readonly tokenRate: TokenRateConfig;
   /** `layout.dockPills`: the status pills row above the composer. */
   readonly dockPills: boolean;
+  /** `usage.savedResets` and the words around spending a saved rate-limit reset. */
+  readonly savedResets: SavedResetsConfig;
 }
 
 /** Reads every feature domain from `get`, the applied value of a setting; `home` places default folders. */
@@ -370,5 +373,6 @@ export function domainConfigFrom(
     projectConfig: projectConfig(get),
     tokenRate: tokenRateConfig(get),
     dockPills: get(dockPills),
+    savedResets: savedResetsConfig(get),
   };
 }

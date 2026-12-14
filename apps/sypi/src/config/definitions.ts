@@ -104,6 +104,7 @@ import {
 import { FEATURE_SETTINGS } from "./feature-settings.ts";
 import { createRegistry } from "./registry.ts";
 import { TOKEN_RATE_SETTINGS } from "./domains/token-rate.ts";
+import { SAVED_RESETS_SETTINGS } from "./domains/saved-resets.ts";
 
 export { composer, onboardingDone, profilesActive };
 export {
@@ -278,4 +279,5 @@ export const SETTINGS = createRegistry([
   labelStopFailed,
   ...TOKEN_RATE_SETTINGS,
   dockPills,
+  ...SAVED_RESETS_SETTINGS,
 ]);

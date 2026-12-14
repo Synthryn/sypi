@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import type { ResetsSource } from "../../runtime/resets.ts";
 import type { SubscriptionSource } from "../../runtime/subscription.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import type { Feature } from "../feature.ts";
@@ -9,6 +10,7 @@ import {
   type SubscriptionControl,
 } from "./model.ts";
 import { PauseBanner } from "./view.tsx";
+import { followWall } from "./wall.ts";
 
 const segment: SegmentRender = ({ app, now, config }) =>
   segmentText(app.subscription ?? [], now, config.subscription);
@@ -19,14 +21,19 @@ const segment: SegmentRender = ({ app, now, config }) =>
  * banner above the composer, and actions to resume now or cancel the waiting requests. Like
  * approvals it is built per client because it needs the runtime's source.
  */
-export function subscriptionFeature(deps: { readonly source: SubscriptionSource }): {
+export function subscriptionFeature(deps: {
+  readonly source: SubscriptionSource;
+  /** Where saved resets are read from. The wall only reads them; it never spends one. */
+  readonly resets?: () => ResetsSource | undefined;
+  readonly credential?: (provider: string, accountId: string) => Promise<string | undefined>;
+}): {
   readonly feature: Feature;
   readonly control: SubscriptionControl;
 } {
   const control = createSubscriptionControl(deps.source);
   const feature: Feature = {
     id: "subscription",
-    install: ({ slots, app, actions }) => {
+    install: ({ slots, app, actions, client, config }) => {
       const mirror = () =>
         app.set((state) =>
           state.subscription === deps.source.pauses.get()
@@ -35,6 +42,13 @@ export function subscriptionFeature(deps: { readonly source: SubscriptionSource 
         );
       mirror();
       const stopMirroring = deps.source.pauses.subscribe(mirror);
+      const stopWall = followWall({
+        pauses: deps.source.pauses,
+        resets: deps.resets ?? (() => undefined),
+        credential: deps.credential ?? (() => Promise.resolve(undefined)),
+        config: () => config.get().savedResets,
+        client,
+      });
       slots.declare("statusline.segment.subscription", segment);
       const banner = slots.register({
         slot: "stop",
@@ -60,6 +74,7 @@ export function subscriptionFeature(deps: { readonly source: SubscriptionSource 
         for (const step of undo.toReversed()) step();
         if (banner.ok) banner.registration.dispose();
         stopMirroring();
+        stopWall();
       };
     },
   };

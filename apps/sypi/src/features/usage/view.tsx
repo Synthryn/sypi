@@ -10,6 +10,8 @@ import { Card, Chip, SectionHeader, type Tone } from "../../ui/surfaces.tsx";
 import { gapY, px } from "../../ui/space.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { fill } from "../../text/template.ts";
+import type { ResetsModel } from "./resets-model.ts";
+import { ResetsSection, resetHints } from "./resets-view.tsx";
 
 /** What the runtime said about the session's totals. */
 export type UsageReadout =
@@ -160,20 +162,39 @@ function Sections({
 }
 
 /** Tokens, cost and context use of the session, each tagged known, estimated or unavailable. */
-export function UsageView({ page }: { readonly page: Store<UsagePage> }): ReactElement {
+export function UsageView({
+  page,
+  resets,
+}: {
+  readonly page: Store<UsagePage>;
+  readonly resets: ResetsModel;
+}): ReactElement {
   const { config } = useEnvironment();
   const ui = config.usage;
   const state = useStore(page, (s) => s);
+  const mode = useStore(resets.state, (s) => s.mode);
+  const saved = config.savedResets;
   const metrics = useMetrics();
   const close = (): void => page.set((s) => ({ ...s, open: false }));
   return (
     <PageShell
       title={ui.title}
-      hints={ui.hints}
+      hints={(saved.enabled ? resetHints(saved, mode) : undefined) ?? ui.hints}
       notice={state.load.kind === "failed" ? state.load.reason : undefined}
       close={{ label: ui.close, run: close }}
       onKey={(event) => {
-        if (event.key !== "Escape" || event.modifiers.length > 0) return false;
+        if (event.modifiers.length > 0) return false;
+        if (saved.enabled && mode !== "view") {
+          if (event.key === "Escape") resets.cancel();
+          else if (event.key === "ArrowUp") resets.select(-1);
+          else if (event.key === "ArrowDown") resets.select(1);
+          else if (event.key === "Enter") {
+            if (mode === "pick") resets.choose();
+            else if (mode === "confirm") void resets.confirm();
+          } else return false;
+          return true;
+        }
+        if (event.key !== "Escape") return false;
         close();
         return true;
       }}
@@ -182,6 +203,7 @@ export function UsageView({ page }: { readonly page: Store<UsagePage> }): ReactE
       {state.load.kind === "loaded" && (
         <div className={`flex flex-col ${gapY(1)} ${px(metrics.page)} py-row-1`}>
           <Sections load={state.load} ui={ui} />
+          {saved.enabled && <ResetsSection model={resets} />}
         </div>
       )}
     </PageShell>

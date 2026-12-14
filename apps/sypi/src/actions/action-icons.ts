@@ -152,6 +152,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "tour.run": "rocket",
   "prompts.open": "note",
   "usage.open": "status",
+  "usage.resetSpend": "refresh",
   "status.open": "status",
   "subscription.resume": "refresh",
   "subscription.cancel": "close",

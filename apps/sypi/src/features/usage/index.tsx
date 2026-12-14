@@ -1,6 +1,9 @@
 import type { RuntimeControl } from "../../runtime/control.ts";
+import type { ResetsSource } from "../../runtime/resets.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
+import type { ModelsSource } from "../../runtime/models.ts";
+import { createResets, type ResetAccount } from "./resets-model.ts";
 import { createSavedRequests } from "./saved-model.ts";
 import { SavedView } from "./saved-view.tsx";
 import { createUsagePage, type UsageReadout, UsageView } from "./view.tsx";
@@ -13,6 +16,25 @@ async function readUsage({ usage }: RuntimeControl): Promise<UsageReadout> {
 
 export const USAGE_OPEN = "usage.open";
 export const RECEIPTS_OPEN = "usage.receipts.open";
+export const RESET_SPEND = "usage.resetSpend";
+
+/** The subscription accounts the runtime holds saved resets for. */
+async function subscriptionAccounts(
+  models: Pick<ModelsSource, "providers"> | undefined,
+): Promise<ResetAccount[]> {
+  const listing = await models?.providers();
+  if (listing === undefined) return [];
+  if (!listing.ok) throw new Error(listing.reason);
+  const seen = new Set<string>();
+  return listing.providers.flatMap((entry) =>
+    entry.accounts
+      .filter((a) => a.billing === "subscription" && !seen.has(a.credentialId))
+      .map((a) => {
+        seen.add(a.credentialId);
+        return { accountId: a.credentialId, label: `${entry.id} ${a.accountId}` };
+      }),
+  );
+}
 
 /**
  * `/usage`: a full-screen view of the session's tokens and cost and of the context window, each
@@ -22,6 +44,9 @@ export function usageFeature(deps: {
   readonly control: RuntimeControl;
   /** Clock for the age of an allowance observation. */
   readonly now?: () => number;
+  /** Lists the signed-in accounts saved resets are read for. */
+  readonly models?: Pick<ModelsSource, "providers">;
+  readonly resets?: () => ResetsSource | undefined;
 }): Feature {
   return {
     id: "usage",
@@ -47,21 +72,27 @@ export function usageFeature(deps: {
           saved.open();
         },
       });
+      const resets = createResets({
+        source: () => deps.resets?.(),
+        accounts: () => subscriptionAccounts(deps.models),
+        config: () => config.get().savedResets,
+      });
       const page = createUsagePage();
       const unbind = bindPage(
         slots,
         "usage",
         page,
-        () => <UsageView page={page} />,
+        () => <UsageView page={page} resets={resets} />,
         () => page.set((s) => ({ ...s, open: false })),
       );
       const undo = actions.provide({
         id: USAGE_OPEN,
         title: "Usage and context",
         slash: ["usage"],
-        async run() {
+        async run(argument) {
           const { control } = deps;
           page.set({ open: true, load: { kind: "loading" } });
+          const reading = argument?.trim() === "reset" ? resets.startPick() : resets.load();
           try {
             const [totals, readback] = await Promise.all([readUsage(control), control.context?.()]);
             page.set((s) => ({
@@ -76,9 +107,18 @@ export function usageFeature(deps: {
             const reason = error instanceof Error ? error.message : String(error);
             page.set((s) => ({ ...s, load: { kind: "failed", reason } }));
           }
+          await reading;
+        },
+      });
+      const undoSpend = actions.provide({
+        id: RESET_SPEND,
+        title: "Spend a saved rate-limit reset",
+        async run() {
+          await actions.run(USAGE_OPEN, "reset");
         },
       });
       return () => {
+        undoSpend();
         undo();
         unbind();
         undoSaved();
