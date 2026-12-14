@@ -814,9 +814,9 @@ export class ProcessPluginHost {
     this.done.resolve(result);
     return Promise.resolve(result);
   }
-  /** Whether the worker is stopped or stopping for idleness, so a call must wake it first. */
+  /** Whether the worker is stopped, stopping or still starting after idleness, so a call must wait for its wake. */
   private asleep(): boolean {
-    return this.parked !== undefined || this.parking !== undefined;
+    return this.parked !== undefined || this.parking !== undefined || this.waking !== undefined;
   }
   /** Stops an idle worker without withdrawing the package: registrations stay, the next call wakes it. */
   private park(): void {

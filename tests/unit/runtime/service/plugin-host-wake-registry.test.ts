@@ -149,3 +149,22 @@ it("only the first description may present the start revision after the registry
     );
   });
 }, 60000);
+
+it("a call that arrives while a woken plugin still registers waits for it", async () => {
+  await withIdleHosts({}, async ({ hosts, runtime, allParked }) => {
+    await allParked();
+    let late: ReturnType<typeof invoke> | undefined;
+    onWake(hosts, (_host, live) => {
+      const ready = live.model.ready.bind(live.model);
+      // Ready but not yet active: a hook call in this window used to reach the worker.
+      vi.spyOn(live.model, "ready").mockImplementation((...args) => {
+        const answer = ready(...args);
+        late ??= (async () => invoke(runtime, "late"))();
+        return answer;
+      });
+    });
+    expect(await invoke(runtime, "waking")).toMatchObject({ status: "completed" });
+    if (!late) throw new Error("no call arrived during the wake");
+    expect(await late).toMatchObject({ status: "completed" });
+  });
+}, 60000);
