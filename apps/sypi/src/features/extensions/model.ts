@@ -27,8 +27,10 @@ export interface ExtensionsState {
   readonly confirming: string | undefined;
   /** The extension whose removal together with its data waits for an explicit yes. */
   readonly purging: string | undefined;
-  /** The extension the runtime is turning on or off; a second press on it does nothing. */
+  /** The extension the runtime is changing (on, off, restart, permission, removal); a second press does nothing. */
   readonly switching: string | undefined;
+  /** The extension whose removal the runtime is carrying out; its remove button says so. */
+  readonly removing: string | undefined;
   /** What the last removal did, for the person to read. */
   readonly notice: string | undefined;
   /** What each running extension uses, by id; undefined until the first reading, which happens only while the manager is on screen. */
@@ -47,6 +49,7 @@ const START: ExtensionsState = {
   confirming: undefined,
   purging: undefined,
   switching: undefined,
+  removing: undefined,
   notice: undefined,
   resources: undefined,
 };
@@ -132,9 +135,15 @@ export function createExtensions(
     options: { readonly purge: boolean } | undefined,
     after: () => Partial<ExtensionsState>,
   ): Promise<void> => {
-    const superseded = await change(source.remove(id, options), after);
-    if (superseded && state.get().installed.some((item) => item.id === id))
-      await change(source.remove(id, options), after);
+    if (state.get().switching !== undefined) return;
+    patch({ switching: id, removing: id });
+    try {
+      const superseded = await change(source.remove(id, options), after);
+      if (superseded && state.get().installed.some((item) => item.id === id))
+        await change(source.remove(id, options), after);
+    } finally {
+      patch({ switching: undefined, removing: undefined });
+    }
   };
   const change = async (
     done: Promise<{ ok: boolean; reason?: string }>,

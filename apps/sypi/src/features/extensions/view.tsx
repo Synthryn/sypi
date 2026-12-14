@@ -29,6 +29,8 @@ function ExtensionCard({
   confirming,
   purging,
   switching,
+  busy,
+  removing,
   usage,
   fresh,
 }: {
@@ -38,6 +40,10 @@ function ExtensionCard({
   readonly purging: boolean;
   /** The runtime is turning this extension on or off. */
   readonly switching: boolean;
+  /** Some extension is changing; the runtime takes one change at a time, so presses it would drop are disabled. */
+  readonly busy: boolean;
+  /** Its removal is under way: the button that started it says so, the rest wait. */
+  readonly removing: boolean;
   /** Its reading, as the manager has it. */
   readonly usage: Usage;
   /** Just installed: the page scrolls to it. */
@@ -94,11 +100,17 @@ function ExtensionCard({
               <Btn
                 accent
                 testId={`extension-purge-${extension.id}`}
-                label={fill(config.extensionOps.confirmDelete, { mode: labels.settleMode })}
+                disabled={busy}
+                label={
+                  removing
+                    ? config.extensionOps.removingLabel
+                    : fill(config.extensionOps.confirmDelete, { mode: labels.settleMode })
+                }
                 onClick={() => void extensions.removeWithData(extension.id)}
               />
               <Btn
                 testId={`extension-cancel-${extension.id}`}
+                disabled={switching}
                 label={labels.cancelLabel}
                 onClick={extensions.cancelRemove}
               />
@@ -113,16 +125,19 @@ function ExtensionCard({
               testId={`extension-remove-yes-${extension.id}`}
               variant="destructive"
               size="compact"
-              label={labels.removeYes}
+              disabled={busy}
+              label={removing ? config.extensionOps.removingLabel : labels.removeYes}
               onPress={() => void extensions.remove(extension.id)}
             />
             <Btn
               testId={`extension-remove-data-${extension.id}`}
+              disabled={busy}
               label={config.extensionOps.removeDeleteLabel}
               onClick={() => void extensions.removeWithData(extension.id)}
             />
             <Btn
               testId={`extension-cancel-${extension.id}`}
+              disabled={switching}
               label={labels.cancelLabel}
               onClick={extensions.cancelRemove}
             />
@@ -131,9 +146,9 @@ function ExtensionCard({
           <Row>
             <Btn
               testId={`extension-toggle-${extension.id}`}
-              disabled={switching}
+              disabled={busy}
               label={
-                switching
+                switching && !removing
                   ? labels.pendingLabel
                   : extension.enabled
                     ? labels.disableLabel
@@ -144,16 +159,16 @@ function ExtensionCard({
             {extension.permission !== undefined && (
               <Btn
                 testId={`extension-permission-${extension.id}`}
-                disabled={switching}
-                label={switching ? labels.pendingLabel : labels.givePermissionLabel}
+                disabled={busy}
+                label={switching && !removing ? labels.pendingLabel : labels.givePermissionLabel}
                 onClick={() => void extensions.givePermission(extension.id)}
               />
             )}
             {extension.failed === true && extension.enabled && (
               <Btn
                 testId={`extension-restart-${extension.id}`}
-                disabled={switching}
-                label={switching ? labels.pendingLabel : labels.restartLabel}
+                disabled={busy}
+                label={switching && !removing ? labels.pendingLabel : labels.restartLabel}
                 onClick={() => void extensions.restart(extension.id)}
               />
             )}
@@ -173,7 +188,8 @@ function ExtensionCard({
               icon="trash"
               size="compact"
               iconOnly={false}
-              label={labels.removeLabel}
+              disabled={busy}
+              label={removing ? config.extensionOps.removingLabel : labels.removeLabel}
               onPress={() => void extensions.remove(extension.id)}
             />
           </Row>
@@ -323,6 +339,8 @@ export function ExtensionsManager({
               confirming={state.confirming === extension.id}
               purging={state.purging === extension.id}
               switching={state.switching === extension.id}
+              busy={state.switching !== undefined}
+              removing={state.removing === extension.id}
               usage={state.resources === undefined ? null : state.resources[extension.id]}
               fresh={fresh === extension.id}
             />

@@ -94,6 +94,11 @@ const labels = labelSettings("extensionOps", "Plugin updates and removal", {
     "Shown when a package has data the runtime cannot attribute to a profile.",
   ],
   dataHeading: ["Data heading", "Package data", "Heading over where a package stores data."],
+  removingLabel: [
+    "Removing text",
+    "Removing…",
+    "Label of the button that started a removal while the runtime carries it out.",
+  ],
   removedKept: ["Removed text", "Package removed", "Shown after a package was removed."],
   removedPurged: [
     "Removed and deleted text",
