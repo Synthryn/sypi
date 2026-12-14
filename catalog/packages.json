@@ -18,7 +18,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b9ff9cb993bc24d464e02661e5feef8baa2462a4/plugins/memory",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d74acf396d62c9ddcda31c8ab9d76ef72ac8a0c6/plugins/memory",
       "manifestSha256": "sha256:70255dbf3afcafab55bbb450ceabd807f071bf4998e3270497ce3aaca1b4693b",
       "artifactSha256": "sha256:f8fa80138db3f7d17bcbf49674916a088650f27db03d9c55cc677b21dc7ff2a9"
     },
