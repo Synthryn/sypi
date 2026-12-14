@@ -258,6 +258,7 @@ function activityEvent(
       "deadline",
       ...("origin" in fields ? ["origin"] : []),
       ...("change" in fields ? ["change"] : []),
+      ...("timeoutAnswersNothing" in fields ? ["timeoutAnswersNothing"] : []),
     ])
   ) {
     const askId = text(fields["askId"]);
@@ -291,6 +292,9 @@ function activityEvent(
     const value = edit && activityText(edit["value"]);
     if ("change" in fields && (!edit || !exactKeys(edit, ["key", "value"]) || !key || !value))
       return undefined;
+    // Present only as `true`: any other value is a malformed question, as a malformed origin is.
+    const unanswered = fields["timeoutAnswersNothing"];
+    if ("timeoutAnswersNothing" in fields && unanswered !== true) return undefined;
     return {
       kind,
       clientId,
@@ -304,6 +308,7 @@ function activityEvent(
       deadline,
       ...(id && address ? { origin: { id, origin: address } } : {}),
       ...(key && value ? { change: { key, value } } : {}),
+      ...(unanswered === true ? { timeoutAnswersNothing: true as const } : {}),
     };
   }
   if (kind === "ask.resolved" && exactKeys(fields, [...ids, "askId", "outcome"])) {

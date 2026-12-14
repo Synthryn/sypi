@@ -43,4 +43,22 @@ it("a question the model asked is pending until the runtime stops reporting it",
   adapter.ingest({ ...base, activity: { todos: [], intent: null, tools: [], asks: [], jobs: [] } });
   client.flush();
   expect(client.get().entities.asks["ask-1"]?.status).toBe("resolved");
+  expect(client.get().entities.asks["ask-1"]).not.toHaveProperty("timeoutAnswersNothing");
+  // A question whose timeout answers nothing reaches the card with that mark, so it shows no countdown.
+  const folder = {
+    ...question,
+    askId: "ask-2",
+    deadline: 1_000,
+    timeoutAnswersNothing: true as const,
+  };
+  adapter.ingest({
+    ...base,
+    activity: { todos: [], intent: null, tools: [], asks: [folder], jobs: [] },
+  });
+  client.flush();
+  expect(client.get().entities.asks["ask-2"]).toMatchObject({
+    status: "pending",
+    deadline: 1_000,
+    timeoutAnswersNothing: true,
+  });
 });

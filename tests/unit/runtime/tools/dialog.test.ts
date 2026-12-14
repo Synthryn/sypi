@@ -9,7 +9,11 @@ const origin = { id: "deployer", origin: "catalog" };
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function open(spec: Parameters<typeof askDialog>[0]["spec"], broker = new AskBroker()) {
+function open(
+  spec: Parameters<typeof askDialog>[0]["spec"],
+  broker = new AskBroker(),
+  timeoutAnswersNothing?: true,
+) {
   const events: ActivityEvent[] = [];
   const controller = new AbortController();
   const result = askDialog({
@@ -19,6 +23,7 @@ function open(spec: Parameters<typeof askDialog>[0]["spec"], broker = new AskBro
     origin,
     spec,
     signal: controller.signal,
+    ...(timeoutAnswersNothing ? { timeoutAnswersNothing } : {}),
   });
   const request = () => {
     const event = events[0];
@@ -55,6 +60,8 @@ it("declines a confirm that nobody answers, and a dismissed one", async () => {
     title: "Sure?",
     timeoutSeconds: 5,
   });
+  // A plain plugin dialog's timeout answers its recommended option, so the card counts down to it.
+  expect(waiting.request()).not.toHaveProperty("timeoutAnswersNothing");
   await vi.advanceTimersByTimeAsync(5000);
   expect(await waiting.result).toMatchObject({ outcome: "timed-out", confirmed: false });
   const dismissed = open({ kind: "dialog.ask", dialog: "confirm", title: "Sure?" });

@@ -32,6 +32,8 @@ export function folderPermissionPrompt(ctx: RuntimeContext): AskFolderPermission
       sink: (event) => appendEvent(target, event, ctx.fanout),
       identity: target.identity,
       origin: { id: request.packageId, origin: request.origin },
+      // A timeout is no answer here: the next evaluation asks again.
+      timeoutAnswersNothing: true,
       spec: {
         kind: "dialog.ask",
         dialog: "confirm",

@@ -53,6 +53,8 @@ export async function askDialog(input: {
   readonly origin: { readonly id: string; readonly origin: string };
   readonly spec: PluginHostDialogAsk;
   readonly signal?: AbortSignal;
+  /** The host's own prompts only: a timeout answers nothing, so the card shows no countdown to an answer. */
+  readonly timeoutAnswersNothing?: true;
 }): Promise<PluginHostDialogValue | "cancelled"> {
   const { broker, spec } = input;
   if (!broker.attached()) return { outcome: "unavailable", selected: [], text: null };
@@ -67,6 +69,7 @@ export async function askDialog(input: {
     callId: `dialog-${randomUUID()}`,
     args,
     origin: input.origin,
+    ...(input.timeoutAnswersNothing ? { timeoutAnswersNothing: true } : {}),
     ...(input.signal ? { signal: input.signal } : {}),
   });
   if (result === "cancelled") return "cancelled";

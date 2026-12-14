@@ -179,6 +179,8 @@ export class AskBroker {
     readonly origin?: { readonly id: string; readonly origin: string };
     /** Only the host sets this: the settings change the person is asked to approve. */
     readonly change?: SettingChange;
+    /** Only the host sets this, when it ignores a timed-out result and asks again later. */
+    readonly timeoutAnswersNothing?: true;
   }): Promise<AskResult | "cancelled"> {
     const { args, scope, callId, sink, signal } = input;
     const askId = randomUUID();
@@ -213,6 +215,7 @@ export class AskBroker {
       options: args.options,
       recommended: args.recommended,
       deadline,
+      ...(input.timeoutAnswersNothing ? { timeoutAnswersNothing: true } : {}),
       ...(input.origin ? { origin: input.origin } : {}),
       ...(input.change ? { change: input.change } : {}),
     };

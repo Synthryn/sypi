@@ -52,10 +52,30 @@ describe("plugin dialog card", () => {
     }
   });
 
+  it("counts down to the answer a timeout gives, and says it asks again when a timeout answers nothing", async () => {
+    const t = await mount();
+    try {
+      const { countdown, asksAgain } = t.config.get().ask;
+      const [answersIn = ""] = countdown.split("{time}");
+      expect(answersIn).not.toBe("");
+      await t.ask("d1", CONFIRM, Date.now() + 90_000);
+      expect(t.view.frame()).toContain(`${answersIn}1:`);
+      expect(t.view.frame()).not.toContain(asksAgain);
+      await t.resolve("d1");
+      // The folder-permission card: its timeout is no answer, so nothing counts down to one.
+      await t.ask("d2", { ...CONFIRM, timeoutAnswersNothing: true }, Date.now() + 90_000);
+      expect(t.view.frame()).not.toContain(answersIn);
+      expect(t.view.frame()).toContain(asksAgain);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("keeps the typing box for an ordinary question and an input dialog", async () => {
     const t = await mount();
     try {
-      await t.ask("a1", { ...CONFIRM, callId: "call-1", origin: undefined });
+      const { origin: _plugin, ...ordinary } = CONFIRM;
+      await t.ask("a1", { ...ordinary, callId: "call-1" });
       expect(t.view.frame()).toContain(t.config.get().ask.otherPlaceholder);
       await t.resolve("a1");
       await t.ask("d2", {

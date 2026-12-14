@@ -78,18 +78,11 @@ export type UiEvent =
       readonly approvalId: string;
       readonly approved: boolean;
     })
-  | (Base & {
-      readonly type: "ask.requested";
-      readonly askId: string;
-      readonly callId: string;
-      readonly mode: AskEntity["mode"];
-      readonly question: string;
-      readonly options: AskEntity["options"];
-      readonly recommended: readonly string[];
-      readonly deadline: number | null;
-      readonly origin?: AskEntity["origin"];
-      readonly change?: AskEntity["change"];
-    })
+  | (Base &
+      Omit<AskEntity, "id" | "sessionId" | "status"> & {
+        readonly type: "ask.requested";
+        readonly askId: string;
+      })
   | (Base & { readonly type: "ask.resolved"; readonly askId: string })
   | (Base & { readonly type: "job.updated"; readonly job: Omit<JobEntity, "sessionId"> })
   | (Base & {
@@ -315,6 +308,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             options: event.options,
             recommended: event.recommended,
             deadline: event.deadline,
+            ...(event.timeoutAnswersNothing ? { timeoutAnswersNothing: true } : {}),
             ...(event.origin ? { origin: event.origin } : {}),
             ...(event.change ? { change: event.change } : {}),
             status: "pending",

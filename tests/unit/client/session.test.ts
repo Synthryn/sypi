@@ -297,7 +297,8 @@ it("client projection keeps a question until it is resolved", () => {
         { label: "e2e", description: null },
       ],
       recommended: ["unit"],
-      deadline: null,
+      deadline: 1_000,
+      timeoutAnswersNothing: true,
     }),
   ]);
   expect(session.activity.asks).toEqual([
@@ -311,7 +312,8 @@ it("client projection keeps a question until it is resolved", () => {
         { label: "e2e", description: null },
       ],
       recommended: ["unit"],
-      deadline: null,
+      deadline: 1_000,
+      timeoutAnswersNothing: true,
     },
   ]);
   session.receiveEventFrames([

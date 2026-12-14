@@ -42,8 +42,18 @@ export function installWorkspaceView(ctx: PeerContext): void {
     const asks = (Array.isArray(askValues) ? askValues : []).map((entry) => {
       const request = parseAskRequest(controlValue(entry));
       if (!request) throw new Error("private runtime returned an invalid question");
-      const { askId, callId, mode, question, options, recommended, deadline, origin, change } =
-        request;
+      const {
+        askId,
+        callId,
+        mode,
+        question,
+        options,
+        recommended,
+        deadline,
+        timeoutAnswersNothing,
+        origin,
+        change,
+      } = request;
       return {
         askId,
         callId,
@@ -52,6 +62,7 @@ export function installWorkspaceView(ctx: PeerContext): void {
         options,
         recommended,
         deadline,
+        ...(timeoutAnswersNothing ? { timeoutAnswersNothing } : {}),
         ...(origin ? { origin } : {}),
         ...(change ? { change } : {}),
       };

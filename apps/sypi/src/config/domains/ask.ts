@@ -170,6 +170,11 @@ const ASK_TEXT = textTable(
       "Countdown",
       "Shown while the question has a timeout; {time} is minutes and seconds left.",
     ],
+    asksAgain: [
+      "Asks again later if you don't answer",
+      "Asks again note",
+      "Shown instead of the countdown when no answer is not taken as one: the question comes back later.",
+    ],
     otherLabel: ["Other", "Other label", "Label of the free-text field under the options."],
     otherPlaceholder: [
       "Or type your own answer",

@@ -93,7 +93,10 @@ function AskCard({
   const typing = text || !isDialog(ask);
   const keys = useRef<DirectHandle>(null);
   const field = useRef<DirectHandle>(null);
-  const now = useNow(ask.deadline !== null && settings.showCountdown);
+  // A timeout that answers nothing is not counted down: there is no answer to wait for.
+  const counting =
+    ask.deadline !== null && ask.timeoutAnswersNothing !== true && settings.showCountdown;
+  const now = useNow(counting);
   const { gap } = theme.spacing[config.density];
   // The card never takes more than its share of the screen: the options scroll inside it.
   const { rows: screenRows } = useRenderContext().viewport;
@@ -187,12 +190,13 @@ function AskCard({
     <DockCard maxRows={limit}>
       <DockHeader icon="info" tone="info" title={settings.title}>
         {queued > 0 && <Chip text={fill(settings.queue, { count: queued })} />}
-        {ask.deadline !== null && settings.showCountdown && (
+        {counting && ask.deadline !== null && (
           <Chip
             tone="warning"
             text={fill(settings.countdown, { time: timeLeft(ask.deadline, now) })}
           />
         )}
+        {ask.timeoutAnswersNothing === true && <Chip text={settings.asksAgain} />}
       </DockHeader>
       {ask.origin !== undefined && (
         <div className="flex flex-col shrink-0" data-testid="ask-origin">

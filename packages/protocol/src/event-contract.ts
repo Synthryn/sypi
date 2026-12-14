@@ -69,10 +69,18 @@ export type ActivityEvent =
       readonly mode: AskMode;
       readonly question: string;
       readonly options: readonly AskOption[];
-      /** Labels of the options the model recommends; also what a timeout answers. */
+      /**
+       * Labels of the options the model recommends; also what a timeout answers, unless
+       * `timeoutAnswersNothing` is set.
+       */
       readonly recommended: readonly string[];
-      /** Epoch milliseconds when the question answers itself, or null when it waits for ever. */
+      /**
+       * Epoch milliseconds when the question answers itself (or, with `timeoutAnswersNothing`, closes
+       * unanswered), or null when it waits for ever.
+       */
       readonly deadline: number | null;
+      /** Set only when a timeout answers nothing: the asker takes no answer and asks again later. */
+      readonly timeoutAnswersNothing?: true;
       /** Set only when the host itself asks on a package's behalf (never by the model): who asks. */
       readonly origin?: { readonly id: string; readonly origin: string };
       /** Set only when the agent proposed a settings change: the card shows exactly this change. */

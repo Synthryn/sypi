@@ -62,8 +62,9 @@ export const NAME = {
 } as const;
 
 type Question = Pick<AskEntity, "mode" | "question" | "options" | "recommended"> & {
-  readonly origin?: AskEntity["origin"];
+  readonly origin?: NonNullable<AskEntity["origin"]>;
   readonly callId?: string;
+  readonly timeoutAnswersNothing?: true;
 };
 
 export async function mount(

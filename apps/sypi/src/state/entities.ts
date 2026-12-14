@@ -122,8 +122,10 @@ export interface AskEntity {
   readonly options: readonly AskOption[];
   /** Labels of the options the model recommends. */
   readonly recommended: readonly string[];
-  /** Epoch milliseconds when the question answers itself; null waits for ever. */
+  /** Epoch milliseconds when the question answers itself (or closes unanswered); null waits for ever. */
   readonly deadline: number | null;
+  /** Set when a timeout answers nothing: the asker asks again later, so the card shows no countdown. */
+  readonly timeoutAnswersNothing?: true;
   /** Set only when the host asks on a package's behalf (a permission request), never for the model's own questions. */
   readonly origin?: { readonly id: string; readonly origin: string };
   /** Set when the agent proposed a settings change: the card shows this exact key and value. */

@@ -89,6 +89,14 @@ it("a plugin kept to one folder asks once in another and works there once given 
         const asks = await asked(window);
         expect(asks).toHaveLength(1);
         expect(asks[0]?.["question"]).toEqual(expect.stringContaining(realpathSync(workspace)));
+        // Its timeout answers nothing (the next evaluation asks again), and the card is told so.
+        expect(asks[0]).toMatchObject({
+          timeoutAnswersNothing: true,
+          deadline: expect.any(Number),
+        });
+        expect((await window.peer.openWorkspace()).runtime.asks).toMatchObject([
+          { askId: asks[0]?.["askId"], timeoutAnswersNothing: true },
+        ]);
         expect(await plugin(window)).toMatchObject({
           state: "needs-permission",
           permission: { folder: realpathSync(workspace), refused: false },

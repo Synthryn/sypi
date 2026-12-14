@@ -31,6 +31,7 @@ export function activityEvents(
       options: ask.options,
       recommended: ask.recommended,
       deadline: ask.deadline,
+      ...(ask.timeoutAnswersNothing ? { timeoutAnswersNothing: true } : {}),
       ...(ask.origin ? { origin: ask.origin } : {}),
       ...(ask.change ? { change: ask.change } : {}),
     });

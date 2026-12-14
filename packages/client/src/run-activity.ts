@@ -17,6 +17,8 @@ export interface AskActivity {
   readonly options: readonly AskOption[];
   readonly recommended: readonly string[];
   readonly deadline: number | null;
+  /** Set when a timeout answers nothing: the asker asks again later. */
+  readonly timeoutAnswersNothing?: true;
   /** Set when the host asks on a package's behalf; absent for the model's own questions. */
   readonly origin?: { readonly id: string; readonly origin: string };
   /** Set when the agent proposed a settings change: the card shows exactly this change. */
@@ -95,6 +97,7 @@ export function applyActivity(view: RunActivityView, event: ActivityEvent): RunA
         options: event.options,
         recommended: event.recommended,
         deadline: event.deadline,
+        ...(event.timeoutAnswersNothing ? { timeoutAnswersNothing: true } : {}),
         ...(event.origin ? { origin: event.origin } : {}),
         ...(event.change ? { change: event.change } : {}),
       };
