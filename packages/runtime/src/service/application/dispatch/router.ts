@@ -33,6 +33,7 @@ import { handleSessionCatalogRequest } from "./session-catalog-requests.ts";
 import { handleOriginalRequest } from "./original-requests.ts";
 import { handleSessionRunRequest } from "./session-run-requests.ts";
 import { handleHostToolRequest } from "./host-tool-requests.ts";
+import { handleAccountResetRequest } from "./account-reset-requests.ts";
 import { guardProfileDraft } from "./profile-draft-guard.ts";
 
 const EARLY_HANDLERS = [
@@ -62,6 +63,7 @@ const HANDLERS = [
   handleSessionCatalogRequest,
   handleOriginalRequest,
   handleSessionRunRequest,
+  handleAccountResetRequest,
 ];
 
 export async function dispatchCore(
@@ -90,6 +92,8 @@ export async function dispatchCore(
   )
     return rpcError(call, -32011, "runtime is draining admitted work");
   const userOnly = new Set([
+    "client.account.resets",
+    "client.account.spendReset",
     "client.runtime.quitState",
     "client.runtime.quitChoice.set",
     "client.runtime.quit",

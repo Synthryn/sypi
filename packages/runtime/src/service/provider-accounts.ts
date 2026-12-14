@@ -161,7 +161,7 @@ export class ProviderAccounts {
   readonly cloud: CloudCredentials;
   /** The user's providers file; unused until the settings turn it on. */
   readonly customFile: CustomProviderFile;
-  private readonly fetcher: typeof fetch;
+  readonly fetcher: typeof fetch;
   private readonly env: NodeJS.ProcessEnv;
   private readonly stateDirectory: string;
   private readonly workspaceDirectory: string;
