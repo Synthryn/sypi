@@ -89,11 +89,27 @@ function insideWorkspace(workspace: string, arg: string): string | undefined {
   return lstatSync(full, { throwIfNoEntry: false }) ? rel.split("\\").join("/") : undefined;
 }
 
+/** Whether `ref` names a commit. Option-looking text never reaches git, and `--end-of-options` backs that up. */
+async function isCommit(workspace: string, ref: string): Promise<boolean> {
+  if (!isRevision(ref)) return false;
+  const known = await run(workspace, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "--end-of-options",
+    `${ref}^{commit}`,
+  ]);
+  return known.code === 0;
+}
+
 /**
- * `/review` arguments: nothing = everything uncommitted; `staged`; `commit <rev>` = that commit's
- * own changes; `custom <request>` = everything uncommitted, reviewed against the request; an
- * existing path = changes there (or the whole file when unchanged); anything else = a base
- * revision (changes since the common ancestor, including the working tree).
+ * `/review` arguments, first match wins: nothing = everything uncommitted; `staged`; `commit <rev>`
+ * = that commit's own changes; `custom <request>` = everything uncommitted, reviewed against the
+ * request; `<ref1> <ref2> [request]` = changes on ref2 since its common ancestor with ref1; an
+ * existing path = changes there (or the whole file when unchanged); one ref = changes since the
+ * common ancestor with HEAD, working tree included; anything else = a request about everything
+ * uncommitted. A ref or path always wins over prompt text; `custom` forces a prompt, `./name`
+ * forces a path and `refs/heads/name` forces a branch.
  */
 export async function collect(
   workspace: string,
@@ -101,55 +117,71 @@ export async function collect(
   config: Configuration,
 ): Promise<Collected> {
   const custom = /^custom\s+(\S[\s\S]*)$/u.exec(argument.trim());
-  const request = custom?.[1];
+  let request = custom?.[1];
   const arg = custom ? "" : argument.trim();
   const top = await run(workspace, ["rev-parse", "--is-inside-work-tree"]);
   if (top.code !== 0 || top.stdout.trim() !== "true")
     throw new GitError("This folder is not inside a git repository.");
   const head = (await run(workspace, ["rev-parse", "--verify", "--quiet", "HEAD"])).code === 0;
   const flags = ["--relative", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames"];
+  const uncommitted = head ? ["diff", "HEAD", ...flags] : ["diff", "--cached", ...flags];
+  const isStaged = arg === "staged";
+  const isCommitArg = /^commit\s+\S+$/u.test(arg);
+  const pair = isStaged || isCommitArg ? null : /^(\S+)\s+(\S+)(?:\s+(\S[\s\S]*))?$/u.exec(arg);
+  const range =
+    pair && (await isCommit(workspace, pair[1] ?? "")) && (await isCommit(workspace, pair[2] ?? ""))
+      ? pair
+      : null;
   const path =
-    arg === "" || arg === "staged" || arg.startsWith("commit ")
-      ? undefined
-      : insideWorkspace(workspace, arg);
+    arg === "" || isStaged || isCommitArg || range ? undefined : insideWorkspace(workspace, arg);
+  const baseRef =
+    !isStaged &&
+    !range &&
+    path === undefined &&
+    /^\S+$/u.test(arg) &&
+    (await isCommit(workspace, arg))
+      ? arg
+      : undefined;
   let source: string;
   let diffArgs: string[];
-  if (arg === "staged") {
+  let untracked = true;
+  if (isStaged) {
     source = "staged changes";
     diffArgs = ["diff", "--cached", ...flags];
-  } else if (/^commit\s+\S+$/u.test(arg)) {
+    untracked = false;
+  } else if (isCommitArg) {
     const rev = arg.split(/\s+/u)[1] ?? "";
-    const known = isRevision(rev)
-      ? await run(workspace, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`])
-      : undefined;
-    if (known?.code !== 0) throw new GitError(`"${rev}" is not a commit.`);
+    if (!(await isCommit(workspace, rev))) throw new GitError(`"${rev}" is not a commit.`);
     source = `commit ${rev}`;
-    diffArgs = ["show", "--format=", ...flags, rev];
+    diffArgs = ["show", "--format=", ...flags, "--end-of-options", rev];
+    untracked = false;
+  } else if (range) {
+    const [, one = "", two = "", rest] = range;
+    const base = await run(workspace, ["merge-base", "--end-of-options", one, two]);
+    if (base.code !== 0) throw new GitError(`No common ancestor between ${one} and ${two}.`);
+    source = `changes on ${two} since ${one}`;
+    request = rest;
+    diffArgs = ["diff", ...flags, "--end-of-options", `${one}...${two}`, "--"];
+    untracked = false;
   } else if (path !== undefined) {
     source = path;
-    diffArgs = head
-      ? ["diff", "HEAD", ...flags, "--", path]
-      : ["diff", "--cached", ...flags, "--", path];
-  } else if (arg === "") {
-    source = "uncommitted changes";
-    diffArgs = head ? ["diff", "HEAD", ...flags] : ["diff", "--cached", ...flags];
+    diffArgs = [...uncommitted, "--", path];
+  } else if (baseRef !== undefined) {
+    const base = await run(workspace, ["merge-base", "--end-of-options", baseRef, "HEAD"]);
+    if (base.code !== 0) throw new GitError(`No common ancestor between ${baseRef} and HEAD.`);
+    source = `changes since ${baseRef}`;
+    diffArgs = ["diff", ...flags, "--end-of-options", base.stdout.trim(), "--"];
   } else {
-    if (!isRevision(arg))
-      throw new GitError(`"${arg}" is neither a path in this folder nor a revision.`);
-    const known = await run(workspace, ["rev-parse", "--verify", "--quiet", `${arg}^{commit}`]);
-    if (known.code !== 0)
-      throw new GitError(`"${arg}" is neither a path in this folder nor a revision.`);
-    const base = await run(workspace, ["merge-base", arg, "HEAD"]);
-    if (base.code !== 0) throw new GitError(`No common ancestor between ${arg} and HEAD.`);
-    source = `changes since ${arg}`;
-    diffArgs = ["diff", base.stdout.trim(), ...flags];
+    source = "uncommitted changes";
+    diffArgs = uncommitted;
+    if (arg !== "") request = arg;
   }
   const diff = await run(workspace, diffArgs);
   if (diff.code !== 0) throw new GitError("git diff failed.");
   const { files, skipped } = splitDiff(diff.stdout, config.maxDiffBytes);
   const seen = new Set([...files, ...skipped].map((file) => file.path));
   const extra: string[] = [];
-  if (config.includeUntracked && arg !== "staged" && !arg.startsWith("commit ")) {
+  if (config.includeUntracked && untracked) {
     const others = await run(workspace, [
       "ls-files",
       "--others",

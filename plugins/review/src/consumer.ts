@@ -115,7 +115,7 @@ export class ReviewConsumer {
     context.viewRevision = revision;
   }
 
-  /** `/review [--ci] [base|staged|commit <rev>|custom <request>|path]`: collects the diff, asks the reviewer role, shows the findings. */
+  /** `/review [--ci] [base|staged|commit <rev>|<ref1> <ref2> [request]|custom <request>|path|request]`: collects the diff, asks the reviewer role, shows the findings. */
   async command(
     occurrenceId: string,
     scope: PluginHostScope,

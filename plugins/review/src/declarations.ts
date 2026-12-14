@@ -7,7 +7,7 @@ export const actionHandler = {
   outputContract: "json-v1",
 };
 export const IDLE =
-  "Use /review to review your uncommitted changes; /review staged, /review commit <rev>, /review <base>, /review <path> or /review custom <request> narrow, widen or steer it.";
+  "Use /review to review your uncommitted changes; /review staged, /review commit <rev>, /review <base>, /review <path>, /review <ref1> <ref2> or /review <request> narrow, widen or steer it.";
 export const root = {
   kind: "group" as const,
   nodeId: "review",

@@ -72,7 +72,9 @@ const argumentText = (input: unknown): string => {
   const text = (input as { arguments?: { text?: unknown } | null } | null)?.arguments?.text;
   if (text === undefined || text === null) return "";
   if (typeof text !== "string" || text.length > 256)
-    throw new Error("Use /review [--ci] [base|staged|commit <rev>|custom <request>|path]");
+    throw new Error(
+      "Use /review [--ci] [base|staged|commit <rev>|<ref1> <ref2> [request]|custom <request>|path|request]",
+    );
   return text;
 };
 let consumer: ReviewConsumer;

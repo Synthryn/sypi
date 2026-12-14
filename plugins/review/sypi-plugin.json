@@ -26,7 +26,7 @@
     {
       "id": "review",
       "name": "review",
-      "description": "Review the working diff (or staged changes, a base ref, a commit, a path) for problems",
+      "description": "Review the working diff, or: staged, commit <rev>, <path>, <base>, <ref1> <ref2> [request], or a request. A ref or path wins over request text; custom <request> forces a request",
       "icon": "eye",
       "aliases": ["cr"]
     }

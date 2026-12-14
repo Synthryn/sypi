@@ -4,16 +4,20 @@
 
 ## Use
 
-`/review` takes one optional argument:
+`/review` takes one optional argument. The first row that matches wins:
 
-| Command                    | Reviews                                                                                                     |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `/review`                  | Everything uncommitted: staged and unstaged changes, plus new files git does not yet track                  |
-| `/review staged`           | Only what is staged                                                                                         |
-| `/review commit <rev>`     | Only that commit's own changes                                                                              |
-| `/review custom <request>` | Everything uncommitted, with your request (for example "check the locking") added to the same review rubric |
-| `/review <base>`           | Everything since the common ancestor with `<base>` (a branch, tag or commit), plus the working tree         |
-| `/review <path>`           | The changes under that file or folder; an unchanged file is reviewed whole                                  |
+| Command                           | Reviews                                                                                                                                         |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/review`                         | Everything uncommitted: staged and unstaged changes, plus new files git does not yet track                                                      |
+| `/review staged`                  | Only what is staged                                                                                                                             |
+| `/review commit <rev>`            | Only that commit's own changes                                                                                                                  |
+| `/review custom <request>`        | Everything uncommitted, with your request (for example "check the locking") added to the same review rubric                                     |
+| `/review <ref1> <ref2> [request]` | What `<ref2>` changed since its common ancestor with `<ref1>` (the pull-request view; no working tree, no new files), with the optional request |
+| `/review <path>`                  | The changes under that file or folder; an unchanged file is reviewed whole                                                                      |
+| `/review <base>`                  | Everything since the common ancestor with `<base>` (a branch, tag or commit), plus the working tree                                             |
+| `/review <request>`               | Anything else is your request, applied to everything uncommitted (for example `/review look for races`)                                         |
+
+A ref or path always wins over request text: `/review main` reviews against `main`, and `/review fix auth` is a request unless both `fix` and `auth` are commits. Use `/review custom <request>` to force a request. When a branch and a file share a name, the path wins; write `refs/heads/<name>` to force the branch or `./<name>` to force the path. Text that looks like a git option is never passed to git, and refs are passed after `--end-of-options`.
 
 `/review --ci [scope]` is the headless form: it shows no panel, the reviewer is told nobody can answer questions, and the command returns `verdict` (`fail` when any finding is critical or high, any file went unreviewed, or the review could not run; otherwise `pass`), the findings list (`id`, `severity`, `category`, `file`, `line`, `title`, `explanation`) and the unreviewed files. Nothing is ever applied.
 
