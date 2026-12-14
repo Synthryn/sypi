@@ -8,6 +8,7 @@ import {
 import type { RuntimeFileExecutionOwner } from "../../sessions/file-execution.ts";
 import type { FrozenFileSelection } from "../../sessions/file-execution-context.ts";
 import type { McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
+import type { HostScope } from "../../plugins/dispatch.ts";
 import { resolveAddedRoots } from "../../tools/added-roots.ts";
 import type { GrantEnforcement, GrantService } from "../grants.ts";
 import { restrictGrants } from "../unattended-grants.ts";
@@ -92,6 +93,20 @@ export function admittedWorkspace(
     : { identity: ctx.launchWorkspace.identity, root: ctx.workspaceDirectory };
 }
 
+/** The plugin hosts an admitted run calls: its profile's, in the folder it was admitted in. */
+export function runHostScope(
+  ctx: RuntimeContext,
+  admitted: {
+    readonly admission: { readonly frozenSelection?: { readonly execution?: unknown } };
+    readonly execution: { readonly profileId: string };
+  },
+): HostScope & { readonly workspaceIdentity: string } {
+  return {
+    profileId: admitted.execution.profileId,
+    workspaceIdentity: admittedWorkspace(ctx, admitted.admission.frozenSelection).identity,
+  };
+}
+
 /**
  * The folder whose windows see a queued run: the one it was admitted in while that path still leads
  * there. One admitted before folders were recorded, or whose folder was since moved, removed or
@@ -108,7 +123,7 @@ export function admittedFolder(
 }
 
 /** Whether the run's recorded folder path still leads to the folder it was admitted in. */
-function frozenFolderResolves(execution: FrozenFileSelection): boolean {
+export function frozenFolderResolves(execution: FrozenFileSelection): boolean {
   return folderIdentity(execution.workspaceRoot) === execution.workspaceIdentity;
 }
 

@@ -8,6 +8,7 @@ import type { SessionContext } from "./runtime-state.ts";
 import { appendEvent } from "./session-state.ts";
 import { controlValue } from "./rpc-frames.ts";
 import type { RuntimeContext } from "./context.ts";
+import { runHostScope } from "./folder-owners.ts";
 
 export function installQueuedPlugins(ctx: RuntimeContext): void {
   const prepareQueuedPlugins = (
@@ -19,7 +20,7 @@ export function installQueuedPlugins(ctx: RuntimeContext): void {
     let releaseOriginals: (() => void) | undefined;
     const releaseRetainedCustomization = route?.dispatcher.retainCustomizationRun(
       admitted.execution.runId,
-      { profileId: admitted.execution.profileId },
+      runHostScope(ctx, admitted),
       admitted.customization?.bindings ?? [],
       () =>
         ctx.serializeQueue(async () => {
@@ -162,12 +163,12 @@ export function installQueuedPlugins(ctx: RuntimeContext): void {
               },
               owner: {
                 identity: admitted.admission.scope.identity,
-                profileId: admitted.execution.profileId,
+                ...runHostScope(ctx, admitted),
                 configRevision: admitted.execution.configRevision,
                 submissionId: admitted.admission.scope.submissionId,
                 clientId: admitted.admission.scope.clientId,
                 admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
-                permissionCeiling: route.permissions(admitted.admission.profile.profile),
+                permissionCeiling: route.permissions(runHostScope(ctx, admitted)),
               },
             })
           : [];

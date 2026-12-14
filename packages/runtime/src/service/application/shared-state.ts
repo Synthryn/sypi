@@ -50,9 +50,7 @@ export function installSharedState(ctx: RuntimeContext): void {
     }
   >();
   ctx.queue = queue;
-  /** Profiles with a submission between request and queue entry; their plugin hosts must stay. */
-  const submittingProfiles: string[] = [];
-  ctx.submittingProfiles = submittingProfiles;
+  ctx.submitting = [];
   const visibleQueue = new Map<string, JournalQueueReceipt>();
   ctx.visibleQueue = visibleQueue;
   const recentTerminal = new Map<string, JournalQueueReceipt>();
@@ -178,6 +176,7 @@ export function installSharedState(ctx: RuntimeContext): void {
       origin: CommittedPluginEvent["origin"];
       admittedConfig: PluginHostJson;
       context: Extract<PluginObserverInput["context"], { kind: "session" }>;
+      workspaceIdentity: string;
     }
   >();
   ctx.pluginSessions = pluginSessions;
@@ -223,6 +222,7 @@ export function installSharedState(ctx: RuntimeContext): void {
         pluginConfigRevision,
         pluginLayout,
         (delivery) => retainContribution(ctx.views, delivery),
+        (connectionId) => ctx.workspaceOf(connectionId).identity,
       )
     : undefined;
 }

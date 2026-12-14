@@ -21,8 +21,13 @@ import { MAX_SUMMARY_LENGTH } from "../../addresses/spec.ts";
 import { contributionToolAliases } from "../../plugins/contribution-registry.ts";
 import { createArtifactStore } from "../../addresses/kinds-runtime.ts";
 import { type ChildAgent, type TranscriptTurn } from "../../addresses/kinds-session.ts";
-import { AddressError, lineRange, type AddressRun } from "../../addresses/types.ts";
-import type { CommandOwner } from "../../plugins/dispatch.ts";
+import {
+  AddressError,
+  lineRange,
+  type AddressAvailability,
+  type AddressRun,
+} from "../../addresses/types.ts";
+import type { CommandOwner, HostScope } from "../../plugins/dispatch.ts";
 import { profileSettings } from "../../addresses/run.ts";
 import { openPrivateSubdirectory } from "../../storage/private-files.ts";
 import type { HistoryPart, HistoryPosition } from "../../sessions/history-page.ts";
@@ -101,11 +106,18 @@ async function readTranscript(
   return (await readTranscriptPages(ctx, identity, profileId)).messages;
 }
 
+/** The hosts a run's package calls go to: its profile's, in the folder it was admitted in. */
+function hostScopeOf(run: AddressAvailability): HostScope {
+  return run.workspaceIdentity === undefined
+    ? { profileId: run.profileId }
+    : { profileId: run.profileId, workspaceIdentity: run.workspaceIdentity };
+}
+
 /** Packages' `@<package>/...` kinds: a read-only tool contribution named `address` of each live package, plus an `address-write` one that makes the kind writable. */
 export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefined {
   const route = ctx.options.pluginRoute;
   if (route === undefined) return undefined;
-  const declared = (profileId: string) => {
+  const declared = (run: AddressAvailability) => {
     const found = new Map<
       string,
       {
@@ -117,7 +129,7 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
     const writes = new Map<string, ContributionRecord>();
     const lists = new Map<string, ContributionRecord>();
     const records = route.dispatcher
-      .discover({ profileId })
+      .discover(hostScopeOf(run))
       .toSorted((a, b) => a.key.packageId.localeCompare(b.key.packageId));
     for (const record of records) {
       const { descriptor } = record;
@@ -155,12 +167,12 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
   ): Promise<Record<string, unknown>> => {
     const owner: CommandOwner = {
       identity: run.scope.identity,
-      profileId: run.profileId,
+      ...hostScopeOf(run),
       configRevision: run.configRevision,
       submissionId: run.scope.submissionId,
       clientId: run.scope.clientId,
       admittedConfig: controlValue(run.profile) as PluginHostJson,
-      permissionCeiling: route.permissions(run.profile.profile),
+      permissionCeiling: route.permissions(hostScopeOf(run)),
     };
     const result = await route.dispatcher.invokeTool(
       { registrationId: record.registrationId, expectedRevision: record.revision },
@@ -188,9 +200,9 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
     return output["text"];
   };
   return {
-    kinds: (run) => [...declared(run.profileId).keys()],
+    kinds: (run) => [...declared(run).keys()],
     summary(run, kind) {
-      const text = declared(run.profileId).get(kind)?.read.descriptor;
+      const text = declared(run).get(kind)?.read.descriptor;
       // The package's own words reach the model's instructions: one clipped line, no control characters.
       const line =
         text?.kind === "tool"
@@ -201,10 +213,10 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
           : "";
       return line === "" ? undefined : line;
     },
-    writable: (run, kind) => declared(run.profileId).get(kind)?.write !== undefined,
-    lists: (run, kind) => declared(run.profileId).get(kind)?.list !== undefined,
+    writable: (run, kind) => declared(run).get(kind)?.write !== undefined,
+    lists: (run, kind) => declared(run).get(kind)?.list !== undefined,
     async list(run, kind) {
-      const record = declared(run.profileId).get(kind)?.list;
+      const record = declared(run).get(kind)?.list;
       if (record === undefined) return [];
       const output = await call(run, kind, record, { path: "", query: "" });
       const entries: unknown[] = Array.isArray(output["entries"]) ? output["entries"] : [];
@@ -228,7 +240,7 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
         );
     },
     async read(run, kind, address) {
-      const record = declared(run.profileId).get(kind)?.read;
+      const record = declared(run).get(kind)?.read;
       if (record === undefined) throw new AddressError(`@${kind}: that package is not enabled`);
       const text = await callText(run, kind, record, {
         path: address.path.join("/"),
@@ -237,7 +249,7 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
       return lineRange(text, address.range);
     },
     async write(run, kind, address, content) {
-      const record = declared(run.profileId).get(kind)?.write;
+      const record = declared(run).get(kind)?.write;
       if (record === undefined)
         throw new AddressError(`@${kind} is read-only: its package declares no address write`);
       return callText(run, kind, record, {
@@ -250,11 +262,11 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
 }
 
 /** The tools of the packages live for a profile as `@help/<tool>` shows them, under the names a model calls them by. */
-export function packageHelpTools(ctx: RuntimeContext, profileId: string) {
+export function packageHelpTools(ctx: RuntimeContext, scope: HostScope) {
   const route = ctx.options.pluginRoute;
   if (route === undefined) return [];
   const tools = route.dispatcher
-    .discover({ profileId })
+    .discover(scope)
     .flatMap((record) =>
       record.descriptor.kind === "tool" &&
       !ADDRESS_CONTRIBUTION_IDS.includes(record.descriptor.contributionId)
@@ -536,7 +548,7 @@ export function installAddresses(ctx: RuntimeContext): void {
     },
     helpTools: (run) => [
       ...helpToolsFrom(TOOL_DEFINITIONS),
-      ...packageHelpTools(ctx, run.profileId),
+      ...packageHelpTools(ctx, hostScopeOf(run)),
     ],
     plugins: installed,
     pluginKinds: () => pluginAddresses(ctx),

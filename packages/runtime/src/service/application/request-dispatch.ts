@@ -71,13 +71,14 @@ export function installRequestDispatch(ctx: RuntimeContext): void {
           if (captured.status === "admitted" && (changed || configuration.project !== project)) {
             ctx.portable?.changed();
             if (!ctx.options.pluginRoute?.events.hasConsumers) return result;
+            const folder = ctx.workspaceOf(connectionId).identity;
             const configRevision = `sha256:${digest(
               JSON.stringify([
                 configuration.profileId,
                 captured.snapshot.revisions,
                 captured.snapshot.profile.sections,
                 ctx.skillSettingsStore.read().revision,
-                ctx.workspaceIdentity,
+                folder,
               ]),
             )}`;
             const origin = {
@@ -92,6 +93,7 @@ export function installRequestDispatch(ctx: RuntimeContext): void {
               ctx.committedPluginEvents.push({
                 origin,
                 admittedConfig: controlValue(captured.snapshot) as PluginHostJson,
+                workspaceIdentity: folder,
                 event: {
                   phase,
                   eventId: randomUUID(),
@@ -106,7 +108,7 @@ export function installRequestDispatch(ctx: RuntimeContext): void {
                           runtimeId: ctx.seed.identity.runtimeId,
                           profileId: configuration.profileId,
                           configRevision,
-                          projectId: ctx.workspaceIdentity,
+                          projectId: folder,
                         }
                       : {
                           kind: "configuration",

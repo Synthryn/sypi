@@ -19,7 +19,9 @@ import { controlValue } from "./rpc-frames.ts";
 import type { Admitted } from "./queued-execution.ts";
 import { classifyUsageRequest } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
-import { shownSessionOf } from "./folder-owners.ts";
+import { runHostScope, shownSessionOf } from "./folder-owners.ts";
+import { releaseIdleFolders } from "./folder-hosts.ts";
+import { sessionFolder } from "./queue-folders.ts";
 
 export class SavedPluginReconciliationError extends Error {
   constructor(cause: unknown) {
@@ -112,6 +114,7 @@ export function installPluginSessions(ctx: RuntimeContext): void {
           } catch (error) {
             reportReconciliation(error);
           }
+          await releaseIdleFolders(ctx);
         } while (reconcileAgain && !ctx.closing);
       })().finally(() => {
         reconciling = undefined;
@@ -198,6 +201,7 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     ctx.committedPluginEvents.push({
       origin: captured.origin,
       admittedConfig: captured.admittedConfig,
+      workspaceIdentity: captured.workspaceIdentity,
       event: {
         phase,
         eventId: randomUUID(),
@@ -250,6 +254,7 @@ export function installPluginSessions(ctx: RuntimeContext): void {
           submissionId: null,
         },
         context: { kind: "session", ...current.identity },
+        workspaceIdentity: sessionFolder(ctx, current.identity.sessionId),
       });
       sessionPluginEvent(current.identity.sessionId, "session.opened");
     }
@@ -278,6 +283,7 @@ export function installPluginSessions(ctx: RuntimeContext): void {
         configRevision: admitted.execution.configRevision,
         submissionId: scope.submissionId,
       },
+      workspaceIdentity: runHostScope(ctx, admitted).workspaceIdentity,
       event: {
         phase,
         eventId: randomUUID(),

@@ -18,6 +18,7 @@ import {
   profileOf,
 } from "./folder-mcp.fixture.ts";
 import { fixture as childFixture } from "./isolated-child.fixture.ts";
+import { gate } from "../sessions/child-work.fixture.ts";
 
 // MCP servers saved for a folder's project are that folder's: listed, connected and used there.
 
@@ -190,6 +191,52 @@ it("a server connected in another folder is given that folder and its added dire
       expect([inA.streams, inB.streams]).toEqual([1, 1]);
       await restart(folders.a);
       await expect.poll(() => [inA.streams, inB.streams]).toEqual([0, 0]);
+    });
+  } finally {
+    await Promise.all([inA.close(), inB.close()]);
+  }
+}, 30_000);
+
+it("closing a folder's last window closes that folder's servers, and reopening it connects again", async () => {
+  const [inA, inB] = await Promise.all([
+    httpRevisionFixture("2024-11-05"),
+    httpRevisionFixture("2024-11-05"),
+  ]);
+  try {
+    await withFolders(async ({ folders, model, window }) => {
+      const a = await window("window-a", folders.a);
+      const b = await window("window-b", folders.b);
+      await connectIn(a, "a-only", inA.endpoint, "project", "2024-11-05");
+      await connectIn(b, "b-only", inB.endpoint, "project", "2024-11-05");
+      expect([inA.streams, inB.streams]).toEqual([1, 1]);
+      await b.close();
+      await expect.poll(() => [inA.streams, inB.streams]).toEqual([1, 0]);
+      await expect(listed(a)).resolves.toEqual([
+        expect.objectContaining({ serverId: "a-only", status: "connected" }),
+      ]);
+      // A run still working there keeps them until it ends, though no window shows the folder.
+      const busy = await window("window-b-busy", folders.b);
+      const { promise: until, resolve: answer } = gate<void>();
+      model.until = until;
+      await busy.submit("read:note.txt");
+      await expect.poll(() => model.asked).toBeGreaterThan(0);
+      await busy.rpc("client.mcp.connection.connect", {
+        profileId: profileOf(busy),
+        serverId: "b-only",
+      });
+      await busy.close();
+      expect([inA.streams, inB.streams]).toEqual([1, 1]);
+      answer();
+      model.until = undefined;
+      await expect.poll(() => [inA.streams, inB.streams]).toEqual([1, 0]);
+      const again = await window("window-b-again", folders.b);
+      await expect(
+        again.rpc("client.mcp.connection.connect", {
+          profileId: profileOf(again),
+          serverId: "b-only",
+        }),
+      ).resolves.toEqual([expect.objectContaining({ serverId: "b-only", status: "connected" })]);
+      expect([inA.streams, inB.streams]).toEqual([1, 1]);
     });
   } finally {
     await Promise.all([inA.close(), inB.close()]);

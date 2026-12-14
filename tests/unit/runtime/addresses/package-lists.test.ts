@@ -99,7 +99,7 @@ describe("package address lists", () => {
 
 describe("@help for package tools", () => {
   it("names the tools a package contributes, with their parameters, and leaves out its address tools", () => {
-    const help = packageHelpTools(context, "p");
+    const help = packageHelpTools(context, { profileId: "p" });
     expect(help.map((entry) => entry.description)).toEqual(["lister lister_read"]);
     expect(help[0]?.name).toMatch(/lister__lister_read/u);
     expect(help[0]?.topics.map((topic) => topic.name)).toEqual(["repo"]);

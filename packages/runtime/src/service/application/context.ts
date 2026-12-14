@@ -4,6 +4,7 @@ import type { FolderOwners } from "./folder-owners.ts";
 import type { ConversationScope, ToolCard } from "../../storage/conversation.ts";
 import type { McpClientPolicy } from "../../mcp/client-policy.ts";
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
+import type { HostScope } from "../../plugins/dispatch.ts";
 import type { PluginManifest } from "../../../../protocol/src/schemas/plugin-manifest.ts";
 import type { SessionHistoryPages } from "../../sessions/history-pages.ts";
 import type { McpOAuth } from "../../mcp/oauth.ts";
@@ -243,7 +244,8 @@ export interface RuntimeContext {
       releaseCustomization?: () => void;
     }
   >;
-  submittingProfiles: string[];
+  /** The hosts of each submission between request and queue entry; they must stay. */
+  submitting: HostScope[];
   visibleQueue: Map<string, JournalQueueReceipt>;
   recentTerminal: Map<string, JournalQueueReceipt>;
   childSnapshots: Map<string, ChildWorkSnapshot>;
@@ -282,6 +284,8 @@ export interface RuntimeContext {
       origin: CommittedPluginEvent["origin"];
       admittedConfig: PluginHostJson;
       context: Extract<PluginObserverInput["context"], { kind: "session" }>;
+      /** The folder the session works in, read when the session was first seen. */
+      workspaceIdentity: string;
     }
   >;
   pluginAttachments: Map<string, Set<string>>;
@@ -620,6 +624,8 @@ export interface RuntimeContext {
       approval: RuntimeCommandApprovalOptions;
       /** The connection the run was admitted on, which its detached children still answer to. */
       connectionId: string;
+      /** The parent's plugin hosts, which its children call and keep in use. */
+      scope: HostScope;
     }
   >;
   releaseChildOwner: (() => void) | undefined;

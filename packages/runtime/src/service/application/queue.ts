@@ -370,6 +370,8 @@ export function installQueue(ctx: RuntimeContext): void {
           ctx.turnDispatches.delete(work);
           promoteQueue();
           ctx.updateIdle();
+          // The run's hosts and folder may now be unused.
+          void ctx.reconcileSessionHosts();
         });
       ctx.activeDispatches.add(work);
       ctx.turnDispatches.add(work);

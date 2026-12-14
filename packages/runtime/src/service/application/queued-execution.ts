@@ -74,7 +74,7 @@ import {
 import { accountRouting, modelChain } from "./account-routing.ts";
 import { promotionOffer, resendCause, resendNotice } from "./resend-decision.ts";
 import type { RuntimeContext } from "./context.ts";
-import { approveCommandsIn, ownersOfAdmitted, runGrants } from "./folder-owners.ts";
+import { approveCommandsIn, ownersOfAdmitted, runGrants, runHostScope } from "./folder-owners.ts";
 
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
 export const providerSlots = (
@@ -655,6 +655,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           tools: mcpTools ?? [],
           approval: approvalSettingsForRequest,
           connectionId,
+          scope: runHostScope(ctx, admitted),
         });
         ctx.childWork.bind(admitted, [
           ...toolDefinitionsWithDescriptions(
@@ -694,12 +695,12 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           input: delegation.handoff.input,
           owner: {
             identity: admitted.admission.scope.identity,
-            profileId: admitted.execution.profileId,
+            ...runHostScope(ctx, admitted),
             configRevision: admitted.execution.configRevision,
             submissionId: admitted.admission.scope.submissionId,
             clientId: admitted.admission.scope.clientId,
             admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
-            permissionCeiling: route.permissions(admitted.admission.profile.profile),
+            permissionCeiling: route.permissions(runHostScope(ctx, admitted)),
           },
           runId: actualExecution.runId,
           signal: activeTurn.controller.signal,

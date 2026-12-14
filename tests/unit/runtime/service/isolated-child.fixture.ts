@@ -86,8 +86,11 @@ const asks = (body: ControlObject, text: string) => {
   return last.includes(text) && !last.includes("tool_result");
 };
 
-/** `isolation: false` turns copies off, as the setting does. */
-export async function fixture({ isolation = true } = {}) {
+/**
+ * `isolation: false` turns copies off, as the setting does. `channel` makes the package a chat
+ * channel too, which is hosted in the launch folder only.
+ */
+export async function fixture({ isolation = true, channel = false } = {}) {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-isolated-approval-")));
   const stateDirectory = join(root, "state");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -124,6 +127,17 @@ export async function fixture({ isolation = true } = {}) {
     ],
   };
   manifest.runtimes = [{ kind: "node", range: "22.x", managed: false }];
+  if (channel) {
+    manifest.channels = [{ id: "chat", label: "Chat", hosts: ["127.0.0.1"] }];
+    manifest.settings = [
+      ...(manifest.settings ?? []),
+      { id: "chatSenders", kind: "text", label: "Senders" },
+      { id: "chatApprovers", kind: "text", label: "Approvers" },
+    ];
+    // A channel asks for the channel capability, which a package inheriting the profile's cannot.
+    delete manifest.permissionMode;
+    manifest.requestedCapabilities = [...manifest.requestedCapabilities, "channel"];
+  }
   writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
   const files = ["live-peer.mjs", "customization.mjs", "child-work.mjs"];
   for (const name of files)

@@ -38,6 +38,7 @@ export type AddressAvailability = Pick<
   | "parentRunId"
   | "attended"
   | "writeTool"
+  | "workspaceIdentity"
 >;
 
 /** What a run needs to ask for the person's consent to read an MCP resource; fixed when the run is admitted. */

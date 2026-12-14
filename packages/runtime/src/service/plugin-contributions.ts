@@ -161,6 +161,7 @@ export class AttachmentContributions {
   private readonly presentation: PluginPresentationBackend;
   private readonly mode: ContributionMode;
   private readonly configRevision: (connectionId: string, profileId: string) => string;
+  private readonly folderOf: (connectionId: string) => string | undefined;
   private readonly layout: (
     connectionId: string,
     profileId: string,
@@ -172,7 +173,9 @@ export class AttachmentContributions {
     configRevision: (connectionId: string, profileId: string) => string,
     layout: (connectionId: string, profileId: string) => readonly PluginSlotSelection[] = () => [],
     retain: (delivery: PresentationDelivery) => void = () => {},
+    folderOf: (connectionId: string) => string | undefined = () => undefined,
   ) {
+    this.folderOf = folderOf;
     this.dispatcher = dispatcher;
     this.presentation = presentation;
     this.mode = mode;
@@ -256,8 +259,12 @@ export class AttachmentContributions {
       const { rich: _rich, ...fallback } = value;
       return fallback as T;
     };
+    const folder = this.folderOf(connectionId);
     const records = this.dispatcher
-      .discover({ profileId: entry.profileId })
+      .discover({
+        profileId: entry.profileId,
+        ...(folder === undefined ? {} : { workspaceIdentity: folder }),
+      })
       .map((record) =>
         record.descriptor.kind === "view"
           ? { ...record, descriptor: portable(record.descriptor) }

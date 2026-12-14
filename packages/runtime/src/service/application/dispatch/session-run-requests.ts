@@ -58,7 +58,7 @@ export async function handleSessionRunRequest(
     clientInstances,
     trustedSelection,
     commandApprovalOptionsFor,
-    submittingProfiles,
+    submitting,
     options,
     stateDirectory,
     userShell,
@@ -204,9 +204,13 @@ export async function handleSessionRunRequest(
           );
         let untransferredLease: GenerationLease | undefined;
         let untransferredCustomization: (() => void) | undefined;
-        submittingProfiles.push(current.profile.id);
+        const hosts = { profileId: current.profile.id, workspaceIdentity: workspace.identity };
+        submitting.push(hosts);
         try {
           if (!prior) {
+            // A window that just opened its folder may still be starting that folder's hosts; the
+            // run's tools come from them.
+            if (!delegation) await ctx.settleSessionHosts();
             try {
               const profile =
                 delegation?.captured.profile.profile ??
@@ -216,7 +220,10 @@ export async function handleSessionRunRequest(
                 );
               const customization = resolvePluginCustomization(
                 profile,
-                options.pluginRoute?.dispatcher.discover({ profileId: current.profile.id }) ?? [],
+                options.pluginRoute?.dispatcher.discover({
+                  profileId: current.profile.id,
+                  workspaceIdentity: folder.workspace.identity,
+                }) ?? [],
               );
               if (customization.provider && !providerBindingFor(profile, providers))
                 throw new TypeError("selected provider binding is unavailable");
@@ -368,7 +375,7 @@ export async function handleSessionRunRequest(
             "runtime could not complete the admitted request; inspect saved status before retrying",
           );
         } finally {
-          submittingProfiles.splice(submittingProfiles.indexOf(current.profile.id), 1);
+          submitting.splice(submitting.indexOf(hosts), 1);
         }
       });
     }

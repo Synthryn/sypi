@@ -75,13 +75,17 @@ export async function handleCommandInvokeRequest(
         return rpcError(call, -32008, "profile changed");
       const commandSkillSettings = skillSettingsStore.read();
       const commandApprovalSettings = commandApprovalOptionsFor(commandSession.profile.id);
+      const scope = {
+        profileId: params["profileId"],
+        workspaceIdentity: ctx.workspaceOf(connectionId).identity,
+      };
       const configRevision = `sha256:${digest(
         JSON.stringify([
           params["profileId"],
           captured.snapshot.revisions,
           captured.snapshot.profile.sections,
           commandSkillSettings.revision,
-          ctx.workspaceOf(connectionId).identity,
+          scope.workspaceIdentity,
         ]),
       )}`;
       if (params["expectedConfigRevision"] !== configRevision)
@@ -104,10 +108,10 @@ export async function handleCommandInvokeRequest(
           identity: commandSession.identity,
           clientId: clientInstances.get(connectionId) ?? connectionId,
           submissionId: params["submissionId"],
-          profileId: params["profileId"],
+          ...scope,
           configRevision,
           admittedConfig: controlValue(captured.snapshot) as PluginHostJson,
-          permissionCeiling: route.permissions(captured.snapshot.profile),
+          permissionCeiling: route.permissions(scope),
         },
         packageSubmitter(env),
         packageDelegator(env),
@@ -145,9 +149,7 @@ export async function handleCommandInvokeRequest(
               answer: result.output,
               interactive:
                 params["interactive"] === true && !connectionId.startsWith("runtime-wake-"),
-              holdsCapability:
-                route.holds?.(params["profileId"] as string, dispatched.package, "run.continue") ??
-                false,
+              holdsCapability: route.holds?.(scope, dispatched.package, "run.continue") ?? false,
               asks: runTools.asks,
               prompts: consentPrompts,
               sink: (event) => {

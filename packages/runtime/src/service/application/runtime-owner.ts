@@ -1,4 +1,5 @@
 import { deliverChildResult } from "./child-delivery.ts";
+import type { HostScope } from "../../plugins/dispatch.ts";
 import { randomUUID } from "node:crypto";
 import { SessionHistoryPages } from "../../sessions/history-pages.ts";
 import { bindRequestTransforms } from "../../plugins/request-transforms.ts";
@@ -40,7 +41,12 @@ import { controlValue } from "./rpc-frames.ts";
 import { latestSessionIn, recordSessionCwd, restoredSession } from "./session-home.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
-import { admittedWorkspace, ownersOfAdmitted, type FolderOwners } from "./folder-owners.ts";
+import {
+  admittedWorkspace,
+  ownersOfAdmitted,
+  runHostScope,
+  type FolderOwners,
+} from "./folder-owners.ts";
 import { personPoster } from "../../sessions/child-steer.ts";
 
 export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
@@ -234,7 +240,9 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     },
     postFromPerson: personPoster(ctx.runTools.addresses.inbox),
     release: (parentRunId) => {
-      if (!ctx.childWork.retains(parentRunId)) ctx.childFamilies.delete(parentRunId);
+      if (ctx.childWork.retains(parentRunId) || !ctx.childFamilies.delete(parentRunId)) return;
+      // Its hosts and folder may now be unused.
+      void ctx.reconcileSessionHosts();
     },
     worktrees: childWorktrees,
     ownerOf: async (parent) =>
@@ -312,7 +320,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       const route = ctx.options.pluginRoute;
       const releaseChildTools = route?.dispatcher.retainCustomizationRun(
         admitted.execution.runId,
-        { profileId: admitted.execution.profileId },
+        runHostScope(ctx, admitted),
         [
           ...narrowed.flatMap((tool) =>
             "plugin" in tool
@@ -387,12 +395,12 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
                 },
                 owner: {
                   identity: admitted.admission.scope.identity,
-                  profileId: admitted.execution.profileId,
+                  ...runHostScope(ctx, admitted),
                   configRevision: admitted.execution.configRevision,
                   submissionId: admitted.admission.scope.submissionId,
                   clientId: admitted.admission.scope.clientId,
                   admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
-                  permissionCeiling: route.permissions(admitted.admission.profile.profile),
+                  permissionCeiling: route.permissions(runHostScope(ctx, admitted)),
                 },
               })
             : []),
@@ -443,6 +451,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       tools: readonly SelectedModelTool[];
       approval: RuntimeCommandApprovalOptions;
       connectionId: string;
+      scope: HostScope;
     }
   >();
   ctx.childFamilies = childFamilies;
@@ -505,8 +514,10 @@ function fileOwnerIn(
       resolveChildWork(snapshot.profile.sections.pluginConfiguration.values["hostChildWork"]);
       const resolved = resolvePluginCustomization(
         snapshot.profile,
-        ctx.options.pluginRoute?.dispatcher.discover({ profileId: snapshot.profile.profileId }) ??
-          [],
+        ctx.options.pluginRoute?.dispatcher.discover({
+          profileId: snapshot.profile.profileId,
+          workspaceIdentity: folder.workspace.identity,
+        }) ?? [],
       );
       if (resolved.provider && !providerBindingFor(snapshot.profile, ctx.providers))
         throw new TypeError("selected provider binding is unavailable; request was not admitted");

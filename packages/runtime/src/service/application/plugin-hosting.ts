@@ -40,6 +40,7 @@ import { providerBindingFor } from "./provider-binding.ts";
 import type { PrivateRuntimeProvider } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
 import { folderShowing, ownersOf, shownSessionOf } from "./folder-owners.ts";
+import { hostedIn, hostFolders } from "./folder-hosts.ts";
 import { backgroundModelPorts } from "./background-model.ts";
 import { sessionReadPorts } from "./plugin-session-reads.ts";
 
@@ -422,7 +423,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   const pluginReadyListeners = new Set<() => void>();
   ctx.pluginReadyListeners = pluginReadyListeners;
   // Admission is pure in catalog revision + skill revision + workspace + profile ids.
-  let profilesMemo: { key: string; value: readonly PluginRuntimeProfile[] } | undefined;
+  const profilesMemo = new Map<string, { key: string; value: readonly PluginRuntimeProfile[] }>();
   ctx.pluginIdleStopMinutes = 5;
   const managedPlugins =
     ctx.options.pluginManagement || ctx.options.pluginRoute
@@ -464,24 +465,14 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             request: (target, context) => ctx.requestPluginConsent(target, context),
           },
           purgeProfiles: () => ctx.profileCatalog.listProfiles().map(({ id }) => id),
-          hosted: (_folderIdentity, profileId) =>
-            // Startup migration asks before the seed session is restored; it will show the startup profile.
-            (Object.hasOwn(ctx, "seed")
-              ? [...ctx.shownSessions()].some((shown) => shown.profile.id === profileId)
-              : profileId === ctx.startupProfileId) ||
-            ctx.submittingProfiles.includes(profileId) ||
-            [...ctx.queue.values()].some((entry) => entry.profileId === profileId) ||
-            [...ctx.activeTurns.values()].some((turn) => turn.session.profile.id === profileId),
-          profiles: () => {
+          folders: () => hostFolders(ctx),
+          hosted: (folderIdentity, profileId) => hostedIn(ctx, folderIdentity, profileId),
+          profiles: (workspaceIdentity = ctx.workspaceIdentity) => {
             const ids = ctx.profileCatalog.listProfiles().map(({ id }) => id);
             const skillRevision = ctx.skillSettingsStore.read().revision;
-            const key = JSON.stringify([
-              ctx.profileCatalog.admissionRevision,
-              skillRevision,
-              ctx.workspaceIdentity,
-              ids,
-            ]);
-            if (profilesMemo?.key === key) return profilesMemo.value;
+            const key = JSON.stringify([ctx.profileCatalog.admissionRevision, skillRevision, ids]);
+            const memo = profilesMemo.get(workspaceIdentity);
+            if (memo?.key === key) return memo.value;
             const value = ids.flatMap((id) => {
               const captured = ctx.profileCatalog.admit("plugin-runtime", id);
               if (captured.status !== "admitted") return [];
@@ -495,14 +486,14 @@ export function installPluginHosting(ctx: RuntimeContext): void {
                       captured.snapshot.revisions,
                       captured.snapshot.profile.sections,
                       skillRevision,
-                      ctx.workspaceIdentity,
+                      workspaceIdentity,
                     ]),
                   )}`,
                   config: controlValue(captured.snapshot) as PluginHostJson,
                 },
               ];
             });
-            profilesMemo = { key, value };
+            profilesMemo.set(workspaceIdentity, { key, value });
             return value;
           },
           activate: (active) => {
@@ -518,10 +509,8 @@ export function installPluginHosting(ctx: RuntimeContext): void {
                   [...ctx.sessions.values()].some(
                     (current) => current.identity.sessionId === identity.sessionId,
                   ),
-                permissions: (profile) =>
-                  managedPlugins.permissions({ profileId: profile.profileId }),
-                holds: (profileId, pkg, capability) =>
-                  managedPlugins.holds({ profileId }, pkg, capability),
+                permissions: (scope) => managedPlugins.permissions(scope),
+                holds: (scope, pkg, capability) => managedPlugins.holds(scope, pkg, capability),
               },
             };
             managedPlugins.dispatcher.bindToolConsent(
@@ -535,6 +524,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
               ctx.pluginConfigRevision,
               ctx.pluginLayout,
               (delivery) => retainContribution(ctx.views, delivery),
+              (connectionId) => ctx.workspaceOf(connectionId).identity,
             );
             ctx.setPluginLifecycle(active);
             for (const listener of pluginReadyListeners) listener();

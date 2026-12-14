@@ -12,7 +12,6 @@ import type { EventHistoryIdentity, TodoPhase } from "../../../../protocol/src/e
 import type { PrivateNextDestination } from "../../../../protocol/src/provider-destination.ts";
 import type { ControlValue } from "../../../../protocol/src/session-contract.ts";
 import type { PrivateSavedSidebarRead } from "../../profiles/drafts/types.ts";
-import type { ResolvedProfile } from "../../profiles/resolve.ts";
 import type {
   JournalQueueReceipt,
   JournalScope,
@@ -39,7 +38,7 @@ import type {
   ChatCompletionsSelection,
 } from "../../providers/_dialects/chat-completions-request.ts";
 import type { ModelReasoning } from "../../../../protocol/src/model-controls.ts";
-import type { PluginCommandDispatcher } from "../../plugins/dispatch.ts";
+import type { HostScope, PluginCommandDispatcher } from "../../plugins/dispatch.ts";
 import type { PluginEventPublisher } from "../../plugins/hooks.ts";
 import type { EffectCapability, EffectBackendContext } from "../../plugins/effects.ts";
 import type { ContributionMode } from "../../../../protocol/src/plugin-contribution-contract.ts";
@@ -181,9 +180,10 @@ export interface PrivateRuntimeApplicationOptions {
       attachmentId: string,
       identity: EventHistoryIdentity,
     ): boolean;
-    permissions(profile: ResolvedProfile): readonly EffectCapability[];
+    /** The effects the hosts of the scope's profile in its folder were granted. */
+    permissions(scope: HostScope): readonly EffectCapability[];
     holds?(
-      profileId: string,
+      scope: HostScope,
       pkg: { readonly origin: string; readonly id: string },
       capability: EffectCapability,
     ): boolean;
