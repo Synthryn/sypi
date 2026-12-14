@@ -203,7 +203,7 @@ export function installSharedState(ctx: RuntimeContext): void {
         captured.snapshot.revisions,
         captured.snapshot.profile.sections,
         ctx.skillSettingsStore.read().revision,
-        ctx.workspaceIdentity,
+        ctx.workspaceOf(connectionId).identity,
       ]),
     )}`;
   }

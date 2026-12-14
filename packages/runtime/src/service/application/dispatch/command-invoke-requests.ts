@@ -27,7 +27,6 @@ export async function handleCommandInvokeRequest(
     admitPluginConfig,
     skillSettingsStore,
     commandApprovalOptionsFor,
-    workspaceIdentity,
     trustedSelection,
     clientInstances,
     runTools,
@@ -82,7 +81,7 @@ export async function handleCommandInvokeRequest(
           captured.snapshot.revisions,
           captured.snapshot.profile.sections,
           commandSkillSettings.revision,
-          workspaceIdentity,
+          ctx.workspaceOf(connectionId).identity,
         ]),
       )}`;
       if (params["expectedConfigRevision"] !== configRevision)
