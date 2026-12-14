@@ -198,6 +198,7 @@ export async function startPrivateRuntimeApplication(
       await step(() => service.close());
       await step(() => closeAllWarmers());
       await step(() => closeAllKeepalives());
+      await step(() => ctx.accounts.sockets.close());
       for (const sessionId of ctx.pluginSessions.keys())
         await step(() => ctx.sessionPluginEvent(sessionId, "session.closed"));
       ctx.pluginSessions.clear();

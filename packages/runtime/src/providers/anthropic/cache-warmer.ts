@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { socketSession } from "../_dialects/responses-socket.ts";
 import {
   closeKeepalive,
   keepaliveFor,
@@ -288,7 +289,7 @@ export function keepaliveRun<T>(
   call: () => T,
   clock?: KeepaliveClock,
 ): T {
-  const inner = () => (warmer ? warmer.run(call) : call());
+  const inner = () => socketSession.run(sessionId, () => (warmer ? warmer.run(call) : call()));
   if (host.requestTuning?.cacheKeepalive !== true) {
     closeKeepalive(sessionId);
     return inner();

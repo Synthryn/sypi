@@ -117,10 +117,13 @@ const bodyBytes = (body: RequestInit["body"]): number =>
       ? body.byteLength
       : 0;
 
+/** Marks a reply whose request is already written to the provider: only the idle wait applies to it. */
+export const REQUEST_SENT_HEADER = "x-sypi-request-sent";
+
 /**
  * Hands back `reply` once its first chunk has arrived, with the first chunk put back; a stall
  * before it (the caller's timer aborts `cancel`) rejects. Later silences longer than `idleMs`
- * end the stream with a stall error instead.
+ * end the stream with a stall error instead; so does the first one when `sent`.
  */
 async function watchStream(
   body: ReadableStream<Uint8Array>,
@@ -129,21 +132,10 @@ async function watchStream(
   cancel: AbortSignal,
   label: RetryTarget,
   onStall: ((error: StreamStallError) => void) | undefined,
+  sent: boolean,
 ): Promise<Response> {
   const reader = body.getReader();
-  const stopped = new Promise<never>((_, reject) => {
-    const stop = () => reject(cancel.reason);
-    if (cancel.aborted) stop();
-    else cancel.addEventListener("abort", stop, { once: true });
-  });
-  stopped.catch(() => undefined);
   let first: Awaited<ReturnType<typeof reader.read>> | undefined;
-  try {
-    first = await Promise.race([reader.read(), stopped]);
-  } catch (error) {
-    await reader.cancel(error).catch(() => undefined);
-    throw error;
-  }
   const idle = async (): Promise<NonNullable<typeof first>> => {
     if (idleMs === 0) return reader.read();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -162,6 +154,18 @@ async function watchStream(
       clearTimeout(timer);
     }
   };
+  const stopped = new Promise<never>((_, reject) => {
+    const stop = () => reject(cancel.reason);
+    if (cancel.aborted) stop();
+    else cancel.addEventListener("abort", stop, { once: true });
+  });
+  stopped.catch(() => undefined);
+  try {
+    first = sent ? await idle() : await Promise.race([reader.read(), stopped]);
+  } catch (error) {
+    await reader.cancel(error).catch(() => undefined);
+    throw error;
+  }
   const watched = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
@@ -218,6 +222,8 @@ export function retryingFetch(
             ? { ...init, signal: signal ? AbortSignal.any([signal, cancel.signal]) : cancel.signal }
             : init,
         );
+        // A written request leaves the first-event wait: the idle wait judges what follows.
+        if (reply.headers.has(REQUEST_SENT_HEADER)) clearTimeout(timer);
         if (watched && reply.body !== null)
           reply = await watchStream(
             reply.body,
@@ -226,6 +232,7 @@ export function retryingFetch(
             cancel.signal,
             target,
             guards.onStall,
+            reply.headers.has(REQUEST_SENT_HEADER),
           );
       } catch (error) {
         const stalled = cancel.signal.reason instanceof StreamStallError && !signal?.aborted;

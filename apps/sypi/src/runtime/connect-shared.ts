@@ -172,6 +172,8 @@ export interface RuntimePolicy {
   readonly providerStall: { readonly firstEventMs: number; readonly idleMs: number };
   /** Model requests in flight at once. */
   readonly providerMaxInFlight: number;
+  /** Whether OpenAI Responses turns ride a reused WebSocket. */
+  readonly providerResponsesWebsockets: boolean;
   /** Requests in flight at once per provider id, over the overall cap. */
   readonly providerMaxInFlightBy: Readonly<Record<string, number>>;
   /** Extension tool budgets (`maxMs` left out keeps the runtime's ceiling); idle-stop minutes (0: never). */

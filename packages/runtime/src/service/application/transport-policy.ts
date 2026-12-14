@@ -18,6 +18,7 @@ export interface TransportPolicy {
   readonly providerRetry?: TransientRetryPolicy;
   readonly providerStall?: StreamStallPolicy;
   readonly providerMaxInFlight?: number;
+  readonly responsesWebsockets?: boolean;
   /** Requests in flight at once per provider id, over the overall cap. */
   readonly providerMaxInFlightBy?: Readonly<Record<string, number>>;
   readonly mcpBudget?: McpBudget;
@@ -168,6 +169,7 @@ export function parseTransportPolicy(
   const retry = params?.["providerRetry"];
   const stall = params?.["providerStall"];
   const inFlight = params?.["providerMaxInFlight"];
+  const websockets = params?.["providerResponsesWebsockets"];
   const inFlightBy = params?.["providerMaxInFlightBy"];
   const mcp = params?.["mcpBudget"];
   const fallback = params?.["modelFallback"];
@@ -206,6 +208,8 @@ export function parseTransportPolicy(
   )
     return "invalid stream stall settings";
   if (inFlight !== undefined && !whole(inFlight, 1, 16)) return "invalid provider concurrency";
+  if (websockets !== undefined && typeof websockets !== "boolean")
+    return "invalid OpenAI Responses WebSockets setting";
   if (
     inFlightBy !== undefined &&
     !(
@@ -234,6 +238,7 @@ export function parseTransportPolicy(
     ...(retry === undefined ? {} : { providerRetry: retry as unknown as TransientRetryPolicy }),
     ...(stall === undefined ? {} : { providerStall: stall as unknown as StreamStallPolicy }),
     ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight }),
+    ...(websockets === undefined ? {} : { responsesWebsockets: websockets }),
     ...(inFlightBy === undefined
       ? {}
       : { providerMaxInFlightBy: inFlightBy as Readonly<Record<string, number>> }),

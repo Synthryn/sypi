@@ -31,8 +31,7 @@ import { postNotice } from "../state/notice.ts";
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
-  const { transport, mcp } = config;
-  const { modelRoles } = config;
+  const { transport, mcp, modelRoles } = config;
   return {
     resumeJitterSeconds: pause.resumeJitterSeconds,
     unstatedBackoffSeconds: pause.unstatedBackoffSeconds,
@@ -119,6 +118,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       idleMs: transport.streamIdleTimeoutSeconds * 1000,
     },
     providerMaxInFlight: transport.maxInFlight,
+    providerResponsesWebsockets: transport.openaiResponsesWebsockets,
     providerMaxInFlightBy: transport.maxInFlightByProvider,
     plugins: {
       toolDeadlines: {

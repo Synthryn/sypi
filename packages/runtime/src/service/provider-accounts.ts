@@ -65,6 +65,7 @@ import {
   anthropicSubscription,
   anthropicSubscriptionBody,
 } from "../providers/anthropic/subscription.ts";
+import { ResponsesSockets, socketTarget } from "../providers/_dialects/responses-socket.ts";
 import { openaiSubscription } from "../providers/openai/subscription.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
 import { SubscriptionPause } from "./subscription-pause.ts";
@@ -162,6 +163,7 @@ export class ProviderAccounts {
   /** The user's providers file; unused until the settings turn it on. */
   readonly customFile: CustomProviderFile;
   readonly fetcher: typeof fetch;
+  readonly sockets = new ResponsesSockets();
   private readonly env: NodeJS.ProcessEnv;
   private readonly stateDirectory: string;
   private readonly workspaceDirectory: string;
@@ -851,7 +853,10 @@ export class ProviderAccounts {
                     signal: init?.signal,
                   },
                 )
-              : await this.fetcher(destination, {
+              : await this.sockets.fetch(
+                  socketTarget(binding, credential, destination),
+                  this.fetcher,
+                )(destination, {
                   ...init,
                   ...(body === undefined ? {} : { body }),
                   headers,

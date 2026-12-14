@@ -146,6 +146,14 @@ const customFilePath = sensitive(
   }),
 );
 
+const openaiResponsesWebsockets = boolSetting({
+  id: "providers.openaiResponsesWebsockets",
+  default: false,
+  description:
+    "Send turns to the official OpenAI Responses endpoint over one reused WebSocket, chaining each turn from the last when the history only grew. Applies only to an OpenAI API key; the conversation is not stored at OpenAI. It does not use your HTTPS_PROXY, like every other request. A second request in the session goes the usual way.",
+  ui: { ...requests, label: "OpenAI Responses WebSockets" },
+});
+
 export const TRANSPORT_SETTINGS = [
   retryMaxAttempts,
   retryBaseDelayMs,
@@ -160,6 +168,7 @@ export const TRANSPORT_SETTINGS = [
   consentWaitMinutes,
   customFile,
   customFilePath,
+  openaiResponsesWebsockets,
 ] as const;
 
 export interface TransportConfig {
@@ -171,6 +180,7 @@ export interface TransportConfig {
   readonly streamFirstEventTimeoutSeconds: number;
   readonly streamIdleTimeoutSeconds: number;
   readonly maxInFlight: number;
+  readonly openaiResponsesWebsockets: boolean;
   readonly maxInFlightByProvider: Readonly<Record<string, number>>;
   readonly pluginDeadlineSeconds: number;
   readonly idleStopMinutes: number;
@@ -193,6 +203,7 @@ export function transportConfig(
     streamFirstEventTimeoutSeconds: get(streamFirstEventTimeoutSeconds),
     streamIdleTimeoutSeconds: get(streamIdleTimeoutSeconds),
     maxInFlight: get(maxInFlight),
+    openaiResponsesWebsockets: get(openaiResponsesWebsockets),
     maxInFlightByProvider: get(maxInFlightByProvider),
     pluginDeadlineSeconds: get(pluginDeadlineSeconds),
     idleStopMinutes: get(idleStopMinutes),

@@ -350,6 +350,10 @@ seconds of being sent (time queued for a slot does not count), and the request i
 any other that failed before a reply.
 `providers.streamIdleTimeoutSeconds` cancels a reply that goes silent after starting; it is
 reported as an error and is never sent again. Both default to 0, which waits for ever.
+`providers.openaiResponsesWebsockets` (off) sends OpenAI API-key Responses turns over one reused
+WebSocket per session, chaining each turn from the last when the history only grew; the conversation
+is not stored at OpenAI. A second request in the session, plan sign-in and other providers use the
+usual way. Like every request, it ignores `HTTPS_PROXY`.
 `providers.maxInFlight` (2) limits model requests in flight at once; it never drops below
 `subagents.parallel`.
 
