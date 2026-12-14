@@ -269,9 +269,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Review the working diff, staged changes, a base ref or a path; findings by severity with suggestions you can apply",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/de633380fbfcd00f1746f6dbf397aa16bc4b455f/plugins/review",
-      "manifestSha256": "sha256:58167d6c600bde5594f2d851bf6e23267e75b9ae2aadc4ecc38defd364643a8a",
-      "artifactSha256": "sha256:cabe3ead7c20e97766e8e41786e59fa8a9d86742065cda80f1fcb389e6116df7"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/3090dbab68b1ffdf693ecfbde4d85b7b304079a3/plugins/review",
+      "manifestSha256": "sha256:b77eb5e69cf2bb4e2dcd5a995d759e3ac65bf8b4d6a86a374e8600af2da4da5e",
+      "artifactSha256": "sha256:efd914f629d37e4bf5c83f57a4c005d1c1740cff18b6c5916f88119fbc159ce8"
     },
     {
       "id": "test-runner",
