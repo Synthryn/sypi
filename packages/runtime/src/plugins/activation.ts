@@ -35,26 +35,36 @@ export interface LocalActivationInput {
     readonly replacesWriters?: (graph: GraphRevision, identity: PluginManifestIdentity) => boolean;
   };
   readonly events?: PluginEventPublisher;
+  /** A hold the caller already took in turn; this call releases it on every path. */
+  readonly held?: () => void;
 }
 /** Selection changes apply only to new admissions; admitted graph snapshots are never mutated. */
 export async function activateLocalGraph(
   store: InstallReceiptStore,
   input: LocalActivationInput,
 ): Promise<{ transactionId: string; graph: GraphRevision }> {
+  let releaseAdmission = input.held;
   // Snapshot before any await: caller edits cannot change the reviewed operation in flight.
-  const packages = structuredClone(input.packages);
-  const disclosure = validatePluginManifestGraph(
-    packages.map((item) => item.review.manifest),
-    input.requested,
-    input.qualification,
-  );
-  if (disclosure.status !== "disclosed") throw new Error(`invalid graph: ${disclosure.reason}`);
-  if (disclosure.qualification.status !== "matched-supplied-inputs")
-    throw new Error("graph compatibility is unqualified");
-  if (disclosure.manifests.length !== packages.length)
-    throw new Error("unselected packages in graph");
-  store.requireApprovals(packages);
-  const releaseAdmission = input.generations?.registry.holdActivation();
+  let packages: typeof input.packages;
+  try {
+    packages = structuredClone(input.packages);
+    const disclosure = validatePluginManifestGraph(
+      packages.map((item) => item.review.manifest),
+      input.requested,
+      input.qualification,
+    );
+    if (disclosure.status !== "disclosed") throw new Error(`invalid graph: ${disclosure.reason}`);
+    if (disclosure.qualification.status !== "matched-supplied-inputs")
+      throw new Error("graph compatibility is unqualified");
+    if (disclosure.manifests.length !== packages.length)
+      throw new Error("unselected packages in graph");
+    store.requireApprovals(packages);
+  } catch (error) {
+    // A hold kept past a refused graph would wedge activation for every window.
+    releaseAdmission?.();
+    throw error;
+  }
+  releaseAdmission ??= input.generations?.registry.holdActivation();
   let releaseResources: (() => Promise<void>) | undefined;
   let didPublish = false;
   let didMigrate = false;

@@ -44,6 +44,8 @@ export interface PluginRuntimeInput {
   stateDirectory: string;
   workspaceDirectory: string;
   runtimeId: string;
+  /** How long a plugin change waits its turn before it is refused as busy; tests shorten it. */
+  activationWaitMs?: number;
   enableProfile?(
     profileId: string,
     origin: string,

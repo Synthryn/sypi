@@ -744,3 +744,36 @@ it.each(["none", "backup"] as const)(
     }
   },
 );
+
+it("a turn handed to a refused activation is given back for the next one", async () => {
+  const f = fixture();
+  // Short enough that a turn never given back fails the second wait instead of the test deadline.
+  const registry = new PluginGenerationRegistry(1000);
+  try {
+    const approved = f.input();
+    const item = approved.packages[0];
+    if (!item) throw new Error("Expected a selected package");
+    const generations = {
+      registry,
+      bindings: () => [],
+      stateIdentity: () => join(f.root, "state"),
+    };
+    await expect(
+      activateLocalGraph(f.store, {
+        ...approved,
+        generations,
+        packages: [{ ...item, approvalReceipt: "missing" }],
+        held: await registry.waitActivation(),
+      }),
+    ).rejects.toThrow("approval");
+    const allowed = await activateLocalGraph(f.store, {
+      ...approved,
+      generations,
+      held: await registry.waitActivation(),
+    });
+    expect(registry.current().graph.revision).toBe(allowed.graph.revision);
+    registry.holdActivation()();
+  } finally {
+    f.cleanup();
+  }
+});

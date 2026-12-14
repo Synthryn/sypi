@@ -94,6 +94,7 @@ export async function managedFixture(
     holdsHost?: (instanceId: string) => boolean;
     build?: string;
     folders?: () => readonly { identity: string; root: string }[];
+    activationWaitMs?: number;
   } = {},
   /** Further contributions the fixture plugin declares, with the hooks its manifest lists. */
   extra: {

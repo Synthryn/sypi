@@ -454,6 +454,9 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           workspaceDirectory: ctx.workspaceDirectory,
           managedRuntimes: runtimeProvisioner,
           runtimeId: sessionIdentity(ctx.stateDirectory, "").runtimeId,
+          ...(ctx.options.pluginActivationWaitMs === undefined
+            ? {}
+            : { activationWaitMs: ctx.options.pluginActivationWaitMs }),
           idleStopMinutes: () => ctx.pluginIdleStopMinutes,
           build: buildStamp(process.argv[1] ?? ""),
           holdsHost: (instanceId) => ctx.portable?.holdsInstance(instanceId) ?? false,

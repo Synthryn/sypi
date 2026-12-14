@@ -147,6 +147,8 @@ export interface PrivateRuntimeApplicationOptions {
   readonly approvalUnattendedMs?: number;
   /** Lets channel packages open `ws:` links to this machine; development builds and tests only, never production. */
   readonly channelLoopbackDevelopment?: boolean;
+  /** How long a plugin change waits its turn before it is refused as busy; tests only. */
+  readonly pluginActivationWaitMs?: number;
   readonly skillsSettingsRootDirectory?: string;
   readonly mcpSettingsRootDirectory?: string;
   readonly originalRetentionClock?: () => number;

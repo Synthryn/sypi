@@ -8,6 +8,7 @@ import {
 import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { expect, it } from "vitest";
+import { PluginRefusal } from "../../../../packages/runtime/src/plugins/refusal.ts";
 import {
   PluginGenerationRegistry,
   type GenerationBinding,
@@ -389,4 +390,73 @@ it("a join extends the selected graph only between migrations and never changes 
   // A's host already stopped (its folder left): its binding may go.
   joined([joinBinding("b")], ["b"]);
   expect(ids()).toEqual(["b"]);
+});
+
+/** Settles to what happened to a turn request: "took" with its release, or the refusal kind. */
+function outcome(request: Promise<() => void>) {
+  return request.then(
+    (release) => ({ took: release }),
+    (error: unknown) => ({ refused: error instanceof PluginRefusal ? error.kind : error }),
+  );
+}
+
+it("queued activations take the turn in order and nobody takes it between them", async () => {
+  const registry = new PluginGenerationRegistry();
+  const release = registry.holdActivation();
+  const order: string[] = [];
+  const first = outcome(registry.waitActivation()).then((result) => {
+    order.push("first");
+    return result;
+  });
+  const second = outcome(registry.waitActivation()).then((result) => {
+    order.push("second");
+    return result;
+  });
+  expect(() => registry.holdActivation()).toThrow(PluginRefusal);
+  release();
+  // The turn went to the first waiter in the same step: a direct hold now is still refused.
+  expect(() => registry.holdActivation()).toThrow(PluginRefusal);
+  // A second release of a spent hold must not hand the second waiter a turn the first holds.
+  release();
+  const took = await first;
+  if (!("took" in took)) throw new Error(`first waiter refused: ${String(took.refused)}`);
+  await Promise.resolve();
+  expect(order).toEqual(["first"]);
+  took.took();
+  const next = await second;
+  if (!("took" in next)) throw new Error(`second waiter refused: ${String(next.refused)}`);
+  expect(order).toEqual(["first", "second"]);
+  expect(() => registry.holdActivation()).toThrow(PluginRefusal);
+  next.took();
+  registry.holdActivation()();
+});
+
+it("a waiter that outlived the bound leaves the queue and never receives the turn", async () => {
+  const registry = new PluginGenerationRegistry(20);
+  const release = registry.holdActivation();
+  expect(await outcome(registry.waitActivation())).toEqual({ refused: "activating" });
+  const later = outcome(registry.waitActivation());
+  release();
+  const took = await later;
+  if (!("took" in took)) throw new Error(`later waiter refused: ${String(took.refused)}`);
+  took.took();
+  registry.holdActivation()();
+});
+
+it("closing refuses queued activations and still waits for the one in flight", async () => {
+  const registry = new PluginGenerationRegistry();
+  const release = registry.holdActivation();
+  const queued = outcome(registry.waitActivation());
+  let closed = false;
+  const closing = registry.close().then(() => {
+    closed = true;
+    return closed;
+  });
+  expect(await queued).toEqual({ refused: "closing" });
+  await Promise.resolve();
+  expect(closed).toBe(false);
+  release();
+  await closing;
+  expect(closed).toBe(true);
+  expect(await outcome(registry.waitActivation())).toEqual({ refused: "closing" });
 });

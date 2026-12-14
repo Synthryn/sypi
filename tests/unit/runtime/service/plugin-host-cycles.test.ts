@@ -47,10 +47,11 @@ it("a user's review, enable and approve wait out an automatic crash recovery", a
       hosts.push(host);
       return host;
     });
-    const hold = runtime.generations.holdActivation.bind(runtime.generations);
+    // Recovery queues for its turn; the hook fires once it holds activation.
+    const waitTurn = runtime.generations.waitActivation.bind(runtime.generations);
     let holding: (() => void) | undefined;
-    const held = vi.spyOn(runtime.generations, "holdActivation").mockImplementation(() => {
-      const release = hold();
+    const held = vi.spyOn(runtime.generations, "waitActivation").mockImplementation(async () => {
+      const release = await waitTurn();
       const notify = holding;
       holding = undefined;
       notify?.();
@@ -110,10 +111,11 @@ it("another plugin's crash recovery does not restart the old version an update d
           };
         }
       ).host;
-      const hold = runtime.generations.holdActivation.bind(runtime.generations);
+      // Recovery queues for its turn; the hook fires once it holds activation.
+      const waitTurn = runtime.generations.waitActivation.bind(runtime.generations);
       let holding: (() => void) | undefined;
-      const held = vi.spyOn(runtime.generations, "holdActivation").mockImplementation(() => {
-        const release = hold();
+      const held = vi.spyOn(runtime.generations, "waitActivation").mockImplementation(async () => {
+        const release = await waitTurn();
         const notify = holding;
         holding = undefined;
         notify?.();
@@ -198,4 +200,72 @@ it("the old version an update restored after a refused archive restarts when it 
       started.mockRestore();
     }
   });
+}, 60000);
+
+it("a crash recovery kept from the turn past its wait bound spends one try and restarts after", async () => {
+  await managedFixture(
+    async ({ management, runtime, artifactPath, sha256 }) => {
+      const hosts: ProcessPluginHost[] = [];
+      const real = ProcessPluginHost.start.bind(ProcessPluginHost);
+      const started = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (...args) => {
+        const host = await real(...args);
+        hosts.push(host);
+        return host;
+      });
+      const registry = runtime.generations;
+      const waitTurn = registry.waitActivation.bind(registry);
+      const outcomes: string[] = [];
+      const refusedAfter: number[] = [];
+      const starvation: { refused?: () => void } = {};
+      const wait = vi.spyOn(registry, "waitActivation").mockImplementation(async () => {
+        const queued = performance.now();
+        try {
+          const release = await waitTurn();
+          outcomes.push("turn");
+          return release;
+        } catch (error) {
+          outcomes.push(String(error));
+          refusedAfter.push(performance.now() - queued);
+          starvation.refused?.();
+          throw error;
+        }
+      });
+      try {
+        await management.approve(
+          "user",
+          (await management.review("user", artifactPath, sha256)).reviewId,
+        );
+        outcomes.length = 0;
+        const before = hosts.length;
+        // Another pass keeps the turn until the recovery's first wait ran out of time.
+        const holder = registry.holdActivation();
+        const starved = new Promise<void>((resolve) => {
+          starvation.refused = resolve;
+        });
+        const crashed = hosts.at(-1);
+        if (!crashed) throw new Error("no host started");
+        await crash(crashed);
+        await starved;
+        holder();
+        await vi.waitFor(() => expect(hosts.length).toBe(before + 1), { timeout: 10000 });
+        await vi.waitFor(() => expect(management.list().packages[0]?.state).toBe("active"));
+        expect(outcomes).toEqual([expect.stringContaining("starting or restarting"), "turn"]);
+        expect(hosts.length).toBe(before + 1);
+        // The one refused try waited out the whole bound rather than retrying at once.
+        expect(refusedAfter[0]).toBeGreaterThanOrEqual(39);
+      } finally {
+        wait.mockRestore();
+        started.mockRestore();
+      }
+    },
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    undefined,
+    { activationWaitMs: 40 },
+  );
 }, 60000);

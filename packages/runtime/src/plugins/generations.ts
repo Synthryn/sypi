@@ -131,24 +131,73 @@ export class PluginGenerationRegistry {
   private readonly preparedWriters = new Map<string, Entry>();
   private readonly contracts = new Map<string, Map<string, ContributionDescriptor>>();
   private readonly frozenInstances = new Set<string>();
-  private activating = false;
+  /** The current hold; each release closes over its own, so a stale or second call frees nothing. */
+  private holder: object | undefined;
+  /** Callers waiting their turn, oldest first. */
+  private readonly waiters: {
+    readonly take: (release: () => void) => void;
+    readonly fail: (error: PluginRefusal) => void;
+  }[] = [];
   private closing = false;
   private released: (() => void) | undefined;
   private closed: Promise<void> | undefined;
+  /** How long a waiter queues before it is refused as busy. */
+  private readonly activationWaitMs: number;
+  constructor(activationWaitMs = 30_000) {
+    this.activationWaitMs = activationWaitMs;
+  }
+
   holdActivation(): () => void {
     if (this.closing) throw new PluginRefusal("closing");
-    if (this.activating) throw new PluginRefusal("activating");
-    this.activating = true;
+    // The turn passes straight from holder to waiter, so a free turn means nobody is queued.
+    if (this.holder) throw new PluginRefusal("activating");
+    return this.grant();
+  }
+
+  /** Takes the hold in turn; refused as busy only after others held it for the whole bound. */
+  waitActivation(): Promise<() => void> {
+    if (this.closing) return Promise.reject(new PluginRefusal("closing"));
+    if (!this.holder) return Promise.resolve(this.grant());
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        take: (release: () => void) => {
+          clearTimeout(timer);
+          resolve(release);
+        },
+        fail: (error: PluginRefusal) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      };
+      const timer = setTimeout(() => {
+        // A timed-out waiter leaves the queue, so the hold never passes to it.
+        this.waiters.splice(this.waiters.indexOf(waiter), 1);
+        reject(new PluginRefusal("activating"));
+      }, this.activationWaitMs);
+      this.waiters.push(waiter);
+    });
+  }
+
+  private grant(): () => void {
+    const hold = {};
+    this.holder = hold;
     return () => {
-      this.activating = false;
-      this.released?.();
+      if (this.holder !== hold) return;
+      // Handed straight to the next waiter, so no sync caller can take it in between.
+      const next = this.waiters.shift();
+      if (next) next.take(this.grant());
+      else {
+        this.holder = undefined;
+        this.released?.();
+      }
     };
   }
 
-  /** Refuses new activations and resolves once the one in flight, if any, has let go. */
+  /** Refuses new and queued activations and resolves once the one in flight, if any, has let go. */
   close(): Promise<void> {
     this.closing = true;
-    this.closed ??= this.activating
+    for (const waiter of this.waiters.splice(0)) waiter.fail(new PluginRefusal("closing"));
+    this.closed ??= this.holder
       ? new Promise((resolve) => {
           this.released = resolve;
         })

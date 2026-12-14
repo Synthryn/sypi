@@ -4,6 +4,7 @@ import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { PluginGenerationRegistry } from "../../../../packages/runtime/src/plugins/generations.ts";
+import { InstallReceiptStore } from "../../../../packages/runtime/src/plugins/install-receipts.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
@@ -66,20 +67,9 @@ async function duringSessionSwitch<T>(
         return host;
       });
       let opener = "timer";
-      const holding = Object.getOwnPropertyDescriptor(
-        PluginGenerationRegistry.prototype,
-        "holdActivation",
-      )?.value as (this: PluginGenerationRegistry) => () => void;
-      const hold = vi.spyOn(PluginGenerationRegistry.prototype, "holdActivation");
-      hold.mockImplementation(function (this: PluginGenerationRegistry) {
-        try {
-          return holding.call(this);
-        } catch (error) {
-          if (started.length === 1) opener = "refusal";
-          starting.open();
-          throw error;
-        }
-      });
+      // Finds the runtime's registry; its own spy then sees the switch's refusals.
+      const holds = vi.spyOn(PluginGenerationRegistry.prototype, "holdActivation");
+      let hold: { mockRestore(): void } | undefined;
       const app = await startPrivateRuntimeApplication({
         stateDirectory: appState,
         workspaceDirectory: fixture.workspace,
@@ -98,6 +88,22 @@ async function duringSessionSwitch<T>(
         const review = await peer.reviewPlugin(writer.artifactPath, writer.sha256);
         await peer.approvePlugin(review.reviewId);
         await vi.waitFor(() => expect(started).toHaveLength(1), { timeout: 10000 });
+        const [registry] = holds.mock.contexts.filter(
+          (context): context is PluginGenerationRegistry =>
+            context instanceof PluginGenerationRegistry,
+        );
+        if (!registry) throw new Error("activation never held");
+        holds.mockRestore();
+        const holding = registry.holdActivation.bind(registry);
+        hold = vi.spyOn(registry, "holdActivation").mockImplementation(() => {
+          try {
+            return holding();
+          } catch (error) {
+            if (started.length === 1) opener = "refusal";
+            starting.open();
+            throw error;
+          }
+        });
         const prepared = await prepare(peer, fixture);
         const copied = await peer.saveDraftAsCopy(original, "Copy");
         if (copied.status !== "copied") throw new Error("copy missing");
@@ -112,7 +118,8 @@ async function duringSessionSwitch<T>(
           clearTimeout(opening);
         }
       } finally {
-        hold.mockRestore();
+        hold?.mockRestore();
+        holds.mockRestore();
         start.mockRestore();
         await second.close();
         await client.close();
@@ -237,12 +244,12 @@ it("a removal made while a crash recovery restarts the host waits for it instead
       hosts.push(host);
       return host;
     });
-    const hold = runtime.generations.holdActivation.bind(runtime.generations);
+    const waitTurn = runtime.generations.waitActivation.bind(runtime.generations);
     const recovering = gate();
     let armed = false;
     // Opens once the recovery started by the crash below holds activation.
-    const held = vi.spyOn(runtime.generations, "holdActivation").mockImplementation(() => {
-      const release = hold();
+    const held = vi.spyOn(runtime.generations, "waitActivation").mockImplementation(async () => {
+      const release = await waitTurn();
       if (armed) recovering.open();
       return release;
     });
@@ -266,3 +273,211 @@ it("a removal made while a crash recovery restarts the host waits for it instead
     }
   });
 }, 60000);
+
+it("a refresh that waited behind another window's join plans again against the joined hosts", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
+    const other = profiles[1];
+    if (!other) throw new Error("second profile missing");
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId);
+    other.packages = [];
+    other.configRevision = "left";
+    await runtime.refresh();
+    expect(runtime.dispatcher.discover({ profileId: "other" })).toEqual([]);
+    const registry = runtime.generations;
+    const queued = gate();
+    let waits = 0;
+    const waitTurn = registry.waitActivation.bind(registry);
+    const wait = vi.spyOn(registry, "waitActivation").mockImplementation(() => {
+      waits++;
+      if (waits === 2) queued.open();
+      return waitTurn();
+    });
+    const started = vi.spyOn(ProcessPluginHost, "start");
+    try {
+      const release = registry.holdActivation();
+      other.packages = [{ origin: "fixture", packageId: "managed", enabled: true }];
+      other.configRevision = "joined";
+      let joining: Promise<void>;
+      let replacing: Promise<void>;
+      try {
+        // The join queues first; the plain refresh planned before it ran, when "other" had no host.
+        joining = runtime.refresh({ retainUnchangedHosts: true });
+        replacing = runtime.refresh();
+        await queued.wait;
+      } finally {
+        release();
+      }
+      await Promise.all([joining, replacing]);
+      // Planned again, the plain refresh replaces both concurrent writers, the joined one included.
+      expect(started.mock.calls.map(([input]) => input.instance.profileId).toSorted()).toEqual([
+        "other",
+        "other",
+        "profile",
+      ]);
+    } finally {
+      started.mockRestore();
+      wait.mockRestore();
+    }
+  });
+}, 30000);
+
+it("session hosts refused a turn retry once per wait bound and start once the turn frees", async () => {
+  const bound = 40;
+  await managedFixture(async (fixture) => {
+    await withShortStateDirectory("sypi-pact-", async (appState) => {
+      const holds = vi.spyOn(PluginGenerationRegistry.prototype, "holdActivation");
+      const waitedAt: number[] = [];
+      const retried = gate();
+      const waiting: (this: PluginGenerationRegistry) => Promise<() => void> = Reflect.get(
+        PluginGenerationRegistry.prototype,
+        "waitActivation",
+      );
+      const waits = vi.spyOn(PluginGenerationRegistry.prototype, "waitActivation");
+      waits.mockImplementation(function (this: PluginGenerationRegistry) {
+        waitedAt.push(performance.now());
+        if (waitedAt.length === 4) retried.open();
+        return waiting.call(this);
+      });
+      const start = vi.spyOn(ProcessPluginHost, "start");
+      const app = await startPrivateRuntimeApplication({
+        stateDirectory: appState,
+        workspaceDirectory: fixture.workspace,
+        pluginActivationWaitMs: bound,
+      });
+      const connect = () =>
+        connectPrivateLocalService({
+          socketPath: app.socketPath,
+          credentialPath: app.credentialPaths.user,
+        });
+      const client = await connect();
+      const second = await connect();
+      try {
+        const peer = createRemoteProfilePeer(client);
+        if (!peer.reviewPlugin || !peer.approvePlugin) throw new Error("plugin management missing");
+        const original = (await peer.openWorkspace()).runtime.profile.id;
+        const review = await peer.reviewPlugin(fixture.artifactPath, fixture.sha256);
+        await peer.approvePlugin(review.reviewId);
+        await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1), { timeout: 10000 });
+        const [registry] = holds.mock.contexts.filter(
+          (context): context is PluginGenerationRegistry =>
+            context instanceof PluginGenerationRegistry,
+        );
+        if (!registry) throw new Error("activation never held");
+        const copied = await peer.saveDraftAsCopy(original, "Copy");
+        if (copied.status !== "copied") throw new Error("copy missing");
+        const release = registry.holdActivation();
+        waitedAt.length = 0;
+        try {
+          const switcher = createRemoteProfilePeer(second);
+          await switcher.openWorkspace();
+          await switcher.selectProfile(copied.profile.id);
+          await retried.wait;
+        } finally {
+          release();
+        }
+        // Every retry spent a whole bound queued first: a refusal never loops straight back.
+        const gaps = waitedAt.slice(1, 4).map((at, index) => at - (waitedAt[index] ?? at));
+        expect(gaps).toHaveLength(3);
+        for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(bound - 2);
+        await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2), { timeout: 10000 });
+      } finally {
+        waits.mockRestore();
+        holds.mockRestore();
+        start.mockRestore();
+        await second.close();
+        await client.close();
+        await app.close();
+      }
+    });
+  }, true);
+}, 20000);
+
+it("a removal whose drain ends while another pass holds activation takes the turn after it", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+    await management.approve(
+      "user",
+      (await management.review("user", artifactPath, sha256)).reviewId,
+    );
+    const registry = runtime.generations;
+    const hold = registry.holdActivation.bind(registry);
+    const waitTurn = registry.waitActivation.bind(registry);
+    const queued = gate();
+    let other = noop;
+    // Another pass takes the turn right after the removal's busy check lets it go, before the drain.
+    const probe = vi.spyOn(registry, "holdActivation").mockImplementationOnce(() => {
+      const release = hold();
+      return () => {
+        release();
+        other = hold();
+      };
+    });
+    const wait = vi.spyOn(registry, "waitActivation").mockImplementation(() => {
+      const turn = waitTurn();
+      queued.open();
+      return turn;
+    });
+    try {
+      const removing = management
+        .remove("fixture", "managed", "drain", true)
+        .catch((error: unknown) => error);
+      // A removal refused instead of queued settles first and fails below.
+      await Promise.race([queued.wait, removing]);
+      other();
+      expect(await removing).toEqual({ status: "removed", remaining: [] });
+      expect(management.list().packages).toEqual([]);
+    } finally {
+      other();
+      wait.mockRestore();
+      probe.mockRestore();
+    }
+  });
+}, 30000);
+
+it("a refresh whose graph moved on three waits plans again each time and settles once it stops", async () => {
+  await managedFixture(
+    async ({ management, runtime, artifactPath, sha256, stateDirectory, workspace }) => {
+      await management.approve(
+        "user",
+        (await management.review("user", artifactPath, sha256)).reviewId,
+      );
+      // Another window's runtime, committing to the same receipts.
+      const elsewhere = new InstallReceiptStore({ stateDirectory, workspaceDirectory: workspace });
+      const registry = runtime.generations;
+      const waitTurn = registry.waitActivation.bind(registry);
+      const order: string[] = [];
+      let waits = 0;
+      const wait = vi.spyOn(registry, "waitActivation").mockImplementation(async () => {
+        const n = ++waits;
+        if (n > 3) {
+          order.push(`queued ${n}`);
+          const release = await waitTurn();
+          order.push(`turn ${n}`);
+          return release;
+        }
+        // Another window holds the turn and commits a new graph while this pass waits.
+        const holder = registry.holdActivation();
+        const turn = waitTurn();
+        order.push(`queued ${n}`);
+        const graph = elsewhere.currentGraphRevisionForAdmission();
+        elsewhere.commit(elsewhere.prepare(graph.revision, { ...graph, revision: `moved-${n}` }));
+        order.push(`released ${n}`);
+        holder();
+        const release = await turn;
+        order.push(`turn ${n}`);
+        return release;
+      });
+      try {
+        await runtime.refresh();
+        expect(order).toEqual([
+          ...[1, 2, 3].flatMap((n) => [`queued ${n}`, `released ${n}`, `turn ${n}`]),
+          "queued 4",
+          "turn 4",
+        ]);
+        expect(management.list().packages[0]?.state).toBe("active");
+      } finally {
+        wait.mockRestore();
+      }
+    },
+  );
+}, 30000);

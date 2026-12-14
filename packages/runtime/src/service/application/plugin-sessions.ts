@@ -22,6 +22,7 @@ import type { RuntimeContext, WindowContext } from "./context.ts";
 import { runHostScope, shownSessionOf } from "./folder-owners.ts";
 import { releaseIdleFolders } from "./folder-hosts.ts";
 import { sessionFolder } from "./queue-folders.ts";
+import { PluginRefusal } from "../../plugins/refusal.ts";
 
 export class SavedPluginReconciliationError extends Error {
   constructor(cause: unknown) {
@@ -118,6 +119,13 @@ export function installPluginSessions(ctx: RuntimeContext): void {
             await refreshPluginHosts();
           } catch (error) {
             reportReconciliation(error);
+            // Hosts that never got a turn within the bound try again instead of staying down.
+            if (
+              error instanceof SavedPluginReconciliationError &&
+              error.cause instanceof PluginRefusal &&
+              error.cause.kind === "activating"
+            )
+              reconcileAgain = true;
           }
           await releaseIdleFolders(ctx);
         } while (reconcileAgain && !ctx.closing);

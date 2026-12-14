@@ -448,30 +448,39 @@ export function createPluginManagement(
       );
       if (remaining.length) return { status: "removal-incomplete", remaining };
       try {
-        const current = store.currentGraphRevisionForAdmission();
-        if (
-          current.packages.some(
-            ({ review }) =>
-              review.manifest.identity.origin === origin && review.manifest.identity.id === id,
-          )
-        ) {
-          const packages = current.packages
-            .filter(
+        // Draining held nothing, so other windows may have changed the graph meanwhile.
+        const held = await generations.waitActivation();
+        try {
+          if (ctx.state.migrationCleanupFailure) throw ctx.state.migrationCleanupFailure;
+          const current = store.currentGraphRevisionForAdmission();
+          if (
+            current.packages.some(
               ({ review }) =>
-                review.manifest.identity.origin !== origin || review.manifest.identity.id !== id,
+                review.manifest.identity.origin === origin && review.manifest.identity.id === id,
             )
-            .map(({ review, directory }) => ({
-              review,
-              directory,
-              approvalReceipt: store.approve(review, "private-user"),
-            }));
-          // Survivors need a live generation matching the durable graph before byte retirement.
-          const committed = await activateLocalGraph(store, {
-            ...host.activation,
-            packages,
-            requested: packages.map(({ review }) => review.manifest.identity),
-          });
-          store.acknowledge(committed.transactionId);
+          ) {
+            const packages = current.packages
+              .filter(
+                ({ review }) =>
+                  review.manifest.identity.origin !== origin || review.manifest.identity.id !== id,
+              )
+              .map(({ review, directory }) => ({
+                review,
+                directory,
+                approvalReceipt: store.approve(review, "private-user"),
+              }));
+            // Survivors need a live generation matching the durable graph before byte retirement.
+            const committed = await activateLocalGraph(store, {
+              ...host.activation,
+              packages,
+              requested: packages.map(({ review }) => review.manifest.identity),
+              held,
+            });
+            store.acknowledge(committed.transactionId);
+          }
+        } finally {
+          // A no-op once activation released it; covers the paths that never reached it.
+          held();
         }
         await settleDrainedRetirements();
       } catch (error) {

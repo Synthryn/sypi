@@ -48,6 +48,8 @@ const matches =
     item.digest === instance.package.digest;
 
 /** Starts only user-approved staged entries; no optional package imports or ambient environment. */
+type RefreshOptions = { readonly retainUnchangedHosts?: boolean; readonly automatic?: boolean };
+
 export function createPluginRuntime(input: PluginRuntimeInput) {
   const store = new InstallReceiptStore(input);
   const launch: HostFolder = {
@@ -87,7 +89,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
         ?.configRevision,
     allowed: () => api.refresh({ retainUnchangedHosts: true }),
   });
-  const generations = new PluginGenerationRegistry();
+  const generations = new PluginGenerationRegistry(input.activationWaitMs);
   const installedReview = (origin: string, id: string) => store.activeReview(origin, id);
   // A channel package's one host runs in the launch folder, so that folder's question holds it back.
   const hostFolderOf = (
@@ -313,7 +315,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   const host = createPluginManagement(ctx, supervisor, retirement);
   /** False when a migration began before the hold: the caller activates the graph instead. */
   const join = async (graph: GraphRevision, automatic: boolean) => {
-    const release = generations.holdActivation();
+    const release = await generations.waitActivation();
     try {
       if (!generations.joinable(graph)) return false;
       const resources = store.beginActivation(graph.packages.map(({ review }) => review));
@@ -348,6 +350,123 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
       release();
     }
   };
+  /** One planned refresh; "replan" when the turn came after something changed what it planned on. */
+  const refreshPass = async ({
+    retainUnchangedHosts = false,
+    automatic = false,
+  }: RefreshOptions): Promise<"replan" | undefined> => {
+    const graph = store.currentGraphRevisionForAdmission();
+    if (!graph.packages.length) return;
+    const selected = [...hosts.values()].filter(({ instance }) => generations.selects(instance));
+    const planned = generations.selectedSnapshot();
+    const expected = graph.packages.flatMap(({ review }) =>
+      review.manifest.entry.kind !== "process" ||
+      disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
+        ? []
+        : hostFolders(review.manifest).flatMap((folder) =>
+            input.profiles(folder.identity).flatMap((profile) =>
+              !(
+                automatic &&
+                !restarting.has(
+                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                ) &&
+                crashHalts.has(
+                  hostKey(
+                    folder.identity,
+                    review.manifest.identity.origin,
+                    review.manifest.identity.id,
+                    profile.profileId,
+                  ),
+                )
+              ) &&
+              hostsProfile(review.manifest, folder.identity, profile.profileId) &&
+              !migrationRefusal(
+                review.manifest.identity.origin,
+                review.manifest.identity.id,
+                review.manifest.state.schema,
+                profile.profileId,
+              ) &&
+              profile.packages.some(
+                (item) =>
+                  item.origin === review.manifest.identity.origin &&
+                  item.packageId === review.manifest.identity.id &&
+                  item.enabled,
+              ) &&
+              !folderPermission.awaits(review, folder.identity, profile.profileId)
+                ? [
+                    {
+                      folder: folder.identity,
+                      profileId: profile.profileId,
+                      digest: review.sha256,
+                    },
+                  ]
+                : [],
+            ),
+          ),
+    );
+    const kept = selected.every(
+      (entry) => !endedHosts.has(entry.host) && expected.some((item) => matches(item)(entry)),
+    );
+    const bindingsUnchanged = selected.length === expected.length && kept;
+    // Explicit refresh still replaces concurrent writers when no bindings changed.
+    if (retainUnchangedHosts && bindingsUnchanged) {
+      activate();
+      // Saved settings may have just listed the senders of a package that is already running.
+      attachRunning();
+      return;
+    }
+    // New bindings with no live host (a folder that just opened, or a profile newly shown or
+    // enabled) join the selected graph, so a single writer already running keeps its host and
+    // lease instead of being quiesced for a migration it cannot win. Dropping a binding still
+    // selects a new graph.
+    if (
+      retainUnchangedHosts &&
+      kept &&
+      expected.every(
+        (item) => selected.some(matches(item)) || ![...hosts.values()].some(matches(item)),
+      ) &&
+      (await join(graph, automatic))
+    )
+      return;
+    const packages = graph.packages.map(({ review, directory }) => ({
+      review,
+      directory,
+      approvalReceipt: store.approve(review, "private-user"),
+    }));
+    const retainAll = retainUnchangedHosts || !bindingsUnchanged;
+    await retirement.retireIdleWriters(graph);
+    const held = await generations.waitActivation();
+    // Whatever held the turn (a commit, a join, a selection) invalidates this plan.
+    if (
+      store.currentGraphRevisionForAdmission().revision !== graph.revision ||
+      generations.selectedSnapshot() !== planned
+    ) {
+      held();
+      return "replan";
+    }
+    ctx.state.activating++;
+    try {
+      const result = await activateLocalGraph(store, {
+        ...host.activation,
+        held,
+        ready: (candidate, resources) =>
+          ready(candidate, resources, retainAll, "select", automatic),
+        generations: {
+          registry: generations,
+          bindings: (candidate) => generations.preparedBindings(candidate.revision),
+          stateIdentity: (identity) => pluginStateWriterIdentity(input.stateDirectory, identity),
+          replacesWriters: (candidate, identity) => replacesWriters(candidate, identity, retainAll),
+        },
+        packages,
+        requested: packages.map(({ review }) => review.manifest.identity),
+      });
+      store.acknowledge(result.transactionId);
+    } finally {
+      ctx.state.activating--;
+    }
+    await settleDrainedRetirements();
+    return undefined;
+  };
   const api = {
     dispatcher,
     events,
@@ -356,112 +475,12 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     host,
     destinations,
     contributions: { presentation, mode: portableContributionMode },
-    async refresh({
-      retainUnchangedHosts = false,
-      automatic = false,
-    }: { retainUnchangedHosts?: boolean; automatic?: boolean } = {}) {
+    async refresh(options: RefreshOptions = {}) {
       // Anything but the automatic restart (which keeps its halts) is a fresh start.
-      if (!automatic) crashHalts.clear();
-      const graph = store.currentGraphRevisionForAdmission();
-      if (!graph.packages.length) return;
-      const selected = [...hosts.values()].filter(({ instance }) => generations.selects(instance));
-      const expected = graph.packages.flatMap(({ review }) =>
-        review.manifest.entry.kind !== "process" ||
-        disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
-          ? []
-          : hostFolders(review.manifest).flatMap((folder) =>
-              input.profiles(folder.identity).flatMap((profile) =>
-                !(
-                  automatic &&
-                  !restarting.has(
-                    packageKey(review.manifest.identity.origin, review.manifest.identity.id),
-                  ) &&
-                  crashHalts.has(
-                    hostKey(
-                      folder.identity,
-                      review.manifest.identity.origin,
-                      review.manifest.identity.id,
-                      profile.profileId,
-                    ),
-                  )
-                ) &&
-                hostsProfile(review.manifest, folder.identity, profile.profileId) &&
-                !migrationRefusal(
-                  review.manifest.identity.origin,
-                  review.manifest.identity.id,
-                  review.manifest.state.schema,
-                  profile.profileId,
-                ) &&
-                profile.packages.some(
-                  (item) =>
-                    item.origin === review.manifest.identity.origin &&
-                    item.packageId === review.manifest.identity.id &&
-                    item.enabled,
-                ) &&
-                !folderPermission.awaits(review, folder.identity, profile.profileId)
-                  ? [
-                      {
-                        folder: folder.identity,
-                        profileId: profile.profileId,
-                        digest: review.sha256,
-                      },
-                    ]
-                  : [],
-              ),
-            ),
-      );
-      const kept = selected.every(
-        (entry) => !endedHosts.has(entry.host) && expected.some((item) => matches(item)(entry)),
-      );
-      const bindingsUnchanged = selected.length === expected.length && kept;
-      // Explicit refresh still replaces concurrent writers when no bindings changed.
-      if (retainUnchangedHosts && bindingsUnchanged) {
-        activate();
-        // Saved settings may have just listed the senders of a package that is already running.
-        attachRunning();
-        return;
-      }
-      // New bindings with no live host (a folder that just opened, or a profile newly shown or
-      // enabled) join the selected graph, so a single writer already running keeps its host and
-      // lease instead of being quiesced for a migration it cannot win. Dropping a binding still
-      // selects a new graph.
-      if (
-        retainUnchangedHosts &&
-        kept &&
-        expected.every(
-          (item) => selected.some(matches(item)) || ![...hosts.values()].some(matches(item)),
-        ) &&
-        (await join(graph, automatic))
-      )
-        return;
-      const packages = graph.packages.map(({ review, directory }) => ({
-        review,
-        directory,
-        approvalReceipt: store.approve(review, "private-user"),
-      }));
-      const retainAll = retainUnchangedHosts || !bindingsUnchanged;
-      await retirement.retireIdleWriters(graph);
-      ctx.state.activating++;
-      try {
-        const result = await activateLocalGraph(store, {
-          ...host.activation,
-          ready: (candidate, resources) =>
-            ready(candidate, resources, retainAll, "select", automatic),
-          generations: {
-            registry: generations,
-            bindings: (candidate) => generations.preparedBindings(candidate.revision),
-            stateIdentity: (identity) => pluginStateWriterIdentity(input.stateDirectory, identity),
-            replacesWriters: (candidate, identity) =>
-              replacesWriters(candidate, identity, retainAll),
-          },
-          packages,
-          requested: packages.map(({ review }) => review.manifest.identity),
-        });
-        store.acknowledge(result.transactionId);
-      } finally {
-        ctx.state.activating--;
-      }
-      await settleDrainedRetirements();
+      if (!options.automatic) crashHalts.clear();
+      // Each pass waits its turn, so planning again after another holder moved the graph never spins.
+      let pass = await refreshPass(options);
+      while (pass === "replan") pass = await refreshPass(options);
     },
     /** The live hosts a folder runs; a channel package's host belongs to the launch folder. */
     hostsOf(workspaceIdentity: string): readonly HostEntry[] {
