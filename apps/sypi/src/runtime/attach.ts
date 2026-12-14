@@ -6,7 +6,7 @@ import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { runtimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
+import { legacyRuntimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
   acquirePrivateFileLock,
   PrivateFileBusyError,
@@ -134,8 +134,8 @@ async function awaitReady(child: ChildProcess, stateDirectory: string): Promise<
  * Attach to the runtime serving this state directory, or start one. The runtime owns its own
  * session, so closing the terminal cannot kill admitted work. One launcher at a time starts a
  * runtime per state directory; concurrent launchers wait and attach. A launcher that starts or
- * replaces a runtime keeps the launch lease until `attach` (its own connection) finishes, so no
- * other workspace's launcher can retire that runtime before its window is on it.
+ * replaces a runtime keeps the launch lease until `attach` (its own connection) finishes. One
+ * runtime serves every folder: each window names its own when it opens.
  */
 export async function attachOrStartRuntime<T = RuntimeEndpoint>(
   stateDirectory: string,
@@ -150,11 +150,7 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
     socketPath,
     userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
   };
-  // A runtime this launcher saw starting belongs to a launcher about to attach to it; only one that
-  // was already serving on the first look, with no launcher holding the lease, is a leftover that
-  // may be asked to leave.
-  let waited = false;
-  /** The endpoint when the runtime serves this workspace, the other workspace it serves, or undefined. */
+  /** The endpoint of a live runtime, the folder a live pre-shared runtime is bound to, or undefined. */
   const probe = async (): Promise<RuntimeEndpoint | string | undefined> => {
     const socket = await lstat(socketPath).catch((error: unknown) => {
       if (
@@ -168,35 +164,24 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
       throw error;
     });
     if (!socket || !(await listening(socketPath))) return undefined;
-    const served = runtimeWorkspace(stateDirectory);
-    if (served === undefined) {
-      throw new Error(
-        `A SyPi runtime that does not report its workspace is using ${stateDirectory}; quit it or choose another --state-directory`,
-      );
-    }
-    return served === realpathSync(workspaceDirectory) ? endpoint : served;
+    // Runtimes from before shared runtimes ignore a window's {workspace} and would edit their own
+    // folder: replace one when idle, else refuse. Drop once no such runtime can still be running.
+    const served = legacyRuntimeWorkspace(stateDirectory);
+    return served === undefined || served === realpathSync(workspaceDirectory) ? endpoint : served;
   };
-  const justStarted = (served: string) =>
-    new Error(
-      `The SyPi runtime using ${stateDirectory} was just started for ${served}; choose another --state-directory to work in ${realpathSync(workspaceDirectory)} at the same time`,
-    );
   let deadline = Date.now() + LAUNCH_WAIT_MS;
   let lease: PrivateFileLease | undefined;
-  let leftover = false;
   for (;;) {
     const found = await probe();
     if (typeof found === "object") return connect(found);
-    if (found !== undefined && waited) throw justStarted(found);
     if (found !== undefined || !runtimeAlive(stateDirectory)) {
       try {
         lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
-        leftover = found !== undefined;
         break;
       } catch (error) {
         if (!(error instanceof PrivateFileBusyError)) break;
       }
     } else deadline = Date.now() + LAUNCH_WAIT_MS; // a live starting runtime is waited for
-    waited = true;
     if (Date.now() >= deadline) {
       throw new Error(
         `Another SyPi launcher or runtime did not finish starting in ${stateDirectory}; quit it or choose another --state-directory`,
@@ -208,8 +193,6 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
     const found = lease ? await probe() : undefined;
     if (typeof found === "object") return await connect(found);
     if (found !== undefined) {
-      // A runtime that came up before the lease was ours is fresh, not the leftover seen first.
-      if (!leftover) throw justStarted(found);
       const busy = await retireIdle(endpoint);
       if (busy !== undefined) {
         throw new Error(
@@ -226,11 +209,11 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
 }
 
 /**
- * Asks an idle runtime to exit so another can serve a different workspace; otherwise the reason it
- * refused (a run is active or queued, or another client is attached).
+ * Asks an idle runtime to exit so it can be replaced or removed; otherwise the reason it refused
+ * (a run is active or queued, or another client is attached).
  */
 export async function retireIdle(endpoint: RuntimeEndpoint): Promise<string | undefined> {
-  // Not static imports: only a launch that meets another workspace's runtime needs a connection.
+  // Not static imports: only replacing or removing a runtime needs this connection.
   const [{ connectPrivateLocalService }, { createExitPeer }] = await Promise.all([
     import("../../../../packages/client/src/local-connection.ts"),
     import("../../../../packages/client/src/exit-peer.ts"),

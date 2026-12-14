@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { realpathSync, rmSync, statSync } from "node:fs";
+import { rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { networkProxySetting } from "../network-proxy.ts";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 
-// One state directory serves one live runtime, and that runtime serves one workspace. The
-// record lets a launcher refuse to attach a session for another workspace to it.
+// One state directory serves one live runtime, which serves every folder a window opens. The
+// record carries its build and network stamps so a newer client can replace an outdated runtime.
 const RECORD = "runtime-workspace.json";
 const MAX_BYTES = 8192;
 
@@ -42,11 +42,10 @@ export function networkStamp(setting: string, env: Readonly<NodeJS.ProcessEnv>):
   return createHash("sha256").update(JSON.stringify(values)).digest("hex");
 }
 
-export function recordRuntimeWorkspace(stateDirectory: string, workspaceDirectory: string): void {
+export function recordRuntimeWorkspace(stateDirectory: string): void {
   writePrivateJsonAtomic(
     resolve(stateDirectory, RECORD),
     {
-      workspaceDirectory: realpathSync(workspaceDirectory),
       build: buildStamp(process.argv[1] ?? ""),
       network: networkStamp(networkProxySetting(), process.env),
     },
@@ -58,13 +57,12 @@ export function clearRuntimeWorkspace(stateDirectory: string): void {
   rmSync(resolve(stateDirectory, RECORD), { force: true });
 }
 
-/** The live runtime's served workspace, or undefined when it does not report one. */
-export function runtimeWorkspace(stateDirectory: string): string | undefined {
-  const value = readPrivateJson(resolve(stateDirectory, RECORD), MAX_BYTES);
-  if (value === null || typeof value !== "object") return undefined;
-  const directory: unknown = Reflect.get(value, "workspaceDirectory");
-  return typeof directory === "string" ? directory : undefined;
-}
+/**
+ * The one folder a runtime from before shared runtimes serves; undefined for a current runtime,
+ * which never records one. Such a runtime ignores the folder a window asks for.
+ */
+export const legacyRuntimeWorkspace = (stateDirectory: string) =>
+  recorded(stateDirectory, "workspaceDirectory");
 
 /** The build stamp the live runtime recorded; undefined for one that predates the stamp. */
 export const runtimeBuild = (stateDirectory: string) => recorded(stateDirectory, "build");

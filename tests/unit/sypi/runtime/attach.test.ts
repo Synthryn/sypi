@@ -9,11 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ChildProcessModule from "node:child_process";
 import {
   buildStamp,
+  legacyRuntimeWorkspace,
   recordRuntimeWorkspace,
   runtimeBuild,
-  runtimeWorkspace,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
-import { acquirePrivateFileLock } from "../../../../packages/runtime/src/storage/private-files.ts";
+import {
+  acquirePrivateFileLock,
+  writePrivateJsonAtomic,
+} from "../../../../packages/runtime/src/storage/private-files.ts";
 import {
   attachOrStartRuntime,
   beginEarlyLaunch,
@@ -111,9 +114,9 @@ process.send({ kind: "runtime-failed", message: \`new space \${space.space_size}
     expect(size, failure).toBeLessThanOrEqual(4 * 1024 * 1024);
   }, 20_000);
 
-  it("attaches to a live runtime serving the requested workspace", async () => {
+  it("attaches to a live runtime, which serves every folder", async () => {
     await listen();
-    recordRuntimeWorkspace(state, first);
+    recordRuntimeWorkspace(state);
     await expect(attachOrStartRuntime(state, first, [], RUNTIME)).resolves.toEqual(endpoint());
     expect(vi.mocked(fork)).not.toHaveBeenCalled();
   });
@@ -127,17 +130,34 @@ process.send({ kind: "runtime-failed", message: \`new space \${space.space_size}
     "60000",
   ];
 
-  it("replaces an idle runtime a finished run left serving another workspace", async () => {
+  /** What a runtime from before shared runtimes recorded: the one folder it works in. */
+  const recordLegacyFolder = (workspace: string) =>
+    writePrivateJsonAtomic(
+      join(state, "runtime-workspace.json"),
+      { workspaceDirectory: realpathSync(workspace) },
+      8192,
+    );
+
+  it("attaches to a runtime from before shared runtimes from the one folder it works in", async () => {
+    await listen();
+    recordLegacyFolder(first);
+    await expect(attachOrStartRuntime(state, first, [], RUNTIME)).resolves.toEqual(endpoint());
+    expect(vi.mocked(fork)).not.toHaveBeenCalled();
+  });
+
+  it("replaces an idle runtime from before shared runtimes that works only in another folder", async () => {
     await attachOrStartRuntime(state, first, serving(first), RUNTIME);
+    recordLegacyFolder(first);
     await expect(attachOrStartRuntime(state, second, serving(second), RUNTIME)).resolves.toEqual(
       endpoint(),
     );
-    expect(runtimeWorkspace(state)).toBe(realpathSync(second));
     expect(vi.mocked(fork)).toHaveBeenCalledTimes(2);
+    expect(legacyRuntimeWorkspace(state)).toBeUndefined();
   });
 
-  it("keeps another workspace's runtime a client is attached to, and says why without a quit hint", async () => {
+  it("keeps a runtime from before shared runtimes a client is attached to, and says why without a quit hint", async () => {
     await attachOrStartRuntime(state, first, serving(first), RUNTIME);
+    recordLegacyFolder(first);
     const attached = await connectPrivateLocalService({
       socketPath: endpoint().socketPath,
       credentialPath: endpoint().userCredentialPath,
@@ -150,19 +170,18 @@ process.send({ kind: "runtime-failed", message: \`new space \${space.space_size}
       expect(refused).toContain(
         `serves ${first} and cannot switch to ${second} because another client is attached`,
       );
+      expect(refused).toContain("wait for it, or choose another --state-directory");
       expect(refused).not.toContain("quit that session");
-      expect(runtimeWorkspace(state)).toBe(first);
       expect(vi.mocked(fork)).toHaveBeenCalledOnce();
     } finally {
       await attached.close();
     }
   });
 
-  it("refuses a live runtime that does not report its workspace", async () => {
+  it("attaches to a live runtime that records no folder from any folder", async () => {
     await listen();
-    await expect(attachOrStartRuntime(state, first, [], RUNTIME)).rejects.toThrowError(
-      "does not report its workspace",
-    );
+    await expect(attachOrStartRuntime(state, second, [], RUNTIME)).resolves.toEqual(endpoint());
+    expect(vi.mocked(fork)).not.toHaveBeenCalled();
   });
 
   it("starts a replacement when a crashed runtime left its socket behind", async () => {
@@ -179,7 +198,7 @@ process.send({ kind: "runtime-failed", message: \`new space \${space.space_size}
     await once(holder.stdout, "data");
     holder.kill("SIGKILL");
     await once(holder, "exit");
-    recordRuntimeWorkspace(state, first);
+    recordRuntimeWorkspace(state);
     // The replacement is attempted rather than attached; its absent workspace makes it fail.
     const absent = join(root, "absent");
     await expect(
@@ -211,7 +230,6 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
     );
     expect(launches).toEqual([endpoint(), endpoint(), endpoint()]);
     // Exactly one process owns the endpoint: the others attached instead of replacing it.
-    expect(runtimeWorkspace(state)).toBe(first);
     expect(vi.mocked(fork)).toHaveBeenCalledOnce();
   });
 
@@ -226,7 +244,7 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
     expect(buildStamp(rebuilt)).not.toBe(stamp);
   });
 
-  it("a launcher that loses the lease to another workspace's runtime leaves it to its launcher", async () => {
+  it("concurrent launchers for two folders share the one runtime that won the lease", async () => {
     const args = (workspace: string) => [
       "--state-directory",
       state,
@@ -235,18 +253,11 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
       "--idle-timeout-ms",
       "1000",
     ];
-    const results = await Promise.allSettled([
+    const launches = await Promise.all([
       attachOrStartRuntime(state, first, args(first), RUNTIME),
       attachOrStartRuntime(state, second, args(second), RUNTIME),
     ]);
-    expect(results.map((result) => result.status).toSorted((a, b) => a.localeCompare(b))).toEqual([
-      "fulfilled",
-      "rejected",
-    ]);
-    const rejected = results.find((result) => result.status === "rejected");
-    expect(String(rejected?.reason)).toMatch(
-      /was just started for .+; choose another --state-directory/u,
-    );
+    expect(launches).toEqual([endpoint(), endpoint()]);
     expect(vi.mocked(fork)).toHaveBeenCalledOnce();
   });
 });
@@ -267,7 +278,6 @@ describe("an early launch", () => {
     const early = await takeEarlyLaunch(state, first, args());
     expect(early).toEqual(endpoint());
     await expect(other).resolves.toEqual(early);
-    expect(runtimeWorkspace(state)).toBe(first);
     expect(vi.mocked(fork)).toHaveBeenCalledOnce();
     expect(takeEarlyLaunch(state, first, args())).toBeUndefined();
   });

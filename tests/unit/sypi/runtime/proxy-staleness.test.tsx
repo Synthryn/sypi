@@ -37,7 +37,7 @@ function runtimeStartedWith(proxy: string): string {
   const state = mkdtempSync(join(tmpdir(), "sypi-proxy-state-"));
   dirs.push(state);
   vi.stubEnv("HTTPS_PROXY", proxy);
-  recordRuntimeWorkspace(state, tmpdir());
+  recordRuntimeWorkspace(state);
   vi.unstubAllEnvs();
   return state;
 }
@@ -94,7 +94,7 @@ describe("a reused runtime and the proxy it started with", () => {
     const state = mkdtempSync(join(tmpdir(), "sypi-proxy-state-"));
     dirs.push(state);
     installNetworkProxy("off");
-    recordRuntimeWorkspace(state, tmpdir());
+    recordRuntimeWorkspace(state);
     expect(runtimeStaleness(state, ENTRY, networkStamp("off", {}))).toBeUndefined();
     expect(runtimeStaleness(state, ENTRY, networkStamp("", {}))).toBe("network");
   });

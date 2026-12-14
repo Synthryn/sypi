@@ -44,9 +44,11 @@ import {
   type PrivateLocalDispatcher,
 } from "../../../../packages/runtime/src/service/local-service.ts";
 import {
-  recordRuntimeWorkspace,
-  runtimeWorkspace,
+  buildStamp,
+  legacyRuntimeWorkspace,
+  runtimeBuild,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
+import { writePrivateJsonAtomic } from "../../../../packages/runtime/src/storage/private-files.ts";
 
 function nextFrame(socket: Socket): Promise<Uint8Array> {
   return new Promise((resolveFrame, rejectFrame) => {
@@ -1111,7 +1113,7 @@ it.each(["permissions", "symlink", "bind-before-listen"] as const)(
   15000,
 );
 
-it("a replacement endpoint names its own workspace before any client is admitted", async () => {
+it("a replacement endpoint drops a crashed predecessor's folder before any client is admitted", async () => {
   const temporary = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-local-")));
   const stateDirectory = join(temporary, "state");
   const crashedWorkspace = join(temporary, "crashed");
@@ -1119,8 +1121,13 @@ it("a replacement endpoint names its own workspace before any client is admitted
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(crashedWorkspace);
   mkdirSync(workspaceDirectory);
-  // What a crashed predecessor leaves behind; a launcher trusts it to pick an endpoint.
-  recordRuntimeWorkspace(stateDirectory, crashedWorkspace);
+  // What a crashed runtime from before shared runtimes leaves behind: its one folder, which would
+  // make a launcher refuse or replace this runtime.
+  writePrivateJsonAtomic(
+    join(stateDirectory, "runtime-workspace.json"),
+    { workspaceDirectory: crashedWorkspace },
+    8192,
+  );
   const seenAtAdmission: (string | undefined)[] = [];
   let service: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
   let client: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
@@ -1130,7 +1137,7 @@ it("a replacement endpoint names its own workspace before any client is admitted
       workspaceDirectory,
       dispatch: dispatchSocketPathControl,
       onConnectionAuthenticated: () => {
-        seenAtAdmission.push(runtimeWorkspace(stateDirectory));
+        seenAtAdmission.push(legacyRuntimeWorkspace(stateDirectory));
       },
     });
     client = await connectPrivateLocalService({
@@ -1138,12 +1145,13 @@ it("a replacement endpoint names its own workspace before any client is admitted
       credentialPath: service.credentialPaths.user,
     });
     await client.sendFrame(encodeRpcRequest("test.socket-path.control", "control", {}));
-    expect(seenAtAdmission).toEqual([workspaceDirectory]);
+    expect(seenAtAdmission).toEqual([undefined]);
+    expect(runtimeBuild(stateDirectory)).toBe(buildStamp(process.argv[1] ?? ""));
     await client.close();
     client = undefined;
     await service.close();
     service = undefined;
-    expect(runtimeWorkspace(stateDirectory)).toBeUndefined();
+    expect(runtimeBuild(stateDirectory)).toBeUndefined();
   } finally {
     await client?.close().catch(() => undefined);
     await service?.close().catch(() => undefined);

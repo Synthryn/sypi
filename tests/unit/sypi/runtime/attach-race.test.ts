@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ChildProcessModule from "node:child_process";
 import type * as PrivateFiles from "../../../../packages/runtime/src/storage/private-files.ts";
-import { runtimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
   attachOrStartRuntime,
   beginEarlyLaunch,
@@ -14,8 +13,9 @@ import {
 } from "../../../../apps/sypi/src/runtime/attach.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 
-// Two launchers for different workspaces on one state directory: the runtime one of them started
-// must survive the other until its own window is on it. Real forks; afterEach ends them.
+// Two launchers for different folders on one state directory: the second attaches to the runtime
+// the first started, at every step of the first's launch, and never retires it. Real forks;
+// afterEach ends them.
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof ChildProcessModule>();
   return { ...actual, fork: vi.fn<typeof actual.fork>(actual.fork) };
@@ -79,8 +79,6 @@ const serving = (workspace: string) => [
 ];
 const early = () => ["--state-directory", state, "--workspace", first];
 const lock = () => join(state, "runtime-launch.lock");
-const justStarted = () =>
-  new RegExp(`was just started for ${first}; choose another --state-directory`, "u");
 
 /** A promise the test opens by hand, to hold a launcher between steps. */
 function gate(): { readonly opened: Promise<void>; readonly open: () => void } {
@@ -91,8 +89,8 @@ function gate(): { readonly opened: Promise<void>; readonly open: () => void } {
   return { opened, open };
 }
 
-describe("a launcher for another workspace", () => {
-  it("another workspace's launcher cannot retire a runtime before its launcher's window is on it", async () => {
+describe("a launcher for another folder", () => {
+  it("attaches to a runtime before its launcher's window is on it", async () => {
     const entered = gate();
     const hold = gate();
     const own = attachOrStartRuntime(state, first, serving(first), RUNTIME, async (ready) => {
@@ -104,21 +102,19 @@ describe("a launcher for another workspace", () => {
       });
     });
     await entered.opened;
-    await expect(
-      attachOrStartRuntime(state, second, serving(second), RUNTIME),
-    ).rejects.toThrowError(justStarted());
-    expect(runtimeWorkspace(state)).toBe(first);
+    await expect(attachOrStartRuntime(state, second, serving(second), RUNTIME)).resolves.toEqual(
+      endpoint(),
+    );
     hold.open();
     const connection = await own;
     try {
-      expect(runtimeWorkspace(state)).toBe(first);
       expect(vi.mocked(fork)).toHaveBeenCalledOnce();
     } finally {
       await connection.close();
     }
   });
 
-  it("refuses a runtime that came up for another workspace between its first look and its lease", async () => {
+  it("attaches to a runtime that came up between its first look and its lease", async () => {
     const connection = await attachOrStartRuntime(state, first, serving(first), RUNTIME, (ready) =>
       connectPrivateLocalService({
         socketPath: ready.socketPath,
@@ -132,18 +128,17 @@ describe("a launcher for another workspace", () => {
       for (const path of shown) renameSync(`${path}.hidden`, path);
     };
     try {
-      await expect(
-        attachOrStartRuntime(state, second, serving(second), RUNTIME),
-      ).rejects.toThrowError(justStarted());
+      await expect(attachOrStartRuntime(state, second, serving(second), RUNTIME)).resolves.toEqual(
+        endpoint(),
+      );
       expect(beforeLease.run).toBeUndefined();
-      expect(runtimeWorkspace(state)).toBe(first);
       expect(vi.mocked(fork)).toHaveBeenCalledOnce();
     } finally {
       await connection.close();
     }
   });
 
-  it("a runtime whose launcher's window has come and gone is replaced for another workspace", async () => {
+  it("attaches to a runtime whose launcher's window has come and gone instead of replacing it", async () => {
     await attachOrStartRuntime(state, first, serving(first), RUNTIME, async (ready) => {
       const connection = await connectPrivateLocalService({
         socketPath: ready.socketPath,
@@ -154,11 +149,10 @@ describe("a launcher for another workspace", () => {
     await expect(attachOrStartRuntime(state, second, serving(second), RUNTIME)).resolves.toEqual(
       endpoint(),
     );
-    expect(runtimeWorkspace(state)).toBe(second);
-    expect(vi.mocked(fork)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(fork)).toHaveBeenCalledOnce();
   });
 
-  it("leaves an early launch's lease held until its claimer's window is on the runtime", async () => {
+  it("attaches to an early launch's runtime while its claimer still holds the lease", async () => {
     beginEarlyLaunch(state, first, early(), RUNTIME);
     const entered = gate();
     const hold = gate();
@@ -169,14 +163,11 @@ describe("a launcher for another workspace", () => {
     });
     await entered.opened;
     const other = ["--state-directory", state, "--workspace", second];
-    await expect(attachOrStartRuntime(state, second, other, RUNTIME)).rejects.toThrowError(
-      justStarted(),
-    );
+    await expect(attachOrStartRuntime(state, second, other, RUNTIME)).resolves.toEqual(endpoint());
     expect(existsSync(lock())).toBe(true);
     hold.open();
     await expect(claimed).resolves.toEqual(endpoint());
     expect(existsSync(lock())).toBe(false);
-    expect(runtimeWorkspace(state)).toBe(first);
     expect(vi.mocked(fork)).toHaveBeenCalledOnce();
   });
 });

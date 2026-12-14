@@ -344,7 +344,7 @@ export async function startPrivateLocalService(input: {
     sendNotice: (frame: Uint8Array) => boolean,
   ) => void;
 }): Promise<PrivateLocalService> {
-  const { statePath, canonicalWorkspace, uid } = await resolveDirectories(
+  const { statePath, uid } = await resolveDirectories(
     input.stateDirectory,
     input.workspaceDirectory,
   );
@@ -413,7 +413,7 @@ export async function startPrivateLocalService(input: {
     await input.onOwnershipAcquired?.();
     // Published under the lease before listening, so no client can reach this endpoint
     // through a crashed predecessor's record.
-    recordRuntimeWorkspace(statePath, canonicalWorkspace);
+    recordRuntimeWorkspace(statePath);
 
     const activeServer = createServer((socket) => {
       if (stopping) {
