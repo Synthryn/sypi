@@ -42,7 +42,12 @@ function validateToolPath(path: string): void {
 }
 
 export type McpToolResult =
-  | { readonly status: "completed"; readonly operation: "mcp-tool"; readonly value: ControlObject }
+  | {
+      readonly status: "completed";
+      readonly operation: "mcp-tool";
+      readonly value: ControlObject;
+      readonly notice?: string;
+    }
   | { readonly status: "denied"; readonly reason: "policy" | "stopped" }
   | { readonly status: "reconcile"; readonly reason: "outcome-unknown" | "prior-effect" };
 export type PluginModelToolResult =

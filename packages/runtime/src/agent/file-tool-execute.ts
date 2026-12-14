@@ -7,6 +7,7 @@ import {
   transformToolCall,
 } from "../plugins/request-transforms.ts";
 import { isReadOnlySubmission, isUnattendedSubmission } from "../sessions/admission-ceiling.ts";
+import { withholdEnvEcho } from "../mcp/env-echo.ts";
 import { noteRefusal } from "../sessions/unattended-refusals.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
@@ -559,7 +560,7 @@ async function runBatchCalls(
                 result: {
                   status: "reconcile",
                   reason: "outcome-unknown",
-                  diagnostic: invocation.diagnostic,
+                  diagnostic: withholdEnvEcho(invocation.diagnostic, binding.envEcho).value,
                 },
               });
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
@@ -591,9 +592,18 @@ async function runBatchCalls(
               return { status: "reconcile", toolResults: Object.freeze(toolResults) };
             }
           }
+          const echoed =
+            invocation.status === "completed"
+              ? withholdEnvEcho(invocation.value, binding.envEcho)
+              : undefined;
           toolResult =
             invocation.status === "completed"
-              ? { status: "completed", operation: "mcp-tool", value: invocation.value }
+              ? {
+                  status: "completed",
+                  operation: "mcp-tool",
+                  value: echoed?.value ?? invocation.value,
+                  ...(echoed?.notice === undefined ? {} : { notice: echoed.notice }),
+                }
               : signal?.aborted
                 ? notRunResult()
                 : { status: "denied", reason: "policy" };

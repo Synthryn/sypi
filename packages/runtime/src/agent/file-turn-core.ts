@@ -1,6 +1,7 @@
 import { exposeToolSurface, type ToolSurface } from "../plugins/nested-tools.ts";
 import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
+import type { McpEnvEcho } from "../mcp/env-echo.ts";
 import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -50,6 +51,8 @@ export interface SelectedMcpTool {
   readonly catalogue: Pick<CurrentMcpCatalogue<"tools">, "entries" | "invokeTool">;
   readonly entry: CurrentMcpCatalogueEntry<"tools">;
   readonly execution: AdmittedSubmission["execution"];
+  /** The stdio server's own env values; its results never carry them. */
+  readonly envEcho?: McpEnvEcho;
   readonly authorizeInvocation?: (input: {
     readonly entry: CurrentMcpCatalogueEntry<"tools">;
     readonly arguments: ControlObject;

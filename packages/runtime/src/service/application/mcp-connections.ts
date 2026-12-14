@@ -204,6 +204,7 @@ export function mcpLauncher(
         },
       },
     });
+    const env = mcpCredentials.readEnv(profileId, server);
     let commandOutcome: "completed" | "unknown" = "unknown";
     const settled = (async () => {
       try {
@@ -215,7 +216,7 @@ export function mcpLauncher(
             callId: scope.submissionId,
             executable: server.transport.command,
             argv: server.transport.argv,
-            secretEnvironment: mcpCredentials.readEnv(profileId, server),
+            secretEnvironment: env,
             cwd: ".",
             why: message.text,
           },
@@ -235,7 +236,7 @@ export function mcpLauncher(
     })();
     void settled.catch(rejectSession);
     try {
-      return { session: await ready, settled };
+      return { session: await ready, settled, env };
     } catch (error) {
       await settled;
       throw error;

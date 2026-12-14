@@ -81,6 +81,7 @@ interface McpConnectionRuntimeOptions {
     readonly onStdout: (chunk: Buffer) => void;
   }) => Promise<{
     readonly session: OwnedSession;
+    readonly env?: Readonly<Record<string, string>>;
     readonly settled: Promise<"completed" | "unknown">;
   }>;
 }
@@ -419,6 +420,7 @@ export class McpConnectionRuntime {
                       onStdout,
                     });
                     connection.commandOutcome = "running";
+                    if (owned.env) connection.env = owned.env;
                     connection.cleanup = Promise.all([
                       owned.session.completed.then((result) => {
                         if (result.cleanup.status !== "complete")
@@ -920,6 +922,7 @@ export class McpConnectionRuntime {
             entry,
             catalogue,
             execution,
+            ...(connection.env ? { envEcho: { server: serverId, env: connection.env } } : {}),
             authorizeInvocation: (
               input: Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0],
             ) => {

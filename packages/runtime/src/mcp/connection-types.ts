@@ -50,6 +50,8 @@ export interface Connection {
   excludedTools: readonly string[];
   status: McpConnectionStatus["status"];
   commandOutcome: McpConnectionStatus["commandOutcome"];
+  /** The stdio launch's env values, kept so the server's results can be checked for them. */
+  env?: Readonly<Record<string, string>>;
   cleanup: Promise<void>;
   pending?: Promise<void>;
   shared?: SharedMcpConnections;
