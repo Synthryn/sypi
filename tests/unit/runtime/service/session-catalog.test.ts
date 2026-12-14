@@ -28,7 +28,8 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-// Starts a real private runtime: about 5.5 s alone, over the 5 s default.
+// 65 profiles, one recorded run each, to cross the 64-entry page: about 4.5 s alone and up to
+// 13.5 s under eight parallel runs, since each profile step re-reads every saved profile.
 it("private recorded-session pages preserve scope without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-catalog-"));
   const stateDirectory = join(directory, "state");
@@ -209,7 +210,7 @@ it("private recorded-session pages preserve scope without replay", async () => {
     await application.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 15000);
+}, 20000);
 
 it("private user session metadata cannot be changed by model or plugin principals", async () => {
   const f = await recordedServiceFixture("session-metadata", "client.session.metadata.update");
