@@ -865,9 +865,12 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
                 throw new Error("candidate refusal cleanup failed");
               return shutdown.apply(this, args);
             });
+          const commitsBefore = receipt.mock.calls.length;
           const approval = management
             .approve("user", review.reviewId, "profile")
             .catch((error: unknown) => error);
+          let refreshed = false;
+          let refreshing: Promise<string> | undefined;
           try {
             await Promise.race([
               ready,
@@ -884,17 +887,52 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
             await expect(
               management.setEnabled("fixture", "managed", "project", true),
             ).rejects.toThrow("Another plugin change is in progress; try again when it finishes.");
-            await expect(runtime.refresh()).rejects.toThrow(
-              "Plugins are starting or restarting; try again in a moment.",
+            // The refresh plans first (approving each package's receipt), then waits for the turn the
+            // migration holds instead of admitting anything beside it.
+            const planned = vi.spyOn(InstallReceiptStore.prototype, "approve");
+            refreshing = runtime.refresh().then(
+              () => {
+                refreshed = true;
+                return "settled";
+              },
+              (refreshError: unknown) => {
+                refreshed = true;
+                return refreshError instanceof Error ? refreshError.message : String(refreshError);
+              },
             );
+            await vi.waitFor(() => expect(planned).toHaveBeenCalled());
+            await nextTurn();
+            expect(refreshed).toBe(false);
             expect(management.list().generation).toBe(oldGeneration);
+            expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
           } finally {
             clearInterval(poll);
             watcher.close();
             writeFileSync(join(directory, "migration-release"), "release");
-            // A failed check above must still let the held migration exit before teardown deletes its directory.
+            // A failed check above must still let the held migration and the queued refresh finish
+            // before teardown deletes their directories.
             await approval;
+            await refreshing;
           }
+          expect(await refreshing).toContain(
+            {
+              readiness: "settled",
+              receipt: "receipt publication refused",
+              "refusal cleanup": "Data was migrated and not rolled back",
+            }[failure],
+          );
+          // Receipt publications by the update and the queued refresh together, and whether the
+          // refresh's admission replaced the old generation once the migration let go of the turn.
+          expect({
+            publications: receipt.mock.calls.length - commitsBefore,
+            generationMoved: management.list().generation !== oldGeneration,
+          }).toEqual(
+            {
+              readiness: { publications: 1, generationMoved: true },
+              receipt: { publications: 2, generationMoved: false },
+              "refusal cleanup": { publications: 1, generationMoved: false },
+            }[failure],
+          );
           const error = await approval;
           expect(error).toBeInstanceOf(Error);
           expect((error as Error).message).toContain("Data was migrated and not rolled back");
