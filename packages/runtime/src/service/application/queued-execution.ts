@@ -532,7 +532,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         )(
           // The slot is taken outside the retries: the first-event timer must not run while queued.
           ctx.providerPermits.wrap(
-            retryingFetch(selectedProvider.fetcher, () => ctx.providerRetry, {
+            retryingFetch(selectedProvider, () => ctx.providerRetry, {
               stall: () => ctx.providerStall,
               oversizeBytes:
                 selectedProvider.kind === "messages" ? turnSettings.maxRequestBytes : 0,

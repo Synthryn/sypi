@@ -24,6 +24,13 @@ export const DEFAULT_STREAM_STALL: StreamStallPolicy = Object.freeze({
   idleMs: 0,
 });
 
+/** The provider a request goes to: its transport, and the names a stall error gives. */
+export interface RetryTarget {
+  readonly fetcher: typeof fetch;
+  readonly providerId?: string;
+  readonly selection: { readonly model: string };
+}
+
 export interface RetryGuards {
   readonly stall: () => StreamStallPolicy;
   /** A body above this many bytes is not sent again after a connection reset; 0 means no limit. */
@@ -35,11 +42,12 @@ export interface RetryGuards {
 /** A stream that went silent; a stall mid-reply surfaces as this error and is never sent again. */
 export class StreamStallError extends Error {
   readonly started: boolean;
-  constructor(started: boolean, seconds: number) {
+  constructor(started: boolean, seconds: number, label: RetryTarget) {
+    const who = `Provider \`${label.providerId ?? "unnamed"}\` model \`${label.selection.model}\``;
     super(
       started
-        ? `The model's reply stopped for ${seconds} seconds and was cancelled; it was not sent again.`
-        : `The model did not start replying within ${seconds} seconds.`,
+        ? `${who} stopped replying for ${seconds} seconds; the reply was cancelled and the request was not sent again (providers.streamIdleTimeoutSeconds).`
+        : `${who} sent no reply within ${seconds} seconds; the request was cancelled before its first event and is sent again while retries remain (providers.streamFirstEventTimeoutSeconds).`,
     );
     this.name = "StreamStallError";
     this.started = started;
@@ -109,9 +117,6 @@ const bodyBytes = (body: RequestInit["body"]): number =>
       ? body.byteLength
       : 0;
 
-const isEventStream = (reply: Response): boolean =>
-  reply.headers.get("content-type")?.includes("text/event-stream") === true;
-
 /**
  * Hands back `reply` once its first chunk has arrived, with the first chunk put back; a stall
  * before it (the caller's timer aborts `cancel`) rejects. Later silences longer than `idleMs`
@@ -122,6 +127,7 @@ async function watchStream(
   headers: ResponseInit,
   idleMs: number,
   cancel: AbortSignal,
+  label: RetryTarget,
   onStall: ((error: StreamStallError) => void) | undefined,
 ): Promise<Response> {
   const reader = body.getReader();
@@ -143,7 +149,7 @@ async function watchStream(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const silent = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        const stall = new StreamStallError(true, idleMs / 1000);
+        const stall = new StreamStallError(true, idleMs / 1000, label);
         onStall?.(stall);
         // Reject first: cancelling ends the pending read as a normal close.
         reject(stall);
@@ -179,11 +185,12 @@ async function watchStream(
  * provider states beyond `maxDelayMs`, and a rate limit with none, are left to the subscription pause.
  */
 export function retryingFetch(
-  send: typeof fetch,
+  target: RetryTarget,
   policy: () => TransientRetryPolicy,
   guards: RetryGuards,
   clock: RetryClock = SYSTEM_CLOCK,
 ): typeof fetch {
+  const send = target.fetcher;
   return async (input, init) => {
     const signal =
       init?.signal ?? (input instanceof Request ? input.signal : undefined) ?? undefined;
@@ -201,7 +208,7 @@ export function retryingFetch(
         // Until the reply starts, the first-event wait covers the connection and the headers too.
         if (stall.firstEventMs > 0)
           timer = setTimeout(
-            () => cancel.abort(new StreamStallError(false, stall.firstEventMs / 1000)),
+            () => cancel.abort(new StreamStallError(false, stall.firstEventMs / 1000, target)),
             stall.firstEventMs,
           );
         const watched = stall.firstEventMs > 0 || stall.idleMs > 0;
@@ -211,8 +218,15 @@ export function retryingFetch(
             ? { ...init, signal: signal ? AbortSignal.any([signal, cancel.signal]) : cancel.signal }
             : init,
         );
-        if (watched && reply.body !== null && isEventStream(reply))
-          reply = await watchStream(reply.body, reply, stall.idleMs, cancel.signal, guards.onStall);
+        if (watched && reply.body !== null)
+          reply = await watchStream(
+            reply.body,
+            reply,
+            stall.idleMs,
+            cancel.signal,
+            target,
+            guards.onStall,
+          );
       } catch (error) {
         const stalled = cancel.signal.reason instanceof StreamStallError && !signal?.aborted;
         if (!stalled && (signal?.aborted || !transientCode(error))) throw error;
