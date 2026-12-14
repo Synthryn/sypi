@@ -244,6 +244,7 @@ async function s00Fixture() {
     for (const path of [
       "scripts/test.mjs",
       "scripts/test.config.mjs",
+      "scripts/short-temp.mjs",
       "vitest.base.ts",
       "package.json",
       "pnpm-lock.yaml",
@@ -257,6 +258,7 @@ async function s00Fixture() {
       "--",
       "scripts/test.mjs",
       "scripts/test.config.mjs",
+      "scripts/short-temp.mjs",
       "vitest.base.ts",
       "package.json",
       "pnpm-lock.yaml",
