@@ -6,10 +6,10 @@ import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PaletteSheet } from "../../features/palette/sheet.tsx";
+import { PANES_FULLSCREEN } from "../../features/panes/model.ts";
 import { createGrouper } from "../../features/transcript/groups.ts";
 import { MessageItem } from "../../features/transcript/message.tsx";
-import { IconButton } from "../../ui/button.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Badge, Button, formatChord, gap, px, useShortcut } from "../../ui/index.ts";
 import { chooserItems, paneColumns, shareOf, type Split } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
@@ -104,45 +104,85 @@ function PaneFeed({
   );
 }
 
-function Header({ split }: { readonly split: Split }): ReactElement {
+function Header({
+  split,
+  fullscreen,
+  onToggleFullscreen,
+}: {
+  readonly split: Split;
+  readonly fullscreen: boolean;
+  readonly onToggleFullscreen: () => void;
+}): ReactElement {
   const { theme, config } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
   const state = useStore(split.state, (value) => value);
   const settings = config.split;
-  const { gap } = theme.spacing[config.density];
+  const panes = config.panes;
   const chip = state.saved ? settings.savedChip : settings.liveChip;
+  const fullscreenKey = useShortcut(PANES_FULLSCREEN) ?? formatChord("alt+shift+f");
+  const showChord = columns >= config.responsive.narrowColumns;
   return (
-    <div className={`flex flex-col px-2 ${gap} bg-surface`}>
-      <div className={`flex flex-row items-center ${gap}`}>
+    <div
+      data-testid="split-header"
+      className="flex flex-col shrink-0 bg-surface border-b border-hair"
+    >
+      <div className={`flex flex-row items-center ${px(2)} ${gap(1)}`}>
         <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
           {fill(settings.title, { title: state.title })}
         </span>
-        {settings.swapLabel !== "" && (
-          <IconButton
-            icon="send"
+        <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
+          <Button
+            testId="split-fullscreen"
+            label={fullscreen ? panes.restoreLabel : panes.fullscreenLabel}
+            icon="fullscreen"
+            iconOnly={false}
             variant="quiet"
+            size="compact"
+            onPress={onToggleFullscreen}
+          />
+          {showChord && (
+            <span className={`shrink-0 ${theme.typography.mono} ${theme.typography.footnote}`}>
+              {fullscreenKey}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className={`flex flex-row items-center border-t border-hair ${px(2)} ${gap(1)}`}>
+        {settings.readOnly !== "" && (
+          <Badge tone="muted" testId="split-readonly-badge">
+            {settings.readOnly}
+          </Badge>
+        )}
+        {chip !== "" && (
+          <Badge tone={state.saved ? "muted" : "success"} testId="split-source-badge">
+            {chip}
+          </Badge>
+        )}
+        <div className="flex-1" />
+        <Button
+          testId="split-change"
+          label={settings.changeLabel}
+          variant="quiet"
+          size="compact"
+          onPress={() => split.choose()}
+        />
+        {settings.swapLabel !== "" && (
+          <Button
+            testId="split-swap"
             label={settings.swapLabel}
+            variant="quiet"
+            size="compact"
             onPress={() => void split.swap()}
           />
         )}
-        <IconButton
-          icon="session"
-          variant="quiet"
-          label={settings.changeLabel}
-          onPress={() => split.choose()}
-        />
-        <IconButton
-          icon="close"
-          variant="quiet"
+        <Button
+          testId="split-close"
           label={settings.closeLabel}
+          variant="quiet"
+          size="compact"
           onPress={() => split.close()}
         />
       </div>
-      {(settings.readOnly !== "" || chip !== "") && (
-        <div className={`flex flex-row items-center ${gap}`}>
-          {settings.readOnly !== "" && <Chip text={settings.readOnly} />}
-          {chip !== "" && <Chip text={chip} tone={state.saved ? "neutral" : "success"} />}
-        </div>
-      )}
     </div>
   );
 }
@@ -191,28 +231,43 @@ export function SplitArea({
   const { config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const state = useStore(split.state, (value) => value);
+  const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!state.open && fullscreen) setFullscreen(false);
+  }, [state.open, fullscreen]);
+
   const available = columns - (props?.reservedColumns ?? 0);
   const cols = paneColumns(available, shareOf(state, config.split));
   const fits = available >= config.split.minColumns;
   const wanted = state.open && props?.visible !== false && state.viewId !== undefined;
-  const drawn = wanted && fits;
-  // A window narrower than the setting has no room for two panes: the pane takes the whole row, the
-  // conversation gives way to it, and the pane's header keeps the way out. Where only the sidebars take the room, the pane waits.
-  const drawer = wanted && !fits && columns < config.split.minColumns && state.viewId !== undefined;
+  const drawn = wanted && fits && !fullscreen;
+  // A window narrower than the setting (or fullscreen split) takes the full row without a divider.
+  const drawer =
+    wanted &&
+    state.viewId !== undefined &&
+    (fullscreen || (!fits && columns < config.split.minColumns));
+
+  const toggleFullscreen = (): void => setFullscreen((current) => !current);
+
   return (
     <>
       {state.picking && <Chooser split={split} client={client} />}
       {drawer && state.viewId !== undefined && (
-        <div className="flex flex-col shrink-0 w-full min-h-0 bg-surface">
-          <Header split={split} />
+        <div data-testid="split-pane" className="flex flex-col shrink-0 w-full min-h-0 bg-surface">
+          <Header split={split} fullscreen={fullscreen} onToggleFullscreen={toggleFullscreen} />
           <PaneFeed client={client} viewId={state.viewId} />
         </div>
       )}
       {drawn && state.viewId !== undefined && (
-        <div className="flex flex-row shrink-0 min-h-0" style={{ width: `${cols}ch` }}>
+        <div
+          data-testid="split-pane"
+          className="flex flex-row shrink-0 min-h-0 bg-surface"
+          style={{ width: `${cols}ch` }}
+        >
           <Divider split={split} columns={cols} available={available} />
           <div className="flex flex-col flex-1 min-w-0 min-h-0">
-            <Header split={split} />
+            <Header split={split} fullscreen={fullscreen} onToggleFullscreen={toggleFullscreen} />
             <PaneFeed client={client} viewId={state.viewId} />
           </div>
         </div>

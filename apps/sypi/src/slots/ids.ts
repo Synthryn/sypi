@@ -1,6 +1,8 @@
 /** Fixed surfaces. Families (`tool.card.<kind>`, ...) are matched by `FAMILIES`. */
 export const FIXED_SLOTS = [
   "header",
+  "header.items",
+  "chat.banner",
   "transcript",
   "todos",
   "message.user",
@@ -10,6 +12,7 @@ export const FIXED_SLOTS = [
   "approval.sheet",
   "ask",
   "composer",
+  "composer.items",
   "composer.attachments",
   "composer.attachments.har",
   "composer.attachments.annotate",

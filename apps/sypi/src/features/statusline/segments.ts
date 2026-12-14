@@ -74,7 +74,7 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   runtime: ({ app, theme, config }) =>
     app.runtime === undefined
       ? config.labels.statusPlaceholder
-      : `${theme.icons.success} ${config.statusline.runtimeLabel}`,
+      : `${config.appearance.ascii ? "+" : theme.icons.success} ${config.statusline.runtimeLabel}`,
   profile: ({ app }) => app.runtime?.profile ?? null,
   workspace: ({ app, config }) =>
     app.runtime === undefined
@@ -118,5 +118,6 @@ export const ACTION_OF: Readonly<Record<string, readonly string[]>> = {
   agents: ["agents.open"],
   jobs: ["jobs.open"],
   notifications: ["center.open"],
-  context: ["status.open"],
+  context: ["context.open"],
+  tokens: ["context.open"],
 };

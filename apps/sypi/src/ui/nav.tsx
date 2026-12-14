@@ -100,12 +100,12 @@ export function Tabs({
               }`
             }
           >
-            <span className={`flex flex-row items-center ${gap(1)}`}>
+            <div className={`flex flex-row items-center ${gap(1)}`}>
               <span>{item.label}</span>
               {item.count === undefined ? null : (
                 <span className={theme.typography.caption}>{item.count}</span>
               )}
-            </span>
+            </div>
           </Tab>
         ))}
       </TabList>

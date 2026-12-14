@@ -8,8 +8,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
-import { px } from "../../ui/space.ts";
+import { StatusDot, gap, px, useMetrics } from "../../ui/index.ts";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import {
   centres,
@@ -17,6 +16,7 @@ import {
   PRESS_PAD,
   TOUCH_PRESS_PAD,
   type Placed,
+  type PlacedDot,
   type SegmentTone,
 } from "./layout.ts";
 import {
@@ -44,6 +44,8 @@ const PADDING = {
 /** Segments that read the runtime's answer: a placeholder until it connects. */
 const WAITS_FOR_RUNTIME: ReadonlySet<string> = new Set(["profile", "workspace", "model"]);
 
+const OVERFLOW_ACTIONS: readonly string[] = ["extensions.open", "plugins.open", "palette.open"];
+
 /** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
 export const TEXT: Readonly<Record<SegmentTone, string>> = {
   neutral: "",
@@ -67,6 +69,36 @@ const own = (item: Placed) => ({
   ...(item.color === undefined ? {} : { color: item.color }),
   ...(item.fill === undefined ? {} : { backgroundColor: item.fill }),
 });
+
+function dotFor(id: string, connected: boolean, run: SegmentData["run"]): PlacedDot | undefined {
+  if (id === "runtime") {
+    return { tone: connected ? "success" : "muted", pulse: false };
+  }
+  if (id === "run") {
+    if (run === "running") return { tone: "accent", pulse: true };
+    if (run === "failed") return { tone: "danger", pulse: false };
+    return { tone: "muted", pulse: false };
+  }
+  return undefined;
+}
+
+function segmentBody(item: Placed, className = ""): ReactElement {
+  return (
+    <div
+      className={`flex flex-row items-center ${item.dot === undefined ? "" : gap(1)} ${className}`}
+      style={own(item)}
+    >
+      {item.dot === undefined ? null : (
+        <StatusDot
+          tone={item.dot.tone}
+          pulse={item.dot.pulse}
+          testId={`statusline-dot-${item.id}`}
+        />
+      )}
+      <Prose text={item.text} />
+    </div>
+  );
+}
 
 export function StatusLine({
   app,
@@ -131,6 +163,7 @@ export function StatusLine({
     const action = (named === undefined ? (ACTION_OF[id] ?? []) : [named]).find(
       (candidate) => actions.get(candidate) !== undefined,
     );
+    const dot = dotFor(id, appState.runtime !== undefined, run);
     return {
       id,
       text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,
@@ -138,6 +171,7 @@ export function StatusLine({
       ...(action === undefined ? {} : { action }),
       ...(hex === undefined ? {} : { color: hex }),
       ...(fill === undefined ? {} : { fill }),
+      ...(dot === undefined ? {} : { dot }),
     };
   };
   const group = (ids: readonly string[]): Placed[] =>
@@ -163,12 +197,18 @@ export function StatusLine({
     .filter((id) => !lists.some((ids) => ids.includes(id)));
   const pressPad = touch ? TOUCH_PRESS_PAD : PRESS_PAD;
   const room = columns - 2 * pad - (chips ? 4 : 0);
-  const fit = fitSegments(
-    [
-      group(sc.unlisted === "left" ? [...left, ...extra] : left),
-      group(center),
-      group(sc.unlisted === "right" ? [...right, ...extra] : right),
-    ],
+
+  const leftItems = group(sc.unlisted === "left" ? [...left, ...extra] : left);
+  const centerItems = group(center);
+  const rightItems = group(sc.unlisted === "right" ? [...right, ...extra] : right);
+
+  const extraSet = new Set(extra);
+  const extraPlacedCount = [...leftItems, ...rightItems].filter((item) =>
+    extraSet.has(item.id),
+  ).length;
+
+  let fit = fitSegments(
+    [leftItems, centerItems, rightItems],
     sc.priority,
     separator,
     room,
@@ -176,6 +216,40 @@ export function StatusLine({
     columns >= sc.narrowBelow,
     pressPad,
   );
+
+  // When unlisted plugin segments are clipped on a narrow width, surface a `+N more` overflow chip.
+  const keptExtraCount = fit.flat().filter((item) => extraSet.has(item.id)).length;
+  let hiddenPlugins = sc.unlisted === "hidden" ? 0 : Math.max(0, extraPlacedCount - keptExtraCount);
+  if (hiddenPlugins > 0) {
+    const overflowAction = OVERFLOW_ACTIONS.find((id) => actions.get(id) !== undefined);
+    const overflowReserve =
+      graphemes(`+${hiddenPlugins} more`).length +
+      graphemes(separator).length +
+      (overflowAction === undefined ? 0 : pressPad);
+    if (room > overflowReserve + 4) {
+      fit = fitSegments(
+        [leftItems, centerItems, rightItems],
+        sc.priority,
+        separator,
+        room - overflowReserve,
+        columns >= sc.narrowBelow,
+        pressPad,
+      );
+      const afterExtra = fit.flat().filter((item) => extraSet.has(item.id)).length;
+      hiddenPlugins = Math.max(0, extraPlacedCount - afterExtra);
+      if (hiddenPlugins > 0) {
+        const overflowItem: Placed = {
+          id: "__plugin-overflow__",
+          text: `+${hiddenPlugins} more`,
+          tone: "accent",
+          ...(overflowAction === undefined ? {} : { action: overflowAction }),
+        };
+        const target = sc.unlisted === "left" ? 0 : 2;
+        fit = fit.map((items, index) => (index === target ? [...items, overflowItem] : items));
+      }
+    }
+  }
+
   const [fitLeft = [], fitCenter = [], fitRight = []] = fit;
   const tick = useMinuteTick(minute);
   // The machine segments read only while listed, and load and battery again at each minute.
@@ -194,17 +268,11 @@ export function StatusLine({
           const look = `${FILL[item.tone ?? "neutral"]} px-chip-x rounded-chip`;
           // Only a segment that does something is a filled chip; the rest read as plain text.
           return item.action === undefined ? (
-            <div key={item.id} className={`${tint(item)} px-chip-x`} style={own(item)}>
-              <Prose text={item.text} />
+            <div key={item.id} className={`${tint(item)} px-chip-x`}>
+              {segmentBody(item)}
             </div>
           ) : (
-            press(
-              item,
-              look,
-              <div style={own(item)}>
-                <Prose text={item.text} />
-              </div>,
-            )
+            press(item, look, segmentBody(item))
           );
         })}
       </div>
@@ -213,19 +281,14 @@ export function StatusLine({
           item.tone !== undefined ||
           item.action !== undefined ||
           item.color !== undefined ||
-          item.fill !== undefined,
+          item.fill !== undefined ||
+          item.dot !== undefined,
       ) ? (
       <div className="flex flex-row items-center">
         {items.map((item, at) => (
           <div key={item.id} className="flex flex-row items-center">
             {at > 0 && <Prose text={separator} className="shrink-0" />}
-            {press(
-              item,
-              `${tint(item)} px-1`,
-              <div className={tint(item)} style={own(item)}>
-                <Prose text={item.text} />
-              </div>,
-            )}
+            {press(item, `${tint(item)} px-1`, segmentBody(item, tint(item)))}
           </div>
         ))}
       </div>

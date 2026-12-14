@@ -9,6 +9,7 @@ import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { regionRef } from "../features/tour/regions.ts";
 import { shellKeys } from "./shell-keys.ts";
 import { useArrival } from "./arrival.ts";
+import { useDrawn } from "./sidebars.tsx";
 
 /**
  * The Minimal presentation: the conversation, the cards that stand in for the composer, the
@@ -31,6 +32,7 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
   const sheet = panelOpen && panelFocused && !covered;
   // Only the footer fades: turns written into the scrollback keep the colours they were written in.
   const arrival = useArrival(app, "minimal");
+  const bannerDrawn = useDrawn("chat.banner");
   return (
     <div
       {...shellKeys(actions, panelOpen && !covered)}
@@ -38,6 +40,11 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
     >
       <div className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
         <div className={sheet ? "hidden" : "flex flex-col flex-1 min-h-0"}>
+          {bannerDrawn && (
+            <div data-testid="chat-banner-slot" className="flex flex-col shrink-0">
+              <Slot id="chat.banner" />
+            </div>
+          )}
           <div {...regionProps("transcript")} className="flex flex-col flex-1 min-h-0">
             <Slot id="transcript" />
           </div>

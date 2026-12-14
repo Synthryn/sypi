@@ -48,12 +48,12 @@ export function Kbd({
       ? "rounded-sm border border-hair text-subtle"
       : "bg-mist text-subtle";
   return (
-    <kbd
+    <span
       {...(testId === undefined ? {} : { "data-testid": testId })}
       className={`shrink-0 ${px(1)} ${theme.typography.mono} ${theme.typography.caption.replace(/\btext-subtle\b/gu, "").trim()} ${surface} ${className}`}
     >
       {resolved}
-    </kbd>
+    </span>
   );
 }
 

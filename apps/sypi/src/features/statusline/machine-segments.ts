@@ -8,19 +8,20 @@ export function compact(n: number): string {
 }
 
 /** The branch, `±n` changed paths, `↑n` unpushed and `↓n` unpulled commits; read on run, workspace and show events. */
-export const gitSegment: SegmentRender = ({ readings: { git } }) => {
+export const gitSegment: SegmentRender = ({ readings: { git }, config }) => {
   if (git === undefined) return null;
+  const ascii = config.appearance.ascii;
   const parts = [
-    `\u2387 ${git.branch}`,
-    ...(git.dirty > 0 ? [`\u00b1${git.dirty}`] : []),
-    ...(git.ahead > 0 ? [`\u2191${git.ahead}`] : []),
-    ...(git.behind > 0 ? [`\u2193${git.behind}`] : []),
+    `${ascii ? "git" : "\u2387"} ${git.branch}`,
+    ...(git.dirty > 0 ? [`${ascii ? "~" : "\u00b1"}${git.dirty}`] : []),
+    ...(git.ahead > 0 ? [`${ascii ? "^" : "\u2191"}${git.ahead}`] : []),
+    ...(git.behind > 0 ? [`${ascii ? "v" : "\u2193"}${git.behind}`] : []),
   ];
   return { text: parts.join(" "), tone: git.dirty > 0 ? "warning" : "neutral" };
 };
 
 /** What the open session cost, from the runtime's receipts; tokens alone where no provider reported dollars. */
-export const costSegment: SegmentRender = ({ readings: { cost } }) => {
+export const costSegment: SegmentRender = ({ readings: { cost }, config }) => {
   if (cost === undefined) return null;
   const money = cost.usd === null ? "" : `$${cost.usd.toFixed(cost.usd < 10 ? 2 : 1)}`;
   const tokens =
@@ -29,7 +30,8 @@ export const costSegment: SegmentRender = ({ readings: { cost } }) => {
       : cost.usd === null
         ? `${compact(cost.tokens)} tok`
         : compact(cost.tokens);
-  return { text: [money, tokens].filter((part) => part !== "").join(" \u00b7 "), tone: "neutral" };
+  const joiner = config.appearance.ascii ? " | " : " \u00b7 ";
+  return { text: [money, tokens].filter((part) => part !== "").join(joiner), tone: "neutral" };
 };
 
 /** One-minute load average; warns at one run-queue entry per core. */
@@ -44,11 +46,12 @@ export const loadSegment: SegmentRender = ({ readings: { load } }) => {
 };
 
 /** Battery charge; hidden on a machine without one. */
-export const batterySegment: SegmentRender = ({ readings: { battery } }) => {
+export const batterySegment: SegmentRender = ({ readings: { battery }, config }) => {
   if (battery === undefined) return null;
   const draining = !battery.charging;
+  const chargeMark = config.appearance.ascii ? "chg " : "\u26a1";
   return {
-    text: `${battery.charging ? "\u26a1" : "bat "}${battery.percent}%`,
+    text: `${battery.charging ? chargeMark : "bat "}${battery.percent}%`,
     tone:
       draining && battery.percent <= 20
         ? "danger"

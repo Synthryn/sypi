@@ -2,14 +2,16 @@ import { useEffect, useSyncExternalStore, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { regionProps } from "./region-focus.ts";
 import type { Feature } from "../features/feature.ts";
-import { Slot, useSlots } from "../slots/slot.tsx";
+import { useSlots } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
-import { IconButton } from "../ui/button.tsx";
-import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
+import { IconButton, Sheet } from "../ui/index.ts";
 import { regionsFor } from "./regions.ts";
 import { answeredInMinimal } from "./full-only.ts";
+import { RightRail } from "./right-rail.tsx";
+import { SessionSidebar } from "./session-sidebar.tsx";
+import { bindShellClient, getShellClient, useShellClient } from "./shell-client.ts";
 
 export type Side = "left" | "right";
 export const SIDEBAR_TOGGLE: Readonly<Record<Side, string>> = {
@@ -43,7 +45,8 @@ export function useDrawn(id: string): boolean {
  */
 export const sidebarsFeature: Feature = {
   id: "sidebars",
-  install({ app, config, actions, slots }) {
+  install({ app, client, config, actions, slots }) {
+    const unbindClient = bindShellClient(app, client);
     const flip = (side: Side) => (): void => {
       if (
         answeredInMinimal(app, config, side === "left" ? "The left sidebar" : "The right sidebar")
@@ -52,18 +55,20 @@ export const sidebarsFeature: Feature = {
       const { layout } = config.get();
       const min = side === "left" ? layout.leftSidebarMinColumns : layout.rightSidebarMinColumns;
       const fits = seen.columns >= min;
-      const drawn = slots.resolve(`sidebar.${side}`).length > 0;
+      const hasSlot = slots.resolve(`sidebar.${side}`).length > 0;
+      // The left sidebar always hosts SessionSidebar once sidebarsFeature is installed.
+      const defaultShown = side === "left" ? hasSlot || getShellClient(app) !== undefined : hasSlot;
       const asked = app.get().sidebars ?? {};
-      // With nothing in it the sidebar is closed whatever the width says: the key then asks for it,
-      // and the file tree (left) or the outline (right) answer by filling it.
-      const next = !(drawn && (asked[side] ?? fits));
+      const currentlyOpen =
+        asked[side] === true ? true : asked[side] === false ? false : defaultShown && fits;
+      const next = !currentlyOpen;
       // Matching what the width does on its own is no preference at all.
       const other = side === "left" ? "right" : "left";
       app.set((state) => ({
         ...state,
         sidebars: {
           ...(next && !fits ? {} : { [other]: asked[other] }),
-          [side]: next === (drawn && fits) ? undefined : next,
+          [side]: next === (defaultShown && fits) ? undefined : next,
         },
       }));
     };
@@ -75,11 +80,16 @@ export const sidebarsFeature: Feature = {
     );
     return () => {
       for (const stop of undo) stop();
+      unbindClient();
     };
   },
 };
 
-/** The header's way to the sidebars while the width has no room for them beside the conversation. */
+/**
+ * Persistent right-panel toggle in the header: highlights when the right rail is open (docked or
+ * drawer) and toggles `sidebar.right.toggle` (`Ctrl+Alt+B`). Falls back to `sidebar.left.toggle`
+ * only when the left slot is contributed without a right rail or session sidebar.
+ */
 export function PanelsButton({
   app,
   size,
@@ -92,45 +102,73 @@ export function PanelsButton({
   const prefs = useStore(app, (state) => state.sidebars);
   const rightDrawn = useDrawn("sidebar.right");
   const leftDrawn = useDrawn("sidebar.left");
+  const hasClient = useShellClient(app) !== undefined;
   const show = regionsFor(config.layout, columns, rows, false, prefs);
-  const side: Side | undefined =
-    rightDrawn && !show.right ? "right" : leftDrawn && !show.left ? "left" : undefined;
-  if (!config.responsive.panelsButton || side === undefined) return null;
+
+  if (!config.responsive.panelsButton) return null;
+  if (!rightDrawn && !leftDrawn && !hasClient) return null;
+
+  const side: Side = rightDrawn || hasClient ? "right" : !show.left ? "left" : "right";
+  const isOpen =
+    side === "right"
+      ? (show.right && (rightDrawn || prefs?.right === true)) || show.drawer === "right"
+      : show.left || show.drawer === "left";
+
   return (
     <IconButton
       icon="panels"
       {...(size === undefined ? {} : { size })}
       tabStop={false}
-      variant={show.drawer === undefined ? "quiet" : "secondary"}
+      variant={isOpen ? "secondary" : "quiet"}
+      className={isOpen ? "bg-selected text-ink" : ""}
+      testId="header-panels-toggle"
       label={config.responsive.panelsLabel}
       onPress={() => void actions.run(SIDEBAR_TOGGLE[side])}
     />
   );
 }
 
-/** A sidebar drawn over the conversation, with its own way out. */
-export function Drawer({ side }: { readonly side: Side }): ReactElement {
-  const { theme, config, actions } = useEnvironment();
-  const words = config.responsive;
-  const more = useMoreBelow();
+/**
+ * A sidebar drawn over the conversation when the terminal is too narrow (or collapsed).
+ * Left uses a slide-over `Sheet` over `bg-scrim`; right opens the tabbed `RightRail` drawer.
+ */
+export function Drawer({
+  side,
+  app,
+}: {
+  readonly side: Side;
+  readonly app: AppStore;
+}): ReactElement {
+  const { config, actions } = useEnvironment();
+  const leftDrawn = useDrawn("sidebar.left");
+  const close = (): void => {
+    void actions.run(SIDEBAR_TOGGLE[side]);
+  };
+
+  if (side === "left") {
+    return (
+      <Sheet
+        isOpen
+        side="left"
+        width={config.layout.leftSidebarWidth}
+        onClose={close}
+        testId="sidebar-left-drawer"
+        className="p-0 bg-surface"
+      >
+        <div {...regionProps("sidebarLeft")} className="flex flex-col flex-1 min-h-0 w-full">
+          <SessionSidebar app={app} onClose={close} hasPanels={leftDrawn} />
+        </div>
+      </Sheet>
+    );
+  }
+
   return (
     <div
-      {...regionProps(side === "left" ? "sidebarLeft" : "sidebarRight")}
+      {...regionProps("sidebarRight")}
+      data-testid="sidebar-right-drawer"
       className="flex flex-col flex-1 min-h-0 w-full bg-surface"
     >
-      <div className="flex flex-row items-center px-2">
-        <span className={`flex-1 ${theme.typography.strong} text-ink`}>{words.panelsLabel}</span>
-        <IconButton
-          icon="close"
-          variant="quiet"
-          label={words.closeLabel}
-          onPress={() => void actions.run(SIDEBAR_TOGGLE[side])}
-        />
-      </div>
-      <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
-        <Slot id={`sidebar.${side}`} />
-      </div>
-      <MoreBelow below={more.below} scroller={more.scroller} />
+      <RightRail app={app} onClose={close} />
     </div>
   );
 }

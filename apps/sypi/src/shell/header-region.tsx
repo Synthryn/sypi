@@ -8,7 +8,7 @@ export function HeaderRegion({ children }: { readonly children: ReactNode }): Re
   return (
     <div
       {...regionProps("header")}
-      className={`flex flex-col shrink-0 ${lit ? "bg-raised" : "bg-canvas"}`}
+      className={`flex flex-col shrink-0 border-b border-hair ${lit ? "bg-raised" : "bg-canvas"}`}
     >
       {children}
     </div>

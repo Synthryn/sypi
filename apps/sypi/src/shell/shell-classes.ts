@@ -12,8 +12,15 @@ export const transcriptClass = (rows: number): string =>
 export const cappedClass = (min: number, max: number, scroll = true, keep = false): string =>
   `flex flex-col ${keep ? "shrink-0" : "shrink"} min-h-[${min}rem] empty:min-h-0 ${scroll ? "overflow-y-auto" : ""} max-h-[${max}rem]`;
 
-export const sidebarClass = (width: number): string =>
-  `flex flex-col shrink-0 min-h-0 border-border bg-surface w-[${width}ch]`;
+export const sidebarClass = (width: number, side?: "left" | "right"): string => {
+  const edge =
+    side === "left"
+      ? "border-r border-hair"
+      : side === "right"
+        ? "border-l border-hair"
+        : "border-hair";
+  return `flex flex-col shrink-0 min-h-0 ${edge} bg-surface w-[${width}ch]`;
+};
 
 /**
  * The plugin panel's tallest size: its row setting, held to its share of a short window (a smaller
@@ -57,7 +64,7 @@ export function layoutClasses(
       cappedClass(1, i + 3, false),
     ),
     cappedClass(layout.dockMinRows, layout.dockMaxRows, false, true),
-    sidebarClass(layout.leftSidebarWidth),
-    sidebarClass(layout.rightSidebarWidth),
+    sidebarClass(layout.leftSidebarWidth, "left"),
+    sidebarClass(layout.rightSidebarWidth, "right"),
   ];
 }

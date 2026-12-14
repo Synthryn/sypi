@@ -11,6 +11,9 @@ import { Header } from "./header.tsx";
 import { HeaderRegion } from "./header-region.tsx";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { panesBeside } from "./responsive.ts";
+import { RightRail } from "./right-rail.tsx";
+import { SessionSidebar } from "./session-sidebar.tsx";
+import { useShellClient } from "./shell-client.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { placement } from "../features/statusline/placement.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
@@ -24,20 +27,22 @@ export function declareShellDefaults(slots: SlotRegistry, app: AppStore): void {
   slots.declare("header", () => <Header app={app} />, "full");
 }
 
-function Sidebar({
+function SidebarSlot({
   id,
   width,
+  side,
   region,
 }: {
-  id: string;
-  width: number;
-  region: TourRegion;
+  readonly id: string;
+  readonly width: number;
+  readonly side: "left" | "right";
+  readonly region: TourRegion;
 }): ReactElement | null {
   const drawn = useDrawn(id);
   const more = useMoreBelow();
   if (!drawn) return null;
   return (
-    <div {...regionProps(region)} className={sidebarClass(width)}>
+    <div {...regionProps(region)} className={sidebarClass(width, side)}>
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
         <Slot id={id} />
       </div>
@@ -102,6 +107,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   });
   const zen = useStore(app, (state) => state.zen === true);
   const prefs = useStore(app, (state) => state.sidebars);
+  const hasClient = useShellClient(app) !== undefined;
   useWindowWidth(columns);
   const show = regionsFor(layout, columns, rows, zen, prefs);
   const todos =
@@ -115,10 +121,12 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const beside = panesBeside(config, columns);
   const leftDrawn = useDrawn("sidebar.left");
   const rightDrawn = useDrawn("sidebar.right");
+  const bannerDrawn = useDrawn("chat.banner");
+  const leftVisible = show.left && !covered && (leftDrawn || hasClient);
+  const rightVisible = show.right && !covered && (rightDrawn || prefs?.right === true);
   const panes = {
     reservedColumns:
-      (show.left && leftDrawn ? layout.leftSidebarWidth : 0) +
-      (show.right && rightDrawn ? layout.rightSidebarWidth : 0),
+      (leftVisible ? layout.leftSidebarWidth : 0) + (rightVisible ? layout.rightSidebarWidth : 0),
   };
   const split = { ...panes, visible: !zen && !covered };
   // The landing of an empty conversation: the composer sits above `below` rows instead of at the bottom.
@@ -150,18 +158,36 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       )}
       {place === "top" && bar}
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
-        {show.left && !covered && (
-          <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} region="sidebarLeft" />
-        )}
+        {leftVisible &&
+          (hasClient ? (
+            <div
+              {...regionProps("sidebarLeft")}
+              className={sidebarClass(layout.leftSidebarWidth, "left")}
+            >
+              <SessionSidebar app={app} hasPanels={leftDrawn} />
+            </div>
+          ) : (
+            <SidebarSlot
+              id="sidebar.left"
+              width={layout.leftSidebarWidth}
+              side="left"
+              region="sidebarLeft"
+            />
+          ))}
         <div className={`flex flex-col flex-1 min-w-0 items-center ${covered ? "hidden" : ""}`}>
           <div
             className="flex flex-col flex-1 min-h-0 w-full"
             style={zen ? { maxWidth: `${config.zen.width}ch` } : {}}
           >
-            {show.drawer !== undefined && <Drawer side={show.drawer} />}
+            {show.drawer !== undefined && <Drawer side={show.drawer} app={app} />}
+            {bannerDrawn && show.drawer === undefined && (
+              <div data-testid="chat-banner-slot" className="flex flex-col shrink-0">
+                <Slot id="chat.banner" />
+              </div>
+            )}
             <div
               {...regionProps("transcript")}
-              className={`${transcriptClass(layout.minTranscriptRows)} relative ${show.drawer === undefined ? "" : "hidden"}`}
+              className={`${transcriptClass(layout.minTranscriptRows)} relative ${show.drawer === "right" ? "hidden" : ""}`}
               {...(staged === undefined
                 ? {}
                 : {
@@ -255,8 +281,13 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
         </div>
         <Slot id="split" props={split} />
         {beside && <Slot id="panes" props={panes} />}
-        {show.right && !covered && (
-          <Sidebar id="sidebar.right" width={layout.rightSidebarWidth} region="sidebarRight" />
+        {rightVisible && (
+          <div
+            {...regionProps("sidebarRight")}
+            className={sidebarClass(layout.rightSidebarWidth, "right")}
+          >
+            <RightRail app={app} />
+          </div>
         )}
         {place === "side" && bar}
       </div>

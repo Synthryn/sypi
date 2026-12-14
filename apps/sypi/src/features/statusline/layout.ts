@@ -5,11 +5,20 @@ const width = (text: string): number => graphemes(text).length;
 export const PRESS_PAD = 2;
 /** The same on a phone, where the button is a full tap target (two columns at each side). */
 export const TOUCH_PRESS_PAD = 4;
+/** Cells a leading StatusDot + gap adds to a segment. */
+export const DOT_PAD = 2;
 const span = (item: Placed, pressPad: number): number =>
-  width(item.text) + (item.action === undefined ? 0 : pressPad);
+  width(item.text) +
+  (item.action === undefined ? 0 : pressPad) +
+  (item.dot === undefined ? 0 : DOT_PAD);
 
 /** How a package marks a segment; `neutral` leaves the bar's own colour. */
 export type SegmentTone = "neutral" | "accent" | "info" | "success" | "warning" | "danger";
+
+export interface PlacedDot {
+  readonly tone: "muted" | "accent" | "info" | "success" | "warning" | "danger";
+  readonly pulse: boolean;
+}
 
 export interface Placed {
   readonly id: string;
@@ -21,6 +30,8 @@ export interface Placed {
   readonly color?: string;
   /** A `#rrggbb` fill behind the segment. */
   readonly fill?: string;
+  /** Optional leading StatusDot (used for runtime and active run segments). */
+  readonly dot?: PlacedDot;
 }
 
 /** Cells of one group: its texts and the separators between them. */

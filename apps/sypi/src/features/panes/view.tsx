@@ -12,12 +12,19 @@ import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
-import { Card } from "../../ui/surfaces.tsx";
-import { PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
+import {
+  Button,
+  Card,
+  IconButton,
+  Rounded,
+  formatChord,
+  gap,
+  px,
+  useMetrics,
+  useShortcut,
+} from "../../ui/index.ts";
+import { PANES_FULLSCREEN, PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 import { fill } from "../../text/template.ts";
-import { Rounded } from "../../ui/rounded.tsx";
 
 /** Row of the tab strip plus the border above and below it. */
 const CHROME_ROWS = 3;
@@ -137,12 +144,17 @@ export function PaneTerminal({
 
 function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
   const { config, theme } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
   const state = useStore(host.store, (s) => s);
   const fullscreen = useStore(app, (s) => s.paneFullscreen === true);
-  const { gap } = theme.spacing[config.density];
   const p = config.panes;
+  const fullscreenKey = useShortcut(PANES_FULLSCREEN) ?? formatChord("alt+shift+f");
+  const showChord = columns >= config.responsive.narrowColumns;
   return (
-    <div className={`flex flex-row items-center ${gap} px-2 bg-surface ${theme.typography.body}`}>
+    <div
+      data-testid="pane-tabs"
+      className={`flex flex-row items-center border-b border-hair ${gap(1)} ${px(2)} bg-surface ${theme.typography.body}`}
+    >
       {state.panes.map((pane) => (
         <div key={pane.id} className="flex flex-row items-center">
           <Button
@@ -162,13 +174,22 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
         </div>
       ))}
       <span className="flex-1" />
-      <Button
-        testId="pane-fullscreen"
-        label={fullscreen ? p.restoreLabel : p.fullscreenLabel}
-        variant="quiet"
-        size="compact"
-        onPress={() => host.toggleFullscreen()}
-      />
+      <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
+        <Button
+          testId="pane-fullscreen"
+          label={fullscreen ? p.restoreLabel : p.fullscreenLabel}
+          icon="fullscreen"
+          iconOnly={false}
+          variant="quiet"
+          size="compact"
+          onPress={() => host.toggleFullscreen()}
+        />
+        {showChord && (
+          <span className={`shrink-0 ${theme.typography.mono} ${theme.typography.footnote}`}>
+            {fullscreenKey}
+          </span>
+        )}
+      </div>
     </div>
   );
 }
