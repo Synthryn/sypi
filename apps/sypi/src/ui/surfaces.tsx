@@ -8,6 +8,7 @@ import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
 import { Capped, LESS_ONE_CELL, PRESSED_FILL, PRESSED_ON_CARD_FILL, Rounded } from "./rounded.tsx";
 import { gap, px, py } from "./space.ts";
+import { TONE_CHIP, type Tone } from "./tone.ts";
 
 /**
  * The held-down fill of a plain element with a click (a `<button>` or `<div>`, not a kit button): the
@@ -32,6 +33,10 @@ export const ROW_SURFACE = `hover:bg-selected focus-visible:bg-selected ${PRESSE
  */
 export function Card({
   children,
+  title,
+  right,
+  flush = false,
+  bordered = false,
   compact = false,
   className = "",
   fill = "bg-raised",
@@ -39,6 +44,10 @@ export function Card({
   ...box
 }: Omit<JSX.IntrinsicElements["div"], "className" | "children"> & {
   readonly children: ReactNode;
+  readonly title?: ReactNode;
+  readonly right?: ReactNode;
+  readonly flush?: boolean;
+  readonly bordered?: boolean;
   readonly compact?: boolean;
   /** Lays out the content; sizing and margins (`w-full`, `mx-1`) place the whole card. */
   readonly className?: string;
@@ -46,17 +55,40 @@ export function Card({
   /** A border colour (`border-warning`). */
   readonly outline?: string;
 }): ReactElement {
+  const { theme } = useEnvironment();
+  const resolvedOutline = outline ?? (bordered ? "border-hair" : undefined);
+  const hasHeader = title !== undefined || right !== undefined;
+  const pad = flush || hasHeader ? "" : compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`;
+  const bodyPad = flush ? "" : compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`;
   return (
     <Rounded
       {...box}
       fill={fill}
       radius="rounded-card"
-      pad={compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`}
-      cellPad={px(1)}
-      {...(outline === undefined ? {} : { outline })}
-      className={`flex flex-col ${className}`}
+      pad={pad}
+      cellPad={flush || hasHeader ? "" : px(1)}
+      {...(resolvedOutline === undefined ? {} : { outline: resolvedOutline })}
+      className={`flex flex-col ${hasHeader ? "" : className}`}
     >
-      <OnCardProvider value>{children}</OnCardProvider>
+      <OnCardProvider value>
+        {hasHeader ? (
+          <>
+            <div
+              className={`flex flex-row items-center border-b border-hair ${gap(1)} ${px(2)} ${py(0)}`}
+            >
+              <div
+                className={`min-w-0 flex-1 truncate ${theme.typography.chrome} ${theme.typography.strong} text-subtle`}
+              >
+                {title}
+              </div>
+              {right}
+            </div>
+            <div className={`flex flex-col ${bodyPad} ${className}`}>{children}</div>
+          </>
+        ) : (
+          children
+        )}
+      </OnCardProvider>
     </Rounded>
   );
 }
@@ -86,17 +118,10 @@ export function SectionHeader({
   );
 }
 
-export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
+export type { Tone };
 
 /** The fill and ink of each tone: one table for every chip, badge and status label (a soft tint of the role, the role's own colour for the words). */
-export const TONE: Readonly<Record<Tone, string>> = {
-  neutral: "bg-raised text-subtle",
-  accent: "bg-accent text-on-accent",
-  success: "bg-success-soft text-success",
-  warning: "bg-warning-soft text-warning",
-  danger: "bg-danger-soft text-danger",
-  info: "bg-info-soft text-info",
-};
+export const TONE: Readonly<Record<Tone, string>> = TONE_CHIP;
 
 /**
  * A short label (a model, a state): one row, rounded, an optional icon before the words. With

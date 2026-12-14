@@ -28,6 +28,7 @@ export function SheetFrame({
   title,
   onClose,
   footer,
+  fill = "bg-raised",
   fullscreen = false,
   scrollRef = null,
   closeTestId = "modal-close",
@@ -37,6 +38,7 @@ export function SheetFrame({
   readonly title: string;
   readonly onClose: () => void;
   readonly footer?: ReactNode;
+  readonly fill?: string;
   readonly fullscreen?: boolean;
   /** The scrolling content box, for a view that pages it from a search field. */
   readonly scrollRef?: Ref<DirectHandle>;
@@ -83,7 +85,7 @@ export function SheetFrame({
     <OnCardProvider value>
       <ListScroller.Provider value={more.scroller}>
         <Rounded
-          fill="bg-raised"
+          fill={fill}
           radius={fullscreen ? "" : "rounded-dialog"}
           frame={fullscreen ? "flex-1 w-full" : "max-h-full"}
           pad=""
