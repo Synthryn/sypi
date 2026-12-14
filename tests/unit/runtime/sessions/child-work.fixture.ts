@@ -102,6 +102,8 @@ export async function fixture(
     deliver?: (snapshot: ChildWorkSnapshot) => void;
     /** Called with a message for a live child. */
     post?: (sessionId: string, childRunId: string, text: string) => boolean;
+    /** Called with a person's message for a live child. */
+    postFromPerson?: (sessionId: string, childRunId: string, text: string) => true | string;
     /** Keep a worktree nobody applied when the family ends. */
     keepWorktrees?: boolean;
     fetcher?: typeof fetch;
@@ -243,6 +245,7 @@ export async function fixture(
     ...(input.roleDirs === undefined ? {} : { roleDirs: () => input.roleDirs ?? [] }),
     ...(input.deliver === undefined ? {} : { deliver: input.deliver }),
     ...(input.post === undefined ? {} : { post: input.post }),
+    ...(input.postFromPerson === undefined ? {} : { postFromPerson: input.postFromPerson }),
     ...(input.parallel === undefined ? {} : { parallel: () => input.parallel }),
     execute: async (admitted, binding, signal) => {
       if (input.execute) return input.execute(admitted, binding, signal);

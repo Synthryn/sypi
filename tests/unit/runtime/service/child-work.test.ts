@@ -329,6 +329,11 @@ async function fixture(
       throw new Error(JSON.stringify(response));
     return response.result as ControlObject;
   }
+  async function rawRpc(method: string, params: ControlObject = {}) {
+    return parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest(method, `child-${++serial}`, params)),
+    );
+  }
   async function submit(text = "Use selected children") {
     const opened = await rpc("client.runtime.open");
     const sequenceId = `submission-${serial}`;
@@ -359,6 +364,7 @@ async function fixture(
     peer,
     plugin,
     rpc,
+    rawRpc,
     otherWindow,
     submit,
     release,
@@ -667,6 +673,54 @@ it("another folder's window cannot see, read, stop or revive this window's subag
     expect(JSON.stringify(other.pushes)).not.toContain(first as string);
     expect(JSON.stringify(other.pushes)).not.toContain(second as string);
     expect(f.errors).toEqual([]);
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("a window that does not show the subagent's tree cannot steer it; the owner's window can, up to the rate limit", async () => {
+  const f = await fixture();
+  try {
+    const other = await f.otherWindow();
+    const { terminal } = await f.submit();
+    await f.childrenStarted.promise;
+    const [first] = ((await f.rpc("client.queue.snapshot"))["children"] as ControlObject[]).map(
+      runIdOf,
+    );
+    const unknown = refusal(
+      await other.call("client.child.steer", { childRunId: "no-such-run", text: "hi" }),
+    );
+    expect(unknown).toMatchObject({ code: -32008, message: "that subagent is unknown" });
+    // Six refused steers from the other window leave the owner's whole allowance (6 a minute) unspent.
+    for (let i = 0; i < 6; i++)
+      expect(
+        refusal(
+          await other.call("client.child.steer", { childRunId: first as string, text: "hi" }),
+        ),
+      ).toEqual(unknown);
+    for (let i = 0; i < 6; i++)
+      expect(
+        await f.rpc("client.child.steer", { childRunId: first as string, text: `n${i}` }),
+      ).toEqual({
+        delivery: "delivered",
+      });
+    expect(
+      refusal(await f.rawRpc("client.child.steer", { childRunId: first as string, text: "n6" })),
+    ).toMatchObject({ code: -32008, message: expect.stringContaining("too many messages") });
+    expect(
+      refusal(await f.rawRpc("client.child.steer", { childRunId: first as string, text: " " })),
+    ).toMatchObject({ code: -32602 });
+    expect(
+      refusal(
+        await f.rawRpc("client.child.steer", {
+          childRunId: first as string,
+          text: "x".repeat(4097),
+        }),
+      ),
+    ).toMatchObject({ code: -32602 });
+    expect(f.aborted).toBe(0);
+    f.release.resolve();
+    await terminal;
   } finally {
     await f.close();
   }

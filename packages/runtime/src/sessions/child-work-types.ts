@@ -82,6 +82,8 @@ export interface ChildWorkOwnerOptions {
   readonly deliver?: (snapshot: ChildWorkSnapshot) => void;
   /** Puts a message in a live child's inbox as its next input; false when the mailbox refused it. */
   readonly post?: (sessionId: string, childRunId: string, text: string) => boolean;
+  /** A person's message for a live child, under the person's own limits; true when delivered, else why not. */
+  readonly postFromPerson?: (sessionId: string, childRunId: string, text: string) => true | string;
   /** A run's retained children are all gone: whatever the owner kept for them can go. */
   readonly release?: (parentRunId: string) => void;
   /** The user's live fallback chains; a role listed here uses them in place of the profile's. */

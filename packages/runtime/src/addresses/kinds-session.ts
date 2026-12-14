@@ -24,7 +24,7 @@ import { META_KINDS, type MetaAddress } from "../../../protocol/src/meta-address
 export type WakeResult = "woken" | "not-open" | "refused";
 
 const MAX_INBOX = 32;
-const MAX_MESSAGE_BYTES = 4096;
+export const MAX_MESSAGE_BYTES = 4096;
 /** Messages one sender may leave one recipient in a minute: two agents cannot ping-pong without end. */
 const PAIR_PER_MINUTE = 6;
 const SENDER_PER_MINUTE = 24;

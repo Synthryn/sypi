@@ -26,6 +26,7 @@ import { providerBindingIdentity, providerBindingFor } from "../provider-binding
 import type { RuntimeContext } from "../context.ts";
 import { admittedFolder, ownersToResume } from "../folder-owners.ts";
 import { sessionFolder } from "../queue-folders.ts";
+import { MAX_MESSAGE_BYTES } from "../../../addresses/kinds-session.ts";
 import { windowChild } from "../child-scope.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -106,6 +107,27 @@ export async function handleQueueRequest(
           call,
           -32008,
           error instanceof EffectRefusal ? error.message : "that subagent could not be revived",
+        );
+      }
+    }
+    case "client.child.steer": {
+      const params = objectParams(call.params, ["childRunId", "text"]);
+      const childRunId = params?.["childRunId"];
+      const text = params?.["text"];
+      if (typeof childRunId !== "string" || typeof text !== "string")
+        return rpcError(call, -32602, "invalid parameters");
+      if (text.trim() === "") return rpcError(call, -32602, "the message is empty");
+      if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES)
+        return rpcError(call, -32602, `the message is longer than ${MAX_MESSAGE_BYTES} bytes`);
+      if (windowChild(ctx, connectionId, childRunId) === undefined)
+        return rpcError(call, -32008, "that subagent is unknown");
+      try {
+        return response(call, await childWork.steerByUser(childRunId, text));
+      } catch (error) {
+        return rpcError(
+          call,
+          -32008,
+          error instanceof EffectRefusal ? error.message : "that subagent could not be steered",
         );
       }
     }

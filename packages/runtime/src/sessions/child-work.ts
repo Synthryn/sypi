@@ -16,6 +16,7 @@ import { dropWorktree, startChild, worktreeAction } from "./child-work-start.ts"
 import { keyOf } from "./child-fallback.ts";
 import { executeChild, pendingRole } from "./child-work-run.ts";
 import { reviveChild } from "./child-work-revive.ts";
+import { steerChild } from "./child-steer.ts";
 import { backgroundRunning } from "./child-background.ts";
 import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
 import {
@@ -340,6 +341,12 @@ export class RuntimeChildWork {
       this.keep(found.family);
       return snapshot;
     });
+  }
+  /** The user's message to one child, by its run ID; see `steerChild`. */
+  steerByUser(childRunId: string, text: string) {
+    return this.serialize(async () =>
+      steerChild(this.input, this.find(childRunId), childRunId, text),
+    );
   }
   async handoff(
     effect: Extract<ChildWorkEffect, { kind: "child.handoff" }>,

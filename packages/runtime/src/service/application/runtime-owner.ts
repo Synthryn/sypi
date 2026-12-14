@@ -41,6 +41,7 @@ import { latestSessionIn, recordSessionCwd, restoredSession } from "./session-ho
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
 import { admittedWorkspace, ownersOfAdmitted, type FolderOwners } from "./folder-owners.ts";
+import { personPoster } from "../../sessions/child-steer.ts";
 
 export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   const selectedEntry = ctx.profileCatalog.loadProfile(ctx.startupProfileId);
@@ -231,6 +232,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
         return false;
       }
     },
+    postFromPerson: personPoster(ctx.runTools.addresses.inbox),
     release: (parentRunId) => {
       if (!ctx.childWork.retains(parentRunId)) ctx.childFamilies.delete(parentRunId);
     },
