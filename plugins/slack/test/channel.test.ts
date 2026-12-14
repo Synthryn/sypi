@@ -124,6 +124,12 @@ const until = async (check: () => boolean, what: string) => {
   }
   throw new Error(`timed out waiting for ${what}`);
 };
+// The ack reaches the fake socket on its own path, so it can land after the reply post.
+const acked = (r: Rig, envelope: string) =>
+  until(
+    () => JSON.stringify(r.server.received).includes(JSON.stringify({ envelope_id: envelope })),
+    "the ack",
+  );
 const connect = async (r: Rig) => {
   r.hub.attach(instance);
   await until(() => r.records.some((entry) => entry.event === "connected"), "the link");
@@ -194,6 +200,7 @@ describe("messages in", () => {
     r.answer = "tests pass & <ok>";
     r.server.push(dm("U1", "run the tests"));
     await until(() => posts(r).length === 1, "the reply");
+    await acked(r, "e-run the tests");
     expect(r.server.received).toContainEqual({ envelope_id: "e-run the tests" });
     expect(r.delivered).toEqual(["[via Slack from U1]\nrun the tests"]);
     expect(posts(r)[0]?.params).toMatchObject({
@@ -230,6 +237,7 @@ describe("messages in", () => {
     await connect(r);
     r.server.push(dm("U9", "do something"));
     await until(() => r.records.some((entry) => entry.event === "dropped"), "the drop");
+    await acked(r, "e-do something");
     expect(r.server.received).toContainEqual({ envelope_id: "e-do something" });
     expect(r.delivered).toEqual([]);
     expect(posts(r)).toEqual([]);
