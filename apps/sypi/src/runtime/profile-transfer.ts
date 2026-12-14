@@ -101,7 +101,7 @@ export interface TransferSource {
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : "the runtime refused the request";
 
-/** Export is a pure read: an editor open of the same profile may supersede it, so it is read again. */
+/** Export is a pure read: a draft change of the same profile may supersede it, so it is read again. */
 async function exportRead(peer: Peer, profileId: string): Promise<ExportView> {
   try {
     return await reread(() => peer.exportProfile(profileId));

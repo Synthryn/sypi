@@ -12,9 +12,11 @@ import { wireParams, PrivateRuntimeRpcError, record, text } from "./wire.ts";
 import { editorState } from "./profile-views.ts";
 import type { PeerContext } from "./peer-context.ts";
 
-// A method may be listed only if its runtime handler is a pure read or an idempotent draft open
-// (the plugin order and settings reads open a draft when none exists); unlisted methods supersede.
+// A method may be listed only if its runtime handler is a pure read or an idempotent draft open:
+// profile.open, like the plugin order and settings reads, returns the existing draft or creates one
+// equal to the saved profile, so it changes no reply's meaning. Unlisted methods supersede.
 const PROFILE_READS: ReadonlySet<string> = new Set([
+  "client.profile.open",
   "client.profile.export",
   "client.profile.pluginOrder.get",
   "client.profile.pluginSettings.get",

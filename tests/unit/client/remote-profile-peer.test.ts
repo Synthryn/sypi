@@ -372,16 +372,21 @@ it("saved sidebar refresh validates owner and producer cuts", async () => {
     savedSidebar: savedField("layout", 1),
   });
   await accepted;
-  const supersededByEditor = f.refresh();
+  // A workspace reply carries only saved state, which an editor open never changes.
+  const beforeEditor = f.refresh();
   const editor = f.peer.openProfileEditor("layout");
   f.request(4).reply(view("layout", "Original", "draft:editor"));
   await editor;
   const guard = f.peer.getProfileEditorState("layout")?.guard;
   f.request(3).reply({
     ...workspaceView("layout", "before-editor"),
-    savedSidebar: savedField("layout", 1),
+    savedSidebar: savedField("layout", 1, "before-editor:2"),
   });
-  await expect(supersededByEditor).rejects.toMatchObject({ status: "stale" });
+  await beforeEditor;
+  expect(f.peer.getSavedSidebar?.("layout")?.state).toMatchObject({
+    status: "ready",
+    basis: { savedRevision: "before-editor:2" },
+  });
   expect(f.peer.getProfileEditorState("layout")?.guard).toEqual(guard);
   const invalidProducer = f.refresh();
   f.request(5).reply({
@@ -493,15 +498,108 @@ it("a discard issued while a plugin order read is in flight makes that read stal
   await expect(discarded).resolves.toBe(true);
 });
 
-it("an editor open issued while an export is in flight makes that export stale", async () => {
+// An open returns the existing draft or creates one equal to the saved profile (drafts.ts openDraft),
+// so it changes nothing an export or another open describes.
+it("an editor open issued while an export is in flight leaves that export standing", async () => {
   const f = savedReaderHarness();
   const preview = f.peer.exportProfile("layout");
   const editor = f.peer.openProfileEditor("layout");
   f.request(0).reply(exported);
   f.request(1).reply(view("layout", "Original", "draft:editor"));
-  await expect(preview).rejects.toMatchObject({ status: "stale" });
-  await editor;
-  expect(f.peer.getProfileEditorState("layout")?.guard).toBeDefined();
+  await expect(preview).resolves.toEqual({
+    document: exported["document"],
+    warnings: [],
+    omittedPrivateFields: [],
+  });
+  await expect(editor).resolves.toMatchObject({ result: { status: "opened" } });
+  expect(f.peer.getProfileEditorState("layout")?.guard).toEqual({
+    profileId: "layout",
+    lifetime: "lifetime:1",
+    baseRevision: "saved:1",
+    revision: "draft:editor",
+  });
+});
+
+const summaries = [{ id: "layout", label: "layout", revision: "saved:1" }];
+const copied: ControlObject = {
+  profiles: [...summaries, { id: "copy", label: "Copy", revision: "saved:1" }],
+  result: {
+    status: "copied",
+    profile: { id: "copy", displayName: "Copy", revision: "saved:1", sections: {} },
+  },
+};
+
+// The opens issued before the copy are stale (a copy is a write); the one issued after is not, and it
+// no longer supersedes the copy.
+it("a copy settles beside an open issued after it, answered in issue order", async () => {
+  const f = savedReaderHarness();
+  const opens = [f.peer.loadDraft("layout"), f.peer.loadDraft("layout")];
+  const copy = f.peer.saveDraftAsCopy?.("layout", "Copy");
+  const after = f.peer.loadDraft("layout");
+  f.request(0).reply(view("layout", "Original", "draft:1"));
+  f.request(1).reply(view("layout", "Original", "draft:1"));
+  f.request(2).reply(copied);
+  f.request(3).reply(view("layout", "Original", "draft:1"));
+  await expect(copy).resolves.toEqual({
+    status: "copied",
+    profile: { id: "copy", displayName: "Copy", revision: "saved:1", sections: {} },
+  });
+  await expect(after).resolves.toMatchObject({ profileId: "layout" });
+  for (const open of opens) await expect(open).rejects.toBeInstanceOf(StaleProfileReply);
+});
+
+it("two draft opens on one profile both settle when answered out of order", async () => {
+  const f = savedReaderHarness();
+  const first = f.peer.loadDraft("layout");
+  const second = f.peer.loadDraft("layout");
+  f.request(1).reply(view("layout", "Original", "draft:1"));
+  f.request(0).reply(view("layout", "Original", "draft:1"));
+  await expect(first).resolves.toMatchObject({ profileId: "layout" });
+  await expect(second).resolves.toMatchObject({ profileId: "layout" });
+});
+
+it("a discard issued while a copy and an open are in flight makes both stale", async () => {
+  const f = savedReaderHarness();
+  const open = f.peer.loadDraft("layout");
+  const copy = f.peer.saveDraftAsCopy?.("layout", "Copy");
+  const discarded = f.peer.discardDraft?.("layout");
+  f.request(0).reply(view("layout", "Original", "draft:1"));
+  f.request(1).reply(copied);
+  await expect(open).rejects.toBeInstanceOf(StaleProfileReply);
+  await expect(copy).rejects.toBeInstanceOf(StaleProfileReply);
+  f.request(2).reply({ ...view("layout", "Original", "saved:1"), discarded: true });
+  await expect(discarded).resolves.toBe(true);
+});
+
+const savedReply: ControlObject = {
+  ...view("layout", "Original", "saved:2"),
+  profiles: summaries,
+  result: {
+    status: "saved",
+    profile: { id: "layout", displayName: "Original", revision: "saved:2", sections: {} },
+  },
+};
+
+// The save's issue alone makes the open stale: it settles before the save is answered.
+it("a save issued while an open is in flight makes the open stale before the save answers", async () => {
+  const f = savedReaderHarness();
+  const open = f.peer.loadDraft("layout");
+  const saved = f.peer.saveDraft?.("layout");
+  f.request(0).reply(view("layout", "Original", "draft:1"));
+  await expect(open).rejects.toBeInstanceOf(StaleProfileReply);
+  f.request(1).reply(savedReply);
+  await expect(saved).resolves.toMatchObject({ status: "saved" });
+});
+
+it("an open answered after a save that was issued later stays stale", async () => {
+  const f = savedReaderHarness();
+  const open = f.peer.loadDraft("layout");
+  const saved = f.peer.saveDraft?.("layout");
+  f.request(1).reply(savedReply);
+  await expect(saved).resolves.toMatchObject({ status: "saved" });
+  f.request(0).reply(view("layout", "Original", "draft:1"));
+  await expect(open).rejects.toBeInstanceOf(StaleProfileReply);
+  expect(f.peer.getProfileEditorState("layout")?.guard).toMatchObject({ revision: "saved:2" });
 });
 
 it("two plugin order reads on one profile both settle when answered out of order", async () => {

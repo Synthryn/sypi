@@ -93,17 +93,17 @@ function heldPeer() {
   return { peer, requests, request };
 }
 
-/** An editor open issued while the export at `index` is held, answered after it: the export is stale. */
+/** A discard issued while the export at `index` is held, answered after it: the export is stale. */
 async function supersede(f: ReturnType<typeof heldPeer>, index: number) {
   const exportCall = await f.request(index);
-  const editor = f.peer.openProfileEditor("layout");
-  const open = await f.request(index + 1);
+  const discarded = f.peer.discardDraft?.("layout");
+  const discard = await f.request(index + 1);
   exportCall.reply(exported);
-  open.reply(opened(`draft:${index}`));
-  await editor;
+  discard.reply({ ...opened(`saved:${index}`), discarded: true });
+  await expect(discarded).resolves.toBe(true);
 }
 
-it("an export superseded by an editor open is read again and shows its preview", async () => {
+it("an export superseded by a discard is read again and shows its preview", async () => {
   const f = heldPeer();
   const preview = peerTransfer(f.peer).exportPreview("layout");
   await supersede(f, 0);
@@ -115,7 +115,7 @@ it("an export superseded by an editor open is read again and shows its preview",
   });
   expect(f.requests.map((call) => call.method)).toEqual([
     "client.profile.export",
-    "client.profile.open",
+    "client.profile.discard",
     "client.profile.export",
   ]);
 });
