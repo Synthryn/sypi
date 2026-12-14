@@ -17,6 +17,7 @@ import type {
   ProfileDraftSaveResult,
 } from "../../../profiles/drafts/types.ts";
 import { REMOVE } from "../../../profiles/resolve.ts";
+import { profilesAfterWrite } from "../../../profiles/private-store.ts";
 import {
   objectParams,
   rpcError,
@@ -141,6 +142,7 @@ export async function handleProfileLifecycleRequest(
       const params = objectParams(call.params, ["profileId"]);
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
+      const before = profileCatalog.listProfiles();
       const result: ProfileDraftSaveResult = profileCatalog.saveDraft(
         connectionId,
         params["profileId"],
@@ -151,7 +153,9 @@ export async function handleProfileLifecycleRequest(
       }
       return response(call, {
         result,
-        profiles: profileCatalog.listProfiles().map(profileSummary),
+        profiles: profilesAfterWrite(before, {
+          saved: result.status === "saved" ? result.profile : undefined,
+        }).map(profileSummary),
         ...resolvedView(
           profileCatalog,
           connectionId,
@@ -201,6 +205,7 @@ export async function handleProfileLifecycleRequest(
             )))
       )
         return rpcError(call, -32602, "invalid profile transfer request");
+      const before = importing ? profileCatalog.listProfiles() : [];
       try {
         const servers = params["servers"];
         if (servers !== undefined) {
@@ -241,7 +246,7 @@ export async function handleProfileLifecycleRequest(
           status: "created",
           profile: result.profile,
           warnings: preview.warnings,
-          profiles: profileCatalog.listProfiles().map(profileSummary),
+          profiles: profilesAfterWrite(before, { saved: result.profile }).map(profileSummary),
         });
       } catch {
         if (committedImport)
@@ -288,6 +293,7 @@ export async function handleProfileLifecycleRequest(
             !["General", "Review", "Planning"].includes(params["starter"])))
       )
         return rpcError(call, -32602, "invalid profile name or starter");
+      const before = profileCatalog.listProfiles();
       const result: ProfileDraftCreateResult = profileCatalog.createProfile(
         randomUUID(),
         params["displayName"],
@@ -324,13 +330,16 @@ export async function handleProfileLifecycleRequest(
       }
       return response(call, {
         result,
-        profiles: profileCatalog.listProfiles().map(profileSummary),
+        profiles: profilesAfterWrite(before, {
+          saved: result.status === "created" ? result.profile : undefined,
+        }).map(profileSummary),
       });
     }
     case "client.profile.copy": {
       const params = objectParams(call.params, ["profileId", "displayName"]);
       if (!params || !identifier(params["profileId"]) || typeof params["displayName"] !== "string")
         return rpcError(call, -32602, "invalid profile copy request");
+      const before = profileCatalog.listProfiles();
       const result: ProfileDraftCopyResult = profileCatalog.saveDraftAsCopy(
         connectionId,
         params["profileId"],
@@ -344,13 +353,18 @@ export async function handleProfileLifecycleRequest(
       }
       return response(call, {
         result,
-        profiles: profileCatalog.listProfiles().map(profileSummary),
+        profiles: profilesAfterWrite(before, {
+          saved: result.status === "copied" ? result.profile : undefined,
+        }).map(profileSummary),
       });
     }
     case "client.profile.delete": {
       const params = objectParams(call.params, ["profileId"]);
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
+      let profiles = profilesAfterWrite(profileCatalog.listProfiles(), {
+        deleted: params["profileId"],
+      });
       profileCatalog.deleteProfile(params["profileId"]);
       await sessionProfileChanged();
       generatedConversationProfiles.delete(params["profileId"]);
@@ -365,6 +379,7 @@ export async function handleProfileLifecycleRequest(
         });
         if (result.status !== "created")
           return rpcError(call, -32005, "unbound fallback profile could not be created");
+        profiles = profilesAfterWrite(profiles, { saved: result.profile });
         await sessionProfileChanged();
         generatedConversationProfiles.add(result.profile.id);
         // A window that selected another profile while the fallback was being saved keeps its selection.
@@ -417,7 +432,7 @@ export async function handleProfileLifecycleRequest(
       const current = ctx.windowOf(connectionId).session;
       const outgoing = response(call, {
         deleted: true,
-        profiles: profileCatalog.listProfiles().map(profileSummary),
+        profiles: profiles.map(profileSummary),
         snapshot: snapshotFor(
           current,
           profileCatalog,

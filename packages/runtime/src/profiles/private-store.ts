@@ -83,9 +83,33 @@ function validId(value: unknown): value is string {
   );
 }
 
+function profileFileName(id: string): string {
+  return `${createHash("sha256").update(id).digest("hex")}.json`;
+}
+
 function profilePath(directory: string, id: string): string {
-  const name = createHash("sha256").update(id).digest("hex");
-  return join(directory, `${name}.json`);
+  return join(directory, profileFileName(id));
+}
+
+/**
+ * The listing a write RPC replies with: one taken before its committed writes, with them applied, in
+ * listProfiles() order (by file name). Taking the listing first refuses a corrupt sibling before any
+ * effect, and building the reply from it means nothing is read, so nothing can fail, after the commit.
+ */
+export function profilesAfterWrite(
+  before: readonly ProfileDefinition[],
+  write: { readonly saved: ProfileDefinition | undefined } | { readonly deleted: string },
+): readonly ProfileDefinition[] {
+  const id = "deleted" in write ? write.deleted : write.saved?.id;
+  if (id === undefined) return before;
+  const kept = before.filter((profile) => profile.id !== id);
+  if ("saved" in write && write.saved) kept.push(write.saved);
+  return Object.freeze(
+    kept
+      .map((profile) => [profileFileName(profile.id), profile] as const)
+      .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([, profile]) => profile),
+  );
 }
 
 function encodeProfileValue(value: unknown, depth = 0, active = new Set<object>()): unknown {
@@ -366,11 +390,12 @@ export class PrivateProfileStore {
     try {
       // ponytail: one catalog lock; per-profile locks only if write throughput warrants it.
       return withPrivateFileLock(join(this.#directory, ".catalog.json"), () => {
-        const current = this.#readAll();
-        const changed = this.#changedIds(current, revisions);
-        if (!sameState(this.#observedState(profile.id), stateOf(current.get(profile.id))))
+        const read = this.#reader();
+        const changed = this.#changedIds(read, revisions);
+        const target = read(profile.id);
+        if (!sameState(this.#observedState(profile.id), stateOf(target)))
           return sortedIds([...changed, profile.id]);
-        if (current.has(profile.id)) return sortedIds([...changed, profile.id]);
+        if (target) return sortedIds([...changed, profile.id]);
         if (changed.length > 0) return changed;
         const record = this.#availableRecord(profile);
         writePrivateJsonAtomic(path, record, PROFILE_FILE_LIMIT);
@@ -388,9 +413,9 @@ export class PrivateProfileStore {
     const path = profilePath(this.#directory, profile.id);
     try {
       return withPrivateFileLock(join(this.#directory, ".catalog.json"), () => {
-        const current = this.#readAll();
-        const changed = this.#changedIds(current, revisions);
-        if (!sameState(this.#observedState(profile.id), stateOf(current.get(profile.id))))
+        const read = this.#reader();
+        const changed = this.#changedIds(read, revisions);
+        if (!sameState(this.#observedState(profile.id), stateOf(read(profile.id))))
           return sortedIds([...changed, profile.id]);
         if (changed.length > 0) return changed;
         const record = this.#availableRecord(profile);
@@ -410,10 +435,8 @@ export class PrivateProfileStore {
     const path = profilePath(this.#directory, profileId);
     try {
       return withPrivateFileLock(join(this.#directory, ".catalog.json"), () => {
-        const current = this.#readAll();
-        if (!sameState(this.#observedState(profileId), stateOf(current.get(profileId))))
-          return false;
-        const prior = current.get(profileId);
+        const prior = this.#reader()(profileId);
+        if (!sameState(this.#observedState(profileId), stateOf(prior))) return false;
         if (prior?.status === "deleted") return true;
         const priorState = stateOf(prior);
         const record: StoredProfile = {
@@ -430,6 +453,27 @@ export class PrivateProfileStore {
       if (error instanceof PrivateFileBusyError) return false;
       throw error;
     }
+  }
+
+  /**
+   * Reads the named profiles only, once each, through the same checked read as the listing. A write
+   * reads its target and revisions, not every sibling: the caller validates the whole catalog before
+   * the write when its reply lists it (see profilesAfterWrite).
+   */
+  #reader(): (profileId: string) => StoredProfile | undefined {
+    const seen = new Map<string, StoredProfile | undefined>();
+    return (profileId) => {
+      if (seen.has(profileId)) return seen.get(profileId);
+      const path = profilePath(this.#directory, profileId);
+      const text = readPrivateUtf8(path, PROFILE_FILE_LIMIT);
+      const prior = this.#parsed.get(path);
+      const record =
+        text === undefined
+          ? undefined
+          : (prior?.text === text ? prior : parseProfile(path, text)).record;
+      seen.set(profileId, record);
+      return record;
+    };
   }
 
   /** Every listed profile; the parse is reused while the text matches, so the cost stays in the read. */
@@ -471,12 +515,12 @@ export class PrivateProfileStore {
   }
 
   #changedIds(
-    current: ReadonlyMap<string, StoredProfile>,
+    read: (profileId: string) => StoredProfile | undefined,
     revisions: readonly ProfileRevision[],
   ): readonly string[] {
     const changed: string[] = [];
     for (const { profileId } of revisions) {
-      if (!sameState(this.#observedState(profileId), stateOf(current.get(profileId))))
+      if (!sameState(this.#observedState(profileId), stateOf(read(profileId))))
         changed.push(profileId);
     }
     return sortedIds(changed);

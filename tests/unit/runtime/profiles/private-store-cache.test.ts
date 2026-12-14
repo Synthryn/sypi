@@ -119,9 +119,11 @@ it("a cached profile rewritten as invalid JSON fails the next read, not the earl
   writeFileSync(profileFile("profile-a"), "{not json");
 
   expect(() => store.listProfiles()).toThrow(/JSON/u);
-  expect(() =>
+  // A store save reads only what it writes and depends on; the write RPC refuses a corrupt sibling.
+  expect(
     store.save({ id: "profile-b", displayName: "B2", revision: "2", sections: {} }, []),
-  ).toThrow(/JSON/u);
+  ).toEqual([]);
+  expect(readFileSync(profileFile("profile-a"), "utf8")).toBe("{not json");
 });
 
 it("profiles shared between reads are frozen all the way down", () => {

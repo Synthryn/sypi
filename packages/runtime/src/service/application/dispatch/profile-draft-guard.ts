@@ -5,6 +5,7 @@ import {
   validateSidebarLayout,
 } from "../../../profiles/appearance-settings.ts";
 import type { PatchValue } from "../../../profiles/resolve.ts";
+import { profilesAfterWrite } from "../../../profiles/private-store.ts";
 import {
   rpcError,
   isRecord,
@@ -95,7 +96,9 @@ export async function guardProfileDraft(
       if (check.status !== "ready") return response(call, { result: check });
       let status: "opened" | "updated" | "saved" | "discarded" = "opened";
       let savedResult: ProfileDraftSaveResult | undefined;
+      let before: ReturnType<typeof profileCatalog.listProfiles> = [];
       if (call.method === "client.profile.save") {
+        before = profileCatalog.listProfiles();
         savedResult = profileCatalog.saveDraft(connectionId, profileId);
         if (savedResult.status !== "saved")
           return response(call, {
@@ -170,7 +173,9 @@ export async function guardProfileDraft(
           ...(savedResult
             ? {
                 result: savedResult,
-                profiles: profileCatalog.listProfiles().map(profileSummary),
+                profiles: profilesAfterWrite(before, {
+                  saved: savedResult.status === "saved" ? savedResult.profile : undefined,
+                }).map(profileSummary),
               }
             : {}),
         },
