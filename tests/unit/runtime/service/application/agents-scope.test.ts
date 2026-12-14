@@ -54,7 +54,9 @@ function runtimeOver() {
     workspaceDirectory: "/nonexistent",
   } as unknown as RuntimeContext;
   installAddresses(ctx);
-  return { runtime: ctx.runTools.addresses.runtime, inbox };
+  const runtime = ctx.runTools.addresses.runtime;
+  if (runtime === undefined) throw new Error("installAddresses did not install the runtime");
+  return { runtime, inbox };
 }
 
 const asChild = (runId: string, sessionId: string, parentRunId: string): AddressRun =>
