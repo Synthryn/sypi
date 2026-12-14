@@ -58,6 +58,7 @@ async function readmit(
     parent: family.parent,
     role: snapshot.role,
     binding,
+    ...(entry.compaction === undefined ? {} : { contextOverride: entry.compaction }),
     ...(entry.worktree ? { workspaceRoot: entry.worktree.tree.root } : {}),
     ...(entry.worktree &&
     (host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation.isolatedCommands === "ask"

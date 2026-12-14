@@ -67,6 +67,7 @@ export async function reviveChild(
   ).admitChild({
     parent: family.parent,
     role: snapshot.role,
+    ...(entry.compaction === undefined ? {} : { contextOverride: entry.compaction }),
     scope: {
       identity: attempt.identity,
       clientId: "host-child",
@@ -90,6 +91,7 @@ export async function reviveChild(
     controller: new AbortController(),
     attempted: new Set<string>(),
     done: { promise, resolve, reject },
+    ...(entry.compaction === undefined ? {} : { compaction: entry.compaction }),
     ...(awaited ? {} : { detached: true as const }),
   };
   family.children.set(attempt.execution.runId, revived);

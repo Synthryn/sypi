@@ -188,3 +188,25 @@ it("parses a tier token and refuses an unknown tier", () => {
   expect(() => parseOverrides("a=tier:turbo")).toThrow("not a service tier");
   expect(() => configuration({ roleOverrides: "a=tier:turbo" })).toThrow("roleOverrides");
 });
+
+it("a role's compaction rides its child.start with no model; other roles and unset roles send none", async () => {
+  const tuned = fakeHost({ a: "Done." }, ["a"]);
+  await run(tuned.host, "root-c1", { roleOverrides: "general=compact:20000 nonative" });
+  expect(spawned(tuned.effects)).toMatchObject({
+    compaction: { thresholdTokens: 20000, nativeCompaction: false },
+  });
+  expect(spawned(tuned.effects)).not.toHaveProperty("model");
+  const other = fakeHost({ a: "Done." }, ["a"]);
+  await run(other.host, "root-c2", { roleOverrides: "scout=compact:20000" });
+  expect(spawned(other.effects)).not.toHaveProperty("compaction");
+});
+
+it("parses compaction tokens and refuses a malformed threshold by name", () => {
+  expect(parseOverrides("a=m native compact:9000")).toEqual({
+    a: { model: "m", compaction: { thresholdTokens: 9000, nativeCompaction: true } },
+  });
+  expect(parseOverrides("a=nonative")).toEqual({ a: { compaction: { nativeCompaction: false } } });
+  for (const bad of ["0", "-5", "1.5", "abc", "", "99999999999"])
+    expect(() => parseOverrides(`a=compact:${bad}`)).toThrow("not a compaction threshold");
+  expect(() => configuration({ roleOverrides: "a=compact:x" })).toThrow("roleOverrides");
+});

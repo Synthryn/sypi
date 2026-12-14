@@ -1,4 +1,5 @@
 import type {
+  ChildCompaction,
   ChildModelRef,
   ChildRoleBinding,
   ChildWorkRef,
@@ -45,6 +46,8 @@ export interface ChildEntry {
   detached?: boolean;
   /** The service tier the spawn asked for; every attempt's requests carry it where the model takes one. */
   serviceTier?: string;
+  /** The compaction the spawn asked for; every admission of this child (fallback, revive) carries it. */
+  compaction?: ChildCompaction;
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
   worktree?: {
     readonly tree: ChildWorktree;

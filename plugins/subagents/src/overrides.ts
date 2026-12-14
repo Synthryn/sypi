@@ -6,6 +6,8 @@ export interface RoleOverride {
   readonly accountPool?: AccountPool;
   /** A service tier for the role's requests (`tier:priority`); a model that does not take it ignores it. */
   readonly serviceTier?: string;
+  /** The child's own compaction (`compact:20000`, `native`, `nonative`); unset inherits the parent's. */
+  readonly compaction?: { readonly thresholdTokens?: number; readonly nativeCompaction?: boolean };
 }
 
 export type AccountPool = "round-robin" | "least-used";
@@ -13,13 +15,14 @@ const POOLS: readonly string[] = ["round-robin", "least-used"];
 // The tiers the runtime knows; it refuses any other.
 const TIERS: readonly string[] = ["auto", "default", "flex", "priority", "standard_only", "fast"];
 const TIER_PREFIX = "tier:";
+const COMPACT_PREFIX = "compact:";
 const EFFORTS: readonly string[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 const ROLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
 /**
- * `role=model effort pool tier:name; role2=...`: after the `=` come up to four words in any order:
- * an effort (low, high...), `round-robin` or `least-used`, a service tier as `tier:priority`, and
- * anything else is the model.
+ * `role=model effort pool tier:name; role2=...`: after the `=` come up to five words in any order:
+ * an effort (low, high...), `round-robin` or `least-used`, a service tier as `tier:priority`,
+ * compaction as `compact:<tokens>`, `native` or `nonative`, and anything else is the model.
  */
 export function parseOverrides(text: string): Record<string, RoleOverride> {
   const out: Record<string, RoleOverride> = {};
@@ -33,6 +36,7 @@ export function parseOverrides(text: string): Record<string, RoleOverride> {
       effort?: string;
       accountPool?: AccountPool;
       serviceTier?: string;
+      compaction?: { thresholdTokens?: number; nativeCompaction?: boolean };
     } = {};
     for (const word of rest.split(/\s+/u)) {
       if (word.startsWith(TIER_PREFIX)) {
@@ -40,7 +44,14 @@ export function parseOverrides(text: string): Record<string, RoleOverride> {
         if (!TIERS.includes(tier))
           throw new Error(`"${tier}" is not a service tier (${TIERS.join(", ")})`);
         override.serviceTier = tier;
-      } else if (POOLS.includes(word)) override.accountPool = word as AccountPool;
+      } else if (word.startsWith(COMPACT_PREFIX)) {
+        const tokens = word.slice(COMPACT_PREFIX.length);
+        if (!/^[1-9][0-9]{0,7}$/u.test(tokens))
+          throw new Error(`"${tokens}" is not a compaction threshold (a positive token count)`);
+        override.compaction = { ...override.compaction, thresholdTokens: Number(tokens) };
+      } else if (word === "native" || word === "nonative")
+        override.compaction = { ...override.compaction, nativeCompaction: word === "native" };
+      else if (POOLS.includes(word)) override.accountPool = word as AccountPool;
       else if (EFFORTS.includes(word)) override.effort = word;
       else if (override.model === undefined) override.model = word;
       else throw new Error(`"${entry.trim()}" names two models`);
@@ -57,10 +68,17 @@ export function spawnChoice(
   override: RoleOverride | undefined,
   pool: AccountPool | undefined,
   approved: readonly { readonly model: string; readonly efforts: readonly string[] }[],
-): { model?: string; effort?: string; accountPool?: AccountPool; serviceTier?: string } {
+): {
+  model?: string;
+  effort?: string;
+  accountPool?: AccountPool;
+  serviceTier?: string;
+  compaction?: RoleOverride["compaction"];
+} {
   return {
     ...modelChoice(task, role, override, pool, approved),
     ...(override?.serviceTier === undefined ? {} : { serviceTier: override.serviceTier }),
+    ...(override?.compaction === undefined ? {} : { compaction: override.compaction }),
   };
 }
 

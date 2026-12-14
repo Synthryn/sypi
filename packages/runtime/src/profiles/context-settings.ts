@@ -1,4 +1,5 @@
 import { parseMethodOrder } from "../context/compaction-methods.ts";
+import type { ChildCompaction } from "../../../protocol/src/child-work-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import {
   DEFAULT_RULE_FILES,
@@ -284,4 +285,27 @@ export function contextSettings(values: ControlObject): ContextSettings {
   )
     throw new TypeError("invalid Context settings");
   return Object.freeze(settings as ContextSettings);
+}
+
+/** A child's context values: the parent's with its own compaction on top, refused naming what it sets if invalid. */
+export function effectiveContext(
+  values: ControlObject,
+  override: ChildCompaction | undefined,
+): ControlObject {
+  if (override === undefined) return values;
+  const own: ControlObject = {
+    ...(override.thresholdTokens === undefined
+      ? {}
+      : { thresholdTokens: override.thresholdTokens }),
+    ...(override.nativeCompaction === undefined
+      ? {}
+      : { nativeCompaction: override.nativeCompaction ? "on" : "off" }),
+  };
+  const merged = { ...values, ...own };
+  try {
+    contextSettings(merged);
+  } catch {
+    throw new TypeError(`invalid child compaction (${Object.keys(own).join(", ")})`);
+  }
+  return merged;
 }

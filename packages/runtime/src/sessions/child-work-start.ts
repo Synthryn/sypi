@@ -156,6 +156,7 @@ export async function startChild(
     ).admitChild({
       parent: family.parent,
       role,
+      ...(effect.compaction === undefined ? {} : { contextOverride: effect.compaction }),
       ...(tree ? { workspaceRoot: tree.root } : {}),
       ...(tree && delegation.isolatedCommands === "ask" ? { isolatedCommands: true } : {}),
       scope: {
@@ -189,6 +190,7 @@ export async function startChild(
     ...(tree ? { worktree: { tree, state: "active" as const } } : {}),
     ...(effect.background === true ? { background: true } : {}),
     ...(effect.serviceTier === undefined ? {} : { serviceTier: effect.serviceTier }),
+    ...(effect.compaction === undefined ? {} : { compaction: effect.compaction }),
     ...(effect.detached === true ? { detached: true } : {}),
   };
   family.children.set(child.execution.runId, entry);

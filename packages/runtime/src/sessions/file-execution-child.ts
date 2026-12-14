@@ -1,6 +1,10 @@
 import { resolveChildWork } from "../profiles/child-work.ts";
 import type { ChildAdmissionRecord } from "../storage/child-work.ts";
-import type { ChildModelRef, ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
+import type {
+  ChildCompaction,
+  ChildModelRef,
+  ChildRoleBinding,
+} from "../../../protocol/src/child-work-contract.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { JournalScope, JournalFrozenSelection } from "../storage/journal.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -8,6 +12,7 @@ import type { ManagedFileToolPort } from "../tools/managed-files/types.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
 import { type AcceptedRuntimeSubmission } from "./admission.ts";
 import type { FileExecutionContext, FrozenFileSelection } from "./file-execution-context.ts";
+import { effectiveContext } from "../profiles/context-settings.ts";
 import { withinOffered } from "./child-role-files.ts";
 import { executeAdmission } from "./file-execution-admit.ts";
 import type { RuntimeFileExecutionResult } from "./file-execution.ts";
@@ -24,6 +29,8 @@ export async function admitChild(
     readonly workspaceRoot?: string;
     /** The user lets an isolated child ask to run commands, each approved, in its own copy. */
     readonly isolatedCommands?: boolean;
+    /** The child's own compaction, laid over the parent's context settings. */
+    readonly contextOverride?: ChildCompaction;
     readonly scope: JournalScope;
     readonly message: ControlValue;
     readonly record: ChildAdmissionRecord;
@@ -66,6 +73,13 @@ export async function admitChild(
             credentialReference: bound.credentialReference,
             modelReference: bound.modelReference,
           },
+        },
+        context: {
+          ...parent.admission.profile.profile.sections.context,
+          values: effectiveContext(
+            parent.admission.profile.profile.sections.context.values,
+            input.contextOverride,
+          ),
         },
         skills: { values: {}, provenance: {} },
         pluginConfiguration: {

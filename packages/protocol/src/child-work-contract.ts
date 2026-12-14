@@ -140,6 +140,13 @@ export interface ChildWorkStatus extends Pick<
   /** Live progress of a running child; absent while queued and once finished. */
   readonly progress?: ChildProgress;
 }
+/** Compaction settings one child runs on in place of its parent's. */
+export interface ChildCompaction {
+  /** Estimated input tokens at which the child compacts. */
+  readonly thresholdTokens?: number;
+  readonly nativeCompaction?: boolean;
+}
+
 export type ChildWorkEffect =
   | {
       readonly kind: "child.delegate";
@@ -181,6 +188,8 @@ export type ChildWorkEffect =
       readonly effort?: string;
       /** A service tier for this child's requests (a model that does not take it ignores it). */
       readonly serviceTier?: string;
+      /** This child's compaction; a field left out inherits the parent's setting. */
+      readonly compaction?: ChildCompaction;
       /**
        * With `model` on several of the user's approved accounts, spread children over them:
        * `round-robin` picks the account with the fewest children started this session,
@@ -248,6 +257,17 @@ const keys = (
 ) =>
   names.every((name) => Object.hasOwn(value, name)) &&
   Object.keys(value).every((name) => names.includes(name) || optional.includes(name));
+const compaction = (value: unknown): value is ChildCompaction => {
+  if (!object(value) || !keys(value, [], ["thresholdTokens", "nativeCompaction"])) return false;
+  const { thresholdTokens, nativeCompaction } = value;
+  return (
+    (thresholdTokens === undefined ||
+      (typeof thresholdTokens === "number" &&
+        Number.isSafeInteger(thresholdTokens) &&
+        thresholdTokens > 0)) &&
+    (nativeCompaction === undefined || typeof nativeCompaction === "boolean")
+  );
+};
 export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
   if (!object(value) || !id(value["parentRunId"])) return false;
   switch (value["kind"]) {
@@ -282,8 +302,18 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
             "task",
             "context",
           ],
-          ["isolation", "model", "effort", "background", "detached", "accountPool", "serviceTier"],
+          [
+            "isolation",
+            "model",
+            "effort",
+            "background",
+            "detached",
+            "accountPool",
+            "serviceTier",
+            "compaction",
+          ],
         ) &&
+        (value["compaction"] === undefined || compaction(value["compaction"])) &&
         (value["isolation"] === undefined || value["isolation"] === "worktree") &&
         (value["model"] === undefined || id(value["model"])) &&
         (value["effort"] === undefined || id(value["effort"])) &&
