@@ -1,8 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const OXLINT_TIMEOUT_MS = 4000; // below vitest testTimeout (5000) so a hang fails with the named error
 
 const FIXTURES: Record<string, { code: string; findings: number }> = {
   "marked.ts": { code: "ctx.dispatchCore(f, 'user', s, c, true);", findings: 0 },
@@ -34,7 +38,7 @@ it("the dispatchCore rule accepts only marked re-entries and flags every unmarke
       JSON.stringify({
         categories: { correctness: "off" },
         plugins: [],
-        jsPlugins: [resolve("scripts/lint/dispatch-core.mjs")],
+        jsPlugins: [resolve(ROOT, "scripts/lint/dispatch-core.mjs")],
         rules: { "dispatch-core/marked-reentry": "error" },
       }),
     );
@@ -43,15 +47,19 @@ it("the dispatchCore rule accepts only marked re-entries and flags every unmarke
     const result = spawnSync(
       process.execPath,
       [
-        resolve("node_modules/oxlint/bin/oxlint"),
+        resolve(ROOT, "node_modules/oxlint/bin/oxlint"),
         "--config",
         config,
         "--format",
         "json",
         directory,
       ],
-      { encoding: "utf8" },
+      { encoding: "utf8", cwd: ROOT, timeout: OXLINT_TIMEOUT_MS },
     );
+    if (result.error)
+      throw new Error(
+        `oxlint did not finish within ${OXLINT_TIMEOUT_MS}ms: ${result.error.message}`,
+      );
     const diagnostics = (JSON.parse(result.stdout) as { diagnostics: { filename: string }[] })
       .diagnostics;
     const found = Object.fromEntries(
