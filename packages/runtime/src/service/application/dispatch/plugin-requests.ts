@@ -21,6 +21,14 @@ import { sameHistoryIdentity } from "../session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
+/** Plugin changes a person makes; each takes the activation a background host refresh may hold. */
+const WAITS_FOR_SESSION_HOSTS = new Set([
+  "client.plugins.review",
+  "client.plugins.restart",
+  "client.plugins.enabled.set",
+  "client.plugins.remove",
+]);
+
 export async function handlePluginRequest(
   ctx: RuntimeContext,
   rpcRequest: DispatchRequest,
@@ -40,6 +48,9 @@ export async function handlePluginRequest(
     persistedProfileChanged,
     savedNoticeChannels,
   } = ctx;
+  // A session switch refreshes plugin hosts in the background; a person's plugin change waits it
+  // out, as it already waits out a crash recovery, instead of being refused as busy.
+  if (WAITS_FOR_SESSION_HOSTS.has(call.method)) await ctx.settleSessionHosts();
   switch (call.method) {
     case "client.network.destinations.list": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");

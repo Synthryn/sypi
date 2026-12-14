@@ -851,6 +851,9 @@ export class PrivatePluginManagement {
           progress("refused", restorationFailure.message);
           throw restorationFailure;
         }
+      // A busy activation refuses before anything is published: the same review can be approved again.
+      if (failure instanceof PluginRefusal && failure.kind === "activating")
+        this.reviews.set(reviewId, selected);
       throw failure;
     } finally {
       this.pending = false;

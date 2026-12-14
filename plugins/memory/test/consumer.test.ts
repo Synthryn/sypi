@@ -263,21 +263,8 @@ it("installed memory tools traverse application consent, isolate profiles and re
     return JSON.parse(output.value.result);
   };
   const install = async (path = artifactPath) => {
-    // Selecting a profile starts its package hosts in the background; an install made meanwhile
-    // is refused ("activation in progress"), which spends the review, so it is redone once they settle.
-    const approved = await (async () => {
-      for (let attempt = 0; ; attempt++)
-        try {
-          const review = await rpc("client.plugins.review", {
-            artifactPath: path,
-            sha256: digest(path),
-          });
-          return await plugins.approvePlugin(review["reviewId"] as string);
-        } catch (error) {
-          if (attempt >= 50) throw error;
-          await new Promise((tick) => setTimeout(tick, 100));
-        }
-    })();
+    const review = await rpc("client.plugins.review", { artifactPath: path, sha256: digest(path) });
+    const approved = await plugins.approvePlugin(review["reviewId"] as string);
     expect(
       approved.packages.map(({ update }) => update?.state),
       JSON.stringify(approved),

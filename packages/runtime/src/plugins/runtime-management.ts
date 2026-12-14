@@ -410,6 +410,11 @@ export function createPluginManagement(
       return historical ? ["unattributed historical directories may remain"] : [];
     },
     remove: async (origin, id, mode, uninstall) => {
+      // Refused before any effect: nothing is fenced or disabled while another pass holds activation.
+      // Waiting only on a pending recovery keeps the fence synchronous with the request otherwise.
+      if (ctx.state.recovering) await ctx.state.recovering;
+      const release = generations.holdActivation();
+      release();
       const key = packageKey(origin, id);
       const selected =
         store

@@ -27,7 +27,9 @@ type PluginRefusalKind = keyof typeof MESSAGES;
 
 /** A plugin change refused for a reason the person can act on; the runtime sends its message as is. */
 export class PluginRefusal extends Error {
+  readonly kind: PluginRefusalKind;
   constructor(kind: PluginRefusalKind, name = "", missing = "") {
     super(MESSAGES[kind](name, missing));
+    this.kind = kind;
   }
 }
