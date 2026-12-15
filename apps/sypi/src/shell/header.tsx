@@ -174,17 +174,38 @@ export function Header({
         )}
       </div>
 
-      {config.header.showSettings && !narrow && (
-        <IconButton
-          icon="settings"
-          variant="quiet"
-          size={size}
-          tabStop={false}
-          label={config.header.settingsLabel}
-          testId="header-settings"
-          onPress={() => void actions.run("settings.open")}
-        />
-      )}
+      {config.header.showSettings &&
+        !narrow &&
+        (columns >= 76 ? (
+          <Pressable
+            variant="quiet"
+            size="sm"
+            excludeFromTabOrder
+            aria-label={config.header.settingsLabel}
+            data-testid="header-settings"
+            onPress={() => void actions.run("settings.open")}
+            className={({ defaultClassName, isHovered }) =>
+              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                isHovered ? "bg-mist" : ""
+              }`
+            }
+          >
+            <IconSlot>
+              <Icon name="settings" />
+            </IconSlot>
+            <span>{config.header.settingsLabel}</span>
+          </Pressable>
+        ) : (
+          <IconButton
+            icon="settings"
+            variant="quiet"
+            size={size}
+            tabStop={false}
+            label={config.header.settingsLabel}
+            testId="header-settings"
+            onPress={() => void actions.run("settings.open")}
+          />
+        ))}
       <PanelsButton app={app} size={size} />
       {showMenu &&
         (narrow ? (

@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import { useEffect, useState, type ReactElement } from "react";
 import { Button as Pressable, useRenderContext } from "sytui";
@@ -46,18 +47,32 @@ export interface SessionSidebarProps {
   readonly now?: number;
 }
 
-/** Formats an epoch timestamp into a concise relative age string (e.g. `just now`, `3m ago`, `2h ago`). */
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const DAY_MS = 86_400_000;
+
+/** A concise age for the session list: `now`, `12m`, `2h`, `Yesterday`, a weekday, then `Last week`. */
 export function formatRelativeAge(at: number | undefined, now: number): string {
   if (at === undefined || !Number.isFinite(at)) return "";
   const diffMs = Math.max(0, now - at);
   const minutes = Math.floor(diffMs / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(diffMs / DAY_MS);
+  if (days < 2) return "Yesterday";
+  if (days < 7) return WEEKDAYS[new Date(at).getDay()] ?? "";
+  return "Last week";
 }
+
+/** When this run last saw each session do something: the library keeps no timestamps to list. */
+const lastSeen = new Map<string, number>();
+
+const CHANNEL_NAMES: Readonly<Record<string, string>> = {
+  terminal: "Terminal",
+  native: "Desktop",
+  ntfy: "ntfy",
+};
 
 function isUserSessionId(id: string): boolean {
   return !id.startsWith("split:") && !id.includes("#");
@@ -71,7 +86,14 @@ function workspaceParts(workspace: string | undefined): {
     return { name: "Workspace", path: "" };
   }
   const trimmed = workspace.replace(/\/+$/u, "") || "/";
-  return { name: basename(trimmed) || trimmed, path: trimmed };
+  const home = homedir();
+  const path =
+    trimmed === home
+      ? "~"
+      : trimmed.startsWith(`${home}/`)
+        ? `~${trimmed.slice(home.length)}`
+        : trimmed;
+  return { name: basename(trimmed) || trimmed, path };
 }
 
 /**
@@ -89,6 +111,7 @@ export function SessionSidebar({
   const { theme, config, actions } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const narrow = columns < config.responsive.narrowColumns;
+  const notifications = config.notifications;
   const newKey = useShortcut("session.new") ?? formatChord("ctrl+n");
   const client = useShellClient(app, explicitClient);
   const runtime = useStore(app, (state) => state.runtime);
@@ -159,6 +182,11 @@ export function SessionSidebar({
   }
 
   const resolvedActiveId = activeId ?? entries[0]?.id;
+  const activeCursor =
+    resolvedActiveId === undefined ? undefined : liveSessions?.[resolvedActiveId]?.cursor;
+  useEffect(() => {
+    if (resolvedActiveId !== undefined) lastSeen.set(resolvedActiveId, Date.now());
+  }, [resolvedActiveId, activeCursor]);
   const referenceNow = now ?? Date.now();
   const ws = workspaceParts(runtime?.workspace);
 
@@ -228,7 +256,7 @@ export function SessionSidebar({
       <div {...more.track} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(1)}`}>
         {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
-          const age = formatRelativeAge(entry.updatedAt, referenceNow);
+          const age = formatRelativeAge(entry.updatedAt ?? lastSeen.get(entry.id), referenceNow);
           const showMenu = actionsFor === entry.id;
           return (
             <div key={entry.id} className="flex flex-col">
@@ -287,16 +315,31 @@ export function SessionSidebar({
       </div>
       <MoreBelow below={more.below} scroller={more.scroller} />
 
-      {hasPanels && (
-        <div
-          data-testid="sidebar-left-panels"
-          className="flex flex-col shrink-0 max-h-[45%] border-t border-hair overflow-y-auto"
-        >
+      <div
+        data-testid="sidebar-left-panels"
+        className="flex flex-col shrink-0 max-h-[45%] border-t border-hair overflow-y-auto"
+      >
+        <ListHeading>Panels</ListHeading>
+        {hasPanels && (
           <Disclosure title="Sidebar panels" defaultOpen testId="sidebar-left-panels-disclosure">
             <Slot id="sidebar.left" />
           </Disclosure>
-        </div>
-      )}
+        )}
+        <Disclosure
+          title="Notifications"
+          defaultOpen
+          testId="sidebar-notifications"
+          badge={notifications.enabled ? undefined : "off"}
+        >
+          {Object.entries(notifications.channels).map(([channel, on]) => (
+            <div key={channel} className={`flex flex-row items-center min-w-0 ${px(2)} ${gap(1)}`}>
+              <span className={on ? "text-success" : "text-subtle"}>{"\u25cf"}</span>
+              <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel] ?? channel}</span>
+              <Muted size="xs">{on ? "on" : "off"}</Muted>
+            </div>
+          ))}
+        </Disclosure>
+      </div>
 
       <div
         data-testid="sidebar-workspace-footer"
