@@ -1,5 +1,6 @@
 import type {
   ExtensionBundle,
+  ExtensionOffer,
   ExtensionReview,
   ExtensionsSource,
 } from "../../runtime/extensions.ts";
@@ -28,10 +29,16 @@ export interface BundlesState {
   readonly status: "idle" | "loading" | "ready" | "failed";
   readonly error: string | undefined;
   readonly bundles: readonly ExtensionBundle[];
+  /** Catalog offers available for custom individual plugin selection. */
+  readonly offers: readonly ExtensionOffer[];
   /** Ids of the packages installed now. */
   readonly installed: readonly string[];
+  /** Capabilities known from installed packages or prior reviews, keyed by plugin id. */
+  readonly knownCapabilities: Readonly<Record<string, readonly string[]>>;
   /** Bundle ids picked for installing. */
   readonly chosen: readonly string[];
+  /** Individual catalog plugin ids picked outside a preset bundle. */
+  readonly custom: readonly string[];
   /** The bundle the keyboard is on. */
   readonly cursor: number;
   /** Reading the review or installing: a second press does nothing. */
@@ -48,6 +55,8 @@ export interface Bundles {
   readonly state: Store<BundlesState>;
   readonly load: () => Promise<void>;
   readonly toggle: (id: string) => void;
+  readonly toggleCustom: (pluginId: string) => void;
+  readonly clearCustom: () => void;
   readonly move: (delta: number) => void;
   readonly toggleCursor: () => void;
   /** Read every package the chosen bundles would add and show them together; installs nothing. */
@@ -65,8 +74,11 @@ const START: BundlesState = {
   status: "idle",
   error: undefined,
   bundles: [],
+  offers: [],
   installed: [],
+  knownCapabilities: {},
   chosen: [],
+  custom: [],
   cursor: 0,
   busy: false,
   review: undefined,
@@ -92,14 +104,15 @@ export function bundleCoverage(
   };
 }
 
-/** The packages the bundles `ids` would add: members not installed, each once, in bundle order. */
+/** The packages the bundles `ids` (plus any custom picks) would add: not installed, each once. */
 export function missingPlugins(
-  state: Pick<BundlesState, "bundles" | "installed">,
+  state: Pick<BundlesState, "bundles" | "installed"> & { readonly custom?: readonly string[] },
   ids: readonly string[],
 ): readonly string[] {
-  const wanted = state.bundles
-    .filter(({ id }) => ids.includes(id))
-    .flatMap(({ plugins }) => plugins);
+  const wanted = [
+    ...state.bundles.filter(({ id }) => ids.includes(id)).flatMap(({ plugins }) => plugins),
+    ...(state.custom ?? []),
+  ];
   return [...new Set(wanted)].filter((id) => !state.installed.includes(id));
 }
 
@@ -128,11 +141,18 @@ export function createBundles(
       reason: reasonOf(error),
     }));
     if (!listing.ok) return patch({ status: "failed", error: listing.reason });
+    const installedCaps: Record<string, readonly string[]> = { ...state.get().knownCapabilities };
+    for (const item of listing.installed) {
+      if (item.permissions.mode === "required")
+        installedCaps[item.id] = item.permissions.capabilities;
+    }
     patch({
       status: "ready",
       error: undefined,
       bundles: listing.bundles ?? [],
+      offers: listing.offers,
       installed: listing.installed.map(({ id }) => id),
+      knownCapabilities: installedCaps,
     });
   };
   const settled = async (outcome: BundleOutcome, next: Partial<BundlesState>): Promise<void> => {
@@ -147,10 +167,19 @@ export function createBundles(
         : [...state.get().chosen, id],
       outcome: undefined,
     });
+  const toggleCustom = (pluginId: string): void =>
+    patch({
+      custom: state.get().custom.includes(pluginId)
+        ? state.get().custom.filter((item) => item !== pluginId)
+        : [...state.get().custom, pluginId],
+      outcome: undefined,
+    });
   return {
     state,
     load,
     toggle,
+    toggleCustom,
+    clearCustom: () => patch({ custom: [], outcome: undefined }),
     move(delta) {
       const { bundles, cursor } = state.get();
       patch({ cursor: Math.max(0, Math.min(bundles.length - 1, cursor + delta)) });
@@ -176,7 +205,12 @@ export function createBundles(
           failures.push({ id, reason: reasonOf(error) });
         }
       }
-      patch({ busy: false, review: { reviews, failures } });
+      const nextCaps: Record<string, readonly string[]> = { ...state.get().knownCapabilities };
+      for (const item of reviews) {
+        if (item.details.permissions.mode === "required")
+          nextCaps[item.details.id] = item.details.permissions.capabilities;
+      }
+      patch({ busy: false, knownCapabilities: nextCaps, review: { reviews, failures } });
     },
     cancelReview: () => patch({ review: undefined, back: state.get().chosen.at(-1) }),
     async installReviewed() {
@@ -205,7 +239,7 @@ export function createBundles(
       }
       await settled(
         { kind: "install", done, failed, total: review.reviews.length + review.failures.length },
-        { review: undefined, chosen: [] },
+        { review: undefined, chosen: [], custom: [] },
       );
     },
     async remove(id) {
@@ -241,6 +275,12 @@ export function createBundles(
     },
     cancelRemove: () => patch({ confirming: undefined }),
     clear: () =>
-      patch({ chosen: [], review: undefined, outcome: undefined, confirming: undefined }),
+      patch({
+        chosen: [],
+        custom: [],
+        review: undefined,
+        outcome: undefined,
+        confirming: undefined,
+      }),
   };
 }

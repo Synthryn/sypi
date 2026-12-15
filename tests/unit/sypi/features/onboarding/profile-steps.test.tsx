@@ -3,8 +3,16 @@ import { freshRoot, gate, mountOnboarding, onboardingAdmin } from "./harness.tsx
 
 type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
 
-/** The frame's text with the card's edges and line wraps folded into single spaces. */
-const flat = (frame: string): string => frame.replace(/[▐▌\s]+/gu, " ");
+/** The main pane's text (stripping the left step rail column when present), folded into single spaces. */
+const flat = (frame: string): string =>
+  frame
+    .split("\n")
+    .map((line) => {
+      const pipe = line.indexOf("│");
+      return pipe >= 0 ? line.slice(pipe + 1) : line;
+    })
+    .join(" ")
+    .replace(/[▐▌\s]+/gu, " ");
 
 /** SyTUI draws this mark on a button whose action is still running. */
 const SPINNER = "\u25DC";

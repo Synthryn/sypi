@@ -82,16 +82,19 @@ const press = async (m: Mounted, name: RegExp) => {
 describe("a removal that stops part way", () => {
   it("keeps the package on screen with what remains, and says why a reinstall is refused", async () => {
     const m = await mount(stuckRemoval());
+    await press(m, /^Install from path…$/u);
     await m.view.user.keyboard("/ext/clock");
     await m.settle();
     await press(m, /^Review$/u);
-    await press(m, /^Install$/u);
-    await press(m, /^Remove$/u);
+    await press(m, /^Install and enable$/u);
+    await press(m, /^Uninstall$/u);
     const frame = m.view.frame().replace(/\s+/gu, " ");
     expect(frame).not.toContain("No plugins installed.");
     // Said twice: once as the refusal, once on the package that is still there.
     expect(frame.split(REMAINING)).toHaveLength(3);
     // Installing it again is refused in words that say what to do.
+    await m.view.user.press(m.view.getByText(/Plugin folder path/u));
+    await m.settle();
     await m.view.user.keyboard("/ext/clock");
     await m.settle();
     await press(m, /^Review$/u);

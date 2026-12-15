@@ -126,10 +126,11 @@ const press = async (m: Mounted, name: RegExp) => {
   await m.settle();
 };
 const install = async (m: Mounted) => {
+  await press(m, /^Install from path…$/u);
   await m.view.user.keyboard("/ext/clock");
   await m.settle();
   await press(m, /^Review$/u);
-  await press(m, /^Install$/u);
+  await press(m, /^Install and enable$/u);
 };
 
 describe("update progress", () => {
@@ -213,7 +214,7 @@ describe("removing a package and its data", () => {
     await install(m);
     // The card carries one quiet Remove; deleting the data is offered only once removal is asked.
     expect(m.view.frame()).not.toContain("Remove and delete package data");
-    await press(m, /^Remove$/u);
+    await press(m, /^Uninstall$/u);
     expect(held.removed).toEqual([]);
     await press(m, /^Remove and delete package data$/u);
     const frame = m.view.frame();
@@ -223,7 +224,7 @@ describe("removing a package and its data", () => {
     // Backing out leaves everything; the plain Remove keeps the data.
     await press(m, /^Cancel$/u);
     expect(held.removed).toEqual([]);
-    await press(m, /^Remove$/u);
+    await press(m, /^Uninstall$/u);
     await press(m, /^Remove and delete package data$/u);
     await press(m, /^Confirm remove and delete data \(drain\)$/u);
     expect(held.removed).toEqual([{ purge: true }]);
@@ -238,11 +239,11 @@ describe("removing a package and its data", () => {
       extensionOps: { confirmDelete: "Wipe it ({mode})", removedKept: "Gone, data kept" },
     });
     await install(m);
-    await press(m, /^Remove$/u);
+    await press(m, /^Uninstall$/u);
     await press(m, /^Remove and delete package data$/u);
     expect(m.view.frame()).toContain("Wipe it (cancel)");
     await press(m, /^Cancel$/u);
-    await press(m, /^Remove$/u);
+    await press(m, /^Uninstall$/u);
     await press(m, /Yes, remove/u);
     expect(held.removed).toEqual([undefined]);
     expect(m.view.frame()).toContain("Gone, data kept");
@@ -255,6 +256,7 @@ describe("command collisions", () => {
       collisions: [{ profile: "work", name: "status", owners: ["fixture/neighbor:status"] }],
     });
     const m = await mount(held, { extensionOps: { collisionHeading: "Name clash" } });
+    await press(m, /^Install from path…$/u);
     await m.view.user.keyboard("/ext/clock");
     await m.settle();
     await press(m, /^Review$/u);
@@ -265,6 +267,7 @@ describe("command collisions", () => {
       installed: [],
     });
     const quiet = await mount(source());
+    await press(quiet, /^Install from path…$/u);
     await quiet.view.user.keyboard("/ext/clock");
     await quiet.settle();
     await press(quiet, /^Review$/u);

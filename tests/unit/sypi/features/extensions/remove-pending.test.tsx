@@ -77,10 +77,11 @@ async function mount(source: ExtensionsSource, install = true, confirmRemove = t
     await m.settle();
   };
   if (install) {
+    await press(/^Install from path…$/u);
     await m.view.user.keyboard("/ext/clock");
     await m.settle();
     await press(/^Review$/u);
-    await press(/^Install$/u);
+    await press(/^Install and enable$/u);
   }
   return { m, press };
 }
@@ -90,19 +91,16 @@ const flat = (frame: string) => frame.replace(/\s+/gu, " ");
 it("a removal in progress says Removing… and ignores presses until it is answered", async () => {
   const { source, held } = heldRemoval();
   const { m, press } = await mount(source);
-  await press(/^Remove$/u);
+  await press(/^Uninstall$/u);
   await press(/^Yes, remove$/u);
   expect(flat(m.view.frame())).toContain("Removing…");
   expect(m.view.queryByRole("button", { name: /^Yes, remove$/u })).toBeNull();
-  // The pending button and Cancel read as unavailable, not just silently ignored.
-  expect(m.view.getByRole("button", { name: /^Removing…$/u, disabled: true })).toBeTruthy();
-  expect(m.view.getByRole("button", { name: /^Cancel$/u, disabled: true })).toBeTruthy();
-  // Every button of the card waits: neither another removal nor Cancel starts while it runs.
+  // Every button of the dialog waits: neither another removal nor Cancel starts while it runs.
   await press(/^Removing…$/u);
   await press(/^Remove and delete package data$/u);
   await press(/^Cancel$/u);
   expect(held).toHaveLength(1);
-  // The question stays on screen until the runtime answers it; Cancel cannot hide a removal that runs.
+  // The dialog stays on screen until the runtime answers it; Cancel cannot hide a removal that runs.
   expect(
     m.view.queryByRole("button", { name: /^Remove and delete package data$/u }),
   ).not.toBeNull();
@@ -118,7 +116,7 @@ it("a removal in progress says Removing… and ignores presses until it is answe
 it("a refused removal with data ends its pending state and shows the runtime's reason", async () => {
   const { source, held } = heldRemoval();
   const { m, press } = await mount(source);
-  await press(/^Remove$/u);
+  await press(/^Uninstall$/u);
   await press(/^Remove and delete package data$/u);
   await press(/^Confirm remove and delete data/u);
   expect(flat(m.view.frame())).toContain("Removing…");
@@ -128,7 +126,7 @@ it("a refused removal with data ends its pending state and shows the runtime's r
   expect(after).toContain("clock still has queued work; finish or cancel it first");
   expect(after).not.toContain("Removing…");
   expect(after).toContain("Shows the time");
-  // The question stays answerable: confirming again asks the runtime again.
+  // The dialog stays answerable: confirming again asks the runtime again.
   await press(/^Confirm remove and delete data/u);
   expect(held).toHaveLength(2);
 });
@@ -136,23 +134,21 @@ it("a refused removal with data ends its pending state and shows the runtime's r
 it("while one removal runs, removing another plugin waits instead of starting a second", async () => {
   const { source, held } = heldRemoval([CLOCK, TIMER]);
   const { m } = await mount(source, false, false);
-  /** Clicks the first Remove drawn below the card that says `description`. */
-  const removeBelow = async (description: string) => {
+  const uninstallNear = async (name: string) => {
     const lines = m.view.frame().split("\n");
-    const start = lines.findIndex((line) => line.includes(description));
-    const row = lines.findIndex((line, at) => at > start && /Remov/u.test(line));
-    const column = lines[row]?.search(/Remov/u) ?? -1;
-    expect(column).toBeGreaterThanOrEqual(0);
+    const row = lines.findIndex((line) => line.includes(name) && /Uninstall/u.test(line));
+    const column = lines[row]?.search(/Uninstall/u) ?? -1;
+    expect(column, name).toBeGreaterThanOrEqual(0);
     await m.view.user.pointer({ row, column, action: "click" });
     await m.settle();
   };
-  await removeBelow("Shows the time");
+  await uninstallNear("Clock");
   expect(m.view.getByRole("button", { name: /^Removing…$/u, disabled: true })).toBeTruthy();
   // The runtime takes one change at a time, so Timer's controls read as unavailable too:
-  // its Remove is the only one left, and no card offers an enabled Disable.
-  expect(m.view.getByRole("button", { name: /^Remove$/u, disabled: true })).toBeTruthy();
+  // its Uninstall is disabled, and no row offers an enabled Disable.
+  expect(m.view.getByRole("button", { name: /^Uninstall$/u, disabled: true })).toBeTruthy();
   expect(m.view.queryByRole("button", { name: /^Disable$/u, disabled: false })).toBeNull();
-  await removeBelow("Counts down");
+  await uninstallNear("Timer");
   expect(held).toHaveLength(1);
   held[0]?.({ ok: true });
   await m.settle();

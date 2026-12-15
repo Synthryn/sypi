@@ -1,14 +1,13 @@
 import { useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
-import { Button } from "../../ui/button.tsx";
+import { Button, Chip, Notice, Reveal } from "../../ui/index.ts";
 import type { PluginHostValue } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
-import { Chip } from "../../ui/surfaces.tsx";
-import { Reveal } from "../../ui/page-focus.ts";
+import { CapabilityList } from "./capability-list.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Heading, Row } from "./kit.tsx";
 import { fill } from "../../text/template.ts";
@@ -63,44 +62,19 @@ function Permissions({
 }): ReactElement {
   const { permissions } = details;
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-1">
       <Heading>{labels.permissionsLabel}</Heading>
       {everyFolder && permissions.mode === "required" && permissions.capabilities.length > 0 && (
         <span className="text-subtle break-words">{labels.everyFolderLabel}</span>
       )}
       {permissions.mode === "inherit-profile" ? (
-        <span className="text-ink break-words">{labels.inheritLabel}</span>
-      ) : permissions.capabilities.length === 0 ? (
-        <span className="text-ink break-words">{labels.noPermissionsLabel}</span>
+        <Notice tone="info">{labels.inheritLabel}</Notice>
       ) : (
-        <div className="flex flex-col">
-          <Row>
-            {permissions.capabilities.map((capability) => (
-              <Chip key={capability} tone="warning" text={capability} />
-            ))}
-          </Row>
-          {permissions.capabilities.includes("tool.catalog") && (
-            <span className="text-subtle break-words">{labels.capabilityToolCatalog}</span>
-          )}
-          {permissions.capabilities.includes("tool.nested") && (
-            <span className="text-subtle break-words">{labels.capabilityToolNested}</span>
-          )}
-          {permissions.capabilities.includes("session.read") && (
-            <span className="text-subtle break-words">{labels.capabilitySessionRead}</span>
-          )}
-          {permissions.capabilities.includes("session.compact") && (
-            <span className="text-subtle break-words">{labels.capabilitySessionCompact}</span>
-          )}
-          {permissions.capabilities.includes("session.name") && (
-            <span className="text-subtle break-words">{labels.capabilitySessionName}</span>
-          )}
-          {permissions.capabilities.includes("run.continue") && (
-            <span className="text-subtle break-words">{labels.capabilityRunContinue}</span>
-          )}
-          {permissions.capabilities.includes("dialog.ask") && (
-            <span className="text-subtle break-words">{labels.capabilityDialogAsk}</span>
-          )}
-        </div>
+        <CapabilityList
+          capabilities={permissions.capabilities}
+          emptyText={labels.noPermissionsLabel}
+          testId="extension-review-capabilities"
+        />
       )}
     </div>
   );
@@ -333,15 +307,31 @@ export function ReviewSheet({
               label={labels.cancelLabel}
               onPress={extensions.cancelReview}
             />
-            <Button
-              testId="extension-review-confirm"
-              variant="primary"
-              autoFocus
-              label={
-                review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
-              }
-              onPress={() => void extensions.install()}
-            />
+            {review.installedVersion === undefined ? (
+              <>
+                <Button
+                  testId="extension-review-install-off"
+                  variant="secondary"
+                  label={labels.installLabel}
+                  onPress={() => void extensions.install({ enable: false })}
+                />
+                <Button
+                  testId="extension-review-confirm"
+                  variant="primary"
+                  autoFocus
+                  label="Install and enable"
+                  onPress={() => void extensions.install({ enable: true })}
+                />
+              </>
+            ) : (
+              <Button
+                testId="extension-review-confirm"
+                variant="primary"
+                autoFocus
+                label={labels.updateLabel}
+                onPress={() => void extensions.install()}
+              />
+            )}
           </>
         }
       >

@@ -7,7 +7,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Badge, Notice } from "../../ui/index.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
 import { provideBundleSkillRoots } from "../composer/shell.ts";
@@ -36,11 +36,11 @@ function BundlesPanel({
   return (
     <>
       <Heading>{text.heading}</Heading>
-      {error !== undefined && <span className="text-danger break-words">{error}</span>}
+      {error !== undefined && <Notice tone="danger">{error}</Notice>}
       {problems.map((problem) => (
-        <span key={problem.path} className="text-danger break-words">
+        <Notice key={problem.path} tone="danger">
           {fill(text.problemLine, { where: problem.path, reason: problem.reason })}
-        </span>
+        </Notice>
       ))}
       {bundles.length === 0 && problems.length === 0 && (
         <span className="text-subtle">{text.empty}</span>
@@ -49,7 +49,9 @@ function BundlesPanel({
         <Card key={bundle.id}>
           <Row>
             <span className="font-bold">{`${bundle.id} ${bundle.version}`}</span>
-            <Chip text={status === "enabled" ? text.enabledText : text.disabledText} />
+            <Badge tone={status === "enabled" ? "success" : "muted"}>
+              {status === "enabled" ? text.enabledText : text.disabledText}
+            </Badge>
             <div className="flex-1" />
             {status === "enabled" ? (
               <Btn

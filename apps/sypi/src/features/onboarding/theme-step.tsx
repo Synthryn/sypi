@@ -1,18 +1,100 @@
-import { useContext, useEffect, useRef, type ReactElement } from "react";
-import { Separator, type DirectHandle } from "sytui";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { Separator, useRenderContext, type DirectHandle } from "sytui";
+import { GemMark } from "../../shell/gem-mark.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Refocus, Reveal } from "../../ui/page-focus.ts";
-import { testIdKey } from "../../ui/test-id.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
+import {
+  Badge,
+  EmptyState,
+  Refocus,
+  Reveal,
+  SearchField,
+  Segmented,
+  gap,
+  gapY,
+  px,
+  py,
+  testIdKey,
+} from "../../ui/index.ts";
 import type { OnboardingPage, ThemeChoice } from "./page.ts";
 
-/** One theme as a single row: marker and name, tinted when it is the one previewed. */
+type SchemeFilter = "all" | "dark" | "light";
+
+interface SwatchTriple {
+  readonly canvas: string;
+  readonly accent: string;
+  readonly ink: string;
+}
+
+let cachedSwatches: ReadonlyMap<string, SwatchTriple> | undefined;
+
+function swatchMap(): ReadonlyMap<string, SwatchTriple> {
+  if (cachedSwatches !== undefined) return cachedSwatches;
+  const map = new Map<string, SwatchTriple>();
+  for (const spec of builtinThemes()) {
+    const { canvas, accent, ink } = spec.colors ?? {};
+    const fallbackInk = spec.scheme === "light" ? "#1d1b18" : "#ececf0";
+    map.set(spec.id, {
+      canvas: canvas ?? (spec.scheme === "light" ? "#e1dacc" : "#131316"),
+      accent: accent ?? (spec.scheme === "light" ? "#b8482b" : "#f16a46"),
+      ink: ink ?? fallbackInk,
+    });
+  }
+  cachedSwatches = map;
+  return map;
+}
+
+/**
+ * Live miniature session preview drawn with the active theme's semantic tokens.
+ * Uses `GemMark` (which paints in `theme.colors.ink`, >= 4.5:1 contrast on Paper light theme)
+ * so the user evaluates real contrast and hierarchy instead of abstract color chips.
+ */
+function ThemePreview(): ReactElement {
+  const { config, theme } = useEnvironment();
+  const dot = config.appearance.ascii ? "*" : "\u25cf";
+  return (
+    <div
+      data-testid="onboarding-theme-preview"
+      data-theme-id={theme.id}
+      data-gem-color={theme.colors.ink}
+      className={`flex flex-col shrink-0 rounded-card border border-hair bg-canvas ${px(2)} ${py(1)} ${gapY(0)}`}
+    >
+      <div className={`flex flex-row items-center ${gap(1)}`}>
+        <GemMark rows={1} />
+        <span className={`${theme.typography.footnote} text-subtle flex-1 min-w-0 truncate`}>
+          workspace · main
+        </span>
+        <Badge tone="muted">{theme.scheme === "light" ? "Light" : "Dark"}</Badge>
+      </div>
+      <div className={`flex flex-row items-center rounded-control bg-surface ${px(1)} ${gap(1)}`}>
+        <span style={{ color: theme.colors.accent }}>{dot}</span>
+        <span className={`${theme.typography.strong} text-ink shrink-0`}>Read</span>
+        <span className="text-subtle flex-1 min-w-0 truncate">src/checkout.ts</span>
+        <Badge tone="muted">48 lines</Badge>
+      </div>
+      <span className="text-ink break-words">
+        The charge call has no retry. I will add one with backoff.
+      </span>
+      <div className={`flex flex-row items-center rounded-control bg-surface ${px(1)} ${gap(1)}`}>
+        <span style={{ color: theme.colors.success }}>{dot}</span>
+        <span className={`${theme.typography.strong} text-ink shrink-0`}>Write</span>
+        <span className="text-subtle flex-1 min-w-0 truncate">src/checkout.ts</span>
+        <Badge tone="success">+3 -1</Badge>
+      </div>
+    </div>
+  );
+}
+
+/** One theme row with selection marker, name, and 3-dot palette swatch. */
 function ThemeRow({
   theme,
   chosen,
+  swatch,
   onPress,
 }: {
   readonly theme: ThemeChoice;
   readonly chosen: boolean;
+  readonly swatch: SwatchTriple;
   readonly onPress: () => void;
 }): ReactElement {
   const { config, theme: look } = useEnvironment();
@@ -20,6 +102,7 @@ function ThemeRow({
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
+  const dot = config.appearance.ascii ? "*" : "\u25cf";
   useEffect(() => {
     if (chosen && node.current !== null) reveal(node.current);
   }, [chosen, reveal]);
@@ -27,8 +110,8 @@ function ThemeRow({
     <div
       ref={node}
       data-testid={`onboarding-theme-${testIdKey(theme.id)}`}
-      className={`flex flex-row gap-1 px-1 rounded-field ${chosen ? "bg-selected" : "hover:bg-raised"}`}
-      // A pointer handler, not `onClick`: a clickable row takes focus, and the arrows already choose rows.
+      className={`flex flex-row items-center gap-1 px-1 rounded-field ${chosen ? "bg-selected" : "hover:bg-raised"}`}
+      // A pointer handler, not `onClick`: a clickable row takes focus, and arrows already choose rows.
       onPointerDown={() => {
         onPress();
         refocus();
@@ -42,11 +125,19 @@ function ThemeRow({
       >
         {theme.name}
       </span>
+      <div className="flex flex-row shrink-0" aria-hidden>
+        <span style={{ color: swatch.canvas }}>{dot}</span>
+        <span style={{ color: swatch.accent }}>{dot}</span>
+        <span style={{ color: swatch.ink }}>{dot}</span>
+      </div>
     </div>
   );
 }
 
-/** The theme step's list: dark themes on the left, light on the right, a rule between them. */
+/**
+ * The theme step: live miniature session preview above an All/Dark/Light segmented filter,
+ * search field, and 2-column theme grid with palette swatches.
+ */
 export function ThemeColumns({
   page,
   current,
@@ -56,25 +147,140 @@ export function ThemeColumns({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
+  const { columns } = useRenderContext().viewport;
+  const [scheme, setScheme] = useState<SchemeFilter>("all");
+  const [query, setQuery] = useState("");
   const [dark, light] = page.themeColumns();
-  const column = (heading: string, themes: readonly ThemeChoice[]): ReactElement => (
+  const swatches = useMemo(() => swatchMap(), []);
+  const fallbackSwatch: SwatchTriple = {
+    canvas: theme.colors.canvas,
+    accent: theme.colors.accent,
+    ink: theme.colors.ink,
+  };
+  const swatchFor = (id: string): SwatchTriple => swatches.get(id) ?? fallbackSwatch;
+
+  const needle = query.trim().toLowerCase();
+  const matches = (choice: ThemeChoice): boolean =>
+    needle === "" ? true : `${choice.name} ${choice.id}`.toLowerCase().includes(needle);
+  const darkMatches = scheme === "light" ? [] : dark.filter(matches);
+  const lightMatches = scheme === "dark" ? [] : light.filter(matches);
+  const combined = [...darkMatches, ...lightMatches];
+
+  const chooseScheme = (next: string): void => {
+    const filter = next as SchemeFilter;
+    setScheme(filter);
+    if (filter === "all") return;
+    const pool = filter === "dark" ? dark.filter(matches) : light.filter(matches);
+    const activeChoice = [...dark, ...light].find((item) => item.id === current);
+    if (activeChoice?.scheme !== filter && pool[0] !== undefined) {
+      page.selectTheme(pool[0].id);
+    }
+  };
+
+  const renderColumn = (heading: string, list: readonly ThemeChoice[]): ReactElement => (
     <div className="flex flex-col flex-1 min-w-0">
       <span className={`px-1 text-subtle ${theme.typography.strong}`}>{heading}</span>
-      {themes.map((choice) => (
+      {list.map((choice) => (
         <ThemeRow
           key={choice.id}
           theme={choice}
           chosen={choice.id === current}
+          swatch={swatchFor(choice.id)}
           onPress={() => page.selectTheme(choice.id)}
         />
       ))}
     </div>
   );
+
+  const showTwoSchemeColumns = scheme === "all" && needle === "";
+  const narrow = columns < 52;
+
   return (
-    <div data-testid="onboarding-theme-columns" className="flex flex-row gap-1">
-      {column(text["themeDarkHeading"] ?? "", dark)}
-      <Separator orientation="vertical" />
-      {column(text["themeLightHeading"] ?? "", light)}
+    <div className={`flex flex-col ${gapY(1)}`}>
+      <ThemePreview />
+      <div className={`flex ${narrow ? "flex-col" : "flex-row items-center"} ${gap(1)}`}>
+        <Segmented
+          testId="onboarding-theme-scheme"
+          label="Theme type"
+          value={scheme}
+          onChange={chooseScheme}
+          segments={[
+            { id: "all", label: "All" },
+            { id: "dark", label: text["themeDarkHeading"] ?? "Dark" },
+            { id: "light", label: text["themeLightHeading"] ?? "Light" },
+          ]}
+        />
+        <div className="flex-1 min-w-0">
+          <SearchField
+            testId="onboarding-theme-search"
+            label="Search themes"
+            placeholder="Search themes"
+            value={query}
+            onChange={setQuery}
+          />
+        </div>
+      </div>
+      {combined.length === 0 ? (
+        <EmptyState
+          testId="onboarding-theme-empty"
+          icon="search"
+          title="No themes match"
+          hint={`Nothing matches “${query}”.`}
+          actionLabel="Clear search"
+          onAction={() => setQuery("")}
+        />
+      ) : showTwoSchemeColumns ? (
+        <div data-testid="onboarding-theme-columns" className="flex flex-row gap-1">
+          {renderColumn(text["themeDarkHeading"] ?? "Dark", darkMatches)}
+          <Separator orientation="vertical" />
+          {renderColumn(text["themeLightHeading"] ?? "Light", lightMatches)}
+        </div>
+      ) : (
+        <div data-testid="onboarding-theme-columns" className="flex flex-row gap-1">
+          {narrow ? (
+            <div className="flex flex-col flex-1 min-w-0">
+              {combined.map((choice) => (
+                <ThemeRow
+                  key={choice.id}
+                  theme={choice}
+                  chosen={choice.id === current}
+                  swatch={swatchFor(choice.id)}
+                  onPress={() => page.selectTheme(choice.id)}
+                />
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col flex-1 min-w-0">
+                {combined
+                  .filter((_, idx) => idx % 2 === 0)
+                  .map((choice) => (
+                    <ThemeRow
+                      key={choice.id}
+                      theme={choice}
+                      chosen={choice.id === current}
+                      swatch={swatchFor(choice.id)}
+                      onPress={() => page.selectTheme(choice.id)}
+                    />
+                  ))}
+              </div>
+              <div className="flex flex-col flex-1 min-w-0">
+                {combined
+                  .filter((_, idx) => idx % 2 === 1)
+                  .map((choice) => (
+                    <ThemeRow
+                      key={choice.id}
+                      theme={choice}
+                      chosen={choice.id === current}
+                      swatch={swatchFor(choice.id)}
+                      onPress={() => page.selectTheme(choice.id)}
+                    />
+                  ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

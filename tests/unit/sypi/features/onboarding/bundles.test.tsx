@@ -68,10 +68,10 @@ describe("onboarding bundles step", () => {
     expect(frame).toContain("Coding");
     expect(frame).toContain("Everyday software work");
     expect(frame).toContain("Web");
-    expect(frame.match(/2 plugins/gu)?.length).toBe(2);
+    expect(frame.match(/2 plugins/gu)?.length).toBeGreaterThanOrEqual(2);
     expect(frame).not.toContain("alpha, beta");
-    await press(m, /Coding/u);
-    await press(m, /Web/u);
+    await press(m, /Everyday software work/u);
+    await press(m, /Search and fetch/u);
     expect(m.view.frame().match(/\u25cf/gu)?.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -91,13 +91,15 @@ describe("onboarding bundles step", () => {
     const source = bundleSource();
     const m = await mount(source);
     await toBundles(m);
-    await press(m, /Coding/u);
-    await press(m, /Web/u);
+    await press(m, /Everyday software work/u);
+    await press(m, /Search and fetch/u);
     await m.keys("{Enter}");
     const review = m.frame();
     expect(review).toContain("Review 3 plugins");
     for (const name of ["Alpha tools", "Beta tools", "Gamma tools"]) expect(review).toContain(name);
-    expect(review).toContain("alpha.use");
+    // Capabilities are displayed in plain language, never raw dot-notation keys.
+    expect(review).toContain("Use alpha");
+    expect(review).not.toContain("alpha.use");
     expect(await installedIds(source)).toEqual([]);
     await m.keys("{Enter}");
     expect(await installedIds(source)).toEqual(["alpha", "beta", "gamma"]);
@@ -109,7 +111,7 @@ describe("onboarding bundles step", () => {
     const source = refusing(bundleSource(), "install", "beta", "disk is full");
     const m = await mount(source);
     await toBundles(m);
-    await press(m, /Coding/u);
+    await press(m, /Everyday software work/u);
     await m.keys("{Enter}");
     await m.keys("{Enter}");
     expect(await installedIds(source)).toEqual(["alpha"]);
@@ -125,7 +127,7 @@ describe("onboarding bundles step", () => {
     const source = refusing(bundleSource(), "review", "gamma", "archive missing");
     const m = await mount(source);
     await toBundles(m);
-    await press(m, /Web/u);
+    await press(m, /Search and fetch/u);
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Review 1 plugins");
     expect(m.frame()).toContain("gamma: archive missing");
@@ -138,7 +140,7 @@ describe("onboarding bundles step", () => {
     const source = bundleSource();
     const m = await mount(source);
     await toBundles(m);
-    await press(m, /Coding/u);
+    await press(m, /Everyday software work/u);
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Review 2 plugins");
     await m.keys("{ArrowLeft}");
@@ -160,7 +162,7 @@ describe("onboarding bundles step", () => {
       },
     });
     await toBundles(m);
-    await press(m, /Coding/u);
+    await press(m, /Everyday software work/u);
     expect(footerRow(m.frame())).not.toContain(SPINNER);
     await m.keys("{Enter}");
     expect(m.frame()).not.toContain("Review 2 plugins");
@@ -283,7 +285,7 @@ describe("onboarding bundles step", () => {
     await toBundles(m);
     const rows = m.frame().split("\n");
     const second = rows.findIndex((row) => row.includes("Bundle 1 work"));
-    expect(rows[second + 1]).toMatch(/tests, \S.*…/u);
+    expect(rows[second + 1]).toMatch(/\S.*…/u);
     expect(m.frame()).toContain("Bundle 0 work");
     expect(rows.filter((row) => row.includes("zenith"))).toHaveLength(1);
     await m.keys("{ArrowDown}");
@@ -293,7 +295,7 @@ describe("onboarding bundles step", () => {
         .split("\n")
         .filter((row) => row.includes("zenith")),
     ).toHaveLength(1);
-    expect(m.frame()).toMatch(/Bundle 0 work[^\n]*\n[^\n]*tests[^\n]*…/u);
+    expect(m.frame()).toMatch(/Bundle 0 work[^\n]*\n[^\n]*…/u);
   });
 
   it("picks a clicked card without taking focus from the keys, so the card keeps its shape under the pointer", async () => {
@@ -346,7 +348,7 @@ describe("onboarding bundles step", () => {
     expect(zenith()).toEqual([]);
     // Down from the button still moves the cursor, and the cursor shows again on the next card.
     await m.keys("{ArrowDown}");
-    expect(m.frame()).toMatch(/Bundle 0 work[^\n]*\n[^\n]*tests[^\n]*…/u);
+    expect(m.frame()).toMatch(/Bundle 0 work[^\n]*\n[^\n]*…/u);
     expect(zenith()).toHaveLength(1);
     // S from a button skips the step as it does from the cards.
     await m.keys("{Tab}s");

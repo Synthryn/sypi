@@ -1,207 +1,44 @@
-import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
-import type { DirectHandle } from "sytui";
-import type { InstalledExtension } from "../../runtime/extensions.ts";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import type { PluginViews } from "../../runtime/plugin-views.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import type { Extensions } from "./model.ts";
-import { Button } from "../../ui/button.tsx";
-import { Btn, Card, Field, Heading, Row } from "./kit.tsx";
-import type { Bundles } from "./bundles.ts";
 import { graphemes } from "../../text/graphemes.ts";
-import { useMetrics } from "../../ui/metrics.ts";
-import { px } from "../../ui/space.ts";
-import { Chip } from "../../ui/surfaces.tsx";
-import { EmptyState } from "../ui.tsx";
-import { Reveal } from "../../ui/page-focus.ts";
-import { InstalledDetails, ReviewSheet } from "./review.tsx";
-import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
-import type { PluginProfile } from "./profile.ts";
-import type { PluginViews } from "../../runtime/plugin-views.ts";
-import { fill } from "../../text/template.ts";
-import { ResourceLine, type Usage } from "./resources.tsx";
+import {
+  Button,
+  Disclosure,
+  EmptyState,
+  ErrorState,
+  Loading,
+  Notice,
+  SearchField,
+  Skeleton,
+  px,
+  useMetrics,
+} from "../../ui/index.ts";
+import type { Bundles } from "./bundles.ts";
+import { PluginDetailDialog, UninstallConfirmDialog, type PluginDetailTarget } from "./dialogs.tsx";
+import { Field, Row } from "./kit.tsx";
 import { BundlesPanel, ManagerTabs } from "./manager-tabs.tsx";
-import { SourcesPanel } from "./sources-view.tsx";
+import type { Extensions } from "./model.ts";
+import { PluginProfilePanel } from "./ops.tsx";
+import {
+  AvailablePluginRow,
+  InstalledPluginRow,
+  PluginGroup,
+  matchesInstalled,
+  matchesOffer,
+} from "./plugin-rows.tsx";
+import type { PluginProfile } from "./profile.ts";
+import { ReviewSheet } from "./review.tsx";
 import type { Sources } from "./sources.ts";
-
-function ExtensionCard({
-  extensions,
-  extension,
-  confirming,
-  purging,
-  switching,
-  busy,
-  removing,
-  usage,
-  fresh,
-}: {
-  readonly extensions: Extensions;
-  readonly extension: InstalledExtension;
-  readonly confirming: boolean;
-  readonly purging: boolean;
-  /** The runtime is turning this extension on or off. */
-  readonly switching: boolean;
-  /** Some extension is changing; the runtime takes one change at a time, so presses it would drop are disabled. */
-  readonly busy: boolean;
-  /** Its removal is under way: the button that started it says so, the rest wait. */
-  readonly removing: boolean;
-  /** Its reading, as the manager has it. */
-  readonly usage: Usage;
-  /** Just installed: the page scrolls to it. */
-  readonly fresh: boolean;
-}): ReactElement {
-  const { config, theme } = useEnvironment();
-  const labels = config.extensions;
-  const [open, setOpen] = useState(false);
-  const reveal = useContext(Reveal);
-  const node = useRef<DirectHandle>(null);
-  useEffect(() => {
-    if (fresh && node.current !== null) reveal(node.current);
-  }, [fresh, reveal]);
-  return (
-    <div ref={node}>
-      <Card>
-        <div className="flex flex-col">
-          <Row>
-            <span className={`${theme.typography.strong} text-ink truncate min-w-0`}>
-              {extension.name}
-            </span>
-            <Chip text={fill(labels.versionLabel, { version: extension.version })} />
-            <Chip
-              tone={extension.enabled ? "success" : "neutral"}
-              text={extension.enabled ? labels.enabledLabel : labels.disabledLabel}
-            />
-          </Row>
-          <span className="text-subtle break-words">{extension.description}</span>
-          <ResourceLine usage={usage} />
-          {extension.problem !== undefined && (
-            <span className="text-warning break-words">{extension.problem}</span>
-          )}
-          {extension.permission !== undefined && (
-            <span className="text-warning break-words">{labels.needsPermissionLabel}</span>
-          )}
-        </div>
-        {open && <InstalledDetails details={extension} />}
-        {/* A settled update with nothing to report would only repeat "up to date" on every card. */}
-        {extension.update !== undefined &&
-          (extension.update.state !== "done" || extension.update.reason !== undefined) && (
-            <UpdateProgress
-              extension={extension}
-              progress={extension.update}
-              onSettle={(mode) => void extensions.settleUpdate(extension.id, mode)}
-            />
-          )}
-        {purging ? (
-          <>
-            {extension.data !== undefined && <DataDisclosure data={extension.data} />}
-            <Row>
-              <span className="text-warning">
-                {fill(labels.removeQuestion, { name: extension.name })}
-              </span>
-              <Btn
-                accent
-                testId={`extension-purge-${extension.id}`}
-                disabled={busy}
-                label={
-                  removing
-                    ? config.extensionOps.removingLabel
-                    : fill(config.extensionOps.confirmDelete, { mode: labels.settleMode })
-                }
-                onClick={() => void extensions.removeWithData(extension.id)}
-              />
-              <Btn
-                testId={`extension-cancel-${extension.id}`}
-                disabled={switching}
-                label={labels.cancelLabel}
-                onClick={extensions.cancelRemove}
-              />
-            </Row>
-          </>
-        ) : confirming ? (
-          <Row>
-            <span className="text-warning">
-              {fill(labels.removeQuestion, { name: extension.name })}
-            </span>
-            <Button
-              testId={`extension-remove-yes-${extension.id}`}
-              variant="destructive"
-              size="compact"
-              disabled={busy}
-              label={removing ? config.extensionOps.removingLabel : labels.removeYes}
-              onPress={() => void extensions.remove(extension.id)}
-            />
-            <Btn
-              testId={`extension-remove-data-${extension.id}`}
-              disabled={busy}
-              label={config.extensionOps.removeDeleteLabel}
-              onClick={() => void extensions.removeWithData(extension.id)}
-            />
-            <Btn
-              testId={`extension-cancel-${extension.id}`}
-              disabled={switching}
-              label={labels.cancelLabel}
-              onClick={extensions.cancelRemove}
-            />
-          </Row>
-        ) : (
-          <Row>
-            <Btn
-              testId={`extension-toggle-${extension.id}`}
-              disabled={busy}
-              label={
-                switching && !removing
-                  ? labels.pendingLabel
-                  : extension.enabled
-                    ? labels.disableLabel
-                    : labels.enableLabel
-              }
-              onClick={() => void extensions.setEnabled(extension.id, !extension.enabled)}
-            />
-            {extension.permission !== undefined && (
-              <Btn
-                testId={`extension-permission-${extension.id}`}
-                disabled={busy}
-                label={switching && !removing ? labels.pendingLabel : labels.givePermissionLabel}
-                onClick={() => void extensions.givePermission(extension.id)}
-              />
-            )}
-            {extension.failed === true && extension.enabled && (
-              <Btn
-                testId={`extension-restart-${extension.id}`}
-                disabled={busy}
-                label={switching && !removing ? labels.pendingLabel : labels.restartLabel}
-                onClick={() => void extensions.restart(extension.id)}
-              />
-            )}
-            <Btn
-              testId={`extension-info-${extension.id}`}
-              label={open ? labels.hideDetailsLabel : labels.detailsLabel}
-              onClick={() => setOpen(!open)}
-            />
-            <Btn
-              testId={`extension-update-${extension.id}`}
-              label={labels.updateLabel}
-              onClick={() => void extensions.reviewUpdate(extension.id)}
-            />
-            <Button
-              testId={`extension-remove-${extension.id}`}
-              variant="secondary"
-              icon="trash"
-              size="compact"
-              iconOnly={false}
-              disabled={busy}
-              label={removing ? config.extensionOps.removingLabel : labels.removeLabel}
-              onPress={() => void extensions.remove(extension.id)}
-            />
-          </Row>
-        )}
-      </Card>
-    </div>
-  );
-}
+import { SourcesPanel } from "./sources-view.tsx";
 
 export type ManagerTab = "extensions" | "bundles";
 
-/** The extension manager: installed cards, the catalog, a local-path field and the review step. */
+/**
+ * The 3-state plugin manager: live search across Enabled, Installed (off), and Available plugins,
+ * local-path install disclosure, detail/review/uninstall dialogs, and Bundles tab.
+ */
 export function ExtensionsManager({
   extensions,
   bundles,
@@ -224,7 +61,7 @@ export function ExtensionsManager({
   readonly views?: PluginViews | undefined;
   readonly sources?: Sources | undefined;
   readonly onClose?: () => void;
-  /** Focus the path field on open; the settings section leaves focus with the settings list. */
+  /** Focus the search field on open; the settings section leaves focus with the settings list. */
   readonly autoFocus?: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -233,17 +70,20 @@ export function ExtensionsManager({
   const [ownTab, setOwnTab] = useState<ManagerTab>("extensions");
   const tab = shownTab ?? ownTab;
   const setTab = onTab ?? setOwnTab;
-  // The path field takes the focus when the manager opens, not when a tab is chosen again.
   const [chosen, setChosen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [pathOpen, setPathOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | undefined>(undefined);
   const onBundles = bundles !== undefined && tab === "bundles";
+
   useEffect(() => {
     void extensions.refresh();
     void bundles?.load();
   }, [extensions, bundles]);
   useEffect(() => extensions.watchResources(), [extensions]);
+
   const { gap } = theme.spacing[config.density];
   const { page, minColumns } = useMetrics();
-  // The card of a package that appears after the page opened is the one the person just installed.
   const seen = useRef<ReadonlySet<string> | undefined>(undefined);
   const [fresh, setFresh] = useState<string>();
   useEffect(() => {
@@ -252,14 +92,44 @@ export function ExtensionsManager({
     if (added.length > 0) setFresh(added[added.length - 1]);
     if (state.installed.length > 0 || state.status !== "loading") seen.current = now;
   }, [state.installed, state.status]);
-  const offers = state.offers.filter((o) => !state.installed.some((item) => item.id === o.id));
-  const first = offers[0];
+
+  const availableAll = labels.showCatalog
+    ? state.offers.filter((o) => !state.installed.some((item) => item.id === o.id))
+    : [];
+  const totalCount = state.installed.length + availableAll.length;
+  const needle = query.trim().toLowerCase();
+
+  const enabled = state.installed.filter((item) => item.enabled && matchesInstalled(item, needle));
+  const installedOff = state.installed.filter(
+    (item) => !item.enabled && matchesInstalled(item, needle),
+  );
+  const available = availableAll.filter((offer) => matchesOffer(offer, needle));
+  const matchCount = enabled.length + installedOff.length + available.length;
+
   const reviewPath = (): void =>
     void extensions.reviewTarget({ kind: "path", path: state.path.trim() });
-  // After the path field in focus order, above everything: the focus handed back when a page opens lands on the field.
+
+  const detailTarget: PluginDetailTarget | undefined =
+    detailId === undefined
+      ? undefined
+      : (() => {
+          const inst = state.installed.find((item) => item.id === detailId);
+          if (inst !== undefined) return { kind: "installed", extension: inst };
+          const off = availableAll.find((item) => item.id === detailId);
+          return off === undefined ? undefined : { kind: "available", offer: off };
+        })();
+
+  const confirmTarget =
+    state.confirming !== undefined || state.purging !== undefined
+      ? state.installed.find((item) => item.id === (state.purging ?? state.confirming))
+      : undefined;
+
+  const showPathBox = pathOpen || state.path !== "" || state.error === labels.noSourceLabel;
+
   const tabStrip = bundles !== undefined && (
     <ManagerTabs
       bundles={bundles}
+      pluginCount={totalCount}
       tab={tab}
       onTab={(next) => {
         setChosen(true);
@@ -267,6 +137,7 @@ export function ExtensionsManager({
       }}
     />
   );
+
   return (
     <div
       className={`flex flex-col ${gap} ${onClose === undefined ? "" : px(page)} py-1 ${theme.typography.body}`}
@@ -278,93 +149,163 @@ export function ExtensionsManager({
           {labels.title}
         </span>
       )}
-      {!onBundles && state.error !== undefined && (
-        <span className="text-danger">{state.error}</span>
+      {!onBundles && state.status !== "failed" && state.error !== undefined && (
+        <Notice tone="danger">{state.error}</Notice>
       )}
-      {!onBundles && state.notice !== undefined && (
-        <span className="text-success">{state.notice}</span>
+      {!onBundles && state.notice !== undefined && <Notice tone="success">{state.notice}</Notice>}
+      {!onBundles && state.reviewing && <Loading label={labels.pendingLabel} />}
+      {!onBundles && state.review !== undefined && (
+        <ReviewSheet extensions={extensions} review={state.review} />
+      )}
+      {!onBundles &&
+        state.review === undefined &&
+        confirmTarget === undefined &&
+        detailTarget !== undefined && (
+          <PluginDetailDialog
+            target={detailTarget}
+            extensions={extensions}
+            usage={
+              detailTarget.kind === "installed"
+                ? state.resources === undefined
+                  ? null
+                  : state.resources[detailTarget.extension.id]
+                : undefined
+            }
+            switching={
+              detailTarget.kind === "installed" && state.switching === detailTarget.extension.id
+            }
+            busy={state.switching !== undefined}
+            removing={
+              detailTarget.kind === "installed" && state.removing === detailTarget.extension.id
+            }
+            onClose={() => setDetailId(undefined)}
+          />
+        )}
+      {!onBundles && state.review === undefined && confirmTarget !== undefined && (
+        <UninstallConfirmDialog
+          extension={confirmTarget}
+          purging={state.purging === confirmTarget.id}
+          busy={state.switching !== undefined}
+          removing={state.removing === confirmTarget.id}
+          extensions={extensions}
+        />
       )}
       {!onBundles && (
-        <>
-          {state.reviewing && <span className="text-subtle">{labels.pendingLabel}</span>}
-          {state.review !== undefined && (
-            <ReviewSheet extensions={extensions} review={state.review} />
-          )}
-          <Row>
-            <Field
-              testId="extensions-path"
-              autoFocus={autoFocus && !chosen}
-              placeholder={labels.pathPlaceholder}
-              reserve={
-                2 * page + 1 + Math.max(minColumns, graphemes(labels.reviewLabel).length + 4)
-              }
-              value={state.path}
-              onChange={extensions.setPath}
-              onSubmit={reviewPath}
-            />
-            <Button
-              testId="extensions-review"
-              size="compact"
-              label={labels.reviewLabel}
-              onPress={reviewPath}
-            />
-          </Row>
-        </>
+        <SearchField
+          testId="extensions-search"
+          label="Search plugins"
+          placeholder={`Search ${totalCount} plugins`}
+          value={query}
+          onChange={setQuery}
+          autoFocus={autoFocus && !chosen}
+          {...(onClose === undefined ? {} : { onEscape: onClose })}
+        />
       )}
       {tabStrip}
       {onBundles && <BundlesPanel bundles={bundles} inline={onClose === undefined} />}
       {!onBundles && (
         <>
-          <Heading>{labels.installedHeading}</Heading>
-          {state.installed.length === 0 && state.status !== "loading" && (
+          <Disclosure
+            testId="extensions-path-disclosure"
+            title="Install from path…"
+            open={showPathBox}
+            onToggle={setPathOpen}
+          >
+            <Row>
+              <Field
+                testId="extensions-path"
+                autoFocus={pathOpen}
+                placeholder={labels.pathPlaceholder}
+                reserve={
+                  2 * page + 4 + Math.max(minColumns, graphemes(labels.reviewLabel).length + 4)
+                }
+                value={state.path}
+                onChange={extensions.setPath}
+                onSubmit={reviewPath}
+              />
+              <Button
+                testId="extensions-review"
+                size="compact"
+                label={labels.reviewLabel}
+                onPress={reviewPath}
+              />
+            </Row>
+          </Disclosure>
+
+          {state.status === "failed" && state.error !== undefined ? (
+            <ErrorState
+              title="Could not load plugins"
+              detail={state.error}
+              onRetry={() => void extensions.refresh()}
+            />
+          ) : state.status === "loading" && totalCount === 0 ? (
+            <div className="flex flex-col gap-1">
+              <Loading label="Loading plugins…" />
+              <Skeleton rows={3} />
+            </div>
+          ) : needle !== "" && matchCount === 0 ? (
             <EmptyState
-              title={labels.emptyLabel}
-              text={labels.emptyHint}
-              focusAction={false} // it mounts when the catalog arrives, after the path field has the focus
-              action={
-                first === undefined
-                  ? undefined
-                  : {
-                      label: fill(labels.emptyAction, { id: first.id }),
-                      run: () => void extensions.reviewTarget({ kind: "catalog", id: first.id }),
-                    }
-              }
+              testId="extensions-search-empty"
+              icon="search"
+              title="No plugins match"
+              hint={`Nothing matches “${query}”.`}
+              actionLabel="Clear search"
+              onAction={() => setQuery("")}
             />
-          )}
-          {state.installed.map((extension) => (
-            <ExtensionCard
-              key={extension.id}
-              extensions={extensions}
-              extension={extension}
-              confirming={state.confirming === extension.id}
-              purging={state.purging === extension.id}
-              switching={state.switching === extension.id}
-              busy={state.switching !== undefined}
-              removing={state.removing === extension.id}
-              usage={state.resources === undefined ? null : state.resources[extension.id]}
-              fresh={fresh === extension.id}
-            />
-          ))}
-          {labels.showCatalog && offers.length > 0 && (
+          ) : totalCount === 0 ? (
+            <EmptyState title={labels.emptyLabel} hint={labels.emptyHint} />
+          ) : (
             <>
-              <Heading>{labels.catalogHeading}</Heading>
-              {offers.map((offer) => (
-                <Card key={offer.id}>
-                  <Row>
-                    <span className={`${theme.typography.strong} text-ink`}>{offer.id}</span>
-                    <Chip text={fill(labels.versionLabel, { version: offer.version })} />
-                    <div className="flex-1" />
-                    <Btn
-                      testId={`extension-review-${offer.id}`}
-                      label={labels.catalogReviewLabel}
-                      onClick={() =>
-                        void extensions.reviewTarget({ kind: "catalog", id: offer.id })
-                      }
-                    />
-                  </Row>
-                  <span className="text-subtle break-words">{offer.description}</span>
-                </Card>
-              ))}
+              <PluginGroup heading="Enabled" count={enabled.length} testId="plugins-group-enabled">
+                {enabled.map((extension) => (
+                  <InstalledPluginRow
+                    key={extension.id}
+                    extension={extension}
+                    extensions={extensions}
+                    switching={state.switching === extension.id}
+                    busy={state.switching !== undefined}
+                    removing={state.removing === extension.id}
+                    dialogOpen={state.confirming === extension.id || state.purging === extension.id}
+                    usage={state.resources === undefined ? null : state.resources[extension.id]}
+                    fresh={fresh === extension.id}
+                    onInspect={() => setDetailId(extension.id)}
+                  />
+                ))}
+              </PluginGroup>
+              <PluginGroup
+                heading="Installed, off"
+                count={installedOff.length}
+                testId="plugins-group-installed-off"
+              >
+                {installedOff.map((extension) => (
+                  <InstalledPluginRow
+                    key={extension.id}
+                    extension={extension}
+                    extensions={extensions}
+                    switching={state.switching === extension.id}
+                    busy={state.switching !== undefined}
+                    removing={state.removing === extension.id}
+                    dialogOpen={state.confirming === extension.id || state.purging === extension.id}
+                    usage={state.resources === undefined ? null : state.resources[extension.id]}
+                    fresh={fresh === extension.id}
+                    onInspect={() => setDetailId(extension.id)}
+                  />
+                ))}
+              </PluginGroup>
+              <PluginGroup
+                heading="Available"
+                count={available.length}
+                testId="plugins-group-available"
+              >
+                {available.map((offer) => (
+                  <AvailablePluginRow
+                    key={offer.id}
+                    offer={offer}
+                    extensions={extensions}
+                    onInspect={() => setDetailId(offer.id)}
+                  />
+                ))}
+              </PluginGroup>
             </>
           )}
           {sources !== undefined && <SourcesPanel sources={sources} />}

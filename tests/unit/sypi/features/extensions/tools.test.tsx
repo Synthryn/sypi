@@ -94,10 +94,12 @@ describe("model tools in the profile editor", () => {
     unmount = () => m.view.unmount();
     await m.actions.run(EXTENSIONS_OPEN);
     await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+    await m.settle();
     await m.view.user.keyboard("/ext/reader");
     await m.view.user.press(m.view.getByRole("button", { name: /^Review$/u }));
     await m.settle();
-    await m.view.user.press(m.view.getByRole("button", { name: /^Install$/u }));
+    await m.view.user.press(m.view.getByRole("button", { name: /^Install and enable$/u }));
     await m.settle();
     expect(m.view.queryByRole("button", { name: /^Offer$/u })).not.toBeNull();
     // The runtime offers a package's tools when it is turned on; the panel must follow.

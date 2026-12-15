@@ -17,31 +17,20 @@ describe("onboarding card", () => {
     expect(m.frame()).toContain("TRANSCRIPT");
   });
 
-  it("the card keeps one height on every step and its buttons sit on its bottom row", async () => {
+  it("keeps a full-page wizard layout with the sticky footer on the bottom row on every step", async () => {
     const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
       columns: 100,
-      rows: 50,
+      rows: 40,
     });
-    const spans = new Set<string>();
-    for (let step = 0; step < 10; step += 1) {
+    const footerRows = new Set<number>();
+    for (let step = 0; step < 9; step += 1) {
       const lines = m.frame().split("\n");
-      const used = lines.flatMap((line, row) => (line.trim() === "" ? [] : [row]));
       const button = lines.findIndex((line) => /\b(Next|Finish)\b/u.test(line));
-      const last = used.at(-1) ?? -1;
-      // Below the button row only the button's own outline and the card's bottom edge: no empty
-      // card rows. A row is empty when nothing is drawn between the card's two side edges.
-      const below = lines.slice(button + 1, last).map((line) => line.trim().slice(1, -1).trim());
       expect(button, `step ${step + 1}`).toBeGreaterThan(-1);
-      expect(below.length, `step ${step + 1}`).toBeLessThanOrEqual(1);
-      expect(
-        below.filter((inner) => inner === ""),
-        `step ${step + 1}`,
-      ).toEqual([]);
-      expect(lines[last]?.trim().startsWith("\u2580"), `step ${step + 1}`).toBe(true);
-      spans.add(`${used[0]}-${used.at(-1)}`);
+      footerRows.add(button);
       await m.keys("{ArrowRight}");
     }
-    expect([...spans]).toHaveLength(1);
+    expect([...footerRows]).toHaveLength(1);
   });
 
   it("a starter card is chosen with the pointer and the keys keep working afterwards", async () => {
@@ -73,8 +62,8 @@ describe("onboarding card", () => {
       await toStep(m, 6);
       const rows = m.frame().split("\n");
       const side = (left: string, right: string): void => {
-        const line = rows.find((row) => row.includes(left)) ?? "";
-        expect(line, left).toContain(right);
+        const line = rows.find((row) => row.includes(left) && row.includes(right)) ?? "";
+        expect(line, `${left} / ${right}`).toContain(right);
         expect(line.indexOf(left)).toBeLessThan(line.indexOf(right));
       };
       side("Dark", "Light");
@@ -104,41 +93,49 @@ describe("onboarding card", () => {
     expect(m.frame()).toContain("Key basics");
   });
 
-  it("shows where you are as progress dots, in the markers the settings name", async () => {
-    const m = await mountOnboarding(
-      freshRoot(
-        '[onboarding]\nsteps = "welcome,theme,done"\ndotDone = "X"\ndotCurrent = "O"\ndotTodo = "-"\n',
-      ),
+  it("shows the desktop step rail on wide viewports and Step X of N progress on narrow ones", async () => {
+    const wide = await mountOnboarding(
+      freshRoot('[onboarding]\nsteps = "welcome,theme,done"\n'),
+      undefined,
+      undefined,
+      undefined,
+      { columns: 100, rows: 35 },
     );
-    expect(m.frame()).toContain("O - -");
-    expect(m.frame()).not.toMatch(/Step \d+ of \d+/u);
-    await toStep(m, 1);
-    expect(m.frame()).toContain("X O -");
+    expect(wide.frame()).toContain("1  Welcome");
+    expect(wide.frame()).toContain("2  Theme");
+    expect(wide.frame()).toContain("3  Done");
+    expect(wide.frame()).not.toMatch(/Step \d+ of \d+/u);
+    await toStep(wide, 1);
+    expect(wide.frame()).toContain("Welcome");
+
+    const narrow = await mountOnboarding(
+      freshRoot('[onboarding]\nsteps = "welcome,theme,done"\n'),
+      undefined,
+      undefined,
+      undefined,
+      { columns: 60, rows: 35 },
+    );
+    expect(narrow.frame()).toContain("Step 1 of 3");
+    await toStep(narrow, 1);
+    expect(narrow.frame()).toContain("Step 2 of 3");
   });
 
-  it("the hints are one footnote line and the card is as wide as the setting says", async () => {
-    const wide = await mountOnboarding(
-      freshRoot("[onboarding]\ncardWidth = 90\n"),
-      undefined,
-      undefined,
-      undefined,
-      { columns: 100, rows: 40 },
-    );
+  it("the hints are one footnote line and drop a whole hint on narrow viewports", async () => {
+    const wide = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 110,
+      rows: 40,
+    });
     await toStep(wide, 6);
     expect(wide.frame()).toContain(
       "\u2191\u2193 choose \u00b7 \u2190\u2192 dark or light \u00b7 Esc skip all",
     );
-    const narrow = await mountOnboarding(
-      freshRoot("[onboarding]\ncardWidth = 50\n"),
-      undefined,
-      undefined,
-      undefined,
-      { columns: 100, rows: 40 },
-    );
-    await toStep(narrow, 6);
-    // Esc is the last hint to go.
-    expect(narrow.frame()).toContain("Esc skip all");
-    expect(narrow.frame()).not.toContain("dark or light");
+    const tighter = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 62,
+      rows: 40,
+    });
+    await toStep(tighter, 6);
+    expect(tighter.frame()).toContain("Esc skip all");
+    expect(tighter.frame()).not.toContain("dark or light");
   });
 
   it("a longer button label drops a whole hint instead of cutting one", async () => {
@@ -147,7 +144,7 @@ describe("onboarding card", () => {
       undefined,
       undefined,
       undefined,
-      { columns: 120, rows: 40 },
+      { columns: 86, rows: 40 },
     );
     await toStep(m, 6);
     const footer = m
@@ -225,11 +222,12 @@ describe("onboarding card", () => {
     await toStep(m, 1);
     expect(m.frame()).not.toContain("choose");
     expect(m.frame()).not.toContain("Skip (s)");
-    const row =
+    expect(m.frame()).toContain("Step 2 of 9");
+    const header =
       m
         .frame()
         .split("\n")
-        .find((line) => line.includes("\u25c9")) ?? "";
-    expect(row).toContain("\u2715");
+        .find((line) => line.includes("Starter")) ?? "";
+    expect(header).toContain("\u2715");
   });
 });

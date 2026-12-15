@@ -46,6 +46,8 @@ it("a review that shows a digest still gives Install the first focus", async () 
   unmount = () => m.view.unmount();
   await m.actions.run(EXTENSIONS_OPEN);
   await m.settle();
+  await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+  await m.settle();
   await m.view.user.keyboard("/ext/clock{Enter}");
   await m.settle();
   expect(m.view.frame()).toContain("Review before installing");
@@ -54,7 +56,7 @@ it("a review that shows a digest still gives Install the first focus", async () 
   expect(m.view.frame()).toContain("Installed Clock 1.0.0");
 });
 
-it("review explains the tool list, nested tool and keep-working permissions in a sentence each", async () => {
+it("review explains the tool list, nested tool and keep-working permissions in plain language without raw keys", async () => {
   const powerful: ExtensionDetails = {
     ...CLOCK,
     permissions: {
@@ -70,15 +72,21 @@ it("review explains the tool list, nested tool and keep-working permissions in a
   unmount = () => m.view.unmount();
   await m.actions.run(EXTENSIONS_OPEN);
   await m.settle();
+  await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+  await m.settle();
   await m.view.user.keyboard("/ext/powerful{Enter}");
   await m.settle();
-  expect(m.view.frame()).toContain("tool.catalog: can read");
-  expect(m.view.frame()).toContain("tool.nested: can call");
-  expect(m.view.frame()).toContain("run.continue: can ask to keep");
-  expect(m.view.frame()).toContain("dialog.ask: can ask you a question");
+  const frame = m.view.frame();
+  expect(frame).toContain("List available tools");
+  expect(frame).toContain("Call other tools");
+  expect(frame).toContain("Ask to continue a run");
+  expect(frame).toContain("Ask you questions");
+  for (const raw of ["tool.catalog", "tool.nested", "run.continue", "dialog.ask"]) {
+    expect(frame).not.toContain(raw);
+  }
 });
 
-it("review explains the session read permission", async () => {
+it("review explains the session read permission in plain language without raw keys", async () => {
   const reader: ExtensionDetails = {
     ...CLOCK,
     permissions: { mode: "required", capabilities: ["session.read"] },
@@ -91,8 +99,11 @@ it("review explains the session read permission", async () => {
   unmount = () => m.view.unmount();
   await m.actions.run(EXTENSIONS_OPEN);
   await m.settle();
+  await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+  await m.settle();
   await m.view.user.keyboard("/ext/reader{Enter}");
   await m.settle();
-  expect(m.view.frame()).toContain("session.read");
-  expect(m.view.frame().replace(/\s+/gu, " ")).toMatch(/session\.read: can list this profile/u);
+  const flat = m.view.frame().replace(/\s+/gu, " ");
+  expect(flat).toContain("Read past sessions");
+  expect(flat).not.toContain("session.read");
 });

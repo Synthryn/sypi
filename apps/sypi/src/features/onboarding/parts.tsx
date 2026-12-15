@@ -5,6 +5,8 @@ import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Refocus } from "../../ui/page-focus.ts";
 import { Rounded } from "../../ui/rounded.tsx";
+import { gapY } from "../../ui/space.ts";
+import { wrapRows } from "../page-shell.tsx";
 
 /** A regular button of the flow; pressing it runs `onPress`, then gives the focus back to the key field. */
 export function Btn(props: ButtonProps): ReactElement {
@@ -117,5 +119,70 @@ export function Panel({
       )}
       {children}
     </Rounded>
+  );
+}
+
+const startKey = (starter: string, firstRun: boolean): string =>
+  starter === "none" ? (firstRun ? "Import" : "None") : starter;
+
+/** Starter cards sized to fit the viewport without scrolling. */
+export function StarterCards({
+  starters,
+  choice,
+  firstRun,
+  tight,
+  listRows,
+  contentColumns,
+  onChoose,
+}: {
+  readonly starters: readonly string[];
+  readonly choice: number;
+  readonly firstRun: boolean;
+  readonly tight: boolean;
+  readonly listRows: number;
+  readonly contentColumns: number;
+  readonly onChoose: (at: number) => void;
+}): ReactElement {
+  const text = useEnvironment().config.onboarding.text;
+  const lines = (copy: string | undefined): number =>
+    wrapRows(copy ?? "", contentColumns - 10).length;
+  const starterGap = tight ? 0 : 1;
+  const starterFit =
+    (["full", "summary", "titles"] as const).find((fit) => {
+      const rows = starters.reduce((sum, starter, at) => {
+        const key = startKey(starter, firstRun);
+        const open = fit !== "titles" || at === choice;
+        return (
+          sum +
+          (fit === "titles" ? 1 : 3) +
+          (open ? lines(text[`starter${key}Summary`]) : 0) +
+          (fit === "full" || (open && fit === "titles") ? lines(text[`starter${key}Detail`]) : 0)
+        );
+      }, 0);
+      return rows + starterGap * (starters.length - 1) <= listRows;
+    }) ?? "titles";
+  return (
+    <div className={`flex flex-col ${gapY(starterGap)}`}>
+      {starters.map((starter, at) => {
+        const key = startKey(starter, firstRun);
+        const open = starterFit !== "titles" || at === choice;
+        return (
+          <OptionCard
+            key={starter}
+            testId={`onboarding-starter-${starter}`}
+            chosen={at === choice}
+            dense={starterFit === "titles"}
+            title={text[`starter${key}Label`] ?? ""}
+            chip={{
+              text: text[`starter${key}Risk`] ?? "",
+              tone: RISK_TONE[starter] ?? "neutral",
+            }}
+            description={open ? text[`starter${key}Summary`] : undefined}
+            detail={starterFit === "summary" || !open ? undefined : text[`starter${key}Detail`]}
+            onPress={() => onChoose(at)}
+          />
+        );
+      })}
+    </div>
   );
 }

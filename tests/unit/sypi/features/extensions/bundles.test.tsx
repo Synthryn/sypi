@@ -79,7 +79,7 @@ async function mount(
     await m.view.user.press(m.view.getByText(text));
     await m.settle();
   };
-  await press(/^Bundles$/u);
+  await press(/^Bundles/u);
   return { ...m, press, tap };
 }
 
@@ -108,7 +108,8 @@ describe("extension manager bundles tab", () => {
     await m.press(/^Review 3 plugins$/u);
     const review = m.view.frame();
     for (const name of ["a tools", "b tools", "c tools"]) expect(review).toContain(name);
-    expect(review).toContain("c.use");
+    expect(review).toContain("Use c");
+    expect(review).not.toContain("c.use");
     expect(await ids(from)).toEqual([]);
     await m.press(/^Install 3 plugins$/u);
     expect(await ids(from)).toEqual(["a", "b", "c"]);
@@ -232,9 +233,8 @@ describe("extension manager bundles tab by keyboard", () => {
     await m.actions.run(EXTENSIONS_OPEN);
     await m.settle();
     expect(m.view.frame()).not.toContain("First kit");
-    // Focus starts in the path field and the tab strip follows Review in focus order (it is drawn
-    // above, but whatever restores the focus when the page opens must land on the field first).
-    await m.view.user.keyboard("{Tab}{Tab}{Tab}");
+    // Focus starts in the search field and the tab strip follows it in focus order.
+    await m.view.user.keyboard("{Tab}{Tab}");
     await m.view.user.keyboard("{Enter}");
     await m.settle();
     expect(m.view.frame()).toContain("First kit");
@@ -328,10 +328,10 @@ describe("extension manager bundle review Back", () => {
     unmount = () => m.view.unmount();
     await m.actions.run(EXTENSIONS_OPEN);
     await m.settle();
-    await m.view.user.press(m.view.getByRole("button", { name: /^Bundles$/u }));
+    await m.view.user.press(m.view.getByRole("button", { name: /^Bundles/u }));
     await m.settle();
     // Scrolled so the seventh card shows and the tab strip has gone off the top.
-    await m.view.user.scroll(m.view.getByText(/Kit 4/u), 12);
+    await m.view.user.scroll(m.view.getByText(/Kit 1/u), 24);
     await m.settle();
     expect(m.view.frame()).not.toMatch(/Plugins {2,}Bundles/u);
     await m.view.user.press(m.view.getByText(/Kit 6/u));

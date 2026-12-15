@@ -24,29 +24,31 @@ async function open(size?: { columns: number; rows: number }, settings = {}) {
   return mounted;
 }
 
-it("Escape closes the Extensions page while its path field has the focus", async () => {
+it("Escape closes the Extensions page while its search field has the focus", async () => {
   const m = await open();
-  expect(m.view.frame()).toContain("Plugin folder path");
+  expect(m.view.frame()).toContain("Search 0 plugins");
   await m.view.user.keyboard("{Escape}");
   await m.settle();
-  expect(m.view.frame()).not.toContain("Plugin folder path");
+  expect(m.view.frame()).not.toContain("Search 0 plugins");
 });
 
-it("Escape closes the page after text was typed in the path field", async () => {
+it("Escape closes the page after text was typed in the search field", async () => {
   const m = await open();
-  await m.view.user.keyboard("/ext/a{Escape}");
+  await m.view.user.keyboard("clock{Escape}");
   await m.settle();
-  expect(m.view.frame()).not.toContain("Plugin folder path");
+  expect(m.view.frame()).not.toContain("Search 0 plugins");
 });
 
 it("the palette shortcut opens the palette over the Extensions page from its path field", async () => {
   const m = await open();
+  await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+  await m.settle();
   await m.view.user.keyboard("/ext/a{Control>}k{/Control}");
   await m.settle();
   expect(m.view.frame()).toContain("Command palette");
 });
 
-it("reopening the Extensions page focuses the path field again, with the tab strip showing", async () => {
+it("reopening the Extensions page focuses the search field again, with the tab strip showing", async () => {
   mounted = await mountShell([
     paletteFeature,
     extensionsFeature({
@@ -65,21 +67,25 @@ it("reopening the Extensions page focuses the path field again, with the tab str
   await m.actions.run(EXTENSIONS_OPEN);
   await m.settle();
   expect(m.view.frame()).toContain("Bundles");
-  await m.view.user.keyboard("/ext/b");
+  await m.view.user.keyboard("alpha");
   await m.settle();
-  expect(m.view.frame()).toContain("/ext/b");
+  expect(m.view.frame()).toContain("alpha");
 });
 
 it("cuts the path placeholder with an ellipsis where the field is narrower than the words", async () => {
   const m = await open({ columns: 36, rows: 60 });
+  await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+  await m.settle();
   const frame = m.view.frame();
   expect(frame).not.toContain("Plugin folder path");
-  expect(frame).toMatch(/Plugin folder \S*\u2026/u);
+  expect(frame).toMatch(/Plugin folder\S*\u2026|Plugin fol\S*\u2026/u);
 });
 
 it("the path field grows to the configured number of rows", async () => {
   const rows = async (fieldMaxLines: number) => {
     const m = await open(undefined, { extensions: { fieldMaxLines } });
+    await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+    await m.settle();
     await m.view.user.keyboard("a".repeat(300));
     await m.settle();
     return m.view

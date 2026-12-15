@@ -300,7 +300,7 @@ export function BundleActions({ bundles }: { readonly bundles: Bundles }): React
         busy={state.busy}
       />
     );
-  if (state.chosen.length === 0) return null;
+  if (state.chosen.length === 0 && state.custom.length === 0) return null;
   return (
     <Row>
       <Button

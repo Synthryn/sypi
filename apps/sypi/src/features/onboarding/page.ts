@@ -55,56 +55,45 @@ export interface OnboardingPage {
   /** The tools offered to the agent, switched under "Customize" on the permissions step. */
   readonly tools: ToolSwitches;
   open(): void;
+  /** Jump to a completed step (0..current step) from the desktop step rail. */
+  goTo(index: number): void;
   /** Keep this step's choice and go on; the starter step makes its profile first and stays if that fails. */
   next(): Promise<void>;
   back(): void;
   /** Leave this step's choice undone (a previewed theme goes back) and go on. */
   skipStep(): void;
   skipAll(): void;
-  /** Move up or down the theme's column, previewing each theme live. */
+  /** Moves up or down the theme's column, previewing each theme live. */
   moveTheme(delta: number): void;
-  /**
-   * Move to the other column's theme on the same row (clamped), previewing it; false when there is
-   * no column that way, so the arrow goes to the step instead.
-   */
+  /** Moves to the other theme column on the same row, or returns false at the edge. */
   crossTheme(direction: 1 | -1): boolean;
-  /** Preview this theme live (a click on its card). */
+  /** Preview this theme live. */
   selectTheme(id: string): void;
-  /** The themes on offer: the dark column, then the light one. */
+  /** The themes on offer: dark column, then light column. */
   themeColumns(): readonly [readonly ThemeChoice[], readonly ThemeChoice[]];
-  /** The key basics groups, keys read from the live keymap; groups with no known action are left out. */
+  /** Key basics groups read from the live keymap. */
   keyGroups(): readonly KeyGroup[];
-  /** What the runtime lists changed (it finished attaching): the bundles step reads it again. */
+  /** Reload bundles after the runtime attaches. */
   reloadBundles(): void;
   /** Run the step's button action; its refusal becomes the notice. */
   act(action: string): Promise<void>;
-  /** The starters on offer, the blank choice first. */
+  /** The starters on offer, blank choice first. */
   starters(): readonly string[];
   moveStarter(delta: number): void;
-  /** Choose the starter at this index of `starters()` (a click on its card). */
   chooseStarter(at: number): void;
-  /** Move the highlight through the import tree. */
   moveFound(delta: number): void;
-  /** Pick the item at `at` (or the highlighted row), or everything a folder or the first row holds. */
   togglePick(at?: number): void;
-  /** Open or close the folder at `at` (or the highlighted one); false when that row is no folder. */
   openRow(at?: number): boolean;
-  /** Right opens or enters a folder, Left closes it or goes up; false when there was nothing to do. */
   sideRow(direction: 1 | -1): boolean;
-  /** Show the next page of a long folder; `at` is its "load more" row. */
   loadMore(at: number): void;
-  /** Show or hide the exact rules on the permissions step. */
   toggleDetails(): void;
-  /** The permissions step's rows: the presets, "Customize", then the tools while customizing. */
   permRows(): readonly PermRow[];
   movePerm(delta: number): void;
-  /** Space or a click on row `at` (or the highlighted one): use that preset, open "Customize", switch that tool. */
   choosePerm(at?: number): Promise<void>;
   previewImport(): Promise<void>;
   confirmImport(): Promise<void>;
   cancelImport(): void;
   confirmStarter(): Promise<void>;
-  /** All the public model catalogs on, or all off when every one already is. */
   toggleCatalogs(): void;
 }
 
@@ -133,13 +122,17 @@ export function createOnboardingPage(deps: {
   });
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
   let inFlight = 0;
+  /** Incremented on every open/close so queued advances from a prior run cannot advance a reopened wizard. */
+  let generation = 0;
   /** Marks the page busy while `work` is out; calls overlap only through typed-ahead Nexts. */
   const track = async <T>(work: Promise<T>): Promise<T> => {
+    const gen = generation;
     if (inFlight++ === 0) patch({ busy: true });
     try {
       return await work;
     } finally {
-      if (--inFlight === 0) patch({ busy: false });
+      inFlight = Math.max(0, inFlight - 1);
+      if (inFlight === 0 && gen === generation) patch({ busy: false });
     }
   };
   /** `work`, unless a call is already out: a second press of the same button sends nothing. */
@@ -174,9 +167,13 @@ export function createOnboardingPage(deps: {
   const close = (keepTheme: boolean): void => {
     const { original } = state.get();
     const chosen = app.get().themeId;
+    generation += 1;
+    inFlight = 0;
+    queued = Promise.resolve();
     // A skipped preview goes back first, so the page never closes onto a theme that was not kept.
     if (!keepTheme && chosen !== original) showTheme(original);
-    patch({ open: false, notice: undefined });
+    bundles.clear();
+    patch({ open: false, step: 0, notice: undefined, flow: START_FLOW, busy: false });
     // Each save rewrites the settings file and reloads every layer (tens of milliseconds); held
     // back a turn, the page closes on the next frame instead of after them.
     setTimeout(() => {
@@ -223,7 +220,7 @@ export function createOnboardingPage(deps: {
         notice: fill(text, { done: outcome.done.length, total: outcome.total }),
       };
     }
-    if (before.chosen.length === 0) return { stay: false };
+    if (before.chosen.length === 0 && before.custom.length === 0) return { stay: false };
     await bundles.reviewChosen();
     return { stay: bundles.state.get().review !== undefined };
   };
@@ -242,11 +239,13 @@ export function createOnboardingPage(deps: {
   };
 
   const advance = async (): Promise<void> => {
+    const gen = generation;
     const s = state.get();
     if (!s.open) return;
     const id = s.steps[s.step];
     if (id === "bundles") {
       const settled = await track(bundlesNext());
+      if (gen !== generation || !state.get().open) return;
       if (settled.stay) return;
       bundles.clear();
       go(s.step + 1);
@@ -254,6 +253,7 @@ export function createOnboardingPage(deps: {
       return;
     }
     const started = id === "starter" ? await track(flow.start()) : { ok: true };
+    if (gen !== generation || !state.get().open) return;
     if (!started.ok) return;
     go(s.step + 1);
     if ("notice" in started) patch({ notice: started.notice });
@@ -278,6 +278,9 @@ export function createOnboardingPage(deps: {
     },
     open() {
       const steps = deps.config().onboarding.steps;
+      generation += 1;
+      inFlight = 0;
+      queued = Promise.resolve();
       patch({
         open: steps.length > 0,
         step: 0,
@@ -286,13 +289,23 @@ export function createOnboardingPage(deps: {
         notice: undefined,
         firstRun: !deps.config().onboarding.done,
         flow: START_FLOW,
+        busy: false,
       });
       bundles.clear();
       if (steps[0] === "import") void flow.scan();
+      if (steps[0] === "bundles") void bundles.load();
       app.set((now) => {
         const { signedIn: _signedIn, modelChosen: _modelChosen, ...rest } = now;
         return rest;
       });
+    },
+    goTo(index) {
+      const s = state.get();
+      if (!s.open || index < 0 || index > s.step || index >= s.steps.length) return;
+      if (s.steps[s.step] === "bundles" && bundles.state.get().review !== undefined)
+        bundles.cancelReview();
+      if (s.steps[s.step] === "import" && s.flow.preview !== undefined) flow.cancelImport();
+      go(index);
     },
     next() {
       // Typed-ahead Nexts go one after another: each starts from the step the one before reached.

@@ -64,7 +64,7 @@ export interface Extensions {
   readonly reviewTarget: (target: ExtensionTarget) => Promise<void>;
   readonly reviewUpdate: (id: string) => Promise<void>;
   readonly cancelReview: () => void;
-  readonly install: () => Promise<void>;
+  readonly install: (options?: { readonly enable?: boolean }) => Promise<void>;
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
   /** Starts a stopped extension again; its reason stays until it runs. */
   readonly restart: (id: string) => Promise<void>;
@@ -218,17 +218,18 @@ export function createExtensions(
       else if (extension !== undefined) patch({ error: config().noSourceLabel });
     },
     cancelReview: () => patch({ review: undefined }),
-    async install() {
+    async install(options) {
       const { review } = state.get();
       if (review === undefined) return;
-      const { name, version } = review.details;
-      const text =
-        review.installedVersion === undefined ? ops().installedNotice : ops().updatedNotice;
+      const { id, name, version } = review.details;
+      const isFresh = review.installedVersion === undefined;
+      const enable = options?.enable ?? true;
+      const text = isFresh ? ops().installedNotice : ops().updatedNotice;
       const reviewed = state.get().path;
       // What was typed while the install ran is the next package's path, not this one's.
       const emptied = (): Partial<ExtensionsState> =>
         state.get().path === reviewed ? { path: "" } : {};
-      unconfirmed = { id: review.details.id, version, path: reviewed };
+      unconfirmed = { id, version, path: reviewed };
       let replied = false;
       await change(source.install(review.token), () => {
         replied = true;
@@ -238,6 +239,14 @@ export function createExtensions(
           notice: text.replace("{name}", name).replace("{version}", version),
         };
       });
+      if (replied && isFresh && !enable) {
+        const installed = state.get().installed.find((item) => item.id === id);
+        if (installed !== undefined && installed.enabled) {
+          await change(source.setEnabled(id, false), () => ({
+            notice: text.replace("{name}", name).replace("{version}", version),
+          }));
+        }
+      }
       // A reply a newer profile revision replaced says nothing; the list read, now or later, does.
       // A package there at the reviewed version was installed, so its path is done with too.
       if (replied || state.get().error !== undefined) unconfirmed = undefined;

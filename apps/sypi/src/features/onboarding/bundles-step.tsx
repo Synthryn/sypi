@@ -1,14 +1,17 @@
 import type { ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
 import {
-  BundleGrid,
   BundleOutcomeNote,
   BundleReviewBody,
   BundleReviewButtons,
 } from "../extensions/bundle-views.tsx";
+import { BundleWorkspace } from "../extensions/bundle-preview.tsx";
 import type { OnboardingPage } from "./page.ts";
 
-/** The bundles step: large cards to tap, then one review of every plugin they would install. */
+/**
+ * The bundles step: preset bundles + custom selection on the left, live plain-language
+ * "What they may do" capability preview on the right, then one combined review before install.
+ */
 export function BundlesStep({
   page,
   available,
@@ -16,9 +19,9 @@ export function BundlesStep({
   focus,
 }: {
   readonly page: OnboardingPage;
-  /** Columns the cards may use. */
+  /** Columns the workspace may use. */
   readonly available: number;
-  /** A short screen: one row per card. */
+  /** A short screen: compact rows. */
   readonly compact: boolean;
   /** The keys reach the grid, so it draws its cursor; a focused button takes the cue instead. */
   readonly focus: boolean;
@@ -35,7 +38,13 @@ export function BundlesStep({
   return (
     <>
       {outcome !== undefined && <BundleOutcomeNote outcome={outcome} />}
-      <BundleGrid bundles={bundles} available={available} focus={focus} compact={compact} keyed />
+      <BundleWorkspace
+        bundles={bundles}
+        available={available}
+        focus={focus}
+        compact={compact}
+        keyed
+      />
     </>
   );
 }

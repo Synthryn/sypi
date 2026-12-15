@@ -83,6 +83,11 @@ const behindSheet = async (m: Mounted): Promise<string> => {
   return frame;
 };
 const typePath = async (m: Mounted, path: string) => {
+  const toggle = m.view.queryByRole("button", { name: /^Install from path…$/u });
+  if (toggle !== null && m.view.queryByRole("button", { name: /^Review$/u }) === null) {
+    await m.view.user.press(toggle);
+    await m.settle();
+  }
   await m.view.user.keyboard(path);
   await m.settle();
 };
@@ -100,18 +105,18 @@ describe("extension manager", () => {
     const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
     expect(frame).toContain("Review before installing");
     for (const text of [
-      "network.fetch",
-      "files.read",
+      "Use the network",
+      "Read workspace files",
       "Runs node dist/main.js with full access to your account",
       "/time",
       "clock-now",
       "12:34 tick",
       "Show the time",
       "dist/main.js",
-    ]) {
+    ])
       expect(frame).toContain(text);
-    }
-    // Reviewing installed nothing: no segment yet.
+    expect(frame).not.toContain("network.fetch");
+    expect(frame).not.toContain("files.read");
     expect(frame).not.toContain("Clock v1.0.0 enabled");
   });
 
@@ -185,12 +190,10 @@ describe("extension manager", () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    await press(m, /^Install$/u);
+    await press(m, /^Install and enable$/u);
     expect(await behindSheet(m)).toContain("12:34 tick");
-    // Its command is the package command's one palette entry, not a second one from here.
     expect(m.actions.list().filter((a) => a.id.startsWith("extension.clock."))).toEqual([]);
-
-    await press(m, /^Remove$/u);
+    await press(m, /^Uninstall$/u);
     expect(m.view.frame()).toContain("Remove Clock for good?");
     await press(m, /Yes, remove/u);
     expect(await behindSheet(m)).not.toContain("12:34 tick");
@@ -211,7 +214,7 @@ describe("extension manager", () => {
     const m = await mount(gated);
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    await press(m, /^Install$/u);
+    await press(m, /^Install and enable$/u);
     await press(m, /^Disable$/u);
     expect(m.view.frame()).toContain("Working…");
     await press(m, /^Working…$/u);
@@ -226,7 +229,7 @@ describe("extension manager", () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    await press(m, /^Install$/u);
+    await press(m, /^Install and enable$/u);
     await press(m, /^Disable$/u);
     expect(await behindSheet(m)).not.toContain("12:34 tick");
     await press(m, /^Enable$/u);
@@ -239,16 +242,17 @@ describe("extension manager", () => {
         { id: "clock", version: "1.0.0", description: "Shows the time" },
       ]),
     );
-    await press(m, /^Show details$/u);
     await press(m, /^Install$/u);
+    await press(m, /^Install and enable$/u);
     expect(m.view.frame()).toContain("v1.0.0");
+    await m.view.user.press(m.view.getByText(/Shows the time/u));
+    await m.settle();
     await press(m, /^Update$/u);
     expect(m.view.frame()).toContain("Review before installing");
     expect(m.view.frame()).toContain("v1.0.0 -> v1.0.0");
   });
 
   it("leads the Plugins tab of Settings", async () => {
-    // The catalog cards (standard Card empty state, hint footer) are taller than the default 24 rows.
     const m = await mountFeature(
       extensionsFeature({ source: source() }),
       ["settings.section.plugins"],
@@ -257,12 +261,13 @@ describe("extension manager", () => {
     unmount = () => m.view.unmount();
     await m.settle();
     expect(m.view.frame()).toContain("Shows the weather");
-    expect(m.view.frame()).toContain("No plugins installed.");
+    expect(m.view.frame()).toContain("Available (2)");
   });
 
   it("follows its settings", async () => {
     const m = await mount(source(), { extensions: { showCatalog: false, reviewLabel: "Inspect" } });
     expect(m.view.frame()).not.toContain("Shows the weather");
+    await press(m, /^Install from path…$/u);
     expect(m.view.frame()).toContain("Inspect");
     m.config.set(configWith({ extensions: { title: "Add-ons", showCatalog: true } }));
     await m.settle();
@@ -280,23 +285,18 @@ describe("extension manager", () => {
 
   it("review says where the archive is read from, its digest and what else would be downloaded", async () => {
     const reviewed: ExtensionDetails = { ...CLOCK, trust: "Full user access, unsigned" };
+    const fetch = {
+      from: "/checkout/.cache/catalog/sypi-clock-1.0.0.tgz",
+      sha256: "sha256:abc",
+      pinned: "sha256:abc",
+      downloads: ["node 22 from nodejs.org"],
+    };
     const withFetch = {
       ...inMemoryExtensions({}),
       review: (target: ExtensionTarget) =>
         Promise.resolve({
           ok: true as const,
-          review: {
-            token: "t",
-            target,
-            details: reviewed,
-            installedVersion: undefined,
-            fetch: {
-              from: "/checkout/.cache/catalog/sypi-clock-1.0.0.tgz",
-              sha256: "sha256:abc",
-              pinned: "sha256:abc",
-              downloads: ["node 22 from nodejs.org"],
-            },
-          },
+          review: { token: "t", target, details: reviewed, installedVersion: undefined, fetch },
         }),
     };
     const m = await mount(withFetch, { extensions: { sourceLabel: "Fetched from" } });
@@ -306,14 +306,13 @@ describe("extension manager", () => {
     for (const text of [
       "Full user access, unsigned",
       "Fetched from",
-      "/checkout/.cache/catalog/sypi-clock-1.0.0.tgz",
+      fetch.from,
       "digest sha256:abc",
       "matches the catalog's pinned digest",
       "Would also download",
       "node 22 from nodejs.org",
-    ]) {
+    ])
       expect(frame).toContain(text);
-    }
   });
 
   it("an installed extension with no known source says how to update it", async () => {
@@ -322,6 +321,8 @@ describe("extension manager", () => {
       ...inMemoryExtensions({}),
       list: () => Promise.resolve({ ok: true, installed: [orphan], offers: [] }),
     });
+    await m.view.user.press(m.view.getByText(/Shows the time/u));
+    await m.settle();
     await press(m, /^Update$/u);
     expect(m.view.frame()).toContain("Type the path of the new version");
   });
@@ -350,11 +351,9 @@ describe("extension manager", () => {
     await m.view.user.keyboard("{Tab}{Enter}");
     await m.settle();
     expect(m.view.frame()).toContain("Review before installing");
-    // The sheet takes the focus: Install is the first stop.
     await m.view.user.keyboard("{Enter}");
     await m.settle();
     expect(m.view.frame()).toContain("Installed Clock 1.0.0");
-    // Focus came back to Review; Shift+Tab goes to the path field.
     await m.view.user.keyboard("{Shift>}{Tab}{/Shift}");
     await typePath(m, "/ext/clock2");
     await m.view.user.keyboard("{Tab}{Enter}");
@@ -389,7 +388,7 @@ describe("extension manager", () => {
     const m = await mount(stale);
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    await press(m, /^Install$/u);
+    await press(m, /^Install and enable$/u);
     expect(m.view.frame()).toContain("Profile refreshed");
     expect(m.view.frame()).not.toContain("superseded");
     expect(m.view.frame()).not.toContain("readback");

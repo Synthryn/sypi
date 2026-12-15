@@ -65,10 +65,11 @@ it("a stopped extension keeps its reason and offers Restart until it runs again"
     await m.view.user.press(m.view.getByRole("button", { name }));
     await m.settle();
   };
+  await press(/^Install from path…$/u);
   await m.view.user.keyboard("/ext/clock");
   await m.settle();
   await press(/^Review$/u);
-  await press(/^Install$/u);
+  await press(/^Install and enable$/u);
   await press(/^Restart$/u);
   expect(m.view.frame()).toContain("stopped 4 times within a minute");
   expect(m.view.frame()).toContain("could not start");
