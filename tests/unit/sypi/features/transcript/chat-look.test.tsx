@@ -60,16 +60,16 @@ const apply = async (m: Mounted, values: Values) => {
 };
 
 describe("chat settings are in the registry", () => {
-  it("lists each one under Chat, Composer or Header with a default that parses", () => {
+  it("lists each one under Chat, Tool cards, Composer or Layout with a default that parses", () => {
     for (const id of Object.keys(chatConfig((d) => d.default))) {
       const definition = SETTINGS.get(`chat.${id}`);
-      // Tool-card options moved to their own settings tab.
-      expect(["Chat", "Tool cards"], id).toContain(definition?.ui.tab);
+      expect(definition?.ui.tab, id).toBe(id.startsWith("tool") ? "Tool cards" : "Chat");
       expect(definition?.parse(definition.default)).toEqual({ value: definition?.default });
     }
     for (const id of ["composer.border", "ui.hints"]) {
       expect(SETTINGS.get(id)?.ui.tab, id).toBe("Composer");
     }
+    // The mock keeps the composer page to its look; the copy lives under Text & labels.
     for (const id of ["labels.composerPlaceholder", "ui.hintText"]) {
       expect(SETTINGS.get(id)?.ui.tab, id).toBe("Interface text");
     }

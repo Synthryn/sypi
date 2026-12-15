@@ -77,8 +77,8 @@ describe("data-testid", () => {
     cleanups.push(() => m.view.unmount());
     await m.open();
     const first = await frameIds(m.settle);
-    expect(first).toContain("settings-tab-hotkeys");
-    for (const tab of ["Hotkeys", "Appearance", "Interface"]) {
+    expect(first).toContain("settings-tab-keys");
+    for (const tab of ["Keys", "Theme", "Interface"]) {
       await m.view.user.press(m.view.getByRole("button", { name: tab }));
       await m.settle();
       const ids = await frameIds(m.settle);
