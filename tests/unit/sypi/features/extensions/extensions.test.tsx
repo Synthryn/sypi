@@ -244,9 +244,9 @@ describe("extension manager", () => {
     );
     await press(m, /^Install$/u);
     await press(m, /^Install and enable$/u);
-    expect(m.view.frame()).toContain("v1.0.0");
     await m.view.user.press(m.view.getByText(/Shows the time/u));
     await m.settle();
+    expect(m.view.frame()).toContain("v1.0.0");
     await press(m, /^Update$/u);
     expect(m.view.frame()).toContain("Review before installing");
     expect(m.view.frame()).toContain("v1.0.0 -> v1.0.0");
@@ -261,7 +261,7 @@ describe("extension manager", () => {
     unmount = () => m.view.unmount();
     await m.settle();
     expect(m.view.frame()).toContain("Shows the weather");
-    expect(m.view.frame()).toContain("Available (2)");
+    expect(m.view.frame()).toContain("Available 2");
   });
 
   it("follows its settings", async () => {

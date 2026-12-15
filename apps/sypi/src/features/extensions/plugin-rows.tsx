@@ -2,7 +2,6 @@ import { useContext, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import type { ExtensionOffer, InstalledExtension } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../../text/template.ts";
 import { Badge, Button, Card, List, ListItem, Reveal, gap, gapY } from "../../ui/index.ts";
 import type { CapabilityLabels } from "../../config/domains/extension-capabilities.ts";
 import { describeCapabilities } from "./capabilities.ts";
@@ -49,7 +48,7 @@ export function PluginGroup({
   if (count === 0) return null;
   return (
     <div data-testid={testId} className={`flex flex-col ${gapY(0)}`}>
-      <span className={`${theme.typography.strong} text-ink`}>{`${heading} (${count})`}</span>
+      <span className={`${theme.typography.strong} text-ink`}>{`${heading} ${count}`}</span>
       <Card compact>
         <List label={heading}>{children}</List>
       </Card>
@@ -100,7 +99,7 @@ export function InstalledPluginRow({
           <ListItem
             testId={`plugin-inspect-${extension.id}`}
             title={extension.name}
-            sub={`${fill(labels.versionLabel, { version: extension.version })} · ${extension.description}`}
+            sub={extension.description}
             onPress={onInspect}
           />
         </div>
@@ -201,7 +200,7 @@ export function AvailablePluginRow({
         <ListItem
           testId={`plugin-inspect-${offer.id}`}
           title={offer.id}
-          sub={`${fill(labels.versionLabel, { version: offer.version })} · ${offer.description}`}
+          sub={offer.description}
           onPress={onInspect}
         />
       </div>

@@ -93,26 +93,26 @@ describe("3-state plugins manager, review, detail, and uninstall dialogs", () =>
 
     const m = await mount(base);
     const frame = m.view.frame();
-    expect(frame).toContain("Enabled (1)");
-    expect(frame).toContain("Installed, off (1)");
-    expect(frame).toContain("Available (1)");
+    expect(frame).toContain("Enabled 1");
+    expect(frame).toContain("Installed, off 1");
+    expect(frame).toContain("Available 1");
     expect(frame).toContain("Search 3 plugins");
 
     // Live search filters across all 3 state groups by description/capability/id.
     await m.view.user.keyboard("Forecasts");
     await m.settle();
     const filtered = m.view.frame();
-    expect(filtered).toContain("Installed, off (1)");
-    expect(filtered).not.toContain("Enabled (1)");
-    expect(filtered).not.toContain("Available (1)");
+    expect(filtered).toContain("Installed, off 1");
+    expect(filtered).not.toContain("Enabled 1");
+    expect(filtered).not.toContain("Available 1");
 
     // Zero matches show unified EmptyState with Clear search.
     await m.view.user.keyboard("zzz-nomatch");
     await m.settle();
     expect(m.view.frame()).toContain("No plugins match");
     await m.press(/^Clear search$/u);
-    expect(m.view.frame()).toContain("Enabled (1)");
-    expect(m.view.frame()).toContain("Available (1)");
+    expect(m.view.frame()).toContain("Enabled 1");
+    expect(m.view.frame()).toContain("Available 1");
   });
 
   it("install review uses plain-language capabilities with full disclosures and offers Install (off) vs Install and enable", async () => {
@@ -162,8 +162,8 @@ describe("3-state plugins manager, review, detail, and uninstall dialogs", () =>
     await m.view.user.keyboard("{Shift>}{Tab}{/Shift}{Enter}");
     await m.settle();
     const afterInstallOff = m.view.frame();
-    expect(afterInstallOff).toContain("Installed, off (1)");
-    expect(afterInstallOff).not.toContain("Enabled (1)");
+    expect(afterInstallOff).toContain("Installed, off 1");
+    expect(afterInstallOff).not.toContain("Enabled 1");
 
     // Clicking the plugin row opens PluginDetailDialog; Enable turns it on live.
     await m.view.user.press(m.view.getByText(/Delegate subtasks to child agents/u));
@@ -177,7 +177,7 @@ describe("3-state plugins manager, review, detail, and uninstall dialogs", () =>
     await m.settle();
     await m.view.user.keyboard("{Escape}");
     await m.settle();
-    expect(m.view.frame()).toContain("Enabled (1)");
+    expect(m.view.frame()).toContain("Enabled 1");
   });
 
   it("uninstall opens unified ConfirmDialog supporting standard removal and data purge disclosure", async () => {
