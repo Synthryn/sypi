@@ -34,6 +34,12 @@ const headerShowSettings = boolSetting({
   description: "Show the settings icon button at the right of the header.",
   ui: ui("Show settings button"),
 });
+const headerShowGear = boolSetting({
+  id: "header.showGear",
+  default: true,
+  description: "Show a gear icon button at the far right edge of the header, after Commands.",
+  ui: ui("Show gear button"),
+});
 const headerSettingsLabel = textSetting({
   id: "header.settingsLabel",
   default: "Settings",
@@ -48,6 +54,7 @@ export const HEADER_SETTINGS: readonly SettingDefinition[] = [
   headerShowTitle,
   headerShowMark,
   headerShowSettings,
+  headerShowGear,
   headerSettingsLabel,
   ...RESPONSIVE_SETTINGS,
 ];
@@ -58,6 +65,7 @@ export interface HeaderConfig {
   readonly showTitle: boolean;
   readonly showMark: boolean;
   readonly showSettings: boolean;
+  readonly showGear: boolean;
   readonly settingsLabel: string;
 }
 
@@ -68,6 +76,7 @@ export function headerConfig(get: <T>(definition: SettingDefinition<T>) => T): H
     showTitle: get(headerShowTitle),
     showMark: get(headerShowMark),
     showSettings: get(headerShowSettings),
+    showGear: get(headerShowGear),
     settingsLabel: get(headerSettingsLabel),
   };
 }

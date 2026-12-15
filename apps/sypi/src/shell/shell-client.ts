@@ -1,4 +1,5 @@
 import { useRef, useSyncExternalStore } from "react";
+import type { LibrarySession } from "../runtime/control.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { ClientState, ClientStore } from "../state/client-store.ts";
 
@@ -15,6 +16,20 @@ function notify(): void {
   version += 1;
   for (const listener of listeners) listener();
 }
+
+const recents = new WeakMap<AppStore, () => Promise<readonly LibrarySession[]>>();
+
+/** Where the session list reads saved sessions from; the runtime's library, when it has one. */
+export function setRecentLoader(
+  app: AppStore,
+  load: (() => Promise<readonly LibrarySession[]>) | undefined,
+): void {
+  if (load === undefined) recents.delete(app);
+  else recents.set(app, load);
+  notify();
+}
+
+export const getRecentLoader = (app: AppStore) => recents.get(app);
 
 export function bindShellClient(app: AppStore, client: ClientStore): () => void {
   clients.set(app, client);

@@ -361,6 +361,8 @@ export interface LibrarySession {
   readonly sequence: string;
   /** Metadata revision the runtime checks an update against. */
   readonly revision: string;
+  /** When the session last changed (epoch ms), if the runtime knows; the sidebar shows its age. */
+  readonly updatedAt?: number;
 }
 
 export interface LibraryChange {

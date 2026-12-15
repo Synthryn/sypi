@@ -291,6 +291,17 @@ export function Header({
             )}
           </Pressable>
         ))}
+      {config.header.showGear && !narrow && (
+        <IconButton
+          icon="settings"
+          variant="quiet"
+          size={size}
+          tabStop={false}
+          label="Open settings"
+          testId="header-gear"
+          onPress={() => void actions.run("settings.open")}
+        />
+      )}
     </div>
   );
 }

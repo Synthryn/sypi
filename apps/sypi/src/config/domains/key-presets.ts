@@ -80,6 +80,11 @@ const TEXT = textTable(
       "Insert mode label",
       "Status line text while the vim preset is in insert mode; empty hides it.",
     ],
+    modeOther: [
+      "edit",
+      "Other presets label",
+      "Status line text under the default, emacs and lean presets, which have no modes; empty hides it.",
+    ],
   },
 );
 

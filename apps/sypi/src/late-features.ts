@@ -40,6 +40,7 @@ import { homeFeature } from "./features/home/index.tsx";
 import { recapFeature } from "./features/session-commands/recap.ts";
 import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
+import { setRecentLoader } from "./shell/shell-client.ts";
 import { forkFeature } from "./features/fork/index.tsx";
 import { projectsFeature } from "./features/projects/index.tsx";
 import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
@@ -299,6 +300,14 @@ export function lateFeatures(deps: {
     libraryFeature({ control }),
     sessionSlashFeature({ control, settings, models: session.models }),
     forkFeature({ control }),
+    {
+      id: "session-list-source",
+      install: ({ app }) => {
+        const library = control.library;
+        setRecentLoader(app, library === undefined ? undefined : () => library.list());
+        return () => setRecentLoader(app, undefined);
+      },
+    },
     lazyHandoff({ control }),
     lazyAddresses({ control }),
     addressKindsFeature({ control, extensions: session.extensions }),

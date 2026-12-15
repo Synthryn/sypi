@@ -162,6 +162,22 @@ describe("the header", () => {
     }
   });
 
+  it("ends with a gear after Commands, only while its setting is on, and never on a phone", async () => {
+    const t = await mount();
+    const phone = await mountWith({}, { columns: 40, model: "private-fixture-model" });
+    try {
+      const gear = () => t.view.queryByRole("button", { name: "Open settings" });
+      expect(gear()).not.toBeNull();
+      expect(phone.view.queryByRole("button", { name: "Open settings" })).toBeNull();
+      t.configStore.set((current) => withHeader(current, { showGear: false }));
+      await t.settle();
+      expect(gear()).toBeNull();
+    } finally {
+      await t.view.unmount();
+      await phone.view.unmount();
+    }
+  });
+
   it("is three rows tall, or one when the header size is compact", async () => {
     const regular = await mount();
     const compact = await mountWith({ ui: { headerSize: "compact" } });

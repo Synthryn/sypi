@@ -26,7 +26,7 @@ import {
 } from "../ui/index.ts";
 import { workspaceParts } from "./workspace-parts.ts";
 import { CheckpointsGroup } from "./sidebar-checkpoints.tsx";
-import { useClientSlice, useShellClient } from "./shell-client.ts";
+import { getRecentLoader, useClientSlice, useShellClient } from "./shell-client.ts";
 
 export interface SidebarSessionItem {
   readonly id: string;
@@ -85,7 +85,7 @@ function isUserSessionId(id: string): boolean {
 export function SessionSidebar({
   app,
   client: explicitClient,
-  loadRecent,
+  loadRecent: explicitLoad,
   onClose,
   hasPanels = false,
   now,
@@ -99,6 +99,7 @@ export function SessionSidebar({
   const runtime = useStore(app, (state) => state.runtime);
   const liveSessions = useClientSlice(client, (state) => state.entities.sessions, undefined);
   const activeId = useClientSlice(client, (state) => state.activeSessionId, undefined);
+  const loadRecent = explicitLoad ?? getRecentLoader(app);
   const [recent, setRecent] = useState<readonly SidebarSessionItem[]>([]);
   const [actionsFor, setActionsFor] = useState<string | undefined>(undefined);
   const more = useMoreBelow();
@@ -117,6 +118,7 @@ export function SessionSidebar({
             .map((item) => ({
               id: item.id,
               title: item.title === null || item.title.trim() === "" ? item.id : item.title,
+              ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }),
             })),
         );
       } catch {

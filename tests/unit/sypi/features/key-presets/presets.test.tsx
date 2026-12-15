@@ -200,18 +200,22 @@ describe("mode indicator", () => {
     }
   });
 
-  it("an empty label hides it, and other presets show nothing", async () => {
+  it("an empty label hides it; other presets show the plain edit label, never a vim mode", async () => {
     const hidden = await bar({ keys: { preset: "vim", modeInsert: "" } });
     const emacs = await bar({ keys: { preset: "emacs" } });
+    const quiet = await bar({ keys: { preset: "emacs", modeOther: "" } });
     try {
       expect(hidden.view.frame()).not.toContain("INSERT");
+      expect(emacs.view.frame()).toContain("edit");
       expect(emacs.view.frame()).not.toContain("INSERT");
       await emacs.actions.run("vim.normal");
       await emacs.settle();
       expect(emacs.view.frame()).not.toContain("NORMAL");
+      expect(quiet.view.frame()).not.toContain("edit");
     } finally {
       await hidden.view.unmount();
       await emacs.view.unmount();
+      await quiet.view.unmount();
     }
   });
 });

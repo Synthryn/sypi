@@ -16,6 +16,7 @@ import { inMemoryMemory } from "./memory.ts";
 import { inMemoryMcp } from "./mcp.ts";
 import { inMemoryExtensions } from "./extensions.ts";
 import { inMemorySkills } from "./skill-settings.ts";
+import type { LibraryControl, LibrarySession } from "./control.ts";
 import { fixtureModels } from "./models-memory.ts";
 import { fixtureProfileAdmin } from "./profile-admin.ts";
 import { noPluginViews, type PluginViews, type ViewDelivery } from "./plugin-views.ts";
@@ -25,6 +26,34 @@ const staticViews = (deliveries: readonly ViewDelivery[]): PluginViews => ({
   ...noPluginViews,
   deliveries: () => deliveries,
 });
+
+const HOUR = 3_600_000;
+const FIXTURE_SESSIONS: readonly (readonly [string, number])[] = [
+  ["Refactor session store", 0.2],
+  ["Fix flaky auth test", 2],
+  ["Draft release notes", 27],
+  ["Profile cold start", 72],
+  ["Migrate config domains", 24 * 10],
+];
+
+/** A few saved sessions with ages, so the session list has something to show. */
+function fixtureLibrary(): LibraryControl {
+  const sessions = (): readonly LibrarySession[] =>
+    FIXTURE_SESSIONS.map(([title, hours], index) => ({
+      id: `fixture-saved-${index}`,
+      title,
+      pinned: false,
+      archived: false,
+      profileId: null,
+      sequence: String(FIXTURE_SESSIONS.length - index),
+      revision: "1",
+      updatedAt: Date.now() - hours * HOUR,
+    }));
+  return {
+    list: () => Promise.resolve(sessions()),
+    update: (session) => Promise.resolve({ ok: true, session }),
+  };
+}
 
 /** No provider and no runtime process: a script plays its turn and feeds the same adapter the real runtime does. */
 export function fixtureSession(
@@ -73,6 +102,18 @@ export function fixtureSession(
     sessionId: attached.snapshot.get().projection.identity.sessionId,
     detach: () => Promise.resolve({ ok: false, reason: "the fixture has no runtime to leave" }),
     control: {
+      // Stand-ins so the shell shows a context share and a populated session list.
+      context: () =>
+        Promise.resolve({
+          phase: "ready" as const,
+          ratio: 0.18,
+          reason: "fixture",
+          requestId: "fixture",
+          summary: undefined,
+          replaced: undefined,
+          input: { value: 36_000, certainty: "known" as const, source: "fixture" },
+        }),
+      library: fixtureLibrary(),
       ...(goal === undefined ? {} : { goal: fixtureGoal(goal) }),
       send: () =>
         Promise.resolve({
