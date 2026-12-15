@@ -179,7 +179,11 @@ export function Sidebar({
             const hits = counts?.[name];
             const selected = name === tab;
             return (
-              <div key={name} ref={selected ? activeRef : undefined} className="flex flex-col">
+              <div
+                key={name}
+                {...(selected && activeRef ? { ref: activeRef } : {})}
+                className="flex flex-col"
+              >
                 <ListItem
                   testId={`settings-tab-${slug(name)}`}
                   title={name}
