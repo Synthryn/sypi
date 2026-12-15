@@ -1,3 +1,4 @@
+import { ConfirmDialog } from "../confirm-dialog.tsx";
 import { useEffect, type ReactElement } from "react";
 import type { GrantRecord } from "../../runtime/grants.ts";
 import { useStore } from "../../state/store.ts";
@@ -7,7 +8,6 @@ import {
   Badge,
   Button,
   Card,
-  ConfirmDialog,
   EmptyState,
   ErrorState,
   Loading,

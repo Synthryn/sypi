@@ -3,7 +3,8 @@ import type { DirectHandle } from "sytui";
 import type { ExtensionOffer, InstalledExtension } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
-import { Button, ConfirmDialog, Notice, Reveal, gap, gapY } from "../../ui/index.ts";
+import { Button, Notice, Reveal, gap, gapY } from "../../ui/index.ts";
+import { ConfirmDialog } from "../confirm-dialog.tsx";
 import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
 import { CapabilityList } from "./capability-list.tsx";
 import type { Extensions, PeekedPermissions } from "./model.ts";
@@ -248,7 +249,7 @@ export function PluginDetailDialog({
 }
 
 /**
- * Uninstall confirmation dialog built on the unified `ConfirmDialog`, supporting both
+ * Uninstall confirmation dialog built on `ConfirmDialog`, supporting both
  * standard removal and removal with stored package data (`DataDisclosure`).
  */
 export function UninstallConfirmDialog({

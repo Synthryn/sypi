@@ -4,7 +4,8 @@ import type { LibraryConfig } from "../../config/domains/library.ts";
 import type { LibrarySession } from "../../runtime/control.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, ConfirmDialog, IconButton } from "../../ui/index.ts";
+import { Button, IconButton } from "../../ui/index.ts";
+import { ConfirmDialog } from "../confirm-dialog.tsx";
 import type { Library, LibraryState } from "./types.ts";
 
 interface Parts {

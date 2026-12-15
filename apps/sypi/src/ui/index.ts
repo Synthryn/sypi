@@ -60,16 +60,7 @@ export {
   type PageProps,
   type SectionProps,
 } from "./card.tsx";
-export {
-  ConfirmDialog,
-  DialogBody,
-  Floating,
-  Sheet,
-  type ConfirmDialogProps,
-  type DialogBodyProps,
-  type FloatingProps,
-  type SheetProps,
-} from "./dialog.tsx";
+export { Floating, Sheet, type FloatingProps, type SheetProps } from "./dialog.tsx";
 export {
   Checkbox,
   FieldFrame,

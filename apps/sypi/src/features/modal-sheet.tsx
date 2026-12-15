@@ -52,6 +52,7 @@ export function ModalSheet({
   footer,
   scrollRef,
   closeTestId,
+  testId,
   onKeyDown,
   fit = false,
   children,
@@ -69,6 +70,8 @@ export function ModalSheet({
   readonly scrollRef?: Ref<DirectHandle>;
   /** Test id of the close icon when another sheet may be open beneath (default `modal-close`). */
   readonly closeTestId?: string;
+  /** Test id of the dialog itself (default `modal-<label>`). */
+  readonly testId?: string;
   /** Keys pressed anywhere in the modal, e.g. to page the content while a button has focus. */
   readonly onKeyDown?: (event: {
     readonly key: string;
@@ -150,7 +153,7 @@ export function ModalSheet({
       <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
         <Dialog
           aria-label={label}
-          data-testid={`modal-${testIdKey(label)}`}
+          data-testid={testId ?? `modal-${testIdKey(label)}`}
           className={`flex flex-col ${fullscreen ? `w-modal-full h-full ${minimal ? "border border-border" : ""}` : `max-h-full ${standard ?? ""}`}`}
           {...(fullscreen
             ? {}

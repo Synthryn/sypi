@@ -1,8 +1,5 @@
 import type { ReactElement, ReactNode, RefObject } from "react";
 import {
-  Dialog,
-  Modal,
-  ModalOverlay,
   Popover,
   Sheet as SytuiSheet,
   useRenderContext,
@@ -10,119 +7,8 @@ import {
   type SheetSide,
 } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
-import { Button } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
-import { SheetFrame } from "./sheet.tsx";
-import { gap, gapY, px, py } from "./space.ts";
-import { testIdKey } from "./test-id.ts";
-import { isDangerTone, type Tone } from "./tone.ts";
-
-export interface DialogBodyProps {
-  readonly actions?: ReactNode;
-  readonly scroll?: boolean;
-  readonly className?: string;
-  readonly children: ReactNode;
-}
-
-/** Padded body for dialogs with an optional pinned action row at the bottom. */
-export function DialogBody({
-  actions,
-  scroll = false,
-  className = "",
-  children,
-}: DialogBodyProps): ReactElement {
-  const outer = scroll ? `flex flex-col flex-1 min-h-0 ${gapY(1)}` : `flex flex-col ${gapY(1)}`;
-  const inner = scroll
-    ? `flex flex-col flex-1 min-h-0 overflow-y-auto ${gapY(1)}`
-    : `flex flex-col ${gapY(1)}`;
-  return (
-    <div className={`${outer} ${className}`}>
-      <div className={inner}>{children}</div>
-      {actions === undefined ? null : (
-        <div className={`flex flex-row flex-wrap items-center justify-end shrink-0 ${gap(1)}`}>
-          {actions}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export interface ConfirmDialogProps {
-  readonly isOpen?: boolean;
-  readonly title: string;
-  readonly message: ReactNode;
-  readonly confirm?: string;
-  readonly cancel?: string;
-  readonly tone?: Extract<Tone, "accent" | "danger" | "error">;
-  /** Fixed dialog width in terminal columns (default 56, clamped to viewport). */
-  readonly width?: number;
-  readonly onConfirm: () => void;
-  readonly onClose: () => void;
-  readonly testId?: string;
-}
-
-/**
- * Standardized centered fixed-size confirmation dialog over a `bg-scrim` backdrop with `bg-overlay`
- * surface, Cancel + Confirm/Destructive buttons, and Esc dismissal.
- */
-export function ConfirmDialog({
-  isOpen = true,
-  title,
-  message,
-  confirm = "Confirm",
-  cancel = "Cancel",
-  tone = "accent",
-  width = 56,
-  onConfirm,
-  onClose,
-  testId,
-}: ConfirmDialogProps): ReactElement | null {
-  const { columns } = useRenderContext().viewport;
-  const { theme } = useEnvironment();
-  if (!isOpen) return null;
-
-  const confirmVariant = isDangerTone(tone) ? "destructive" : "primary";
-  const clampedWidth = Math.max(24, Math.min(width, columns - 4));
-
-  return (
-    <ModalOverlay
-      isOpen
-      isDismissable
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-      className={() =>
-        "w-full h-full flex flex-col items-center justify-center bg-scrim px-2 py-row-1"
-      }
-    >
-      <Modal className={() => "max-h-full"}>
-        <Dialog
-          role="alertdialog"
-          aria-label={title}
-          data-testid={testId ?? `confirm-${testIdKey(title)}`}
-          className={() => "flex flex-col max-h-full"}
-          style={{ width: `${clampedWidth}ch` }}
-        >
-          <SheetFrame
-            title={title}
-            fill="bg-overlay"
-            onClose={onClose}
-            footer={
-              <>
-                <Button label={cancel} variant="secondary" onPress={onClose} />
-                <Button label={confirm} variant={confirmVariant} onPress={onConfirm} autoFocus />
-              </>
-            }
-          >
-            <DialogBody>
-              <div className={`${theme.typography.body} text-subtle`}>{message}</div>
-            </DialogBody>
-          </SheetFrame>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
-  );
-}
+import { px, py } from "./space.ts";
 
 export interface SheetProps {
   readonly isOpen?: boolean;

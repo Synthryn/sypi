@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   ApproveCard,
   Banner,
-  ConfirmDialog,
   EmptyState,
   ErrorState,
   Notice,
   ToolCardFrame,
 } from "../../../../apps/sypi/src/ui/index.ts";
+import { ConfirmDialog } from "../../../../apps/sypi/src/features/confirm-dialog.tsx";
 import { mountKit } from "./testing.tsx";
 
 describe("ConfirmDialog", () => {

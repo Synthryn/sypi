@@ -1,3 +1,4 @@
+import { ConfirmDialog } from "../confirm-dialog.tsx";
 import { useEffect, useState, type ReactElement } from "react";
 import type { McpConfig } from "../../config/domains/mcp.ts";
 import type { McpServerView } from "../../runtime/mcp.ts";
@@ -8,7 +9,6 @@ import {
   Badge,
   Button,
   Card,
-  ConfirmDialog,
   EmptyState,
   ErrorState,
   Loading,

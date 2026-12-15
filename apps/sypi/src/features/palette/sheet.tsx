@@ -19,7 +19,7 @@ import { SearchField } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
 import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
-import { FilterChips, type FilterChipItem } from "./filter-chips.tsx";
+import { chipRows, FilterChips, type FilterChipItem } from "./filter-chips.tsx";
 import { rank } from "./scopes.ts";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
@@ -120,6 +120,9 @@ function grouped(
  * footnote. Enter runs the first entry; arrows move; Esc, the close icon or the scrim close it.
  * A list longer than `maxResults` ends in a "Load more" row that adds the next page.
  */
+/** Caption in front of the scope chips: the hint text up to its `{scopes}` slot. */
+const leadOf = (hints: string): string => hints.split("{scopes}")[0]?.trim() ?? "";
+
 export function PaletteSheet({
   title,
   placeholder,
@@ -193,12 +196,10 @@ export function PaletteSheet({
       ? undefined
       : scopeChips?.find((chip) => chip.label.toLowerCase() === activeScopeWord)?.id;
   const bodyRows = paletteBodyRows(rows);
-  const scopeChars =
-    scopeChips === undefined ? 0 : scopeChips.reduce((sum, chip) => sum + chip.label.length + 3, 0);
   const innerCols = Math.max(16, (fullscreen ? columns : Math.min(width, columns - 2)) - 4);
   const scopeRows =
     scopeChips !== undefined && scopeChips.length > 0
-      ? Math.max(1, Math.ceil(scopeChars / innerCols))
+      ? chipRows(scopeChips, innerCols, leadOf(hints)).length
       : hints === ""
         ? 0
         : 1;
@@ -331,12 +332,12 @@ export function PaletteSheet({
               />
             )}
           >
-            {groups.map((group) =>
+            {groups.map((group, at) =>
               group.title === "" ? (
                 group.results.map(row)
               ) : (
                 <ListBoxSection key={group.title} id={group.title}>
-                  <Header className={`px-2 pt-1 ${theme.typography.footnote}`}>
+                  <Header className={`px-2 ${at === 0 ? "" : "pt-1"} ${theme.typography.footnote}`}>
                     {group.title}
                   </Header>
                   {group.results.map(row)}
@@ -366,6 +367,8 @@ export function PaletteSheet({
             ariaLabel="Filter by scope"
             testId="palette-scopes"
             items={scopeChips}
+            width={innerCols}
+            lead={leadOf(hints)}
             activeId={activeScopeId}
             onSelect={(id) => {
               const target = scopeChips.find((chip) => chip.id === id);

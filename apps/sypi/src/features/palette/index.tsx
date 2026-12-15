@@ -291,6 +291,7 @@ function Palette({
       placeholder={config.palette.placeholder}
       maxResults={config.palette.maxResults}
       emptyLabel={config.palette.emptyLabel}
+      hints={config.palette.hints}
       scopeChips={scopeChips}
       width={config.palette.width}
       onClose={() => open.set(false)}
