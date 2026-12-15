@@ -86,7 +86,7 @@ export function App({
     [theme, windowed, actions, graphics],
   );
   return (
-    <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
+    <ThemeProvider theme={themeVariables(theme, { cell: !graphics })} mode={theme.scheme}>
       <SlotsProvider value={slotRegistry}>
         <UiModeProvider value={config.ui.mode}>
           <EnvironmentProvider value={environment}>
