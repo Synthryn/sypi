@@ -16,8 +16,7 @@ describe("goal through the goal package", () => {
     expect(await surface.goal?.state()).toBeUndefined();
     expect(await surface.goal?.start("x")).toEqual({
       ok: false,
-      missing: true,
-      reason: expect.stringContaining("no memory package"),
+      reason: expect.stringContaining("no installed package fills"),
     });
   });
 
@@ -157,7 +156,8 @@ describe("memory through the memory package", () => {
     const surface = await open(fakeRuntime({}));
     expect(await surface.memory.list()).toEqual({
       ok: false,
-      reason: expect.stringContaining("no installed package fills"),
+      missing: true,
+      reason: expect.stringContaining("no memory package"),
     });
   });
 
