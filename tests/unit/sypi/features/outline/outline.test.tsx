@@ -121,10 +121,15 @@ describe("outline", () => {
     await settle();
     await actions.run(OUTLINE_OPEN);
     await settle();
-    const frame = view.frame();
-    expect(frame).toMatch(/9\. plan it[^]*Plan[^]*Tests/u);
-    expect(frame).not.toContain("not a heading");
-    expect(frame).not.toContain("Tests ###");
+    // The card is narrower than the transcript, so read only what sits inside its edges.
+    const card = view
+      .frame()
+      .split("\n")
+      .flatMap((line) => /▐(.*)▌/u.exec(line)?.[1] ?? [])
+      .join("\n");
+    expect(card).toMatch(/9\. plan it[^]*Plan[^]*Tests/u);
+    expect(card).not.toContain("not a heading");
+    expect(card).not.toContain("Tests ###");
     await view.user.keyboard("{ArrowUp}{Enter}");
     await settle();
     expect(view.frame()).not.toContain("9. plan it");
