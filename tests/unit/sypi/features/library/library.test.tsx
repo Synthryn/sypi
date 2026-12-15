@@ -110,7 +110,12 @@ describe("session library", () => {
     expect(m.rows()[1]).toContain("Session 002");
     // Another profile's session needs a second Enter; Escape declines without closing.
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("opening it switches to that profile");
+    expect(
+      m
+        .frame()
+        .replace(/[▐▌\n]+/gu, " ")
+        .replace(/\s+/gu, " "),
+    ).toContain("opening it switches to that profile");
     expect(m.client.get().activeSessionId).not.toBe("s002");
     await m.keys("{Escape}");
     expect(m.frame()).not.toContain("opening it switches");

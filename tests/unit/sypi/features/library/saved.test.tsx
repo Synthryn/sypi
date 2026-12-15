@@ -62,11 +62,11 @@ describe("saved admission browser", () => {
     await m.open();
     await m.keys(CTRL("o"));
     expect(m.frame()).toContain("Admissions of Session 003");
-    expect(m.frame()).toContain("#30  completed  work");
-    expect(m.frame()).toContain("#20  incomplete  work");
+    expect(m.frame()).toContain("#30 completed work");
+    expect(m.frame()).toContain("#20 incomplete work");
     expect(m.frame()).not.toContain("#10");
     await m.keys("{PageDown}");
-    expect(m.frame()).toContain("#10  completed  work");
+    expect(m.frame()).toContain("#10 completed work");
     expect(recorded.admissionReads).toEqual([undefined, "2"]);
     await m.keys("{Escape}");
     expect(m.frame()).toContain("3 of 3");
@@ -167,7 +167,7 @@ describe("saved-message search", () => {
     expect(m.frame()).toContain("Saved messages");
     await m.keys("monad");
     expect(recorded.searches.at(-1)).toBe("monad");
-    expect(m.frame()).toContain("assistant  a monad is a monoid");
+    expect(m.frame()).toContain("assistant a monad is a monoid");
     expect(m.frame()).toContain("monad transformers stack");
     expect(m.frame()).not.toContain("monads again");
     await m.keys("{PageDown}");

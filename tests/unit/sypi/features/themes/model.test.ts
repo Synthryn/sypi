@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { contrast, parseHex } from "../../../../../apps/sypi/src/theme/color.ts";
-import { resolveTheme } from "../../../../../apps/sypi/src/theme/derive.ts";
+import { CELL_COLOR_ROLES, resolveTheme } from "../../../../../apps/sypi/src/theme/derive.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { COLOR_ROLES } from "../../../../../apps/sypi/src/theme/tokens.ts";
 import {
@@ -107,9 +107,11 @@ describe("contrast of a token", () => {
 });
 
 describe("the token groups", () => {
-  it("cover every colour role, so nothing in a theme is out of reach", () => {
+  it("cover every authored colour role, so nothing in a theme is out of reach", () => {
+    // Cell roles are always blended from the others against the canvas; no theme authors them.
+    const derived = new Set<string>(CELL_COLOR_ROLES);
     const reachable = new Set(FLAT.map((entry) => entry.role));
-    expect(COLOR_ROLES.filter((role) => !reachable.has(role))).toEqual([]);
+    expect(COLOR_ROLES.filter((role) => !derived.has(role) && !reachable.has(role))).toEqual([]);
     expect(GROUPS.map((g) => g.id)).toEqual([
       "surface",
       "text",

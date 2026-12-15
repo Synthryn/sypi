@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "../ui/button.tsx";
@@ -97,8 +97,10 @@ export function PageShell(props: PageShellProps): ReactElement {
   const editing = props.field !== undefined;
   // The page replaced the composer: the field takes its focus, again after a mode switch.
   useEffect(() => field.current?.focus(), [editing]);
+  // Stable, so memoized rows that read it are not redrawn with every render of the page.
+  const refocus = useCallback(() => field.current?.focus(), []);
   return (
-    <Refocus.Provider value={() => field.current?.focus()}>
+    <Refocus.Provider value={refocus}>
       <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
         <div className={`flex flex-row items-center ${px(page)} ${gap}`}>
           <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>

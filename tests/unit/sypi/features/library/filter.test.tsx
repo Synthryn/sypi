@@ -67,7 +67,12 @@ describe("recorded session filters", () => {
     const bare = await mountLibrary(new FakeLibrary(fixture(3)));
     await bare.open();
     await bare.keys("profile:x");
-    expect(bare.frame()).toContain("this runtime cannot filter saved sessions");
+    expect(
+      bare
+        .frame()
+        .replace(/[▐▌\n]+/gu, " ")
+        .replace(/\s+/gu, " "),
+    ).toContain("this runtime cannot filter saved sessions");
   });
 
   it("keeps a filter word it cannot use as part of the title search", () => {

@@ -21,8 +21,8 @@ import {
 import type { Panel, PanelContext, PanelKey } from "./types.ts";
 
 const KEYMAP = "actions.keymap";
-/** Rows around the list besides the header: top bar, search, panel title, notice, hints, footer. */
-const CHROME_ROWS = 11;
+/** Rows around the list besides the header: top bar, search, panel title, notice, hints, buttons, status line. */
+const CHROME_ROWS = 15;
 
 interface State {
   readonly cursor: number;

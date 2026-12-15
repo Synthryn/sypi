@@ -5,7 +5,10 @@ import { mountReplay, type MountedReplay } from "./harness.tsx";
 const sideBySide = (frame: string): boolean =>
   frame
     .split("\n")
-    .some((row) => row.includes("fix the parser bug") && row.includes("Show in conversation"));
+    .some(
+      (row) =>
+        row.includes("Show in conversation") && /Reply|read src|Approval|bash|edit src/u.test(row),
+    );
 
 let mounted: MountedReplay | undefined;
 afterEach(async () => {

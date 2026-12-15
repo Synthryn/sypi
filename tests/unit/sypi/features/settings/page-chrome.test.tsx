@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
+import {
+  categorizeTabs,
+  hitCounts,
+  tabsOf,
+} from "../../../../../apps/sypi/src/features/settings/model.ts";
+import { mountSettings } from "./harness.tsx";
+
+const save = /^Save \(\d+\)$/u;
+
+describe("settings sidebar categories", () => {
+  it("places every tab in exactly one category and sends unknown tabs to Behaviour", () => {
+    const allTabs = tabsOf(SETTINGS.definitions);
+    const grouped = categorizeTabs(allTabs).flatMap((group) => group.tabs);
+    expect(grouped).toEqual(allTabs);
+    expect(new Set(grouped).size).toBe(allTabs.length);
+
+    const withUnknown = categorizeTabs([...allTabs, "Experimental Future Tab"]);
+    const behaviour = withUnknown.find((group) => group.category === "Behaviour");
+    expect(behaviour?.tabs).toContain("Experimental Future Tab");
+  });
+
+  it("shows the category headings and every tab in a tall window", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 45, still: true });
+    await m.open();
+    const frame = m.frame();
+    expect(frame).toContain("Appearance");
+    expect(frame).toContain("Behaviour");
+    for (const group of categorizeTabs(tabsOf(SETTINGS.definitions)))
+      expect(frame).toContain(group.category);
+  });
+});
+
+describe("settings toolbar and search", () => {
+  it("offers Revert and Save (N) only while changes are staged, and Save writes them", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 40, still: true });
+    await m.open("palette.sessions");
+    expect(m.view.queryByRole("button", { name: save })).toBeNull();
+    expect(m.view.queryByRole("button", { name: "Revert" })).toBeNull();
+
+    await m.keys("{Enter}");
+    expect(m.view.queryByRole("button", { name: "Save (1)" })).not.toBeNull();
+    expect(m.view.queryByRole("button", { name: "Revert" })).not.toBeNull();
+    expect(m.read("global")).toBe("");
+
+    await m.keys("{ArrowUp}{ArrowRight}");
+    await m.view.user.press(m.view.getByRole("button", { name: "Save (2)" }));
+    await m.settle();
+
+    expect(m.view.queryByRole("button", { name: save })).toBeNull();
+    expect(m.read("global")).toContain("sessions = false");
+    expect(m.read("global")).toContain("maxResults = 51");
+  });
+
+  it("counts search hits per tab and offers Clear search when nothing matches", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 45, still: true });
+    await m.open();
+    await m.keys("heartbeat");
+    const counts = Object.entries(hitCounts(SETTINGS.definitions, "heartbeat")).filter(
+      ([, count]) => count > 0,
+    );
+    expect(counts.length).toBeGreaterThan(0);
+    for (const [tab, count] of counts)
+      expect(m.frame()).toMatch(new RegExp(`${tab}[^\\n│]*\\b${count}\\b`, "u"));
+
+    await m.keys("{Backspace}".repeat(9));
+    await m.keys("zzznomatch999");
+    expect(m.frame()).toContain("No setting matches");
+    await m.view.user.press(m.view.getByRole("button", { name: "Clear search" }));
+    await m.settle();
+    expect(m.frame()).not.toContain("No setting matches");
+  });
+});
+
+describe("settings Escape flow", () => {
+  it.each(["full", "minimal"] as const)(
+    "closes at once when clean and asks before discarding staged changes in %s mode",
+    async (mode) => {
+      const m = await mountSettings({ global: `[ui]\nmode = "${mode}"\n` }, [], {
+        columns: 110,
+        rows: 36,
+        still: true,
+      });
+
+      // Clean: Escape in the search field closes the page.
+      await m.open();
+      await m.keys("heartbeat");
+      expect(m.frame()).toContain("Tool heartbeat");
+      await m.keys("{Escape}");
+      expect(m.frame()).toContain("TRANSCRIPT");
+
+      // Dirty: the first Escape asks; Keep editing retains the change; the second Escape discards.
+      await m.open("palette.sessions");
+      await m.keys("{Enter}");
+      await m.keys("{Escape}");
+      expect(m.frame()).toContain("to discard them");
+      expect(m.frame()).not.toContain("TRANSCRIPT");
+      await m.view.user.press(m.view.getByRole("button", { name: "Keep editing" }));
+      await m.settle();
+      expect(m.view.queryByRole("button", { name: "Save (1)" })).not.toBeNull();
+
+      await m.keys("{Escape}");
+      await m.keys("{Escape}");
+      expect(m.frame()).toContain("TRANSCRIPT");
+      expect(m.config.get().palette.sessions).toBe(true);
+    },
+  );
+});

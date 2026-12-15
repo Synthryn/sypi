@@ -55,7 +55,7 @@ describe("editing tokens", () => {
     const { draft, theme } = studio.state.get();
     expect(draft).toMatchObject({ extends: "synthryn", edits: {}, fresh: true });
     expect(draft?.id).toBe("synthryn-dark-custom");
-    expect(theme?.colors.canvas).toBe("#1a1a1f");
+    expect(theme?.colors.canvas).toBe("#131316");
   });
 
   it("applies a typed colour at once, keeps the typed text and ignores half-typed ones", () => {
@@ -76,14 +76,16 @@ describe("editing tokens", () => {
   });
 
   it("a derived token follows an edited one until it is edited itself", () => {
-    const { studio } = setup();
+    // Synthryn authors its selection; a palette theme derives it from the accent.
+    const { studio } = setup({}, "nord");
     studio.open();
     const before = studio.state.get().theme?.colors.selected;
+    const accent = studio.state.get().theme?.colors.accent;
     studio.select(row("accent"));
     studio.typeHex("#00aaff");
     expect(studio.state.get().theme?.colors.selected).not.toBe(before);
     studio.reset();
-    expect(studio.state.get().theme?.colors.accent).toBe("#f16a46");
+    expect(studio.state.get().theme?.colors.accent).toBe(accent);
     expect(studio.state.get().theme?.colors.selected).toBe(before);
   });
 
@@ -132,7 +134,7 @@ describe("editing tokens", () => {
     const dark = studio.state.get().theme;
     expect(dark?.scheme).toBe("dark");
     expect(dark?.colors.accent).toBe("#2a9d8f");
-    expect(dark?.colors.canvas).not.toBe("#1a1a1f");
+    expect(dark?.colors.canvas).not.toBe("#131316");
     studio.flipScheme();
     const light = studio.state.get().theme;
     expect(light?.scheme).toBe("light");

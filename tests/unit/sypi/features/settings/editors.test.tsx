@@ -20,10 +20,6 @@ const rest = async (m: Mounted): Promise<void> => {
 
 type Mounted = Awaited<ReturnType<typeof mountEditors>>;
 
-/** The line of the frame holding `text`, or `""`. */
-const lineWith = (frame: string, text: string): string =>
-  frame.split("\n").find((line) => line.includes(text)) ?? "";
-
 /** The colours the probe segment reports the shell draws its text in. */
 function colours(frame: string): { ink: string; subtle: string } {
   const match = /ink=(#\w+) subtle=(#\w+)/u.exec(frame);
@@ -39,7 +35,11 @@ const keymapRow = (m: Mounted, id: string): number =>
 describe("status line editor", () => {
   it("moving a segment to the other group and saving redraws the status line", async () => {
     const m = await mountEditors({}, 52);
-    const bar = () => lineWith(m.frame(), "project");
+    const bar = () =>
+      m
+        .frame()
+        .split("\n")
+        .findLast((line) => line.includes("Default")) ?? "";
     expect(bar().indexOf("Default")).toBeLessThan(bar().indexOf("project"));
     await m.open();
     await m.keys(ALT("s"));
@@ -65,9 +65,10 @@ describe("status line editor", () => {
     const preview = m
       .frame()
       .split("\n")
-      .filter((line) => line.includes("/work/proj"));
+      .filter((line) => line.includes("/work/project") && line.includes("Default"));
     // the preview line follows the staged layout, the live bar still the saved one; the phone
     // preview has no room for the workspace at 45 columns, so it is not among these lines
+    // (the sidebar's project row shows the workspace but not the profile)
     expect(preview.map((line) => line.indexOf("Default") > line.indexOf("/work/proj"))).toEqual([
       true,
       false,

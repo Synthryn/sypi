@@ -69,22 +69,26 @@ describe("settings page scrolling", () => {
   });
 
   it("leaves the list where the user scrolled it when a resize reflows the selected row", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 30, still: true });
-    const first = firstTab[0];
+    const m = await mountSettings({}, [], { columns: 120, rows: 24, still: true });
+    // The longest tab, so cards sit below the selected one and the first can scroll out of view.
+    const tab = [...new Set(SETTINGS.definitions.map((d) => d.ui.tab))]
+      .map((name) => SETTINGS.definitions.filter((d) => d.ui.tab === name))
+      .reduce((most, defs) => (defs.length > most.length ? defs : most), firstTab);
+    const first = tab[0];
     await m.open(first?.id);
     const label = new RegExp(`\u276F ${first?.ui.label ?? "?"}\\s`, "u");
     expect(m.frame()).toMatch(label);
     // Past the selected row's whole card: on a rewrap the feed puts the first card in view at its top.
     // The card holds the run of the tab's settings in the selected one's group.
-    const run = firstTab.findIndex((d) => d.ui.group !== first?.ui.group);
-    const end = firstTab[run - 1]?.ui.label ?? "?";
+    const run = tab.findIndex((d) => d.ui.group !== first?.ui.group);
+    const end = tab[run - 1]?.ui.label ?? "?";
     for (let at = 0; at < 40 && m.frame().includes(end); at += 1) await wheel(m, 1);
     // Then its bottom border and the gap below it.
     await wheel(m, 3);
     expect(m.frame()).not.toContain("\u276F");
     // Wider rows, then the narrow layout that drops the sidebar: neither is a request to see the selection.
     for (const columns of [100, 45]) {
-      await m.view.user.resize(columns, 30);
+      await m.view.user.resize(columns, 24);
       await m.settle();
       await m.settle();
       expect(m.frame()).not.toMatch(label);

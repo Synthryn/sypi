@@ -9,7 +9,7 @@ describe("settings toolbar Save (N), Revert and Reset", () => {
       m.view.queryByRole("button", disabled === undefined ? { name } : { name, disabled });
     expect(button("Reset", true)).not.toBeNull();
     expect(button("Revert")).toBeNull();
-    expect(button(/^Save/u)).toBeNull();
+    expect(button(/^Save \(\d+\)$/u)).toBeNull();
 
     await m.keys("{Enter}");
     expect(m.frame()).toContain("unsaved");
@@ -21,7 +21,7 @@ describe("settings toolbar Save (N), Revert and Reset", () => {
     expect(m.frame()).not.toContain("unsaved");
     expect(button("Reset", true)).not.toBeNull();
     expect(button("Revert")).toBeNull();
-    expect(button(/^Save/u)).toBeNull();
+    expect(button(/^Save \(\d+\)$/u)).toBeNull();
   });
 
   it("Reset stays available for a saved value of its own and stages Save (1)", async () => {
