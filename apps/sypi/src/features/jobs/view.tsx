@@ -9,6 +9,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { Theme } from "../../theme/tokens.ts";
 import {
   Badge,
+  Button,
   Card,
   EmptyState,
   IconButton,
@@ -16,7 +17,6 @@ import {
   Loading,
   Notice,
   Output,
-  SectionHeader,
   StatusDot,
   type Tone,
 } from "../../ui/index.ts";
@@ -128,13 +128,22 @@ function JobBadge({ job }: { readonly job: JobEntity }): ReactElement {
 function CancelButton({
   job,
   jobs,
+  words = false,
 }: {
   readonly job: JobEntity;
   readonly jobs: Jobs;
+  /** Draw the label as words (the tray row) rather than a stop icon (the viewer header). */
+  readonly words?: boolean;
 }): ReactElement | null {
   const { config } = useEnvironment();
   if (!isRunning(job)) return null;
-  return (
+  return words ? (
+    <Button
+      variant="quiet"
+      label={config.jobs.cancelLabel}
+      onPress={() => void jobs.cancel(job.id)}
+    />
+  ) : (
     <IconButton
       icon="stop"
       variant="quiet"
@@ -144,11 +153,10 @@ function CancelButton({
   );
 }
 
-/** The session's background jobs: state, command, running time, exit badge and the newest output; a click opens one. */
+/** The session's background jobs: state, command and running time; a running one has Cancel and its newest output, a finished one its exit badge. A click opens one. */
 export function JobTray({ client, jobs }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const settings = config.jobs;
-  const ascii = config.appearance.ascii;
   const all = useStore(client, selectJobs, shallowEqualArray);
   const now = useNow(all.some(isRunning), settings.tickMs);
   const failure = useStore(jobs.ui, (state) => state.failure);
@@ -157,39 +165,37 @@ export function JobTray({ client, jobs }: Props): ReactElement | null {
   const rows = shown.slice(0, settings.maxRows);
   const hidden = shown.length - rows.length;
   const { gap } = theme.spacing[config.density];
-  const sep = ascii ? " - " : " \u00b7 ";
   return (
     <div className={`flex flex-col px-2 ${gap} ${theme.typography.chrome}`}>
-      <SectionHeader title={settings.title} />
       {failure !== undefined && <Notice tone="danger">{failure}</Notice>}
       {rows.map((job) => {
         const state = stateOf(job);
         const preview = settings.showTail ? lastLines(job.tail, settings.tailLines) : [];
-        const elapsed = formatElapsed(elapsedOf(job, now));
         return (
           <div key={job.id} className="flex flex-col">
-            <div className={`flex flex-row items-center ${gap}`}>
-              <div className="flex flex-col flex-1 min-w-0">
-                <ListRow
-                  title={job.label}
-                  leading={
-                    <JobStatusGlyph
-                      state={state}
-                      configured={settings.glyphs[state]}
-                      color={settings.colors[state]}
-                    />
-                  }
-                  dense
-                  subtitle={[
-                    resolveAsciiText(chipText(job, settings, ascii), ascii),
-                    settings.showElapsed ? elapsed : "",
-                  ]
-                    .filter((part) => part !== "")
-                    .join(sep)}
-                  onPress={() => void jobs.open(job.id)}
+            <ListRow
+              title={job.label}
+              leading={
+                <JobStatusGlyph
+                  state={state}
+                  configured={settings.glyphs[state]}
+                  color={settings.colors[state]}
                 />
-              </div>
-              <CancelButton job={job} jobs={jobs} />
+              }
+              dense
+              accessory={
+                settings.showElapsed ? (
+                  <span className="text-subtle">{formatElapsed(elapsedOf(job, now))}</span>
+                ) : undefined
+              }
+              onPress={() => void jobs.open(job.id)}
+            />
+            <div className="flex flex-col items-start pl-6">
+              {isRunning(job) ? (
+                <CancelButton job={job} jobs={jobs} words />
+              ) : (
+                <JobBadge job={job} />
+              )}
             </div>
             {preview.map((line, index) => (
               <span

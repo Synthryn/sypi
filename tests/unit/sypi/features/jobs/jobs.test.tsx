@@ -113,18 +113,11 @@ describe("jobs tray", () => {
     expect(t.slots.resolve("sidebar.right")).toHaveLength(0);
     await t.report(job({ outputBytes: 30, tail: "compiling a\ncompiling b\ncompiling c\n" }));
     expect(t.slots.resolve("sidebar.right")).toHaveLength(1);
-    for (const text of [
-      "Jobs",
-      "pnpm run build",
-      "running",
-      "1m05s",
-      "compiling b",
-      "compiling c",
-    ]) {
+    for (const text of ["pnpm run build", "1m05s", "Cancel", "compiling c"]) {
       expect(t.frame()).toContain(text);
     }
-    // The preview is the last two lines, not the whole tail.
-    expect(t.frame()).not.toContain("compiling a");
+    // The preview is the newest line, not the whole tail.
+    expect(t.frame()).not.toContain("compiling b");
     expect(t.frame()).toMatch(/\u25c6\s+pnpm run build/u);
   });
 
@@ -178,12 +171,14 @@ describe("jobs tray", () => {
 
   it("glyphs, chips, colours of text and which facts show come from settings", async () => {
     const t = await mount({
-      jobs: { glyphRunning: "RUN", chipRunning: "busy", title: "Background" },
+      jobs: { glyphRunning: "RUN", chipDone: "ok {code}" },
     });
-    await t.report(job({ tail: "hello\n", outputBytes: 6 }));
-    expect(t.frame()).toContain("Background");
+    await t.report(
+      job({ tail: "hello\n", outputBytes: 6 }),
+      job({ id: "b", label: "job-b", status: "exited", exitCode: 0, endedAt: NOW - 1_000 }),
+    );
     expect(t.frame()).toMatch(/RUN\s+pnpm run build/u);
-    expect(t.frame()).toContain("busy");
+    expect(t.frame()).toContain("ok 0");
     t.config.set(configWith({ jobs: { showTail: false, showElapsed: false } }));
     await t.settle();
     expect(t.frame()).not.toContain("hello");

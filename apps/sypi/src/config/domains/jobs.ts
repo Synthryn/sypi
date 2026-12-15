@@ -85,7 +85,7 @@ const jobsShowTail = boolSetting({
 });
 const jobsTailLines = intSetting({
   id: "jobs.tailLines",
-  default: 2,
+  default: 1,
   min: 1,
   max: 10,
   description: "Lines of output the preview under each job shows.",
@@ -180,7 +180,6 @@ const jobsViewMaxRows = intSetting({
   description: "Lines of output the viewer shows at once; it follows the end while the job runs.",
   ui: ui("Viewer", "Output lines"),
 });
-const jobsTitle = text("title", "Jobs", "Title", "Heading of the tray.", "Jobs");
 const jobsSegmentLabel = text(
   "segmentLabel",
   "jobs",
@@ -269,7 +268,6 @@ export const JOBS_SETTINGS = [
   jobsWatchInterval,
   jobsViewBytes,
   jobsViewMaxRows,
-  jobsTitle,
   jobsSegmentLabel,
   jobsSegmentFormat,
   jobsViewTitle,
@@ -294,7 +292,6 @@ export interface JobsConfig {
   readonly segmentWhenIdle: boolean;
   readonly viewBytes: number;
   readonly viewMaxRows: number;
-  readonly title: string;
   readonly segmentLabel: string;
   readonly segmentFormat: string;
   readonly viewTitle: string;
@@ -322,7 +319,6 @@ export function jobsConfig(get: <T>(definition: SettingDefinition<T>) => T): Job
     segmentWhenIdle: get(jobsSegmentIdle),
     viewBytes: get(jobsViewBytes),
     viewMaxRows: get(jobsViewMaxRows),
-    title: get(jobsTitle),
     segmentLabel: get(jobsSegmentLabel),
     segmentFormat: get(jobsSegmentFormat),
     viewTitle: get(jobsViewTitle),

@@ -1,5 +1,3 @@
-import { homedir } from "node:os";
-import { basename } from "node:path";
 import { useEffect, useState, type ReactElement } from "react";
 import { Button as Pressable, useRenderContext } from "sytui";
 import type { LibrarySession } from "../runtime/control.ts";
@@ -26,6 +24,8 @@ import {
   useMoreBelow,
   useShortcut,
 } from "../ui/index.ts";
+import { workspaceParts } from "./workspace-parts.ts";
+import { CheckpointsGroup } from "./sidebar-checkpoints.tsx";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 
 export interface SidebarSessionItem {
@@ -76,24 +76,6 @@ const CHANNEL_NAMES: Readonly<Record<string, string>> = {
 
 function isUserSessionId(id: string): boolean {
   return !id.startsWith("split:") && !id.includes("#");
-}
-
-function workspaceParts(workspace: string | undefined): {
-  readonly name: string;
-  readonly path: string;
-} {
-  if (workspace === undefined || workspace.trim() === "") {
-    return { name: "Workspace", path: "" };
-  }
-  const trimmed = workspace.replace(/\/+$/u, "") || "/";
-  const home = homedir();
-  const path =
-    trimmed === home
-      ? "~"
-      : trimmed.startsWith(`${home}/`)
-        ? `~${trimmed.slice(home.length)}`
-        : trimmed;
-  return { name: basename(trimmed) || trimmed, path };
 }
 
 /**
@@ -325,6 +307,7 @@ export function SessionSidebar({
             <Slot id="sidebar.left" />
           </Disclosure>
         )}
+        <CheckpointsGroup client={client} />
         <Disclosure
           title="Notifications"
           defaultOpen

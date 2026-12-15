@@ -18,9 +18,18 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     mounted = t;
     t.app.set((state) => ({
       ...state,
-      runtime: { profile: "Default", workspace: "/work/sypi", model: "claude-4" },
+      runtime: {
+        profile: "Default",
+        workspace: "/work/sypi",
+        model: "claude-4",
+      },
     }));
-    t.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Refactor shell" });
+    t.client.push({
+      type: "session.opened",
+      sessionId: "s1",
+      seq: 1,
+      title: "Refactor shell",
+    });
     t.client.flush();
     t.client.switchSession("s1");
     t.actions.provide({
@@ -55,7 +64,12 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
       ...state,
       runtime: { profile: "Default", workspace: "/work/sypi", model: "gpt-5" },
     }));
-    t.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Mobile check" });
+    t.client.push({
+      type: "session.opened",
+      sessionId: "s1",
+      seq: 1,
+      title: "Mobile check",
+    });
     t.client.flush();
     t.client.switchSession("s1");
     await t.settle();
@@ -117,10 +131,84 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(t.client.get().activeSessionId).toBe("s2");
   });
 
+  it("left SessionSidebar lists the turns that changed files as Checkpoints, newest first", async () => {
+    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 });
+    mounted = t;
+    const S = "s1";
+    let seq = 0;
+    const turn = (n: number, prompt: string, files: readonly string[]) => [
+      {
+        sessionId: S,
+        seq: ++seq,
+        type: "message.started" as const,
+        messageId: `u${n}`,
+        role: "user" as const,
+      },
+      {
+        sessionId: S,
+        seq: ++seq,
+        type: "block.delta" as const,
+        messageId: `u${n}`,
+        blockId: `ub${n}`,
+        text: prompt,
+      },
+      {
+        sessionId: S,
+        seq: ++seq,
+        type: "message.started" as const,
+        messageId: `a${n}`,
+        role: "assistant" as const,
+      },
+      ...files.flatMap((path, i) => [
+        {
+          sessionId: S,
+          seq: ++seq,
+          type: "toolcall.started" as const,
+          messageId: `a${n}`,
+          toolCallId: `t${n}-${i}`,
+          name: "edit",
+          input: JSON.stringify({ path }),
+        },
+        {
+          sessionId: S,
+          seq: ++seq,
+          type: "toolcall.finished" as const,
+          toolCallId: `t${n}-${i}`,
+          ok: true,
+        },
+      ]),
+    ];
+    t.client.push(
+      {
+        type: "session.opened",
+        sessionId: S,
+        seq: ++seq,
+        title: "Alpha build",
+      },
+      ...turn(1, "fix retry", ["a.ts", "b.ts"]),
+      ...turn(2, "just explain it", []),
+      ...turn(3, "rename it", ["c.ts"]),
+    );
+    t.client.flush();
+    t.client.switchSession(S);
+    await t.settle();
+    const frame = t.view.frame();
+    expect(frame).toContain("Checkpoints");
+    expect(frame).toMatch(/Turn 3 \u00b7 rename it\s+1f/u);
+    expect(frame).toMatch(/Turn 1 \u00b7 fix retry\s+2f/u);
+    expect(frame).not.toContain("Turn 2");
+    expect(frame.indexOf("Turn 3")).toBeLessThan(frame.indexOf("Turn 1"));
+  });
+
   it("left SessionSidebar opens as a slide-over drawer on narrow 50x30 via sidebar.left.toggle", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 50, rows: 30 });
     mounted = t;
-    t.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Narrow chat" });
+    t.client.push({
+      type: "session.opened",
+      sessionId: "s1",
+      seq: 1,
+      title: "Narrow chat",
+    });
     t.client.flush();
     t.client.switchSession("s1");
     await t.settle();

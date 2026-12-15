@@ -1,0 +1,66 @@
+import type { ReactElement } from "react";
+import { filesChangedBy } from "../features/transcript/checkpoint-card.tsx";
+import type { ClientState, ClientStore } from "../state/client-store.ts";
+import { selectBlock, selectMessage, selectMessageIds } from "../state/selectors.ts";
+import { Disclosure, ListItem, Muted } from "../ui/index.ts";
+import { useClientSlice } from "./shell-client.ts";
+
+export interface SidebarCheckpoint {
+  readonly turn: number;
+  readonly title: string;
+  readonly files: number;
+}
+
+/** The session's turns that changed files, newest first, each named by the prompt that started it. */
+function checkpointsOf(state: ClientState, sessionId: string | undefined): string {
+  if (sessionId === undefined) return "[]";
+  const found: SidebarCheckpoint[] = [];
+  let turn = 0;
+  let title = "";
+  for (const id of selectMessageIds(state, sessionId)) {
+    const message = selectMessage(state, id);
+    if (message === undefined) continue;
+    if (message.role === "user") {
+      turn += 1;
+      const first = message.blockIds[0];
+      title =
+        (first === undefined ? "" : (selectBlock(state, first)?.text ?? ""))
+          .split("\n")[0]
+          ?.trim() ?? "";
+    } else if (message.role === "assistant") {
+      const files = filesChangedBy(state, message);
+      if (files > 0) found.unshift({ turn: Math.max(1, turn), title, files });
+    }
+  }
+  return JSON.stringify(found);
+}
+
+/** The sidebar's Checkpoints group: one row per turn that changed files, newest first. */
+export function CheckpointsGroup({
+  client,
+}: {
+  readonly client: ClientStore | undefined;
+}): ReactElement | null {
+  const checkpoints = JSON.parse(
+    useClientSlice(client, (state) => checkpointsOf(state, state.activeSessionId), "[]"),
+  ) as readonly SidebarCheckpoint[];
+  if (checkpoints.length === 0) return null;
+  return (
+    <Disclosure
+      title="Checkpoints"
+      defaultOpen
+      testId="sidebar-checkpoints"
+      badge={<Muted size="xs">{String(checkpoints.length)}</Muted>}
+    >
+      {checkpoints.map((item) => (
+        <ListItem
+          key={item.turn}
+          inset
+          title={`Turn ${item.turn}${item.title === "" ? "" : ` \u00b7 ${item.title}`}`}
+          testId={`sidebar-checkpoint-${item.turn}`}
+          end={<Muted size="xs">{`${item.files}f`}</Muted>}
+        />
+      ))}
+    </Disclosure>
+  );
+}
