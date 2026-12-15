@@ -1,3 +1,4 @@
+import { firstRunBundles } from "../../../../../apps/sypi/src/features/extensions/bundles.ts";
 import { describe, expect, it, vi } from "vitest";
 import {
   inMemoryExtensions,
@@ -59,15 +60,17 @@ const drawnAt = (frame: string, word: string, nth: number) => {
   return { nodeId: null, role: null, name: null, text: word, ...spot };
 };
 
+const STARTERS = ["minimal", "developer", "agent", "writer", "reviewer"];
+
 describe("onboarding bundles step", () => {
   it("offers each bundle as a card with one line and a plugin count, and several can be picked", async () => {
     const m = await mount();
     await toBundles(m);
     const frame = m.frame();
     expect(frame).toContain("Quick start");
-    expect(frame).toContain("Coding");
+    expect(frame).toContain("Minimal");
     expect(frame).toContain("Everyday software work");
-    expect(frame).toContain("Web");
+    expect(frame).toContain("Developer");
     expect(frame.match(/2 plugins/gu)?.length).toBeGreaterThanOrEqual(2);
     expect(frame).not.toContain("alpha, beta");
     await press(m, /Everyday software work/u);
@@ -78,7 +81,7 @@ describe("onboarding bundles step", () => {
   it("lists one bundle's plugins under its Review button without picking it, and hides them again", async () => {
     const m = await mount();
     await toBundles(m);
-    // The second card's button: Web.
+    // The second card's button: Developer.
     await m.view.user.press(drawnAt(m.view.frame(), "Review", 1));
     expect(m.frame()).toContain("beta, gamma");
     expect(m.frame()).not.toContain("alpha, beta");
@@ -221,13 +224,13 @@ describe("onboarding bundles step", () => {
     };
     const m = await mount(standIn);
     await toBundles(m);
-    expect(m.frame()).not.toContain("Coding");
+    expect(m.frame()).not.toContain("Minimal");
     attached = true;
     for (const listener of listeners) listener();
     await m.settle();
     await m.settle();
-    expect(m.frame()).toContain("Coding");
-    expect(m.frame()).toContain("Web");
+    expect(m.frame()).toContain("Minimal");
+    expect(m.frame()).toContain("Developer");
   });
 
   it("shows why the bundles could not be read when the source throws, never loading for good", async () => {
@@ -242,8 +245,8 @@ describe("onboarding bundles step", () => {
   });
 
   it("opens a grid taller than the card at its first bundle, with a More below cue until the end", async () => {
-    const many = Array.from({ length: 14 }, (_, n) => ({
-      id: `b${n}`,
+    const many = Array.from({ length: 5 }, (_, n) => ({
+      id: STARTERS[n] ?? `b${n}`,
       title: `Bundle ${n}`,
       icon: "code",
       description: "Everyday software work",
@@ -256,13 +259,13 @@ describe("onboarding bundles step", () => {
     );
     const m = await mountOnboarding(freshRoot("[onboarding]\n"), undefined, undefined, source, {
       columns: 120,
-      rows: 30,
+      rows: 18,
     });
     await toBundles(m);
     expect(m.frame()).toContain("Bundle 0 ");
     expect(m.frame()).toContain("More below");
-    await m.keys("{ArrowDown}".repeat(13));
-    expect(m.frame()).toContain("Bundle 13");
+    await m.keys("{ArrowDown}".repeat(5));
+    expect(m.frame()).toContain("Bundle 4");
     expect(m.frame()).not.toContain("More below");
   });
 
@@ -271,7 +274,7 @@ describe("onboarding bundles step", () => {
       { "catalog:alpha": pkg("alpha") },
       [],
       [0, 1].map((n) => ({
-        id: `b${n}`,
+        id: STARTERS[n] ?? `b${n}`,
         title: `Bundle ${n}`,
         icon: "code",
         description: `Bundle ${n} work: git, editing, tests, review, refactors, docs and many more words that keep going to the zenith`,
@@ -303,7 +306,7 @@ describe("onboarding bundles step", () => {
       { "catalog:alpha": pkg("alpha") },
       [],
       [0, 1].map((n) => ({
-        id: `b${n}`,
+        id: STARTERS[n] ?? `b${n}`,
         title: `Bundle ${n}`,
         icon: "code",
         description: `Bundle ${n} work: git, editing, tests, review, refactors, docs and many more words that keep going to the zenith`,
@@ -329,7 +332,7 @@ describe("onboarding bundles step", () => {
       { "catalog:alpha": pkg("alpha") },
       [],
       [0, 1].map((n) => ({
-        id: `b${n}`,
+        id: STARTERS[n] ?? `b${n}`,
         title: `Bundle ${n}`,
         icon: "code",
         description: `Bundle ${n} work: git, editing, tests, review, refactors, docs and many more words that keep going to the zenith`,
@@ -353,5 +356,21 @@ describe("onboarding bundles step", () => {
     // S from a button skips the step as it does from the cards.
     await m.keys("{Tab}s");
     expect(m.frame()).not.toContain("Bundle 1 work");
+  });
+});
+
+describe("first-run bundles", () => {
+  it("offers the starters in order, then Everything over the whole catalog", () => {
+    const all = ["reviewer", "coding", "minimal", "agent"].map((id) => ({
+      id,
+      title: id,
+      icon: "code",
+      description: id,
+      plugins: ["alpha"],
+    }));
+    const offers = ["alpha", "beta"].map((id) => ({ id, version: "1.0.0", description: id }));
+    const cards = firstRunBundles(all, offers);
+    expect(cards.map(({ id }) => id)).toEqual(["minimal", "agent", "reviewer", "everything"]);
+    expect(cards.at(-1)?.plugins).toEqual(["alpha", "beta"]);
   });
 });

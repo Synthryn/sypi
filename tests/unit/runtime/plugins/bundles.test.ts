@@ -26,6 +26,9 @@ describe("bundle catalog", () => {
         "data",
         "docs",
         "minimal",
+        "developer",
+        "writer",
+        "reviewer",
       ]),
     );
     expect(bundles.find(({ id }) => id === "coding")?.plugins).toEqual(
@@ -37,7 +40,7 @@ describe("bundle catalog", () => {
     const { bundles } = parseBundleCatalog(read("bundles.json"), packages);
     const members = (id: string) => bundles.find((b) => b.id === id)?.plugins ?? [];
     expect(members("assistant")).toEqual(expect.arrayContaining(["scheduler", "memory", "slack"]));
-    expect(members("agent")).not.toContain("memory");
+    expect(members("agent")).not.toContain("slack");
   });
 
   it.each([

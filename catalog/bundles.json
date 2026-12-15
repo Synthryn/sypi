@@ -27,16 +27,19 @@
       "id": "agent",
       "title": "Agent",
       "icon": "agent",
-      "description": "Autonomous coding: sub-agents, goals, plans, checkpoints, a second opinion and a spending guard",
+      "description": "Plans, goals, loops, schedules and memory",
       "plugins": [
-        "subagents",
-        "goal",
         "plan",
-        "checkpoints",
+        "goal",
+        "loop",
+        "scheduler",
+        "memory",
+        "skills-registry",
+        "codemode",
         "advisor",
+        "search-fetch",
         "cost-guard",
-        "review",
-        "codemode"
+        "checkpoints"
       ]
     },
     {
@@ -121,8 +124,61 @@
       "id": "minimal",
       "title": "Minimal",
       "icon": "minimal",
-      "description": "Just the essentials: a file tree, undo for edits and desktop notifications",
-      "plugins": ["checkpoints", "notifications"]
+      "description": "Git, checkpoints and notifications",
+      "plugins": ["git", "checkpoints", "notifications", "goal"]
+    },
+    {
+      "id": "developer",
+      "title": "Developer",
+      "icon": "code",
+      "description": "Git, GitHub, tests, debugging and a live preview",
+      "plugins": [
+        "git",
+        "github",
+        "test-runner",
+        "task-runner",
+        "code-intelligence",
+        "debugger",
+        "auto-format",
+        "merge-conflicts",
+        "web-preview",
+        "docs-lookup",
+        "checkpoints",
+        "notifications"
+      ]
+    },
+    {
+      "id": "writer",
+      "title": "Writer",
+      "icon": "docs",
+      "description": "Spelling, notes, research and export",
+      "plugins": [
+        "spelling",
+        "reader-formats",
+        "docs-preview",
+        "vault",
+        "research",
+        "search-fetch",
+        "export",
+        "checkpoints"
+      ]
+    },
+    {
+      "id": "reviewer",
+      "title": "Reviewer",
+      "icon": "git",
+      "description": "Code review, security scans and PRs",
+      "plugins": [
+        "review",
+        "git",
+        "github",
+        "git-graph",
+        "security-scan",
+        "coverage",
+        "merge-conflicts",
+        "secrets",
+        "checkpoints"
+      ]
     }
   ]
 }

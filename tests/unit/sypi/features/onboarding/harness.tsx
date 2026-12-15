@@ -46,16 +46,16 @@ export const pkg = (id: string): ExtensionDetails => ({
 });
 export const BUNDLES: readonly ExtensionBundle[] = [
   {
-    id: "coding",
-    title: "Coding",
+    id: "minimal",
+    title: "Minimal",
     icon: "code",
     description: "Everyday software work",
     plugins: ["alpha", "beta"],
   },
   {
-    id: "web",
-    title: "Web",
-    icon: "web",
+    id: "developer",
+    title: "Developer",
+    icon: "code",
     description: "Search and fetch",
     plugins: ["beta", "gamma"],
   },

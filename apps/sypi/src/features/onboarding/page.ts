@@ -7,7 +7,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
-import { createBundles, type Bundles } from "../extensions/bundles.ts";
+import { createBundles, firstRunBundles, type Bundles } from "../extensions/bundles.ts";
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
 import { createToolSwitches, type ToolSwitches } from "../grants/tool-switches.ts";
@@ -202,6 +202,7 @@ export function createOnboardingPage(deps: {
   };
   const bundles = createBundles(deps.extensions, {
     confirmRemove: () => false,
+    offered: firstRunBundles,
   });
   /** The bundles step's Next: review what is chosen, install what was reviewed, then go on. */
   const bundlesNext = async (): Promise<{

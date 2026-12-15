@@ -121,6 +121,28 @@ export function missingPlugins(
   return [...new Set(wanted)].filter((id) => !state.installed.includes(id));
 }
 
+/** The bundle ids the first-run step offers, in order; the rest stay in the plugin manager. */
+const FIRST_RUN = ["minimal", "developer", "agent", "writer", "reviewer"];
+
+/** The first-run cards: the starter bundles, then Everything (the whole catalog; each plugin is still reviewed). */
+export function firstRunBundles(
+  bundles: readonly ExtensionBundle[],
+  offers: readonly ExtensionOffer[],
+): readonly ExtensionBundle[] {
+  const starters = FIRST_RUN.flatMap((id) => bundles.filter((bundle) => bundle.id === id));
+  if (offers.length === 0) return starters;
+  return [
+    ...starters,
+    {
+      id: "everything",
+      title: "Everything",
+      icon: "team",
+      description: "Every first-party plugin",
+      plugins: offers.map(({ id }) => id),
+    },
+  ];
+}
+
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -134,6 +156,11 @@ export function createBundles(
     readonly confirmRemove: () => boolean;
     /** Called after the installed set changed, so other views read it again. */
     readonly changed?: () => Promise<void> | void;
+    /** Picks and orders the cards from the catalog's bundles and offers; all of them when absent. */
+    readonly offered?: (
+      bundles: readonly ExtensionBundle[],
+      offers: readonly ExtensionOffer[],
+    ) => readonly ExtensionBundle[];
   },
 ): Bundles {
   const state = createStore<BundlesState>(START);
@@ -154,7 +181,7 @@ export function createBundles(
     patch({
       status: "ready",
       error: undefined,
-      bundles: listing.bundles ?? [],
+      bundles: options.offered?.(listing.bundles ?? [], listing.offers) ?? listing.bundles ?? [],
       offers: listing.offers,
       installed: listing.installed.map(({ id }) => id),
       knownCapabilities: installedCaps,
