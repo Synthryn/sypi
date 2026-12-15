@@ -9,7 +9,7 @@ describe("the settings page on a narrow window", () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 30 });
     await m.open();
     const frame = m.frame();
-    expect(frame).toMatch(/Behaviour\s+1\/\d+/u);
+    expect(frame).toMatch(/General\s+1\/\d+/u);
     expect(frame).not.toContain("Extensions");
     expect(frame).not.toContain("Text & labels");
   });
@@ -18,7 +18,7 @@ describe("the settings page on a narrow window", () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 40 });
     await m.open("theme.id");
     const lines = m.frame().split("\n");
-    const label = lines.findIndex((l) => l.includes("Theme") && !l.includes("Themes"));
+    const label = lines.findIndex((l) => /▐ Theme\s+▌/u.test(l));
     expect(label).toBeGreaterThan(-1);
     expect(lines[label]).not.toContain("Synthryn Dark");
     expect(lines.slice(label + 1, label + 3).join("\n")).toContain("Synthryn Dark");
@@ -50,10 +50,10 @@ describe("the settings page on a narrow window", () => {
     // The open tab (the first) is drawn ▐ name ▌; skip the category heading lines above the rows.
     const before = rows();
     const open = before.findIndex(
-      (line) => line.join("").includes("\u2590") && line.join("").includes("Behaviour"),
+      (line) => line.join("").includes("\u2590") && line.join("").includes("General"),
     );
     const column = before[open]?.indexOf("\u2590") ?? -1;
-    const row = before.findLastIndex((line) => line.join("").includes("Appearance"));
+    const row = before.findLastIndex((line) => line.join("").includes("Sessions"));
     expect([open, column, row].every((at) => at >= 0)).toBe(true);
     expect(row).not.toBe(open);
     await m.view.user.pointer({ column, row });
@@ -66,8 +66,8 @@ describe("the settings page on a narrow window", () => {
   it("names the editors without their chords", async () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 50 });
     await m.open("theme.id");
-    expect(m.frame()).toContain("Status line");
-    expect(m.frame()).not.toMatch(/Status line \(/u);
+    expect(m.frame()).toContain("Themes and appearance");
+    expect(m.frame()).not.toMatch(/Themes and appearance \(/u);
   });
 
   it("keeps the hint line and Reset on one row at 80x24 without cutting into the list", async () => {
@@ -96,14 +96,14 @@ describe("the settings page on a narrow window", () => {
       m
         .frame()
         .split("\n")
-        .some((l) => l.replace(/^[\s▐]+/u, "").startsWith(last)),
+        .some((l) => l.replace(/^[\s▐]+/u, "").startsWith(last.slice(0, 12))),
     ).toBe(false);
     await m.keys("{Tab}".repeat(tabsOf(SETTINGS.definitions).length - 1));
     expect(
       m
         .frame()
         .split("\n")
-        .some((l) => l.replace(/^[\s▐]+/u, "").startsWith(last)),
+        .some((l) => l.replace(/^[\s▐]+/u, "").startsWith(last.slice(0, 12))),
     ).toBe(true);
   });
 

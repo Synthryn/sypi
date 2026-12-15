@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { stringify } from "smol-toml";
 import { parseToml } from "../../config/toml.ts";
 import type { Effective, Provenance } from "../../config/settings.ts";
+import { SETTINGS_TABS } from "../../config/domains/settings-layout.ts";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { tokensText } from "../models/model.ts";
 
@@ -20,22 +21,10 @@ export const slug = (tab: string): string =>
     .replace(/[^a-z0-9]+/gu, "-")
     .replace(/^-+|-+$/gu, "");
 
-/** Tabs belonging to visual/appearance customisation, shown first in the Appearance category. */
-export const APPEARANCE_TABS = [
-  "Appearance",
-  "Theme",
-  "Chat",
-  "Composer",
-  "Header",
-  "Layout",
-  "Tool cards",
-  "Status line",
-  "Interface",
-  "Accessibility",
-] as const;
+const SPECS = new Map(SETTINGS_TABS.map((spec) => [spec.tab, spec]));
 
-/** Renaming what the app says is the rarest visit, so its page comes last under Text & labels. */
-export const TEXT_LABEL_TABS = ["Labels"] as const;
+/** The line under a page's title in Settings; empty for a page the layout table does not know. */
+export const tabDescription = (tab: string): string => SPECS.get(tab)?.description ?? "";
 
 /** A sidebar category heading and the ordered tabs shown under it. */
 export interface SidebarGroup {
@@ -43,47 +32,36 @@ export interface SidebarGroup {
   readonly tabs: readonly string[];
 }
 
-/**
- * Behaviour (plus any unrecognised catch-all tabs) first, Appearance tabs second, Labels last,
- * and dynamic plugin sections at the end. Every tab in the registry is preserved.
- */
+/** The pages of the registry in sidebar order (the registry is arranged to match), plugin pages last. */
 export const tabsOf = (definitions: readonly SettingDefinition[]): string[] => {
   const all = [...new Set(definitions.map((d) => d.ui.tab))];
-  const appearance = APPEARANCE_TABS.filter((tab) => all.includes(tab));
-  const textLabels = TEXT_LABEL_TABS.filter((tab) => all.includes(tab));
-  const placed = new Set<string>([...appearance, ...textLabels]);
-  const behaviour = all.filter((tab) => !placed.has(tab) && !tab.startsWith("plugin:"));
-  const plugins = all.filter((tab) => tab.startsWith("plugin:"));
-  return [...behaviour, ...appearance, ...textLabels, ...plugins];
+  return [
+    ...all.filter((tab) => !tab.startsWith("plugin:")),
+    ...all.filter((tab) => tab.startsWith("plugin:")),
+  ];
 };
 
 /**
- * Groups every settings tab under Appearance, Behaviour, Text & labels, and optional Plugin
- * settings headings. Any tab not matched by an explicit category falls into Behaviour so zero
- * tabs can ever become invisible or unreachable.
+ * Groups every settings tab under its category heading, in the order the layout table lists them.
+ * A tab the table does not know falls into Behaviour so no tab can become unreachable.
  */
 export function categorizeTabs(
   tabs: readonly string[],
   pluginTabs: readonly string[] = [],
 ): SidebarGroup[] {
-  const appearanceSet = new Set<string>(APPEARANCE_TABS);
-  const textSet = new Set<string>(TEXT_LABEL_TABS);
-  const appearance: string[] = [];
-  const behaviour: string[] = [];
-  const textLabels: string[] = [];
+  const byCategory = new Map<string, string[]>();
   const plugins: string[] = [...pluginTabs];
-
   for (const tab of tabs) {
     if (tab.startsWith("plugin:")) plugins.push(tab);
-    else if (appearanceSet.has(tab)) appearance.push(tab);
-    else if (textSet.has(tab)) textLabels.push(tab);
-    else behaviour.push(tab);
+    else {
+      const category = SPECS.get(tab)?.category ?? "Behaviour";
+      byCategory.set(category, [...(byCategory.get(category) ?? []), tab]);
+    }
   }
-
-  const groups: SidebarGroup[] = [];
-  if (behaviour.length > 0) groups.push({ category: "Behaviour", tabs: behaviour });
-  if (appearance.length > 0) groups.push({ category: "Appearance", tabs: appearance });
-  if (textLabels.length > 0) groups.push({ category: "Text & labels", tabs: textLabels });
+  const groups: SidebarGroup[] = [...byCategory].map(([category, list]) => ({
+    category,
+    tabs: list,
+  }));
   if (plugins.length > 0) groups.push({ category: "Plugin settings", tabs: plugins });
   return groups;
 }

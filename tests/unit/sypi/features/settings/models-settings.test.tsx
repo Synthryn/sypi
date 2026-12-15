@@ -48,7 +48,7 @@ describe("the model settings at 45 columns", () => {
   });
 
   it("lists the memory and commit roles with the others", async () => {
-    const m = await mountSettings({}, [], { columns: 45, rows: 60 });
+    const m = await mountSettings({}, [], { columns: 45, rows: 200 });
     await m.open("modelRoles.commit");
     const frame = m.frame();
     for (const label of ["Fast", "Deep", "Plan", "Vision", "Subagents", "Memory", "Commit"])

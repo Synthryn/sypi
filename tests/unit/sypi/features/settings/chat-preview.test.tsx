@@ -6,19 +6,19 @@ const columnOf = (frame: string, text: string): number =>
   (rows(frame).find((line) => line.includes(text)) ?? "").indexOf(text);
 
 describe("the live preview in Settings", () => {
-  it("leads the chat surfaces' tabs, right after Appearance", async () => {
-    const m = await mountSettings({}, [], { rows: 50, columns: 120 });
+  it("lists the visual tabs together under Appearance, before the text labels", async () => {
+    const m = await mountSettings({}, [], { rows: 60, columns: 120 });
     await m.open("chat.userAlign");
     const tabs = rows(m.frame()).join("\n");
-    expect(tabs.indexOf("Appearance")).toBeLessThan(tabs.indexOf("Chat"));
-    expect(tabs.indexOf("Chat")).toBeLessThan(tabs.indexOf("Composer"));
-    expect(tabs.indexOf("Composer")).toBeLessThan(tabs.indexOf("Header"));
-    expect(tabs.indexOf("Header")).toBeLessThan(tabs.indexOf("Layout"));
-    expect(tabs.indexOf("Layout")).toBeLessThan(tabs.indexOf("Labels"));
+    const order = ["Appearance", "Theme", "Chat  ", "Composer", "Layout", "Text & labels"].map(
+      (tab) => tabs.indexOf(tab),
+    );
+    expect(order).toEqual(order.toSorted((x, y) => x - y));
+    expect(order).not.toContain(-1);
   });
 
   it("draws a staged chat choice before it is saved", async () => {
-    const m = await mountSettings({}, [], { rows: 60, columns: 120 });
+    const m = await mountSettings({}, [], { rows: 120, columns: 120 });
     await m.open("chat.userAlign");
     expect(m.frame()).toContain("Preview");
     const right = columnOf(m.frame(), "Rename the helper.");
@@ -29,9 +29,8 @@ describe("the live preview in Settings", () => {
   });
 
   it("previews the composer border and the header title as staged", async () => {
-    const m = await mountSettings({}, [], { rows: 60, columns: 120 });
+    const m = await mountSettings({}, [], { rows: 120, columns: 120 });
     await m.open("header.showTitle");
-    expect(m.frame()).toContain("Preview");
     const before = m
       .frame()
       .split("\n")

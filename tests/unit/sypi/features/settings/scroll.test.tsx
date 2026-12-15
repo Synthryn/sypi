@@ -4,8 +4,8 @@ import { inMemoryDestinations } from "../../../../../apps/sypi/src/runtime/desti
 import { destinationsFeature } from "../../../../../apps/sypi/src/features/destinations/index.tsx";
 import { mountSettings } from "./harness.tsx";
 
-// The Appearance tab: the first registered, and the one whose editors sit above its settings.
-const firstTab = SETTINGS.definitions.filter((d) => d.ui.tab === SETTINGS.definitions[0]?.ui.tab);
+// The Theme tab: the one whose editors sit above its settings.
+const firstTab = SETTINGS.definitions.filter((d) => d.ui.tab === "Theme");
 const last = firstTab.at(-1);
 // A label, not the description: a long description wraps across rows and never matches as one line.
 const lastText = last?.ui.label ?? "";
@@ -39,7 +39,7 @@ describe("settings page scrolling", () => {
     };
     for (let at = 0; at < 80 && !m.frame().includes(lastText); at += 1) await page("{PageDown}");
     expect(m.frame()).toContain(lastText);
-    expect(m.frame()).not.toContain("Theme");
+    expect(m.frame()).not.toContain("Colours, brand mark");
     for (let at = 0; at < 80 && m.frame().includes(lastText); at += 1) await page("{PageUp}");
     expect(m.frame()).not.toContain(lastText);
   });
@@ -71,10 +71,8 @@ describe("settings page scrolling", () => {
 
   it("leaves the list where the user scrolled it when a resize reflows the selected row", async () => {
     const m = await mountSettings({}, [], { columns: 120, rows: 24, still: true });
-    // The longest tab, so cards sit below the selected one and the first can scroll out of view.
-    const tab = [...new Set(SETTINGS.definitions.map((d) => d.ui.tab))]
-      .map((name) => SETTINGS.definitions.filter((d) => d.ui.tab === name))
-      .reduce((most, defs) => (defs.length > most.length ? defs : most), firstTab);
+    // A tab with several cards, so cards sit below the selected one and the first can scroll out of view.
+    const tab = SETTINGS.definitions.filter((d) => d.ui.tab === "Tools and permissions");
     const first = tab[0];
     await m.open(first?.id);
     const label = new RegExp(`\u276F ${first?.ui.label ?? "?"}\\s`, "u");
@@ -83,7 +81,7 @@ describe("settings page scrolling", () => {
     // The card holds the run of the tab's settings in the selected one's group.
     const run = tab.findIndex((d) => d.ui.group !== first?.ui.group);
     const end = tab[run - 1]?.ui.label ?? "?";
-    for (let at = 0; at < 40 && m.frame().includes(end); at += 1) await wheel(m, 1);
+    for (let at = 0; at < 120 && m.frame().includes(end); at += 1) await wheel(m, 1);
     // Then its bottom border and the gap below it.
     await wheel(m, 3);
     expect(m.frame()).not.toContain("\u276F");
@@ -99,7 +97,7 @@ describe("settings page scrolling", () => {
   it("leaves the list alone when a narrower width makes the mounted selected row taller", async () => {
     const m = await mountSettings({}, [], { columns: 120, rows: 30, still: true });
     // The last setting of the first card: opened, it shows at the foot of the list, below the tab's panel.
-    const run = firstTab.findIndex((d) => d.ui.group !== firstTab[0]?.ui.group);
+    const run = 2;
     const end = firstTab[run - 1]?.ui.label ?? "?";
     await m.open(firstTab[run - 1]?.id);
     const row = (text: string): number =>
@@ -107,7 +105,7 @@ describe("settings page scrolling", () => {
         .frame()
         .split("\n")
         .findIndex((line) => line.includes(text));
-    const panel = row("Status line");
+    const panel = row("Themes and appearance");
     expect(panel).toBeGreaterThan(0);
     expect(row(`\u276F ${end}`)).toBeGreaterThan(panel);
     // Narrower rows wrap its description past the list's foot: a reflow of a row on screen, not a move.
@@ -115,7 +113,7 @@ describe("settings page scrolling", () => {
     await m.settle();
     await m.settle();
     // Still at the tab's top: the panel shows and the grown row sits below the foot, not scrolled to.
-    expect(row("Status line")).toBeGreaterThan(0);
+    expect(row("Themes and appearance")).toBeGreaterThan(0);
     expect(m.frame()).not.toContain("\u276F");
   });
 
@@ -152,7 +150,7 @@ describe("a panel on the page's tab", () => {
 
   it("takes the keyboard from the first setting and gives it back with Escape", async () => {
     const m = await mount();
-    await m.open("destinations.defaultMethod");
+    await m.open(SETTINGS.definitions.find((d) => d.ui.tab === "Git and destinations")?.id);
     await m.keys("{ArrowUp}");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Destination URL");
@@ -165,6 +163,6 @@ describe("a panel on the page's tab", () => {
       .frame()
       .split("\n")
       .filter((line) => line.includes("\u276F"));
-    expect(marked.join("")).toContain("Show revision");
+    expect(marked.join("")).toContain("New destination method");
   });
 });

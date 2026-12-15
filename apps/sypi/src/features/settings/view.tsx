@@ -17,7 +17,7 @@ import {
   useTextPress,
 } from "../../ui/index.ts";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
-import { hitCounts, slug } from "./model.ts";
+import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
 import { EditField, SettingCard, SettingDetail } from "./row.tsx";
 import { DiscardNotice, ResetAction, Sidebar, TabStepper, TopBar } from "./tabs.tsx";
@@ -219,6 +219,10 @@ export function SettingsView({
                       field.current?.focus();
                     }}
                   >
+                    <div className="flex flex-col">
+                      <span className="font-bold">{state.tab}</span>
+                      <span className="text-subtle">{tabDescription(state.tab)}</span>
+                    </div>
                     <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
                   </div>
                 );

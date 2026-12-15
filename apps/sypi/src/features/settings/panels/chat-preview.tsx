@@ -129,7 +129,6 @@ function Field(): ReactElement {
 }
 
 const PARTS = {
-  appearance: (ctx: PanelContext) => <ThemeStatusPreview ctx={ctx} />,
   theme: (ctx: PanelContext) => <ThemeStatusPreview ctx={ctx} />,
   chat: () => <Conversation />,
   composer: (ctx: PanelContext) => (
@@ -144,8 +143,12 @@ const PARTS = {
       onStop={() => undefined}
     />
   ),
-  header: (ctx: PanelContext) => <Header app={ctx.app} />,
-  layout: () => <LayoutMap />,
+  layout: (ctx: PanelContext) => (
+    <>
+      <Header app={ctx.app} />
+      <LayoutMap />
+    </>
+  ),
   "status-line": (ctx: PanelContext) => <StatusLinePreview ctx={ctx} />,
   "tool-cards": () => <ToolCardPreview />,
 } as const;
@@ -153,11 +156,9 @@ const PARTS = {
 export type PreviewPart = keyof typeof PARTS;
 
 export const VISUAL_PREVIEW_PARTS: readonly PreviewPart[] = [
-  "appearance",
   "theme",
   "chat",
   "composer",
-  "header",
   "layout",
   "status-line",
   "tool-cards",
@@ -190,7 +191,7 @@ export function LivePreview({
       </Disclosure>
     );
   }
-  if (part === "appearance" || part === "theme") {
+  if (part === "theme") {
     return (
       <Card data-testid={`settings-preview-${part}`} compact bordered fill="bg-surface">
         {body}

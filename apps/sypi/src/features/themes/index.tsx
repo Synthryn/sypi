@@ -25,7 +25,7 @@ export function themeStudioFeature(deps: { readonly catalog: ThemeCatalog }): Fe
         render: () => createElement(StudioView, { studio }),
       });
       const section = slots.register({
-        slot: "settings.section.appearance",
+        slot: "settings.section.theme",
         owner: OWNER,
         op: { kind: "add" },
         render: () => createElement(StudioButton, { studio }),

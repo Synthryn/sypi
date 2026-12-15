@@ -27,7 +27,7 @@ const FORGEJO = {
 async function mount(
   source: DestinationsSource,
   settings: Record<string, Record<string, unknown>> = {},
-  slotIds: readonly string[] = ["settings.section.destinations", "palette"],
+  slotIds: readonly string[] = ["settings.section.git-and-destinations", "palette"],
 ) {
   const m = await mountFeature(pluginCredentialsFeature({ source }), slotIds, {
     settings,

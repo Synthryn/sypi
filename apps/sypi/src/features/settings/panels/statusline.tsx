@@ -218,7 +218,7 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
 
   return {
     id: "statusline",
-    tab: "Appearance",
+    tab: "Status line",
     title: (config) => config.editors.titleStatusline,
     chord: (config) => config.editors.keyStatusline,
     enter: () => cursor.set(undefined),

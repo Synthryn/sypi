@@ -9,7 +9,7 @@ import type { ThemeCatalog } from "../../theme/registry.ts";
 import { FocusHeld } from "../../ui/button.tsx";
 import { MODEL_ROLE_PICK } from "../models/index.tsx";
 import { slug } from "./model.ts";
-import { LivePreview } from "./panels/chat-preview.tsx";
+import { LivePreview, VISUAL_PREVIEW_PARTS } from "./panels/chat-preview.tsx";
 import { createPanels, PanelButtons } from "./panels/index.tsx";
 import { THEME } from "./panels/preview.ts";
 import { createSettingsPage } from "./state.ts";
@@ -61,31 +61,17 @@ export function settingsFeature(deps: {
       };
       const panels = createPanels(context);
       const panelTabs = new Set(panels.all.map((panel) => panel.tab).filter((name) => name !== ""));
-      for (const tab of panelTabs) {
-        const key = slug(tab);
-        slots.declare(`settings.section.${key}`, () =>
-          key === "appearance"
-            ? createElement(
-                "div",
-                { className: "flex flex-col gap-y-row-1" },
-                createElement(LivePreview, { ctx: context, part: "appearance" }),
-                createElement(PanelButtons, { panels, tab }),
-              )
-            : createElement(PanelButtons, { panels, tab }),
-        );
-      }
       // Visual tabs mount a live miniature preview drawn from the page's staged values.
-      for (const part of [
-        "theme",
-        "chat",
-        "composer",
-        "header",
-        "layout",
-        "status-line",
-        "tool-cards",
-      ] as const) {
-        slots.declare(`settings.section.${part}`, () =>
-          createElement(LivePreview, { ctx: context, part }),
+      for (const key of new Set([...[...panelTabs].map(slug), ...VISUAL_PREVIEW_PARTS])) {
+        const tab = [...panelTabs].find((name) => slug(name) === key);
+        const part = VISUAL_PREVIEW_PARTS.find((name) => name === key);
+        slots.declare(`settings.section.${key}`, () =>
+          createElement(
+            "div",
+            { className: "flex flex-col gap-y-row-1" },
+            part === undefined ? null : createElement(LivePreview, { ctx: context, part }),
+            tab === undefined ? null : createElement(PanelButtons, { panels, tab }),
+          ),
         );
       }
       let shown: (() => void) | undefined;

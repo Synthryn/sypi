@@ -62,7 +62,7 @@ describe("settings toolbar and search", () => {
     );
     expect(counts.length).toBeGreaterThan(0);
     for (const [tab, count] of counts)
-      expect(m.frame()).toMatch(new RegExp(`${tab}[^\\n│]*\\b${count}\\b`, "u"));
+      expect(m.frame()).toMatch(new RegExp(`${tab.slice(0, 14)}[^\\n│]*\\b${count}\\b`, "u"));
 
     await m.keys("{Backspace}".repeat(9));
     await m.keys("zzznomatch999");

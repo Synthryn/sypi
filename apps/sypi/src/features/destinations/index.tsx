@@ -8,7 +8,7 @@ export const DESTINATIONS_OPEN = "destinations.open";
 
 /**
  * Network destinations: the host-owned endpoints plugins may reach, listed, created, edited and
- * deleted. In the Destinations tab of Settings (slot `settings.section.destinations`) and in the
+ * deleted. In the Destinations tab of Settings (slot `settings.section.git-and-destinations`) and in the
  * palette behind `destinations.open`. The runtime keeps them and refuses an invalid one.
  */
 export function destinationsFeature(deps: { readonly source: DestinationsSource }): Feature {
@@ -17,7 +17,7 @@ export function destinationsFeature(deps: { readonly source: DestinationsSource 
     install({ slots, actions, config }) {
       const destinations = createDestinations(deps.source, () => config.get().destinations);
       const section = slots.register({
-        slot: "settings.section.destinations",
+        slot: "settings.section.git-and-destinations",
         owner: "destinations",
         op: { kind: "add" },
         render: () => createElement(DestinationsManager, { destinations }),

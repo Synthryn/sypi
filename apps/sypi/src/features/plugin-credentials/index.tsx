@@ -19,7 +19,7 @@ export function pluginCredentialsFeature(deps: { readonly source: DestinationsSo
     install({ slots, actions, config }) {
       const credentials = createCredentials(deps.source, () => config.get().pluginCredentials);
       const section = slots.register({
-        slot: "settings.section.destinations",
+        slot: "settings.section.git-and-destinations",
         owner: "plugin-credentials",
         op: { kind: "add" },
         render: () => createElement(PluginCredentials, { credentials }),

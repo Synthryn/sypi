@@ -10,7 +10,7 @@ describe("a click on text in a tab's managed section", () => {
       rows: 44,
     });
     await m.open();
-    await m.view.user.press(m.view.getByText("Destinations"));
+    await m.view.user.press(m.view.getByText("Git and destinations"));
     await m.settle();
     await m.view.user.press(m.view.getByText(/^The web addresses plugins may contact/u));
     await m.settle();
@@ -24,7 +24,7 @@ describe("a click on text in a tab's managed section", () => {
       rows: 44,
     });
     await m.open();
-    await m.view.user.press(m.view.getByText("Destinations"));
+    await m.view.user.press(m.view.getByText("Git and destinations"));
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /^Add destination$/u }));
     await m.settle();
@@ -45,7 +45,7 @@ describe("a click on text in a tab's managed section", () => {
       rows: 44,
     });
     await m.open();
-    await m.view.user.press(m.view.getByText("Destinations"));
+    await m.view.user.press(m.view.getByText("Git and destinations"));
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /^Add destination$/u }));
     await m.settle();
@@ -82,8 +82,9 @@ describe("a click on text in a settings group card", () => {
   });
 
   it("lets a value chip in the card answer and hand the keys to the search field", async () => {
-    const m = await mountHint();
-    await m.view.user.press(m.view.getByText(/^None$/u));
+    const m = await mountSettings({}, [], { columns: 150, rows: 44 });
+    await m.open("ui.hints");
+    await m.view.user.press(m.view.getByText(/^true$/u));
     await m.settle();
     expect(m.frame()).toContain("unsaved");
     await m.view.user.keyboard("zq");

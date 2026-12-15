@@ -223,7 +223,7 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
 
   const panel: Panel = {
     id: ID,
-    tab: "Appearance",
+    tab: "Theme",
     title: (config: SypiConfig) => config.editors.titleThemes,
     chord: (config: SypiConfig) => config.editors.keyThemes,
     search: (config: SypiConfig) => config.editors.searchThemes,

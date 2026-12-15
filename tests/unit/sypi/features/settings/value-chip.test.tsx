@@ -4,7 +4,7 @@ import { mountSettings } from "./harness.tsx";
 describe("settings value chip", () => {
   it("does what Enter does on its row: a choice steps to the next one", async () => {
     const m = await mountSettings({}, [], { columns: 150, rows: 44 });
-    await m.open("memory.showProvenance");
+    await m.open("memory.whenFormat");
     expect(m.frame()).not.toContain("unsaved");
     await m.view.user.press(m.view.getByText("Relative"));
     expect(m.frame()).toContain("Absolute");
@@ -16,7 +16,7 @@ describe("settings value chip", () => {
       columns: 150,
       rows: 44,
     });
-    await m.open("memory.showProvenance");
+    await m.open("memory.previewLines");
     await m.view.user.press(m.view.getByText("17"));
     await m.keys("{Backspace}{Backspace}9{Enter}");
     expect(m.frame()).toContain("unsaved");
