@@ -8,6 +8,7 @@ import {
   useRenderContext,
   type CommandPaletteItem,
 } from "sytui";
+import { useUiMode } from "../../slots/slot.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
@@ -137,6 +138,7 @@ export function PaletteSheet({
   footerRows = 0,
   onKey,
   width,
+  rows: airyRows,
   detailsWidth = 0,
   closeOnAction = true,
   initialQuery = "",
@@ -166,6 +168,8 @@ export function PaletteSheet({
     readonly modifiers: readonly string[];
   }) => boolean;
   readonly width: number;
+  /** Set: an airy card of this many rows (`palette.rowsNarrow` on a narrow window), never fullscreen. */
+  readonly rows?: number;
   /** Cells of a column for each entry's details on a window that is not narrow; 0 puts them under the name. */
   readonly detailsWidth?: number;
   readonly closeOnAction?: boolean;
@@ -177,8 +181,11 @@ export function PaletteSheet({
   const { config, theme } = useEnvironment();
   const metrics = useMetrics();
   const narrow = useNarrow();
-  const { rows, columns } = useRenderContext().viewport;
-  const fullscreen = useFullscreen();
+  const { rows: viewportRows, columns } = useRenderContext().viewport;
+  const narrowWindow = useFullscreen();
+  const minimal = useUiMode() === "minimal";
+  const airy = airyRows !== undefined && !minimal;
+  const fullscreen = narrowWindow && !airy;
   // The field shows no ellipsis of its own: a placeholder wider than the box is cut here.
   const room = (fullscreen ? columns : Math.min(width, columns - 2)) - SEARCH_CHROME;
   const aside = detailsWidth > 0 && !narrow;
@@ -195,7 +202,12 @@ export function PaletteSheet({
     activeScopeWord === undefined
       ? undefined
       : scopeChips?.find((chip) => chip.label.toLowerCase() === activeScopeWord)?.id;
-  const bodyRows = paletteBodyRows(rows);
+  const bodyRows = airy
+    ? Math.max(
+        10,
+        Math.min(narrowWindow ? config.palette.rowsNarrow : (airyRows ?? 0), viewportRows - 6),
+      )
+    : paletteBodyRows(viewportRows);
   const innerCols = Math.max(16, (fullscreen ? columns : Math.min(width, columns - 2)) - 4);
   const scopeRows =
     scopeChips !== undefined && scopeChips.length > 0
@@ -209,7 +221,7 @@ export function PaletteSheet({
     (scopeRows > 0 ? scopeRows + 1 : 0) +
     (footerRows > 0 ? footerRows + 1 : 0);
   const listRows = fullscreen
-    ? Math.max(4, rows - 6 - chromeRows)
+    ? Math.max(4, viewportRows - 6 - chromeRows)
     : Math.max(4, bodyRows - chromeRows);
   const run = (result: Result | undefined): void => {
     if (result === undefined || result.item.isDisabled === true) return;
@@ -234,7 +246,7 @@ export function PaletteSheet({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs the render that follows Enter, with its results
   }, [submits]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
-  const tall = metrics.touch ? "py-row-1" : "";
+  const tall = airy ? "mb-row-1" : metrics.touch ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
       key={key}
@@ -283,6 +295,7 @@ export function PaletteSheet({
       title={title}
       onClose={onClose}
       width={width}
+      fit={airy}
       {...(fullscreen ? {} : { height: bodyRows })}
     >
       <div

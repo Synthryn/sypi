@@ -175,8 +175,6 @@ export function paletteSources(
           }),
         text,
       );
-      // What cannot run right now sinks below what can, instead of leading the list. With nothing
-      // typed, the featured commands lead, in the order the setting names them.
       const lead = text === "" ? palette.featured.split(/\s+/u) : [];
       const place = (item: { readonly id: string }): number => {
         const at = lead.indexOf(item.id);
@@ -303,6 +301,7 @@ function Palette({
       hints={config.palette.hints}
       scopeChips={scopeChips}
       width={config.palette.width}
+      rows={config.palette.rows}
       onClose={() => open.set(false)}
       sources={paletteSources(
         config,

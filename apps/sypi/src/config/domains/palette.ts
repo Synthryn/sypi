@@ -56,11 +56,29 @@ const paletteSettingsTitle = textSetting({
 
 const paletteWidth = intSetting({
   id: "palette.width",
-  default: 72,
+  default: 58,
   min: 30,
   max: 200,
   description: "Columns wide the command palette is, as far as the window allows.",
   ui: ui("Width"),
+});
+const paletteRows = intSetting({
+  id: "palette.rows",
+  default: 24,
+  min: 10,
+  max: 60,
+  description:
+    "Rows the command palette is tall on a window with room, as far as the window allows.",
+  ui: ui("Height"),
+});
+const paletteRowsNarrow = intSetting({
+  id: "palette.rowsNarrow",
+  default: 18,
+  min: 10,
+  max: 60,
+  description:
+    "Rows the command palette is tall on a phone or narrow window, as far as the window allows.",
+  ui: ui("Height on a narrow window"),
 });
 const paletteProfiles = boolSetting({
   id: "palette.profiles",
@@ -183,6 +201,8 @@ export const PALETTE_SETTINGS = [
   paletteSessionsTitle,
   paletteSettingsTitle,
   paletteWidth,
+  paletteRows,
+  paletteRowsNarrow,
 ] as const;
 
 export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
@@ -190,6 +210,8 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly placeholder: string;
   readonly maxResults: number;
   readonly width: number;
+  readonly rows: number;
+  readonly rowsNarrow: number;
   readonly sessions: boolean;
   readonly settings: boolean;
   readonly commandsTitle: string;
@@ -222,6 +244,8 @@ export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     placeholder: get(palettePlaceholder),
     maxResults: get(paletteMaxResults),
     width: get(paletteWidth),
+    rows: get(paletteRows),
+    rowsNarrow: get(paletteRowsNarrow),
     sessions: get(paletteSessions),
     settings: get(paletteSettings),
     commandsTitle: get(paletteCommandsTitle),
