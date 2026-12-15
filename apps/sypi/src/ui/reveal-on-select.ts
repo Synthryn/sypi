@@ -2,17 +2,18 @@ import { createContext, useContext, useEffect, useRef, type RefObject } from "re
 import type { DirectHandle } from "sytui";
 
 /**
- * Scrolls `body` so the `selected` row is on screen whenever `key` changes, once a frame has placed
- * the row, by only as many rows as it is off. A row taller than `body` lines its top up instead.
+ * Scrolls `body` so the `selected` row is on screen whenever `key` changes to a value, once a frame
+ * has placed the row, by only as many rows as it is off. A row taller than `body` lines its top up instead.
  */
 export function useRevealOnSelect(
   body: RefObject<DirectHandle | null>,
   selected: RefObject<DirectHandle | null>,
   key: string | undefined,
 ): void {
-  const pending = useRef(true);
+  // Nothing selected (key undefined) reveals nothing: an unselected row must not scroll itself on mount.
+  const pending = useRef(key !== undefined);
   useEffect(() => {
-    pending.current = true;
+    pending.current = key !== undefined;
   }, [key]);
   useEffect(() => {
     const box = body.current?.getRect();
