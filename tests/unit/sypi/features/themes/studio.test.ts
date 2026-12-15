@@ -26,7 +26,7 @@ const until = async (done: () => boolean): Promise<void> => {
   expect(done()).toBe(true);
 };
 const readable = (t?: { colors: Record<string, string> }) =>
-  contrast(t?.colors.accent ?? "", t?.colors.canvas ?? "") >= 4.5;
+  contrast(t?.colors["accent"] ?? "", t?.colors["canvas"] ?? "") >= 4.5;
 const row = (role: string): number => FLAT.findIndex((entry) => entry.role === role);
 
 function setup(settings: Record<string, Record<string, unknown>> = {}, themeId = "synthryn") {
