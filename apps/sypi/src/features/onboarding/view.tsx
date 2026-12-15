@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -27,7 +28,8 @@ import { useIntro, WelcomeArt } from "./intro.tsx";
 import { KeyBasics } from "./keys-step.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, StarterCards } from "./parts.tsx";
-import { NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
+import { ProviderList } from "./provider-list.tsx";
+import { MinimalFooter, MinimalHeader, NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
 
 /** Minimum terminal columns for the wide desktop left step rail. */
@@ -37,9 +39,8 @@ const RAIL_MIN_COLUMNS = 90;
 const CHROME_ROWS = 9;
 
 /**
- * Full-page 9-step onboarding wizard: left step rail on desktop (`>= 90` cols),
- * `Step X of N` + `ProgressBar` on narrow/phone viewports, and a sticky bottom footer
- * with tappable Back / Skip / Continue buttons in both Full and Minimal modes.
+ * Full-page onboarding wizard: step rail on desktop (`>= 90` cols), `Step X of N` on phones,
+ * and a footer of Back / Skip / Next buttons; Minimal is centred full-screen with a key-hint footer.
  */
 export function OnboardingView({
   page,
@@ -144,7 +145,8 @@ export function OnboardingView({
   };
 
   const { rows: screenRows, columns } = useRenderContext().viewport;
-  const wide = columns >= RAIL_MIN_COLUMNS;
+  const minimal = useUiMode() === "minimal";
+  const wide = columns >= RAIL_MIN_COLUMNS && !minimal;
   const phone = columns < config.responsive.narrowColumns;
   const tight = screenRows < config.onboarding.bundleCompactBelow;
   const contentColumns = Math.max(
@@ -211,167 +213,185 @@ export function OnboardingView({
         ref={root}
         data-testid="onboarding-wizard"
         className={`flex flex-col flex-1 min-h-0 h-full w-full bg-canvas text-ink ${theme.typography.body}`}
+        style={minimal ? { height: `${screenRows}rem` } : undefined}
         {...keys}
       >
         <div
-          data-testid="onboarding-header"
-          className={`flex flex-row shrink-0 items-center border-b border-hair bg-surface ${px(2)} ${py(0)} ${gap(1)}`}
+          className="mx-auto flex flex-col flex-1 min-h-0 w-full"
+          style={minimal ? { maxWidth: `${Math.min(columns - 2, 72)}ch` } : undefined}
         >
-          <GemMark rows={1} />
-          <span className={`${theme.typography.strong} text-ink truncate`}>
-            {stepRailLabel(id, text)}
-          </span>
-          <div className="flex-1" />
-          <Btn
-            testId="onboarding-skip-all"
-            icon="close"
-            variant="quiet"
-            size="compact"
-            label={text["skipAll"] ?? "Skip all"}
-            onPress={() => page.skipAll()}
-          />
-        </div>
+          {minimal ? (
+            <MinimalHeader step={step} total={steps.length} label={stepRailLabel(id, text)} />
+          ) : (
+            <div
+              data-testid="onboarding-header"
+              className={`flex flex-row shrink-0 items-center border-b border-hair bg-surface ${px(2)} ${py(0)} ${gap(1)}`}
+            >
+              <GemMark rows={1} />
+              <span className={`${theme.typography.strong} text-ink truncate`}>
+                {stepRailLabel(id, text)}
+              </span>
+              <div className="flex-1" />
+              <Btn
+                testId="onboarding-skip-all"
+                icon="close"
+                variant="quiet"
+                size="compact"
+                label={text["skipAll"] ?? "Skip all"}
+                onPress={() => page.skipAll()}
+              />
+            </div>
+          )}
 
-        <div className="flex flex-row flex-1 min-h-0">
-          {wide && <StepRail steps={steps} current={step} onSelect={(index) => page.goTo(index)} />}
-          <div className="flex flex-col flex-1 min-w-0 min-h-0">
-            <Reveal.Provider value={(target) => revealIn(body.current, target)}>
-              <div
-                {...track}
-                className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(phone ? 1 : 2)} ${py(tight ? 0 : 1)} ${space}`}
-              >
-                <div
-                  className={`mx-auto flex flex-col w-full ${id === "welcome" ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
-                  style={{ maxWidth: `${contentColumns}ch` }}
-                >
-                  {!wide && <NarrowProgress step={step} total={steps.length} stepId={id} />}
-                  {id === "welcome" ? (
-                    <div className="flex flex-col flex-1 min-h-0 justify-center">
-                      <WelcomeArt
-                        p={intro.p}
-                        markRows={Math.min(8, Math.max(3, Math.floor(screenRows / 6)))}
-                        title={text["welcomeTitle"] ?? "Welcome"}
-                        body={text["welcomeBody"] ?? ""}
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center">
-                      <div className={`flex flex-row items-center ${gap(1)}`}>
-                        <span
-                          className={`${theme.typography.title} ${theme.typography.strong} text-ink`}
-                        >
-                          {text[`${id}Title`] ?? id}
-                        </span>
-                        {importing && flow.picked.length > 0 && (
-                          <Chip
-                            tone="accent"
-                            text={fill(text["importPickedChip"] ?? "", {
-                              count: flow.picked.length,
-                            })}
-                          />
-                        )}
-                      </div>
-                      <span className="text-subtle text-center break-words">
-                        {text[`${id}Body`] ?? ""}
-                      </span>
-                    </div>
-                  )}
-
-                  {action !== undefined && (
-                    <div className={`flex flex-row items-center justify-center ${gap(1)}`}>
-                      <Btn
-                        testId="onboarding-action"
-                        variant={signInFirst ? "primary" : "secondary"}
-                        label={text[phone ? "providerButton" : "providerButtonKeyed"] ?? ""}
-                        onPress={() => void page.act(action)}
-                      />
-                    </div>
-                  )}
-                  {id === "provider" && signedIn !== undefined && (
-                    <span className="text-success text-center">{signedIn}</span>
-                  )}
-                  {id === "provider" && modelChosen !== undefined && (
-                    <span className="text-subtle text-center">
-                      {fill(text["modelChosenTitle"] ?? "", { model: modelChosen })}
-                    </span>
-                  )}
-                  {id === "provider" && <CatalogsRow page={page} phone={phone} />}
-                  {id === "theme" && <ThemeColumns page={page} current={current} />}
-                  {(id === "keys" || id === "done") && (
-                    <KeyBasics page={page} columns={contentColumns} tight={tight} />
-                  )}
-                  {id === "starter" && (
-                    <StarterCards
-                      starters={starters}
-                      choice={flow.choice}
-                      firstRun={firstRun}
-                      tight={tight}
-                      listRows={listRows}
-                      contentColumns={contentColumns}
-                      onChoose={(at) => page.chooseStarter(at)}
-                    />
-                  )}
-                  {id === "bundles" && (
-                    <BundlesStep
-                      page={page}
-                      available={contentColumns}
-                      compact={tight}
-                      focus={keysHere}
-                    />
-                  )}
-                  {id === "grants" && <GrantsBody page={page} flow={flow} />}
-                  {importing && <ImportTree page={page} flow={flow} />}
-                  {importing && <ImportPreview page={page} flow={flow} />}
-                </div>
-              </div>
-            </Reveal.Provider>
-            <MoreBelow below={below} scroller={body} />
-            {notice !== undefined && (
-              <div className={`shrink-0 ${px(2)}`}>
-                <span className="text-warning break-words">{notice}</span>
-              </div>
+          <div className="flex flex-row flex-1 min-h-0">
+            {wide && (
+              <StepRail steps={steps} current={step} onSelect={(index) => page.goTo(index)} />
             )}
-          </div>
-        </div>
+            <div className="flex flex-col flex-1 min-w-0 min-h-0">
+              <Reveal.Provider value={(target) => revealIn(body.current, target)}>
+                <div
+                  {...track}
+                  className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(phone ? 1 : 2)} ${py(tight ? 0 : 1)} ${space}`}
+                >
+                  <div
+                    className={`mx-auto flex flex-col w-full ${id === "welcome" ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
+                    style={{ maxWidth: `${contentColumns}ch` }}
+                  >
+                    {!wide && !minimal && (
+                      <NarrowProgress step={step} total={steps.length} stepId={id} />
+                    )}
+                    {id === "welcome" ? (
+                      <div className="flex flex-col flex-1 min-h-0 justify-center">
+                        <WelcomeArt
+                          p={intro.p}
+                          markRows={Math.min(8, Math.max(3, Math.floor(screenRows / 6)))}
+                          title={text["welcomeTitle"] ?? "Welcome"}
+                          body={text["welcomeBody"] ?? ""}
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center">
+                        <div className={`flex flex-row items-center ${gap(1)}`}>
+                          <span
+                            className={`${theme.typography.title} ${theme.typography.strong} text-ink`}
+                          >
+                            {text[`${id}Title`] ?? id}
+                          </span>
+                          {importing && flow.picked.length > 0 && (
+                            <Chip
+                              tone="accent"
+                              text={fill(text["importPickedChip"] ?? "", {
+                                count: flow.picked.length,
+                              })}
+                            />
+                          )}
+                        </div>
+                        <span className="text-subtle text-center break-words">
+                          {text[`${id}Body`] ?? ""}
+                        </span>
+                      </div>
+                    )}
 
-        {keyField}
-        <div
-          data-testid="onboarding-footer"
-          className={`flex flex-row shrink-0 items-center border-t border-hair bg-surface ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
-        >
-          {backLabel !== undefined && (
-            <Btn
-              testId="onboarding-back"
-              variant="quiet"
-              size={footerSize}
-              label={backLabel}
-              onPress={() => page.back()}
-            />
-          )}
-          <div
-            className="flex flex-row flex-1 min-w-0 justify-center"
-            onLayoutChange={({ contentRect }) => setHintRoom(contentRect.width)}
-          >
-            {hinted && !phone && hintRoom > 0 && <HintLine hints={hints} width={hintRoom} />}
+                    {action !== undefined && (
+                      <ProviderList
+                        page={page}
+                        action={action}
+                        phone={phone}
+                        primary={signInFirst}
+                      />
+                    )}
+                    {id === "provider" && signedIn !== undefined && (
+                      <span className="text-success text-center">{signedIn}</span>
+                    )}
+                    {id === "provider" && modelChosen !== undefined && (
+                      <span className="text-subtle text-center">
+                        {fill(text["modelChosenTitle"] ?? "", {
+                          model: modelChosen,
+                        })}
+                      </span>
+                    )}
+                    {id === "provider" && <CatalogsRow page={page} phone={phone} />}
+                    {id === "theme" && <ThemeColumns page={page} current={current} />}
+                    {(id === "keys" || id === "done") && (
+                      <KeyBasics page={page} columns={contentColumns} tight={tight} />
+                    )}
+                    {id === "starter" && (
+                      <StarterCards
+                        starters={starters}
+                        choice={flow.choice}
+                        firstRun={firstRun}
+                        tight={tight}
+                        listRows={listRows}
+                        contentColumns={contentColumns}
+                        onChoose={(at) => page.chooseStarter(at)}
+                      />
+                    )}
+                    {id === "bundles" && (
+                      <BundlesStep
+                        page={page}
+                        available={contentColumns}
+                        compact={tight}
+                        focus={keysHere}
+                      />
+                    )}
+                    {id === "grants" && <GrantsBody page={page} flow={flow} />}
+                    {importing && <ImportTree page={page} flow={flow} />}
+                    {importing && <ImportPreview page={page} flow={flow} />}
+                  </div>
+                </div>
+              </Reveal.Provider>
+              <MoreBelow below={below} scroller={body} />
+              {notice !== undefined && (
+                <div className={`shrink-0 ${px(2)}`}>
+                  <span className="text-warning break-words">{notice}</span>
+                </div>
+              )}
+            </div>
           </div>
-          {skipLabel !== undefined && (
-            <Btn
-              testId="onboarding-skip"
-              variant="quiet"
-              size={footerSize}
-              label={skipLabel}
-              onPress={() => page.skipStep()}
-            />
-          )}
-          {nextLabel !== undefined && (
-            <Btn
-              testId="onboarding-next"
-              variant={signInFirst ? "secondary" : "primary"}
-              size={footerSize}
-              label={nextLabel}
-              pending={busy}
-              onPress={() => void (previewing ? page.previewImport() : page.next())}
-            />
+
+          {keyField}
+          {minimal ? (
+            <MinimalFooter hints={text["minimalHints"] ?? ""} width={Math.min(columns - 2, 72)} />
+          ) : (
+            <div
+              data-testid="onboarding-footer"
+              className={`flex flex-row shrink-0 items-center border-t border-hair bg-surface ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
+            >
+              {backLabel !== undefined && (
+                <Btn
+                  testId="onboarding-back"
+                  variant="quiet"
+                  size={footerSize}
+                  label={backLabel}
+                  onPress={() => page.back()}
+                />
+              )}
+              <div
+                className="flex flex-row flex-1 min-w-0 justify-center"
+                onLayoutChange={({ contentRect }) => setHintRoom(contentRect.width)}
+              >
+                {hinted && !phone && hintRoom > 0 && <HintLine hints={hints} width={hintRoom} />}
+              </div>
+              {skipLabel !== undefined && (
+                <Btn
+                  testId="onboarding-skip"
+                  variant="quiet"
+                  size={footerSize}
+                  label={skipLabel}
+                  onPress={() => page.skipStep()}
+                />
+              )}
+              {nextLabel !== undefined && (
+                <Btn
+                  testId="onboarding-next"
+                  variant={signInFirst ? "secondary" : "primary"}
+                  size={footerSize}
+                  label={nextLabel}
+                  pending={busy}
+                  onPress={() => void (previewing ? page.previewImport() : page.next())}
+                />
+              )}
+            </div>
           )}
         </div>
       </div>

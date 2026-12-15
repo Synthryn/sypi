@@ -124,7 +124,9 @@ export function GrantsBody({
         )}
         {flow.confirmed && flow.created !== undefined && (
           <span className="text-success break-words">
-            {fill(text["grantsConfirmed"] ?? "", { starter: flow.created.offer.starter })}
+            {fill(text["grantsConfirmed"] ?? "", {
+              starter: flow.created.offer.starter,
+            })}
           </span>
         )}
         <div className="flex flex-row gap-2">

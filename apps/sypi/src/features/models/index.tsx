@@ -176,7 +176,7 @@ export function modelsFeature(deps: {
       const undoLogin = actions.provide({
         id: PROVIDER_LOGIN,
         slash: ["login"],
-        run: () => login.open(),
+        run: (provider) => login.open(provider === undefined ? {} : { provider }),
       });
       const undoSaveDefault = actions.provide({
         id: MODEL_SAVE_DEFAULT,
@@ -202,7 +202,7 @@ export function modelsFeature(deps: {
       // /logout opens the sign-in sheet, whose first group is the accounts signed in to.
       const undoLogout = actions.provide({
         id: SESSION_LOGOUT,
-        run: () => login.open(),
+        run: (provider) => login.open(provider === undefined ? {} : { provider }),
       });
       return () => {
         undoDetect();

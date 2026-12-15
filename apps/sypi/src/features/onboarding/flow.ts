@@ -125,7 +125,9 @@ export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
     },
     /** The permissions step's highlight moves `by` rows among `rows`, stopping at either end. */
     movePerm(by: number, count: number) {
-      set({ permCursor: Math.max(0, Math.min(count - 1, get().permCursor + by)) });
+      set({
+        permCursor: Math.max(0, Math.min(count - 1, get().permCursor + by)),
+      });
     },
     /** Show or hide the tool switches; hiding them puts the highlight back on "Customize". */
     toggleCustomize(at: number) {

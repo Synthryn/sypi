@@ -172,6 +172,7 @@ export function lateFeatures(deps: {
       themes: () => catalog.themes,
       admin: session.admin,
       extensions: session.extensions,
+      models: session.models,
       auto: deps.onboard,
     }),
     lazyTour({ settings }),

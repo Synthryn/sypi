@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { useStore } from "../../state/store.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
+import type { ModelsSource } from "../../runtime/models.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
@@ -17,7 +18,12 @@ function Current({ page, app }: { readonly page: OnboardingPage; readonly app: A
   const current = useStore(app, (s) => s.themeId);
   const signedIn = useStore(app, (s) => s.signedIn);
   const modelChosen = useStore(app, (s) => s.modelChosen);
-  return createElement(OnboardingView, { page, current, signedIn, modelChosen });
+  return createElement(OnboardingView, {
+    page,
+    current,
+    signedIn,
+    modelChosen,
+  });
 }
 
 /**
@@ -32,6 +38,8 @@ export function onboardingFeature(deps: {
   readonly admin: ProfileAdmin;
   /** What the bundles step reviews and installs through. */
   readonly extensions: ExtensionsSource;
+  /** The providers the provider step lists. */
+  readonly models: ModelsSource;
   /** Open on install when `onboarding.done` is false; false for fixtures and scripted runs. */
   readonly auto: boolean;
 }): Feature {
@@ -46,6 +54,7 @@ export function onboardingFeature(deps: {
         themes: deps.themes,
         admin: deps.admin,
         extensions: deps.extensions,
+        models: deps.models,
       });
       let shown: (() => void) | undefined;
       const show = (slotsOf: SlotRegistry): (() => void) => {

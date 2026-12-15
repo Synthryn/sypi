@@ -257,7 +257,10 @@ describe("onboarding import: a tree of what other tools left", () => {
       await scan.promise;
       return read();
     };
-    const m = await mountOnboarding(freshRoot(), undefined, { ...onboardingAdmin(), transfer });
+    const m = await mountOnboarding(freshRoot(), undefined, {
+      ...onboardingAdmin(),
+      transfer,
+    });
     await m.keys("{ArrowRight}{ArrowRight}");
     expect(m.frame()).toContain("Looking for settings on this computer…");
     scan.resolve();
@@ -313,7 +316,10 @@ describe("onboarding import: a tree of what other tools left", () => {
   it("a refused preview keeps its reason on screen, writes nothing, and keeps the picks", async () => {
     const m = await mount();
     m.admin.transfer.previewItems = () =>
-      Promise.resolve({ ok: false, reason: "CLAUDE.md: the file is no longer readable" });
+      Promise.resolve({
+        ok: false,
+        reason: "CLAUDE.md: the file is no longer readable",
+      });
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");
     await until(m, "the file is no longer readable");

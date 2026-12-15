@@ -22,7 +22,11 @@ export type ImportRow =
       readonly depth: number;
       readonly open: boolean;
     }
-  | { readonly kind: "item"; readonly item: ExternalItem; readonly depth: number }
+  | {
+      readonly kind: "item";
+      readonly item: ExternalItem;
+      readonly depth: number;
+    }
   | {
       readonly kind: "more";
       readonly folder: ImportFolder;
@@ -94,7 +98,12 @@ export function importTree(found: readonly ExternalSource[]): readonly ImportFol
     let node: Building | undefined;
     for (const segment of segmentsOf(containerOf(item))) {
       const key = node === undefined ? segment : `${node.key}/${segment}`;
-      node = level.get(segment) ?? { key, label: segment, folders: new Map(), items: [] };
+      node = level.get(segment) ?? {
+        key,
+        label: segment,
+        folders: new Map(),
+        items: [],
+      };
       level.set(segment, node);
       level = node.folders;
     }
@@ -141,7 +150,12 @@ export function importRows(
       else rows.push({ kind: "item", item: child, depth: depth + 1 });
     }
     if (children.length > shown)
-      rows.push({ kind: "more", folder, depth: depth + 1, left: children.length - shown });
+      rows.push({
+        kind: "more",
+        folder,
+        depth: depth + 1,
+        left: children.length - shown,
+      });
   };
   for (const folder of importTree(found)) walk(folder, 0);
   return rows;
@@ -215,7 +229,12 @@ export const moveTree = (tree: ImportTreeState, page: number, by: number): TreeC
 export function loadMoreTree(tree: ImportTreeState, page: number, at: number): TreeChange {
   const row = rowsIn(tree, page)[at];
   if (row?.kind !== "more") return {};
-  return { more: { ...tree.more, [row.folder.key]: (tree.more[row.folder.key] ?? 0) + 1 } };
+  return {
+    more: {
+      ...tree.more,
+      [row.folder.key]: (tree.more[row.folder.key] ?? 0) + 1,
+    },
+  };
 }
 
 /**
@@ -235,7 +254,9 @@ export function pickTree(
     return { change: { cursor: at }, blocked: row.item.blocked };
   const items =
     row.kind === "all" ? row.items : row.kind === "folder" ? itemsUnder(row.folder) : [row.item];
-  return { change: { cursor: at, picked: pickAll(tree.found, tree.picked, items) } };
+  return {
+    change: { cursor: at, picked: pickAll(tree.found, tree.picked, items) },
+  };
 }
 
 /** Enter or a click on a folder opens or closes it; on "load more" shows the next page. `undefined`: not such a row. */

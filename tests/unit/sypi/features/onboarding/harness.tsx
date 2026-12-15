@@ -85,7 +85,11 @@ export const OFFER = (profileId: string, starter: StarterOffer["starter"]): Star
   incarnation: "incarnation",
   epoch: 1,
   selectors: [
-    { family: "file", operations: ["read", "edit"], resource: { kind: "glob", path: "src/**" } },
+    {
+      family: "file",
+      operations: ["read", "edit"],
+      resource: { kind: "glob", path: "src/**" },
+    },
     {
       family: "command",
       executable: "/usr/bin/git",
@@ -153,13 +157,24 @@ export async function mountOnboarding(
   models?: ModelsSource,
   admin = onboardingAdmin(),
   extensions: ExtensionsSource = bundleSource(),
-  size?: { readonly columns: number; readonly rows: number; readonly style?: StyleEnvironment },
+  size?: {
+    readonly columns: number;
+    readonly rows: number;
+    readonly style?: StyleEnvironment;
+  },
 ) {
   const home = join(root, "home");
   const settings = new Settings({ registry: SETTINGS, home });
   const config = createStore(configFrom(settings, home));
   const mounted = await mountFeature(
-    onboardingFeature({ settings, themes: () => THEMES, admin, extensions, auto: true }),
+    onboardingFeature({
+      settings,
+      themes: () => THEMES,
+      admin,
+      extensions,
+      models: models ?? ({ providers: async () => ({ ok: false }) } as unknown as ModelsSource),
+      auto: true,
+    }),
     ["transcript", "composer", "palette"],
     {
       config,
@@ -218,7 +233,10 @@ export async function mountOnboarding(
 }
 
 /** A promise held open until `resolve`, standing in for a slow runtime call. */
-export function gate(): { readonly promise: Promise<void>; readonly resolve: () => void } {
+export function gate(): {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+} {
   const box: { open?: () => void } = {};
   const promise = new Promise<void>((done) => (box.open = done));
   return { promise, resolve: () => box.open?.() };

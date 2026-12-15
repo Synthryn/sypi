@@ -273,6 +273,13 @@ const onboardingThemeHints = text(
   "Hint line of the theme step, whose arrows also cross between the dark and light columns.",
 );
 
+const onboardingMinimalHints = text(
+  "minimalHints",
+  "Enter next  \u2190 back  s skip step  Esc skip all",
+  "Minimal key hints",
+  "Footer line of the flow in the Minimal presentation, which has no buttons.",
+);
+
 const TEXTS = [
   onboardingWelcomeTitle,
   onboardingWelcomeBody,
@@ -308,6 +315,7 @@ const TEXTS = [
   onboardingFinish,
   onboardingRunTitle,
   onboardingHints,
+  onboardingMinimalHints,
 ] as const;
 
 export const ONBOARDING_SETTINGS = [

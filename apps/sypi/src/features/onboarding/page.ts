@@ -7,6 +7,8 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
+import type { ModelsSource, ProviderEntry } from "../../runtime/models.ts";
+import { signInProviders } from "./provider-list.tsx";
 import { createBundles, firstRunBundles, type Bundles } from "../extensions/bundles.ts";
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
@@ -76,7 +78,8 @@ export interface OnboardingPage {
   /** Reload bundles after the runtime attaches. */
   reloadBundles(): void;
   /** Run the step's button action; its refusal becomes the notice. */
-  act(action: string): Promise<void>;
+  act(action: string, argument?: string): Promise<void>;
+  providers(): Promise<readonly ProviderEntry[]>;
   /** The starters on offer, blank choice first. */
   starters(): readonly string[];
   moveStarter(delta: number): void;
@@ -106,8 +109,8 @@ export function createOnboardingPage(deps: {
   /** Every theme, for when `onboarding.themes` lists none. */
   readonly themes: () => readonly ThemeChoice[];
   readonly admin: ProfileAdmin;
-  /** What the bundles step reads, reviews and installs through. */
   readonly extensions: ExtensionsSource;
+  readonly models: ModelsSource;
 }): OnboardingPage {
   const { settings, app, actions } = deps;
   const state = createStore<PageState>({
@@ -384,12 +387,13 @@ export function createOnboardingPage(deps: {
       const scope = settings.profile === undefined ? "global" : "profile";
       if (!settings.set(modelsSources, next, scope).ok) settings.set(modelsSources, next, "live");
     },
-    async act(action) {
+    providers: () => signInProviders(deps.models),
+    async act(action, argument) {
       if (actions.get(action) === undefined) {
         patch({ notice: deps.config().onboarding.text["unavailable"] });
         return;
       }
-      const result = await actions.run(action);
+      const result = await actions.run(action, argument);
       patch({ notice: result.ok ? undefined : result.reason });
     },
   };

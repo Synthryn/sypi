@@ -1,3 +1,4 @@
+import { HintLine } from "../hint-line.tsx";
 import { useContext, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ProgressBar, Refocus, gap, gapY, px, py } from "../../ui/index.ts";
@@ -119,6 +120,49 @@ export function NarrowProgress({
         </span>
       </div>
       <ProgressBar value={pct} size="sm" width={24} label="Setup progress" />
+    </div>
+  );
+}
+
+/** Minimal's header: the step's name and count, then a dot per step (done, here, to come). */
+export function MinimalHeader({
+  step,
+  total,
+  label,
+}: {
+  readonly step: number;
+  readonly total: number;
+  readonly label: string;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  const dots = Array.from({ length: total }, (_, at) =>
+    at < step ? "\u25cf" : at === step ? "\u25c9" : "\u25cb",
+  ).join(" ");
+  return (
+    <div data-testid="onboarding-header" className="flex flex-col shrink-0 border-b border-hair">
+      <div className="flex flex-row">
+        <span
+          className={`${theme.typography.strong} text-accent truncate`}
+        >{`\u25c6 ${label}`}</span>
+        <div className="flex-1" />
+        <span className="text-subtle">{`${step + 1} of ${total}`}</span>
+      </div>
+      <span className="text-accent">{dots}</span>
+    </div>
+  );
+}
+
+/** Minimal's footer: the key hints on one line in place of buttons. */
+export function MinimalFooter({
+  hints,
+  width,
+}: {
+  readonly hints: string;
+  readonly width: number;
+}): ReactElement {
+  return (
+    <div data-testid="onboarding-footer" className="flex flex-row shrink-0 border-t border-hair">
+      <HintLine hints={hints} align="text-left" width={width} onNarrow />
     </div>
   );
 }

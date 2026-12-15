@@ -1,3 +1,5 @@
+import { seededSource } from "../models/harness.tsx";
+import type { ModelsSource } from "../../../../../apps/sypi/src/runtime/models.ts";
 import { describe, expect, it } from "vitest";
 import { contrast } from "../../../../../apps/sypi/src/theme/color.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
@@ -61,26 +63,56 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
     expect(m.frame()).toContain("Set up SyPi");
   });
 
-  it("shows Step X of 9, ProgressBar, and tappable footer buttons on phone and Minimal mode", async () => {
-    for (const extraToml of ["", '[ui]\nmode = "minimal"\n']) {
-      const m = await mountOnboarding(freshRoot(extraToml), undefined, undefined, undefined, {
-        columns: 45,
-        rows: 30,
-      });
-      expect(m.frame()).toContain("Step 1 of 9");
-      expect(m.view.getByRole("button", { name: /^Next$/u })).toBeTruthy();
-      expect(m.view.getByRole("button", { name: /^Skip$/u })).toBeTruthy();
+  it("shows Step X of 9, ProgressBar, and tappable footer buttons on a phone", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 45,
+      rows: 30,
+    });
+    expect(m.frame()).toContain("Step 1 of 9");
+    expect(m.view.getByRole("button", { name: /^Next$/u })).toBeTruthy();
+    expect(m.view.getByRole("button", { name: /^Skip$/u })).toBeTruthy();
 
-      await m.view.user.press(m.view.getByRole("button", { name: /^Next$/u }));
-      await m.settle();
-      expect(m.frame()).toContain("Step 2 of 9");
-      expect(m.frame()).toContain("Choose a starter");
-      expect(m.view.getByRole("button", { name: /^Back$/u })).toBeTruthy();
+    await m.view.user.press(m.view.getByRole("button", { name: /^Next$/u }));
+    await m.settle();
+    expect(m.frame()).toContain("Step 2 of 9");
+    expect(m.frame()).toContain("Choose a starter");
 
-      await m.view.user.press(m.view.getByRole("button", { name: /^Back$/u }));
-      await m.settle();
-      expect(m.frame()).toContain("Step 1 of 9");
-    }
+    await m.view.user.press(m.view.getByRole("button", { name: /^Back$/u }));
+    await m.settle();
+    expect(m.frame()).toContain("Step 1 of 9");
+  });
+
+  it("Minimal mode fills the screen, has a key-hint footer instead of buttons, and moves by key", async () => {
+    const m = await mountOnboarding(
+      freshRoot('[ui]\nmode = "minimal"\n'),
+      undefined,
+      undefined,
+      undefined,
+      { columns: 45, rows: 30 },
+    );
+    expect(m.frame()).toContain("Enter next");
+    expect(m.view.queryByRole("button", { name: /^Next$/u })).toBeNull();
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toContain("Choose a starter");
+  });
+
+  it("provider step lists the runtime's providers", async () => {
+    const base = seededSource();
+    const models: ModelsSource = {
+      ...base,
+      providers: async () => ({
+        ok: true,
+        storageWarning: undefined,
+        providers: [{ id: "anthropic", label: "Anthropic subscription", accounts: [] }] as never,
+      }),
+    };
+    const m = await mountOnboarding(freshRoot(), models, undefined, undefined, {
+      columns: 110,
+      rows: 40,
+    });
+    await m.keys("{ArrowRight}".repeat(3));
+    await m.settle();
+    expect(m.frame()).toContain("Anthropic subscription");
   });
 
   it("reopening /onboarding resets cleanly to step 1 instead of staying on step 9", async () => {
@@ -140,7 +172,11 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
       },
       [
         { id: "advisor", version: "1.0.0", description: "Advisory helper" },
-        { id: "subagents", version: "1.0.0", description: "Parallel child agents" },
+        {
+          id: "subagents",
+          version: "1.0.0",
+          description: "Parallel child agents",
+        },
       ],
       SUBAGENTS_BUNDLE,
     );
@@ -149,6 +185,7 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
       rows: 45,
     });
     await m.keys("{ArrowRight}".repeat(5));
+    await m.keys("{ArrowDown}");
     const frame = m.frame();
     expect(frame).toContain("What they may do");
     expect(frame).toContain("Delegate work to subagents");

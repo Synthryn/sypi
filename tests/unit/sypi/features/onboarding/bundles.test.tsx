@@ -7,7 +7,11 @@ import {
 import { bundleSource, freshRoot, gate, mountOnboarding, pkg, type Mounted } from "./harness.tsx";
 
 const press = (m: Mounted, text: RegExp) => m.view.user.press(m.view.getByText(text));
-const toBundles = (m: Mounted) => m.keys("{ArrowRight}".repeat(5));
+// The cursor starts on None; this lands on the first real bundle.
+const toBundles = async (m: Mounted) => {
+  await m.keys("{ArrowRight}".repeat(5));
+  await m.keys("{ArrowDown}");
+};
 const installedIds = async (source: ExtensionsSource): Promise<string[]> => {
   const listing = await source.list();
   return listing.ok
@@ -50,11 +54,12 @@ const footerRow = (frame: string): string =>
 
 /** The nth place a word is drawn, as a press target: each card has its own Review button. */
 const drawnAt = (frame: string, word: string, nth: number) => {
-  const spots = frame
-    .split("\n")
-    .flatMap((line, row) =>
-      [...line.matchAll(new RegExp(word, "gu"))].map((hit) => ({ row, column: hit.index })),
-    );
+  const spots = frame.split("\n").flatMap((line, row) =>
+    [...line.matchAll(new RegExp(word, "gu"))].map((hit) => ({
+      row,
+      column: hit.index,
+    })),
+  );
   const spot = spots[nth];
   if (spot === undefined) throw new Error(`no ${word} #${nth} in\n${frame}`);
   return { nodeId: null, role: null, name: null, text: word, ...spot };
@@ -82,7 +87,7 @@ describe("onboarding bundles step", () => {
     const m = await mount();
     await toBundles(m);
     // The second card's button: Developer.
-    await m.view.user.press(drawnAt(m.view.frame(), "Review", 1));
+    await m.view.user.press(drawnAt(m.view.frame(), "Review", 2));
     expect(m.frame()).toContain("beta, gamma");
     expect(m.frame()).not.toContain("alpha, beta");
     expect(m.frame()).not.toMatch(/Review \d+ plugins/u);
@@ -216,7 +221,10 @@ describe("onboarding bundles step", () => {
       list: () =>
         attached
           ? real.list()
-          : Promise.resolve({ ok: false, reason: "this runtime does not expose its extensions" }),
+          : Promise.resolve({
+              ok: false,
+              reason: "this runtime does not expose its extensions",
+            }),
       onChanged: (listener) => {
         listeners.add(listener);
         return () => void listeners.delete(listener);
@@ -264,8 +272,8 @@ describe("onboarding bundles step", () => {
     await toBundles(m);
     expect(m.frame()).toContain("Bundle 0 ");
     expect(m.frame()).toContain("More below");
-    await m.keys("{ArrowDown}".repeat(5));
-    expect(m.frame()).toContain("Bundle 4");
+    await m.keys("{ArrowDown}".repeat(6));
+    expect(m.frame()).toContain("Create your own");
     expect(m.frame()).not.toContain("More below");
   });
 
@@ -360,7 +368,7 @@ describe("onboarding bundles step", () => {
 });
 
 describe("first-run bundles", () => {
-  it("offers the starters in order, then Everything over the whole catalog", () => {
+  it("offers None, the starters in order, Everything over the whole catalog, then Create your own", () => {
     const all = ["reviewer", "coding", "minimal", "agent"].map((id) => ({
       id,
       title: id,
@@ -368,9 +376,23 @@ describe("first-run bundles", () => {
       description: id,
       plugins: ["alpha"],
     }));
-    const offers = ["alpha", "beta"].map((id) => ({ id, version: "1.0.0", description: id }));
+    const offers = ["alpha", "beta"].map((id) => ({
+      id,
+      version: "1.0.0",
+      description: id,
+    }));
     const cards = firstRunBundles(all, offers);
-    expect(cards.map(({ id }) => id)).toEqual(["minimal", "agent", "reviewer", "everything"]);
-    expect(cards.at(-1)?.plugins).toEqual(["alpha", "beta"]);
+    expect(cards.map(({ id }) => id)).toEqual([
+      "none",
+      "minimal",
+      "agent",
+      "reviewer",
+      "everything",
+      "own",
+    ]);
+    expect(cards.find(({ id }) => id === "everything")?.plugins).toEqual(["alpha", "beta"]);
+    expect(
+      cards.filter(({ id }) => id === "none" || id === "own").flatMap((c) => c.plugins),
+    ).toEqual([]);
   });
 });

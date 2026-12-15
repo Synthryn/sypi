@@ -124,14 +124,30 @@ export function missingPlugins(
 /** The bundle ids the first-run step offers, in order; the rest stay in the plugin manager. */
 const FIRST_RUN = ["minimal", "developer", "agent", "writer", "reviewer"];
 
-/** The first-run cards: the starter bundles, then Everything (the whole catalog; each plugin is still reviewed). */
+/** The first-run cards: None, the starter bundles, Everything (the whole catalog; each plugin is still reviewed), then Create your own. */
 export function firstRunBundles(
   bundles: readonly ExtensionBundle[],
   offers: readonly ExtensionOffer[],
 ): readonly ExtensionBundle[] {
+  const none: ExtensionBundle = {
+    id: "none",
+    title: "None",
+    icon: "default",
+    description: "Start bare and add plugins yourself",
+    plugins: [],
+  };
+  // Picked one by one in the picker under the cards, which add to whatever is chosen.
+  const own: ExtensionBundle = {
+    id: "own",
+    title: "Create your own",
+    icon: "default",
+    description: "Pick plugins one by one",
+    plugins: [],
+  };
   const starters = FIRST_RUN.flatMap((id) => bundles.filter((bundle) => bundle.id === id));
-  if (offers.length === 0) return starters;
+  if (offers.length === 0) return [none, ...starters, own];
   return [
+    none,
     ...starters,
     {
       id: "everything",
@@ -140,6 +156,7 @@ export function firstRunBundles(
       description: "Every first-party plugin",
       plugins: offers.map(({ id }) => id),
     },
+    own,
   ];
 }
 
