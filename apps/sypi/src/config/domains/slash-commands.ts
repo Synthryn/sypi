@@ -36,6 +36,11 @@ const TEXT = textTable("slashCommands", UI, {
     "Fast mode on notice",
     "Shown after /fast turns the OpenAI priority tier on (the OpenAI tier setting).",
   ],
+  fastIdle: [
+    "Fast mode on for OpenAI models; {model} does not use it.",
+    "Fast mode unused notice",
+    "Shown after /fast turns the tier on while the model in use is not an OpenAI one. {model} is its name.",
+  ],
   fastOff: [
     "Fast mode off: OpenAI requests send no tier.",
     "Fast mode off notice",

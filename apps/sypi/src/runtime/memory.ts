@@ -26,7 +26,12 @@ export type MemoryListing =
       readonly items: readonly MemoryItem[];
       readonly pending?: PendingReflection;
     }
-  | { readonly ok: false; readonly reason: string };
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      /** No installed package fills the memory role: an empty state, not a failure. */
+      readonly missing?: true;
+    };
 
 /** What the Memory panel asks of the runtime. */
 export interface MemorySource {

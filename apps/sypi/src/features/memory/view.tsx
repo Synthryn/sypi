@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { SearchField } from "../../ui/list.tsx";
+import { EmptyState } from "../../ui/card.tsx";
 import { Card } from "../../ui/surfaces.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { filterMemories, provenance, type Memory } from "./model.ts";
@@ -111,6 +112,12 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
   const labels = config.memory;
   const state = useStore(memory.state, (s) => s);
   if (!state.open) return null;
+  if (state.missing)
+    return (
+      <ModalSheet label={labels.title} title={labels.title} onClose={memory.close} width={90}>
+        <EmptyState icon="memory" title={labels.missingTitle} hint={labels.missingHint} />
+      </ModalSheet>
+    );
   const shown = filterMemories(state.items, state.query);
   const { gap } = theme.spacing[config.density];
   const note =

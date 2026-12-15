@@ -5,7 +5,8 @@ import type {
   RuntimeControl,
   SessionSwitch,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
-import { paletteSources, choose } from "../../../../../apps/sypi/src/features/palette/index.tsx";
+import { choose } from "../../../../../apps/sypi/src/features/palette/choose.ts";
+import { paletteSources } from "../../../../../apps/sypi/src/features/palette/index.tsx";
 import { mountFeature } from "../testing.tsx";
 import { FakeLibrary, fixture } from "./harness.tsx";
 import {
@@ -111,11 +112,11 @@ describe("switching sessions", () => {
     );
     if (source === undefined) throw new Error("sessions source expected");
     const item = { id: "s001", label: "One" };
-    choose(item, source, m.actions, m.client);
+    choose(item, source, m.actions, m.client, m.app);
     await m.settle();
     expect(serving.served).toBe("s001");
     serving.busy = true;
-    choose({ id: "s002", label: "Two" }, source, m.actions, m.client);
+    choose({ id: "s002", label: "Two" }, source, m.actions, m.client, m.app);
     await new Promise((resolve) => setTimeout(resolve, 0));
     m.client.flush();
     const texts = Object.values(m.client.get().entities.blocks).map((block) => block.text);

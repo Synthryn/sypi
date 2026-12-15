@@ -297,7 +297,7 @@ export function lateFeatures(deps: {
       ? []
       : [leftoversFeature({ source: session.leftovers }).feature]),
     libraryFeature({ control }),
-    sessionSlashFeature({ control, settings }),
+    sessionSlashFeature({ control, settings, models: session.models }),
     forkFeature({ control }),
     lazyHandoff({ control }),
     lazyAddresses({ control }),

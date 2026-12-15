@@ -13,6 +13,8 @@ type CommandArguments = PublicParams<"client.command.invoke">["arguments"];
 
 /** What the memory source needs of the plugin surface: the memory-store provider and the plumbing to ask it. */
 export interface MemoryPlumbing {
+  /** An installed package fills the memory role. */
+  readonly installed: () => boolean;
   /** The package filling the role, its listing command and the panel it publishes. */
   readonly role: () => { readonly pkg: string; readonly command: string; readonly view: string };
   readonly invoke: (pkg: string, name: string, args: CommandArguments) => Promise<ControlResult>;
@@ -53,6 +55,8 @@ export function createMemorySource(io: MemoryPlumbing): MemorySource {
         };
   };
   const list: MemorySource["list"] = async () => {
+    if (!io.installed())
+      return { ok: false, reason: "no memory package is installed", missing: true };
     const items: MemoryItem[] = [];
     let after: string | undefined;
     let pending: PendingReflection | undefined;

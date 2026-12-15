@@ -16,12 +16,23 @@ import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts"
 import { freshRoot } from "../onboarding/harness.tsx";
 import { mountFeature } from "../testing.tsx";
 
-async function setup(control: Partial<RuntimeControl> = {}) {
+const listing = (provider: string, name: string) =>
+  ({
+    models: () =>
+      Promise.resolve({
+        ok: true,
+        current: "m1",
+        failures: [],
+        models: [{ key: "m1", provider, name }],
+      }),
+  }) as never;
+
+async function setup(control: Partial<RuntimeControl> = {}, models = listing("openai", "gpt-5")) {
   const home = join(freshRoot(), "home");
   const settings = new Settings({ registry: SETTINGS, home });
   const config = createStore(configFrom(settings, home));
   const m = await mountFeature(
-    sessionSlashFeature({ control: control as RuntimeControl, settings }),
+    sessionSlashFeature({ control: control as RuntimeControl, settings, models }),
     [],
     { config },
   );
@@ -48,6 +59,18 @@ describe("hidden session slash commands", () => {
     await m.actions.run(MODEL_FAST, "on");
     expect(settings.get(tierOpenai)).toBe("priority");
     await done();
+  });
+
+  it("/fast says when the model in use is not an OpenAI one and so ignores the tier", async () => {
+    const { m, done } = await setup({}, listing("anthropic", "claude-sonnet-5"));
+    const result = await m.actions.run(MODEL_FAST);
+    expect(result).toMatchObject({ ok: true });
+    expect(result.ok && result.message).toContain("claude-sonnet-5 does not use it");
+    await done();
+    const openai = await setup();
+    const on = await openai.m.actions.run(MODEL_FAST);
+    expect(on.ok && on.message).not.toContain("does not use it");
+    await openai.done();
   });
 
   it("/retry with nothing sent says so instead of sending", async () => {

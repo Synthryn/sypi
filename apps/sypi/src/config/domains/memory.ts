@@ -28,6 +28,18 @@ const memoryEmptyLabel = text(
   "Nothing remembered yet.",
   "Shown when the runtime holds no memories.",
 );
+const memoryMissingTitle = text(
+  "missingTitle",
+  "No memory plugin title",
+  "No memory plugin installed",
+  "Heading shown in the Memory panel when no installed plugin fills the memory role.",
+);
+const memoryMissingHint = text(
+  "missingHint",
+  "No memory plugin hint",
+  "Install a memory plugin from Plugins (/plugins) and what the agent remembers will show up here.",
+  "Line under the heading when no installed plugin fills the memory role.",
+);
 const memoryNoMatchLabel = text(
   "noMatchLabel",
   "No-match text",
@@ -166,6 +178,8 @@ export const MEMORY_SETTINGS = [
   memoryTitle,
   memorySearchPlaceholder,
   memoryEmptyLabel,
+  memoryMissingTitle,
+  memoryMissingHint,
   memoryNoMatchLabel,
   memoryLoadingLabel,
   memoryCountLabel,
@@ -195,6 +209,8 @@ export interface MemoryConfig {
   readonly title: string;
   readonly searchPlaceholder: string;
   readonly emptyLabel: string;
+  readonly missingTitle: string;
+  readonly missingHint: string;
   readonly noMatchLabel: string;
   readonly loadingLabel: string;
   readonly countLabel: string;
@@ -225,6 +241,8 @@ export function memoryConfig(get: <T>(definition: SettingDefinition<T>) => T): M
     title: get(memoryTitle),
     searchPlaceholder: get(memorySearchPlaceholder),
     emptyLabel: get(memoryEmptyLabel),
+    missingTitle: get(memoryMissingTitle),
+    missingHint: get(memoryMissingHint),
     noMatchLabel: get(memoryNoMatchLabel),
     loadingLabel: get(memoryLoadingLabel),
     countLabel: get(memoryCountLabel),

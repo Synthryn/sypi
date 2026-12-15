@@ -151,6 +151,31 @@ describe("memory panel", () => {
   });
 });
 
+const refuse = () => Promise.resolve({ ok: false as const, reason: "raw refusal" });
+
+describe("memory with no plugin", () => {
+  it("explains how to get one instead of printing the runtime's refusal", async () => {
+    const m = await mountFeature(
+      memoryFeature({
+        source: {
+          list: () => Promise.resolve({ ok: false, reason: "raw refusal", missing: true }),
+          update: refuse,
+          forget: refuse,
+          approveReflection: refuse,
+          discardReflection: refuse,
+        },
+      }),
+      ["palette"],
+    );
+    unmount = () => m.view.unmount();
+    await m.actions.run(MEMORY_OPEN);
+    await m.settle();
+    expect(m.view.frame()).toContain("No memory plugin installed");
+    expect(m.view.frame()).toContain("/plugins");
+    expect(m.view.frame()).not.toContain("raw refusal");
+  });
+});
+
 describe("a proposed reflection", () => {
   const withProposal = () =>
     mount(

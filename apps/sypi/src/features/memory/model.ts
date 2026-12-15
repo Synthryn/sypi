@@ -11,6 +11,8 @@ export interface MemoryState {
   readonly pending: PendingReflection | undefined;
   /** The runtime's reason when the last list, edit or forget failed. */
   readonly error: string | undefined;
+  /** No installed package fills the memory role. */
+  readonly missing: boolean;
   readonly query: string;
   readonly editing: { readonly id: string; readonly text: string } | undefined;
   /** The memory whose forgetting waits for a yes. */
@@ -23,6 +25,7 @@ const CLOSED: MemoryState = {
   items: [],
   pending: undefined,
   error: undefined,
+  missing: false,
   query: "",
   editing: undefined,
   confirming: undefined,
@@ -110,8 +113,20 @@ export function createMemory(source: MemorySource, config: () => MemoryConfig): 
     if (!state.get().open) return;
     patch(
       listing.ok
-        ? { status: "ready", items: listing.items, pending: listing.pending, error: undefined }
-        : { status: "failed", items: [], pending: undefined, error: listing.reason },
+        ? {
+            status: "ready",
+            items: listing.items,
+            pending: listing.pending,
+            error: undefined,
+            missing: false,
+          }
+        : {
+            status: "failed",
+            items: [],
+            pending: undefined,
+            error: listing.reason,
+            missing: listing.missing === true,
+          },
     );
   };
   const change = async (done: Promise<{ ok: boolean; reason?: string }>): Promise<void> => {

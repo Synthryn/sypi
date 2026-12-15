@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountFeature } from "../testing.tsx";
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import {
@@ -7,6 +7,7 @@ import {
   paletteFeature,
   type PaletteDeps,
 } from "../../../../../apps/sypi/src/features/palette/index.tsx";
+import { toastsFeature } from "../../../../../apps/sypi/src/features/toasts/index.tsx";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -17,7 +18,7 @@ afterEach(async () => {
 async function mount(settings: Record<string, Record<string, unknown>> = {}, deps?: PaletteDeps) {
   const m = await mountFeature(
     deps === undefined ? paletteFeature : createPaletteFeature(deps),
-    ["palette"],
+    ["palette", "toasts"],
     { settings },
   );
   unmount = () => m.view.unmount();
@@ -86,6 +87,35 @@ describe("command palette lists", () => {
 });
 
 describe("command palette", () => {
+  it("says in a toast what a chosen command answered, and why it refused", async () => {
+    const m = await mount({ progress: { reduceMotion: true } });
+    toastsFeature.install(m);
+    m.actions.register({
+      id: "mode.on",
+      title: "Mode on",
+      run: () => ({ ok: true, message: "Mode switched on" }),
+    });
+    m.actions.register({
+      id: "mode.refused",
+      title: "Mode refused",
+      run: () => ({ ok: false, reason: "Mode needs a plugin" }),
+    });
+    for (const [query, shown] of [
+      ["Mode on", "Mode switched on"],
+      ["Mode refused", "Mode needs a plugin"],
+    ] as const) {
+      await m.actions.run(PALETTE_OPEN);
+      await m.settle();
+      await m.view.user.keyboard(query);
+      await m.view.user.keyboard("{Enter}");
+      await m.settle();
+      await vi.waitFor(async () => {
+        await m.settle();
+        expect(m.view.frame()).toContain(shown);
+      });
+    }
+  });
+
   it("opens from its action, filters commands and runs the chosen one", async () => {
     const m = await mount();
     expect(m.view.frame()).not.toContain("Choose model");

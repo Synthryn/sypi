@@ -295,6 +295,7 @@ export async function openPluginSurface(
   };
 
   const memory = createMemorySource({
+    installed: () => providerOf("memory-store") !== undefined,
     role: () => roleOf("memory-store"),
     invoke,
     latestView,

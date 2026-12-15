@@ -7,13 +7,13 @@ import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { SETTINGS } from "../../config/definitions.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Feature } from "../feature.ts";
-import { SESSION_RESUME } from "../library/index.tsx";
-import { REVEAL_ACTION } from "../transcript/index.ts";
+import { RECENT, choose } from "./choose.ts";
 import { formatChord } from "../../ui/shortcut.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
@@ -40,9 +40,6 @@ import {
 
 export const PALETTE_OPEN = "palette.open";
 export const PALETTE_CLEAR_RECENTS = "palette.clearRecents";
-const RECENT = "recent";
-const SETTINGS_OPEN = "settings.open";
-const PROFILE_PICK = "profile.pick";
 
 /** What the palette lists beyond actions, sessions and settings. */
 export interface PaletteDeps {
@@ -54,11 +51,6 @@ export interface PaletteDeps {
   readonly home?: string;
   /** The clock the recents age by. */
   readonly now?: () => number;
-}
-
-/** What chosen entries are remembered as, bound to the profile in use. */
-export interface RecentUse {
-  record(scope: string, id: string): void;
 }
 
 const SETTING_ITEMS: readonly PaletteItem[] = SETTINGS.definitions.map((definition) => ({
@@ -245,34 +237,11 @@ export function paletteSources(
   return sources;
 }
 
-/** Runs what a chosen entry stands for, and remembers it. */
-export function choose(
-  item: PaletteItem,
-  source: PaletteSource,
-  actions: ActionRegistry,
-  client: ClientStore,
-  use?: RecentUse,
-): void {
-  if (source.id === RECENT) {
-    const { scope, id } = splitKey(item.id);
-    choose({ ...item, id }, { ...source, id: scope }, actions, client, use);
-    return;
-  }
-  if (source.id !== "messages") use?.record(source.id, item.id);
-  if (source.id === "sessions") {
-    // Without a runtime that can switch, an entry still shows the session's stored transcript.
-    if (actions.get(SESSION_RESUME) === undefined) client.switchSession(item.id);
-    else void actions.run(SESSION_RESUME, item.id);
-  } else if (source.id === "settings") void actions.run(SETTINGS_OPEN, item.id);
-  else if (source.id === "profiles") void actions.run(PROFILE_PICK, item.id);
-  else if (source.id === "messages") void actions.run(REVEAL_ACTION, item.id);
-  else void actions.run(item.id);
-}
-
 function Palette({
   open,
   actions,
   client,
+  app,
   deps,
   recents,
   profile,
@@ -280,6 +249,7 @@ function Palette({
   readonly open: Store<boolean>;
   readonly actions: ActionRegistry;
   readonly client: ClientStore;
+  readonly app: AppStore;
   readonly deps: PaletteDeps;
   readonly recents: Recents;
   readonly profile: () => string;
@@ -316,6 +286,7 @@ function Palette({
           source,
           actions,
           client,
+          app,
           config.palette.recents
             ? { record: (scope, id) => recents.record(profile(), recentKey(scope, id), policy) }
             : undefined,
@@ -363,6 +334,7 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
             open={open}
             actions={actions}
             client={client}
+            app={app}
             deps={deps}
             recents={recents}
             profile={profile}
