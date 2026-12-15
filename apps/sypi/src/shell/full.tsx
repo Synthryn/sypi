@@ -149,7 +149,8 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     <div
       {...shellKeys(actions, crowded && !covered)}
       className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
-      style={arrival}
+      // ASCII mode lowers every engine glyph below, borders included, through the glyph profile.
+      style={{ ...arrival, glyphProfile: config.appearance.ascii ? "ascii" : "unicode" }}
     >
       {show.header && !paged && (
         <HeaderRegion>

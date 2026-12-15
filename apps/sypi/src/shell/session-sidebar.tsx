@@ -318,7 +318,9 @@ export function SessionSidebar({
         >
           {Object.entries(notifications.channels).map(([channel, on]) => (
             <div key={channel} className={`flex flex-row items-center min-w-0 ${px(2)} ${gap(1)}`}>
-              <span className={on ? "text-success" : "text-subtle"}>{"\u25cf"}</span>
+              <span className={on ? "text-success" : "text-subtle"}>
+                {config.appearance.ascii ? "*" : "\u25cf"}
+              </span>
               <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel] ?? channel}</span>
               <Muted size="xs">{on ? "on" : "off"}</Muted>
             </div>

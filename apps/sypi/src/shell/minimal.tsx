@@ -37,6 +37,7 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
     <div
       {...shellKeys(actions, panelOpen && !covered)}
       className={`relative flex flex-col h-full w-full px-1 bg-canvas text-ink ${theme.typography.body}`}
+      style={{ glyphProfile: config.appearance.ascii ? "ascii" : "unicode" }}
     >
       <div className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
         <div className={sheet ? "hidden" : "flex flex-col flex-1 min-h-0"}>
