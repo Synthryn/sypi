@@ -90,7 +90,8 @@ describe("empty transcript", () => {
   it("Minimal leaves out the sidebar hint, which only the Full interface answers", async () => {
     const t = await open({ emptyState: { suggestions: FOUR }, ui: { mode: "minimal" } });
     const frame = t.view.frame();
-    expect(frame).toContain("ctrl+s settings");
+    // The one hint row belongs to the composer placeholder, not the welcome.
+    expect(frame).not.toContain("ctrl+s settings");
     expect(frame).not.toContain("sidebar");
   });
 

@@ -36,7 +36,7 @@ function swatchMap(): ReadonlyMap<string, SwatchTriple> {
     const fallbackInk = spec.scheme === "light" ? "#1d1b18" : "#ececf0";
     map.set(spec.id, {
       canvas: canvas ?? (spec.scheme === "light" ? "#e1dacc" : "#131316"),
-      accent: accent ?? (spec.scheme === "light" ? "#b8482b" : "#f16a46"),
+      accent: accent ?? (spec.scheme === "light" ? "#a23f26" : "#f16a46"),
       ink: ink ?? fallbackInk,
     });
   }

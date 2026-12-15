@@ -155,7 +155,7 @@ describe("minimal transcript", () => {
     expect(m.view.frame()).toContain("\u25c7");
   });
 
-  it("welcomes small and left-aligned: name and version, model and ~ workspace, hints without the palette", async () => {
+  it("welcomes small and left-aligned: name and version, model and ~ workspace, no second hint row", async () => {
     const m = await open("minimal", 80, 20);
     m.actions.register({
       id: "palette.open",
@@ -173,29 +173,36 @@ describe("minimal transcript", () => {
     expect(frame).toContain("alpha-1");
     expect(frame).toContain("~/work/project");
     expect(frame).not.toContain(homedir());
-    // Other hints stay; only the palette one goes.
-    expect(frame).toContain("/ commands");
-    expect(frame).toContain("@ files");
+    // The composer's placeholder is the only hint row; the welcome adds none.
+    expect(frame).not.toContain("/ commands");
     expect(frame).not.toContain("palette");
     expect(frame).not.toContain("Welcome to SyPi");
     expect((rowsOf(frame)[rowIndex(frame, "SyPi v")] ?? "").search(/\S/u)).toBeLessThan(4);
   });
 
   it.each([
-    ["minimal", true],
+    ["minimal", false],
     ["full", false],
-  ] as const)("on the landing, %s draws the welcome in the transcript: %s", async (mode, shown) => {
-    const m = await open(mode, 80, 20);
-    // A landing needs the default transcript and a composer to stage.
-    m.slots.register({ slot: "composer", owner: "test", op: { kind: "add" }, render: () => null });
-    m.app.set((s) => ({
-      ...s,
-      stage: { progress: 0, composerWidth: 60, belowShare: 30, below: true, artRows: 12 },
-    }));
-    await m.settle();
-    // The full shell draws its landing welcome under the hero; the minimal shell has none.
-    expect(m.view.frame().includes("/ commands")).toBe(shown);
-  });
+  ] as const)(
+    "on the landing, %s draws the hint row in the transcript: %s",
+    async (mode, shown) => {
+      const m = await open(mode, 80, 20);
+      // A landing needs the default transcript and a composer to stage.
+      m.slots.register({
+        slot: "composer",
+        owner: "test",
+        op: { kind: "add" },
+        render: () => null,
+      });
+      m.app.set((s) => ({
+        ...s,
+        stage: { progress: 0, composerWidth: 60, belowShare: 30, below: true, artRows: 12 },
+      }));
+      await m.settle();
+      // Neither shell adds a hint row to the transcript; the composer placeholder carries the one hint.
+      expect(m.view.frame().includes("/ commands")).toBe(shown);
+    },
+  );
 
   it("keeps the model picker reachable from the welcome", async () => {
     const picked: string[] = [];

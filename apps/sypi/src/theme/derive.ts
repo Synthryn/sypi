@@ -145,8 +145,8 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     {},
     ...layers.map((spec) => spec.colors),
   );
-  const { canvas, surface, accent } = authored;
-  if (canvas === undefined || surface === undefined || accent === undefined) {
+  const { canvas, surface } = authored;
+  if (canvas === undefined || surface === undefined || authored.accent === undefined) {
     throw new Error(`theme "${id}" needs canvas, surface and accent (itself or through extends)`);
   }
   const scheme: ColorScheme =
@@ -154,6 +154,14 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     (contrast(canvas, "#ffffff") > contrast(canvas, "#000000") ? "dark" : "light");
   const ink = authored.ink ?? INK[scheme];
   const raised = authored.raised ?? layerAbove(ink, surface);
+  // The accent is drawn as text and as the brand mark on every layer, so it reaches AA on the page and its cards; fills follow it.
+  const accent = isHexColor(authored.accent)
+    ? ensureContrast(
+        authored.accent,
+        [canvas, surface].map((c) => flatten(c, canvas)),
+        MINIMUM_TEXT_CONTRAST,
+      )
+    : authored.accent;
   // Menus and the palette float above everything: a lighter step in the dark, the top white in the light.
   // The step holds only while the text, and a selected row a visible step lighter still, fit above it:
   // otherwise a menu's highlight would vanish into the menu, and menus stay at `raised`.
@@ -175,6 +183,7 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
   const subtle = subtleOver(overlay);
   const colors: Partial<Record<ColorRole, string>> = {
     ...authored,
+    accent,
     ink,
     raised,
     overlay,
@@ -288,7 +297,7 @@ export function contrastPairs(theme: Theme): ContrastPair[] {
       pairs.push([text, ground]);
     }
   }
-  pairs.push(["onAccent", "accent"]);
+  pairs.push(["onAccent", "accent"], ["accent", "canvas"], ["accent", "surface"]);
   for (const text of ["ink", "subtle"] as const) pairs.push([text, "selected"]);
   for (const role of ["success", "warning", "danger", "info"] as const) {
     pairs.push(["ink", `${role}Soft`], [role, `${role}Soft`]);

@@ -154,7 +154,7 @@ export function Header({
       <div
         className={`flex flex-row flex-1 min-w-0 items-center justify-end overflow-hidden ${gap(1)}`}
       >
-        {headerItemsDrawn && (
+        {headerItemsDrawn && !narrow && (
           <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
             <Slot id="header.items" />
           </div>
@@ -174,7 +174,7 @@ export function Header({
         )}
       </div>
 
-      {config.header.showSettings && (
+      {config.header.showSettings && !narrow && (
         <IconButton
           icon="settings"
           variant="quiet"

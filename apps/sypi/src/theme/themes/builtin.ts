@@ -45,7 +45,7 @@ const CORE_THEMES: readonly ThemeSpec[] = [
       ink: "#1d1b18",
       subtle: "#5e584f",
       border: "#1d1b181a",
-      accent: "#b8482b",
+      accent: "#a23f26",
       onAccent: "#ffffff",
       selected: "#eac8bf",
       focus: "#6659b8",
