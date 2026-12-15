@@ -64,7 +64,7 @@ export function CheckpointCard({
       fill="bg-raised"
       radius="rounded-card"
       outline="border-hair"
-      pad={`${px(2)}`}
+      pad={px(2)}
       cellPad={px(1)}
       className={`flex flex-col w-full ${theme.typography.chrome}`}
     >

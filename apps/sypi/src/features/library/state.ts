@@ -58,7 +58,7 @@ export function createLibrary(deps: {
     previews: new Map(),
   });
   const patch = (next: Partial<LibraryState>): void => state.set((s) => ({ ...s, ...next }));
-  const apply = (next: Partial<LibraryState>): void => void (patch(next), reselect());
+  const apply = (next: Partial<LibraryState>): void => (patch(next), reselect());
   const titleOf = (session: LibrarySession): string => session.title ?? deps.config().untitled;
 
   // One sort per change of the inputs: moving the selection reuses it.
