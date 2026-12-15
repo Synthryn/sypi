@@ -35,6 +35,8 @@ export interface ToastRequest {
 
 export interface ToastHub {
   readonly queue: ToastQueue<ToastRequest>;
+  /** The window is narrow: the stack keeps `maxNarrow` toasts instead of `max`. */
+  narrow: boolean;
   show(request: ToastRequest): void;
 }
 
@@ -78,7 +80,10 @@ export function createToastHub(
   const place = (toast: ToastRequest): void => {
     const ms = toast.durationMs ?? 0;
     queue.add(toast, ms > 0 ? { timeout: ms } : {});
-    for (const stale of queue.visibleToasts.slice(settings().max)) queue.close(stale.key);
+    for (const stale of queue.visibleToasts.slice(
+      hub.narrow ? settings().maxNarrow : settings().max,
+    ))
+      queue.close(stale.key);
   };
   const stopModals = modalsOpen.subscribe(() => {
     if (modalsOpen.get() > 0) {
@@ -94,6 +99,7 @@ export function createToastHub(
   });
   const hub: ToastHub = {
     queue,
+    narrow: false,
     show(request) {
       const now = settings();
       if (request.text === "") return;

@@ -137,13 +137,6 @@ describe("command palette", () => {
     expect(wide - narrow).toBe(9);
   });
 
-  it("opens from the help command, which lists every command", async () => {
-    const m = await mount();
-    await m.actions.run("help.open");
-    await m.settle();
-    expect(m.view.frame()).toContain("Choose model");
-  });
-
   it("lists settings and opens the chosen one in Settings", async () => {
     const m = await mount();
     await m.actions.run(PALETTE_OPEN);

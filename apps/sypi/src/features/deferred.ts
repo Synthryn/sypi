@@ -1,4 +1,5 @@
 import { cheatsheetFeature } from "./cheatsheet/index.tsx";
+import { helpFeature } from "./cheatsheet/help.tsx";
 import { changes } from "./changes/index.tsx";
 import { lazyExplorer } from "./explorer/lazy.ts";
 import { contextMenuFeature } from "./context-menu/index.tsx";
@@ -31,6 +32,7 @@ export const DEFERRED: readonly Feature[] = [
   messageActionsFeature,
   paletteFeature,
   cheatsheetFeature,
+  helpFeature,
   notificationsFeature,
   terminalStatusFeature,
   promptsFeature,

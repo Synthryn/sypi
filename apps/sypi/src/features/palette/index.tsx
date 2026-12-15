@@ -151,7 +151,9 @@ export function paletteSources(
           .filter((action) => resolved.has(action.id) && action.id !== PALETTE_OPEN)
           .map((action) => {
             const key = chords.get(action.id)?.[0] ?? action.keys?.[0];
-            const shortcut = key === undefined ? undefined : formatChord(key);
+            const slash = action.slash?.[0];
+            const shortcut =
+              key !== undefined ? formatChord(key) : slash === undefined ? undefined : `/${slash}`;
             const unavailable = actions.inapplicable(action);
             return {
               id: action.id,
@@ -173,9 +175,16 @@ export function paletteSources(
           }),
         text,
       );
-      // What cannot run right now sinks below what can, instead of leading the list.
+      // What cannot run right now sinks below what can, instead of leading the list. With nothing
+      // typed, the featured commands lead, in the order the setting names them.
+      const lead = text === "" ? palette.featured.split(/\s+/u) : [];
+      const place = (item: { readonly id: string }): number => {
+        const at = lead.indexOf(item.id);
+        return at < 0 ? lead.length : at;
+      };
+      const usable = ranked.filter((item) => !("isDisabled" in item));
       return [
-        ...ranked.filter((item) => !("isDisabled" in item)),
+        ...(lead.length === 0 ? usable : usable.toSorted((a, b) => place(a) - place(b))),
         ...ranked.filter((item) => "isDisabled" in item),
       ];
     }),
@@ -323,7 +332,7 @@ let opening: { readonly of: SypiConfig; readonly chords: readonly string[] } | u
 function openingChords(config: SypiConfig): readonly string[] {
   if (opening?.of !== config) {
     const chords = shippedCatalog(config)
-      .actions.filter((action) => action.id === PALETTE_OPEN || action.id === "help.open")
+      .actions.filter((action) => action.id === PALETTE_OPEN)
       .flatMap((action) => action.keys);
     opening = { of: config, chords };
   }
@@ -378,16 +387,10 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
         id: PALETTE_OPEN,
         run: show,
       });
-      // Help is the searchable list of every command with its keys.
-      const undoHelp = actions.provide({
-        id: "help.open",
-        run: show,
-      });
       return () => {
         if (drawn.ok) drawn.registration.dispose();
         undoOpensWith();
         undoOpen();
-        undoHelp();
         undoClear();
       };
     },

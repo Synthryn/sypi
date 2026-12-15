@@ -124,6 +124,16 @@ const paletteRecentsHalfLife = intSetting({
   ui: ui("Recent entries half-life (days)"),
 });
 
+const paletteFeatured = textSetting({
+  id: "palette.featured",
+  default:
+    "help.open cheatsheet.open model.pick model.effort session.new session.switch session.tree",
+  empty: true,
+  description:
+    "Action ids, space separated, that lead the commands while nothing is typed; the rest follow.",
+  ui: ui("Commands listed first"),
+});
+
 const PALETTE_TEXT = textTable(
   "palette",
   { group: "Command palette" },
@@ -159,6 +169,7 @@ export const PALETTE_SETTINGS = [
   paletteRecentsShown,
   paletteRecentsKept,
   paletteRecentsHalfLife,
+  paletteFeatured,
   paletteProfiles,
   paletteMessages,
   paletteMessageExcerpt,
@@ -188,6 +199,7 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly recentsShown: number;
   readonly recentsKept: number;
   readonly recentsHalfLife: number;
+  readonly featured: string;
   readonly profiles: boolean;
   readonly messages: boolean;
   readonly messageExcerpt: number;
@@ -201,6 +213,7 @@ export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     recentsShown: get(paletteRecentsShown),
     recentsKept: get(paletteRecentsKept),
     recentsHalfLife: get(paletteRecentsHalfLife),
+    featured: get(paletteFeatured),
     profiles: get(paletteProfiles),
     messages: get(paletteMessages),
     messageExcerpt: get(paletteMessageExcerpt),

@@ -33,6 +33,15 @@ const toastsMax = intSetting({
   description: "Most toasts on screen at once; a new one pushes the oldest out.",
   ui: ui("Most at once"),
 });
+const toastsMaxNarrow = intSetting({
+  id: "toasts.maxNarrow",
+  default: 2,
+  min: 1,
+  max: 10,
+  description:
+    "Most toasts on screen at once in a narrow window, so they leave the sheet beneath readable.",
+  ui: ui("Most at once (narrow)"),
+});
 const toastsDuration = intSetting({
   id: "toasts.durationMs",
   default: 4000,
@@ -102,6 +111,7 @@ export const TOASTS_SETTINGS = [
   toastsEnabled,
   toastsPlacement,
   toastsMax,
+  toastsMaxNarrow,
   toastsDuration,
   toastsStickyErrors,
   toastsWidth,
@@ -114,6 +124,7 @@ export type ToastsConfig = TextValues<typeof TEXT> & {
   readonly enabled: boolean;
   readonly placement: (typeof TOAST_PLACEMENTS)[number];
   readonly max: number;
+  readonly maxNarrow: number;
   readonly durationMs: number;
   readonly stickyErrors: boolean;
   readonly width: number;
@@ -127,6 +138,7 @@ export function toastsConfig(get: <T>(definition: SettingDefinition<T>) => T): T
     enabled: get(toastsEnabled),
     placement: get(toastsPlacement),
     max: get(toastsMax),
+    maxNarrow: get(toastsMaxNarrow),
     durationMs: get(toastsDuration),
     stickyErrors: get(toastsStickyErrors),
     width: get(toastsWidth),

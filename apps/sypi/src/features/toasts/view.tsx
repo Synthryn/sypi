@@ -1,12 +1,5 @@
 import { useContext, useState, type ReactElement } from "react";
-import {
-  Toast,
-  ToastRegion,
-  ToastStateContext,
-  type ToastProps,
-  type ToastQueue,
-  useRenderContext,
-} from "sytui";
+import { Toast, ToastRegion, ToastStateContext, type ToastProps, useRenderContext } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
@@ -19,7 +12,7 @@ import { modalsOpen } from "../../ui/modals-open.ts";
 import { TONE_EDGE, TONE_TEXT } from "../../ui/tone.ts";
 import { useStore } from "../../state/store.ts";
 import { useCountdown } from "./countdown.ts";
-import type { ToastButton, ToastRequest } from "./hub.ts";
+import type { ToastButton, ToastHub, ToastRequest } from "./hub.ts";
 
 function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"] }): ReactElement {
   const { theme, config, actions } = useEnvironment();
@@ -140,11 +133,13 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
 }
 
 /** The stack: SyTUI's toast region over the shell, at the placement the settings name. */
-export function ToastStack({ queue }: { readonly queue: ToastQueue<ToastRequest> }): ReactElement {
+export function ToastStack({ hub }: { readonly hub: ToastHub }): ReactElement {
+  const { queue } = hub;
   const { config } = useEnvironment();
   // Over a centred sheet the top edge is where its close icon is, and the bottom edge is free.
   const sheet = useStore(modalsOpen, (count) => count > 0);
   const { columns } = useRenderContext().viewport;
+  hub.narrow = columns < config.responsive.narrowColumns;
   const placement =
     sheet && columns >= config.responsive.narrowColumns
       ? config.toasts.placement.replace("top", "bottom")

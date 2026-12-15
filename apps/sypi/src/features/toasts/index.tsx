@@ -20,7 +20,7 @@ export const toastsFeature: Feature = {
   id: "toasts",
   install({ slots, client, app, config, actions }) {
     const { hub, dispose } = createToastHub(app, () => config.get().toasts);
-    slots.declare("toasts", () => createElement(ToastStack, { queue: hub.queue }));
+    slots.declare("toasts", () => createElement(ToastStack, { hub }));
     slots.declare("toasts", () => createElement(MinimalToasts, { queue: hub.queue }), "minimal");
     const show: ActionSpec["run"] = (argument) => {
       const request = argument === undefined ? undefined : parseToast(argument);
