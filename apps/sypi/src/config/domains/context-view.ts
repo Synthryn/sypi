@@ -32,7 +32,7 @@ const CONTEXT_TEXT = textTable("contextView", UI, {
   title: ["Context", "Viewer title", "Heading of the /context viewer."],
   close: ["Close", "Close button", "Label of the button that closes the viewer."],
   summary: [
-    "{blocks} blocks, about {tokens} tokens",
+    "Blocks: {blocks}, about {tokens} tokens",
     "Summary line",
     "Totals over the blocks that still count; {blocks} and {tokens} are numbers.",
   ],
