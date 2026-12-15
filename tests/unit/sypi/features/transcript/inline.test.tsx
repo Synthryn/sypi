@@ -202,4 +202,33 @@ describe("inline minimal transcript", () => {
     await m.settle();
     expect(written(m)).toContain("Here it is.");
   });
+
+  it("keeps a picture turn live with the reply that follows its tool call", async () => {
+    const m = await open();
+    m.emit(run("r1"), ...message("u1", "user", "show the picture"));
+    m.emit(
+      ...message("a1", "assistant", "Calling read."),
+      {
+        sessionId: "s1",
+        seq: ++seq,
+        type: "toolcall.started",
+        messageId: "a1",
+        toolCallId: "c1",
+        name: "read",
+        input: JSON.stringify({ path: "shot.png" }),
+      },
+      { sessionId: "s1", seq: ++seq, type: "toolcall.finished", toolCallId: "c1", ok: true },
+      ...message("a2", "assistant", "The picture is a window."),
+      run("r1", "done"),
+    );
+    await m.settle();
+    await m.settle();
+    expect(written(m)).not.toContain("Calling read.");
+    expect(m.view.frame()).toContain("Calling read.");
+    expect(m.view.frame()).toContain("The picture is a window.");
+    m.emit(...message("u2", "user", "thanks"));
+    await m.settle();
+    await m.settle();
+    expect(written(m)).toContain("The picture is a window.");
+  });
 });

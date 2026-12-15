@@ -41,6 +41,23 @@ describe("composer + button", () => {
   });
 });
 
+describe("attach menu icons", () => {
+  it("each row carries its own glyph (clipboard, picture, folder), none of them the + of the button", async () => {
+    const m = await mount({}, { images: {} });
+    try {
+      await m.view.user.press(m.view.getByRole("button", { name: "Attach" }));
+      await m.settle();
+      const rows = m.view.frame().split("\n");
+      const row = (title: string): string => rows.find((line) => line.includes(title)) ?? "";
+      expect(row("Paste image")).toContain("\u29c9");
+      expect(row("Select image")).toContain("\u25e9");
+      expect(row("File or folder")).toContain("\u2750");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+});
+
 describe("composer chords", () => {
   it("Ctrl+B toggles the sidebar instead of moving the caret", async () => {
     const m = await mount();

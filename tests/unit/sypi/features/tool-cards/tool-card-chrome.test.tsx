@@ -39,4 +39,29 @@ describe("tool card chrome", () => {
     expect(editRow).toContain("+");
     expect(/[^\x20-\x7e]/u.test(editRow.replace(/[│┌┐└┘─]/gu, ""))).toBe(false);
   });
+
+  it("marks each kind in strict ASCII with a glyph that means it, not a letter", async () => {
+    const m = await mount(
+      [
+        {
+          id: "r",
+          name: "read",
+          input: JSON.stringify({ path: "package.json" }),
+          output: "{}",
+          ok: true,
+        },
+        {
+          id: "s",
+          name: "grep",
+          input: JSON.stringify({ pattern: "needle" }),
+          output: "",
+          ok: true,
+        },
+      ],
+      { appearance: { ascii: true } },
+    );
+    const frame = m.view.frame();
+    expect(rowWith(frame, "package.json")).toMatch(/# +read +package\.json/u);
+    expect(rowWith(frame, "needle")).toMatch(/\? +search/u);
+  });
 });

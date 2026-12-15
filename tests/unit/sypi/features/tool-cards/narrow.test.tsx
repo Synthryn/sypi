@@ -39,3 +39,29 @@ describe("a tool card on a phone", () => {
     expect(row).toContain("\u2713");
   });
 });
+
+describe("a read card at 45 columns", () => {
+  it.each([false, true])(
+    "names the call by its tool, never by a Stop label (graphics %s)",
+    async (graphics) => {
+      const t = await mount(
+        [
+          {
+            id: "r",
+            name: "read",
+            input: JSON.stringify({ path: "package.json" }),
+            output: "{}",
+            ok: true,
+          },
+        ],
+        {},
+        graphics,
+        60,
+        45,
+      );
+      const row = rowWith(t.view.frame(), "package.json");
+      expect(row).toContain("read");
+      expect(row).not.toContain("Stop");
+    },
+  );
+});

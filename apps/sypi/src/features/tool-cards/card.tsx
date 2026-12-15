@@ -47,18 +47,18 @@ const KIND_ICON: Readonly<Record<ToolKind, IconId>> = {
 
 /** Pure 7-bit ASCII fallback glyphs per tool kind when ASCII mode is enabled. */
 const ASCII_KIND_ICON: Readonly<Record<ToolKind, string>> = {
-  read: "b",
-  search: "/",
-  edit: "e",
-  write: "n",
-  bash: "$",
-  mcp: "~",
+  read: "#",
+  search: "?",
+  edit: "~",
+  write: "~",
+  bash: ">",
+  mcp: "+",
   web: "@",
-  skill: "/",
-  har: "#",
-  plugin: "~",
-  wait: "o",
-  ask: "q",
+  skill: ":",
+  har: "=",
+  plugin: "+",
+  wait: "@",
+  ask: '"',
   other: ">",
 };
 
@@ -208,7 +208,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
                 </Capped>
               ) : ascii ? (
                 <span aria-hidden="true" className="shrink-0 text-subtle">
-                  {asciiSafe(true, theme.icons[KIND_ICON[kind]], ASCII_KIND_ICON[kind])}
+                  {ASCII_KIND_ICON[kind]}
                 </span>
               ) : (
                 <Icon name={KIND_ICON[kind]} className="text-subtle" />

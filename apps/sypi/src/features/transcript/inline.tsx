@@ -8,6 +8,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { hasPicture } from "../images/results.tsx";
+import { WrittenRows } from "../images/view.tsx";
 import { cardKind, filePathOf, parseCall } from "../tool-cards/model.ts";
 import { EmptyState } from "./empty.tsx";
 import { createGrouper, type Group } from "./groups.ts";
@@ -96,16 +97,18 @@ function finishedCount(
   images: ImagesConfig,
 ): number {
   const session = state.entities.sessions[sessionId];
-  // Scrollback rows are text; the newest turn stays live while it shows a picture (shortcut: only
-  // the newest turn draws it, an older one is written without it).
-  const last = groups.at(-1);
-  const keep = images.startOpen && last !== undefined && pictured(state, images, last);
-  if (state.entities.runs[session?.runIds.at(-1) ?? ""]?.status !== "running")
-    return keep ? groups.length - 1 : groups.length;
   const request = groups.findLastIndex((g) => state.entities.messages[g[0] ?? ""]?.role === "user");
+  // Scrollback rows are text, so a picture cannot be written: the turn that shows one, and what
+  // follows it (the reply), stays live until the next request writes it with a placeholder card.
+  const shown = images.startOpen
+    ? groups.findLastIndex((g, at) => at > request && pictured(state, images, g))
+    : -1;
+  const cap = shown < 0 ? groups.length : shown;
+  if (state.entities.runs[session?.runIds.at(-1) ?? ""]?.status !== "running")
+    return Math.min(groups.length, cap);
   let done = request + 1;
   while (done < groups.length - 1 && settled(state, groups[done] ?? [])) done += 1;
-  return done;
+  return Math.min(done, cap);
 }
 
 /**
@@ -184,11 +187,13 @@ export function InlineTranscript({
         <Scrollback key={epoch} items={pieces}>
           {({ group, at }) => (
             // Full width on the theme's background: the rows above the footer read as one surface.
-            <div className="flex flex-col w-full bg-background">
-              <div className="flex flex-col w-full" style={width}>
-                {item(group, at)}
+            <WrittenRows>
+              <div className="flex flex-col w-full bg-background">
+                <div className="flex flex-col w-full" style={width}>
+                  {item(group, at)}
+                </div>
               </div>
-            </div>
+            </WrittenRows>
           )}
         </Scrollback>
       )}

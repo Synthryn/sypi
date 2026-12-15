@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { createContext, useContext, useState, type ReactElement, type ReactNode } from "react";
 import { Image } from "sytui";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { useGraphics } from "../../shell/graphics.tsx";
@@ -9,6 +9,13 @@ import type { ImageData } from "./media.ts";
 import { openImage } from "./open.ts";
 import { fill } from "../../text/template.ts";
 import { Card } from "../../ui/surfaces.tsx";
+
+const WrittenContext = createContext(false);
+
+/** Marks rows written into the terminal's scrollback, which are text: a picture there is a placeholder card. */
+export function WrittenRows({ children }: { readonly children: ReactNode }): ReactElement {
+  return <WrittenContext.Provider value={true}>{children}</WrittenContext.Provider>;
+}
 
 /** The terminal's image decoder takes at most this many bytes of a picture. */
 const DRAWABLE_BYTES = 1024 * 1024;
@@ -144,11 +151,13 @@ export function ImageView({
 }): ReactElement {
   const { config, graphics } = useEnvironment();
   const routeGraphics = useGraphics();
+  const written = useContext(WrittenContext);
   const hasGraphics = graphics || routeGraphics;
   const t = config.images;
   // The width the card has, reported by the host on first layout and whenever the box changes.
   const [room, setRoom] = useState(0);
-  if (!hasGraphics || !t.enabled || !drawn) return <PlaceholderCard image={image} path={path} />;
+  if (!hasGraphics || !t.enabled || !drawn || written)
+    return <PlaceholderCard image={image} path={path} />;
   const reason = undrawable(image, t);
   if (reason !== undefined)
     return <PlaceholderCard image={image} path={path} note={fill(t.undrawable, { why: reason })} />;

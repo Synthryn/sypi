@@ -17,7 +17,7 @@ export interface AttachOption {
 export const ATTACH_OPTIONS: readonly AttachOption[] = [
   { id: "paste-image", title: "Paste image", detail: "from clipboard", icon: "copy" },
   { id: "image", title: "Select image", detail: "paste or drop its path", icon: "image" },
-  { id: "file", title: "File or folder", detail: "@ mention", icon: "attach" },
+  { id: "file", title: "File or folder", detail: "@ mention", icon: "workspace" },
 ];
 
 /** The menu over the composer opened by +: one row per choice; tap, or arrows and Enter, to pick. */
