@@ -6,6 +6,9 @@ import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import type { ImagesConfig } from "../../config/domains/images.ts";
+import { hasPicture } from "../images/results.tsx";
+import { cardKind, filePathOf, parseCall } from "../tool-cards/model.ts";
 import { EmptyState } from "./empty.tsx";
 import { createGrouper, type Group } from "./groups.ts";
 import { MessageItem } from "./message.tsx";
@@ -69,13 +72,36 @@ function settled(state: ClientState, group: Group): boolean {
   );
 }
 
+/** Whether a message made a call that shows a picture. */
+function pictured(state: ClientState, images: ImagesConfig, group: Group): boolean {
+  return group.some((id) =>
+    (state.entities.messages[id]?.toolCallIds ?? []).some((callId) => {
+      const call = state.entities.toolCalls[callId];
+      if (call === undefined) return false;
+      const kind = cardKind(call);
+      const file = filePathOf(kind, parseCall(call.name, call.input));
+      return hasPicture(images, kind === "read", file, call.output);
+    }),
+  );
+}
+
 /**
  * How many groups are final: everything before the running turn, then the turn's pieces up to the
  * first one still in motion. The newest piece stays live until the run ends.
  */
-function finishedCount(state: ClientState, sessionId: string, groups: readonly Group[]): number {
+function finishedCount(
+  state: ClientState,
+  sessionId: string,
+  groups: readonly Group[],
+  images: ImagesConfig,
+): number {
   const session = state.entities.sessions[sessionId];
-  if (state.entities.runs[session?.runIds.at(-1) ?? ""]?.status !== "running") return groups.length;
+  // Scrollback rows are text; the newest turn stays live while it shows a picture (shortcut: only
+  // the newest turn draws it, an older one is written without it).
+  const last = groups.at(-1);
+  const keep = images.startOpen && last !== undefined && pictured(state, images, last);
+  if (state.entities.runs[session?.runIds.at(-1) ?? ""]?.status !== "running")
+    return keep ? groups.length - 1 : groups.length;
   const request = groups.findLastIndex((g) => state.entities.messages[g[0] ?? ""]?.role === "user");
   let done = request + 1;
   while (done < groups.length - 1 && settled(state, groups[done] ?? [])) done += 1;
@@ -97,7 +123,9 @@ export function InlineTranscript({
 }): ReactElement {
   const terminal = useApp();
   const sessionId = useStore(client, (s) => s.activeSessionId);
-  const { groupReplies: merge, groupChunk, columnWidth } = useEnvironment().config.transcript;
+  const { config } = useEnvironment();
+  const { groupReplies: merge, groupChunk, columnWidth } = config.transcript;
+  const images = config.images;
   const [grouper] = useState(createGrouper);
   const groups = useStore(client, (s) =>
     grouper(
@@ -109,7 +137,7 @@ export function InlineTranscript({
     ),
   );
   const finished = useStore(client, (s) =>
-    sessionId === undefined ? 0 : finishedCount(s, sessionId, groups),
+    sessionId === undefined ? 0 : finishedCount(s, sessionId, groups, images),
   );
   // Written scrollback cannot change: another session, a cleared one or older history loaded in
   // front starts over on a cleared screen, before anything of the new list is written.

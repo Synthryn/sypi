@@ -174,4 +174,32 @@ describe("inline minimal transcript", () => {
     expect(m.view.footerRows()).toBeLessThan(live);
     expect(m.view.footerRows()).toBeLessThan(30);
   });
+
+  it("keeps the newest turn live while it shows a picture, then writes it as text", async () => {
+    const m = await open();
+    m.emit(run("r1"), ...message("u1", "user", "show the picture"));
+    m.emit(
+      ...message("a1", "assistant", "Here it is."),
+      {
+        sessionId: "s1",
+        seq: ++seq,
+        type: "toolcall.started",
+        messageId: "a1",
+        toolCallId: "c1",
+        name: "read",
+        input: JSON.stringify({ path: "shot.png" }),
+      },
+      { sessionId: "s1", seq: ++seq, type: "toolcall.finished", toolCallId: "c1", ok: true },
+      run("r1", "done"),
+    );
+    await m.settle();
+    await m.settle();
+    // Scrollback rows are text; a picture only draws in the footer.
+    expect(written(m)).not.toContain("Here it is.");
+    expect(m.view.frame()).toContain("Here it is.");
+    m.emit(...message("u2", "user", "thanks"));
+    await m.settle();
+    await m.settle();
+    expect(written(m)).toContain("Here it is.");
+  });
 });

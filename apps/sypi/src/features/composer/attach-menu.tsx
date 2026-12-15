@@ -40,7 +40,7 @@ export function AttachMenu({
       radius="rounded-card"
       pad=""
       cellPad=""
-      frame="mb-1"
+      frame="mb-1 self-start"
       className="flex flex-col"
     >
       {options.map((option, index) => (

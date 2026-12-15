@@ -8,12 +8,20 @@ const reply = (responseId: string, output: readonly ControlObject[]) =>
 
 /** What a package tool answered: its `text` when it has one, else its whole value as JSON. */
 function resultText(output: unknown): string {
+  // A tool that returns a picture answers with content parts: its text, and `input_image` parts.
+  if (Array.isArray(output))
+    return output
+      .map((part: { type?: string; text?: string }) =>
+        part.type === "input_image" ? "[image]" : (part.text ?? ""),
+      )
+      .join(" ")
+      .trim();
   const raw = typeof output === "string" ? output : JSON.stringify(output);
   try {
     const { value } = JSON.parse(raw) as { value?: { text?: unknown } };
     return typeof value?.text === "string" && value.text !== ""
       ? value.text
-      : JSON.stringify(value);
+      : (JSON.stringify(value) ?? raw);
   } catch {
     return raw;
   }
