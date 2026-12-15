@@ -67,7 +67,7 @@ describe.each([
     const frame = m.view.frame();
     expect(frame).not.toContain("Send");
     // The hint is the placeholder on the prompt row, not a line of its own.
-    expect(lines.filter((line) => line.includes("Enter to send"))).toEqual([lines[prompt]]);
+    expect(lines.filter((line) => line.includes("shift+enter newline"))).toEqual([lines[prompt]]);
     expect(frame).not.toContain("HEADER");
   });
 

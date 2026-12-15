@@ -115,7 +115,7 @@ async function until(
 describe("an idle screen draws nothing", () => {
   it("on Home", async () => {
     const t = await mountCounted(false);
-    expect(t.view.frame()).toContain("Enter to send");
+    expect(t.view.frame()).toContain("shift+enter newline");
     expect(await commitsAtRest(t)).toBe(0);
   });
 
