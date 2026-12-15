@@ -186,6 +186,24 @@ describe("extension manager bundles tab", () => {
     expect(bundles.state.get().outcome?.failed.map(({ id }) => id)).toEqual(["b"]);
   });
 
+  it("learns a plugin's permissions from its own manifest and flags one it cannot read", async () => {
+    const base = source();
+    const from: ExtensionsSource = {
+      ...base,
+      review: (target) =>
+        target.kind === "catalog" && target.id === "c"
+          ? Promise.resolve({ ok: false, reason: "offline" })
+          : base.review(target),
+    };
+    const bundles = createBundles(from, { confirmRemove: () => false });
+    await bundles.load();
+    await bundles.learn(["a", "c"]);
+    const { knownCapabilities, unreadable } = bundles.state.get();
+    expect(knownCapabilities["a"]).toEqual(["a.use"]);
+    expect(knownCapabilities["c"]).toBeUndefined();
+    expect(unreadable).toEqual({ c: "offline" });
+  });
+
   it("removes a bundle only after a yes", async () => {
     const from = source(BUNDLES.slice(0, 1));
     const m = await mount(from);

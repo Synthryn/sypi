@@ -1,13 +1,12 @@
-import { useRef, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { DirectHandle } from "sytui";
 import type { ExtensionOffer, InstalledExtension } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
-import { Button, ConfirmDialog, Reveal, gap, gapY } from "../../ui/index.ts";
+import { Button, ConfirmDialog, Notice, Reveal, gap, gapY } from "../../ui/index.ts";
 import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
-import { capabilitiesForPlugins } from "./capabilities.ts";
 import { CapabilityList } from "./capability-list.tsx";
-import type { Extensions } from "./model.ts";
+import type { Extensions, PeekedPermissions } from "./model.ts";
 import { DataDisclosure, UpdateProgress } from "./ops.tsx";
 import { ResourceLine, type Usage } from "./resources.tsx";
 import { InstalledDetails } from "./review.tsx";
@@ -42,6 +41,43 @@ function MetaRow({
  * Plugin detail modal: version, provenance, plain-language capabilities, commands/tools,
  * update progress (drain/cancel), restart, and live state actions.
  */
+/** What a catalog package's own manifest asks for, read when its detail opens; never "none" until it says so. */
+function OfferPermissions({
+  id,
+  extensions,
+}: {
+  readonly id: string;
+  readonly extensions: Extensions;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const [peeked, setPeeked] = useState<PeekedPermissions | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setPeeked(undefined);
+    void extensions.peekPermissions(id).then((result) => {
+      if (live) setPeeked(result);
+      return result;
+    });
+    return () => {
+      live = false;
+    };
+  }, [extensions, id]);
+  return (
+    <>
+      <span className="text-subtle">Permissions preview</span>
+      {peeked === undefined ? (
+        <span className="text-subtle">Reading its permissions…</span>
+      ) : !peeked.ok ? (
+        <Notice tone="warning">{`Its permissions could not be read: ${peeked.reason}`}</Notice>
+      ) : peeked.permissions.mode === "inherit-profile" ? (
+        <Notice tone="info">{config.extensions.inheritLabel}</Notice>
+      ) : (
+        <CapabilityList capabilities={peeked.permissions.capabilities} />
+      )}
+    </>
+  );
+}
+
 export function PluginDetailDialog({
   target,
   extensions,
@@ -65,7 +101,6 @@ export function PluginDetailDialog({
 
   if (target.kind === "available") {
     const { offer } = target;
-    const knownCaps = capabilitiesForPlugins([offer.id]);
     return (
       <Reveal.Provider value={() => undefined}>
         <ModalSheet
@@ -103,12 +138,8 @@ export function PluginDetailDialog({
           <MetaRow label="Package" value={offer.id} />
           <MetaRow label="Version" value={fill(labels.versionLabel, { version: offer.version })} />
           <MetaRow label="Source" value="SyPi catalog" />
-          {knownCaps.length > 0 && (
-            <>
-              <span className="text-subtle">Permissions preview</span>
-              <CapabilityList capabilities={knownCaps} />
-            </>
-          )}
+          <span className="text-subtle">Permissions preview</span>
+          <OfferPermissions id={offer.id} extensions={extensions} />
         </ModalSheet>
       </Reveal.Provider>
     );

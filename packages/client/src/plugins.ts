@@ -55,7 +55,11 @@ export interface PluginManagementPeer {
   /** Memory and recent CPU of each running package; a package that is not running is absent. */
   pluginResources?(): Promise<readonly PluginResources[]>;
   reviewPlugin(artifactPath: string, sha256: string): Promise<PluginInstallReview>;
-  approvePlugin(reviewId: string): Promise<InstalledPlugins>;
+  /** `enable: false` installs the package and its permissions but leaves it off for the profile, in one step. */
+  approvePlugin(
+    reviewId: string,
+    options?: { readonly enable?: boolean },
+  ): Promise<InstalledPlugins>;
   /** Review the replacement bytes; approval of the returned review commits the next generation. */
   updatePlugin(artifactPath: string, sha256: string): Promise<PluginInstallReview>;
   settlePluginUpdate(
@@ -479,9 +483,14 @@ export function pluginManagementMethods(
       // Funnel kept: impact and registry are checked by helpers that return boolean, not a type predicate for each nested interface.
       return checkedAs<PluginInstallReview>(value);
     },
-    async approvePlugin(reviewId) {
+    async approvePlugin(reviewId, options) {
       requireIds(reviewId);
-      return installed(await call("client.plugins.approve", { reviewId }));
+      return installed(
+        await call("client.plugins.approve", {
+          reviewId,
+          ...(options?.enable === false ? { enable: false } : {}),
+        }),
+      );
     },
     async setPluginEnabled(origin, packageId, scope, enabled) {
       requireIds(origin, packageId);

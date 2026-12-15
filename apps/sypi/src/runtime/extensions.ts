@@ -156,6 +156,11 @@ export interface ExtensionReview {
   }[];
 }
 
+/** `enable: false` installs a new package turned off, in the same step as the install. */
+export interface InstallOptions {
+  readonly enable?: boolean;
+}
+
 /** How a removal goes: whether the package's data goes too, and how work of the package ends. */
 export interface RemoveOptions {
   readonly purge: boolean;
@@ -192,7 +197,7 @@ export interface ExtensionsSource {
   /** Read a package and say what installing it would give it; changes nothing. */
   review(target: ExtensionTarget): Promise<ExtensionReviewResult>;
   /** Install exactly what the review with this token showed (an update when already installed). */
-  install(token: string): Promise<ControlResult>;
+  install(token: string, options?: InstallOptions): Promise<ControlResult>;
   setEnabled(id: string, enabled: boolean): Promise<ControlResult>;
   /** Clears a stopped package's halt and starts it again. */
   restart?(id: string): Promise<ControlResult>;
@@ -273,14 +278,18 @@ export function inMemoryExtensions(
       pending.set(token, review);
       return Promise.resolve({ ok: true, review });
     },
-    install(token) {
+    install(token, options) {
       const review = pending.get(token);
       if (review === undefined) return Promise.resolve({ ok: false, reason: "review it first" });
       pending.delete(token);
       const previous = installed.find((item) => item.id === review.details.id);
       installed = [
         ...installed.filter((item) => item.id !== review.details.id),
-        { ...review.details, enabled: previous?.enabled ?? true, source: review.target },
+        {
+          ...review.details,
+          enabled: previous?.enabled ?? options?.enable ?? true,
+          source: review.target,
+        },
       ];
       changed();
       return Promise.resolve({ ok: true });

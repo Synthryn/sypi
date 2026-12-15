@@ -4,17 +4,22 @@ import type { ExtensionOffer, InstalledExtension } from "../../runtime/extension
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 import { Badge, Button, Card, List, ListItem, Reveal, gap, gapY } from "../../ui/index.ts";
-import { capabilitiesForPlugins, describeCapabilities } from "./capabilities.ts";
+import type { CapabilityLabels } from "../../config/domains/extension-capabilities.ts";
+import { describeCapabilities } from "./capabilities.ts";
 import type { Extensions } from "./model.ts";
 import { UpdateProgress } from "./ops.tsx";
 import { ResourceLine, type Usage } from "./resources.tsx";
 
 /** Matches a search query against a plugin's id, name, description, and capability titles. */
-export function matchesInstalled(extension: InstalledExtension, needle: string): boolean {
+export function matchesInstalled(
+  extension: InstalledExtension,
+  needle: string,
+  labels?: Partial<CapabilityLabels>,
+): boolean {
   if (needle === "") return true;
   const caps =
     extension.permissions.mode === "required"
-      ? describeCapabilities(extension.permissions.capabilities)
+      ? describeCapabilities(extension.permissions.capabilities, labels)
           .map((c) => `${c.id} ${c.title} ${c.detail}`)
           .join(" ")
       : "";
@@ -23,13 +28,9 @@ export function matchesInstalled(extension: InstalledExtension, needle: string):
   return haystack.includes(needle);
 }
 
-/** Matches a search query against an available catalog offer's id, description, and known capabilities. */
+/** Matches a search query against an available catalog offer's id and description (its manifest is only read on opening it). */
 export function matchesOffer(offer: ExtensionOffer, needle: string): boolean {
-  if (needle === "") return true;
-  const caps = capabilitiesForPlugins([offer.id])
-    .map((c) => `${c.id} ${c.title} ${c.detail}`)
-    .join(" ");
-  return `${offer.id} ${offer.description} ${caps}`.toLowerCase().includes(needle);
+  return needle === "" || `${offer.id} ${offer.description}`.toLowerCase().includes(needle);
 }
 
 /** Group heading with live count. */

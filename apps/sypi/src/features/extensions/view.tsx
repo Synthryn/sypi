@@ -99,9 +99,11 @@ export function ExtensionsManager({
   const totalCount = state.installed.length + availableAll.length;
   const needle = query.trim().toLowerCase();
 
-  const enabled = state.installed.filter((item) => item.enabled && matchesInstalled(item, needle));
+  const enabled = state.installed.filter(
+    (item) => item.enabled && matchesInstalled(item, needle, labels),
+  );
   const installedOff = state.installed.filter(
-    (item) => !item.enabled && matchesInstalled(item, needle),
+    (item) => !item.enabled && matchesInstalled(item, needle, labels),
   );
   const available = availableAll.filter((offer) => matchesOffer(offer, needle));
   const matchCount = enabled.length + installedOff.length + available.length;

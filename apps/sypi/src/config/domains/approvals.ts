@@ -89,6 +89,15 @@ const approvalsDiffLines = sensitive(
     ui: { tab: "Appearance", group: "Approvals", label: "Diff lines" },
   }),
 );
+const approvalsInlineColumns = intSetting({
+  id: "approvals.inlineColumns",
+  default: 80,
+  min: 20,
+  max: 400,
+  description:
+    "From this width in columns every answer (once, session, always, deny) sits on the card; below it only once and deny do and the rest fold into the menu.",
+  ui: { tab: "Appearance", group: "Approvals", label: "All answers inline from width" },
+});
 const approvalsSmoothScroll = boolSetting({
   id: "approvals.smoothScroll",
   default: true,
@@ -232,6 +241,7 @@ export const APPROVALS_SETTINGS = [
   approvalsCodeRows,
   approvalsShowDiff,
   approvalsDiffLines,
+  approvalsInlineColumns,
   approvalsSmoothScroll,
   approvalsShowKeys,
   approvalsRedactMask,
@@ -265,6 +275,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly codeRows: number;
   readonly showDiff: boolean;
   readonly diffLines: number;
+  readonly inlineColumns: number;
   readonly smoothScroll: boolean;
   readonly showKeys: boolean;
   readonly redactMask: string;
@@ -300,6 +311,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     codeRows: get(approvalsCodeRows),
     showDiff: get(approvalsShowDiff),
     diffLines: get(approvalsDiffLines),
+    inlineColumns: get(approvalsInlineColumns),
     smoothScroll: get(approvalsSmoothScroll),
     showKeys: get(approvalsShowKeys),
     redactMask: get(approvalsRedactMask),

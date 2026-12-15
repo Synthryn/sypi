@@ -1,6 +1,7 @@
 import type { ExtensionOpsConfig } from "../../config/domains/extension-ops.ts";
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type {
+  ExtensionDetails,
   ExtensionOffer,
   ExtensionReview,
   ExtensionResources,
@@ -54,6 +55,10 @@ const START: ExtensionsState = {
   resources: undefined,
 };
 
+export type PeekedPermissions =
+  | { readonly ok: true; readonly permissions: ExtensionDetails["permissions"] }
+  | { readonly ok: false; readonly reason: string };
+
 export interface Extensions {
   readonly state: Store<ExtensionsState>;
   readonly refresh: () => Promise<void>;
@@ -64,6 +69,8 @@ export interface Extensions {
   readonly reviewTarget: (target: ExtensionTarget) => Promise<void>;
   readonly reviewUpdate: (id: string) => Promise<void>;
   readonly cancelReview: () => void;
+  /** What a catalog package's own manifest asks for, read without installing; the reason when it cannot be read. */
+  readonly peekPermissions: (id: string) => Promise<PeekedPermissions>;
   readonly install: (options?: { readonly enable?: boolean }) => Promise<void>;
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
   /** Starts a stopped extension again; its reason stays until it runs. */
@@ -218,6 +225,15 @@ export function createExtensions(
       else if (extension !== undefined) patch({ error: config().noSourceLabel });
     },
     cancelReview: () => patch({ review: undefined }),
+    async peekPermissions(id) {
+      try {
+        const result = await source.review({ kind: "catalog", id });
+        if (!result.ok) return { ok: false, reason: result.reason };
+        return { ok: true, permissions: result.review.details.permissions };
+      } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
     async install(options) {
       const { review } = state.get();
       if (review === undefined) return;
@@ -231,7 +247,7 @@ export function createExtensions(
         state.get().path === reviewed ? { path: "" } : {};
       unconfirmed = { id, version, path: reviewed };
       let replied = false;
-      await change(source.install(review.token), () => {
+      await change(source.install(review.token, isFresh ? { enable } : undefined), () => {
         replied = true;
         return {
           review: undefined,
@@ -239,14 +255,6 @@ export function createExtensions(
           notice: text.replace("{name}", name).replace("{version}", version),
         };
       });
-      if (replied && isFresh && !enable) {
-        const installed = state.get().installed.find((item) => item.id === id);
-        if (installed !== undefined && installed.enabled) {
-          await change(source.setEnabled(id, false), () => ({
-            notice: text.replace("{name}", name).replace("{version}", version),
-          }));
-        }
-      }
       // A reply a newer profile revision replaced says nothing; the list read, now or later, does.
       // A package there at the reviewed version was installed, so its path is done with too.
       if (replied || state.get().error !== undefined) unconfirmed = undefined;

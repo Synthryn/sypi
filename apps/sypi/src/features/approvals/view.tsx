@@ -45,7 +45,7 @@ export function ApprovalDock({
   // Card actions take the regular button size; a short window keeps them one row.
   const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
   const narrow = columns < config.responsive.narrowColumns;
-  const wide = !narrow && columns >= 80;
+  const wide = !narrow && columns >= config.approvals.inlineColumns;
   // The approval whose long command is shown in full.
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   // The approval whose diff is shown in full.
@@ -144,7 +144,7 @@ export function ApprovalDock({
   const menuChoices = wide
     ? []
     : choices.filter(([choice]) => choice !== "once" && choice !== "deny");
-  // On wide viewports (>= 80 cols) all 4 direct answers sit in DockActions; narrow screens fold
+  // On wide viewports (`approvals.inlineColumns` or more) all 4 direct answers sit in DockActions; narrow screens fold
   // session/always into the secondary menu alongside by-change review and wide pattern grants.
   const more: {
     readonly id: string;

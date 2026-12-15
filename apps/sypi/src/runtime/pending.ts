@@ -30,7 +30,7 @@ function extensionsWhenReady(ready: Promise<RuntimeSession>): ExtensionsSource {
   return {
     list: () => when((e) => e.list()),
     review: (target) => when((e) => e.review(target)),
-    install: (token) => when((e) => e.install(token)),
+    install: (token, options) => when((e) => e.install(token, options)),
     setEnabled: (id, enabled) => when((e) => e.setEnabled(id, enabled)),
     remove: (id, options) => when((e) => e.remove(id, options)),
     settleUpdate: (id, mode) =>

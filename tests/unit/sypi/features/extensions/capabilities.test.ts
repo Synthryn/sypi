@@ -90,15 +90,30 @@ describe("plain-language capability dictionary", () => {
     expect(list.slice(2).every((c) => !c.care)).toBe(true);
   });
 
-  it("resolves catalog plugin capabilities for instant bundle previews", () => {
-    const caps = capabilitiesForPlugins(["advisor", "subagents"]);
-    const titles = caps.map((c) => c.title);
-    expect(titles).toContain("Delegate work to subagents");
-    expect(titles).toContain("Read subagent roles");
-    expect(titles).toContain("Start subagents");
-    expect(titles).toContain("Wait for subagents");
-    for (const c of caps) {
-      expect(c.title).not.toMatch(/\bchild\.[a-z]+/u);
-    }
+  it("never describes an unrecognised permission as harmless, and keeps a known one distinct", () => {
+    const unknown = describeCapability("telemetry.export");
+    expect(unknown).toMatchObject({ known: false, care: true });
+    const known = describeCapability("state.read");
+    expect(known).toMatchObject({ known: true, care: false });
+  });
+
+  it("takes the user's wording for a capability when the config has one", () => {
+    const own = "My own wording.";
+    expect(describeCapability("session.read", { capabilitySessionRead: own }).detail).toBe(own);
+    expect(describeCapability("session.read").detail).not.toBe(own);
+  });
+
+  it("describes a plugin from its read manifest, and shows an unread one as unknown", () => {
+    const caps = capabilitiesForPlugins(
+      ["subagents", "mystery", "quiet"],
+      { subagents: ["child.delegate"], quiet: [] },
+      { mystery: "offline" },
+    );
+    expect(caps.map((c) => c.title)).toContain("Delegate work to subagents");
+    const unread = caps.find((c) => c.id === "unread:mystery");
+    expect(unread).toMatchObject({ known: false, care: true, detail: "offline" });
+    // A plugin whose manifest asks for nothing adds nothing; only the unread one is flagged.
+    expect(caps.filter((c) => c.id.startsWith("unread:"))).toHaveLength(1);
+    expect(capabilitiesForPlugins(["quiet"], { quiet: [] })).toEqual([]);
   });
 });

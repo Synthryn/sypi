@@ -60,7 +60,7 @@ export function createPluginManagement(
         ),
       );
     },
-    async approvePermissions(review, receipt, user, profileId) {
+    async approvePermissions(review, receipt, user, profileId, enable) {
       const profile = input.profiles().find((item) => item.profileId === profileId);
       if (!profile) throw new Error("approving profile unavailable");
       const grants = input.grants;
@@ -99,7 +99,7 @@ export function createPluginManagement(
         origin: review.manifest.identity.origin,
         packageId: review.manifest.identity.id,
       };
-      if (input.enableProfile) approvingProfiles.set(key, approving);
+      if (enable && input.enableProfile) approvingProfiles.set(key, approving);
       let receipts: ConsentReceipt[] = [];
       let restoreProfile: (() => void) | undefined;
       const finish = () => {
@@ -110,15 +110,16 @@ export function createPluginManagement(
         publish: async () => {
           if (offers.length && grants)
             receipts = await grants.approve(offers, new Date().toISOString());
-          input.enableProfile?.(
-            profileId,
-            approving.origin,
-            approving.packageId,
-            (restore) => {
-              restoreProfile = restore;
-            },
-            review.manifest,
-          );
+          if (enable)
+            input.enableProfile?.(
+              profileId,
+              approving.origin,
+              approving.packageId,
+              (restore) => {
+                restoreProfile = restore;
+              },
+              review.manifest,
+            );
         },
         rollback: async () => {
           try {

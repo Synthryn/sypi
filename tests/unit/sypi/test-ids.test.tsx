@@ -133,14 +133,21 @@ describe("data-testid", () => {
   });
 
   it("is unique per frame on an approval card and in its more menu", async () => {
-    const m = await mountApprovals();
+    const m = await mountApprovals({}, 16, 70);
     cleanups.push(() => m.view.unmount());
     await m.ask("a1", COMMAND);
     const ids = await frameIds(() => m.ask("a1", COMMAND));
     expect(ids).toEqual(
       expect.arrayContaining(["approval-once", "approval-deny", "approval-more"]),
     );
+    expect(ids).not.toContain("approval-always");
     expect(duplicates(ids)).toEqual([]);
+    const roomy = await mountApprovals({ approvals: { inlineColumns: 60 } }, 16, 70);
+    cleanups.push(() => roomy.view.unmount());
+    await roomy.ask("a2", COMMAND);
+    const inline = await frameIds(() => roomy.ask("a2", COMMAND));
+    expect(inline).toEqual(expect.arrayContaining(["approval-session", "approval-always"]));
+    expect(duplicates(inline)).toEqual([]);
   });
 
   it("is unique per frame in the extension manager, its review and its installed row", async () => {
@@ -180,14 +187,18 @@ describe("data-testid", () => {
     await m.actions.run(EXTENSIONS_OPEN);
     await m.settle();
     const opened = await frameIds(m.settle);
-    expect(opened).toEqual(expect.arrayContaining(["extensions-path", "extensions-review"]));
+    expect(opened).toEqual(
+      expect.arrayContaining(["extensions-path-disclosure", "extensions-search"]),
+    );
     expect(duplicates(opened)).toEqual([]);
+    await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+    await m.settle();
     await m.view.user.keyboard("/ext/clock{Enter}");
     await m.settle();
     const review = await frameIds(m.settle);
     expect(review).toContain("extension-review-confirm");
     expect(duplicates(review)).toEqual([]);
-    await m.view.user.press(m.view.getByRole("button", { name: /^Install$/u }));
+    await m.view.user.press(m.view.getByRole("button", { name: /^Install and enable$/u }));
     await m.settle();
     const installed = await frameIds(m.settle);
     expect(installed.some((id) => id.startsWith("extension-toggle-"))).toBe(true);

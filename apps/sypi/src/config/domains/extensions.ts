@@ -6,6 +6,11 @@ import {
   sensitive,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
+import {
+  LAYOUT_SETTINGS,
+  bundleLayoutConfig,
+  type BundleLayoutConfig,
+} from "./extension-layout.ts";
 import { capabilities, type CapabilityLabels } from "./extension-capabilities.ts";
 
 const labels = labelSettings("extensions", "Plugin manager", {
@@ -304,15 +309,6 @@ const extensionsFieldMaxLines = intSetting({
   ui: { tab: "Plugins", group: "Plugin manager", label: "Field rows" },
 });
 
-const extensionsReviewWidth = intSetting({
-  id: "extensions.reviewWidth",
-  default: 80,
-  min: 40,
-  max: 300,
-  description: "Width of the review sheet, in cells; it never grows past the screen.",
-  ui: { tab: "Plugins", group: "Plugin manager", label: "Review width" },
-});
-
 const extensionsEnableScope = choiceSetting({
   id: "extensions.enableScope",
   default: "project",
@@ -355,7 +351,7 @@ export const EXTENSIONS_SETTINGS = [
   extensionsShowCatalog,
   extensionsMaxFiles,
   extensionsFieldMaxLines,
-  extensionsReviewWidth,
+  ...LAYOUT_SETTINGS,
   extensionsEnableScope,
   extensionsSettleMode,
   extensionsPurgeOnRemove,
@@ -363,7 +359,8 @@ export const EXTENSIONS_SETTINGS = [
 ] as const;
 
 export type ExtensionsConfig = ReturnType<typeof labels.read> &
-  CapabilityLabels & {
+  CapabilityLabels &
+  BundleLayoutConfig & {
     readonly confirmRemove: boolean;
     readonly showCatalog: boolean;
     readonly maxFiles: number;
@@ -388,7 +385,7 @@ export function extensionsConfig(
     showCatalog: get(extensionsShowCatalog),
     maxFiles: get(extensionsMaxFiles),
     fieldMaxLines: get(extensionsFieldMaxLines),
-    reviewWidth: get(extensionsReviewWidth),
+    ...bundleLayoutConfig(get),
     enableScope: get(extensionsEnableScope),
     settleMode: get(extensionsSettleMode),
     purgeOnRemove: get(extensionsPurgeOnRemove),

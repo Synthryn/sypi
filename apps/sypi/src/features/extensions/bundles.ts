@@ -35,6 +35,8 @@ export interface BundlesState {
   readonly installed: readonly string[];
   /** Capabilities known from installed packages or prior reviews, keyed by plugin id. */
   readonly knownCapabilities: Readonly<Record<string, readonly string[]>>;
+  /** Why a package's manifest could not be read, by plugin id; its permissions stay unknown. */
+  readonly unreadable: Readonly<Record<string, string>>;
   /** Bundle ids picked for installing. */
   readonly chosen: readonly string[];
   /** Individual catalog plugin ids picked outside a preset bundle. */
@@ -54,6 +56,8 @@ export interface BundlesState {
 export interface Bundles {
   readonly state: Store<BundlesState>;
   readonly load: () => Promise<void>;
+  /** Read the manifests of catalog packages whose permissions are not known yet, for the preview. */
+  readonly learn: (ids: readonly string[]) => Promise<void>;
   readonly toggle: (id: string) => void;
   readonly toggleCustom: (pluginId: string) => void;
   readonly clearCustom: () => void;
@@ -77,6 +81,7 @@ const START: BundlesState = {
   offers: [],
   installed: [],
   knownCapabilities: {},
+  unreadable: {},
   chosen: [],
   custom: [],
   cursor: 0,
@@ -143,8 +148,8 @@ export function createBundles(
     if (!listing.ok) return patch({ status: "failed", error: listing.reason });
     const installedCaps: Record<string, readonly string[]> = { ...state.get().knownCapabilities };
     for (const item of listing.installed) {
-      if (item.permissions.mode === "required")
-        installedCaps[item.id] = item.permissions.capabilities;
+      installedCaps[item.id] =
+        item.permissions.mode === "required" ? item.permissions.capabilities : [];
     }
     patch({
       status: "ready",
@@ -174,9 +179,36 @@ export function createBundles(
         : [...state.get().custom, pluginId],
       outcome: undefined,
     });
+  const reading = new Set<string>();
+  const learn = async (ids: readonly string[]): Promise<void> => {
+    const { knownCapabilities, unreadable } = state.get();
+    const todo = ids.filter(
+      (id) =>
+        knownCapabilities[id] === undefined && unreadable[id] === undefined && !reading.has(id),
+    );
+    for (const id of todo) reading.add(id);
+    for (const id of todo) {
+      try {
+        const result = await source.review({ kind: "catalog", id });
+        if (result.ok) {
+          const { permissions } = result.review.details;
+          patch({
+            knownCapabilities: {
+              ...state.get().knownCapabilities,
+              [id]: permissions.mode === "required" ? permissions.capabilities : [],
+            },
+          });
+        } else patch({ unreadable: { ...state.get().unreadable, [id]: result.reason } });
+      } catch (error) {
+        patch({ unreadable: { ...state.get().unreadable, [id]: reasonOf(error) } });
+      }
+      reading.delete(id);
+    }
+  };
   return {
     state,
     load,
+    learn,
     toggle,
     toggleCustom,
     clearCustom: () => patch({ custom: [], outcome: undefined }),
@@ -207,8 +239,8 @@ export function createBundles(
       }
       const nextCaps: Record<string, readonly string[]> = { ...state.get().knownCapabilities };
       for (const item of reviews) {
-        if (item.details.permissions.mode === "required")
-          nextCaps[item.details.id] = item.details.permissions.capabilities;
+        nextCaps[item.details.id] =
+          item.details.permissions.mode === "required" ? item.details.permissions.capabilities : [];
       }
       patch({ busy: false, knownCapabilities: nextCaps, review: { reviews, failures } });
     },

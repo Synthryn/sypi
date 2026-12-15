@@ -59,6 +59,8 @@ export interface PluginManagementHost {
     receipt: string,
     user: string,
     profileId: string,
+    /** False installs the permissions but does not turn the package on for the profile. */
+    enable: boolean,
   ): Promise<PluginPermissionPublication>;
   /** Withdraw discovery, callbacks and observers; wait for unretained hosts to finish cleanup. */
   disable(origin: string, packageId: string): void | Promise<void>;
@@ -679,7 +681,12 @@ export class PrivatePluginManagement {
       );
     return known?.binding.manifest.displayName ?? packageId;
   }
-  async approve(user: string, reviewId: string, profileId?: string) {
+  async approve(
+    user: string,
+    reviewId: string,
+    profileId?: string,
+    options: { readonly enable: boolean } = { enable: true },
+  ) {
     const selected = this.reviews.get(reviewId);
     if (!selected || selected.user !== user) throw new PluginRefusal("review-gone");
     if (this.pending) throw new PluginRefusal("busy");
@@ -783,6 +790,7 @@ export class PrivatePluginManagement {
             approvalReceipt,
             user,
             profileId,
+            options.enable,
           );
       };
       // A crash that interrupted the update's drain leaves its recovery holding activation.

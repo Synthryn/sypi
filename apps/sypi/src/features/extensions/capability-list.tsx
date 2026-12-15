@@ -9,25 +9,26 @@ import { describeCapabilities, type CapabilityInfo } from "./capabilities.ts";
  */
 export function CapabilityList({
   capabilities,
-  emptyText = "Asks for no extra permissions.",
+  emptyText,
   compact = false,
   testId,
 }: {
   readonly capabilities: readonly string[] | readonly CapabilityInfo[];
+  /** Shown only when the manifest asks for nothing; defaults to the configured wording. */
   readonly emptyText?: string;
   readonly compact?: boolean;
   readonly testId?: string;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   const items: readonly CapabilityInfo[] =
     capabilities.length === 0
       ? []
       : typeof capabilities[0] === "string"
-        ? describeCapabilities(capabilities as readonly string[])
+        ? describeCapabilities(capabilities as readonly string[], config.extensions)
         : (capabilities as readonly CapabilityInfo[]);
 
   if (items.length === 0) {
-    return <Notice tone="success">{emptyText}</Notice>;
+    return <Notice tone="success">{emptyText ?? config.extensions.noPermissionsLabel}</Notice>;
   }
 
   return (
@@ -43,7 +44,7 @@ export function CapabilityList({
               <span className={`${theme.typography.strong} text-ink break-words`}>
                 {item.title}
               </span>
-              {item.care && <Badge tone="warning">Needs care</Badge>}
+              {item.care && <Badge tone="warning">{item.known ? "Needs care" : "Unknown"}</Badge>}
             </div>
             {!compact && <span className="text-subtle break-words">{item.detail}</span>}
           </div>

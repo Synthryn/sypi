@@ -221,8 +221,12 @@ export async function handlePluginRequest(
       }
     }
     case "client.plugins.approve": {
-      const params = objectParams(call.params, ["reviewId"]);
-      if (!params || !identifier(params["reviewId"]))
+      const params = objectParams(call.params, ["reviewId", "enable"]);
+      if (
+        !params ||
+        !identifier(params["reviewId"]) ||
+        (params["enable"] !== undefined && typeof params["enable"] !== "boolean")
+      )
         return rpcError(call, -32602, "review required");
       if (!options.pluginManagement) return rpcError(call, -32601, "plugin activation unavailable");
       try {
@@ -230,6 +234,7 @@ export async function handlePluginRequest(
           connectionId,
           params["reviewId"],
           current.profile.id,
+          { enable: params["enable"] !== false },
         );
       } catch (error) {
         if (error instanceof PluginApprovalRestorationError)

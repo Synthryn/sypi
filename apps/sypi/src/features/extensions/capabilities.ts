@@ -1,4 +1,4 @@
-import { CATALOG_PLUGIN_CAPABILITIES } from "./catalog-capabilities.ts";
+import type { CapabilityLabels } from "../../config/domains/extension-capabilities.ts";
 
 /**
  * Plain-language descriptions for plugin capability identifiers.
@@ -10,9 +10,22 @@ export interface CapabilityInfo {
   readonly title: string;
   readonly detail: string;
   readonly care: boolean;
+  /** False when SyPi has no wording for the id: it is shown as unknown and always needs attention. */
+  readonly known: boolean;
 }
 
-type CapabilityEntry = Omit<CapabilityInfo, "id">;
+/** The user-editable wording (config `extensions`) that replaces the built-in detail of these capabilities. */
+const CONFIG_DETAIL: Readonly<Record<string, keyof CapabilityLabels>> = {
+  "tool.catalog": "capabilityToolCatalog",
+  "tool.nested": "capabilityToolNested",
+  "session.read": "capabilitySessionRead",
+  "session.compact": "capabilitySessionCompact",
+  "session.name": "capabilitySessionName",
+  "run.continue": "capabilityRunContinue",
+  "dialog.ask": "capabilityDialogAsk",
+};
+
+type CapabilityEntry = Omit<CapabilityInfo, "id" | "known">;
 
 const CAPABILITIES: Readonly<Record<string, CapabilityEntry>> = {
   "presentation.publish": {
@@ -239,66 +252,75 @@ function capitalize(word: string): string {
 
 /**
  * Formats an unrecognized capability ID into readable sentence-case words without exposing raw
- * dot-notation or underscore-separated identifiers.
+ * dot-notation or underscore-separated identifiers. An id nobody wrote wording for always needs care.
  */
 function fallbackCapability(id: string): CapabilityEntry {
+  const detail = "SyPi does not recognise this permission. Treat it with care before allowing it.";
   const parts = id
     .trim()
     .split(/[._/-]+/u)
     .map((part) => part.trim().toLowerCase())
     .filter((part) => part !== "");
-  if (parts.length === 0) {
-    return {
-      title: "Additional plugin permission",
-      detail: "Capability requested by this plugin.",
-      care: false,
-    };
-  }
+  if (parts.length === 0) return { title: "Unknown plugin permission", detail, care: true };
   const [first = "", second, ...rest] = parts;
   const phrase =
     second !== undefined && rest.length === 0 && ACTION_VERBS.has(second)
       ? `${capitalize(second)} ${first}`
       : `${capitalize(first)} ${[second, ...rest].filter((p): p is string => p !== undefined).join(" ")}`.trim();
-  return {
-    title: phrase,
-    detail: "Additional permission requested by this plugin.",
-    care: false,
-  };
+  return { title: phrase, detail, care: true };
 }
 
 /** Human-readable title, explanation, and care flag for any capability identifier. */
-export function describeCapability(id: string): CapabilityInfo {
+export function describeCapability(id: string, labels?: Partial<CapabilityLabels>): CapabilityInfo {
   const known = CAPABILITIES[id];
-  if (known !== undefined) return { id, ...known };
-  return { id, ...fallbackCapability(id) };
+  if (known === undefined) return { id, ...fallbackCapability(id), known: false };
+  const key = CONFIG_DETAIL[id];
+  const detail = key === undefined ? undefined : labels?.[key];
+  return { id, ...known, detail: detail ?? known.detail, known: true };
 }
 
 /**
  * Deduplicates and describes a list of capability identifiers, ordering high-care permissions
  * first so the person sees the most sensitive requests immediately.
  */
-export function describeCapabilities(ids: readonly string[]): readonly CapabilityInfo[] {
+export function describeCapabilities(
+  ids: readonly string[],
+  labels?: Partial<CapabilityLabels>,
+): readonly CapabilityInfo[] {
   const seen = new Set<string>();
   const out: CapabilityInfo[] = [];
   for (const id of ids) {
     if (seen.has(id)) continue;
     seen.add(id);
-    out.push(describeCapability(id));
+    out.push(describeCapability(id, labels));
   }
   return out.toSorted((a, b) => Number(b.care) - Number(a.care));
 }
 
-export { CATALOG_PLUGIN_CAPABILITIES };
-
-/** Combined plain-language capability list for a set of plugin ids, merging known runtime capabilities. */
+/**
+ * What a set of plugins may do, from the manifests read for them (`read`, by plugin id). A plugin
+ * whose manifest has not been read, or could not be, shows as one unknown entry that needs care:
+ * a package is never described as asking for nothing without its manifest saying so.
+ */
 export function capabilitiesForPlugins(
   pluginIds: readonly string[],
-  runtimeCapabilities?: Readonly<Record<string, readonly string[]>>,
+  read: Readonly<Record<string, readonly string[]>>,
+  unreadable: Readonly<Record<string, string>> = {},
+  labels?: Partial<CapabilityLabels>,
 ): readonly CapabilityInfo[] {
   const ids: string[] = [];
+  const unknown: CapabilityInfo[] = [];
   for (const pluginId of pluginIds) {
-    const caps = runtimeCapabilities?.[pluginId] ?? CATALOG_PLUGIN_CAPABILITIES[pluginId] ?? [];
-    ids.push(...caps);
+    const caps = read[pluginId];
+    if (caps !== undefined) ids.push(...caps);
+    else
+      unknown.push({
+        id: `unread:${pluginId}`,
+        title: `${pluginId}: permissions unknown`,
+        detail: unreadable[pluginId] ?? "Its permissions have not been read yet.",
+        care: true,
+        known: false,
+      });
   }
-  return describeCapabilities(ids);
+  return [...unknown, ...describeCapabilities(ids, labels)];
 }

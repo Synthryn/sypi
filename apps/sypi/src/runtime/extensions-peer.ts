@@ -269,12 +269,12 @@ export function peerExtensions(
         return { ok: false, reason: read === undefined ? reason : `${reason} (archive: ${read})` };
       }
     },
-    install(token) {
+    install(token, options) {
       return run(async () => {
         const held = pending.get(token);
         if (held === undefined) throw new Error("review the package first");
         pending.delete(token);
-        const after = await plugins.approvePlugin(token);
+        const after = await plugins.approvePlugin(token, options);
         const { id } = held.review.details;
         const staged = after.packages.find(({ binding }) => binding.manifest.identity.id === id);
         // An update starts the new version beside the old one; settle the old one's work.

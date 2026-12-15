@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -39,7 +39,17 @@ export function BundleCapabilityPane({
       ? focused.plugins
       : [];
 
-  const capabilities = capabilitiesForPlugins(pluginIds, state.knownCapabilities);
+  const { config } = useEnvironment();
+  const wanted = pluginIds.join("\n");
+  useEffect(() => {
+    void bundles.learn(wanted === "" ? [] : wanted.split("\n"));
+  }, [bundles, wanted]);
+  const capabilities = capabilitiesForPlugins(
+    pluginIds,
+    state.knownCapabilities,
+    state.unreadable,
+    config.extensions,
+  );
   const heading = hasSelection
     ? `Selected: ${pluginIds.length} ${pluginIds.length === 1 ? "plugin" : "plugins"}`
     : focused !== undefined
@@ -67,7 +77,6 @@ export function BundleCapabilityPane({
       ) : (
         <CapabilityList
           capabilities={capabilities}
-          emptyText="Nothing beyond reading files."
           compact={compact}
           testId="bundle-capabilities-list"
         />
@@ -161,8 +170,13 @@ export function BundleWorkspace({
   readonly compact?: boolean;
   readonly keyed?: boolean;
 }): ReactElement {
-  const twoPane = available >= 76;
-  const gridWidth = twoPane ? Math.max(36, available - 34) : available;
+  const { config } = useEnvironment();
+  const labels = config.extensions;
+  const twoPane = available >= labels.bundleSplitColumns;
+  // The preview and its two cells of gutter come off the cards.
+  const gridWidth = twoPane
+    ? Math.max(labels.bundleGridMinWidth, available - labels.bundlePreviewWidth - 2)
+    : available;
   const left = (
     <div className="flex flex-col flex-1 min-w-0 gap-1">
       <BundleGrid
@@ -189,7 +203,10 @@ export function BundleWorkspace({
   return (
     <div className="flex flex-row items-start gap-2">
       {left}
-      <div className="w-[32ch] shrink-0 border-l border-hair pl-2">
+      <div
+        className="shrink-0 border-l border-hair pl-2"
+        style={{ width: `${labels.bundlePreviewWidth}ch` }}
+      >
         <BundleCapabilityPane bundles={bundles} compact={compact} />
       </div>
     </div>
