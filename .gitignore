@@ -60,3 +60,6 @@ Dockerfile.bench
 benchmarks/
 plugins/*/pnpm-lock.yaml
 .pnpm-store/
+
+# NFS silly-rename files from network checkouts
+.nfs*
