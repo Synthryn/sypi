@@ -75,7 +75,10 @@ describe("deriving a theme from an accent", () => {
           colors: edits,
         }),
       );
-      expect(theme.colors.accent).toBe("#7b61ff");
+      // The accent is text too: it is nudged until it reaches AA on the page and its cards.
+      for (const ground of [theme.colors.canvas, theme.colors.surface]) {
+        expect(contrast(theme.colors.accent, ground)).toBeGreaterThanOrEqual(4.5);
+      }
       for (const ground of [theme.colors.canvas, theme.colors.surface, theme.colors.raised]) {
         expect(contrast(theme.colors.ink, ground)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(theme.colors.subtle, ground)).toBeGreaterThanOrEqual(4.5);

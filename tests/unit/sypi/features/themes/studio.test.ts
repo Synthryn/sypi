@@ -9,6 +9,7 @@ import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { watchThemes, type ThemeWatch } from "../../../../../apps/sypi/src/theme/live.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { contrast } from "../../../../../apps/sypi/src/theme/color.ts";
 import { COLOR_ROLES } from "../../../../../apps/sypi/src/theme/tokens.ts";
 import { failing, FLAT, warned } from "../../../../../apps/sypi/src/features/themes/model.ts";
 import { createStudio } from "../../../../../apps/sypi/src/features/themes/studio.ts";
@@ -24,6 +25,8 @@ const until = async (done: () => boolean): Promise<void> => {
   for (let tries = 0; tries < 300 && !done(); tries++) await sleep(10);
   expect(done()).toBe(true);
 };
+const readable = (t?: { colors: Record<string, string> }) =>
+  contrast(t?.colors.accent ?? "", t?.colors.canvas ?? "") >= 4.5;
 const row = (role: string): number => FLAT.findIndex((entry) => entry.role === role);
 
 function setup(settings: Record<string, Record<string, unknown>> = {}, themeId = "synthryn") {
@@ -133,12 +136,12 @@ describe("editing tokens", () => {
     studio.derive();
     const dark = studio.state.get().theme;
     expect(dark?.scheme).toBe("dark");
-    expect(dark?.colors.accent).toBe("#2a9d8f");
+    expect(readable(dark)).toBe(true);
     expect(dark?.colors.canvas).not.toBe("#131316");
     studio.flipScheme();
     const light = studio.state.get().theme;
     expect(light?.scheme).toBe("light");
-    expect(light?.colors.accent).toBe("#2a9d8f");
+    expect(readable(light)).toBe(true);
     expect((light?.colors.canvas ?? "") > (dark?.colors.canvas ?? "")).toBe(true);
   });
 });
@@ -260,7 +263,7 @@ describe("editing built-in themes and adding your own", () => {
       extends: "nord",
       colors: { accent: "#ff8800" },
     });
-    await until(() => live.catalog.get("nord")?.colors.accent === "#ff8800");
+    await until(() => live.catalog.userIds.has("nord"));
     const edited = live.catalog.get("nord");
     expect(edited?.colors.canvas).toBe(shipped?.colors.canvas);
     expect(edited?.colors.selected).not.toBe(shipped?.colors.selected);
@@ -275,7 +278,7 @@ describe("editing built-in themes and adding your own", () => {
     studio.select(row("accent"));
     studio.typeHex("#ff8800");
     studio.save();
-    await until(() => live.catalog.get("nord")?.colors.accent === "#ff8800");
+    await until(() => live.catalog.userIds.has("nord"));
     studio.close();
     studio.open("nord");
     expect(studio.state.get().draft?.edits).toEqual({ accent: "#ff8800" });
