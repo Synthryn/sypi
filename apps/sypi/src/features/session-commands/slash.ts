@@ -61,9 +61,8 @@ export function sessionSlashFeature(deps: {
         }),
         actions.provide({
           id: MODEL_FAST,
-          title: "Fast mode",
+          title: "Toggle fast mode",
           slash: ["fast"],
-          hidden: true,
           run(argument) {
             const asked = argument?.trim().toLowerCase();
             const on =

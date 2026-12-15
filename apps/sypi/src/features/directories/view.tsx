@@ -5,6 +5,7 @@ import type { Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
+import { SectionHeader } from "../../ui/surfaces.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gap } from "../../ui/space.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
@@ -42,12 +43,14 @@ export function DirectoriesView({
       footer={<Button label={ui.close} variant="quiet" iconOnly={false} onPress={close} />}
     >
       <div className="flex flex-col">
+        <SectionHeader title={ui.workingHeading} />
         <ListRow
           icon="workspace"
           title={basename(workspace) || workspace}
           subtitle={`${ui.workspace} \u00b7 ${shortPath(workspace)}`}
           onPress={noop}
         />
+        {added.length > 0 && <SectionHeader title={ui.addedHeading} />}
         {added.map((path) => {
           const broad = warnings.find((warning) => warning.path === path);
           return (

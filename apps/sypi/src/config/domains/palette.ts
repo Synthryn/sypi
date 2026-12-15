@@ -127,7 +127,7 @@ const paletteRecentsHalfLife = intSetting({
 const paletteFeatured = textSetting({
   id: "palette.featured",
   default:
-    "help.open cheatsheet.open model.pick model.effort session.new session.switch session.tree",
+    "help.open cheatsheet.open model.pick model.effort model.fast session.new session.switch session.tree",
   empty: true,
   description:
     "Action ids, space separated, that lead the commands while nothing is typed; the rest follow.",

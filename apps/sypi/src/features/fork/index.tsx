@@ -35,6 +35,8 @@ export const SESSION_BRANCH_NEXT = "session.branch.next";
 interface Sheet {
   readonly title: string;
   readonly placeholder: string;
+  /** Shown in place of the list while it has no items. */
+  readonly empty: string;
   readonly items: readonly {
     readonly id: string;
     readonly label: string;
@@ -52,7 +54,7 @@ function Chooser({ sheet }: { readonly sheet: Store<Sheet | undefined> }): React
       onClose={() => sheet.set(undefined)}
       title={current.title}
       placeholder={current.placeholder}
-      emptyLabel={config.palette.emptyLabel}
+      emptyLabel={current.items.length === 0 ? current.empty : config.palette.emptyLabel}
       width={config.palette.width}
       detailsWidth={40}
       sources={[{ id: "fork", title: current.title, items: [...current.items] }]}
@@ -173,7 +175,8 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         const items = pickItems(client.get(), sessionId, ui);
         sheet.set({
           title: ui.pickTitle,
-          placeholder: items.length === 0 ? ui.pickEmpty : ui.pickPlaceholder,
+          placeholder: ui.pickPlaceholder,
+          empty: ui.pickEmpty,
           items,
           choose: (id) => void fork(id),
         });
@@ -236,7 +239,8 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         );
         sheet.set({
           title: ui.treeTitle,
-          placeholder: rows.length === 0 ? ui.treeEmpty : ui.treePlaceholder,
+          placeholder: ui.treePlaceholder,
+          empty: ui.treeEmpty,
           items: rows.map(({ session, depth, link }) => ({
             id: session.id,
             label: `${ui.treeIndent.repeat(Math.max(0, depth - 1))}${depth > 0 ? ui.treeBranch : ""}${session.title ?? config.get().library.untitled}`,

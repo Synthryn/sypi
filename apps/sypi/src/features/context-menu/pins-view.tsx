@@ -44,7 +44,7 @@ export function PinsList({
     <PaletteSheet
       onClose={() => open.set(false)}
       title={ui.pinsTitle}
-      placeholder={list.length === 0 ? ui.pinsEmpty : ui.pinsPlaceholder}
+      placeholder={ui.pinsPlaceholder}
       emptyLabel={ui.pinsEmpty}
       width={config.palette.width}
       sources={[
