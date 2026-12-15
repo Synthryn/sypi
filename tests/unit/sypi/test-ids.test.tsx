@@ -79,7 +79,7 @@ describe("data-testid", () => {
     const first = await frameIds(m.settle);
     expect(first).toContain("settings-tab-hotkeys");
     for (const tab of ["Hotkeys", "Appearance", "Interface"]) {
-      await m.view.user.press(m.view.getByText(tab));
+      await m.view.user.press(m.view.getByRole("button", { name: tab }));
       await m.settle();
       const ids = await frameIds(m.settle);
       expect(duplicates(ids), tab).toEqual([]);

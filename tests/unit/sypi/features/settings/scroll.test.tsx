@@ -4,6 +4,7 @@ import { inMemoryDestinations } from "../../../../../apps/sypi/src/runtime/desti
 import { destinationsFeature } from "../../../../../apps/sypi/src/features/destinations/index.tsx";
 import { mountSettings } from "./harness.tsx";
 
+// The Appearance tab: the first registered, and the one whose editors sit above its settings.
 const firstTab = SETTINGS.definitions.filter((d) => d.ui.tab === SETTINGS.definitions[0]?.ui.tab);
 const last = firstTab.at(-1);
 // A label, not the description: a long description wraps across rows and never matches as one line.
@@ -28,7 +29,7 @@ describe("settings page scrolling", () => {
   it("scrolls every tab with PageDown and PageUp", async () => {
     // A tall window: a page is its height, so the first tab takes a third of the presses.
     const m = await mountSettings({}, [], { rows: 60 });
-    await m.open();
+    await m.open(firstTab[0]?.id);
     expect(lastText).not.toBe("");
     expect(m.frame()).not.toContain(lastText);
     // A page scroll moves no selection, so one render shows it; the first tab takes a page per window of rows.
@@ -45,7 +46,7 @@ describe("settings page scrolling", () => {
 
   it("scrolls with the wheel over the list", async () => {
     const m = await mountSettings({}, [], { still: true });
-    await m.open();
+    await m.open(firstTab[0]?.id);
     const rows = m.view.getByText(/The active theme/u);
     for (let at = 0; at < 60 && !m.frame().includes(lastText); at += 1) {
       await m.view.user.scroll(rows, 50);

@@ -9,14 +9,14 @@ describe("the settings page on a narrow window", () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 30 });
     await m.open();
     const frame = m.frame();
-    expect(frame).toMatch(/Appearance\s+1\/\d+/u);
+    expect(frame).toMatch(/Behaviour\s+1\/\d+/u);
     expect(frame).not.toContain("Extensions");
-    expect(frame).not.toContain("Behaviour");
+    expect(frame).not.toContain("Text & labels");
   });
 
   it("stacks a setting's label above its value on a phone", async () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 40 });
-    await m.open();
+    await m.open("theme.id");
     const lines = m.frame().split("\n");
     const label = lines.findIndex((l) => l.includes("Theme") && !l.includes("Themes"));
     expect(label).toBeGreaterThan(-1);
@@ -50,10 +50,10 @@ describe("the settings page on a narrow window", () => {
     // The open tab (the first) is drawn ▐ name ▌; skip the category heading lines above the rows.
     const before = rows();
     const open = before.findIndex(
-      (line) => line.join("").includes("\u2590") && line.join("").includes("Appearance"),
+      (line) => line.join("").includes("\u2590") && line.join("").includes("Behaviour"),
     );
     const column = before[open]?.indexOf("\u2590") ?? -1;
-    const row = before.findLastIndex((line) => line.join("").includes("Behaviour"));
+    const row = before.findLastIndex((line) => line.join("").includes("Appearance"));
     expect([open, column, row].every((at) => at >= 0)).toBe(true);
     expect(row).not.toBe(open);
     await m.view.user.pointer({ column, row });
@@ -65,7 +65,7 @@ describe("the settings page on a narrow window", () => {
 
   it("names the editors without their chords", async () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 50 });
-    await m.open();
+    await m.open("theme.id");
     expect(m.frame()).toContain("Status line");
     expect(m.frame()).not.toMatch(/Status line \(/u);
   });

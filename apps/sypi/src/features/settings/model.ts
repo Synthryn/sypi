@@ -44,7 +44,7 @@ export interface SidebarGroup {
 }
 
 /**
- * Appearance tabs first, Behaviour (plus any unrecognised catch-all tabs) second, Labels last,
+ * Behaviour (plus any unrecognised catch-all tabs) first, Appearance tabs second, Labels last,
  * and dynamic plugin sections at the end. Every tab in the registry is preserved.
  */
 export const tabsOf = (definitions: readonly SettingDefinition[]): string[] => {
@@ -54,7 +54,7 @@ export const tabsOf = (definitions: readonly SettingDefinition[]): string[] => {
   const placed = new Set<string>([...appearance, ...textLabels]);
   const behaviour = all.filter((tab) => !placed.has(tab) && !tab.startsWith("plugin:"));
   const plugins = all.filter((tab) => tab.startsWith("plugin:"));
-  return [...appearance, ...behaviour, ...textLabels, ...plugins];
+  return [...behaviour, ...appearance, ...textLabels, ...plugins];
 };
 
 /**
@@ -81,8 +81,8 @@ export function categorizeTabs(
   }
 
   const groups: SidebarGroup[] = [];
-  if (appearance.length > 0) groups.push({ category: "Appearance", tabs: appearance });
   if (behaviour.length > 0) groups.push({ category: "Behaviour", tabs: behaviour });
+  if (appearance.length > 0) groups.push({ category: "Appearance", tabs: appearance });
   if (textLabels.length > 0) groups.push({ category: "Text & labels", tabs: textLabels });
   if (plugins.length > 0) groups.push({ category: "Plugin settings", tabs: plugins });
   return groups;

@@ -282,11 +282,7 @@ describe("settings page", () => {
 
   it("keeps a row at the bottom of the list in view when its field opens under it", async () => {
     const m = await mountSettings({}, [], { columns: 120, rows: 40, still: true });
-    await m.open();
-    // Walk down from the top, so the row arrives at the list's bottom edge.
-    for (let step = 0; step < 60 && !/❯ Tap target rows\s/u.test(m.frame()); step += 1) {
-      await m.keys("{ArrowDown}");
-    }
+    await m.open("ui.minTargetRows");
     await m.keys("{Enter}");
     const lines = m.frame().split("\n");
     const field = lines.findIndex((l) => /▐ ❯ 3\s/u.test(l));
