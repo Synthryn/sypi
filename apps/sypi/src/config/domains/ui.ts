@@ -81,7 +81,7 @@ const hints = boolSetting({
 });
 const hintText = textSetting({
   id: "ui.hintText",
-  default: "{send} to send \u00b7 {newline} for a new line",
+  default: "{newline} newline",
   empty: true,
   description:
     "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",

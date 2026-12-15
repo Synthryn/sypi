@@ -288,19 +288,26 @@ export function Body(props: BodyProps): ReactElement | null {
     }
     case "bash": {
       const status = props.exitCode ?? exitCode(output);
+      const command = mask(commandLine(call));
       return (
         <div className="flex flex-col">
-          <span className={`text-ink break-words ${theme.typography.mono}`}>
-            {`$ ${mask(commandLine(call))}`}
-          </span>
+          {/* The header already says a one-line command; a script is shown whole. */}
+          {command.includes("\n") && (
+            <span
+              className={`text-ink break-words ${theme.typography.mono}`}
+            >{`$ ${command}`}</span>
+          )}
           {isBackground(args, output) && (
             <JobLink client={client} toolCallId={cardId} output={output} />
           )}
-          {rows(linesOf(output), mono, true)}
-          {status !== undefined && (
-            <span className={status === 0 ? "text-success" : "text-danger"}>
-              {config.tools.exitLabel.replace("{code}", String(status))}
-            </span>
+          {rows(
+            linesOf(output),
+            status !== undefined && status !== 0
+              ? (text) => (
+                  <span className={`text-danger break-words ${theme.typography.mono}`}>{text}</span>
+                )
+              : mono,
+            true,
           )}
         </div>
       );

@@ -50,6 +50,42 @@ const separator = text(
   "Separator",
   "Between the parts of a turn header.",
 );
+const timeGap = text(
+  "timeGap",
+  "  ",
+  "Time gap",
+  "Between a turn header's facts and its time of day.",
+);
+const checkpointCard = boolSetting({
+  id: "turns.checkpointCard",
+  default: true,
+  description: "Draw a checkpoint card after a reply that changed files, saying they are saved.",
+  ui: ui("Checkpoint card"),
+});
+const checkpointTitle = text(
+  "checkpointTitle",
+  "Checkpoint",
+  "Checkpoint title",
+  "The checkpoint card's heading.",
+);
+const checkpointDetail = text(
+  "checkpointDetail",
+  "turn {turn} \u00b7 {files}",
+  "Checkpoint detail",
+  "Beside the heading; {turn} is the turn number, {files} the changed files (`1 file`).",
+);
+const checkpointSaved = text(
+  "checkpointSaved",
+  "saved",
+  "Checkpoint badge",
+  "The checkpoint card's badge.",
+);
+const checkpointNote = text(
+  "checkpointNote",
+  "Files the agent changed in this turn are saved. /rewind restores them, /undo reverts the turn.",
+  "Checkpoint note",
+  "The line under the checkpoint card's heading.",
+);
 const justNow = text("justNow", "just now", "Just now", "Relative time under a minute.");
 const minutesAgo = text("minutesAgo", "{n}m ago", "Minutes ago", "Relative time; {n} minutes.");
 const hoursAgo = text("hoursAgo", "{n}h ago", "Hours ago", "Relative time; {n} hours.");
@@ -76,6 +112,12 @@ export const TURNS_SETTINGS = [
   duration,
   tokens,
   separator,
+  timeGap,
+  checkpointCard,
+  checkpointTitle,
+  checkpointDetail,
+  checkpointSaved,
+  checkpointNote,
   justNow,
   minutesAgo,
   hoursAgo,
@@ -92,6 +134,12 @@ export interface TurnsConfig {
   readonly duration: boolean;
   readonly tokens: boolean;
   readonly separator: string;
+  readonly timeGap: string;
+  readonly checkpointCard: boolean;
+  readonly checkpointTitle: string;
+  readonly checkpointDetail: string;
+  readonly checkpointSaved: string;
+  readonly checkpointNote: string;
   readonly justNow: string;
   readonly minutesAgo: string;
   readonly hoursAgo: string;
@@ -109,6 +157,12 @@ export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): Tu
     duration: get(duration),
     tokens: get(tokens),
     separator: get(separator),
+    timeGap: get(timeGap),
+    checkpointCard: get(checkpointCard),
+    checkpointTitle: get(checkpointTitle),
+    checkpointDetail: get(checkpointDetail),
+    checkpointSaved: get(checkpointSaved),
+    checkpointNote: get(checkpointNote),
     justNow: get(justNow),
     minutesAgo: get(minutesAgo),
     hoursAgo: get(hoursAgo),

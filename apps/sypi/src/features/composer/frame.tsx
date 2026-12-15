@@ -3,7 +3,6 @@ import { useRenderContext, type DirectLayoutEvent } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
-import { providerIconId } from "../statusline/provider-icon.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Badge } from "../../ui/badge.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
@@ -69,7 +68,6 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const note = props.notice;
   const completion = note === undefined ? props.completion : undefined;
   const attach = props.onAttach;
-  const model = useStore(props.app, (s) => s.runtime?.model);
   const contextPercent = useStore(props.app, (s) => s.context?.percent);
   const planMode = useStore(props.app, (s) => s.planMode);
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
@@ -132,14 +130,6 @@ export function ComposerFrame(props: FrameProps): ReactElement {
               onPress={attach}
             />
           )}
-          <IconButton
-            icon={providerIconId(model?.includes("/") ? model.slice(0, model.indexOf("/")) : model)}
-            variant="quiet"
-            size="compact"
-            label={ui.modelLabel}
-            testId="composer-model"
-            onPress={() => void actions.run("model.pick")}
-          />
           <Slot id="composer.items" />
           {vimActive && (
             <Badge tone={vimNormal === true ? "info" : "success"} testId="composer-badge-vim">

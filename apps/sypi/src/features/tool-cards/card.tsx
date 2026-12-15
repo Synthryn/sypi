@@ -22,7 +22,7 @@ import { useTicker } from "../ticker.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { callHeader } from "./header.ts";
-import { cardKind, filePathOf, parseCall } from "./model.ts";
+import { cardKind, exitCode, filePathOf, parseCall } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
@@ -128,6 +128,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
 
   const kind = cardKind(call, fixed);
   const parsed = parseCall(call.name, call.input);
+  // A command that ended with a non-zero exit failed, whatever the runtime called the call.
+  const exited = kind === "bash" ? (call.exitCode ?? exitCode(call.output)) : undefined;
+  const failed = call.status === "failed" || (exited ?? 0) !== 0;
   // A card that returned pictures starts open: the pictures are what the call is for.
   const file = filePathOf(kind, parsed);
   const pictured =
@@ -135,17 +138,14 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const startFolded =
     config.chat.toolsOpen === "per-tool"
       ? // A failed call starts open: the reason it failed is what the card is for.
-        t.collapsed[kind] && !pictured && call.status !== "failed"
+        t.collapsed[kind] && !pictured && !failed
       : config.chat.toolsOpen === "collapsed";
   // Concise keeps the header row only, except a failed call, whose reason is what the card is for.
-  const open =
-    config.chat.toolActivity === "concise" && call.status !== "failed"
-      ? false
-      : startFolded === toggled;
+  const open = config.chat.toolActivity === "concise" && !failed ? false : startFolded === toggled;
   const status =
     call.status === "running"
       ? { glyph: asciiSafe(ascii, spinner, "*"), color: "bg-selected text-accent" }
-      : call.status === "done"
+      : call.status === "done" && (exited ?? 0) === 0
         ? {
             glyph: asciiSafe(ascii, theme.icons.success, "+"),
             color: "bg-success-soft text-success",
@@ -246,6 +246,11 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
                 >
                   {ranBy}
                 </Capped>
+              )}
+              {exited !== undefined && exited !== 0 && (
+                <span className="shrink-0 px-chip-x rounded-chip bg-danger-soft text-danger">
+                  {t.exitLabel.replace("{code}", String(exited))}
+                </span>
               )}
               {t.showElapsed && timing !== undefined && (
                 <span className="shrink-0 text-subtle">

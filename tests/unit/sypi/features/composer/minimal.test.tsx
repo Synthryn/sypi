@@ -38,7 +38,7 @@ describe.each([
     const rowsBetween = body(m.view.frame());
     expect(rowsBetween).toHaveLength(1);
     expect(rowsBetween[0]?.trimStart().startsWith("\u203a Message")).toBe(true);
-    expect(rowsBetween[0]).toContain("Enter to send");
+    expect(rowsBetween[0]).toContain("shift+enter newline");
     expect(m.view.frame()).not.toContain("Send ");
   });
 

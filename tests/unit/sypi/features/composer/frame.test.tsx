@@ -34,46 +34,16 @@ describe("the composer card", () => {
     }
   });
 
-  it("draws the model button as the current model's provider, a generic glyph before one is known", async () => {
-    const { view, context, settle } = await mount({}, { columns: 120 });
-    const toolbarRow = (): string => view.frame().split("\n")[rowWith(view.frame(), "Send")] ?? "";
-    try {
-      expect(toolbarRow()).toContain("\u25cf");
-      context.app.set((s) => ({
-        ...s,
-        runtime: { profile: "test", workspace: "/w", model: "openrouter/z-ai/glm-5" },
-      }));
-      await settle();
-      expect(toolbarRow()).toContain("\u21c9");
-      expect(toolbarRow()).not.toContain("\u25cf");
-    } finally {
-      await view.unmount();
-    }
-  });
-
-  it("opens the model picker from its icon button, which carries the label as its name", async () => {
-    const { view, actions } = await mount({ ui: { modelLabel: "Pick" } });
-    const ran: string[] = [];
-    actions.provide({ id: "model.pick", title: "Choose model", run: () => void ran.push("model") });
-    try {
-      await view.user.press(view.getByRole("button", { name: "Pick" }));
-      expect(ran).toEqual(["model"]);
-    } finally {
-      await view.unmount();
-    }
-  });
-
   it("keeps one quiet hint in a wide window, with the keys bound now", async () => {
     const hinted = await mount({}, { columns: 120 });
     const hidden = await mount({ ui: { hints: false } }, { columns: 120 });
     const custom = await mount({ ui: { hintText: "{send} sends" } }, { columns: 120 });
     const phone = await mount({}, { columns: 50 });
     try {
-      expect(hinted.view.frame()).toContain("Enter to send");
-      expect(hinted.view.frame()).toContain("Shift+Enter");
-      expect(hidden.view.frame()).not.toContain("Enter to send");
-      expect(custom.view.frame()).toContain("Enter sends");
-      expect(phone.view.frame()).not.toContain("Enter to send");
+      expect(hinted.view.frame()).toContain("shift+enter newline");
+      expect(hidden.view.frame()).not.toContain("newline");
+      expect(custom.view.frame()).toContain("enter sends");
+      expect(phone.view.frame()).not.toContain("newline");
     } finally {
       for (const t of [hinted, hidden, custom, phone]) await t.view.unmount();
     }

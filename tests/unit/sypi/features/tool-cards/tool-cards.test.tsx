@@ -196,7 +196,7 @@ describe("tool cards", () => {
     expect(m.view.frame()).toContain("show less");
   });
 
-  it("shows the exit code the runtime reported, also a success the output never mentions", async () => {
+  it("badges the exit code of a failed command and says nothing of a clean exit", async () => {
     const m = await mount([
       {
         id: "c1",
@@ -215,7 +215,7 @@ describe("tool cards", () => {
         exitCode: 1,
       },
     ]);
-    expect(m.view.frame()).toContain("exit 0");
+    expect(m.view.frame()).not.toContain("exit 0");
     expect(m.view.frame()).toContain("exit 1");
   });
 

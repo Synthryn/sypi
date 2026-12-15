@@ -7,8 +7,8 @@ export function useHintText(): string {
   const sendKey = useShortcut("session.send");
   const newlineKey = useShortcut("composer.newline");
   return hintText
-    .replaceAll("{send}", sendKey ?? "Enter")
-    .replaceAll("{newline}", newlineKey ?? "Shift+Enter");
+    .replaceAll("{send}", (sendKey ?? "Enter").toLowerCase())
+    .replaceAll("{newline}", (newlineKey ?? "Shift+Enter").toLowerCase());
 }
 
 /** The empty field's text: the ghost completion, else the placeholder, with the key hint when `withHint`. */

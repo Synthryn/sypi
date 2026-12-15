@@ -37,7 +37,7 @@ export const tokenText = (tokens: number, config: SypiConfig["turns"]): string =
     n: tokens < 1000 ? String(tokens) : `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`,
   });
 
-/** The parts of a header, in order; a reply still running counts its time live (`ticking`). */
+/** A header's facts in order (a user's name, or a reply's model, duration and tokens) and its time of day, which sits last. A reply still running counts its time live (`ticking`). */
 export function headerParts(
   meta: TurnMeta,
   role: "user" | "assistant",
@@ -47,13 +47,17 @@ export function headerParts(
   narrow = false,
   /** Leave the time out (`chat.timestampWhen` hover, pointer away). */
   hideTime = false,
-): string[] {
+): { readonly facts: string[]; readonly time: string | undefined } {
   const t = config.turns;
   const parts: string[] = [];
-  if (t.timestamps !== "off" && !hideTime) {
-    parts.push(timeText(meta.at, now, t, config.chat.timestampFormat === "date-time"));
+  const time =
+    t.timestamps !== "off" && !hideTime
+      ? timeText(meta.at, now, t, config.chat.timestampFormat === "date-time")
+      : undefined;
+  if (role === "user") {
+    const name = config.transcript.userLabel;
+    return { facts: name === "" ? [] : [name], time };
   }
-  if (role === "user") return parts;
   // The model name is the first to go when the line would wrap on a narrow window.
   if (t.model && !narrow && meta.model !== undefined) parts.push(meta.model);
   if (t.duration) {
@@ -63,7 +67,7 @@ export function headerParts(
     }
   }
   if (t.tokens && meta.tokens !== undefined) parts.push(tokenText(meta.tokens, t));
-  return parts;
+  return { facts: parts, time };
 }
 
 /** The subtle line of facts beside a role's name; nothing for a message whose time is unknown. */
@@ -96,12 +100,16 @@ export function TurnHeader({
     waiting ? config.progress.waitingTickMs : config.progress.tickMs,
   );
   if (meta === undefined) return null;
-  const parts = headerParts(meta, role, config, Date.now(), ticking, narrow, hideTime);
-  if (parts.length === 0) return null;
+  const { facts, time } = headerParts(meta, role, config, Date.now(), ticking, narrow, hideTime);
+  // Beside a role name (`lead`) the user's own name is already drawn.
+  const line = [lead && role === "user" ? "" : facts.join(config.turns.separator), time]
+    .filter((part) => part !== undefined && part !== "")
+    .join(config.turns.timeGap);
+  if (line === "") return null;
   return (
     <span className={lead ? `${theme.typography.chrome} text-subtle` : theme.typography.footnote}>
       {lead ? config.turns.separator.replace(/^\s+/u, "") : ""}
-      {parts.join(config.turns.separator)}
+      {line}
     </span>
   );
 }

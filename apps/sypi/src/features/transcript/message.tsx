@@ -23,6 +23,7 @@ import { MarkedText } from "../find-bar/marked.tsx";
 import { useFound } from "../find-bar/marks.ts";
 import { BUBBLE_WIDTH, PADDING_Y } from "./bubble-style.ts";
 import { useFadeIn } from "./fade.ts";
+import { CheckpointCard } from "./checkpoint-card.tsx";
 import { ToolCall } from "./tool-call.tsx";
 import { useContextTarget } from "../context-menu/target.ts";
 
@@ -227,6 +228,7 @@ export function ToolCalls({
       {message?.toolCallIds.map((id) => (
         <ToolCall key={id} client={client} id={id} />
       ))}
+      <CheckpointCard client={client} messageId={messageId} />
     </>
   );
 }
