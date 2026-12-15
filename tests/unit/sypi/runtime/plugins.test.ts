@@ -16,7 +16,8 @@ describe("goal through the goal package", () => {
     expect(await surface.goal?.state()).toBeUndefined();
     expect(await surface.goal?.start("x")).toEqual({
       ok: false,
-      reason: expect.stringContaining("no installed package fills"),
+      missing: true,
+      reason: expect.stringContaining("no memory package"),
     });
   });
 
