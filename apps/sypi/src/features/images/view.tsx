@@ -13,8 +13,6 @@ import { Card } from "../../ui/surfaces.tsx";
 /** The terminal's image decoder takes at most this many bytes of a picture. */
 const DRAWABLE_BYTES = 1024 * 1024;
 const DRAWABLE_TYPES = ["image/png", "image/jpeg"];
-/** Default `images.placeholder` setting value; formatted as `[image: <name> <size>]`. */
-const DEFAULT_PLACEHOLDER = "{name}  {width}x{height}  {size}";
 
 /** The box of `columns` x `rows` cells that holds a picture of `width` x `height` pixels within the limits. */
 export function fitBox(
@@ -43,7 +41,7 @@ export function undrawable(image: ImageData, t: ImagesConfig): string | undefine
 const dimension = (value: number | undefined, t: ImagesConfig): string =>
   value === undefined ? t.unknownSize : String(value);
 
-/** The card drawn where a picture cannot be: `[image: <name> <size>]` and a button to open it. */
+/** The card drawn where a picture cannot be: name, size and a button to open it. */
 export function PlaceholderCard({
   image,
   path,
@@ -67,16 +65,12 @@ export function PlaceholderCard({
     );
   };
   const rawSize = formatSize(image.bytes);
-  const dims = `${dimension(image.width, t)}x${dimension(image.height, t)}`;
-  const usingDefault = t.placeholder === DEFAULT_PLACEHOLDER;
-  const label = usingDefault
-    ? `[image: ${image.name} ${rawSize}]`
-    : fill(t.placeholder, {
-        name: image.name,
-        width: dimension(image.width, t),
-        height: dimension(image.height, t),
-        size: ascii ? rawSize : rawSize.replace(" ", "\u00a0"),
-      });
+  const label = fill(t.placeholder, {
+    name: image.name,
+    width: dimension(image.width, t),
+    height: dimension(image.height, t),
+    size: rawSize,
+  });
   if (ascii) {
     const rule = `+${"-".repeat(Math.max(12, label.length + 2))}+`;
     return (
@@ -89,7 +83,6 @@ export function PlaceholderCard({
             |
           </span>
           <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
-          {usingDefault && <span className="shrink-0 text-subtle">{dims}</span>}
           <Button
             label={opened ?? t.openLabel}
             size="compact"
@@ -114,7 +107,6 @@ export function PlaceholderCard({
     <Card fill="bg-surface" outline="border-hair">
       <div className={`flex flex-row items-center ${gap}`}>
         <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
-        {usingDefault && <span className="shrink-0 text-subtle">{dims}</span>}
         <Button
           label={opened ?? t.openLabel}
           size="compact"

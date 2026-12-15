@@ -181,7 +181,7 @@ const IMAGES_TEXT = textTable(
   { group: "Image text" },
   {
     placeholder: [
-      "{name}  {width}x{height}  {size}",
+      "[image: {name} {size}]  {width}x{height}",
       "Placeholder card",
       "The card drawn instead of an image; {name}, {width}, {height} and {size}.",
     ],

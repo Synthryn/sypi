@@ -33,7 +33,7 @@ describe("a pane set to sit on the right", () => {
     const wide = await open(140);
     try {
       expect(rowOf(wide.view.frame(), "MARK-fakegit")).toBeLessThanOrEqual(
-        rowOf(wide.view.frame(), "TRANSCRIPT") + 2,
+        rowOf(wide.view.frame(), "TRANSCRIPT") + 3,
       );
     } finally {
       await wide.view.unmount();

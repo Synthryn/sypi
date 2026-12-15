@@ -26,8 +26,8 @@ import {
 import { PANES_FULLSCREEN, PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
-/** Row of the tab strip plus the border above and below it. */
-const CHROME_ROWS = 3;
+/** Row of the tab strip, its rule, and the border above and below the pane. */
+const CHROME_ROWS = 4;
 const MAX_CELLS = 512;
 const FOCUS_RETRY_MS = 40;
 const FOCUS_TRIES = 10;

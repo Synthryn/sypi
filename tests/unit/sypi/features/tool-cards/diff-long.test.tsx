@@ -22,8 +22,10 @@ describe("long diff lines", () => {
         const cut = rows.filter((row) => row.includes("const very"));
         expect(cut.length).toBe(2);
         for (const row of cut) {
-          const full = row.trimEnd().endsWith(";") || row.trimEnd().endsWith(";2");
-          expect(full || row.trimEnd().endsWith("…")).toBe(true);
+          // The card's right edge is a half block; the code ends before it.
+          const code = row.replace(/\s*\u258c\s*$/u, "").trimEnd();
+          const full = code.endsWith(";") || code.endsWith(";2");
+          expect(full || code.endsWith("…")).toBe(true);
         }
         await unmountCards();
       }

@@ -42,8 +42,8 @@ describe("saved image files in a result", () => {
         expect(m.view.frame()).toContain("second.png");
       });
       const frame = m.view.frame();
-      expect(frame).toMatch(/first\.png\s+160x100/u);
-      expect(frame).toMatch(/second\.png\s+160x100/u);
+      expect(frame).toMatch(/\[image: first\.png [^\]]+\]\s+160x100/u);
+      expect(frame).toMatch(/\[image: second\.png [^\]]+\]\s+160x100/u);
       expect(frame.indexOf("first.png")).toBeLessThan(frame.indexOf("second.png"));
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -74,7 +74,7 @@ describe("saved image files in a result", () => {
       });
       const frame = m.view.frame();
       expect(frame).toContain("Oslo");
-      expect(frame).toMatch(/plot\.png\s+160x100/u);
+      expect(frame).toMatch(/\[image: plot\.png [^\]]+\]\s+160x100/u);
       expect(frame.indexOf("Oslo")).toBeLessThan(frame.indexOf("plot.png"));
     } finally {
       rmSync(dir, { recursive: true, force: true });

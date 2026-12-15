@@ -71,10 +71,23 @@ describe("pane placement and size", () => {
   it("resizes the program when the terminal does", async () => {
     const t = await open({ placement: "bottom", bottomRows: 100 });
     try {
-      await vi.waitFor(() => expect(sizeOf(t.view.frame())).toMatch(/^23 /u), { timeout: 5000 });
+      const before = await vi.waitFor(
+        () => {
+          const rows = Number(sizeOf(t.view.frame()).split(" ")[0]);
+          expect(rows).toBeGreaterThan(10);
+          return rows;
+        },
+        { timeout: 5000 },
+      );
+      // The program takes every row the window gives up: 40 rows down to 30 is ten fewer.
       await t.view.user.resize(120, 30);
       await t.settle();
-      await vi.waitFor(() => expect(sizeOf(t.view.frame())).toMatch(/^13 /u), { timeout: 5000 });
+      await vi.waitFor(
+        () => expect(Number(sizeOf(t.view.frame()).split(" ")[0])).toBe(before - 10),
+        {
+          timeout: 5000,
+        },
+      );
     } finally {
       await t.view.unmount();
     }

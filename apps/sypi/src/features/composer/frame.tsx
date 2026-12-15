@@ -57,14 +57,15 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
   const [boxWidth, setBoxWidth] = useState(columns);
-  const { ui, composer } = config;
+  const { ui, composer, responsive } = config;
   const ascii = config.appearance.ascii;
-  const narrow = columns < config.responsive.narrowColumns;
+  const narrow = columns < responsive.narrowColumns;
   const hint = useHintText();
   const effectiveWidth = Math.min(columns, boxWidth > 0 ? boxWidth : columns);
-  const showInlineHint = !narrow && effectiveWidth >= 76 && ui.hints && hint !== "";
-  const showKeyCap = !narrow && effectiveWidth >= 56;
-  const compactGauge = narrow || effectiveWidth < 60;
+  const showInlineHint =
+    !narrow && effectiveWidth >= responsive.composerHintColumns && ui.hints && hint !== "";
+  const showKeyCap = !narrow && effectiveWidth >= responsive.composerKeyColumns;
+  const compactGauge = narrow || effectiveWidth < responsive.composerGaugeColumns;
   const note = props.notice;
   const completion = note === undefined ? props.completion : undefined;
   const attach = props.onAttach;
@@ -119,14 +120,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         <Slot id="composer.attachments" />
         <Slot id="composer.attachments.har" />
         <Slot id="composer.attachments.annotate" />
-        <div
-          className="flex flex-col min-w-0 justify-center"
-          style={{
-            minHeight: `${metrics.touch ? metrics.buttonRows : 1}rem`,
-          }}
-        >
-          {props.field}
-        </div>
+        <div className="flex flex-col min-w-0 justify-center">{props.field}</div>
         <div className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
           {attach !== undefined && (
             <IconButton

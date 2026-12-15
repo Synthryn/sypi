@@ -40,6 +40,30 @@ const narrowColumns = intSetting({
     "Below this width, pages stack their rows (names above their details) and drop hints for keys a phone keyboard lacks.",
   ui: ui("Stack rows below width"),
 });
+const composerHintColumns = intSetting({
+  id: "responsive.composerHintColumns",
+  default: 76,
+  min: 10,
+  max: 400,
+  description: "The composer shows its quiet key hint beside Send from this width in columns.",
+  ui: ui("Composer hint from width"),
+});
+const composerKeyColumns = intSetting({
+  id: "responsive.composerKeyColumns",
+  default: 56,
+  min: 10,
+  max: 400,
+  description: "The composer draws the key cap next to Send and Stop from this width in columns.",
+  ui: ui("Composer key caps from width"),
+});
+const composerGaugeColumns = intSetting({
+  id: "responsive.composerGaugeColumns",
+  default: 60,
+  min: 10,
+  max: 400,
+  description: "Below this width the composer's context gauge is drawn short.",
+  ui: ui("Full context gauge from width"),
+});
 const menuButton = choiceSetting({
   id: "responsive.menuButton",
   default: "always",
@@ -88,6 +112,9 @@ export const RESPONSIVE_SETTINGS: readonly SettingDefinition[] = [
   compactBelowColumns,
   compactBelowRows,
   narrowColumns,
+  composerHintColumns,
+  composerKeyColumns,
+  composerGaugeColumns,
   menuButton,
   menuLabel,
   panelsButton,
@@ -101,6 +128,9 @@ export interface ResponsiveConfig {
   readonly compactBelowColumns: number;
   readonly compactBelowRows: number;
   readonly narrowColumns: number;
+  readonly composerHintColumns: number;
+  readonly composerKeyColumns: number;
+  readonly composerGaugeColumns: number;
   readonly menuButton: "narrow" | "always" | "never";
   readonly menuLabel: string;
   readonly panelsButton: boolean;
@@ -117,6 +147,9 @@ export function responsiveConfig(
     compactBelowColumns: get(compactBelowColumns),
     compactBelowRows: get(compactBelowRows),
     narrowColumns: get(narrowColumns),
+    composerHintColumns: get(composerHintColumns),
+    composerKeyColumns: get(composerKeyColumns),
+    composerGaugeColumns: get(composerGaugeColumns),
     menuButton: get(menuButton),
     menuLabel: get(menuLabel),
     panelsButton: get(panelsButton),

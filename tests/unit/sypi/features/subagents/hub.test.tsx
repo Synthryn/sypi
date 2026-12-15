@@ -59,12 +59,12 @@ describe("the agents list as a hub", () => {
     await t.actions.run("agents.open");
     await t.settle();
     expect(t.frame()).toContain("2 unread");
-    // The helper's row starts right of its lead's.
+    // The helper's row starts right of its lead's. The dock behind the hub lists the agents too, so read the hub's own (lowest) rows.
     const nameAt = (name: string): number =>
       t
         .frame()
         .split("\n")
-        .find((row) => row.includes(` ${name}`))
+        .findLast((row) => row.includes(` ${name}`))
         ?.search(new RegExp(`\\S\\s+${name}`, "u")) ?? -1;
     expect(nameAt("Lead")).toBeGreaterThan(0);
     expect(nameAt("Reviewer")).toBeGreaterThan(nameAt("Lead"));
