@@ -14,11 +14,11 @@ describe("onboarding", () => {
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Bring your settings");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Sign in to a provider");
+    expect(m.frame()).toContain("Sign in to providers");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Permissions");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Quick-start bundles");
+    expect(m.frame()).toContain("Quick start");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Choose a theme");
     await m.keys("{ArrowDown}");
@@ -33,11 +33,11 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Ctrl+S");
     expect(m.frame()).not.toContain("Ctrl+,");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("You are set");
-    expect(m.written()).not.toContain("done");
+    expect(m.frame()).toContain("You are all set");
+    expect(m.written()).not.toContain("done = true");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("TRANSCRIPT");
-    expect(m.written()).toMatch(/\[onboarding\]\s+done = true/u);
+    expect(m.written()).toMatch(/\[onboarding\][^[]*done = true/u);
     expect(m.written()).toMatch(/id = "github-light"/u);
     expect(m.app.get().themeId).toBe("github-light");
 
@@ -130,7 +130,7 @@ describe("onboarding", () => {
       rows: 60,
     });
     await phone.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-    expect(phone.frame()).toContain("Sign in to a provider");
+    expect(phone.frame()).toContain("Sign in to providers");
     expect(phone.frame()).not.toContain("(a)");
     expect(phone.frame()).not.toContain("Esc");
   });
@@ -141,7 +141,7 @@ describe("onboarding", () => {
       rows: 60,
     });
     await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-    expect(m.frame()).toContain("Sign in to a provider");
+    expect(m.frame()).toContain("Sign in to providers");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Search providers");
     expect(m.frame()).not.toContain("Not available yet");
@@ -169,7 +169,7 @@ describe("onboarding", () => {
     await m.keys("sk-1");
     await m.keys("{Enter}");
     await m.keys("{Escape}");
-    expect(m.frame()).toContain("Sign in to a provider");
+    expect(m.frame()).toContain("Sign in to providers");
     expect(m.frame()).toContain("Signed in to Beta.");
   });
 

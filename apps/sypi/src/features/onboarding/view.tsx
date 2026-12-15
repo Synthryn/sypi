@@ -219,7 +219,7 @@ export function OnboardingView({
         >
           <GemMark rows={1} />
           <span className={`${theme.typography.strong} text-ink truncate`}>
-            {id === "welcome" ? "SyPi Setup" : stepRailLabel(id, text)}
+            {stepRailLabel(id, text)}
           </span>
           <div className="flex-1" />
           <Btn
@@ -297,7 +297,7 @@ export function OnboardingView({
                   )}
                   {id === "provider" && <CatalogsRow page={page} phone={phone} />}
                   {id === "theme" && <ThemeColumns page={page} current={current} />}
-                  {id === "keys" && (
+                  {(id === "keys" || id === "done") && (
                     <KeyBasics page={page} columns={contentColumns} tight={tight} />
                   )}
                   {id === "starter" && (

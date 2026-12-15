@@ -51,7 +51,7 @@ describe("onboarding welcome", () => {
   it("nothing moves while the art plays: the title and words sit on the rows the finished welcome uses", async () => {
     const moving = (await playing()).frame();
     const still = (await mountOnboarding(freshRoot())).frame();
-    for (const text of ["Welcome", "Set up SyPi"]) {
+    for (const text of ["Welcome to SyPi", "Set up SyPi"]) {
       expect(rowOf(still, text)).toBeGreaterThan(0);
       expect(rowOf(moving, text)).toBe(rowOf(still, text));
     }
@@ -325,7 +325,7 @@ describe("onboarding import: a tree of what other tools left", () => {
   it("with nothing picked Enter goes on, and the profile name an import makes is a setting", async () => {
     const m = await mount(50, '[onboarding]\nimportName = "From elsewhere"\n');
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Sign in to a provider");
+    expect(m.frame()).toContain("Sign in to providers");
     await m.keys("{ArrowLeft}");
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");

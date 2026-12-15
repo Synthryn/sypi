@@ -161,12 +161,12 @@ describe("onboarding card", () => {
       rows: 40,
     });
     await toStep(m, 8);
-    expect(m.frame()).toContain("You are set");
+    expect(m.frame()).toContain("You are all set");
     expect(m.frame()).toContain("Finish");
     expect(m.frame()).toContain("Back");
     expect(m.frame()).not.toMatch(/\bSkip\b/u);
     await m.keys("s");
-    expect(m.frame()).toContain("You are set");
+    expect(m.frame()).toContain("You are all set");
   });
 
   it("the welcome step has no hint line: it has no list to move in and the buttons skip and go on", async () => {

@@ -128,10 +128,17 @@ export function onboardingAdmin() {
 export function freshRoot(globalToml = "", motion = false): string {
   const root = mkdtempSync(join(tmpdir(), "sypi-onboarding-"));
   mkdirSync(join(root, "home", "config"), { recursive: true });
+  // The tests walk the full nine-step flow; the shipped default is the shorter mockup flow.
+  const steps = 'steps = "welcome,starter,import,provider,permissions,bundles,theme,keys,done"\n';
+  const toml = /^steps\s*=/mu.test(globalToml)
+    ? globalToml
+    : globalToml.includes("[onboarding]\n")
+      ? globalToml.replace("[onboarding]\n", `[onboarding]\n${steps}`)
+      : `[onboarding]\n${steps}${globalToml}`;
   // The welcome animation swallows the first key: tests that are not about it run without motion.
   writeFileSync(
     join(root, "home", "config", "settings.toml"),
-    motion ? globalToml : `${globalToml}\n[progress]\nreduceMotion = true\n`,
+    motion ? toml : `${toml}\n[progress]\nreduceMotion = true\n`,
   );
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   return root;

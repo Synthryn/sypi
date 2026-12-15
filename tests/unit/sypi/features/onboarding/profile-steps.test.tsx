@@ -231,10 +231,10 @@ describe("onboarding starter and permissions", () => {
     await forward(n, 3);
     // Tab order: Back, Skip, Next, then the close icon, first in the card; Shift+Tab from it wraps to Next.
     await n.keys("{Tab}{Tab}{Tab}{Tab}{Shift>}{Tab}{/Shift}{Enter}");
-    expect(n.frame()).toContain("Quick-start bundles");
+    expect(n.frame()).toContain("Quick start");
     await n.keys("{Tab}{Escape}");
     expect(n.frame()).toContain("TRANSCRIPT");
-    expect(n.frame()).not.toContain("Quick-start bundles");
+    expect(n.frame()).not.toContain("Quick start");
   });
 
   it("Escape on the rows skips setup, and Shift+Tab from Allow these comes round to Back", async () => {
@@ -252,7 +252,7 @@ describe("onboarding starter and permissions", () => {
     // Up from the key field: Show details, Allow these, the close icon, Next, Skip, Back. The rows
     // are no stops; the arrows choose them.
     await n.keys(`${"{Shift>}{Tab}{/Shift}".repeat(6)}{Enter}`);
-    expect(n.frame()).toContain("Sign in to a provider");
+    expect(n.frame()).toContain("Sign in to providers");
     expect(n.frame()).not.toContain("TRANSCRIPT");
   });
 

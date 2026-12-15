@@ -42,9 +42,9 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
       "Welcome",
       "Starter",
       "Import",
-      "Provider",
+      "Providers",
       "Permissions",
-      "Bundles",
+      "Plugins",
       "Theme",
       "Keys",
       "Done",
@@ -89,24 +89,24 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
       rows: 40,
     });
     await m.keys("{ArrowRight}".repeat(8));
-    expect(m.frame()).toContain("You are set");
+    expect(m.frame()).toContain("You are all set");
 
     // Reopen directly while on step 9: resets to step 1 (Welcome).
     await m.actions.run("onboarding.run");
     await m.settle();
     expect(m.frame()).toContain("Set up SyPi");
-    expect(m.frame()).not.toContain("You are set");
+    expect(m.frame()).not.toContain("You are all set");
 
     // Finish step 9, then reopen /onboarding again: starts at step 1 (Welcome).
     await m.keys("{ArrowRight}".repeat(8));
-    expect(m.frame()).toContain("You are set");
+    expect(m.frame()).toContain("You are all set");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("TRANSCRIPT");
 
     await m.actions.run("onboarding.run");
     await m.settle();
     expect(m.frame()).toContain("Set up SyPi");
-    expect(m.frame()).not.toContain("You are set");
+    expect(m.frame()).not.toContain("You are all set");
   });
 
   it("theme step renders live preview, All/Dark/Light filter, search, and AA GemMark contrast on Paper light theme", async () => {
