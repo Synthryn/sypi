@@ -16,7 +16,7 @@ import { Switch } from "../../ui/fields.tsx";
 import { Chip, PRESSED, SectionHeader } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
-import { Capped, LESS_ONE_CELL, Rounded, useCellCorners } from "../../ui/rounded.tsx";
+import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
@@ -248,7 +248,6 @@ export function SettingCard({
 }): ReactElement | null {
   // A click on the card's title or the room between its rows blurs everything; the keys go back to the page.
   const textPress = useTextPress(useContext(Refocus));
-  const cells = useCellCorners();
   const definition = rows[0];
   if (definition === undefined) return null;
   return (
@@ -266,12 +265,7 @@ export function SettingCard({
         {first && <SectionHeader title={title(definition)} />}
         <div className={`flex flex-col ${roomy ? "pt-row-1" : ""}`}>
           {rows.map((row, at) => (
-            <div
-              key={row.id}
-              className={
-                roomy && (!first || at > 0) ? (cells ? "border-t border-hair" : "pt-row-1") : ""
-              }
-            >
+            <div key={row.id} className={roomy && (!first || at > 0) ? "border-t border-hair" : ""}>
               <SettingRow
                 page={page}
                 definition={row}
