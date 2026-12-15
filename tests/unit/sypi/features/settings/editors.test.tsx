@@ -34,7 +34,7 @@ const keymapRow = (m: Mounted, id: string): number =>
 
 describe("status line editor", () => {
   it("moving a segment to the other group and saving redraws the status line", async () => {
-    const m = await mountEditors({}, 52);
+    const m = await mountEditors({}, 64);
     const bar = () =>
       m
         .frame()
@@ -106,11 +106,11 @@ describe("status line editor", () => {
   );
 
   it("hiding a plugin segment saves it hidden even though plugins default to shown", async () => {
-    const m = await mountEditors();
+    const m = await mountEditors({}, 64);
     await m.open();
     await m.keys(ALT("s"));
-    // left 4, then right: 10 entries + the changes and privacy segments + probe -> probe is row 16
-    await m.keys(DOWN(16));
+    // left 4, then right: 15 listed + the changes segment + probe -> probe is row 20
+    await m.keys(DOWN(20));
     await m.keys("{Shift>}{ArrowRight}{/Shift}");
     await m.keys(CTRL_S);
     expect(m.settings.get(SETTINGS.get("statusline.unlisted") as never)).toBe("hidden");
@@ -204,10 +204,11 @@ describe("key binding editor", () => {
 
 describe("themes and appearance editor", () => {
   it("restyles the shell while the cursor is on a theme and keeps the composer draft", async () => {
-    const m = await mountEditors();
+    const m = await mountEditors({}, 36, 260);
     await m.keys("hello draft");
     expect(m.frame()).toContain("hello draft");
     const original = colours(m.frame());
+    expect(original.ink).not.toBe("");
     await m.open();
     await m.keys(ALT("t"));
     await m.keys(DOWN(1));
@@ -344,7 +345,7 @@ describe("themes and appearance editor", () => {
   });
 
   it("raises the contrast of text in high contrast mode", async () => {
-    const m = await mountEditors();
+    const m = await mountEditors({}, 36, 260);
     const canvas = themes[0]?.colors.canvas ?? "";
     const before = colours(m.frame());
     await m.open();
