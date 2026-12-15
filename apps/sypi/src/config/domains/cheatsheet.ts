@@ -57,7 +57,7 @@ const TEXT = textTable(
     rebindLabel: [
       "Rebind keys in Settings",
       "Rebind link",
-      "Button that opens Settings on the Keys tab.",
+      "Button that opens Settings on the Hotkeys tab.",
     ],
     closeLabel: ["Close", "Close button", "Label of the close button."],
     global: ["Global", "Global heading", "Heading of the area of app-wide actions."],

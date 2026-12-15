@@ -222,7 +222,7 @@ export const BEHAVIOUR_TABS: readonly SettingsTabSpec[] = [
   },
   {
     category: "Behaviour",
-    tab: "Keys",
+    tab: "Hotkeys",
     description: "Keyboard shortcuts and presets",
     groups: ["Global", "Find in conversation", "Key presets", "Actions", "Scrolling", "Keys"],
   },

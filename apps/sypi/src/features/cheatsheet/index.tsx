@@ -27,7 +27,7 @@ function Sheet({
       onClose={() => open.set(false)}
       onRebind={() => {
         open.set(false);
-        // Settings opens on the Keys tab, where a chord setting lives.
+        // Settings opens on the Hotkeys tab, where a chord setting lives.
         void actions.run(SETTINGS_OPEN, keyQuit.id);
       }}
     />

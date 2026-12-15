@@ -151,7 +151,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
     "Shown when an admission's metadata cannot be read.",
   ],
   hintsRecorded: [
-    "Enter open  ctrl+p preview  PageDown more  Esc back",
+    "Enter open  alt+p preview  PageDown more  Esc back",
     "Hints for saved lists",
     "Key hints in the admission browser and saved-message search.",
   ],
