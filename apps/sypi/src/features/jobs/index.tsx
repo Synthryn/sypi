@@ -59,8 +59,10 @@ export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature
         op: { kind: "add", placement: "before" },
         render: () => createElement(JobViewer, props),
       });
-      const segment: SegmentRender = ({ config: current, now }) =>
-        segmentText(selectJobs(client.get()), now, current.jobs);
+      const segment: SegmentRender = ({ config: current, now }) => {
+        const text = segmentText(selectJobs(client.get()), now, current.jobs);
+        return text === null ? null : { text, tone: "info" };
+      };
       slots.declare("statusline.segment.jobs", segment);
       // The status line redraws on app changes, so a changed job count nudges it.
       let counted = -1;

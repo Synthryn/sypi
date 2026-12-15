@@ -288,6 +288,32 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(t.view.frame()).not.toContain("JOBS-BODY");
   });
 
+  it("right RightRail gives the outline its own tab beside Todos", async () => {
+    const t = await mountShell(
+      [sidebarsFeature],
+      { layout: { rightSidebarWidth: 60 } },
+      { columns: 150, rows: 40 },
+    );
+    mounted = t;
+    t.slots.restoreDefaultLayout();
+    t.slots.declare("sidebar.right", () => null);
+    for (const owner of ["todos", "outline"]) {
+      t.slots.register({
+        slot: "sidebar.right",
+        owner,
+        op: { kind: "add" },
+        render: () => <span>{owner.toUpperCase()}-BODY</span>,
+      });
+    }
+    await t.settle();
+    expect(t.view.frame()).toContain("TODOS-BODY");
+    expect(t.view.frame()).not.toContain("OUTLINE-BODY");
+    await t.view.user.press(t.view.getByRole("tab", { name: "Outline" }));
+    await t.settle();
+    expect(t.view.frame()).toContain("OUTLINE-BODY");
+    expect(t.view.frame()).not.toContain("TODOS-BODY");
+  });
+
   it("chat.banner renders in flow above transcript without overlapping it", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 120, rows: 36 });
     mounted = t;
