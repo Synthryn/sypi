@@ -1,16 +1,14 @@
 import type { ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
-import { useEnvironment } from "../../theme/context.tsx";
-import { Segmented } from "../../ui/list.tsx";
-import { testIdKey } from "../../ui/test-id.ts";
 import { fill } from "../../text/template.ts";
-import { Btn, Card, Row } from "../extensions/kit.tsx";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Button, Card, Notice, Row, SectionHeader, Segmented, testIdKey } from "../../ui/index.ts";
 import { describeName, describeSelector } from "./describe.ts";
 import { defaultPackages, type Grants } from "./model.ts";
 
 /**
- * What a scheduled or heartbeat run may do with nobody there: read only, or act on the grants the
- * person picks here ahead of time. Only the person's own client can change it.
+ * What a scheduled or heartbeat run may do with nobody there: read only, or act on the permissions
+ * the person picks here ahead of time. Only the person's own client can change it.
  */
 export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactElement | null {
   const { config } = useEnvironment();
@@ -23,7 +21,8 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
   const packages = [...new Set([...listedPackages, ...defaultPackages(labels)])];
   const active = (view?.grants ?? []).filter((grant) => grant.status === "active");
   return (
-    <Card heading={labels.unattendedTitle} spaced>
+    <Card compact>
+      <SectionHeader title={labels.unattendedTitle} />
       <span className="text-subtle break-words">{labels.unattendedIntro}</span>
       <Segmented
         sunk
@@ -35,7 +34,7 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
         ]}
         onChange={(id) => void grants.setMode(id === "pre-approved" ? id : "read-only")}
       />
-      {preApproved && <span className="text-warning break-words">{labels.unattendedWarning}</span>}
+      {preApproved && <Notice tone="warning">{labels.unattendedWarning}</Notice>}
       {preApproved && (
         <span className="text-ink">
           {active.length === 0 ? labels.unattendedNoGrants : labels.unattendedPick}
@@ -48,16 +47,16 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
             const allowed = listedPackages.includes(key);
             const name = key.slice(key.lastIndexOf("/") + 1);
             return (
-              <Row key={key}>
-                <span className="text-ink break-words flex-1">{name}</span>
-                <Btn
+              <Row key={key} wrap gap={1}>
+                <span className="text-ink break-words flex-1 min-w-0">{name}</span>
+                <Button
+                  size="compact"
+                  variant="secondary"
                   label={fill(
                     allowed ? labels.unattendedPackageRemove : labels.unattendedPackageAllow,
-                    {
-                      package: name,
-                    },
+                    { package: name },
                   )}
-                  onClick={() => void grants.togglePackage(key)}
+                  onPress={() => void grants.togglePackage(key)}
                 />
               </Row>
             );
@@ -72,14 +71,16 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
               <span className="text-ink break-words">
                 {describeSelector(grant.selector, labels)}
               </span>
-              <Row>
-                <Btn
+              <Row wrap gap={1}>
+                <Button
+                  size="compact"
+                  variant="secondary"
                   testId={`grants-${listed ? "stop" : "allow"}-${testIdKey(describeSelector(grant.selector, labels))}`}
                   label={fill(listed ? labels.unattendedRemove : labels.unattendedAllow, {
                     name: describeName(grant.selector),
                     id: grant.id,
                   })}
-                  onClick={() => void grants.toggleApproved(grant)}
+                  onPress={() => void grants.toggleApproved(grant)}
                 />
               </Row>
             </div>

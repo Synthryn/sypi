@@ -1,11 +1,10 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
-import { useEnvironment } from "../../theme/context.tsx";
 import type { LibraryConfig } from "../../config/domains/library.ts";
 import type { LibrarySession } from "../../runtime/control.ts";
 import { fill } from "../../text/template.ts";
-import { Button, IconButton } from "../../ui/button.tsx";
-import { HintLine } from "../hint-line.tsx";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Button, ConfirmDialog, IconButton } from "../../ui/index.ts";
 import type { Library, LibraryState } from "./types.ts";
 
 interface Parts {
@@ -86,7 +85,7 @@ export function SelectionButtons({
   );
 }
 
-/** The question about a pending deletion, with its two answers. */
+/** The confirmation dialog for a pending session deletion. */
 export function DeleteConfirm({ library, state, ui, refocus }: Parts): ReactElement {
   const ids = state.deleting?.ids ?? [];
   const question = state.deleting?.all
@@ -97,31 +96,23 @@ export function DeleteConfirm({ library, state, ui, refocus }: Parts): ReactElem
         })
       : fill(ui.deleteMany, { count: ids.length });
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-danger break-words">{question}</span>
-      <div className="flex flex-row items-center gap-2">
-        <Button
-          testId="library-delete-confirm"
-          label={ui.deleteConfirmLabel}
-          variant="destructive"
-          tabStop={false}
-          onPress={() => {
-            void library.confirmDelete();
-            refocus();
-          }}
-        />
-        <Button
-          testId="library-delete-keep"
-          label={ui.deleteKeepLabel}
-          variant="secondary"
-          tabStop={false}
-          onPress={() => {
-            library.cancelDelete();
-            refocus();
-          }}
-        />
-        <HintLine hints={ui.hintsDelete} align="text-left" onNarrow />
-      </div>
-    </div>
+    <ConfirmDialog
+      isOpen={state.deleting !== undefined}
+      title={ui.deleteLabel}
+      message={question}
+      confirm={ui.deleteConfirmLabel}
+      cancel={ui.deleteKeepLabel}
+      tone="danger"
+      width={60}
+      testId="library-delete-dialog"
+      onConfirm={() => {
+        void library.confirmDelete();
+        refocus();
+      }}
+      onClose={() => {
+        library.cancelDelete();
+        refocus();
+      }}
+    />
   );
 }

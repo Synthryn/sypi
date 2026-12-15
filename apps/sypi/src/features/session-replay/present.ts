@@ -1,11 +1,13 @@
-import type { SypiConfig } from "../../config/schema.ts";
 import type { ReplayConfig, ReplayTone } from "../../config/domains/replay.ts";
+import type { SypiConfig } from "../../config/schema.ts";
 import { maskForDisplay } from "../../redaction.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { Theme } from "../../theme/tokens.ts";
-import { summarize, parseCall } from "../tool-cards/model.ts";
+import { parseCall, summarize } from "../tool-cards/model.ts";
 import { joinBlocks } from "../transcript/failure.ts";
 import type { EventKind, TimelineEvent } from "./model.ts";
+
+const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
 /** Static class names, so the stylesheet scan finds every colour a tone can name. */
 export const TONE_CLASS: Readonly<Record<ReplayTone, string>> = {
@@ -55,7 +57,10 @@ export function iconOf(event: TimelineEvent, theme: Theme, config: SypiConfig): 
         : theme.icons.info;
   }
   const own = config.tools.icons[event.tool ?? "other"];
-  return own === "" ? theme.icons.tool : own;
+  if (own === "" || (config.appearance.ascii && !ASCII_ONLY.test(own))) {
+    return theme.icons.tool;
+  }
+  return own;
 }
 
 const firstLine = (text: string): string =>
@@ -64,27 +69,35 @@ const firstLine = (text: string): string =>
     .find((line) => line.trim() !== "")
     ?.trim() ?? "";
 
-const cut = (text: string, max: number): string =>
-  text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;
+const cut = (text: string, max: number, ascii: boolean): string =>
+  text.length > max
+    ? ascii
+      ? `${text.slice(0, Math.max(0, max - 3))}...`
+      : `${text.slice(0, max - 1)}\u2026`
+    : text;
 
 /** The one line a row shows for the event. */
 export function titleOf(state: ClientState, event: TimelineEvent, config: SypiConfig): string {
   const t = config.replay;
+  const ascii = config.appearance.ascii;
   if (event.kind === "approval") {
     const prompt = state.entities.approvals[event.approvalId ?? ""]?.prompt ?? "";
-    return `${t.approvalTitle} ${maskForDisplay(cut(firstLine(prompt), t.previewChars), config)}`.trim();
+    return `${t.approvalTitle} ${maskForDisplay(cut(firstLine(prompt), t.previewChars, ascii), config)}`.trim();
   }
   const call = state.entities.toolCalls[event.toolCallId ?? ""];
   if (call !== undefined && event.tool !== undefined) {
     const heading = config.tools.titles[event.tool] || call.name;
     const line = summarize(event.tool, parseCall(call.name, call.input), config.tools.summaryKeys);
-    return maskForDisplay(`${heading} ${cut(firstLine(line), t.previewChars)}`.trim(), config);
+    return maskForDisplay(
+      `${heading} ${cut(firstLine(line), t.previewChars, ascii)}`.trim(),
+      config,
+    );
   }
   if (event.kind === "error") {
     const reason = state.entities.messages[event.messageId]?.failure?.reason ?? "";
-    return `${t.errorTitle} ${cut(firstLine(reason), t.previewChars)}`.trim();
+    return `${t.errorTitle} ${cut(firstLine(reason), t.previewChars, ascii)}`.trim();
   }
   const text = firstLine(joinBlocks(state, event.messageId));
   const label = event.role === "user" ? t.userTitle : t.assistantTitle;
-  return `${label}  ${text === "" ? t.noText : maskForDisplay(cut(text, t.previewChars), config)}`;
+  return `${label}  ${text === "" ? t.noText : maskForDisplay(cut(text, t.previewChars, ascii), config)}`;
 }

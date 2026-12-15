@@ -58,6 +58,7 @@ export function createLibrary(deps: {
     previews: new Map(),
   });
   const patch = (next: Partial<LibraryState>): void => state.set((s) => ({ ...s, ...next }));
+  const apply = (next: Partial<LibraryState>): void => void (patch(next), reselect());
   const titleOf = (session: LibrarySession): string => session.title ?? deps.config().untitled;
 
   // One sort per change of the inputs: moving the selection reuses it.
@@ -316,15 +317,13 @@ export function createLibrary(deps: {
         confirming: undefined,
         ...(state.get().confirming === undefined ? {} : { notice: undefined }),
       }),
-    cycleView() {
-      const view = VIEWS[(VIEWS.indexOf(state.get().view) + 1) % VIEWS.length] ?? "active";
-      patch({ view });
-      reselect();
+    setView: (view) => {
+      if (state.get().view !== view) apply({ view });
     },
-    toggleScope() {
-      patch({ scope: state.get().scope === "profile" ? "all" : "profile", confirming: undefined });
-      reselect();
-    },
+    cycleView: () =>
+      apply({ view: VIEWS[(VIEWS.indexOf(state.get().view) + 1) % VIEWS.length] ?? "active" }),
+    toggleScope: () =>
+      apply({ scope: state.get().scope === "profile" ? "all" : "profile", confirming: undefined }),
     toggleOrder: () => patch({ order: state.get().order === "recent" ? "title" : "recent" }),
     // One answer for the whole set: they all get pinned unless they all already are.
     togglePin: () => change((chosen) => ({ pinned: !chosen.every((session) => session.pinned) })),
@@ -333,9 +332,11 @@ export function createLibrary(deps: {
     ...del,
     startRename() {
       const session = current();
-      const several = state.get().marked.size > 0;
       if (session !== undefined) {
-        patch({ renaming: several ? "" : (session.title ?? ""), notice: undefined });
+        patch({
+          renaming: state.get().marked.size > 0 ? "" : (session.title ?? ""),
+          notice: undefined,
+        });
       }
     },
     setRenameText: (text) => patch({ renaming: text }),

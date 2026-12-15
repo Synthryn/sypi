@@ -1,19 +1,18 @@
 import { useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
-import type { ClientStore } from "../../state/client-store.ts";
 import { useNarrow } from "../../shell/responsive.ts";
+import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
+import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useRevealOnSelect } from "../../ui/reveal-on-select.ts";
+import { EmptyState, Notice, useRevealOnSelect } from "../../ui/index.ts";
 import { matchesChord } from "../composer/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
-import { EmptyState } from "../ui.tsx";
 import { FileList } from "./file-list.tsx";
 import { HunkCard, type HunkAction } from "./hunk-card.tsx";
 import { sameReview, selectReview } from "./model.ts";
 import { selectionOf, type Review } from "./review.ts";
-import { fill } from "../../text/template.ts";
 
 /** The Review changes page: file list on one side, the selected file's changes with their actions on the other. */
 export function ReviewView({
@@ -25,6 +24,7 @@ export function ReviewView({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.changesReview;
+  const ascii = config.appearance.ascii;
   const { gap } = theme.spacing[config.density];
   const { columns } = useRenderContext().viewport;
   const copy = useCopy();
@@ -89,6 +89,7 @@ export function ReviewView({
     hunks: files.reduce((sum, file) => sum + file.hunks.length, 0),
     kept,
   };
+  const summaryLine = fill(ui.summary, totals);
   return (
     <PageShell
       title={ui.title}
@@ -98,11 +99,13 @@ export function ReviewView({
     >
       {at === undefined ? (
         <div className="px-2">
-          <EmptyState title={ui.title} text={ui.empty} />
+          <EmptyState icon="branch" title={ui.title} hint={ui.empty} />
         </div>
       ) : (
         <>
-          <span className="px-2 text-subtle">{fill(ui.summary, totals)}</span>
+          <span className="px-2 text-subtle">
+            {ascii ? summaryLine.replaceAll("\u00b7", "-") : summaryLine}
+          </span>
           <div className={`flex flex-1 min-h-0 ${stacked ? "flex-col" : "flex-row"}`}>
             {ui.showFileList && (
               <FileList
@@ -149,7 +152,11 @@ export function ReviewView({
               })}
             </div>
           </div>
-          {state.notice !== "" && <span className="px-2 text-accent">{state.notice}</span>}
+          {state.notice !== "" && (
+            <div className="px-2">
+              <Notice tone="info">{state.notice}</Notice>
+            </div>
+          )}
         </>
       )}
     </PageShell>

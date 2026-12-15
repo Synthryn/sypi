@@ -24,6 +24,7 @@ function Consent({
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.mcpContext;
+  const ascii = config.appearance.ascii;
   const { consent: asked, offers, defaultId, confirming } = consent;
   const offer = offers?.find((candidate) => candidate.id === defaultId);
   const confirmed = confirming === undefined ? undefined : offerFor(consent, confirming);
@@ -40,7 +41,7 @@ function Consent({
       <span className="text-subtle break-words">{JSON.stringify(asked.arguments)}</span>
       {offer !== undefined && (
         <span className={offer.highRisk ? "text-warning" : "text-subtle"}>
-          {`${offer.scope} · ${offer.risk}`}
+          {`${offer.scope}${ascii ? " - " : " \u00b7 "}${offer.risk}`}
         </span>
       )}
       <Row>

@@ -1,9 +1,9 @@
 import type { ReactElement } from "react";
-import { useStore } from "../../state/store.ts";
-import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../../text/template.ts";
 import { TOOL_NAMES } from "../../config/domains/prompt-knobs.ts";
-import { Btn, Card, Row } from "../extensions/kit.tsx";
+import { useStore } from "../../state/store.ts";
+import { fill } from "../../text/template.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Badge, Button, Card, Notice, Row, SectionHeader } from "../../ui/index.ts";
 import type { ToolSwitches } from "./tool-switches.ts";
 
 /** Every tool the agent can be offered, each with an on/off switch. */
@@ -12,26 +12,30 @@ export function ToolsCard({ tools }: { readonly tools: ToolSwitches }): ReactEle
   const labels = config.grants;
   const { on, restart, refused } = useStore(tools.state, (s) => s);
   return (
-    <Card heading={labels.toolsTitle} spaced>
+    <Card compact>
+      <SectionHeader title={labels.toolsTitle} />
       <span className="text-subtle break-words">{labels.toolsIntro}</span>
       {TOOL_NAMES.map((tool) => {
         const offered = on.includes(tool);
         return (
-          <Row key={tool}>
-            <span className="text-ink break-words flex-1">
+          <Row key={tool} wrap gap={1}>
+            <span className="text-ink break-words flex-1 min-w-0">
               {fill(offered ? labels.toolOnLine : labels.toolOffLine, { tool })}
             </span>
-            <Btn
+            <Badge tone={offered ? "success" : "muted"}>{offered ? "on" : "off"}</Badge>
+            <Button
               testId={`grants-tool-${tool}`}
+              size="compact"
+              variant="secondary"
               label={fill(offered ? labels.toolWithdraw : labels.toolOffer, { tool })}
-              onClick={() => tools.toggle(tool)}
+              onPress={() => tools.toggle(tool)}
             />
           </Row>
         );
       })}
-      {refused === "last" && <span className="text-warning">{labels.toolsLast}</span>}
-      {refused === "unsaved" && <span className="text-danger">{labels.toolsUnsaved}</span>}
-      {restart && <span className="text-warning">{labels.toolsRestart}</span>}
+      {refused === "last" && <Notice tone="warning">{labels.toolsLast}</Notice>}
+      {refused === "unsaved" && <Notice tone="danger">{labels.toolsUnsaved}</Notice>}
+      {restart && <Notice tone="warning">{labels.toolsRestart}</Notice>}
     </Card>
   );
 }

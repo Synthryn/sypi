@@ -47,11 +47,13 @@ describe("the settings page on a narrow window", () => {
         .frame()
         .split("\n")
         .map((line) => Array.from(line));
-    // The open tab (the first) is drawn ▐ name ▌; its cap's cell is the tab list's first column.
+    // The open tab (the first) is drawn ▐ name ▌; skip the category heading lines above the rows.
     const before = rows();
-    const open = before.findIndex((line) => line.join("").includes("Appearance"));
+    const open = before.findIndex(
+      (line) => line.join("").includes("\u2590") && line.join("").includes("Appearance"),
+    );
     const column = before[open]?.indexOf("\u2590") ?? -1;
-    const row = before.findIndex((line) => line.join("").includes("Behaviour"));
+    const row = before.findLastIndex((line) => line.join("").includes("Behaviour"));
     expect([open, column, row].every((at) => at >= 0)).toBe(true);
     expect(row).not.toBe(open);
     await m.view.user.pointer({ column, row });
@@ -68,22 +70,22 @@ describe("the settings page on a narrow window", () => {
     expect(m.frame()).not.toMatch(/Status line \(/u);
   });
 
-  it("keeps the hint line and the buttons on one row at 80x24 without cutting into the list", async () => {
+  it("keeps the hint line and Reset on one row at 80x24 without cutting into the list", async () => {
     const m = await mountSettings({}, [], { columns: 80, rows: 24 });
     await m.open();
     const lines = m.frame().split("\n");
     const footer = lines.findIndex((l) => l.includes("Reset"));
-    expect(lines[footer]).toMatch(/Ctrl\+S save.*Reset[\s│▐]+Revert[\s│▐▌]+Save/u);
-    expect(lines.slice(footer + 1).join("")).not.toMatch(/Revert|Save/u);
+    expect(lines[footer]).toMatch(/Ctrl\+S save.*Reset/u);
+    expect(lines.slice(footer + 1).join("")).not.toMatch(/Reset/u);
     expect(lines.slice(0, footer).join("\n")).not.toContain("Reset");
   });
 
-  it("puts the hint line beside regular buttons on a tall window", async () => {
+  it("puts the hint line beside Reset on a tall window", async () => {
     const m = await mountSettings({}, [], { columns: 100, rows: 40 });
     await m.open();
     const lines = m.frame().split("\n");
     const footer = lines.findIndex((l) => l.includes("Reset"));
-    expect(lines[footer]).toMatch(/Ctrl\+S save.*Reset[\s│▐]+Revert[\s│▐▌]+Save/u);
+    expect(lines[footer]).toMatch(/Ctrl\+S save.*Reset/u);
   });
 
   it("keeps the open tab in the list of a window too short for every tab", async () => {

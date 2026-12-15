@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import { createActionRegistry } from "../../../actions/registry.ts";
 import type { SettingDefinition } from "../../../config/registry.ts";
 import { configFromGetter } from "../../../config/schema.ts";
@@ -10,15 +11,15 @@ import { createClientStore } from "../../../state/client-store.ts";
 import { useStore } from "../../../state/store.ts";
 import { createStore } from "../../../state/create-store.ts";
 import { EnvironmentProvider, useEnvironment } from "../../../theme/context.tsx";
-import { SectionHeader } from "../../../ui/surfaces.tsx";
-import { px } from "../../../ui/space.ts";
-import { useMetrics } from "../../../ui/metrics.ts";
+import { Card, Disclosure } from "../../../ui/index.ts";
 import { ComposerFrame } from "../../composer/frame.tsx";
 import { MessageItem } from "../../transcript/message.tsx";
 import { declareMessages } from "../../transcript/index.ts";
 import type { TurnMetas } from "../../transcript/turn-meta.ts";
 import { declareCards } from "../../tool-cards/index.tsx";
 import { LayoutMap } from "./layout-preview.tsx";
+import { THEME } from "./preview.ts";
+import { StatusLinePreview, ThemeStatusPreview, ToolCardPreview } from "./visual-previews.tsx";
 import type { PanelContext } from "./types.ts";
 
 const SESSION = "preview";
@@ -99,8 +100,11 @@ function Staged({ ctx, children }: { ctx: PanelContext; children: ReactElement }
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `pending` and `revision` are invalidation triggers; the page is read through `ctx.page.get`
     [ctx.page, pending, revision],
   );
+  const rawTheme = ctx.page.get(THEME);
+  const stagedTheme =
+    (typeof rawTheme === "string" ? ctx.catalog.get(rawTheme) : undefined) ?? environment.theme;
   return (
-    <EnvironmentProvider value={{ ...environment, config, actions }}>
+    <EnvironmentProvider value={{ ...environment, theme: stagedTheme, config, actions }}>
       {children}
     </EnvironmentProvider>
   );
@@ -125,6 +129,8 @@ function Field(): ReactElement {
 }
 
 const PARTS = {
+  appearance: (ctx: PanelContext) => <ThemeStatusPreview ctx={ctx} />,
+  theme: (ctx: PanelContext) => <ThemeStatusPreview ctx={ctx} />,
   chat: () => <Conversation />,
   composer: (ctx: PanelContext) => (
     <ComposerFrame
@@ -140,25 +146,66 @@ const PARTS = {
   ),
   header: (ctx: PanelContext) => <Header app={ctx.app} />,
   layout: () => <LayoutMap />,
+  "status-line": (ctx: PanelContext) => <StatusLinePreview ctx={ctx} />,
+  "tool-cards": () => <ToolCardPreview />,
 } as const;
 
-/** What Settings > Chat, Composer, Header and Layout show above their list: that part of the app, live. */
+export type PreviewPart = keyof typeof PARTS;
+
+export const VISUAL_PREVIEW_PARTS: readonly PreviewPart[] = [
+  "appearance",
+  "theme",
+  "chat",
+  "composer",
+  "header",
+  "layout",
+  "status-line",
+  "tool-cards",
+];
+
+/**
+ * Inline live visual preview mounted at the top of visual Settings tabs, reading staged values
+ * live from `page.get()`. Collapses behind a `Disclosure` on narrow viewports so rows stay first.
+ */
 export function LivePreview({
   ctx,
   part,
 }: {
   readonly ctx: PanelContext;
-  readonly part: keyof typeof PARTS;
+  readonly part: PreviewPart;
 }): ReactElement {
   const { config } = useEnvironment();
-  const { page } = useMetrics();
+  const { columns } = useRenderContext().viewport;
+  const narrow = columns < Math.max(config.responsive.narrowColumns, 64);
   const draw = PARTS[part];
+  const body = <Staged ctx={ctx}>{draw(ctx)}</Staged>;
+  if (narrow) {
+    return (
+      <Disclosure
+        testId={`settings-preview-${part}`}
+        title={config.editors.preview}
+        defaultOpen={false}
+      >
+        {body}
+      </Disclosure>
+    );
+  }
+  if (part === "appearance" || part === "theme") {
+    return (
+      <Card data-testid={`settings-preview-${part}`} compact bordered fill="bg-surface">
+        {body}
+      </Card>
+    );
+  }
   return (
-    <div className="flex flex-col">
-      <div className={px(page)}>
-        <SectionHeader title={config.editors.preview} />
-      </div>
-      <Staged ctx={ctx}>{draw(ctx)}</Staged>
-    </div>
+    <Card
+      data-testid={`settings-preview-${part}`}
+      compact
+      bordered
+      fill="bg-surface"
+      title={config.editors.preview}
+    >
+      {body}
+    </Card>
   );
 }

@@ -1,26 +1,45 @@
 import { useEffect, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
+import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
-import { ListRow, SearchField } from "../../ui/list.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
-import { Card, SectionHeader } from "../../ui/surfaces.tsx";
+import {
+  Button,
+  Card,
+  EmptyState,
+  IconButton,
+  ListRow,
+  SearchField,
+  SectionHeader,
+  useMetrics,
+} from "../../ui/index.ts";
 import { windowOf } from "../library/order.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Explorer, ExplorerState } from "./model.ts";
 import type { Row } from "./tree.ts";
-import { fill } from "../../text/template.ts";
 
-const MARKS: Readonly<Record<string, { letter: string; symbol: string; tone: string }>> = {
-  M: { letter: "M", symbol: "\u25cf", tone: "text-warning" },
-  A: { letter: "A", symbol: "+", tone: "text-success" },
-  "?": { letter: "?", symbol: "?", tone: "text-success" },
-  D: { letter: "D", symbol: "\u2212", tone: "text-danger" },
-  R: { letter: "R", symbol: "\u2192", tone: "text-info" },
-  U: { letter: "U", symbol: "!", tone: "text-danger" },
+const ASCII_ONLY = /^[\x20-\x7e]*$/u;
+
+const MARKS: Readonly<
+  Record<string, { letter: string; symbol: string; ascii: string; tone: string }>
+> = {
+  M: { letter: "M", symbol: "\u25cf", ascii: "*", tone: "text-warning" },
+  A: { letter: "A", symbol: "+", ascii: "+", tone: "text-success" },
+  "?": { letter: "?", symbol: "?", ascii: "?", tone: "text-success" },
+  D: { letter: "D", symbol: "\u2212", ascii: "-", tone: "text-danger" },
+  R: { letter: "R", symbol: "\u2192", ascii: ">", tone: "text-info" },
+  U: { letter: "U", symbol: "!", ascii: "!", tone: "text-danger" },
 };
+
+const asciiSafe = (text: string, ascii: boolean): string =>
+  ascii
+    ? text
+        .replaceAll("\u2026", "...")
+        .replaceAll("\u25b4", "^")
+        .replaceAll("\u25be", "v")
+        .replaceAll("\u00b7", "-")
+    : text;
 
 /** Rows the sheet's title, filter, summary, file card and padding take away from the window. */
 const SHEET_CHROME_ROWS = 16;
@@ -39,13 +58,15 @@ function TreeRow({
   readonly state: ExplorerState;
   readonly explorer: Explorer;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const ui = config.explorer;
+  const ascii = config.appearance.ascii;
+  const indent = (ascii ? " " : "\u00a0").repeat(row.depth * 2);
   if (row.left > 0)
     return (
       <span className="px-2 text-subtle truncate">
-        {"\u00a0".repeat(row.depth * 2)}
-        {fill(ui.moreHere, { n: row.left })}
+        {indent}
+        {asciiSafe(fill(ui.moreHere, { n: row.left }), ascii)}
       </span>
     );
   const mark = ui.markers ? state.marks.get(row.id) : undefined;
@@ -55,19 +76,24 @@ function TreeRow({
     ui.highlightAgent &&
     ui.agentGlyph !== "" &&
     (state.agent.has(row.id) || state.agentDirs.has(row.id));
+  const openGlyph =
+    ascii && !ASCII_ONLY.test(ui.openGlyph) ? theme.icons.chevronDown : ui.openGlyph;
+  const closedGlyph =
+    ascii && !ASCII_ONLY.test(ui.closedGlyph) ? theme.icons.chevronRight : ui.closedGlyph;
+  const agentGlyph = ascii && !ASCII_ONLY.test(ui.agentGlyph) ? "*" : ui.agentGlyph;
   return (
     <ListRow
-      title={`${"\u00a0".repeat(row.depth * 2)}${row.name}${row.dir ? "/" : ""}`}
-      leading={<span>{row.dir ? (row.open ? ui.openGlyph : ui.closedGlyph) : " "}</span>}
+      title={`${indent}${row.name}${row.dir ? "/" : ""}`}
+      leading={<span>{row.dir ? (row.open ? openGlyph : closedGlyph) : " "}</span>}
       accessory={
         <>
-          {byAgent && <span className="text-accent">{ui.agentGlyph}</span>}
+          {byAgent && <span className="text-accent">{agentGlyph}</span>}
           {look !== undefined && (
             <span className={look.tone}>
-              {ui.markerStyle === "letters" ? look.letter : look.symbol}
+              {ui.markerStyle === "letters" ? look.letter : ascii ? look.ascii : look.symbol}
             </span>
           )}
-          {inside && <span className="text-subtle">{"\u2022"}</span>}
+          {inside && <span className="text-subtle">{ascii ? "*" : "\u2022"}</span>}
         </>
       }
       selected={index === state.cursor || row.id === state.selected}
@@ -141,6 +167,7 @@ function Tree({
   const { rows: screen } = useRenderContext().viewport;
   const state = useStore(explorer.state, (s) => s);
   const ui = config.explorer;
+  const ascii = config.appearance.ascii;
   useEffect(() => explorer.watch(), [explorer]);
   const rowRows = metrics.touch ? metrics.buttonRows : 1;
   const room = Math.max(rowRows, Math.min(fit, screen - chromeRows - (state.selected ? 6 : 0)));
@@ -157,7 +184,7 @@ function Tree({
     ...(ui.markers && state.inRepo
       ? [state.marks.size === 0 ? ui.clean : fill(ui.changed, { n: state.marks.size })]
       : []),
-  ].join("  \u00b7  ");
+  ].join(ascii ? "  -  " : "  \u00b7  ");
   // The filter box and the container around it both see a key typed in the box: the box's
   // handler stops it, so each key acts once; keys from a pressed row reach the container.
   const onKeyDown = (event: {
@@ -209,13 +236,14 @@ function Tree({
       {state.selected !== undefined && <FileCard path={state.selected} explorer={explorer} />}
       <div className="flex flex-col">
         {state.rows.length === 0 && (
-          <span className="px-2 text-subtle">
-            {searching ? fill(ui.noMatch, { filter: state.filter }) : ui.empty}
-          </span>
+          <EmptyState
+            icon="workspace"
+            title={searching ? fill(ui.noMatch, { filter: state.filter }) : ui.empty}
+          />
         )}
         {first > 0 && (
           <ListRow
-            title={fill(ui.above, { n: first })}
+            title={asciiSafe(fill(ui.above, { n: first }), ascii)}
             dense
             tabStop={false}
             onPress={() => explorer.key("Home")}
@@ -226,7 +254,7 @@ function Tree({
         ))}
         {end < state.rows.length && (
           <ListRow
-            title={fill(ui.below, { n: state.rows.length - end })}
+            title={asciiSafe(fill(ui.below, { n: state.rows.length - end }), ascii)}
             dense
             tabStop={false}
             onPress={() => explorer.key("End")}

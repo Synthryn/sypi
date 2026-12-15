@@ -23,8 +23,8 @@ export function stateOf(job: JobEntity): JobState {
 }
 
 /** The status chip: the configured words with `{code}` replaced by the exit code (a dash with none). */
-export function chipText(job: JobEntity, config: JobsConfig): string {
-  return fill(config.chips[stateOf(job)], { code: job.exitCode ?? "\u2013" });
+export function chipText(job: JobEntity, config: JobsConfig, ascii = false): string {
+  return fill(config.chips[stateOf(job)], { code: job.exitCode ?? (ascii ? "-" : "\u2013") });
 }
 
 /** The active session's jobs in the order they started; the same array while they are unchanged. */

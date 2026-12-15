@@ -1,9 +1,12 @@
-import { memo, type ReactElement } from "react";
-import { useEnvironment } from "../../theme/context.tsx";
-import { bucketKinds, type EventKind, type Visible } from "./model.ts";
-import type { Frame } from "./state.ts";
-import { toneOf } from "./present.ts";
+import { memo, useContext, type ReactElement } from "react";
 import { fill } from "../../text/template.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Refocus } from "../../ui/index.ts";
+import { bucketKinds, type EventKind, type Visible } from "./model.ts";
+import { toneOf } from "./present.ts";
+import type { Frame } from "./state.ts";
+
+const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
 /** One cell of the strip; only the cell under the cursor changes on a step, so the others are not redrawn. */
 const Cell = memo(function Cell({
@@ -22,7 +25,11 @@ const Cell = memo(function Cell({
   readonly select: (id: string) => void;
 }): ReactElement {
   const { config } = useEnvironment();
+  const refocus = useContext(Refocus);
   const t = config.replay;
+  const ascii = config.appearance.ascii;
+  const cursorGlyph = ascii && !ASCII_ONLY.test(t.cursor) ? "#" : t.cursor;
+  const cellGlyph = ascii && !ASCII_ONLY.test(t.cell) ? "-" : t.cell;
   return (
     <button
       data-testid={`replay-cell-${cell}`}
@@ -30,9 +37,10 @@ const Cell = memo(function Cell({
       onClick={() => {
         const first = visible.list[Math.floor((cell * visible.list.length) / cells)];
         if (first !== undefined) select(first.id);
+        refocus();
       }}
     >
-      {active ? t.cursor : t.cell}
+      {active ? cursorGlyph : cellGlyph}
     </button>
   );
 });

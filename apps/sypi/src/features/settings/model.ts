@@ -20,22 +20,73 @@ export const slug = (tab: string): string =>
     .replace(/[^a-z0-9]+/gu, "-")
     .replace(/^-+|-+$/gu, "");
 
-/** The tabs of the app's own surfaces follow Appearance, in this order. */
-const LEADING = ["Appearance", "Chat", "Composer", "Header", "Layout"];
+/** Tabs belonging to visual/appearance customisation, shown first in the Appearance category. */
+export const APPEARANCE_TABS = [
+  "Appearance",
+  "Theme",
+  "Chat",
+  "Composer",
+  "Header",
+  "Layout",
+  "Tool cards",
+  "Status line",
+  "Interface",
+  "Accessibility",
+] as const;
 
-/** Renaming what the app says is the rarest visit, so its page comes last. */
-const TRAILING = ["Labels"];
+/** Renaming what the app says is the rarest visit, so its page comes last under Text & labels. */
+export const TEXT_LABEL_TABS = ["Labels"] as const;
 
-/** Leading tabs first, Labels last, the rest in the order the registry first mentions them. */
+/** A sidebar category heading and the ordered tabs shown under it. */
+export interface SidebarGroup {
+  readonly category: string;
+  readonly tabs: readonly string[];
+}
+
+/**
+ * Appearance tabs first, Behaviour (plus any unrecognised catch-all tabs) second, Labels last,
+ * and dynamic plugin sections at the end. Every tab in the registry is preserved.
+ */
 export const tabsOf = (definitions: readonly SettingDefinition[]): string[] => {
   const all = [...new Set(definitions.map((d) => d.ui.tab))];
-  const placed = [...LEADING, ...TRAILING];
-  return [
-    ...LEADING.filter((tab) => all.includes(tab)),
-    ...all.filter((tab) => !placed.includes(tab)),
-    ...TRAILING.filter((tab) => all.includes(tab)),
-  ];
+  const appearance = APPEARANCE_TABS.filter((tab) => all.includes(tab));
+  const textLabels = TEXT_LABEL_TABS.filter((tab) => all.includes(tab));
+  const placed = new Set<string>([...appearance, ...textLabels]);
+  const behaviour = all.filter((tab) => !placed.has(tab) && !tab.startsWith("plugin:"));
+  const plugins = all.filter((tab) => tab.startsWith("plugin:"));
+  return [...appearance, ...behaviour, ...textLabels, ...plugins];
 };
+
+/**
+ * Groups every settings tab under Appearance, Behaviour, Text & labels, and optional Plugin
+ * settings headings. Any tab not matched by an explicit category falls into Behaviour so zero
+ * tabs can ever become invisible or unreachable.
+ */
+export function categorizeTabs(
+  tabs: readonly string[],
+  pluginTabs: readonly string[] = [],
+): SidebarGroup[] {
+  const appearanceSet = new Set<string>(APPEARANCE_TABS);
+  const textSet = new Set<string>(TEXT_LABEL_TABS);
+  const appearance: string[] = [];
+  const behaviour: string[] = [];
+  const textLabels: string[] = [];
+  const plugins: string[] = [...pluginTabs];
+
+  for (const tab of tabs) {
+    if (tab.startsWith("plugin:")) plugins.push(tab);
+    else if (appearanceSet.has(tab)) appearance.push(tab);
+    else if (textSet.has(tab)) textLabels.push(tab);
+    else behaviour.push(tab);
+  }
+
+  const groups: SidebarGroup[] = [];
+  if (appearance.length > 0) groups.push({ category: "Appearance", tabs: appearance });
+  if (behaviour.length > 0) groups.push({ category: "Behaviour", tabs: behaviour });
+  if (textLabels.length > 0) groups.push({ category: "Text & labels", tabs: textLabels });
+  if (plugins.length > 0) groups.push({ category: "Plugin settings", tabs: plugins });
+  return groups;
+}
 
 /** Every word of the query must appear in the setting's tab, group, label, id or description. */
 export function matches(definition: SettingDefinition, query: string): boolean {
@@ -43,6 +94,21 @@ export function matches(definition: SettingDefinition, query: string): boolean {
   const haystack =
     `${definition.ui.tab} ${definition.ui.group} ${definition.ui.label} ${definition.id} ${definition.description}`.toLowerCase();
   return words.every((word) => haystack.includes(word));
+}
+
+/** Count of matching settings per tab for a non-empty search query. */
+export function hitCounts(
+  definitions: readonly SettingDefinition[],
+  query: string,
+): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  if (query.trim() === "") return counts;
+  for (const definition of definitions) {
+    if (matches(definition, query)) {
+      counts[definition.ui.tab] = (counts[definition.ui.tab] ?? 0) + 1;
+    }
+  }
+  return counts;
 }
 
 /** What decides whether a setting applies here. */

@@ -1,12 +1,12 @@
 import type { ReactElement } from "react";
 import type { McpServerView } from "../../runtime/mcp.ts";
 import { useStore } from "../../state/store.ts";
+import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Field, Row } from "../extensions/kit.tsx";
+import { Badge, Button, Loading, Notice, Row } from "../../ui/index.ts";
+import { Field } from "../extensions/kit.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Mcp } from "./model.ts";
-import { fill } from "../../text/template.ts";
-import { Chip } from "../../ui/surfaces.tsx";
 
 /** Who is signed in to a remote server, or that the sign-in lapsed; nothing when there is none. */
 export function SignInStatus({ server }: { readonly server: McpServerView }): ReactElement | null {
@@ -14,8 +14,10 @@ export function SignInStatus({ server }: { readonly server: McpServerView }): Re
   const labels = config.mcp;
   const oauth = server.oauth;
   if (oauth?.state === "signed-in")
-    return <Chip tone="success" text={fill(labels.signedInAs, { account: oauth.account ?? "" })} />;
-  if (oauth?.state === "expired") return <Chip tone="warning" text={labels.expiredLabel} />;
+    return (
+      <Badge tone="success">{fill(labels.signedInAs, { account: oauth.account ?? "" })}</Badge>
+    );
+  if (oauth?.state === "expired") return <Badge tone="warning">{labels.expiredLabel}</Badge>;
   return null;
 }
 
@@ -31,9 +33,19 @@ export function SignInButtons({
   const labels = config.mcp;
   if (server.transport.kind !== "remote") return null;
   return server.oauth?.state === "signed-in" ? (
-    <Btn label={labels.signOutLabel} onClick={() => void mcp.signOut(server.id)} />
+    <Button
+      size="compact"
+      variant="secondary"
+      label={labels.signOutLabel}
+      onPress={() => void mcp.signOut(server.id)}
+    />
   ) : (
-    <Btn label={labels.signInLabel} onClick={() => void mcp.signIn.start(server.id)} />
+    <Button
+      size="compact"
+      variant="secondary"
+      label={labels.signInLabel}
+      onPress={() => void mcp.signIn.start(server.id)}
+    />
   );
 }
 
@@ -57,7 +69,7 @@ export function SignInPanel({
   return (
     <div className="flex flex-col">
       {signIn === undefined ? (
-        state.error === undefined && <span className="text-subtle">{labels.waitingLabel}</span>
+        state.error === undefined && <Loading label={labels.waitingLabel} className="py-0" />
       ) : (
         <>
           <span className="text-ink break-words">
@@ -73,37 +85,50 @@ export function SignInPanel({
           )}
           <span className="text-subtle">{labels.addressLabel}</span>
           <span className="text-accent break-all">{signIn.url}</span>
-          <Row>
-            <Btn
+          <Row wrap gap={1}>
+            <Button
+              size="compact"
+              variant="secondary"
               label={labels.copyAddress}
-              onClick={() => {
+              onPress={() => {
                 copy(signIn.url);
                 mcp.signIn.markCopied();
               }}
             />
-            {state.copied && <span className="text-success">{labels.copied}</span>}
+            {state.copied && <Badge tone="success">{labels.copied}</Badge>}
           </Row>
           {signIn.callbackListening && (
-            <span className="text-subtle">
-              {state.phase === "exchanging" ? labels.exchangingLabel : labels.waitingLabel}
-            </span>
+            <Loading
+              label={state.phase === "exchanging" ? labels.exchangingLabel : labels.waitingLabel}
+              className="py-0"
+            />
           )}
-          <Row>
+          <Row wrap gap={1}>
             <Field
               autoFocus
               placeholder={labels.pasteHint}
               value={state.code}
               onChange={(code) => mcp.signIn.setCode(code)}
             />
-            <Btn accent label={labels.finishLabel} onClick={() => void mcp.signIn.finish()} />
+            <Button
+              size="compact"
+              variant="primary"
+              label={labels.finishLabel}
+              onPress={() => void mcp.signIn.finish()}
+            />
           </Row>
         </>
       )}
       {state.error !== undefined && (
-        <span className="text-danger">{fill(labels.signInFailed, { error: state.error })}</span>
+        <Notice tone="danger">{fill(labels.signInFailed, { error: state.error })}</Notice>
       )}
-      <Row>
-        <Btn label={labels.cancelLabel} onClick={() => void mcp.signIn.cancel()} />
+      <Row wrap gap={1}>
+        <Button
+          size="compact"
+          variant="secondary"
+          label={labels.cancelLabel}
+          onPress={() => void mcp.signIn.cancel()}
+        />
       </Row>
     </div>
   );

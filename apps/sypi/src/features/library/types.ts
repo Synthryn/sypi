@@ -55,6 +55,7 @@ export interface Library {
   setQuery(query: string): void;
   move(delta: number): void;
   select(id: string): void;
+  setView(view: LibraryView): void;
   cycleView(): void;
   toggleScope(): void;
   /** Whether the scope lists the session: any under "all", else the open profile's and unplaced ones (all while none is open). */

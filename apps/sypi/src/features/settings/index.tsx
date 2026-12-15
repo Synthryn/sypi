@@ -60,15 +60,30 @@ export function settingsFeature(deps: {
         catalog: deps.catalog,
       };
       const panels = createPanels(context);
-      for (const tab of new Set(
-        panels.all.map((panel) => panel.tab).filter((name) => name !== ""),
-      )) {
-        slots.declare(`settings.section.${slug(tab)}`, () =>
-          createElement(PanelButtons, { panels, tab }),
+      const panelTabs = new Set(panels.all.map((panel) => panel.tab).filter((name) => name !== ""));
+      for (const tab of panelTabs) {
+        const key = slug(tab);
+        slots.declare(`settings.section.${key}`, () =>
+          key === "appearance"
+            ? createElement(
+                "div",
+                { className: "flex flex-col gap-y-row-1" },
+                createElement(LivePreview, { ctx: context, part: "appearance" }),
+                createElement(PanelButtons, { panels, tab }),
+              )
+            : createElement(PanelButtons, { panels, tab }),
         );
       }
-      // Chat, Composer, Header and Layout show the part of the app they customise, drawn as staged.
-      for (const part of ["chat", "composer", "header", "layout"] as const) {
+      // Visual tabs mount a live miniature preview drawn from the page's staged values.
+      for (const part of [
+        "theme",
+        "chat",
+        "composer",
+        "header",
+        "layout",
+        "status-line",
+        "tool-cards",
+      ] as const) {
         slots.declare(`settings.section.${part}`, () =>
           createElement(LivePreview, { ctx: context, part }),
         );

@@ -82,7 +82,7 @@ describe("status line editor", () => {
     await m.settle();
     expect(m.frame()).toContain("Centre (0)");
     expect(m.saved()).toBe(SEED);
-    await m.view.user.press(m.view.getByRole("button", { name: "Save" }));
+    await m.view.user.press(m.view.getByRole("button", { name: /^Save \(\d+\)$/u }));
     await m.settle();
     expect(m.saved()).toContain("chips = true");
     expect(m.saved()).toContain('left = "runtime,workspace"');

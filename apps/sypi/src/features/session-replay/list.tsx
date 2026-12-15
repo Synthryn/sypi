@@ -1,14 +1,15 @@
-import { memo, type ReactElement } from "react";
+import { memo, useContext, type ReactElement } from "react";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
-import { useEnvironment } from "../../theme/context.tsx";
-import { formatElapsed } from "../intent/model.ts";
 import { Prose } from "../../text/prose.tsx";
-import type { Frame } from "./state.ts";
-import type { TimelineEvent } from "./model.ts";
-import { Bar } from "./bar.tsx";
-import { iconOf, titleOf, toneOf } from "./present.ts";
 import { fill } from "../../text/template.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { List, ListItem, Refocus } from "../../ui/index.ts";
+import { formatElapsed } from "../intent/model.ts";
+import { Bar } from "./bar.tsx";
+import type { TimelineEvent } from "./model.ts";
+import { iconOf, titleOf, toneOf } from "./present.ts";
+import type { Frame } from "./state.ts";
 
 /** The first row of a window of `rows` rows that keeps `at` in the middle without leaving the list. */
 export const windowStart = (at: number, total: number, rows: number): number =>
@@ -28,16 +29,21 @@ const Row = memo(function Row({
   readonly select: (id: string) => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
+  const refocus = useContext(Refocus);
   const t = config.replay;
   const timing =
     event.tool === undefined ? undefined : state.entities.toolTimings[event.toolCallId ?? ""];
   const tone = toneOf(t, event.kind);
   const opens = event.kind === "message" && event.role === "user";
   return (
-    <button
-      data-testid={`replay-event-${event.id}`}
-      className={`flex flex-row items-center gap-2 px-2 w-full text-left rounded-row ${selected ? "bg-selected" : ""}`}
-      onClick={() => select(event.id)}
+    <ListItem
+      testId={`replay-event-${event.id}`}
+      selected={selected}
+      inset
+      onPress={() => {
+        select(event.id);
+        refocus();
+      }}
     >
       <span className="shrink-0 text-subtle" style={{ width: "4rem" }}>
         {opens ? fill(t.turnLabel, { n: event.turn }) : ""}
@@ -55,7 +61,7 @@ const Row = memo(function Row({
       {t.barWidth > 0 && timing !== undefined && (
         <Bar ms={timing.elapsedMs} longest={longest} width={t.barWidth} tone={tone} />
       )}
-    </button>
+    </ListItem>
   );
 });
 
@@ -77,7 +83,7 @@ export function EventList({
   const { list } = frame.visible;
   const start = windowStart(frame.at, list.length, rows);
   return (
-    <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
+    <List className="flex-1 min-w-0 min-h-0 overflow-hidden">
       {list.slice(start, start + rows).map((event, i) => (
         <Row
           key={event.id}
@@ -88,6 +94,6 @@ export function EventList({
           select={select}
         />
       ))}
-    </div>
+    </List>
   );
 }

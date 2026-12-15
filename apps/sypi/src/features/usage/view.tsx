@@ -1,15 +1,28 @@
 import type { ReactElement } from "react";
 import type { UsageConfig } from "../../config/domains/usage.ts";
 import type { Certainty, ContextView, Measured, SessionUsage } from "../../runtime/control.ts";
-import { useStore } from "../../state/store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { useEnvironment } from "../../theme/context.tsx";
-import { PageShell } from "../page-shell.tsx";
-import { Labelled } from "../ui.tsx";
-import { Card, Chip, SectionHeader, type Tone } from "../../ui/surfaces.tsx";
-import { gapY, px } from "../../ui/space.ts";
-import { useMetrics } from "../../ui/metrics.ts";
+import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  ErrorState,
+  KeyValue,
+  Loading,
+  ProgressBar,
+  SectionHeader,
+  Skeleton,
+  Stats,
+  gap,
+  gapY,
+  px,
+  useMetrics,
+  type Tone,
+} from "../../ui/index.ts";
+import { PageShell } from "../page-shell.tsx";
 import type { ResetsModel } from "./resets-model.ts";
 import { ResetsSection, resetHints } from "./resets-view.tsx";
 
@@ -39,38 +52,34 @@ export const createUsagePage = (): Store<UsagePage> =>
 const TAG_TONE: Readonly<Record<Certainty, Tone>> = {
   known: "success",
   estimated: "warning",
-  unavailable: "neutral",
+  unavailable: "muted",
 };
 
 /** Cells the context share bar spans. */
 const BAR_CELLS = 24;
 
-function Row({
-  label,
+const tokens = (value: number): string => value.toLocaleString("en-US");
+
+function MeasuredValue({
   measured,
   format,
-  width,
+  ui,
 }: {
-  readonly label: string;
   readonly measured: Measured;
   readonly format: (value: number) => string;
-  /** Cells of the label column, so the values line up. */
-  readonly width: number;
+  readonly ui: UsageConfig;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
-  const ui = config.usage;
+  const { theme } = useEnvironment();
   return (
-    <Labelled label={label} width={width}>
-      <span className={`${theme.typography.strong} text-ink`}>
+    <div className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
+      <span className={`shrink-0 ${theme.typography.strong} text-ink`}>
         {measured.value === null ? ui.missing : format(measured.value)}
       </span>
-      <Chip tone={TAG_TONE[measured.certainty]} text={ui[measured.certainty]} />
-      <span className="flex-1 text-subtle">{measured.source}</span>
-    </Labelled>
+      <Badge tone={TAG_TONE[measured.certainty]}>{ui[measured.certainty]}</Badge>
+      <span className="min-w-0 flex-1 truncate text-subtle">{measured.source}</span>
+    </div>
   );
 }
-
-const tokens = (value: number): string => value.toLocaleString("en-US");
 
 /** The share of the window, as sure as the count it divides. */
 function share(context: ContextView): Measured {
@@ -83,16 +92,6 @@ function share(context: ContextView): Measured {
   };
 }
 
-/** A track with the used share filled in the accent. */
-function ShareBar({ ratio }: { readonly ratio: number }): ReactElement {
-  const filled = Math.round(Math.min(1, Math.max(0, ratio)) * BAR_CELLS);
-  return (
-    <div className="flex flex-row bg-raised" style={{ width: `${BAR_CELLS}rem` }}>
-      <div className="bg-accent" style={{ width: `${filled}rem` }} />
-    </div>
-  );
-}
-
 const MISSING: Measured = { value: null, certainty: "unavailable", source: "" };
 
 function Sections({
@@ -101,15 +100,17 @@ function Sections({
 }: {
   readonly load: Extract<UsageLoad, { kind: "loaded" }>;
   readonly ui: UsageConfig;
-}) {
+}): ReactElement {
   const { usage, context } = load;
   const width =
     Math.max(...[ui.input, ui.output, ui.cost, ui.used, ui.window, ui.share].map((l) => l.length)) +
     1;
   const used = context === undefined ? undefined : share(context);
+  const formatCost = (value: number): string => fill(ui.costFormat, { value: value.toFixed(4) });
+
   return (
     <>
-      <Card>
+      <Card compact>
         <SectionHeader title={ui.sessionHeading} />
         {usage.kind === "unsupported" && <span className="text-subtle">{ui.unsupported}</span>}
         {usage.kind === "no-session" && <span className="text-subtle">{ui.noSession}</span>}
@@ -118,45 +119,112 @@ function Sections({
             <span className="text-subtle">
               {fill(ui.requests, { count: usage.totals.requests })}
             </span>
-            <Row width={width} label={ui.input} measured={usage.totals.input} format={tokens} />
-            <Row width={width} label={ui.output} measured={usage.totals.output} format={tokens} />
-            <Row
-              width={width}
-              label={ui.cost}
-              measured={usage.totals.cost}
-              format={(value) => fill(ui.costFormat, { value: value.toFixed(4) })}
+            <KeyValue
+              keyWidth={width}
+              rows={[
+                [
+                  ui.input,
+                  <MeasuredValue key="in" measured={usage.totals.input} format={tokens} ui={ui} />,
+                ],
+                [
+                  ui.output,
+                  <MeasuredValue
+                    key="out"
+                    measured={usage.totals.output}
+                    format={tokens}
+                    ui={ui}
+                  />,
+                ],
+                [
+                  ui.cost,
+                  <MeasuredValue
+                    key="cost"
+                    measured={usage.totals.cost}
+                    format={formatCost}
+                    ui={ui}
+                  />,
+                ],
+              ]}
             />
           </>
         )}
       </Card>
-      <Card>
+      <Card compact>
         <SectionHeader title={ui.contextHeading} />
         {context === undefined || used === undefined ? (
           <span className="text-subtle">{ui.noContext}</span>
         ) : (
           <>
-            <Row
-              width={width}
-              label={ui.used}
-              measured={context.input ?? MISSING}
-              format={tokens}
+            <KeyValue
+              keyWidth={width}
+              rows={[
+                [
+                  ui.used,
+                  <MeasuredValue
+                    key="used"
+                    measured={context.input ?? MISSING}
+                    format={tokens}
+                    ui={ui}
+                  />,
+                ],
+                [
+                  ui.window,
+                  <MeasuredValue
+                    key="window"
+                    measured={context.window ?? MISSING}
+                    format={tokens}
+                    ui={ui}
+                  />,
+                ],
+                [
+                  ui.share,
+                  <MeasuredValue
+                    key="share"
+                    measured={used}
+                    format={(value) => `${Math.round(value * 100)}%`}
+                    ui={ui}
+                  />,
+                ],
+              ]}
             />
-            <Row
-              width={width}
-              label={ui.window}
-              measured={context.window ?? MISSING}
-              format={tokens}
-            />
-            <Row
-              width={width}
-              label={ui.share}
-              measured={used}
-              format={(value) => `${Math.round(value * 100)}%`}
-            />
-            {used.value !== null && <ShareBar ratio={used.value} />}
+            {used.value !== null && (
+              <ProgressBar
+                value={Math.round(used.value * 100)}
+                width={BAR_CELLS}
+                tone="accent"
+                label={ui.share}
+              />
+            )}
           </>
         )}
       </Card>
+      {usage.kind === "measured" && (
+        <Stats
+          columns={3}
+          items={[
+            {
+              label: "Requests",
+              value: String(usage.totals.requests),
+            },
+            {
+              label: "Total tokens",
+              value:
+                usage.totals.input.value !== null || usage.totals.output.value !== null
+                  ? tokens((usage.totals.input.value ?? 0) + (usage.totals.output.value ?? 0))
+                  : ui.missing,
+              tone: TAG_TONE[usage.totals.input.certainty],
+            },
+            {
+              label: "Context fill",
+              value:
+                used !== undefined && used.value !== null
+                  ? `${Math.round(used.value * 100)}%`
+                  : ui.missing,
+              tone: used === undefined ? "muted" : TAG_TONE[used.certainty],
+            },
+          ]}
+        />
+      )}
     </>
   );
 }
@@ -176,11 +244,17 @@ export function UsageView({
   const saved = config.savedResets;
   const metrics = useMetrics();
   const close = (): void => page.set((s) => ({ ...s, open: false }));
+  const load = state.load;
+  const allEmpty =
+    load.kind === "loaded" &&
+    load.usage.kind !== "measured" &&
+    load.context === undefined &&
+    !saved.enabled;
   return (
     <PageShell
       title={ui.title}
       hints={(saved.enabled ? resetHints(saved, mode) : undefined) ?? ui.hints}
-      notice={state.load.kind === "failed" ? state.load.reason : undefined}
+      notice={load.kind === "failed" ? load.reason : undefined}
       close={{ label: ui.close, run: close }}
       onKey={(event) => {
         if (event.modifiers.length > 0) return false;
@@ -199,10 +273,23 @@ export function UsageView({
         return true;
       }}
     >
-      {state.load.kind === "loading" && <span className="px-2 text-subtle">{ui.loading}</span>}
-      {state.load.kind === "loaded" && (
+      {load.kind === "loading" && (
+        <div className={`${px(metrics.page)} py-row-1`}>
+          <Loading label={ui.loading} />
+          <Skeleton rows={3} />
+        </div>
+      )}
+      {load.kind === "failed" && <ErrorState title={ui.title} detail={load.reason} />}
+      {allEmpty && (
+        <EmptyState
+          icon="chart"
+          title={load.usage.kind === "unsupported" ? ui.unsupported : ui.noSession}
+          hint={ui.noContext}
+        />
+      )}
+      {load.kind === "loaded" && !allEmpty && (
         <div className={`flex flex-col ${gapY(1)} ${px(metrics.page)} py-row-1`}>
-          <Sections load={state.load} ui={ui} />
+          <Sections load={load} ui={ui} />
           {saved.enabled && <ResetsSection model={resets} />}
         </div>
       )}

@@ -1,13 +1,25 @@
 import type { ReactElement } from "react";
+import type { JobState } from "../../config/domains/jobs.ts";
 import type { TodoColor } from "../../config/domains/todos.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { JobEntity } from "../../state/entities.ts";
 import { shallowEqualArray } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { IconButton } from "../../ui/button.tsx";
-import { ListRow } from "../../ui/list.tsx";
-import { Card, SectionHeader } from "../../ui/surfaces.tsx";
+import type { Theme } from "../../theme/tokens.ts";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  IconButton,
+  ListRow,
+  Loading,
+  Notice,
+  Output,
+  SectionHeader,
+  StatusDot,
+  type Tone,
+} from "../../ui/index.ts";
 import { useNow } from "../subscription/clock.ts";
 import { formatElapsed } from "../subagents/model.ts";
 import {
@@ -20,7 +32,6 @@ import {
   visibleJobs,
   type Jobs,
 } from "./model.ts";
-import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   ink: "text-ink",
@@ -32,28 +43,95 @@ const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   info: "text-info",
 };
 
+const COLOR_TONE: Readonly<Record<TodoColor, Tone>> = {
+  ink: "neutral",
+  subtle: "muted",
+  accent: "accent",
+  success: "success",
+  warning: "warning",
+  danger: "danger",
+  info: "info",
+};
+
+const ASCII_ONLY = /^[\x20-\x7e]*$/u;
+
+const ASCII_GLYPH_FALLBACK: Readonly<Record<JobState, string>> = {
+  running: "*",
+  done: "+",
+  failed: "x",
+  cancelled: "#",
+  timed_out: "!",
+};
+
+function resolveAsciiText(text: string, ascii: boolean): string {
+  if (!ascii) return text;
+  return text.replaceAll("\u2026", "...").replaceAll("\u2013", "-").replaceAll("\u00b7", "-");
+}
+
+function resolveJobGlyph(
+  state: JobState,
+  configured: string,
+  ascii: boolean,
+  icons: Theme["icons"],
+): string {
+  if (!ascii) return configured;
+  if (configured !== "" && ASCII_ONLY.test(configured)) return configured;
+  const themed: Readonly<Record<JobState, string>> = {
+    running: ASCII_GLYPH_FALLBACK.running,
+    done: icons.success,
+    failed: icons.danger,
+    cancelled: icons.stop,
+    timed_out: icons.warning,
+  };
+  const candidate = themed[state];
+  return candidate !== "" && ASCII_ONLY.test(candidate) ? candidate : ASCII_GLYPH_FALLBACK[state];
+}
+
+function JobStatusGlyph({
+  state,
+  configured,
+  color,
+}: {
+  readonly state: JobState;
+  readonly configured: string;
+  readonly color: TodoColor;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const ascii = config.appearance.ascii;
+  const isCustomAscii = configured !== "" && ASCII_ONLY.test(configured);
+  if ((state === "done" || (ascii && state === "running")) && !isCustomAscii) {
+    return <StatusDot tone={COLOR_TONE[color]} />;
+  }
+  return (
+    <span className={COLOR_CLASS[color]}>
+      {resolveJobGlyph(state, configured, ascii, theme.icons)}
+    </span>
+  );
+}
+
 interface Props {
   readonly client: ClientStore;
   readonly jobs: Jobs;
 }
 
-function Chip({ job }: { job: JobEntity }): ReactElement {
+function JobBadge({ job }: { readonly job: JobEntity }): ReactElement {
   const { config } = useEnvironment();
   const state = stateOf(job);
+  const ascii = config.appearance.ascii;
   return (
-    <Capped
-      fill="bg-raised"
-      radius="rounded-chip"
-      pad="px-chip-x"
-      capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-      className={COLOR_CLASS[config.jobs.colors[state]]}
-    >
-      {chipText(job, config.jobs)}
-    </Capped>
+    <Badge tone={COLOR_TONE[config.jobs.colors[state]]}>
+      {resolveAsciiText(chipText(job, config.jobs, ascii), ascii)}
+    </Badge>
   );
 }
 
-function CancelButton({ job, jobs }: { job: JobEntity; jobs: Jobs }): ReactElement | null {
+function CancelButton({
+  job,
+  jobs,
+}: {
+  readonly job: JobEntity;
+  readonly jobs: Jobs;
+}): ReactElement | null {
   const { config } = useEnvironment();
   if (!isRunning(job)) return null;
   return (
@@ -66,10 +144,11 @@ function CancelButton({ job, jobs }: { job: JobEntity; jobs: Jobs }): ReactEleme
   );
 }
 
-/** The session's background jobs: state, command, running time, exit chip and the newest output; a click opens one. */
+/** The session's background jobs: state, command, running time, exit badge and the newest output; a click opens one. */
 export function JobTray({ client, jobs }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const settings = config.jobs;
+  const ascii = config.appearance.ascii;
   const all = useStore(client, selectJobs, shallowEqualArray);
   const now = useNow(all.some(isRunning), settings.tickMs);
   const failure = useStore(jobs.ui, (state) => state.failure);
@@ -78,10 +157,11 @@ export function JobTray({ client, jobs }: Props): ReactElement | null {
   const rows = shown.slice(0, settings.maxRows);
   const hidden = shown.length - rows.length;
   const { gap } = theme.spacing[config.density];
+  const sep = ascii ? " - " : " \u00b7 ";
   return (
     <div className={`flex flex-col px-2 ${gap} ${theme.typography.chrome}`}>
       <SectionHeader title={settings.title} />
-      {failure !== undefined && <span className="text-danger">{failure}</span>}
+      {failure !== undefined && <Notice tone="danger">{failure}</Notice>}
       {rows.map((job) => {
         const state = stateOf(job);
         const preview = settings.showTail ? lastLines(job.tail, settings.tailLines) : [];
@@ -93,14 +173,19 @@ export function JobTray({ client, jobs }: Props): ReactElement | null {
                 <ListRow
                   title={job.label}
                   leading={
-                    <span className={COLOR_CLASS[settings.colors[state]]}>
-                      {settings.glyphs[state]}
-                    </span>
+                    <JobStatusGlyph
+                      state={state}
+                      configured={settings.glyphs[state]}
+                      color={settings.colors[state]}
+                    />
                   }
                   dense
-                  subtitle={[chipText(job, settings), settings.showElapsed ? elapsed : ""]
+                  subtitle={[
+                    resolveAsciiText(chipText(job, settings, ascii), ascii),
+                    settings.showElapsed ? elapsed : "",
+                  ]
                     .filter((part) => part !== "")
-                    .join(" \u00b7 ")}
+                    .join(sep)}
                   onPress={() => void jobs.open(job.id)}
                 />
               </div>
@@ -126,6 +211,7 @@ export function JobTray({ client, jobs }: Props): ReactElement | null {
 export function JobViewer({ client, jobs }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const settings = config.jobs;
+  const ascii = config.appearance.ascii;
   const ui = useStore(jobs.ui, (state) => state);
   const job = useStore(client, (state) => selectJobs(state).find((entry) => entry.id === ui.open));
   const now = useNow(job !== undefined && isRunning(job), settings.tickMs);
@@ -138,11 +224,15 @@ export function JobViewer({ client, jobs }: Props): ReactElement | null {
   return (
     <Card className={`${gap} ${theme.typography.chrome}`}>
       <div className={`flex flex-row items-center ${gap}`}>
-        <span className={COLOR_CLASS[settings.colors[state]]}>{settings.glyphs[state]}</span>
+        <JobStatusGlyph
+          state={state}
+          configured={settings.glyphs[state]}
+          color={settings.colors[state]}
+        />
         <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
           {settings.viewTitle}
         </span>
-        <Chip job={job} />
+        <JobBadge job={job} />
         {settings.showElapsed && (
           <span className="text-subtle">{formatElapsed(elapsedOf(job, now))}</span>
         )}
@@ -155,23 +245,30 @@ export function JobViewer({ client, jobs }: Props): ReactElement | null {
         />
       </div>
       <span className={`truncate text-subtle ${theme.typography.mono}`}>{job.label}</span>
-      {ui.failure !== undefined && <span className="text-danger">{ui.failure}</span>}
+      {ui.failure !== undefined && <Notice tone="danger">{ui.failure}</Notice>}
       {ui.output.status === "failed" && (
-        <span className="text-danger">{`${settings.loadFailed}: ${ui.output.reason ?? ""}`}</span>
+        <Notice tone="danger">{`${settings.loadFailed}: ${ui.output.reason ?? ""}`}</Notice>
       )}
-      <div className="flex flex-col">
-        {earlier && (
-          <span className={`text-subtle ${theme.typography.mono}`}>{settings.earlierNote}</span>
-        )}
-        {shown.length === 0 && ui.output.status !== "loading" && (
-          <span className="text-subtle">{settings.emptyOutput}</span>
-        )}
-        {shown.map((line, index) => (
-          <span key={`${index}-${line}`} className={`text-ink ${theme.typography.mono}`}>
-            {line === "" ? " " : line}
-          </span>
-        ))}
-      </div>
+      {shown.length === 0 && ui.output.status === "loading" ? (
+        <Loading label={ascii ? "Loading output..." : "Loading output\u2026"} />
+      ) : shown.length === 0 && ui.output.status !== "failed" ? (
+        <EmptyState icon="jobs" title={settings.emptyOutput} />
+      ) : (
+        <Output bare>
+          <div className="flex flex-col">
+            {earlier && (
+              <span className={`text-subtle ${theme.typography.mono}`}>
+                {resolveAsciiText(settings.earlierNote, ascii)}
+              </span>
+            )}
+            {shown.map((line, index) => (
+              <span key={`${index}-${line}`} className={`text-ink ${theme.typography.mono}`}>
+                {line === "" ? " " : line}
+              </span>
+            ))}
+          </div>
+        </Output>
+      )}
     </Card>
   );
 }

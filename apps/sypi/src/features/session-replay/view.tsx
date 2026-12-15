@@ -1,15 +1,13 @@
 import { useCallback, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
-import { useStore } from "../../state/store.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { useStore } from "../../state/store.ts";
+import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button, EmptyState, px, useMetrics } from "../../ui/index.ts";
 import { matchesChord } from "../composer/model.ts";
 import { formatElapsed } from "../intent/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
-import { Button } from "../../ui/button.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
-import { px } from "../../ui/space.ts";
-import { EmptyState } from "../ui.tsx";
 import { Detail } from "./detail.tsx";
 import { EventList } from "./list.tsx";
 import { countsOf, EVENT_KINDS, statsOf } from "./model.ts";
@@ -17,7 +15,6 @@ import { kindChords, kindName } from "./present.ts";
 import { Scrubber } from "./scrubber.tsx";
 import type { Replay } from "./state.ts";
 import { StatsPanel } from "./stats-panel.tsx";
-import { fill } from "../../text/template.ts";
 
 /** Rows the page keeps for everything but the list: header, shell, summary, scrubber, filters, hints. */
 const CHROME_ROWS = 9;
@@ -40,6 +37,7 @@ export function ReplayView({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const t = config.replay;
+  const ascii = config.appearance.ascii;
   const { columns, rows } = useRenderContext().viewport;
   const state = useStore(replay.state, (s) => s);
   // One function for every render, so the rows and scrubber cells that take it can stay as drawn.
@@ -81,13 +79,17 @@ export function ReplayView({
     return hit !== undefined;
   };
 
-  const summary = fill(t.summary, {
+  const summaryRaw = fill(t.summary, {
     events: stats.events,
     turns: stats.turns,
     tools: stats.toolCalls,
     files: stats.files.length,
     time: formatElapsed(stats.totalMs, config.intent),
   });
+  const summary = ascii ? summaryRaw.replaceAll("\u00b7", "-") : summaryRaw;
+  const hints = ascii
+    ? t.hints.replaceAll("\u2190", "Left").replaceAll("\u2192", "Right")
+    : t.hints;
   const detail =
     state.stats || selected === undefined ? (
       <StatsPanel stats={stats} />
@@ -102,13 +104,13 @@ export function ReplayView({
   return (
     <PageShell
       title={t.title}
-      hints={t.hints}
+      hints={hints}
       onKey={onKey}
       close={{ label: t.close, run: () => replay.close() }}
     >
       {all.length === 0 ? (
         <div className={px(pad)}>
-          <EmptyState title={t.title} text={t.empty} />
+          <EmptyState icon="history" title={t.title} hint={t.empty} />
         </div>
       ) : (
         <>
@@ -123,6 +125,7 @@ export function ReplayView({
                 size="compact"
                 iconOnly={false}
                 tabStop={false}
+                refocus
                 onPress={() => replay.toggleKind(kind)}
               />
             ))}
@@ -133,12 +136,13 @@ export function ReplayView({
               size="compact"
               iconOnly={false}
               tabStop={false}
+              refocus
               onPress={() => replay.toggleStats()}
             />
           </div>
           {visible.list.length === 0 ? (
             <div className={px(pad)}>
-              <EmptyState title={t.title} text={t.noMatch} />
+              <EmptyState icon="search" title={t.title} hint={t.noMatch} />
             </div>
           ) : (
             <div className={`flex ${side ? "flex-row" : "flex-col"} flex-1 min-h-0 ${gap}`}>

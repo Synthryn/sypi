@@ -1,27 +1,32 @@
-import { memo, useCallback, useEffect, useRef, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
-import type { LibrarySession } from "../../runtime/control.ts";
-import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { useStore } from "../../state/store.ts";
+import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import {
+  Chip,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Loading,
+  Notice,
+  Segmented,
+  Skeleton,
+  fieldEdit,
+  gap,
+  px,
+  useMetrics,
+} from "../../ui/index.ts";
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
-import { IconButton } from "../../ui/button.tsx";
 import { DeleteConfirm, SelectionButtons } from "./delete-view.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
-import { ListRow } from "../../ui/list.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
-import { Icon } from "../../ui/icon.tsx";
-import { SessionPreviewPane } from "./preview-view.tsx";
-import { gapY, px } from "../../ui/space.ts";
-import { linkLine } from "../fork/model.ts";
 import { windowOf } from "./order.ts";
+import { SessionPreviewPane } from "./preview-view.tsx";
+import { LibraryRow } from "./row-view.tsx";
 import { SavedList, previewRows } from "./saved-view.tsx";
-import type { Library } from "./types.ts";
-import { fill } from "../../text/template.ts";
-import { fieldEdit } from "../../ui/field-keys.ts";
 import { Summary } from "./summary.tsx";
+import type { Library, LibraryView as LibraryViewFilter } from "./types.ts";
 
 interface KeyEvent {
   readonly key: string;
@@ -29,71 +34,6 @@ interface KeyEvent {
   preventDefault(): void;
   stopPropagation(): void;
 }
-
-/** Cells of a session id the row shows: enough to tell sessions apart, short enough to leave the title room. */
-const ID_CELLS = 8;
-
-/** Memoized: a step of the selection redraws the two rows it touches, not the whole window. */
-const Row = memo(function Row({
-  position,
-  library,
-  session,
-  selected,
-  marked,
-  link,
-  depth,
-  refocus,
-  roomy,
-}: {
-  readonly library: Library;
-  readonly session: LibrarySession;
-  readonly selected: boolean;
-  /** Set while sessions are marked: whether this one is. */
-  readonly marked: boolean | undefined;
-  /** The row's place in the list: the stable part of its test id (titles repeat, session ids differ per home). */
-  readonly position: number;
-  /** Where the session was forked from, when forks are nested. */
-  readonly link: SessionForkLink | undefined;
-  /** How many listed ancestors the session has. */
-  readonly depth: number;
-  /** Gives the page's key field the focus back after a tap. */
-  readonly refocus: () => void;
-  /** The row is tall enough to carry where a fork came from under its title. */
-  readonly roomy: boolean;
-}): ReactElement {
-  const { config, theme } = useEnvironment();
-  const ui = config.library;
-  const marks = [
-    session.pinned ? ui.pinned : "",
-    session.archived ? ui.archived : "",
-    session.profileDeleted ? ui.profileDeletedMark : "",
-  ].filter((mark) => mark !== "");
-  const indent = config.fork.treeIndent.repeat(Math.max(0, depth - 1));
-  const forked = link === undefined ? "" : linkLine(link, config);
-  return (
-    <ListRow
-      testId={`library-row-${position}`}
-      selected={selected}
-      icon="session"
-      title={`${marked === undefined ? "" : `${marked ? ui.marked : ui.unmarked} `}${indent}${depth > 0 ? config.fork.treeBranch : ""}${session.title ?? ui.untitled}`}
-      {...(forked !== "" && roomy ? { subtitle: forked } : {})}
-      accessory={
-        <div className="flex flex-row items-center gap-1">
-          {marks.map((mark) => (
-            <Chip key={mark} tone="warning" text={mark} />
-          ))}
-          <span className={`truncate ${theme.typography.footnote}`}>
-            {forked !== "" && !roomy ? forked : session.id.slice(0, ID_CELLS)}
-          </span>
-        </div>
-      }
-      onPress={() => {
-        library.select(session.id);
-        refocus();
-      }}
-    />
-  );
-});
 
 /** The full-screen session library: search, pin, archive, rename, sort and open. */
 export function LibraryView({
@@ -121,18 +61,12 @@ export function LibraryView({
         ? fill(ui.hintsMarked, { count: state.marked.size })
         : ui.hints);
   // What is left of the screen for the list: the shell keeps its header and status line, the page
-  // its title row, the search field, the summary and one footer line.
+  // its title row, the search field, the view/scope toolbar, the summary and one footer line.
   const titleRows = metrics.buttonRows;
   const rowHeight = metrics.buttonRows;
+  const toolbarRows = saved === undefined ? metrics.buttonRows : 0;
   const rows =
-    screenRows -
-    metrics.headerRows -
-    1 -
-    titleRows -
-    metrics.buttonRows -
-    2 -
-    1 -
-    (deleting === undefined ? 0 : metrics.buttonRows + 1);
+    screenRows - metrics.headerRows - 1 - titleRows - metrics.buttonRows - toolbarRows - 2 - 1;
   // Beside the list on a wide screen, below it (half the rows) on a narrow one; the key toggles.
   const wide = columns >= ui.previewWidth;
   const previewShown =
@@ -258,23 +192,11 @@ export function LibraryView({
     order: state.order === "recent" ? ui.recent : ui.byTitle,
     scope: state.scope === "profile" ? ui.scopeProfile : ui.scopeAll,
   };
-  const fresh =
-    !state.filtering &&
-    state.status !== "loading" &&
-    state.status !== "unavailable" &&
-    state.query.trim() === "" &&
-    total === 0;
-  const empty = state.filtering
-    ? ui.filtering
-    : state.status === "loading"
-      ? ui.loading
-      : state.status === "unavailable"
-        ? ui.unavailable
-        : fresh
-          ? ui.noSessions
-          : ui.noMatches;
-
+  const isLoading = state.filtering || state.status === "loading";
+  const isUnavailable = !state.filtering && state.status === "unavailable";
+  const fresh = !isLoading && !isUnavailable && state.query.trim() === "" && total === 0;
   const pad = px(metrics.page);
+
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
       <div className={`flex flex-row items-center gap-2 ${pad}`}>
@@ -336,6 +258,31 @@ export function LibraryView({
         />
       </div>
       {saved === undefined && (
+        <div className={`flex flex-row flex-wrap items-center ${gap(1)} ${pad}`}>
+          <Segmented
+            testId="library-view"
+            label="View"
+            value={state.view}
+            segments={[
+              { id: "active", label: ui.active },
+              { id: "archived", label: ui.archivedView },
+              { id: "all", label: ui.all },
+            ]}
+            onChange={(id) => {
+              library.setView(id as LibraryViewFilter);
+              refocus();
+            }}
+          />
+          <Chip
+            text={summary.scope}
+            onPress={() => {
+              library.toggleScope();
+              refocus();
+            }}
+          />
+        </div>
+      )}
+      {saved === undefined && (
         <Summary
           template={ui.summary}
           values={summary}
@@ -346,19 +293,28 @@ export function LibraryView({
       {saved === undefined ? (
         <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${pad}`}>
           <div className="flex flex-col flex-1 min-w-0 min-h-0">
-            {shown.length === 0 && (
-              <div className={`flex flex-col items-center ${gapY(1)} py-row-1`}>
-                <Icon name="session" className={`text-accent ${theme.typography.headline}`} />
-                {fresh && (
-                  <span className={`text-ink text-center ${theme.typography.strong}`}>
-                    {ui.noSessionsTitle}
-                  </span>
-                )}
-                <span className="text-subtle text-center break-words">{empty}</span>
+            {shown.length === 0 && isLoading && (
+              <div className="flex flex-col px-2">
+                <Loading label={state.filtering ? ui.filtering : ui.loading} />
+                <Skeleton rows={3} />
               </div>
             )}
+            {shown.length === 0 && isUnavailable && (
+              <ErrorState title={ui.unavailable} onRetry={() => void library.open()} />
+            )}
+            {shown.length === 0 && !isLoading && !isUnavailable && fresh && (
+              <EmptyState
+                icon="session"
+                iconTone="accent"
+                title={ui.noSessionsTitle}
+                hint={ui.noSessions}
+              />
+            )}
+            {shown.length === 0 && !isLoading && !isUnavailable && !fresh && (
+              <EmptyState icon="search" title={ui.noMatches} />
+            )}
             {shown.map((session, offset) => (
-              <Row
+              <LibraryRow
                 position={first + offset}
                 key={session.id}
                 library={library}
@@ -385,14 +341,13 @@ export function LibraryView({
         <SavedList view={saved} fit={fit} />
       )}
       <div className={`flex flex-col ${pad}`}>
-        {deleting !== undefined ? (
-          <DeleteConfirm {...{ library, state, ui, refocus }} />
-        ) : notice === undefined ? (
+        {notice === undefined ? (
           <HintLine hints={footer} align="text-left" onNarrow />
         ) : (
-          <span className="text-danger">{footer}</span>
+          <Notice tone="danger">{footer}</Notice>
         )}
       </div>
+      {deleting !== undefined && <DeleteConfirm {...{ library, state, ui, refocus }} />}
     </div>
   );
 }

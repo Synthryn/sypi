@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import type { LibrarySession } from "../../runtime/control.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { gapY, px } from "../../ui/space.ts";
+import { EmptyState, Loading, gapY, px } from "../../ui/index.ts";
 import { deriveTitle } from "./auto-title.ts";
 import type { SessionPreview } from "./preview.ts";
 
@@ -26,9 +26,9 @@ export function SessionPreviewPane({
         </span>
       )}
       {session !== undefined && (preview === undefined || preview.status === "loading") && (
-        <span className="text-subtle">{ui.previewLoading}</span>
+        <Loading label={ui.previewLoading} />
       )}
-      {preview?.status === "none" && <span className="text-subtle">{ui.previewEmpty}</span>}
+      {preview?.status === "none" && <EmptyState icon="session" title={ui.previewEmpty} />}
       {preview?.status === "ready" &&
         preview.messages.map((message, at) => (
           <div key={at} className="flex flex-col">

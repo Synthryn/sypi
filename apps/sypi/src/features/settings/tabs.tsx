@@ -1,17 +1,111 @@
-import { useContext, useEffect, useRef, type ReactElement } from "react";
-import { type DirectHandle } from "sytui";
+import { useContext, useRef, type ReactElement } from "react";
+import type { DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button } from "../../ui/button.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
-import { Refocus } from "../../ui/page-focus.ts";
-import { Capped } from "../../ui/rounded.tsx";
-import { gap as gapOf, px } from "../../ui/space.ts";
+import {
+  Badge,
+  Button,
+  Divider,
+  ListHeading,
+  ListItem,
+  Notice,
+  Refocus,
+  gap as gapOf,
+  px,
+  useMetrics,
+  useRevealOnSelect,
+} from "../../ui/index.ts";
+import { categorizeTabs, slug } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
 
-/** Fourteen tabs would take five rows on a phone: one row steps through them instead. */
-export function TabStepper({ page }: { readonly page: SettingsPage }): ReactElement {
-  const { theme } = useEnvironment();
+/** Top screen chrome bar: Settings title left, Revert + Save (N) when dirty + Close [esc] right. */
+export function TopBar({
+  page,
+  narrow,
+  browsingSections,
+  onBack,
+}: {
+  readonly page: SettingsPage;
+  readonly narrow: boolean;
+  readonly browsingSections: boolean;
+  readonly onBack: () => void;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const { page: padding } = useMetrics();
+  const ui = config.settingsUi;
+  const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
+  const refocus = useContext(Refocus);
+  return (
+    <div data-testid="settings-topbar" className="flex flex-col shrink-0 bg-surface">
+      <div className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}>
+        {narrow && browsingSections && (
+          <Button
+            testId="settings-back"
+            size="compact"
+            variant="quiet"
+            tabStop={false}
+            label={"\u2190 Back"}
+            onPress={() => {
+              onBack();
+              refocus();
+            }}
+          />
+        )}
+        <span
+          className={`flex-1 min-w-0 truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
+        >
+          {ui.title}
+        </span>
+        <div className={`flex flex-row items-center shrink-0 ${gapOf(1)}`}>
+          {dirtyCount > 0 && (
+            <Button
+              testId="settings-revert"
+              size="compact"
+              variant="quiet"
+              tabStop={false}
+              label={ui.revert}
+              onPress={() => {
+                page.revert();
+                refocus();
+              }}
+            />
+          )}
+          {dirtyCount > 0 && (
+            <Button
+              testId="settings-save"
+              size="compact"
+              variant="primary"
+              tabStop={false}
+              label={`${ui.save} (${dirtyCount})`}
+              onPress={() => {
+                page.save();
+                refocus();
+              }}
+            />
+          )}
+          <Button
+            testId="settings-close"
+            size="compact"
+            variant="secondary"
+            tabStop={false}
+            label={narrow ? ui.close : `${ui.close} [esc]`}
+            onPress={() => page.close()}
+          />
+        </div>
+      </div>
+      <Divider />
+    </div>
+  );
+}
+
+/** Narrow-viewport section stepper: steps through tabs on one row or opens the categorized list. */
+export function TabStepper({
+  page,
+  onBrowseSections,
+}: {
+  readonly page: SettingsPage;
+  readonly onBrowseSections: () => void;
+}): ReactElement {
   const { page: padding } = useMetrics();
   const tab = useStore(page.state, (s) => s.tab);
   const at = page.tabs.indexOf(tab);
@@ -32,11 +126,14 @@ export function TabStepper({ page }: { readonly page: SettingsPage }): ReactElem
         label={"\u2039"}
         onPress={() => step(-1)}
       />
-      <span
-        className={`flex-1 text-center ${theme.typography.body} ${theme.typography.strong} text-ink`}
-      >
-        {`${tab}  ${at + 1}/${page.tabs.length}`}
-      </span>
+      <Button
+        testId="settings-tab-browse"
+        variant="quiet"
+        tabStop={false}
+        className="flex-1"
+        label={`${tab}  ${at + 1}/${page.tabs.length}`}
+        onPress={onBrowseSections}
+      />
       <Button
         testId="settings-tab-next"
         variant="quiet"
@@ -48,45 +145,108 @@ export function TabStepper({ page }: { readonly page: SettingsPage }): ReactElem
   );
 }
 
-/** The tabs as a list down the left of a wide window; the open tab is filled. */
-export function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement {
+/** Categorized sidebar of all Settings tabs with filled-row highlight and optional search hit counts. */
+export function Sidebar({
+  page,
+  counts,
+  fullWidth = false,
+  onPicked,
+}: {
+  readonly page: SettingsPage;
+  readonly counts?: Readonly<Record<string, number>>;
+  readonly fullWidth?: boolean;
+  readonly onPicked?: () => void;
+}): ReactElement {
   const tab = useStore(page.state, (s) => s.tab);
   const refocus = useContext(Refocus);
-  // A short window lists fewer tabs than there are: the open one (a row each) must stay on screen.
   const list = useRef<DirectHandle>(null);
-  const at = page.tabs.indexOf(tab);
-  useEffect(() => {
-    const room = list.current?.getRect()?.height;
-    const top = list.current?.getScroll()?.offset.row;
-    if (room === undefined || top === undefined) return;
-    if (at < top) list.current?.scrollTo(at);
-    else if (at >= top + room) list.current?.scrollTo(at - room + 1);
-  }, [at]);
+  const activeRef = useRef<DirectHandle>(null);
+  useRevealOnSelect(list, activeRef, tab);
+  const groups = categorizeTabs(page.tabs);
   return (
-    <div ref={list} className="flex flex-col shrink-0 overflow-y-auto" style={{ width: "22ch" }}>
-      {page.tabs.map((name) => (
-        <Capped
-          key={name}
-          data-testid={`settings-tab-${name.toLowerCase()}`}
-          fill={name === tab ? "bg-selected" : ""}
-          radius="rounded-row"
-          pad="px-4"
-          capPad="px-2"
-          className={`flex flex-row items-center truncate ${name === tab ? "text-ink font-semibold" : "text-subtle"}`}
-          onClick={() => {
-            page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab));
-            refocus();
-          }}
-        >
-          {name}
-        </Capped>
+    <div
+      ref={list}
+      data-testid="settings-sidebar"
+      className={`flex flex-col min-h-0 overflow-y-auto ${
+        fullWidth ? "flex-1 min-w-0" : "shrink-0 bg-surface"
+      }`}
+      {...(fullWidth ? {} : { style: { width: "22ch" } })}
+    >
+      {groups.map((group, index) => (
+        <div key={group.category} className="flex flex-col">
+          <ListHeading className={index === 0 ? "pt-0" : ""}>{group.category}</ListHeading>
+          {group.tabs.map((name) => {
+            const hits = counts?.[name];
+            const selected = name === tab;
+            return (
+              <div key={name} ref={selected ? activeRef : undefined} className="flex flex-col">
+                <ListItem
+                  testId={`settings-tab-${slug(name)}`}
+                  title={name}
+                  selected={selected}
+                  inset
+                  end={
+                    hits !== undefined && hits > 0 ? (
+                      <Badge tone="muted" testId={`settings-tab-count-${slug(name)}`}>
+                        {hits}
+                      </Badge>
+                    ) : undefined
+                  }
+                  onPress={() => {
+                    page.selectTab(name);
+                    onPicked?.();
+                    refocus();
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
       ))}
     </div>
   );
 }
 
-/** Reset, Revert and Save; each gives the keyboard back to the page's field once pressed. */
-export function PageActions({
+/** Clear discard confirmation shown on first Esc/Close when unsaved changes exist. */
+export function DiscardNotice({ page }: { readonly page: SettingsPage }): ReactElement {
+  const { config } = useEnvironment();
+  const ui = config.settingsUi;
+  const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
+  const refocus = useContext(Refocus);
+  return (
+    <Notice tone="warning" testId="settings-discard-notice">
+      <div className="flex flex-col">
+        <span className="break-words text-ink">{`(${dirtyCount}) ${ui.discard}`}</span>
+        <div className={`flex flex-row items-center justify-end ${gapOf(1)}`}>
+          <Button
+            testId="settings-discard-keep"
+            size="compact"
+            variant="secondary"
+            tabStop={false}
+            label="Keep editing"
+            onPress={() => {
+              page.cancelDiscard();
+              refocus();
+            }}
+          />
+          <Button
+            testId="settings-discard-confirm"
+            size="compact"
+            variant="destructive"
+            tabStop={false}
+            label="Discard"
+            onPress={() => {
+              page.close();
+            }}
+          />
+        </div>
+      </div>
+    </Notice>
+  );
+}
+
+/** Footer Reset button for the selected setting; gives focus back to the page field once pressed. */
+export function ResetAction({
   page,
   size,
   className,
@@ -98,30 +258,19 @@ export function PageActions({
   const { config } = useEnvironment();
   const ui = config.settingsUi;
   const refocus = useContext(Refocus);
-  // Re-read on every page change: a button with nothing to undo is disabled, never a press that does nothing.
   useStore(page.state, (s) => s);
-  const buttons = [
-    ["quiet", ui.reset, "reset", () => page.resetSelected(), !page.canReset()],
-    ["secondary", ui.revert, "revert", () => page.revert(), !page.canRevert()],
-    ["primary", ui.save, "save", () => page.save(), false],
-  ] as const;
   return (
-    <>
-      {buttons.map(([variant, label, id, run, disabled]) => (
-        <Button
-          key={label}
-          testId={`settings-${id}`}
-          size={size}
-          variant={variant}
-          className={className}
-          label={label}
-          disabled={disabled}
-          onPress={() => {
-            run();
-            refocus();
-          }}
-        />
-      ))}
-    </>
+    <Button
+      testId="settings-reset"
+      size={size}
+      variant="quiet"
+      className={className}
+      label={ui.reset}
+      disabled={!page.canReset()}
+      onPress={() => {
+        page.resetSelected();
+        refocus();
+      }}
+    />
   );
 }

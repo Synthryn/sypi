@@ -49,9 +49,12 @@ export interface SettingsPage {
   open(id?: string): void;
   /** Close; with staged changes the first call only warns. Returns whether it closed. */
   close(): boolean;
+  /** Dismiss the unsaved-changes discard warning and continue editing. */
+  cancelDiscard(): void;
   setQuery(query: string): void;
   move(delta: number): void;
   nextTab(delta: number): void;
+  selectTab(tab: string): void;
   select(id: string): void;
   /** Show an editor panel (see `panels/`) in place of the list; `undefined` returns to the list. */
   openPanel(id: string | undefined): void;
@@ -207,6 +210,7 @@ export function createSettingsPage(
       }
       patch({
         open: false,
+        query: "",
         panel: undefined,
         pending: {},
         editing: undefined,
@@ -216,6 +220,7 @@ export function createSettingsPage(
       });
       return true;
     },
+    cancelDiscard: () => patch({ confirmDiscard: false }),
     setQuery: (query) =>
       state.set((s) => settle({ ...s, query, editing: undefined, capturing: false })),
     move(delta) {
@@ -228,6 +233,10 @@ export function createSettingsPage(
     nextTab(delta) {
       const at = tabs.indexOf(state.get().tab);
       const tab = tabs[(at + delta + tabs.length) % tabs.length] ?? state.get().tab;
+      state.set((s) => settle({ ...s, tab, query: "", editing: undefined, capturing: false }));
+    },
+    selectTab(tab) {
+      if (!tabs.includes(tab)) return;
       state.set((s) => settle({ ...s, tab, query: "", editing: undefined, capturing: false }));
     },
     openPanel: (panel) => patch({ panel, editing: undefined, capturing: false, query: "" }),

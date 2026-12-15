@@ -1,15 +1,29 @@
-import type { ReactElement } from "react";
+import { useContext, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
-import { PRESSED, PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 import type { ReceiptsConfig } from "../../config/domains/receipts.ts";
 import type { SavedRequest } from "../../runtime/saved-requests.ts";
 import { useStore } from "../../state/store.ts";
+import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  ErrorState,
+  List,
+  ListItem,
+  Loading,
+  Notice,
+  Refocus,
+  Skeleton,
+  gapY,
+  px,
+  type Tone,
+} from "../../ui/index.ts";
 import { matchesChord } from "../composer/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
 import type { SavedRequests, SavedState } from "./saved-model.ts";
 import { allowanceLine, callLines } from "./saved-text.ts";
-import { fill } from "../../text/template.ts";
 
 /** Rows around the list: the title row, scope note, status and hints. */
 const CHROME_ROWS = 5;
@@ -22,8 +36,28 @@ const stateText = (ui: ReceiptsConfig, state: SavedRequest["state"]): string =>
     terminal: ui.stateTerminal,
   })[state];
 
-function List({ page, state }: { readonly page: SavedRequests; readonly state: SavedState }) {
-  const { config, theme } = useEnvironment();
+const stateTone = (state: SavedRequest["state"]): Tone =>
+  (
+    ({
+      pending: "warning",
+      "outcome-unknown": "danger",
+      completed: "success",
+      terminal: "muted",
+    }) as const
+  )[state];
+
+const asciiLine = (text: string, ascii: boolean): string =>
+  ascii ? text.replaceAll("\u00b7", "-") : text;
+
+function RequestList({
+  page,
+  state,
+}: {
+  readonly page: SavedRequests;
+  readonly state: SavedState;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const refocus = useContext(Refocus);
   const ui = config.receipts;
   const { rows } = useRenderContext().viewport;
   const fit = Math.max(1, rows - CHROME_ROWS);
@@ -31,120 +65,165 @@ function List({ page, state }: { readonly page: SavedRequests; readonly state: S
     Math.max(0, state.selected - fit + 1),
     Math.max(0, state.requests.length - fit),
   );
-  const note =
-    state.list === "idle"
-      ? ui.idle
-      : state.list === "loading"
-        ? ui.loading
-        : state.list === "unsupported"
-          ? ui.unsupported
-          : state.list === "failed"
-            ? ui.unavailable
-            : state.requests.length === 0
-              ? ui.noRequests
-              : undefined;
+
+  if (state.list === "loading" && state.requests.length === 0) {
+    return (
+      <div className={px(2)}>
+        <Loading label={ui.loading} />
+        <Skeleton rows={3} />
+      </div>
+    );
+  }
+  if (state.list === "unsupported" || state.list === "failed") {
+    return (
+      <ErrorState
+        title={state.list === "unsupported" ? ui.unsupported : ui.unavailable}
+        {...(state.list === "failed"
+          ? {
+              onRetry: () => {
+                void page.refresh();
+                refocus();
+              },
+            }
+          : {})}
+      />
+    );
+  }
+  if (state.list === "idle") {
+    return (
+      <EmptyState
+        icon="clock"
+        title={ui.idle}
+        actionLabel="Refresh"
+        onAction={() => {
+          void page.refresh();
+          refocus();
+        }}
+      />
+    );
+  }
+  if (state.requests.length === 0) {
+    return <EmptyState icon="clock" title={ui.noRequests} />;
+  }
+
   return (
-    <>
-      {note !== undefined && <span className="px-2 text-subtle">{note}</span>}
-      {state.requests.slice(first, first + fit).map((request, at) => {
-        const index = first + at;
-        const selected = index === state.selected;
-        return (
-          <div
-            key={request.submissionId}
-            data-testid={`usage-request-${request.submissionId}`}
-            className={`flex flex-row gap-2 px-2 ${selected ? `bg-raised ${PRESSED_ON_CARD}` : PRESSED}`}
-            onClick={() => {
-              page.select(index - state.selected);
-              void page.openReceipt();
-            }}
-          >
-            <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-            <span
-              className={`flex-1 min-w-0 truncate ${selected ? `${theme.typography.strong} text-accent` : "text-ink"}`}
-            >
-              {fill(ui.requestLine, {
+    <div className="flex flex-col flex-1 min-h-0">
+      <List label={ui.title}>
+        {state.requests.slice(first, first + fit).map((request, at) => {
+          const index = first + at;
+          const selected = index === state.selected;
+          return (
+            <ListItem
+              key={request.submissionId}
+              testId={`usage-request-${request.submissionId}`}
+              selected={selected}
+              title={fill(ui.requestLine, {
                 n: index + 1,
                 id: request.submissionId,
                 state: stateText(ui, request.state),
               })}
-            </span>
-          </div>
-        );
-      })}
+              end={<Badge tone={stateTone(request.state)}>{stateText(ui, request.state)}</Badge>}
+              onPress={() => {
+                page.select(index - state.selected);
+                void page.openReceipt();
+                refocus();
+              }}
+            />
+          );
+        })}
+      </List>
       {state.cursor !== undefined && (
         <span className="px-2 text-subtle">{fill(ui.more, { count: state.requests.length })}</span>
       )}
-    </>
+    </div>
   );
 }
 
-function Receipt({ state, now }: { readonly state: SavedState; readonly now: number }) {
+function Receipt({
+  page,
+  state,
+  now,
+}: {
+  readonly page: SavedRequests;
+  readonly state: SavedState;
+  readonly now: number;
+}): ReactElement {
   const { config } = useEnvironment();
+  const refocus = useContext(Refocus);
   const ui = config.receipts;
+  const ascii = config.appearance.ascii;
   const receipt = state.receiptData;
   const id = state.requests[state.selected]?.submissionId ?? "";
+  const errorText =
+    state.receipt === "mismatch"
+      ? ui.mismatch
+      : state.receipt === "failed"
+        ? ui.receiptFailed
+        : undefined;
   return (
-    <>
-      <span className="px-2 text-accent truncate">{fill(ui.receiptHeading, { id })}</span>
-      <span className="px-2 text-subtle">{ui.scope}</span>
-      {state.receipt === "loading" && <span className="px-2 text-subtle">{ui.receiptReading}</span>}
-      {state.receipt === "failed" && <span className="px-2 text-warning">{ui.receiptFailed}</span>}
-      {state.receipt === "mismatch" && <span className="px-2 text-warning">{ui.mismatch}</span>}
+    <div className={`flex flex-col ${gapY(1)} ${px(2)}`}>
+      <span className="text-accent truncate">{fill(ui.receiptHeading, { id })}</span>
+      <span className="text-subtle">{ui.scope}</span>
+      {state.receipt === "loading" && <Loading label={ui.receiptReading} />}
+      {errorText !== undefined && receipt === undefined && (
+        <ErrorState
+          title={errorText}
+          onRetry={() => {
+            void page.readReceipt();
+            refocus();
+          }}
+        />
+      )}
+      {errorText !== undefined && receipt !== undefined && (
+        <Notice tone="warning">{errorText}</Notice>
+      )}
       {receipt !== undefined && (
-        <>
-          <span className="px-2 text-subtle">
-            {fill(ui.receiptStatus, { status: receipt.status })}
-          </span>
+        <Card compact className={gapY(0)}>
+          <span className="text-subtle">{fill(ui.receiptStatus, { status: receipt.status })}</span>
           {callLines(ui, receipt, state.call).map((line, at) => (
-            <span key={`${at}:${line}`} className="px-2 text-ink break-words">
-              {line}
+            <span key={`${at}:${line}`} className="text-ink break-words">
+              {asciiLine(line, ascii)}
             </span>
           ))}
-        </>
+        </Card>
       )}
       {state.allowance !== undefined && (
-        <span className="px-2 text-subtle break-words">
-          {allowanceLine(ui, state.allowance, state.allowanceFailed, now)}
+        <span className="text-subtle break-words">
+          {asciiLine(allowanceLine(ui, state.allowance, state.allowanceFailed, now), ascii)}
         </span>
       )}
-    </>
+    </div>
   );
 }
 
-function Contributors({ state }: { readonly state: SavedState }) {
+function Contributors({ state }: { readonly state: SavedState }): ReactElement {
   const { config } = useEnvironment();
   const ui = config.receipts;
   const data = state.contributorData;
   const request = data?.requests[state.contributorRequest];
   const entry = request?.contributors[state.contributorAt];
-  const note =
-    state.contributors === "loading"
-      ? ui.contributorsReading
-      : state.contributors === "unsupported"
-        ? ui.contributorsUnsupported
-        : state.contributors === "failed"
-          ? ui.contributorsFailed
-          : state.contributors === "mismatch"
-            ? ui.contributorsMismatch
-            : undefined;
+  const errorNote =
+    state.contributors === "unsupported"
+      ? ui.contributorsUnsupported
+      : state.contributors === "failed"
+        ? ui.contributorsFailed
+        : state.contributors === "mismatch"
+          ? ui.contributorsMismatch
+          : undefined;
   return (
-    <>
-      <span className="px-2 text-subtle">{ui.contributorsNote}</span>
-      {note !== undefined && <span className="px-2 text-warning">{note}</span>}
+    <div className={`flex flex-col ${gapY(1)} ${px(2)}`}>
+      <span className="text-subtle">{ui.contributorsNote}</span>
+      {state.contributors === "loading" && <Loading label={ui.contributorsReading} />}
+      {errorNote !== undefined && <ErrorState title={errorNote} />}
       {data !== undefined && (
         <>
-          <span className="px-2 text-ink">
-            {fill(ui.contributorsStatus, { status: data.status })}
-          </span>
-          {data.requests.length === 0 && (
-            <span className="px-2 text-subtle">{ui.contributorsNone}</span>
-          )}
+          <span className="text-ink">{fill(ui.contributorsStatus, { status: data.status })}</span>
+          {data.requests.length === 0 && <EmptyState icon="info" title={ui.contributorsNone} />}
         </>
       )}
       {request !== undefined && data !== undefined && (
-        <>
-          <span className="px-2 text-ink break-words">
+        <Card compact className={gapY(0)}>
+          <span className="text-ink break-words">
             {fill(ui.contributorRequest, {
               n: state.contributorRequest + 1,
               total: data.requests.length,
@@ -154,7 +233,7 @@ function Contributors({ state }: { readonly state: SavedState }) {
               count: request.contributors.length,
             })}
           </span>
-          <span className="px-2 text-ink break-words">
+          <span className="text-ink break-words">
             {entry === undefined
               ? ui.contributorEmpty
               : fill(ui.contributorLine, {
@@ -164,9 +243,9 @@ function Contributors({ state }: { readonly state: SavedState }) {
                   checksum: entry.checksum,
                 })}
           </span>
-        </>
+        </Card>
       )}
-    </>
+    </div>
   );
 }
 
@@ -215,10 +294,10 @@ export function SavedView({
       {state.level === "list" && (
         <>
           <span className="px-2 text-subtle">{ui.scope}</span>
-          <List page={page} state={state} />
+          <RequestList page={page} state={state} />
         </>
       )}
-      {state.level === "receipt" && <Receipt state={state} now={now()} />}
+      {state.level === "receipt" && <Receipt page={page} state={state} now={now()} />}
       {state.level === "contributors" && <Contributors state={state} />}
     </PageShell>
   );

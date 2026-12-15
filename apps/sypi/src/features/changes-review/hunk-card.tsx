@@ -2,20 +2,18 @@ import { useContext, type ReactElement, type Ref } from "react";
 import type { DirectHandle } from "sytui";
 import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts";
 import { columnGap, useNarrow } from "../../shell/responsive.ts";
+import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { Refocus } from "../../ui/page-focus.ts";
-import { Button } from "../../ui/button.tsx";
-import { Card, Chip } from "../../ui/surfaces.tsx";
+import { Badge, Button, Card, Refocus } from "../../ui/index.ts";
 import { canAnnotate } from "../annotate/index.tsx";
 import { useContextTarget } from "../context-menu/target.ts";
+import { DiffBody } from "../tool-cards/diff-body.tsx";
 import type { ReviewHunk } from "./model.ts";
 import { diffTarget, type Decision } from "./review.ts";
-import { fill } from "../../text/template.ts";
 
 export type HunkAction = "keep" | "revert" | "copy" | "open" | "annotate" | "rework";
 
-function StatusChip({
+function StatusBadge({
   ui,
   decision,
 }: {
@@ -23,9 +21,9 @@ function StatusChip({
   readonly decision: Decision | undefined;
 }): ReactElement | null {
   if (decision === undefined) return null;
-  if (decision.kind === "kept") return <Chip tone="success" text={ui.keptStatus} />;
-  if (decision.kind === "reverted") return <Chip tone="success" text={ui.revertedStatus} />;
-  return <Chip tone="danger" text={fill(ui.revertFailedStatus, { reason: decision.reason })} />;
+  if (decision.kind === "kept") return <Badge tone="success">{ui.keptStatus}</Badge>;
+  if (decision.kind === "reverted") return <Badge tone="success">{ui.revertedStatus}</Badge>;
+  return <Badge tone="danger">{fill(ui.revertFailedStatus, { reason: decision.reason })}</Badge>;
 }
 
 /** One change: its heading and status, the actions the settings leave on, and the diff. */
@@ -123,7 +121,7 @@ export function HunkCard({
               removed: hunk.removed,
             })}
           </span>
-          {!compact && <StatusChip ui={ui} decision={decision} />}
+          {!compact && <StatusBadge ui={ui} decision={decision} />}
           {!stack && (
             <div
               className={`flex flex-row flex-1 justify-end ${compact ? "flex-nowrap shrink-0" : "flex-wrap"}`}
@@ -135,7 +133,7 @@ export function HunkCard({
         {stack && <div className={`flex flex-row flex-wrap px-2 ${columnGap(gap)}`}>{actions}</div>}
         {compact && decision !== undefined && (
           <div className={`flex flex-row flex-wrap px-2 ${gap}`}>
-            <StatusChip ui={ui} decision={decision} />
+            <StatusBadge ui={ui} decision={decision} />
           </div>
         )}
         <DiffBody

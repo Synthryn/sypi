@@ -2,16 +2,15 @@ import type { ReactElement } from "react";
 import { maskForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
+import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { MessageMarkdown } from "../transcript/code-toolbar.tsx";
-import { joinBlocks } from "../transcript/failure.ts";
+import { Badge, Button, Card, Notice, gapY } from "../../ui/index.ts";
 import { formatElapsed } from "../intent/model.ts";
 import { Body } from "../tool-cards/body.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { parseCall } from "../tool-cards/model.ts";
-import { Button as KitButton } from "../../ui/button.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
-import { Prose } from "../../text/prose.tsx";
+import { MessageMarkdown } from "../transcript/code-toolbar.tsx";
+import { joinBlocks } from "../transcript/failure.ts";
 import type { TimelineEvent } from "./model.ts";
 import { iconOf, kindName, titleOf, toneOf } from "./present.ts";
 
@@ -29,6 +28,7 @@ export function Detail({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const t = config.replay;
+  const ascii = config.appearance.ascii;
   const state = useStore(client, (s) => s);
   const { entities } = state;
   const call = entities.toolCalls[event.toolCallId ?? ""];
@@ -42,63 +42,74 @@ export function Detail({
         ? t.running
         : "";
   const text = joinBlocks(state, event.messageId);
-  const clipped = text.length > t.detailChars ? `${text.slice(0, t.detailChars)}\u2026` : text;
+  const clipped =
+    text.length > t.detailChars
+      ? `${text.slice(0, t.detailChars)}${ascii ? "..." : "\u2026"}`
+      : text;
   const reason = entities.messages[event.messageId]?.failure?.reason ?? "";
   return (
     <div className="flex flex-col gap-2 flex-1 min-w-0 min-h-0 overflow-y-auto px-2">
-      <div className="flex flex-row flex-wrap items-center gap-2">
-        <span className={toneOf(t, event.kind)}>{iconOf(event, theme, config)}</span>
-        <span className={`${theme.typography.strong} text-ink`}>{kindName(t, event.kind)}</span>
-        {status !== "" && (
-          <Chip tone={approval?.status === "denied" ? "danger" : "neutral"} text={status} />
-        )}
-        {timing !== undefined && (
-          <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>
-        )}
-        <div className="flex-1" />
-        <KitButton
-          label={t.jump}
-          variant="secondary"
-          size="compact"
-          iconOnly={false}
-          onPress={jump}
-        />
-      </div>
-      <Prose
-        text={titleOf(state, event, config)}
-        className={`${theme.typography.strong} text-ink`}
-      />
-      {call !== undefined && event.tool !== undefined && (
-        <Body
-          client={client}
-          sessionId={sessionId}
-          cardId={call.id}
-          kind={event.tool}
-          call={parseCall(call.name, call.input)}
-          output={call.output}
-          exitCode={call.exitCode}
-        />
-      )}
-      {approval !== undefined && (
-        <div className="flex flex-col gap-1">
-          <p className="text-ink break-words">{maskForDisplay(approval.prompt, config)}</p>
-          {approval.detail !== undefined && (
-            <>
-              <p className={`text-subtle break-words ${theme.typography.mono}`}>
-                {maskForDisplay(approval.detail.arguments, config)}
-              </p>
-              <span className="text-subtle">{approval.detail.scope}</span>
-              {approval.detail.diff !== undefined && <DiffBody diff={approval.detail.diff.patch} />}
-            </>
+      <Card compact fill="bg-surface" className={gapY(1)}>
+        <div className="flex flex-row flex-wrap items-center gap-2">
+          <span className={toneOf(t, event.kind)}>{iconOf(event, theme, config)}</span>
+          <span className={`${theme.typography.strong} text-ink`}>{kindName(t, event.kind)}</span>
+          {status !== "" && (
+            <Badge tone={approval?.status === "denied" ? "danger" : "muted"}>{status}</Badge>
           )}
+          {timing !== undefined && (
+            <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>
+          )}
+          <div className="flex-1" />
+          <Button
+            label={t.jump}
+            variant="secondary"
+            size="compact"
+            iconOnly={false}
+            onPress={jump}
+          />
         </div>
-      )}
-      {event.kind === "message" && (
-        <MessageMarkdown client={client} text={maskForDisplay(clipped, config)} streaming={false} />
-      )}
-      {event.kind === "error" && call === undefined && reason !== "" && (
-        <p className="text-danger break-words">{reason}</p>
-      )}
+        <Prose
+          text={titleOf(state, event, config)}
+          className={`${theme.typography.strong} text-ink`}
+        />
+        {call !== undefined && event.tool !== undefined && (
+          <Body
+            client={client}
+            sessionId={sessionId}
+            cardId={call.id}
+            kind={event.tool}
+            call={parseCall(call.name, call.input)}
+            output={call.output}
+            exitCode={call.exitCode}
+          />
+        )}
+        {approval !== undefined && (
+          <div className="flex flex-col gap-1">
+            <p className="text-ink break-words">{maskForDisplay(approval.prompt, config)}</p>
+            {approval.detail !== undefined && (
+              <>
+                <p className={`text-subtle break-words ${theme.typography.mono}`}>
+                  {maskForDisplay(approval.detail.arguments, config)}
+                </p>
+                <span className="text-subtle">{approval.detail.scope}</span>
+                {approval.detail.diff !== undefined && (
+                  <DiffBody diff={approval.detail.diff.patch} />
+                )}
+              </>
+            )}
+          </div>
+        )}
+        {event.kind === "message" && (
+          <MessageMarkdown
+            client={client}
+            text={maskForDisplay(clipped, config)}
+            streaming={false}
+          />
+        )}
+        {event.kind === "error" && call === undefined && reason !== "" && (
+          <Notice tone="danger">{reason}</Notice>
+        )}
+      </Card>
     </div>
   );
 }

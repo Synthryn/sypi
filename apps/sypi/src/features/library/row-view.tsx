@@ -1,0 +1,80 @@
+import { memo, type ReactElement } from "react";
+import type { LibrarySession } from "../../runtime/control.ts";
+import type { SessionForkLink } from "../../runtime/fork-control.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Badge, ListRow } from "../../ui/index.ts";
+import { linkLine } from "../fork/model.ts";
+import type { Library } from "./types.ts";
+
+/** Cells of a session id the row shows: enough to tell sessions apart, short enough to leave the title room. */
+const ID_CELLS = 8;
+const ASCII_ONLY = /^[\x20-\x7e]*$/u;
+
+/** Memoized: a step of the selection redraws the two rows it touches, not the whole window. */
+export const LibraryRow = memo(function LibraryRow({
+  position,
+  library,
+  session,
+  selected,
+  marked,
+  link,
+  depth,
+  refocus,
+  roomy,
+}: {
+  readonly library: Library;
+  readonly session: LibrarySession;
+  readonly selected: boolean;
+  /** Set while sessions are marked: whether this one is. */
+  readonly marked: boolean | undefined;
+  /** The row's place in the list: the stable part of its test id (titles repeat, session ids differ per home). */
+  readonly position: number;
+  /** Where the session was forked from, when forks are nested. */
+  readonly link: SessionForkLink | undefined;
+  /** How many listed ancestors the session has. */
+  readonly depth: number;
+  /** Gives the page's key field the focus back after a tap. */
+  readonly refocus: () => void;
+  /** The row is tall enough to carry where a fork came from under its title. */
+  readonly roomy: boolean;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const ui = config.library;
+  const ascii = config.appearance.ascii;
+  const marks = [
+    session.pinned ? ui.pinned : "",
+    session.archived ? ui.archived : "",
+    session.profileDeleted ? ui.profileDeletedMark : "",
+  ].filter((mark) => mark !== "");
+  const indentUnit =
+    ascii && !ASCII_ONLY.test(config.fork.treeIndent) ? "  " : config.fork.treeIndent;
+  const branchGlyph =
+    ascii && !ASCII_ONLY.test(config.fork.treeBranch) ? "+- " : config.fork.treeBranch;
+  const indent = indentUnit.repeat(Math.max(0, depth - 1));
+  const forked = link === undefined ? "" : linkLine(link, config);
+  return (
+    <ListRow
+      testId={`library-row-${position}`}
+      selected={selected}
+      icon="session"
+      title={`${marked === undefined ? "" : `${marked ? ui.marked : ui.unmarked} `}${indent}${depth > 0 ? branchGlyph : ""}${session.title ?? ui.untitled}`}
+      {...(forked !== "" && roomy ? { subtitle: forked } : {})}
+      accessory={
+        <div className="flex flex-row items-center gap-1">
+          {marks.map((mark) => (
+            <Badge key={mark} tone="warning">
+              {mark}
+            </Badge>
+          ))}
+          <span className={`truncate ${theme.typography.footnote}`}>
+            {forked !== "" && !roomy ? forked : session.id.slice(0, ID_CELLS)}
+          </span>
+        </div>
+      }
+      onPress={() => {
+        library.select(session.id);
+        refocus();
+      }}
+    />
+  );
+});

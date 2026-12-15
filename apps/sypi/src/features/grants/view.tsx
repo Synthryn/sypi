@@ -1,21 +1,28 @@
 import { useEffect, type ReactElement } from "react";
 import type { GrantRecord } from "../../runtime/grants.ts";
 import { useStore } from "../../state/store.ts";
-import { useEnvironment } from "../../theme/context.tsx";
-import { Card, Row } from "../extensions/kit.tsx";
-import { describeName, describeScope, describeSelector, describeSource } from "./describe.ts";
-import { UnattendedCard } from "./unattended.tsx";
-import { ToolsCard } from "./tools-card.tsx";
-import type { ToolSwitches } from "./tool-switches.ts";
-import { SheetPage } from "../sheet-page.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
-import { EmptyState } from "../ui.tsx";
-import { Button } from "../../ui/button.tsx";
-import type { Grants } from "./model.ts";
-import { testIdKey } from "../../ui/test-id.ts";
 import { fill } from "../../text/template.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  Loading,
+  Notice,
+  Row,
+  testIdKey,
+} from "../../ui/index.ts";
+import { SheetPage } from "../sheet-page.tsx";
+import { describeName, describeScope, describeSelector, describeSource } from "./describe.ts";
+import type { Grants } from "./model.ts";
+import type { ToolSwitches } from "./tool-switches.ts";
+import { ToolsCard } from "./tools-card.tsx";
+import { UnattendedCard } from "./unattended.tsx";
 
-/** One grant: what it allows, where, its status and source; revoke while it is in effect. */
+/** One permission entry: what it allows, where, its status and source; revoke while it is in effect. */
 export function GrantCard({
   grant,
   onRevoke,
@@ -25,27 +32,31 @@ export function GrantCard({
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.grants;
+  const ascii = config.appearance.ascii;
   const active = grant.status === "active";
-  // Grant ids differ per home: the rows are named by what they allow and where.
+  // Permission ids differ per home: the rows are named by what they allow and where.
   const key = testIdKey(
     `${describeSelector(grant.selector, labels)} ${describeScope(grant, labels)}`,
   );
+  const sep = ascii ? " - " : " \u00b7 ";
+  const sourceText = ascii
+    ? describeSource(grant, labels).replaceAll("\u00b7", "-")
+    : describeSource(grant, labels);
   return (
-    <Card>
-      <Row>
-        <span data-testid={`grants-row-${key}`} className="text-ink break-words flex-1">
+    <Card compact>
+      <Row wrap gap={1}>
+        <span data-testid={`grants-row-${key}`} className="text-ink break-words flex-1 min-w-0">
           {describeSelector(grant.selector, labels)}
         </span>
-        <Chip
-          tone={active ? "success" : "neutral"}
-          text={active ? labels.activeLabel : labels.revokedLabel}
-        />
+        <Badge tone={active ? "success" : "muted"}>
+          {active ? labels.activeLabel : labels.revokedLabel}
+        </Badge>
       </Row>
       <span className="text-subtle break-words">
-        {describeScope(grant, labels)} {"\u00b7"} {describeSource(grant, labels)}
+        {`${describeScope(grant, labels)}${sep}${sourceText}`}
       </span>
       {active && onRevoke !== undefined && (
-        <Row>
+        <Row wrap gap={1}>
           <Button
             testId={`grants-revoke-${key}`}
             size="compact"
@@ -60,7 +71,7 @@ export function GrantCard({
   );
 }
 
-/** The grants in effect for a profile, newest listing from the runtime, with revoke. */
+/** The permissions in effect for a profile, newest listing from the runtime, with revoke. */
 export function GrantsManager({
   grants,
   tools,
@@ -72,26 +83,30 @@ export function GrantsManager({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.grants;
+  const ascii = config.appearance.ascii;
   const state = useStore(grants.state, (s) => s);
   useEffect(() => {
     void grants.refresh();
   }, [grants]);
   const all = state.view?.grants ?? [];
+  const activeCount = all.filter((grant) => grant.status === "active").length;
   const shown = labels.showRevoked ? all : all.filter((grant) => grant.status === "active");
   const listed = shown.slice(0, labels.listLimit);
+  const loading = state.status === "loading" && state.view === undefined;
+  const failed = state.status === "failed" && state.view === undefined;
   const empty = shown.length === 0 && state.status === "ready";
   return (
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} py-1 ${theme.typography.body}`}
     >
-      <Row>
+      <Row wrap gap={1}>
         {onClose === undefined && (
           <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
             {labels.title}
           </span>
         )}
         <div className="flex-1" />
-        {/* Words, not an icon alone: an icon button opens a tooltip on focus that swallows Esc, so the sheet would not close from the keyboard. */}
+        {/* Words, not an icon alone: keeps the button clear without hover tooltips. */}
         <Button
           icon="refresh"
           variant="quiet"
@@ -106,59 +121,45 @@ export function GrantsManager({
           {fill(labels.profileLine, { profile: state.profileName ?? state.profileId })}
         </span>
       )}
-      {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
-      {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
+      {failed && state.error !== undefined && (
+        <ErrorState
+          title={labels.title}
+          detail={state.error}
+          retryLabel={labels.refreshLabel}
+          onRetry={() => void grants.refresh()}
+        />
+      )}
+      {!failed && state.error !== undefined && <Notice tone="danger">{state.error}</Notice>}
+      {state.notice !== undefined && <Notice tone="success">{state.notice}</Notice>}
       {state.view?.legacySources
         .filter((legacy) => legacy.status === "configured")
         .map((legacy) => (
-          <span key={legacy.sourceId} className="text-warning break-words">
+          <Notice key={legacy.sourceId} tone="warning">
             {fill(labels.legacyLine, {
               executable: legacy.executable,
               directory: legacy.directory === "." ? labels.legacyWorkspace : legacy.directory,
             })}
-          </span>
+          </Notice>
         ))}
       {labels.allowForgetAll && (
-        <Row>
-          {state.forgetting ? (
-            <>
-              <span className="text-danger break-words flex-1">
-                {fill(labels.forgetAllQuestion, {
-                  count: all.filter((grant) => grant.status === "active").length,
-                })}
-              </span>
-              <Button
-                testId="grants-forget-confirm"
-                size="compact"
-                variant="destructive"
-                refocus
-                label={labels.forgetConfirmLabel}
-                onPress={() => void grants.confirmForget()}
-              />
-              <Button
-                testId="grants-forget-keep"
-                size="compact"
-                refocus
-                label={labels.forgetKeepLabel}
-                onPress={grants.cancelForget}
-              />
-            </>
-          ) : (
-            <Button
-              testId="grants-forget-all"
-              size="compact"
-              variant="destructive"
-              iconOnly={false}
-              refocus
-              // Nothing in force: nothing to forget, so the button says so instead of doing nothing.
-              disabled={!all.some((grant) => grant.status === "active")}
-              label={labels.forgetAllLabel}
-              onPress={grants.requestForget}
-            />
-          )}
+        <Row wrap gap={1}>
+          <Button
+            testId="grants-forget-all"
+            size="compact"
+            variant="destructive"
+            iconOnly={false}
+            refocus
+            // Nothing in force: nothing to forget, so the button stays disabled instead of doing nothing.
+            disabled={activeCount === 0}
+            label={labels.forgetAllLabel}
+            onPress={grants.requestForget}
+          />
         </Row>
       )}
-      {empty && <EmptyState title={labels.emptyLabel} text={labels.emptyHint} />}
+      {loading && (
+        <Loading label={ascii ? "Loading permissions..." : "Loading permissions\u2026"} />
+      )}
+      {empty && <EmptyState icon="shield" title={labels.emptyLabel} hint={labels.emptyHint} />}
       {listed.map((grant) => (
         <GrantCard key={grant.id} grant={grant} onRevoke={(row) => void grants.revoke(row)} />
       ))}
@@ -169,6 +170,18 @@ export function GrantsManager({
       )}
       <ToolsCard tools={tools} />
       <UnattendedCard grants={grants} />
+      <ConfirmDialog
+        isOpen={state.forgetting}
+        title={labels.forgetAllLabel}
+        message={fill(labels.forgetAllQuestion, { count: activeCount })}
+        confirm={labels.forgetConfirmLabel}
+        cancel={labels.forgetKeepLabel}
+        tone="danger"
+        width={64}
+        testId="grants-forget-dialog"
+        onConfirm={() => void grants.confirmForget()}
+        onClose={grants.cancelForget}
+      />
     </div>
   );
 }

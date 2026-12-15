@@ -1,17 +1,22 @@
-import { testIdKey } from "../../../ui/test-id.ts";
 import { useContext, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { RuntimeControl } from "../../../runtime/control.ts";
-import { useStore } from "../../../state/store.ts";
-import { type Store } from "../../../state/create-store.ts";
 import type { ClientStore } from "../../../state/client-store.ts";
+import type { Store } from "../../../state/create-store.ts";
+import { useStore } from "../../../state/store.ts";
 import { Prose } from "../../../text/prose.tsx";
 import { useEnvironment } from "../../../theme/context.tsx";
-import { useMetrics } from "../../../ui/metrics.ts";
-import { px } from "../../../ui/space.ts";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Notice,
+  Refocus,
+  px,
+  testIdKey,
+  useMetrics,
+} from "../../../ui/index.ts";
 import { PageShell, type PageKey } from "../../page-shell.tsx";
-import { Refocus } from "../../../ui/page-focus.ts";
-import { Card, Chip } from "../../../ui/surfaces.tsx";
 import { useTicker } from "../../ticker.ts";
 import { cleared, clearing, doneClock } from "../done-clock.ts";
 import { COLOR_CLASS, selectPhases } from "../view.tsx";
@@ -28,6 +33,8 @@ import {
   type BoardPage,
   type Timeline,
 } from "./model.ts";
+
+const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
 const MOVES: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1, 0],
@@ -84,7 +91,7 @@ function CardView({
         {!compact && (
           <div className="flex flex-row gap-2 w-full">
             <span className="flex-1 min-w-0 text-subtle">{phaseLine(card, ui.steps)}</span>
-            {elapsed !== undefined && <Chip tone="neutral" text={elapsed} />}
+            {elapsed !== undefined && <Badge tone="muted">{elapsed}</Badge>}
           </div>
         )}
       </Card>
@@ -106,7 +113,9 @@ function ColumnView({
   readonly pick: (column: number, row: number) => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
+  const refocus = useContext(Refocus);
   const { todos, todoBoard: ui } = config;
+  const ascii = config.appearance.ascii;
   const colour =
     COLOR_CLASS[
       column.id === "pending"
@@ -119,15 +128,22 @@ function ColumnView({
     ];
   const here = page.column === index;
   const { gap } = theme.spacing[config.density];
+  const closedGlyph =
+    ascii && !ASCII_ONLY.test(todos.glyphs.closed) ? theme.icons.chevronRight : todos.glyphs.closed;
+  const openGlyph =
+    ascii && !ASCII_ONLY.test(todos.glyphs.open) ? theme.icons.chevronDown : todos.glyphs.open;
   return (
     <div className={`flex flex-col min-w-0 ${stacked ? "" : "flex-1"} ${gap}`}>
       <button
         data-testid={`todos-column-${testIdKey(column.title)}`}
         className="text-left"
-        onClick={() => pick(index, 0)}
+        onClick={() => {
+          pick(index, 0);
+          refocus();
+        }}
       >
         <Prose
-          text={`${column.folded ? todos.glyphs.closed : todos.glyphs.open} ${column.title} ${column.cards.length}`}
+          text={`${column.folded ? closedGlyph : openGlyph} ${column.title} ${column.cards.length}`}
           className={`${theme.typography.strong} ${here ? "text-ink" : colour}`}
         />
       </button>
@@ -263,7 +279,7 @@ export function BoardView({
     >
       <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto py-1 ${px(pad)}`}>
         {phases.length === 0 ? (
-          <span className="text-subtle">{ui.noPlan}</span>
+          <EmptyState icon="todos" title={ui.noPlan} />
         ) : (
           <div className={`flex ${stacked ? "flex-col" : "flex-row"} gap-2`}>
             {columns.map((column, index) => (
@@ -278,7 +294,11 @@ export function BoardView({
             ))}
           </div>
         )}
-        {state.message !== undefined && <span className="text-success pt-1">{state.message}</span>}
+        {state.message !== undefined && (
+          <div className="pt-1">
+            <Notice tone="success">{state.message}</Notice>
+          </div>
+        )}
       </div>
     </PageShell>
   );
