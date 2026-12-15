@@ -221,7 +221,7 @@ export async function handlePluginRequest(
       }
     }
     case "client.plugins.approve": {
-      const params = objectParams(call.params, ["reviewId", "enable"]);
+      const params = objectParamsWithOptional(call.params, ["reviewId"], ["enable"]);
       if (
         !params ||
         !identifier(params["reviewId"]) ||
