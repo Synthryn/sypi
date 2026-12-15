@@ -72,8 +72,8 @@ describe("the tool card menu", () => {
     );
     toolCall(m, { id: "t2", name: "bash", input: "pnpm test", output: "ok" });
     await m.settle();
-    // The command is in the summary and the body; the body is one match.
-    await m.view.user.hover(m.view.getByText("$ pnpm test"));
+    // A one-line command is in the header summary only.
+    await m.view.user.hover(m.view.getByText("pnpm test", { exact: false }));
     await m.actions.run("contextmenu.open");
     await m.settle();
     expect(hasItem(m, "Run again")).toBe(false);

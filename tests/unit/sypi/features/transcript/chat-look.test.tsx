@@ -63,11 +63,15 @@ describe("chat settings are in the registry", () => {
   it("lists each one under Chat, Composer or Header with a default that parses", () => {
     for (const id of Object.keys(chatConfig((d) => d.default))) {
       const definition = SETTINGS.get(`chat.${id}`);
-      expect(definition?.ui.tab, id).toBe("Chat");
+      // Tool-card options moved to their own settings tab.
+      expect(["Chat", "Tool cards"], id).toContain(definition?.ui.tab);
       expect(definition?.parse(definition.default)).toEqual({ value: definition?.default });
     }
-    for (const id of ["composer.border", "labels.composerPlaceholder", "ui.hints", "ui.hintText"]) {
+    for (const id of ["composer.border", "ui.hints"]) {
       expect(SETTINGS.get(id)?.ui.tab, id).toBe("Composer");
+    }
+    for (const id of ["labels.composerPlaceholder", "ui.hintText"]) {
+      expect(SETTINGS.get(id)?.ui.tab, id).toBe("Interface text");
     }
     for (const id of [
       "header.showSession",
@@ -75,7 +79,7 @@ describe("chat settings are in the registry", () => {
       "header.showTitle",
       "ui.headerSize",
     ]) {
-      expect(SETTINGS.get(id)?.ui.tab, id).toBe("Header");
+      expect(SETTINGS.get(id)?.ui.tab, id).toBe("Layout");
     }
   });
 });

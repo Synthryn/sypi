@@ -107,7 +107,7 @@ describe("data-testid", () => {
     expect(duplicates(ids)).toEqual([]);
   });
 
-  it("is unique per frame in the composer, with its input, model and send", async () => {
+  it("is unique per frame in the composer, with its input, context gauge and send", async () => {
     const m = await mountComposer();
     cleanups.push(() => m.view.unmount());
     const ids = await frameIds(async () => {
@@ -115,7 +115,7 @@ describe("data-testid", () => {
       await m.settle();
     });
     expect(ids).toEqual(
-      expect.arrayContaining(["composer-input", "composer-model", "composer-send"]),
+      expect.arrayContaining(["composer-input", "context-gauge", "composer-send"]),
     );
     expect(duplicates(ids)).toEqual([]);
   });

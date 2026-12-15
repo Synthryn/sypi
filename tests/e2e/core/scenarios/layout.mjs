@@ -374,7 +374,7 @@ export default [
       await app.expectStable(undefined, { ms: 500 });
       for (const [id, name] of [
         ["button-menu", "header menu button"],
-        ["composer-model", "composer model button"],
+        ["context-gauge", "composer context gauge"],
       ])
         await t.step(`hovering the ${name} adds nothing to the screen`, async () => {
           const before = await app.text();

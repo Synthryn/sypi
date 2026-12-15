@@ -95,6 +95,7 @@ export function QueuePanel({
       {open &&
         view.rows.map((row, index) => (
           <div key={row.id} className={`flex flex-row items-center ${gap}`}>
+            <span className="w-2 shrink-0 text-right text-subtle">{index + 1}</span>
             <Badge tone={rowTone(row.state, view.paused)}>
               {stateLabel(settings, row, view.paused)}
             </Badge>

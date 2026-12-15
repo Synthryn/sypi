@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { BarTrack, ProgressBar as SytuiProgressBar } from "sytui";
+import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { gap } from "./space.ts";
-import { TONE_TEXT, type Tone } from "./tone.ts";
+import { TONE_FILL, TONE_TEXT, type Tone } from "./tone.ts";
 
 const UNICODE_FRAMES = [
   "\u280b",
@@ -97,6 +98,7 @@ export function ProgressBar({
   const { config, theme } = useEnvironment();
   const barWidth = width ?? (size === "sm" ? 10 : 20);
   const glyphs = config.appearance.ascii ? "ascii" : "block";
+  const pixels = useGraphics();
   const isIndeterminate = value === undefined;
 
   return (
@@ -115,7 +117,11 @@ export function ProgressBar({
     >
       {({ valueText }) => (
         <>
-          <BarTrack className="text-subtle-low" fillClassName={TONE_TEXT[tone]} />
+          {/* Pixels paint the rail and fill as backgrounds; cells draw the fill's blocks as ink on the rail. */}
+          <BarTrack
+            className={pixels ? "bg-subtle-low" : "bg-subtle-low text-subtle-low"}
+            fillClassName={pixels ? TONE_FILL[tone] : `${TONE_TEXT[tone]} bg-subtle-low`}
+          />
           {showValue && !isIndeterminate ? (
             <span className={`shrink-0 ${theme.typography.caption}`}>{valueText}</span>
           ) : null}
