@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactElement } from "react";
-import { Button as Pressable, useRenderContext } from "sytui";
+import { Button as Pressable, Menu, MenuItem, MenuTrigger, Popover, useRenderContext } from "sytui";
 import { modelParts } from "../features/effort/status.ts";
 import { Slot, useSlots, useUiMode } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
@@ -89,7 +89,10 @@ export function Header({
     ? modelParts(runtime, config.modelRoles.effortFormat)
     : undefined;
 
-  const showProfileChip = config.header.showSession && !narrow && (runtime?.profile ?? "") !== "";
+  const showProfileChip =
+    config.header.showSession &&
+    columns >= config.responsive.compactBelowColumns &&
+    (runtime?.profile ?? "") !== "";
   const { menuButton, menuLabel } = config.responsive;
   const size = metrics.headerRows === 1 ? "compact" : "regular";
   const showMenu = menuButton === "always" || (menuButton === "narrow" && narrow);
@@ -97,6 +100,17 @@ export function Header({
   const titleClass = `${theme.typography.body} ${theme.typography.strong}`;
   const showSessionTitle = pageTitle !== undefined || activeSessionTitle !== undefined;
   const displayTitle = pageTitle ?? activeSessionTitle ?? "";
+
+  // Narrow: the model, Settings and Plugins fold into one menu; Commands keeps its own button.
+  const overflowItems = [
+    ...(model !== undefined && model.head !== ""
+      ? [{ action: "model.pick", label: model.head }]
+      : []),
+    ...(config.header.showSettings
+      ? [{ action: "settings.open", label: config.header.settingsLabel }]
+      : []),
+    { action: "extensions.open", label: PAGE_TITLES["extensions"] ?? "Plugins" },
+  ].filter((item) => actions.get(item.action) !== undefined);
 
   return (
     <div
@@ -162,14 +176,14 @@ export function Header({
         {showProfileChip && runtime !== undefined && (
           <Chip text={runtime.profile} onPress={() => void actions.run("profile.pick")} />
         )}
-        {model !== undefined && model.head !== "" && (
+        {!narrow && model !== undefined && model.head !== "" && (
           <>
             <Chip
               text={model.head}
               tail={model.tail}
               onPress={() => void actions.run("model.pick")}
             />
-            {!narrow && <Icon name="chevronDown" className="text-subtle" />}
+            <Icon name="chevronDown" className="text-subtle" />
           </>
         )}
       </div>
@@ -206,6 +220,38 @@ export function Header({
             onPress={() => void actions.run("settings.open")}
           />
         ))}
+      {narrow && overflowItems.length > 0 && (
+        <MenuTrigger>
+          <IconButton
+            icon="more"
+            variant="quiet"
+            size={size}
+            tabStop={false}
+            label={config.responsive.overflowLabel}
+            testId="header-overflow"
+            onPress={() => undefined}
+          />
+          <Popover placement="bottom end" className="flex flex-col rounded-card">
+            <Menu
+              aria-label={config.responsive.overflowLabel}
+              className={`flex flex-col bg-overlay ${px(1)}`}
+              onAction={(key) => void actions.run(String(key))}
+            >
+              {overflowItems.map((item) => (
+                <MenuItem
+                  key={item.action}
+                  id={item.action}
+                  data-testid={`header-overflow-${item.action}`}
+                  textValue={item.label}
+                  className="flex flex-row items-center px-2 text-ink data-[hovered]:bg-selected data-[focus-visible]:bg-selected"
+                >
+                  {item.label}
+                </MenuItem>
+              ))}
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      )}
       <PanelsButton app={app} size={size} />
       {showMenu &&
         (narrow ? (

@@ -336,6 +336,7 @@ export const SETTING_MOVES: Readonly<Record<string, string>> = {
   "responsive.closeLabel": "Interface text|Small screens",
   "responsive.loadMoreLabel": "Interface text|Small screens",
   "responsive.menuLabel": "Interface text|Small screens",
+  "responsive.overflowLabel": "Interface text|Small screens",
   "responsive.panelsLabel": "Interface text|Small screens",
   "runtime.continueText": "Interface text|Runtime",
   "settingsUi.defaults": "Interface|Settings page",

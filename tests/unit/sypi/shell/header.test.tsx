@@ -66,26 +66,13 @@ const markRow = (frame: string): number =>
   frame.split("\n").findIndex((line) => line.includes("SyPi"));
 
 describe("the header", () => {
-  it("cuts a model name too long for a phone with an ellipsis", async () => {
-    const t = await mountWith({}, { columns: 40, model: "private-fixture-model-with-a-long-name" });
+  it("folds the model and Settings into one menu on a phone, keeping Commands", async () => {
+    const t = await mountWith({}, { columns: 40, model: "private-fixture-model" });
     try {
-      const row = t.view.frame().split("\n")[1] ?? "";
-      expect(row).toContain("\u2026");
-      expect(row).not.toContain("long-name");
-    } finally {
-      await t.view.unmount();
-    }
-  });
-
-  it("cuts the model's name, not its reasoning effort, when the chip is too long", async () => {
-    const t = await mountWith(
-      {},
-      { columns: 40, model: "private-fixture-model-with-a-long-name", effort: "high" },
-    );
-    try {
-      const row = t.view.frame().split("\n")[1] ?? "";
-      expect(row).toContain("\u2026 (high)");
-      expect(row).not.toContain("long-name");
+      const frame = t.view.frame();
+      expect(frame).not.toContain("private-fixture-model");
+      expect(t.view.queryByRole("button", { name: "More" })).not.toBeNull();
+      expect(t.view.queryByRole("button", { name: "Menu" })).not.toBeNull();
     } finally {
       await t.view.unmount();
     }

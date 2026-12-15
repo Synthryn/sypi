@@ -78,6 +78,13 @@ const menuLabel = textSetting({
   description: "What the header's menu button says.",
   ui: ui("Menu button label"),
 });
+const overflowLabel = textSetting({
+  id: "responsive.overflowLabel",
+  default: "More",
+  description:
+    "What the header's overflow button says below the stacking width, where the model, Settings and Plugins fold into one menu.",
+  ui: ui("Header overflow label"),
+});
 
 const panelsButton = boolSetting({
   id: "responsive.panelsButton",
@@ -117,6 +124,7 @@ export const RESPONSIVE_SETTINGS: readonly SettingDefinition[] = [
   composerGaugeColumns,
   menuButton,
   menuLabel,
+  overflowLabel,
   panelsButton,
   panelsLabel,
   closeLabel,
@@ -133,6 +141,7 @@ export interface ResponsiveConfig {
   readonly composerGaugeColumns: number;
   readonly menuButton: "narrow" | "always" | "never";
   readonly menuLabel: string;
+  readonly overflowLabel: string;
   readonly panelsButton: boolean;
   readonly panelsLabel: string;
   readonly closeLabel: string;
@@ -152,6 +161,7 @@ export function responsiveConfig(
     composerGaugeColumns: get(composerGaugeColumns),
     menuButton: get(menuButton),
     menuLabel: get(menuLabel),
+    overflowLabel: get(overflowLabel),
     panelsButton: get(panelsButton),
     panelsLabel: get(panelsLabel),
     closeLabel: get(closeLabel),
