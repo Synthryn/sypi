@@ -23,6 +23,7 @@ export function PageField({
   rows,
   testId = "page-field",
   outline,
+  pad = px(2),
 }: {
   readonly fieldRef: Ref<DirectHandle>;
   /** A new key remounts the field, as a change of mode does. */
@@ -42,6 +43,8 @@ export function PageField({
   readonly testId?: string;
   /** A border colour (`border-border`) the field draws when it is tall enough to hold one. */
   readonly outline?: string;
+  /** Side padding of the field (`px-col-2` by default); Settings keeps its search field closer to the edge. */
+  readonly pad?: string;
 }): ReactElement {
   const { theme } = useEnvironment();
   const { buttonRows } = useMetrics();
@@ -65,7 +68,7 @@ export function PageField({
   const box = {
     fill: "bg-surface",
     radius: "rounded-control",
-    pad: px(2),
+    pad,
     frame: "flex-1 min-w-0",
     // A field of several lines keeps its icon on the first, beside the text it leads.
     className: `flex flex-row ${multiline ? "items-start" : "items-center"} ${gap(1)}`,

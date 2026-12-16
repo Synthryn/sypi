@@ -17,6 +17,7 @@ import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
@@ -39,8 +40,8 @@ function InlineEdit({
   const text = useStore(page.state, (s) => s.editing ?? "");
   const error = useStore(page.state, (s) => page.editError(s));
   return (
-    <div className="flex flex-col pl-3">
-      <div className="pl-3 flex flex-row">
+    <div className="flex flex-col">
+      <div className="flex flex-row">
         <PageField
           testId="settings-edit"
           fieldRef={fieldRef}
@@ -70,6 +71,7 @@ function ValueChip({
   readonly selected: boolean;
 }): ReactElement {
   const { config } = useEnvironment();
+  const { buttonRows } = useMetrics();
   const refocus = useContext(Refocus);
   // The value is the control: a click does what Enter does on its row.
   const press = (): void => {
@@ -92,17 +94,31 @@ function ValueChip({
     page.nameOf(definition, value) ??
     bindingName(value, config.modelRoles.unbound) ??
     shownText(definition, value);
-  // A number sits in a bordered input box; the other values are chips.
-  const box = definition.type === "integer";
+  // A number sits in a bordered input box as tall as a button; the other values are chips.
+  if (definition.type === "integer")
+    return (
+      <Rounded
+        fill="bg-canvas text-ink"
+        radius="rounded-field"
+        outline="border-border"
+        pad={px(1)}
+        cellPad={px(0)}
+        frame="w-[22ch] shrink-0"
+        className="flex flex-row items-center min-w-0"
+        style={{ height: `${buttonRows}rem` }}
+        data-testid={`settings-value-${definition.id}`}
+        onClick={press}
+      >
+        <span className="truncate">{text}</span>
+      </Rounded>
+    );
   return (
     <Capped
-      fill={
-        box ? "bg-canvas text-ink" : selected ? "bg-accent text-on-accent" : "bg-overlay text-ink"
-      }
-      radius={box ? "rounded-field ring-1 ring-ring" : "rounded-chip"}
+      fill={selected ? "bg-accent text-on-accent" : "bg-overlay text-ink"}
+      radius="rounded-chip"
       pad="px-chip-x"
       capPad={LESS_ONE_CELL["px-chip-x"] ?? ""}
-      frame={box ? "w-[22ch]" : "max-w-1/2"}
+      frame="max-w-1/2"
       className="min-w-0 truncate"
       data-testid={`settings-value-${definition.id}`}
       onClick={press}
@@ -182,7 +198,7 @@ export const SettingRow = memo(function SettingRow({
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "pl-1 pr-col-3"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
+      className={`flex flex-col ${narrow ? "px-2" : "pr-col-4"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {
@@ -205,12 +221,12 @@ export const SettingRow = memo(function SettingRow({
           </div>
           {editing && <InlineEdit page={page} definition={definition} />}
           {narrow && (pending !== undefined || !definition.hot) && (
-            <div className="flex flex-row flex-wrap items-center gap-x-2 pl-3">
+            <div className="flex flex-row flex-wrap items-center gap-x-2">
               {pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
               {!definition.hot && <Chip tone="warning" text={ui.restart} />}
             </div>
           )}
-          <span className={`pl-3 ${theme.typography.footnote}`}>
+          <span className={`pl-col-2 ${theme.typography.footnote}`}>
             {ui.descriptions ? definition.description : definition.id}
           </span>
         </div>
@@ -219,7 +235,7 @@ export const SettingRow = memo(function SettingRow({
         )}
       </div>
       {ignored.map((problem) => (
-        <div key={`${problem.file}:${problem.line ?? 0}`} className="pl-3 flex flex-row">
+        <div key={`${problem.file}:${problem.line ?? 0}`} className="flex flex-row">
           <Chip
             tone="warning"
             text={`${basename(problem.file)}${problem.line === undefined ? "" : `:${problem.line}`} ${problem.message}`}

@@ -162,6 +162,7 @@ export function SettingsView({
       fieldKey="search"
       rows={tall && !narrow ? FIELD_ROWS : 1}
       outline="border-border"
+      pad={px(1)}
       placeholder={searchPlaceholder}
       value={panelSearch || state.panel === undefined ? state.query : ""}
       onChange={(value) => {
@@ -225,8 +226,8 @@ export function SettingsView({
                     }}
                   >
                     <div className="flex flex-col">
-                      <span className="font-bold">{state.tab}</span>
-                      <span className="text-subtle">{tabDescription(state.tab)}</span>
+                      <span className={`${theme.typography.headline} text-ink`}>{state.tab}</span>
+                      <span className={theme.typography.footnote}>{tabDescription(state.tab)}</span>
                     </div>
                     <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
                   </div>
@@ -271,12 +272,12 @@ export function SettingsView({
           <div className="flex flex-row flex-1 min-h-0">
             {!narrow && Active === undefined && (
               <>
-                <Sidebar page={page} roomy={roomy} {...(counts === undefined ? {} : { counts })} />
+                <Sidebar page={page} {...(counts === undefined ? {} : { counts })} />
                 <Divider vertical />
               </>
             )}
             <div
-              className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)}`}
+              className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)} ${narrow ? "" : "pt-row-1"}`}
               style={capped ? { maxWidth: `${ui.contentColumns}ch` } : undefined}
             >
               <div className={`flex flex-row ${narrow || Active !== undefined ? pad : gutter}`}>

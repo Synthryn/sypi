@@ -1,5 +1,5 @@
 import { useContext, useRef, type ReactElement } from "react";
-import { Button as Pressable, type DirectHandle } from "sytui";
+import type { DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -86,20 +86,16 @@ export function TopBar({
               }}
             />
           )}
-          <Pressable
-            variant="quiet"
-            size="sm"
-            aria-label={ui.close}
-            data-testid="settings-close"
-            excludeFromTabOrder
+          <Button
+            testId="settings-close"
+            variant="secondary"
+            tabStop={false}
+            label={ui.close}
+            size="compact"
+            className={cells ? "" : "ring-1 ring-border"}
+            trailing={narrow ? undefined : <Kbd keys="esc" literal flat />}
             onPress={() => page.close()}
-            className={({ defaultClassName, isHovered }) =>
-              `${defaultClassName ?? ""} flex flex-row items-center justify-center rounded-button ${cells ? "border border-hair" : "ring-1 ring-hair"} ${px(1)} ${gapOf(1)} ${theme.typography.chrome} text-ink ${isHovered ? "bg-mist" : ""}`
-            }
-          >
-            <span className="shrink-0 whitespace-nowrap">{ui.close}</span>
-            {!narrow && <Kbd keys="esc" literal flat />}
-          </Pressable>
+          />
         </div>
       </div>
     </div>
@@ -183,7 +179,7 @@ export function Sidebar({
       ref={list}
       data-testid="settings-sidebar"
       className={`flex flex-col min-h-0 overflow-y-auto ${
-        fullWidth ? "flex-1 min-w-0" : "shrink-0"
+        fullWidth ? "flex-1 min-w-0" : `shrink-0 pt-row-1 ${px(1)}`
       }`}
       {...(fullWidth ? {} : { style: { width: `${NAV_COLUMNS}ch` } })}
     >
@@ -214,6 +210,7 @@ export function Sidebar({
                   testId={`settings-tab-${slug(name)}`}
                   title={name}
                   selected={selected}
+                  inset={!fullWidth}
                   end={
                     hits !== undefined && hits > 0 ? (
                       <Badge tone="muted" testId={`settings-tab-count-${slug(name)}`}>
