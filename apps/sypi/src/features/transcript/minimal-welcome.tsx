@@ -18,19 +18,16 @@ export function MinimalWelcome({ app, actions }: HomeProps): ReactElement {
         <span className="font-bold text-accent">SyPi</span>
         <span className="text-subtle">v{version()}</span>
       </div>
-      <div className="flex flex-row gap-1">
-        {/* Always the way to the model picker, chosen or not. */}
-        <button
-          data-testid={model === undefined ? "transcript-choose-model" : "transcript-model"}
-          className="text-ink"
-          onClick={() => void actions.run("model.pick")}
-        >
-          {model === undefined ? text.chooseModel : fill(text.model, { model })}
-        </button>
-        {runtime !== undefined && (
-          <span className="text-subtle">· {shortPath(runtime.workspace)}</span>
-        )}
-      </div>
+      {/* One text run: separate pieces measure narrower than they paint in pixel mode and clip the model name. Always the way to the model picker. */}
+      <span
+        data-testid={model === undefined ? "transcript-choose-model" : "transcript-model"}
+        className="w-full truncate whitespace-pre text-ink"
+        onClick={() => void actions.run("model.pick")}
+      >
+        {model === undefined
+          ? text.chooseModel
+          : `${fill(text.model, { model })}${runtime === undefined ? "" : ` · ${shortPath(runtime.workspace)}`}`}
+      </span>
     </div>
   );
 }
