@@ -5,6 +5,7 @@
  */
 export const COMMAND_ICONS = {
   command: ["\u2318", "\uf101", "/", "\u26a1"],
+  sliders: ["\u21c5", "\uf1de", "=", "\u{1f39b}"],
   theme: ["\u25d1", "\uf1fc", "t", "\u{1f3a8}"],
   exit: ["\u25c1", "\uf011", "<", "\u{1f6aa}"],
   plus: ["\u271a", "\uf067", "+", "\u2728"],

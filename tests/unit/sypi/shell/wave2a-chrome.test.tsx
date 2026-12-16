@@ -49,7 +49,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(frame).toContain("LIVE-PLUGIN");
     expect(frame).toContain("claude-4");
     expect(frame).toContain("Commands");
-    expect(frame).toContain("Ctrl+K");
+    expect(frame).toContain("ctrl+k");
     expect(t.view.queryByRole("button", { name: "Settings" })).not.toBeNull();
     expect(t.view.queryByRole("button", { name: "Panels" })).not.toBeNull();
 
@@ -83,7 +83,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(t.view.queryByRole("button", { name: "Menu" })).not.toBeNull();
     // Commands folds to icon-only on narrow (<60 cols).
     expect(frame).not.toContain("Commands");
-    expect(frame).not.toContain("Ctrl+K");
+    expect(frame).not.toContain("ctrl+k");
     // Every line fits within 50 columns.
     for (const line of frame.split("\n")) {
       expect(line.length).toBeLessThanOrEqual(50);

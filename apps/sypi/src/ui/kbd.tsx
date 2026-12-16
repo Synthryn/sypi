@@ -14,6 +14,8 @@ export interface KbdProps {
   readonly on?: boolean;
   /** No hairline box on pixels: a key cap inside a button, one text row tall. */
   readonly flat?: boolean;
+  /** Draw `keys` as written (`ctrl+k`), not capitalised by `formatChord`. */
+  readonly literal?: boolean;
   readonly className?: string;
   readonly testId?: string;
   readonly children?: ReactNode;
@@ -29,6 +31,7 @@ export function Kbd({
   action,
   on = false,
   flat = false,
+  literal = false,
   className = "",
   testId,
   children,
@@ -40,7 +43,9 @@ export function Kbd({
     action !== undefined
       ? bound
       : keys !== undefined
-        ? formatChord(keys)
+        ? literal
+          ? keys
+          : formatChord(keys)
         : typeof children === "string"
           ? formatChord(children)
           : children;

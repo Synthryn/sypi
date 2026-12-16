@@ -116,7 +116,7 @@ describe("the header", () => {
       const lines = t.view.frame().split("\n");
       const row = lines.findIndex((line) => line.includes("SyPi"));
       expect(lines[row]).toContain("gpt-6.1-sol");
-      expect(lines[row]).toContain("\u2630");
+      expect(lines[row]).toContain("\u2318");
       expect(lines[row]).toContain("\u2699");
     } finally {
       await t.view.unmount();

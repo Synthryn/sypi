@@ -10,6 +10,7 @@ import {
   Icon,
   IconButton,
   IconSlot,
+  Kbd,
   formatChord,
   gap,
   px,
@@ -212,7 +213,7 @@ export function Header({
             }
           >
             <IconSlot>
-              <Icon name="settings" />
+              <Icon name="sliders" />
             </IconSlot>
             <span>{config.header.settingsLabel}</span>
           </Pressable>
@@ -286,16 +287,10 @@ export function Header({
             }
           >
             <IconSlot>
-              <Icon name="menu" />
+              <Icon name="command" />
             </IconSlot>
             <span>Commands</span>
-            {columns >= 76 && (
-              <span
-                className={`shrink-0 text-subtle ${theme.typography.mono} ${theme.typography.footnote}`}
-              >
-                {commandsKey}
-              </span>
-            )}
+            {columns >= 76 && <Kbd keys={commandsKey.toLowerCase()} literal flat />}
           </Pressable>
         ))}
       {config.header.showGear && !narrow && (

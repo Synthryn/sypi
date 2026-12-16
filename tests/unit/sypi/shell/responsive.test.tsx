@@ -78,7 +78,7 @@ describe("the header's menu button", () => {
 
   it("is an icon button: the icon and its name, not a word on the screen", async () => {
     const t = await mount({ columns: 100, rows: 30 });
-    expect(t.view.frame()).toContain("\u2630");
+    expect(t.view.frame()).toContain("\u2318");
     expect(t.view.frame()).not.toContain("Menu");
   });
 });

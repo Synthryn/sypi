@@ -12,6 +12,7 @@ import {
   Icon,
   IconButton,
   IconSlot,
+  Kbd,
   ListHeading,
   ListItem,
   MoreBelow,
@@ -232,13 +233,7 @@ export function SessionSidebar({
         >
           <Icon name="plus" />
           <span className="shrink-0 whitespace-nowrap">New session</span>
-          {!narrow && (
-            <span
-              className={`shrink-0 text-subtle ${theme.typography.mono} ${theme.typography.footnote}`}
-            >
-              {newKey}
-            </span>
-          )}
+          {!narrow && <Kbd keys={newKey.toLowerCase()} literal flat />}
         </Pressable>
       </div>
 
@@ -355,7 +350,7 @@ export function SessionSidebar({
           )}
         </div>
         <IconButton
-          icon="settings"
+          icon="sliders"
           variant="quiet"
           size="compact"
           tabStop={false}
