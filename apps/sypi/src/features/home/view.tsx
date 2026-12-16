@@ -303,6 +303,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
         <HintLine
           hints={fillActions(text.hints, label)}
           align={landing ? "text-center" : "text-left"}
+          capitalize={landing}
         />
       </div>
     </div>
