@@ -3,6 +3,7 @@ import {
   useContext,
   type ComponentProps,
   type ReactElement,
+  type ReactNode,
   type RefCallback,
 } from "react";
 import { Button as Pressable, type DirectHandle } from "sytui";
@@ -85,6 +86,8 @@ export interface ButtonProps {
   readonly icon?: IconId;
   /** A mark drawn before the words (a checkbox glyph) in a run of its own, so it cannot change the words' font. */
   readonly lead?: string;
+  /** Drawn after the words inside the button (a key cap), part of what a press hits. */
+  readonly trailing?: ReactNode;
   readonly variant?: ButtonVariant;
   /** Regular is three rows, compact one; the default follows `ui.buttonSize` and the window. */
   readonly size?: "regular" | "compact" | undefined;
@@ -176,6 +179,7 @@ export function Button(props: ButtonProps): ReactElement {
       {icon === undefined ? null : <Icon name={icon} />}
       {props.lead === undefined ? null : <span>{props.lead}</span>}
       {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
+      {iconOnly ? null : props.trailing}
     </div>
   );
   return (

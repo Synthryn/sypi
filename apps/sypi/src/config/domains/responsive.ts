@@ -56,14 +56,6 @@ const composerKeyColumns = intSetting({
   description: "The composer draws the key cap next to Send and Stop from this width in columns.",
   ui: ui("Composer key caps from width"),
 });
-const composerGaugeColumns = intSetting({
-  id: "responsive.composerGaugeColumns",
-  default: 60,
-  min: 10,
-  max: 400,
-  description: "Below this width the composer's context gauge is drawn short.",
-  ui: ui("Full context gauge from width"),
-});
 const menuButton = choiceSetting({
   id: "responsive.menuButton",
   default: "always",
@@ -121,7 +113,6 @@ export const RESPONSIVE_SETTINGS: readonly SettingDefinition[] = [
   narrowColumns,
   composerHintColumns,
   composerKeyColumns,
-  composerGaugeColumns,
   menuButton,
   menuLabel,
   overflowLabel,
@@ -138,7 +129,6 @@ export interface ResponsiveConfig {
   readonly narrowColumns: number;
   readonly composerHintColumns: number;
   readonly composerKeyColumns: number;
-  readonly composerGaugeColumns: number;
   readonly menuButton: "narrow" | "always" | "never";
   readonly menuLabel: string;
   readonly overflowLabel: string;
@@ -158,7 +148,6 @@ export function responsiveConfig(
     narrowColumns: get(narrowColumns),
     composerHintColumns: get(composerHintColumns),
     composerKeyColumns: get(composerKeyColumns),
-    composerGaugeColumns: get(composerGaugeColumns),
     menuButton: get(menuButton),
     menuLabel: get(menuLabel),
     overflowLabel: get(overflowLabel),

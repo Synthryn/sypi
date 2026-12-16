@@ -12,6 +12,8 @@ export interface KbdProps {
   readonly action?: string;
   /** True when rendered on an accent fill (switches ink to `text-on-accent`). */
   readonly on?: boolean;
+  /** No hairline box on pixels: a key cap inside a button, one text row tall. */
+  readonly flat?: boolean;
   readonly className?: string;
   readonly testId?: string;
   readonly children?: ReactNode;
@@ -26,6 +28,7 @@ export function Kbd({
   keys,
   action,
   on = false,
+  flat = false,
   className = "",
   testId,
   children,
@@ -44,7 +47,7 @@ export function Kbd({
   if (resolved === undefined || resolved === null || resolved === "") return null;
   const surface = on
     ? "bg-mist text-on-accent"
-    : graphics
+    : graphics && !flat
       ? "rounded-sm border border-hair text-subtle"
       : "bg-mist text-subtle";
   return (

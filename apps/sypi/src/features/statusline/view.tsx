@@ -100,6 +100,10 @@ function segmentBody(item: Placed, className = ""): ReactElement {
   );
 }
 
+/** Ids of the chips that stand for segments cut for room. */
+const OVERFLOW_ID = "__plugin-overflow__";
+const CORE_OVERFLOW_ID = "__core-overflow__";
+
 export function StatusLine({
   app,
   client,
@@ -239,7 +243,7 @@ export function StatusLine({
       hiddenPlugins = Math.max(0, extraPlacedCount - afterExtra);
       if (hiddenPlugins > 0) {
         const overflowItem: Placed = {
-          id: "__plugin-overflow__",
+          id: OVERFLOW_ID,
           text: `+${hiddenPlugins} more`,
           tone: "accent",
           ...(overflowAction === undefined ? {} : { action: overflowAction }),
@@ -248,6 +252,25 @@ export function StatusLine({
         fit = fit.map((items, index) => (index === target ? [...items, overflowItem] : items));
       }
     }
+  }
+
+  // Listed segments the width pushed out: a quiet `…` ends the bar, like the web mockup.
+  const placed = [...leftItems, ...centerItems, ...rightItems].filter(
+    (item) => !extraSet.has(item.id),
+  );
+  const keptCore = fit.flat().filter((item) => !extraSet.has(item.id) && item.id !== OVERFLOW_ID);
+  if (placed.length > keptCore.length && !fit.flat().some((item) => item.id === OVERFLOW_ID)) {
+    fit = fitSegments(
+      [leftItems, centerItems, rightItems],
+      sc.priority,
+      separator,
+      room - graphemes(separator).length - graphemes(sc.ellipsis).length,
+      columns >= sc.narrowBelow,
+      pressPad,
+    );
+    fit = fit.map((items, index) =>
+      index === 2 ? [...items, { id: CORE_OVERFLOW_ID, text: sc.ellipsis }] : items,
+    );
   }
 
   const [fitLeft = [], fitCenter = [], fitRight = []] = fit;

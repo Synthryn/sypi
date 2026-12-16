@@ -179,3 +179,24 @@ describe("provider icon and effort segment", () => {
     expect(t.view.frame()).toMatch(/Synthryn Dark\s+>\s+Default/u);
   });
 });
+
+describe("the app version and the overflow mark", () => {
+  it("draws the app's own version, and a quiet ellipsis when listed segments do not fit", async () => {
+    const wide = await mount({ statusline: { left: "runtime", right: "version" } });
+    expect(wide.view.frame()).toMatch(/v\d+\.\d+\.\d+/u);
+    expect(wide.view.frame()).not.toContain("\u2026");
+    await wide.view.unmount();
+    const narrow = await mount(
+      { statusline: { left: "runtime,theme,profile", right: "version,model,clock" } },
+      undefined,
+      30,
+    );
+    const bar =
+      narrow.view
+        .frame()
+        .split("\n")
+        .filter((row) => row.trim() !== "")
+        .at(-1) ?? "";
+    expect(bar).toContain("\u2026");
+  });
+});

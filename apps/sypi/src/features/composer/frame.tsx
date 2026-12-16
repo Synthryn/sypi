@@ -6,7 +6,6 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Badge } from "../../ui/badge.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
-import { ContextGauge } from "../../ui/chat.tsx";
 import { Kbd } from "../../ui/kbd.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Rounded } from "../../ui/rounded.tsx";
@@ -49,10 +48,10 @@ const OUTLINE = {
  * Two-zone composer card:
  * - Top zone: banner, attachment/paste chips, and multiline text field.
  * - Bottom toolbar row: left attach/model/plugin items + active mode badges; right clickable
- *   ContextGauge, quiet newline hint (hidden on narrow), and Send (or Stop + Queue while running).
+ *   quiet newline hint (hidden on narrow), and Send (or Stop + Queue while running).
  */
 export function ComposerFrame(props: FrameProps): ReactElement {
-  const { config, actions } = useEnvironment();
+  const { config } = useEnvironment();
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
   const [boxWidth, setBoxWidth] = useState(columns);
@@ -64,14 +63,11 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const showInlineHint =
     !narrow && effectiveWidth >= responsive.composerHintColumns && ui.hints && hint !== "";
   const showKeyCap = !narrow && effectiveWidth >= responsive.composerKeyColumns;
-  const compactGauge = narrow || effectiveWidth < responsive.composerGaugeColumns;
   const note = props.notice;
   const completion = note === undefined ? props.completion : undefined;
   const attach = props.onAttach;
-  const contextPercent = useStore(props.app, (s) => s.context?.percent);
   const planMode = useStore(props.app, (s) => s.planMode);
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
-  const staged = useStore(props.app, (s) => s.stage !== undefined);
   const vimActive = vimNormal !== undefined || config.keyPresets.preset === "vim";
   const outline = props.shell !== undefined ? "border-warning" : OUTLINE[composer.border];
   const enterGlyph = ascii ? "Enter" : "\u23ce";
@@ -154,13 +150,6 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             </Badge>
           )}
           <div className="flex-1" />
-          {!staged && (
-            <ContextGauge
-              pct={contextPercent ?? 0}
-              width={compactGauge ? 4 : 8}
-              onPress={() => void actions.run("context.open")}
-            />
-          )}
           {showInlineHint && (
             <span className="min-w-0 truncate text-subtle text-sm">
               {props.pastes.length > 0 ? "chips are sent in full" : hint}
@@ -179,31 +168,34 @@ export function ComposerFrame(props: FrameProps): ReactElement {
                   onPress={props.onStop}
                 />
               </div>
-              <div className="flex flex-row items-center">
-                <Button
-                  icon="clock"
-                  variant="primary"
-                  size="compact"
-                  iconOnly={false}
-                  label="Queue"
-                  testId="composer-send"
-                  onPress={props.onSend}
-                />
-                {showKeyCap && <Kbd>{enterGlyph}</Kbd>}
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-row items-center shrink-0">
               <Button
-                icon="send"
+                icon="clock"
                 variant="primary"
                 size="compact"
-                label={composer.sendLabel}
+                iconOnly={false}
+                label="Queue"
                 testId="composer-send"
+                trailing={
+                  showKeyCap ? (
+                    <Kbd flat on>
+                      {enterGlyph}
+                    </Kbd>
+                  ) : undefined
+                }
                 onPress={props.onSend}
               />
-              {showKeyCap && <Kbd>{enterGlyph}</Kbd>}
             </div>
+          ) : (
+            <Button
+              icon="send"
+              variant="quiet"
+              size="compact"
+              iconOnly={false}
+              label={composer.sendLabel}
+              testId="composer-send"
+              trailing={showKeyCap ? <Kbd flat>{enterGlyph}</Kbd> : undefined}
+              onPress={props.onSend}
+            />
           )}
         </div>
       </Rounded>

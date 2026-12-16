@@ -25,7 +25,7 @@ describe("the composer card", () => {
     try {
       const wideFrame = wide.view.frame();
       expect(rowWith(wideFrame, "Send")).toBeGreaterThan(rowWith(wideFrame, "Message SyPi"));
-      expect(wideFrame).toContain("ctx 0%");
+      expect(wideFrame).not.toContain("ctx");
       const stacked = narrow.view.frame();
       expect(rowWith(stacked, "Send")).toBeGreaterThan(rowWith(stacked, "Message SyPi"));
     } finally {
@@ -95,23 +95,17 @@ describe("the composer card", () => {
     }
   });
 
-  it("shows inline clickable ContextGauge wired to context.open and both Stop and Queue while running", async () => {
-    const { view, client, context, actions, settle } = await mount({}, { columns: 120 });
-    const opened: string[] = [];
-    actions.provide({
-      id: "context.open",
-      title: "Context window",
-      run: () => void opened.push("context"),
-    });
+  it("keeps the context gauge out of the card, and draws Send quiet with its key inside, Stop and Queue while running", async () => {
+    const { view, client, context, settle } = await mount({}, { columns: 120 });
     try {
       context.app.set((s) => ({
         ...s,
         context: { percent: 42, certainty: "known" },
       }));
       await settle();
-      expect(view.frame()).toContain("ctx 42%");
-      await view.user.press(view.getByRole("button", { name: /Context window/u }));
-      expect(opened).toEqual(["context"]);
+      expect(view.frame()).not.toContain("ctx");
+      const sendRow = view.frame().split("\n")[rowWith(view.frame(), "Send")] ?? "";
+      expect(sendRow).toMatch(/Send\s+\u23ce/u);
 
       client.push(
         { type: "session.opened", sessionId: "s1", seq: 1, title: "S" },

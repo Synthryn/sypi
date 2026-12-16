@@ -1,3 +1,4 @@
+import { version } from "../../cli/version.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { workspaceParts } from "../../shell/workspace-parts.ts";
 import type { AppState } from "../../state/app-state.ts";
@@ -71,6 +72,8 @@ export function shortenPath(path: string, max: number, ellipsis: string): string
   return result.length <= max ? result : `${ellipsis}${kept.slice(-(max - ellipsis.length))}`;
 }
 
+let appVersion: string | undefined;
+
 export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   runtime: ({ app, theme, config }) =>
     app.runtime === undefined
@@ -98,6 +101,8 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   load: loadSegment,
   battery: batterySegment,
   versions: versionsSegment,
+  // The app's own version, read once from its package.json.
+  version: () => `v${(appVersion ??= version())}`,
   tokens: tokensSegment,
   cache: cacheSegment,
   rate: rateSegment,
