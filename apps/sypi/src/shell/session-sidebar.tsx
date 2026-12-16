@@ -7,7 +7,6 @@ import type { ClientStore } from "../state/client-store.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import {
-  Button,
   Disclosure,
   Icon,
   IconButton,
@@ -102,7 +101,6 @@ export function SessionSidebar({
   const activeId = useClientSlice(client, (state) => state.activeSessionId, undefined);
   const loadRecent = explicitLoad ?? getRecentLoader(app);
   const [recent, setRecent] = useState<readonly SidebarSessionItem[]>([]);
-  const [actionsFor, setActionsFor] = useState<string | undefined>(undefined);
   const more = useMoreBelow();
 
   // Populate persisted recent sessions lazily without blocking first paint or polling at idle.
@@ -183,7 +181,6 @@ export function SessionSidebar({
   };
 
   const handleSelectSession = (id: string): void => {
-    setActionsFor(undefined);
     if (id === resolvedActiveId) {
       onClose?.();
       return;
@@ -194,22 +191,6 @@ export function SessionSidebar({
       client.switchSession(id);
     }
     onClose?.();
-  };
-
-  const handleRename = (): void => {
-    setActionsFor(undefined);
-    if (actions.get("session.rename") !== undefined) {
-      void actions.run("session.rename");
-    } else if (actions.get("session.switch") !== undefined) {
-      void actions.run("session.switch");
-    }
-  };
-
-  const handleManageSessions = (): void => {
-    setActionsFor(undefined);
-    if (actions.get("session.switch") !== undefined) {
-      void actions.run("session.switch");
-    }
   };
 
   return (
@@ -243,7 +224,6 @@ export function SessionSidebar({
         {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
           const age = formatRelativeAge(entry.updatedAt, referenceNow);
-          const showMenu = actionsFor === entry.id;
           return (
             <div key={entry.id} className="flex flex-col">
               <div
@@ -259,44 +239,7 @@ export function SessionSidebar({
                     onPress={() => handleSelectSession(entry.id)}
                   />
                 </div>
-                {isSelected && (
-                  <Pressable
-                    variant="quiet"
-                    size="sm"
-                    excludeFromTabOrder
-                    aria-label="Session actions"
-                    data-testid={`sidebar-session-actions-${entry.id}`}
-                    onPress={() =>
-                      setActionsFor((prev) => (prev === entry.id ? undefined : entry.id))
-                    }
-                    className={({ isHovered }) =>
-                      `flex flex-row items-center justify-center shrink-0 rounded-control px-1 ${
-                        isHovered ? "text-ink" : "text-subtle"
-                      }`
-                    }
-                  >
-                    <Icon name="more" />
-                  </Pressable>
-                )}
               </div>
-              {showMenu && (
-                <div className={`flex flex-row items-center ${px(2)} ${gap(1)}`}>
-                  <Button
-                    label="Rename"
-                    icon="edit"
-                    variant="quiet"
-                    size="compact"
-                    onPress={handleRename}
-                  />
-                  <Button
-                    label="Manage"
-                    icon="history"
-                    variant="quiet"
-                    size="compact"
-                    onPress={handleManageSessions}
-                  />
-                </div>
-              )}
             </div>
           );
         })}
