@@ -5,6 +5,8 @@ import { freshRoot, mountOnboarding } from "./features/onboarding/harness.tsx";
 import { mount as mountComposer } from "./features/composer/harness.tsx";
 import { mountFeature } from "./features/testing.tsx";
 import { PALETTE_OPEN, paletteFeature } from "../../../apps/sypi/src/features/palette/index.tsx";
+import { SETTINGS } from "../../../apps/sypi/src/config/definitions.ts";
+import { tabsOf } from "../../../apps/sypi/src/features/settings/model.ts";
 import { mountSettings } from "./features/settings/harness.tsx";
 import { COMMAND, mount as mountApprovals } from "./features/approvals/harness.tsx";
 import {
@@ -78,8 +80,13 @@ describe("data-testid", () => {
     await m.open();
     const first = await frameIds(m.settle);
     expect(first).toContain("settings-tab-hotkeys");
-    for (const tab of ["Hotkeys", "Theme", "Interface"]) {
-      await m.view.user.press(m.view.getByRole("button", { name: tab }));
+    // The sidebar scrolls, so reach each tab with the Tab key, which steps through them in order.
+    const order = tabsOf(SETTINGS.definitions);
+    const at = (tab: string): number => order.indexOf(tab);
+    let on = 0;
+    for (const tab of ["Hotkeys", "Theme", "Interface"].toSorted((a, b) => at(a) - at(b))) {
+      await m.keys("{Tab}".repeat(at(tab) - on));
+      on = at(tab);
       await m.settle();
       const ids = await frameIds(m.settle);
       expect(duplicates(ids), tab).toEqual([]);

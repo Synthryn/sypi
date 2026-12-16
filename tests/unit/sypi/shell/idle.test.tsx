@@ -122,8 +122,8 @@ describe("an idle screen draws nothing", () => {
   it("on Settings", async () => {
     const t = await mountCounted(false);
     await t.actions.run(SETTINGS_OPEN);
-    await until(t, (frame) => frame.includes("Appearance"));
-    expect(t.view.frame()).toContain("Appearance");
+    await until(t, (frame) => frame.includes("Search settings"));
+    expect(t.view.frame()).toContain("Search settings");
     expect(await commitsAtRest(t)).toBe(0);
   });
 
