@@ -13,7 +13,7 @@ const key = (id: string, value: string, label: string, description: string) =>
     id: `find.${id}`,
     default: value,
     description,
-    ui: { tab: "Hotkeys", group: "Find in conversation", label },
+    ui: { tab: "Keys", group: "Find in conversation", label },
     chord: true,
   });
 

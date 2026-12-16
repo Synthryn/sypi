@@ -157,7 +157,7 @@ export default [
       await t.step("rebind Next theme to Alt+J", async () => {
         await command(app, "/settings");
         await app.waitFor("Search settings");
-        await gotoTab(app, "Hotkeys");
+        await gotoTab(app, "Keys");
         await app.waitFor("Next theme");
         await app.clickId("settings-row-keys.themeNext");
         await app.press("Enter");
@@ -209,7 +209,7 @@ export default [
       await t.step("Reset: the palette lists Ctrl+T again", async () => {
         await command(app, "/settings");
         await app.waitFor("Search settings");
-        await gotoTab(app, "Hotkeys");
+        await gotoTab(app, "Keys");
         await app.clickId("settings-row-keys.themeNext");
         await app.clickId("settings-reset");
         await app.clickId("settings-save");

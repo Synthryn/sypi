@@ -51,7 +51,7 @@ export const centerKey = textSetting({
   id: "center.key",
   default: "alt+n",
   description: "Opens the notification center.",
-  ui: { tab: "Hotkeys", group: "Global", label: "Notification center" },
+  ui: { tab: "Keys", group: "Global", label: "Notification center" },
 });
 const centerDndStart = boolSetting({
   id: "center.dndOnStart",

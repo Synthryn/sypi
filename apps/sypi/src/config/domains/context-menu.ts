@@ -272,7 +272,7 @@ export const keyContextMenu = textSetting({
   id: "keys.contextMenu",
   default: "shift+f10",
   description: "Open the context menu of the focused or hovered message, card or path.",
-  ui: { tab: "Hotkeys", group: "Global", label: "Context menu" },
+  ui: { tab: "Keys", group: "Global", label: "Context menu" },
   hot: false,
   chord: true,
 });
@@ -280,7 +280,7 @@ export const keyContextMenuAlt = textSetting({
   id: "keys.contextMenuAlt",
   default: "menu",
   description: "A second key for the context menu (the menu key of full keyboards).",
-  ui: { tab: "Hotkeys", group: "Global", label: "Context menu (second key)" },
+  ui: { tab: "Keys", group: "Global", label: "Context menu (second key)" },
   hot: false,
   chord: true,
 });

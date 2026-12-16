@@ -17,7 +17,6 @@ import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
@@ -70,8 +69,7 @@ function ValueChip({
   readonly value: unknown;
   readonly selected: boolean;
 }): ReactElement {
-  const { config } = useEnvironment();
-  const { buttonRows } = useMetrics();
+  const { config, theme } = useEnvironment();
   const refocus = useContext(Refocus);
   // The value is the control: a click does what Enter does on its row.
   const press = (): void => {
@@ -94,23 +92,21 @@ function ValueChip({
     page.nameOf(definition, value) ??
     bindingName(value, config.modelRoles.unbound) ??
     shownText(definition, value);
-  // A number sits in a bordered input box as tall as a button; the other values are chips.
+  // A number sits in a one-row input box: a border takes a row of its own, so the dim fill marks the field.
   if (definition.type === "integer")
     return (
-      <Rounded
-        fill="bg-canvas text-ink"
+      <Capped
+        fill="bg-surface text-ink"
         radius="rounded-field"
-        outline="border-border"
         pad={px(1)}
-        cellPad={px(0)}
+        capPad={px(1)}
         frame="w-[22ch] shrink-0"
-        className="flex flex-row items-center min-w-0"
-        style={{ height: `${buttonRows}rem` }}
+        className={`min-w-0 truncate ${theme.typography.chrome}`}
         data-testid={`settings-value-${definition.id}`}
         onClick={press}
       >
-        <span className="truncate">{text}</span>
-      </Rounded>
+        {text}
+      </Capped>
     );
   return (
     <Capped
@@ -210,9 +206,7 @@ export const SettingRow = memo(function SettingRow({
         <div className="flex flex-col flex-1 min-w-0">
           <div className="flex flex-row items-center gap-x-2">
             <span className="text-accent">{marked ? theme.icons.prompt : " "}</span>
-            <span className={`flex-1 min-w-0 break-words ${theme.typography.strong} text-ink`}>
-              {definition.ui.label}
-            </span>
+            <span className="flex-1 min-w-0 break-words text-ink">{definition.ui.label}</span>
             {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
             {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
             {narrow && !editing && (

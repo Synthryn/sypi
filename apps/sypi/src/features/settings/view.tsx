@@ -38,8 +38,6 @@ type Item =
       readonly last: boolean;
     };
 const SLICE = 3;
-/** Rows of the search field when it is drawn with its border. */
-const FIELD_ROWS = 3;
 
 /** The full-screen Settings page: top toolbar, categorized sidebar, search, previews, explicit Save. */
 export function SettingsView({
@@ -160,8 +158,7 @@ export function SettingsView({
       testId="settings-search"
       fieldRef={editing ? search : field}
       fieldKey="search"
-      rows={tall && !narrow ? FIELD_ROWS : 1}
-      outline="border-border"
+      rows={1}
       pad={px(1)}
       placeholder={searchPlaceholder}
       value={panelSearch || state.panel === undefined ? state.query : ""}
@@ -272,7 +269,7 @@ export function SettingsView({
           <div className="flex flex-row flex-1 min-h-0">
             {!narrow && Active === undefined && (
               <>
-                <Sidebar page={page} {...(counts === undefined ? {} : { counts })} />
+                <Sidebar page={page} roomy={roomy} {...(counts === undefined ? {} : { counts })} />
                 <Divider vertical />
               </>
             )}

@@ -129,7 +129,7 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
 
   return {
     id: "keymap",
-    tab: "Hotkeys",
+    tab: "Keys",
     title: (config) => config.editors.titleKeymap,
     chord: (config) => config.editors.keyKeymap,
     enter: () => state.set(FRESH),

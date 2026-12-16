@@ -79,12 +79,12 @@ describe("data-testid", () => {
     cleanups.push(() => m.view.unmount());
     await m.open();
     const first = await frameIds(m.settle);
-    expect(first).toContain("settings-tab-hotkeys");
+    expect(first).toContain("settings-tab-keys");
     // The sidebar scrolls, so reach each tab with the Tab key, which steps through them in order.
     const order = tabsOf(SETTINGS.definitions);
     const at = (tab: string): number => order.indexOf(tab);
     let on = 0;
-    for (const tab of ["Hotkeys", "Theme", "Interface"].toSorted((a, b) => at(a) - at(b))) {
+    for (const tab of ["Keys", "Theme", "Interface"].toSorted((a, b) => at(a) - at(b))) {
       await m.keys("{Tab}".repeat(at(tab) - on));
       on = at(tab);
       await m.settle();

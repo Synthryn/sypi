@@ -14,7 +14,7 @@ export const TABS = [
   ["Header", "Header size"],
   ["Layout", "Left sidebar width"],
   ["Behaviour", "Confirm forgetting"],
-  ["Hotkeys", "Next theme"],
+  ["Keys", "Next theme"],
   ["Interface", "Find bar"],
   ["Plugins", "Plugin folder path"],
   ["MCP", "MCP servers"],
@@ -420,7 +420,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await openSettings(app);
-      await tabTo(app, "Hotkeys");
+      await tabTo(app, "Keys");
       await t.step("Enter on Next theme starts capturing a chord", async () => {
         await settled(app, "Enter");
       });

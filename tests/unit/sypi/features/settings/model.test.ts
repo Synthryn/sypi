@@ -148,7 +148,7 @@ describe("rows that do not apply", () => {
     const hidden = visibleSettings(
       SETTINGS.definitions,
       "vim start",
-      "Hotkeys",
+      "Keys",
       facts("darwin", true),
     );
     expect(hidden.map((d) => d.id)).toContain("keys.vimStartMode");

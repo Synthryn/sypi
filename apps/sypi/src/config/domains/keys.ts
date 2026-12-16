@@ -14,7 +14,7 @@ const key = (
     id: `keys.${id}`,
     default: value,
     description,
-    ui: { tab: "Hotkeys", group, label: name },
+    ui: { tab: "Keys", group, label: name },
     chord: true,
     ...(unbindable
       ? { empty: true, pattern: CHORD, expect: "a key chord such as alt+shift+k, or empty" }

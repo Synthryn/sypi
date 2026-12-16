@@ -77,7 +77,7 @@ export const GROUP_MOVES: Readonly<Record<string, string>> = {
   "Composer|Files": "Input and completion|Files",
   "Composer|Hint": "Interface text|Hint",
   "Composer|History": "Input and completion|History",
-  "Composer|Keys": "Hotkeys|Keys",
+  "Composer|Keys": "Keys|Keys",
   "Composer|Look": "Composer|Look",
   "Composer|Paste": "Input and completion|Paste",
   "Composer|References": "Input and completion|References",

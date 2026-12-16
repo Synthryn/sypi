@@ -17,7 +17,7 @@ function overrideTable(section: "keymap" | "commands", id: string, description: 
       default: {},
       description,
       ui: {
-        tab: "Hotkeys",
+        tab: "Keys",
         group: "Actions",
         label: section === "keymap" ? "Key bindings" : "Commands",
       },
