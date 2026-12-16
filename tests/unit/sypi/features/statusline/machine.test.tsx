@@ -99,7 +99,7 @@ describe("git segment", () => {
     const fake = machine({ git: { branch: "feat/x", dirty: 3, ahead: 1, behind: 2 } });
     const t = await mount(fake, { statusline: { left: "git", right: "" } });
     await vi.waitFor(() =>
-      expect(t.view.frame()).toContain("\u2387 feat/x \u00b13 \u21911 \u21932"),
+      expect(t.view.frame()).toContain("feat/x \u00b13 \u21911 \u21932"),
     );
     t.config.set(configWith({ statusline: { left: "runtime", right: "" } }));
     await t.settle();
@@ -107,7 +107,7 @@ describe("git segment", () => {
     t.config.set(configWith({ statusline: { left: "git", right: "" } }));
     await vi.waitFor(() => expect(fake.calls.git).toBe(2));
     await flush(t);
-    expect(t.view.frame()).not.toContain("\u2387");
+    expect(t.view.frame()).not.toContain("feat/x");
   });
 
   it("holds the segment's place while its first read is out, so the bar paints at once", async () => {
@@ -126,7 +126,7 @@ describe("git segment", () => {
     expect(t.view.frame()).toContain("\u2026");
     expect(t.view.frame()).not.toContain("slow");
     release?.();
-    await vi.waitFor(() => expect(t.view.frame()).toContain("\u2387 slow"));
+    await vi.waitFor(() => expect(t.view.frame()).toContain("slow"));
     expect(t.view.frame()).not.toContain("\u2026");
   });
 

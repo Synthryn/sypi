@@ -28,9 +28,9 @@ describe("metrics", () => {
   });
 
   it("sizes the header by its setting and, on auto, by the window height", () => {
-    expect(at(120, 40).headerRows).toBe(3);
+    expect(at(120, 40).headerRows).toBe(2);
     expect(at(120, 20).headerRows).toBe(1);
-    expect(at(120, 20, { headerSize: "regular" }).headerRows).toBe(3);
+    expect(at(120, 20, { headerSize: "regular" }).headerRows).toBe(2);
     expect(at(120, 40, { headerSize: "compact" }).headerRows).toBe(1);
   });
 

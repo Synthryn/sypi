@@ -42,7 +42,7 @@ const headerSize = choiceSetting({
   default: "auto",
   options: ["auto", "regular", "compact"] as const,
   description:
-    "Height of the header: regular is three rows, compact one. Auto is regular and falls back to compact in a short or small window.",
+    "Height of the header: regular is as tall as the mark (gem.rows), compact one row. Auto is regular and falls back to compact in a short or small window.",
   ui: { tab: "Header", group: "Header", label: "Header size" },
 });
 const minTarget = choiceSetting({

@@ -94,7 +94,7 @@ export function Header({
     : undefined;
 
   const { menuButton, menuLabel } = config.responsive;
-  const size = metrics.headerRows === 1 ? "compact" : "regular";
+  const size = "compact";
   const showMenu = menuButton === "always" || (menuButton === "narrow" && narrow);
   const commandsKey = useShortcut("palette.open") ?? formatChord("ctrl+k");
   const titleClass = theme.typography.body;
@@ -120,7 +120,6 @@ export function Header({
     <div
       data-testid="app-header"
       className={`flex flex-row items-center shrink-0 ${gap(1)} ${HEADER_PAD[metrics.page]}`}
-      style={{ minHeight: `${metrics.headerRows}rem` }}
     >
       {showSessionsButton && (
         <IconButton
@@ -134,7 +133,7 @@ export function Header({
         />
       )}
       {config.header.showMark && !compact && (
-        <GemMark rows={Math.min(config.gem.rows, metrics.headerRows)} box={metrics.headerRows} />
+        <GemMark rows={metrics.headerRows} box={metrics.headerRows} />
       )}
       {config.header.showTitle && (
         <span className={`shrink-0 pr-2 ${titleClass} text-ink`}>{config.labels.title}</span>
@@ -284,7 +283,7 @@ export function Header({
             data-testid="header-commands"
             onPress={() => void actions.run("palette.open")}
             className={({ defaultClassName, isHovered }) =>
-              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${size === "compact" ? "" : "border border-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-selected" : "bg-mist"
               }`
             }

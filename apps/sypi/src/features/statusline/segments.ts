@@ -75,10 +75,10 @@ export function shortenPath(path: string, max: number, ellipsis: string): string
 let appVersion: string | undefined;
 
 export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
-  runtime: ({ app, theme, config }) =>
+  runtime: ({ app, config }) =>
     app.runtime === undefined
       ? config.labels.statusPlaceholder
-      : `${config.appearance.ascii ? "+" : theme.icons.success} ${config.statusline.runtimeLabel}`,
+      : config.statusline.runtimeLabel,
   profile: ({ app }) => app.runtime?.profile ?? null,
   workspace: ({ app, config }) =>
     app.runtime === undefined

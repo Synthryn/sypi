@@ -77,7 +77,7 @@ function dotFor(id: string, connected: boolean, run: SegmentData["run"]): Placed
   if (id === "run") {
     if (run === "running") return { tone: "accent", pulse: true };
     if (run === "failed") return { tone: "danger", pulse: false };
-    return { tone: "muted", pulse: false };
+    return undefined;
   }
   return undefined;
 }

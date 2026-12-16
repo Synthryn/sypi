@@ -6,20 +6,20 @@ import { Disclosure, ListItem, Muted } from "../ui/index.ts";
 import { useClientSlice } from "./shell-client.ts";
 
 export interface SidebarCheckpoint {
+  readonly session: string;
   readonly turn: number;
   readonly title: string;
   readonly files: number;
 }
 
-/** The session's turns that changed files, newest first, each named by the prompt that started it. */
-function checkpointsOf(state: ClientState, sessionId: string | undefined): string {
-  if (sessionId === undefined) return "[]";
+/** The turns of one session that changed files, newest first, each named by the prompt that started it. */
+function checkpointsOf(state: ClientState, sessionId: string): SidebarCheckpoint[] {
   const found: SidebarCheckpoint[] = [];
   let turn = 0;
   let title = "";
   let files = 0;
   const close = (): void => {
-    if (files > 0) found.unshift({ turn: Math.max(1, turn), title, files });
+    if (files > 0) found.unshift({ session: sessionId, turn: Math.max(1, turn), title, files });
     files = 0;
   };
   for (const id of selectMessageIds(state, sessionId)) {
@@ -38,17 +38,25 @@ function checkpointsOf(state: ClientState, sessionId: string | undefined): strin
     }
   }
   close();
-  return JSON.stringify(found);
+  return found;
 }
 
-/** The sidebar's Checkpoints group: one row per turn that changed files, newest first; a line says so while there are none. */
+/** The workspace's checkpoints: the active session's first, then every other session the client holds. */
+function workspaceCheckpoints(state: ClientState): string {
+  const ids = Object.keys(state.entities.sessions);
+  const active = state.activeSessionId;
+  const ordered = active === undefined ? ids : [active, ...ids.filter((id) => id !== active)];
+  return JSON.stringify(ordered.flatMap((id) => checkpointsOf(state, id)));
+}
+
+/** The sidebar's Checkpoints group: one row per workspace turn that changed files; a line says so while there are none. */
 export function CheckpointsGroup({
   client,
 }: {
   readonly client: ClientStore | undefined;
 }): ReactElement {
   const checkpoints = JSON.parse(
-    useClientSlice(client, (state) => checkpointsOf(state, state.activeSessionId), "[]"),
+    useClientSlice(client, workspaceCheckpoints, "[]"),
   ) as readonly SidebarCheckpoint[];
   return (
     <Disclosure
@@ -64,7 +72,7 @@ export function CheckpointsGroup({
       )}
       {checkpoints.map((item) => (
         <ListItem
-          key={item.turn}
+          key={`${item.session}:${item.turn}`}
           inset
           title={`Turn ${item.turn}${item.title === "" ? "" : ` \u00b7 ${item.title}`}`}
           testId={`sidebar-checkpoint-${item.turn}`}

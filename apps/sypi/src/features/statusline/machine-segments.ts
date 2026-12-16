@@ -12,7 +12,7 @@ export const gitSegment: SegmentRender = ({ readings: { git }, config }) => {
   if (git === undefined) return null;
   const ascii = config.appearance.ascii;
   const parts = [
-    `${ascii ? "git" : "\u2387"} ${git.branch}`,
+    git.branch,
     ...(git.dirty > 0 ? [`${ascii ? "~" : "\u00b1"}${git.dirty}`] : []),
     ...(git.ahead > 0 ? [`${ascii ? "^" : "\u2191"}${git.ahead}`] : []),
     ...(git.behind > 0 ? [`${ascii ? "v" : "\u2193"}${git.behind}`] : []),

@@ -13,8 +13,8 @@ export interface Metrics {
   readonly buttonRows: number;
   /** Columns a tap target keeps at least. */
   readonly minColumns: number;
-  /** Rows the header occupies. */
-  readonly headerRows: 1 | 3;
+  /** Rows of the header's content: the mark's height, or one row when compact. */
+  readonly headerRows: number;
   /** Columns of padding at each side of a page. */
   readonly page: Cols;
 }
@@ -37,7 +37,7 @@ export function metricsFor(config: SypiConfig, columns: number, rows: number): M
     button: buttonRows > FLOOR_ROWS ? "md" : "sm",
     buttonRows,
     minColumns: touch ? ui.minTargetColumns : FLOOR_COLUMNS,
-    headerRows: compactHeader ? 1 : 3,
+    headerRows: compactHeader || config.gem.mark === "none" ? FLOOR_ROWS : config.gem.rows,
     page: narrow ? 1 : 2,
   };
 }
