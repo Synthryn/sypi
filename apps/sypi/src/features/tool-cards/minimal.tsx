@@ -75,6 +75,16 @@ function MinimalToolLine({
   const glyph =
     call.status === "running" ? asciiSafe(ascii, spinner, "*") : asciiSafe(ascii, "\u25cf", "*");
   const header = callHeader(call, kind, parsed, names, config);
+  const sep = asciiSafe(ascii, "\u00b7", "-");
+  const lines = call.output.trim() === "" ? 0 : call.output.trimEnd().split("\n").length;
+  const detail = [
+    call.status === "running" || lines === 0 ? "" : `${lines} ${lines === 1 ? "line" : "lines"}`,
+    kind === "bash" && call.exitCode !== undefined && call.exitCode !== 0
+      ? `exit ${call.exitCode}`
+      : "",
+  ].filter((part) => part !== "");
+  const chevron =
+    lines === 0 ? "" : open ? asciiSafe(ascii, "\u25be", "v") : asciiSafe(ascii, "\u25b8", ">");
   return (
     <div {...target} className="flex flex-col w-full">
       <button
@@ -84,15 +94,16 @@ function MinimalToolLine({
       >
         <span className={`shrink-0 ${STATUS_TONE[call.status]}`}>{glyph}</span>
         <span className={`shrink-0 text-ink ${theme.typography.strong}`}>{header.heading}</span>
-        {header.summary !== "" && (
-          <span className="flex-1 min-w-0 truncate text-subtle">{header.summary}</span>
-        )}
+        <span className="flex-1 min-w-0 truncate whitespace-pre text-ink">
+          {[header.summary, ...detail].filter((part) => part !== "").join(` ${sep} `)}
+        </span>
         {header.ranBy !== "" && <span className="shrink-0 text-subtle">{header.ranBy}</span>}
         {t.showElapsed && timing !== undefined && (
-          <span className="shrink-0 text-subtle">
-            {formatElapsed(timing.elapsedMs, config.intent)}
+          <span className="shrink-0 whitespace-pre text-subtle">
+            {`${sep} ${formatElapsed(timing.elapsedMs, config.intent)}`}
           </span>
         )}
+        {chevron !== "" && <span className="shrink-0 text-subtle">{` ${chevron}`}</span>}
       </button>
       {(kind === "plugin" || header.packaged) && header.batch !== undefined && (
         <AgentStrip

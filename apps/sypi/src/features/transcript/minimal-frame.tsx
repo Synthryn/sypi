@@ -43,7 +43,7 @@ export function MinimalFrame({
   const cap = m.bubbleWidth === "inherit" ? BUBBLE_WIDTH[t.bubbleWidth] : "max-w-full";
   const width = right || m.bubbleWidth === "inherit" ? cap : "w-full";
   const block = user
-    ? `flex flex-col min-w-0 ${width} bg-surface px-col-1 ${PADDING_Y[t.bubblePaddingY] ?? ""}`
+    ? `flex flex-col min-w-0 ${width} bg-raised px-col-1 ${PADDING_Y[t.bubblePaddingY] ?? ""}`
     : "flex flex-col min-w-0 w-full";
   return (
     <div className="flex flex-col">

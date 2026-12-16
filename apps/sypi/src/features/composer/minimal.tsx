@@ -1,8 +1,18 @@
 import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
+
+const SEP = " \u00b7 ";
+
+/** The hint's items kept from the left while the line fits `room` cells; none is cut mid-word unless the first alone is too long. */
+function fitHint(hint: string, room: number): string {
+  const items = hint.split(SEP);
+  while (items.length > 1 && items.join(SEP).length > room) items.pop();
+  return items.join(SEP).slice(0, Math.max(0, room));
+}
 
 /**
  * The Minimal composer: no buttons, a filled prompt that starts with a `›` glyph and grows with
@@ -11,6 +21,17 @@ import { useHintText } from "./hint.ts";
 export function MinimalFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
   const hint = useHintText(true);
+  const { columns } = useRenderContext().viewport;
+  const attach = props.onAttach !== undefined && columns >= 60;
+  const send = columns >= 40;
+  const stop = props.running && send;
+  const label = (text: string) => ` ${text} `;
+  const caps =
+    (attach ? label(config.ui.attachLabel).length : 0) +
+    (stop ? label(config.composer.stopLabel).length + 1 : 0) +
+    (send ? label(props.running ? "Queue" : config.composer.sendLabel).length : 0);
+  // One cell in from each edge (the shell's padding), one more before the first item.
+  const room = Math.max(0, columns - 2 - 1 - caps - 1);
   return (
     <div className={`flex flex-col ${theme.typography.body}`}>
       {props.list}
@@ -31,13 +52,34 @@ export function MinimalFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments" />
       <Slot id="composer.attachments.har" />
       <Slot id="composer.attachments.annotate" />
-      <div className="flex flex-row items-start gap-1 px-col-1 bg-surface">
+      <div className="flex flex-row items-start gap-1 px-col-1 bg-raised">
         <span className="shrink-0 text-accent">{"\u203a"}</span>
         <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
       </div>
-      {config.ui.hints && hint !== "" && (
-        <span className={`truncate text-subtle ${theme.typography.chrome}`}>{hint}</span>
-      )}
+      <div className={`flex flex-row items-center ${theme.typography.chrome}`}>
+        <span className="flex-1 min-w-0 truncate whitespace-pre text-subtle">
+          {config.ui.hints && hint !== "" ? ` ${fitHint(hint, room)}` : ""}
+        </span>
+        {attach && (
+          <button className="shrink-0 whitespace-pre text-subtle" onClick={props.onAttach}>
+            {label(config.ui.attachLabel)}
+          </button>
+        )}
+        {stop && (
+          <button
+            className="shrink-0 whitespace-pre bg-danger/20 text-danger"
+            onClick={props.onStop}
+          >
+            {label(config.composer.stopLabel)}
+          </button>
+        )}
+        {stop && " "}
+        {send && (
+          <button className="shrink-0 whitespace-pre bg-raised text-subtle" onClick={props.onSend}>
+            {label(props.running ? "Queue" : config.composer.sendLabel)}
+          </button>
+        )}
+      </div>
       {props.notice !== undefined && <span className="text-danger text-sm">{props.notice}</span>}
     </div>
   );

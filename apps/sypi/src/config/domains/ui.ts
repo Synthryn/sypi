@@ -94,7 +94,7 @@ const hintText = textSetting({
 const minimalHintText = textSetting({
   id: "ui.minimalHintText",
   default:
-    "{send} send \u00b7 {newline} newline \u00b7 / commands \u00b7 @ files \u00b7 ctrl+k palette",
+    "{send} send \u00b7 {newline} newline \u00b7 / commands \u00b7 @ files \u00b7 ctrl+k palette \u00b7 ctrl+, settings \u00b7 ctrl+alt+b panels",
   empty: true,
   description:
     "The hint under the Minimal prompt, which has no Send button; {send} and {newline} become the keys bound to those actions. Empty shows none.",
