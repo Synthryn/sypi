@@ -24,7 +24,7 @@ export function MinimalCheckpoint({
     <div data-testid={`checkpoint-${messageId}`} className="flex flex-col pt-4">
       <div className="-mx-col-2 flex flex-row whitespace-pre text-subtle">
         <span>{"\u2500\u2500 "}</span>
-        <span className="text-info">{`\u25c7 ${t.checkpointTitle} `}</span>
+        <span className="text-info">{`\u25c7 ${t.checkpointRule} `}</span>
         <span className="flex-1 min-w-0 overflow-hidden">{"\u2500".repeat(400)}</span>
       </div>
       <span className="text-success">{`[${t.checkpointSaved}]`}</span>

@@ -197,7 +197,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           <button
             data-testid={`tool-card-${toolCallId}`}
             aria-expanded={open}
-            className={`flex flex-col w-full ${padX} ${compactDensity ? "" : "pt-[0.5rem]"} data-[hovered]:bg-mist ${PRESSED_ON_CARD}`}
+            className={`flex flex-col w-full ${padX} ${compactDensity ? "" : "py-[0.5rem]"} data-[hovered]:bg-mist ${PRESSED_ON_CARD}`}
             onClick={() => client.toggleExpanded(sessionId, toolCallId)}
           >
             <div

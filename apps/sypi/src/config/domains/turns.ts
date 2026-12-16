@@ -68,6 +68,12 @@ const checkpointTitle = text(
   "Checkpoint title",
   "The checkpoint card's heading.",
 );
+const checkpointRule = text(
+  "checkpointRule",
+  "Checkpoints",
+  "Checkpoint rule label",
+  "The ruled heading of a checkpoint in the Minimal layout.",
+);
 const checkpointDetail = text(
   "checkpointDetail",
   "turn {turn} \u00b7 {files}",
@@ -115,6 +121,7 @@ export const TURNS_SETTINGS = [
   timeGap,
   checkpointCard,
   checkpointTitle,
+  checkpointRule,
   checkpointDetail,
   checkpointSaved,
   checkpointNote,
@@ -137,6 +144,7 @@ export interface TurnsConfig {
   readonly timeGap: string;
   readonly checkpointCard: boolean;
   readonly checkpointTitle: string;
+  readonly checkpointRule: string;
   readonly checkpointDetail: string;
   readonly checkpointSaved: string;
   readonly checkpointNote: string;
@@ -160,6 +168,7 @@ export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): Tu
     timeGap: get(timeGap),
     checkpointCard: get(checkpointCard),
     checkpointTitle: get(checkpointTitle),
+    checkpointRule: get(checkpointRule),
     checkpointDetail: get(checkpointDetail),
     checkpointSaved: get(checkpointSaved),
     checkpointNote: get(checkpointNote),

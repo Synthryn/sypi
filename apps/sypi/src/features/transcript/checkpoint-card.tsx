@@ -68,20 +68,23 @@ export function CheckpointCard({
       fill="bg-surface"
       radius="rounded-card"
       outline="border-hair"
-      pad={px(2)}
-      cellPad={px(1)}
+      pad=""
+      cellPad=""
       className={`flex flex-col w-full ${theme.typography.chrome}`}
     >
       <div
         data-testid={`checkpoint-${messageId}`}
-        className={`flex flex-row items-center ${gap(1)}`}
+        className={`flex flex-row items-center ${px(2)} ${gap(1)}`}
       >
         <Icon name="clock" className="text-subtle" />
         <span className={`${theme.typography.strong} text-ink`}>{t.checkpointTitle}</span>
         <span className="text-subtle flex-1 min-w-0 truncate">{detail}</span>
         <Badge tone="success">{t.checkpointSaved}</Badge>
       </div>
-      <span className="text-subtle">{t.checkpointNote}</span>
+      <div aria-hidden="true" className="w-full border-t border-hair" />
+      <div className={`flex flex-row items-center ${px(2)}`}>
+        <span className="text-subtle">{t.checkpointNote}</span>
+      </div>
     </Rounded>
   );
 }

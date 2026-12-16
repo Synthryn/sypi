@@ -5,7 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
 import { Rounded } from "../../ui/rounded.tsx";
-import { px, py } from "../../ui/space.ts";
+import { px } from "../../ui/space.ts";
 
 const SEP = " \u00b7 ";
 
@@ -58,12 +58,14 @@ export function MinimalFrame(props: FrameProps): ReactElement {
       <Rounded
         fill="bg-raised"
         radius="rounded-card"
-        pad={`${px(2)} ${py(1)}`}
+        pad={px(2)}
         cellPad={px(1)}
-        className="flex flex-row items-start gap-1"
+        className="flex flex-col justify-center min-h-[3rem]"
       >
-        <span className="shrink-0 text-accent">{"\u203a"}</span>
-        <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
+        <div className="flex flex-row items-start gap-1">
+          <span className="shrink-0 text-accent">{"\u203a"}</span>
+          <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
+        </div>
       </Rounded>
       <div className={`flex flex-row items-center ${theme.typography.chrome}`}>
         <span className="flex-1 min-w-0 truncate whitespace-pre text-subtle">

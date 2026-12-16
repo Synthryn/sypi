@@ -155,7 +155,11 @@ describe("turn headers", () => {
       await settle();
       expect(view.frame()).toContain("1.2k tokens");
     });
-    expect(view.frame()).toContain("3.2s");
+    // The mark and the facts share one row, directly above the reply text.
+    const rows = view.frame().split("\n");
+    const head = rows.findIndex((line) => line.includes("1.2k tokens"));
+    expect(rows[head]).toMatch(/\u25c7\s+\S+.*3\.2s.*1\.2k tokens/u);
+    expect(rows[head + 1]).toContain("answer 1");
   });
 
   it("adds a reply's counts from the fields the provider reports", () => {

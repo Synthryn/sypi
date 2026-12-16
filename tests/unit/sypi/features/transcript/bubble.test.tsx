@@ -74,12 +74,12 @@ describe("the chat bubble", () => {
     const margins = () => {
       const rows = m.view.frame().split("\n");
       const user = rows.find((line) => line.includes("hi")) ?? "";
-      const assistant = rows.find((line) => line.includes("\u25c7")) ?? "";
+      const assistant = rows.find((line) => line.includes("yo")) ?? "";
       return { left: assistant.search(/\S/u), right: 60 - user.trimEnd().length };
     };
     const before = margins();
     expect(before.left).toBeGreaterThan(0);
-    // The user's bubble pads its words by two cells; the assistant's mark stands at the margin itself.
+    // The user's bubble pads its words by two cells; the assistant text stands at the margin itself.
     expect(before.right).toBe(before.left + 2);
     m.config.set(configWith({ transcript: { gutter: 0 } }));
     await m.settle();
@@ -156,8 +156,8 @@ describe("the chat bubble", () => {
     const userRow = lines.find((line) => line.includes("user-prompt")) ?? "";
     const assistantRow = lines.find((line) => line.includes("assistant-reply")) ?? "";
     const headRow = lines.find((line) => line.includes("\u25c7")) ?? "";
-    // User bubble is right-aligned with inner padding; assistant prose starts directly at the gutter below ReplyHead.
+    // User bubble is right-aligned with inner padding; assistant prose starts at the gutter below the head; the mark is centred in a two-cell box.
     expect(userRow.indexOf("user-prompt")).toBeGreaterThan(30);
-    expect(assistantRow.indexOf("assistant-reply")).toBe(headRow.search(/\S/u));
+    expect(assistantRow.indexOf("assistant-reply")).toBe(headRow.search(/\S/u) - 1);
   });
 });
