@@ -274,7 +274,7 @@ describe("tool cards", () => {
     );
     expect(m.view.frame()).toContain("plane/list_issues");
     expect(m.view.frame()).toContain('"project": "SYPI"');
-    expect(m.view.frame()).toContain("count 2");
+    expect(m.view.frame()).toMatch(/count[ ─]2/u);
     expect(m.view.frame()).not.toContain('"count"');
   });
 

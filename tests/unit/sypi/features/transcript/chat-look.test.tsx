@@ -304,7 +304,7 @@ describe("chat.tool*", () => {
   });
 
   it("drops the vertical padding of a card in the compact density", async () => {
-    const m = await withTools({ chat: { toolsOpen: "collapsed" } });
+    const m = await withTools({ chat: { toolsOpen: "collapsed", toolDensity: "normal" } });
     const gap = () => rowOf(m, "read") - rowOf(m, "bash");
     const normal = gap();
     await apply(m, {

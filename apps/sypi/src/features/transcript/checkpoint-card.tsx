@@ -86,7 +86,7 @@ export function CheckpointCard({
     >
       <div
         data-testid={`checkpoint-${messageId}`}
-        className={`flex flex-row items-center py-[0.5rem] ${px(1)} ${gap(1)}`}
+        className={`flex flex-row items-center ${px(1)} ${gap(1)}`}
       >
         <Icon name="clock" className="text-subtle" />
         <span className={`${theme.typography.strong} text-ink`}>{t.checkpointTitle}</span>
@@ -94,7 +94,7 @@ export function CheckpointCard({
         <Badge tone="success">{t.checkpointSaved}</Badge>
       </div>
       <div className="flex flex-col rounded-b-card ring-1 ring-hair">
-        <div className={`flex flex-row items-center py-[0.5rem] ${px(1)}`}>
+        <div className={`flex flex-row items-center ${px(1)}`}>
           <span className="text-subtle">{t.checkpointNote}</span>
         </div>
       </div>
