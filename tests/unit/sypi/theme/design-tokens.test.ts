@@ -78,7 +78,7 @@ describe("the default themes", () => {
       selected: "#523a38",
       focus: "#a6a0f5",
       mist: "#ffffff0d",
-      scrim: "#000000cc",
+      scrim: "#00000047",
       placeholder: "#84848c",
       success: "#43ba54",
       warning: "#d39b26",
@@ -114,7 +114,7 @@ describe("the default themes", () => {
       selected: "#eac8bf",
       focus: "#6659b8",
       mist: "#1d1b180d",
-      scrim: "#1d1b184d",
+      scrim: "#1d1b1826",
       placeholder: "#7f7970",
       success: "#24692d",
       warning: "#785714",
@@ -149,8 +149,8 @@ describe("the default themes", () => {
   it("dim the page behind a modal with the theme's scrim, lighter on a light theme", () => {
     const dark = catalog.get("synthryn");
     const light = catalog.get("paper");
-    expect(dark && themeVariables(dark)["--color-scrim"]).toBe("#000000cc");
-    expect(light && themeVariables(light)["--color-scrim"]).toBe("#1d1b184d");
+    expect(dark && themeVariables(dark)["--color-scrim"]).toBe("#00000047");
+    expect(light && themeVariables(light)["--color-scrim"]).toBe("#1d1b1826");
   });
 
   it("keep a scrim a theme file authors", () => {

@@ -184,10 +184,15 @@ export function PaletteSheet({
     activeScopeWord === undefined
       ? undefined
       : scopeChips?.find((chip) => chip.label.toLowerCase() === activeScopeWord)?.id;
+  const topRows = spotlight === undefined ? 0 : Math.round((viewportRows * spotlight.top) / 100);
   const bodyRows = airy
     ? Math.max(
         10,
-        Math.min(narrowWindow ? config.palette.rowsNarrow : (airyRows ?? 0), viewportRows - 6),
+        Math.min(
+          narrowWindow ? config.palette.rowsNarrow : (airyRows ?? 0),
+          // The card hangs below the spotlight offset, so it only has the window left under it.
+          viewportRows - Math.max(6, topRows + 2),
+        ),
       )
     : paletteBodyRows(viewportRows);
   const innerCols = Math.max(16, (fullscreen ? columns : Math.min(width, columns - 2)) - 4);
@@ -196,7 +201,9 @@ export function PaletteSheet({
       ? chipRows(scopeChips, innerCols, leadOf(hints)).length
       : hints === ""
         ? 0
-        : 3;
+        : spotlight === undefined
+          ? 3
+          : 2;
   const chromeRows =
     4 +
     (headerBar === undefined ? 0 : headerBarRows + 1) +
@@ -379,7 +386,7 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <div className="-mx-col-2 mt-row-1 px-col-2 border-t border-hair">
+          <div className="-mx-col-2 px-col-1 border-t border-hair">
             <span className={`block truncate ${theme.typography.footnote}`}>
               {fill(hints, { scopes: scopeWordsList.join(" ") })}
             </span>

@@ -56,7 +56,7 @@ const paletteSettingsTitle = textSetting({
 
 const paletteWidth = intSetting({
   id: "palette.width",
-  default: 68,
+  default: 72,
   min: 30,
   max: 200,
   description: "Columns wide the command palette is, as far as the window allows.",
@@ -64,7 +64,7 @@ const paletteWidth = intSetting({
 });
 const paletteTop = intSetting({
   id: "palette.top",
-  default: 20,
+  default: 25,
   min: 0,
   max: 60,
   description: "Percent of the window's height between its top edge and the command palette.",
@@ -72,7 +72,7 @@ const paletteTop = intSetting({
 });
 const paletteRows = intSetting({
   id: "palette.rows",
-  default: 26,
+  default: 25,
   min: 10,
   max: 60,
   description:
@@ -160,6 +160,15 @@ const paletteFeatured = textSetting({
   ui: ui("Commands listed first"),
 });
 
+const paletteChordFirst = textSetting({
+  id: "palette.chordFirst",
+  default: "session.new cheatsheet.open settings.open",
+  empty: true,
+  description:
+    "Action ids, space separated, whose key chord is shown beside them in the palette; every other action shows its slash command first.",
+  ui: ui("Commands shown by their key"),
+});
+
 const PALETTE_TEXT = textTable(
   "palette",
   { group: "Command palette" },
@@ -196,6 +205,7 @@ export const PALETTE_SETTINGS = [
   paletteRecentsKept,
   paletteRecentsHalfLife,
   paletteFeatured,
+  paletteChordFirst,
   paletteProfiles,
   paletteMessages,
   paletteMessageExcerpt,
@@ -232,6 +242,7 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly recentsKept: number;
   readonly recentsHalfLife: number;
   readonly featured: string;
+  readonly chordFirst: string;
   readonly profiles: boolean;
   readonly messages: boolean;
   readonly messageExcerpt: number;
@@ -246,6 +257,7 @@ export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     recentsKept: get(paletteRecentsKept),
     recentsHalfLife: get(paletteRecentsHalfLife),
     featured: get(paletteFeatured),
+    chordFirst: get(paletteChordFirst),
     profiles: get(paletteProfiles),
     messages: get(paletteMessages),
     messageExcerpt: get(paletteMessageExcerpt),

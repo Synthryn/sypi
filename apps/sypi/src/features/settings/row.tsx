@@ -40,7 +40,7 @@ function InlineEdit({
   const error = useStore(page.state, (s) => page.editError(s));
   return (
     <div className="flex flex-col pl-3">
-      <div className="flex flex-row">
+      <div className="pl-3 flex flex-row">
         <PageField
           testId="settings-edit"
           fieldRef={fieldRef}
@@ -91,17 +91,17 @@ function ValueChip({
   // A number sits in an input box; the other values are chips.
   const box = definition.type === "integer";
   const tone = box
-    ? "bg-surface text-ink"
+    ? "bg-canvas text-ink"
     : selected
       ? "bg-accent text-on-accent"
       : "bg-overlay text-ink";
   return (
     <Capped
       fill={tone}
-      radius="rounded-chip"
+      radius={box ? "rounded-field ring-1 ring-border" : "rounded-chip"}
       pad="px-chip-x"
       capPad={LESS_ONE_CELL["px-chip-x"] ?? ""}
-      frame="max-w-1/2"
+      frame={box ? "w-[22ch]" : "max-w-1/2"}
       className="min-w-0 truncate"
       data-testid={`settings-value-${definition.id}`}
       onClick={press}
@@ -172,14 +172,18 @@ export const SettingRow = memo(function SettingRow({
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const pending = useStore(page.state, (s) => s.pending[definition.id]);
   const editing = useStore(page.state, (s) => selected && s.editing !== undefined);
+  const touched = useStore(page.state, (s) => s.touched);
+  const query = useStore(page.state, (s) => s.query);
   const effective = page.settings.effective(definition);
   const value = shownValue(effective, pending);
+  // The first row is selected on open but unmarked, as in the design, until a key or click picks one.
+  const marked = selected && (touched || query !== "");
   const ignored = page.settings.problems.filter((problem) => problem.key === definition.id);
   // On cells the selected fill stays square: a row of several lines has no row of padding to give a
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-mist" : ""} ${PRESSED} rounded-row`}
+      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {
@@ -188,7 +192,7 @@ export const SettingRow = memo(function SettingRow({
       }}
     >
       <div className="flex flex-row items-center gap-x-2">
-        <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
+        <span className="text-accent">{marked ? theme.icons.prompt : " "}</span>
         <span className={`flex-1 min-w-0 break-words ${theme.typography.strong} text-ink`}>
           {definition.ui.label}
         </span>

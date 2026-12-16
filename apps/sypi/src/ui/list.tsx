@@ -206,7 +206,7 @@ export function SearchField({
   readonly onKeyDown?: (event: KeyboardEvent) => void;
   /** Esc closes what holds the field at once, even with text in it. */
   readonly onEscape?: () => void;
-  /** A subtle outline that stays the border colour on focus, instead of the accent ring. */
+  /** A subtle outline that takes the accent ring on focus, in a two-row box. */
   readonly quiet?: boolean;
   readonly testId?: string;
 }): ReactElement {
@@ -227,14 +227,17 @@ export function SearchField({
     >
       <Group
         {...(quiet
-          ? { className: "flex flex-row items-center gap-1 px-2 rounded-field ring-1 ring-border" }
+          ? {
+              className:
+                "flex flex-row items-center gap-1 px-2 rounded-field ring-1 ring-border focus-within:ring-2 focus-within:ring-ring",
+            }
           : {})}
       >
         <Icon name="search" className="text-subtle" />
         <Input
           data-testid={testId}
           className={({ defaultClassName }) =>
-            `${quiet ? "flex-1 min-w-[8ch] px-2 py-[16px] text-foreground" : (defaultClassName ?? "")} ${fieldInk(value)}`
+            `${quiet ? "flex-1 min-w-[8ch] px-2 py-[8px] text-foreground" : (defaultClassName ?? "")} ${fieldInk(value)}`
           }
           {...(placeholder === undefined ? {} : { placeholder })}
         />

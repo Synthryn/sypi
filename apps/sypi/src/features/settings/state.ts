@@ -19,6 +19,8 @@ export interface PageState {
   readonly query: string;
   readonly tab: string;
   readonly selected: string | undefined;
+  /** The reader has moved to or picked a setting; until then the first one is only the key target, not marked. */
+  readonly touched: boolean;
   /** The text being edited for the selected setting; `undefined` while browsing. */
   readonly editing: string | undefined;
   /** The selected key binding waits for the chord that replaces it. */
@@ -90,6 +92,7 @@ const INITIAL: PageState = {
   query: "",
   tab: "",
   selected: undefined,
+  touched: false,
   editing: undefined,
   capturing: false,
   pending: {},
@@ -199,6 +202,7 @@ export function createSettingsPage(
           confirmDiscard: false,
           tab: target?.ui.tab ?? (s.tab === "" ? (tabs[0] ?? "") : s.tab),
           selected: target?.id ?? s.selected,
+          touched: target !== undefined,
         }),
       );
     },
@@ -228,7 +232,7 @@ export function createSettingsPage(
       if (list.length === 0) return;
       const at = list.findIndex((d) => d.id === state.get().selected);
       const next = list[(Math.max(at, 0) + delta + list.length) % list.length];
-      patch({ selected: next?.id, editing: undefined, capturing: false });
+      patch({ selected: next?.id, touched: true, editing: undefined, capturing: false });
     },
     nextTab(delta) {
       const at = tabs.indexOf(state.get().tab);
@@ -252,7 +256,7 @@ export function createSettingsPage(
       const definition = registry.get(id);
       if (definition !== undefined) stage(definition, undefined);
     },
-    select: (id) => patch({ selected: id, editing: undefined, capturing: false }),
+    select: (id) => patch({ selected: id, touched: true, editing: undefined, capturing: false }),
     activate() {
       const definition = selectedDefinition();
       if (definition === undefined) return;

@@ -296,11 +296,14 @@ export function SettingsView({
               {content}
             </div>
           </div>
-          {!narrow && shownPanel === undefined && selected !== undefined && (
-            <div className={`flex flex-row ${pad}`}>
-              <SettingDetail page={page} definition={selected} />
-            </div>
-          )}
+          {!narrow &&
+            shownPanel === undefined &&
+            selected !== undefined &&
+            (state.touched || state.query !== "") && (
+              <div className={`flex flex-row ${pad}`}>
+                <SettingDetail page={page} definition={selected} />
+              </div>
+            )}
           {state.confirmDiscard && (
             <div className={`flex flex-col ${pad}`}>
               <DiscardNotice page={page} />

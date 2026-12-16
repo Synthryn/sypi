@@ -130,7 +130,7 @@ describe("command palette", () => {
   });
 
   it("lists a command by its title with its description as the line under it", async () => {
-    const m = await mount();
+    const m = await mount({ palette: { top: 0 } });
     m.actions.register({
       id: "plugin.command.pkg.memory-list",
       title: "Memory list",
