@@ -116,7 +116,7 @@ const below = choiceSetting({
 });
 const belowShare = intSetting({
   id: "hero.belowShare",
-  default: 40,
+  default: 5,
   min: 0,
   max: 70,
   description: "Share of the window height, in percent, left under the composer on the landing.",

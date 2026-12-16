@@ -63,7 +63,7 @@ const statuslineLeft = ids(
 );
 const statuslineRight = ids(
   "right",
-  "mode,plan,subscription,context,agents,jobs,notifications,run,theme,host,privacy,git,model,clock,cost,versions",
+  "mode,plan,subscription,context,agents,jobs,notifications,run,theme,host,privacy,git,model,clock,cost,profile,versions",
   "Segments in the right group, in order. A segment left out of both groups is hidden.",
   "Right segments",
 );

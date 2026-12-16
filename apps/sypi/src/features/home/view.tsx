@@ -28,7 +28,6 @@ import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.ts
 import { useActionLabel } from "../tour/label.ts";
 import { fillActions } from "../tour/model.ts";
 import { Button } from "../../ui/button.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
 import { fill } from "../../text/template.ts";
 import { formatCost, formatTokens } from "../ledger/format.ts";
 import { Card, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
@@ -70,15 +69,15 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
 }
 
 /**
- * The landing's one quiet line under the starting points: where the session runs, its branch and
- * state, and today's usage once there is some. Wraps rather than clips; the dashboard's cards say
+ * The landing's one quiet line under the starting points: where the session runs (the branch is the status line's) and
+ * today's usage once there is some. Wraps rather than clips; the dashboard's cards say
  * the same at length.
  */
 function InfoLine({ data, directory }: { readonly data: HomeData; readonly directory: string }) {
   const { config, theme } = useEnvironment();
   const ui = config.emptyState.home;
   const { gap } = theme.spacing[config.density];
-  const { workspace, usage } = useStore(data.state, (s) => s);
+  const { usage } = useStore(data.state, (s) => s);
   const { columns } = useRenderContext().viewport;
   // The status line under the page names the folder, unless a phone-sized window has no room for it: the landing does not say it twice.
   const named =
@@ -98,19 +97,6 @@ function InfoLine({ data, directory }: { readonly data: HomeData; readonly direc
       className={`flex flex-row flex-wrap items-center justify-center ${gap}`}
     >
       {ui.show.workspace && !named && <span className="text-ink break-all">{directory}</span>}
-      {ui.show.workspace && workspace?.branch !== undefined && (
-        <>
-          <Chip tone="accent" text={fill(ui.text.branch, { branch: workspace.branch })} />
-          <Chip
-            tone={workspace.changed === 0 ? "success" : "warning"}
-            text={
-              workspace.changed === 0
-                ? ui.text.clean
-                : fill(ui.text.dirty, { count: String(workspace.changed ?? 0) })
-            }
-          />
-        </>
-      )}
       {used !== undefined && <span className="text-subtle break-words">{used}</span>}
     </div>
   );
@@ -222,8 +208,15 @@ export function HomeView(props: HomeViewProps): ReactElement {
           },
         !landing &&
           ui.show.pinned &&
-          pinned.length > 0 && { id: "pinned", card: sessionCard(ui.text.pinnedTitle, pinned) },
-        !landing && config.projects.card && { id: "projects", card: <Slot id={PROJECTS_CARD} /> },
+          pinned.length > 0 && {
+            id: "pinned",
+            card: sessionCard(ui.text.pinnedTitle, pinned),
+          },
+        !landing &&
+          config.projects.card && {
+            id: "projects",
+            card: <Slot id={PROJECTS_CARD} />,
+          },
         !landing &&
           ui.show.workspace &&
           directory !== undefined && {
@@ -244,7 +237,10 @@ export function HomeView(props: HomeViewProps): ReactElement {
           },
         !landing &&
           ui.show.tips &&
-          !config.launch.quiet && { id: "tips", card: <TipCard data={data} actions={actions} /> },
+          !config.launch.quiet && {
+            id: "tips",
+            card: <TipCard data={data} actions={actions} />,
+          },
       ].flatMap((entry, at) => (entry === false ? [] : [{ ...entry, at }]));
   // Under the centred composer the dashboard is as wide as the composer and sits in a window of
   // its own: it needs no heading, and it stacks by the width it has.

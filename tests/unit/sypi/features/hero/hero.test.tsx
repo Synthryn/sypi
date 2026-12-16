@@ -110,7 +110,7 @@ const artRows = (frame: string): number =>
   frame.split("\n").filter((line) => /[\u2801-\u28ff]/u.test(line)).length;
 
 describe("the landing in the shell", () => {
-  it("draws the artwork above a centred composer", async () => {
+  it("draws the artwork above a composer pinned near the bottom", async () => {
     const { shell } = await landing();
     // The artwork arrives through a lazy chunk and an async load: wait for it rather than for a quiet frame.
     await vi.waitFor(async () => {
@@ -120,8 +120,7 @@ describe("the landing in the shell", () => {
     const frame = shell.view.frame();
     const composer = rowOf(frame, "COMPOSER");
     expect(art(frame)).toBeGreaterThan(100);
-    expect(composer).toBeGreaterThan(20);
-    expect(composer).toBeLessThan(34);
+    expect(composer).toBeGreaterThan(34);
     expect(columnOf(frame, "COMPOSER")).toBeGreaterThan(10);
     const lastArt = frame.split("\n").findLastIndex((line) => /[\u2801-\u28ff]/u.test(line));
     expect(lastArt).toBeLessThan(composer);
@@ -344,7 +343,11 @@ describe("the suggestions under the composer", () => {
   ];
   it.each(SIZES)("keep a sign for what does not fit at $columns x $rows", async (size) => {
     const { shell } = await landing(
-      { ui: { buttonSize: "regular" }, emptyState: { suggestions: FOUR } },
+      {
+        hero: { belowShare: 40 },
+        ui: { buttonSize: "regular" },
+        emptyState: { suggestions: FOUR },
+      },
       size,
       dashboard(),
     );
@@ -358,7 +361,7 @@ describe("the suggestions under the composer", () => {
 
   it("shows them all, with no More chip, when there is room", async () => {
     const { shell } = await landing(
-      { emptyState: { suggestions: FOUR } },
+      { hero: { belowShare: 40 }, emptyState: { suggestions: FOUR } },
       { columns: 150, rows: 60 },
       dashboard(),
     );
@@ -370,6 +373,7 @@ describe("the suggestions under the composer", () => {
   it("opens the rest on More and folds them back on Less", async () => {
     const { shell } = await landing(
       {
+        hero: { belowShare: 40 },
         progress: { reduceMotion: true },
         ui: { buttonSize: "regular" },
         emptyState: { suggestions: FOUR },

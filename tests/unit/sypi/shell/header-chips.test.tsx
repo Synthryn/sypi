@@ -21,7 +21,12 @@ async function mountChips() {
   const root = mkdtempSync(join(tmpdir(), "sypi-header-chips-"));
   const home = join(root, "home");
   mkdirSync(join(home, "config"), { recursive: true });
-  const settings = new Settings({ registry: SETTINGS, home, pollMs: 30, debounceMs: 10 });
+  const settings = new Settings({
+    registry: SETTINGS,
+    home,
+    pollMs: 30,
+    debounceMs: 10,
+  });
   const m = await mountShell([
     profilesFeature({ settings, home, admin: testAdmin() }),
     modelsFeature({
@@ -50,16 +55,11 @@ async function mountChips() {
 }
 
 describe("the header's chips", () => {
-  it("open the profile editor and the model picker when pressed", async () => {
+  it("opens the model picker when pressed, and the header carries no profile chip", async () => {
     const m = await mountChips();
-    expect(m.view.frame()).not.toContain("Be brief.");
-    await m.view.user.press(m.view.getByText("Default"));
-    await m.settle();
-    expect(m.view.frame()).toContain("Be brief.");
-    await m.view.user.keyboard("{Escape}");
-    await m.settle();
+    expect(m.view.queryByRole("button", { name: "Default" })).toBeNull();
     expect(m.view.frame()).not.toContain("Choose model");
-    await m.view.user.press(m.view.getByText("Groq Large"));
+    await m.view.user.press(m.view.getByRole("button", { name: /Model: /u }));
     await m.settle();
     expect(m.view.frame()).toContain("Choose model");
   });

@@ -22,7 +22,10 @@ async function mountWith(
   },
 ) {
   // These tests find the header by its title, which is off by default.
-  const config = testConfig({ ...settings, header: { showTitle: true, ...settings["header"] } });
+  const config = testConfig({
+    ...settings,
+    header: { showTitle: true, ...settings["header"] },
+  });
   const configStore = createStore<SypiConfig>(config);
   const store = createAppStore({
     themeId: config.theme.id,
@@ -78,29 +81,25 @@ describe("the header", () => {
     }
   });
 
-  it("names the session and the model, each only while its setting is on", async () => {
+  it("shows the model as a plain picker, only while its setting is on, and no profile chip", async () => {
     const t = await mount();
     try {
-      expect(t.view.frame()).toContain("Review work");
       expect(t.view.frame()).toContain("gpt-6.1-sol");
+      expect(t.view.frame()).not.toContain("Review work");
       t.configStore.set((current) => withHeader(current, { showModel: false }));
       await t.settle();
-      expect(t.view.frame()).toContain("Review work");
       expect(t.view.frame()).not.toContain("gpt-6.1-sol");
-      t.configStore.set((current) => withHeader(current, { showSession: false }));
-      await t.settle();
-      expect(t.view.frame()).not.toContain("Review work");
     } finally {
       await t.view.unmount();
     }
   });
 
-  it("centres the mark, title, chips and icon buttons on one line", async () => {
+  it("centres the mark, title, model and icon buttons on one line", async () => {
     const t = await mount();
     try {
       const lines = t.view.frame().split("\n");
       const row = lines.findIndex((line) => line.includes("SyPi"));
-      expect(lines[row]).toContain("Review work");
+      expect(lines[row]).toContain("gpt-6.1-sol");
       expect(lines[row]).toContain("\u2630");
       expect(lines[row]).toContain("\u2699");
     } finally {
@@ -116,8 +115,8 @@ describe("the header", () => {
       const row = t.view
         .frame()
         .split("\n")
-        .find((line) => line.includes("Review work"));
-      expect(row).toContain("gpt-6.1-sol");
+        .find((line) => line.includes("gpt-6.1-sol"));
+      expect(row).toBeDefined();
       expect(row).not.toContain("SyPi");
     } finally {
       await t.view.unmount();
@@ -131,7 +130,7 @@ describe("the header", () => {
         t.view
           .frame()
           .split("\n")
-          .find((line) => line.includes("Review work")) ?? "";
+          .find((line) => line.includes("gpt-6.1-sol")) ?? "";
       expect(titleRow()).toContain("SyPi");
       t.configStore.set((current) => withHeader(current, { showTitle: false }));
       await t.settle();

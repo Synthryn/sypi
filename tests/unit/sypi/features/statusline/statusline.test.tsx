@@ -22,10 +22,16 @@ afterEach(async () => {
 
 describe("status line preset", () => {
   it("a preset replaces the left and right lists, and custom leaves them alone", async () => {
-    const t = await mount({ statusline: { left: "theme", right: "profile", preset: "minimal" } });
+    const t = await mount({
+      statusline: { left: "theme", right: "profile", preset: "minimal" },
+    });
     expect(t.view.frame()).toContain("/work/project");
     expect(t.view.frame()).not.toContain("Synthryn Dark");
-    t.config.set(configWith({ statusline: { left: "theme", right: "profile", preset: "custom" } }));
+    t.config.set(
+      configWith({
+        statusline: { left: "theme", right: "profile", preset: "custom" },
+      }),
+    );
     await t.settle();
     expect(t.view.frame()).toContain("Synthryn Dark");
     expect(t.view.frame()).not.toContain("/work/project");
@@ -65,12 +71,12 @@ describe("status line", () => {
     expect(row()).toContain("\u00b7");
   });
 
-  it("leaves the profile to the header by default and repeats it when the setting asks", async () => {
+  it("ends the right group with the profile by default, and drops it when the setting leaves it out", async () => {
     const { view, config, settle } = await mount();
-    expect(view.frame()).not.toContain("Default");
-    config.set(configWith({ statusline: { left: "runtime,profile,workspace,model" } }));
-    await settle();
     expect(view.frame()).toContain("Default");
+    config.set(configWith({ statusline: { right: "model,clock" } }));
+    await settle();
+    expect(view.frame()).not.toContain("Default");
   });
 
   it("a segment left out of the settings is hidden, and applying settings redraws live", async () => {
@@ -78,7 +84,7 @@ describe("status line", () => {
       statusline: { left: "runtime,profile,workspace" },
     });
     expect(view.frame()).toContain("Default");
-    config.set(configWith({ statusline: { left: "runtime,workspace" } }));
+    config.set(configWith({ statusline: { left: "runtime,workspace", right: "model" } }));
     await settle();
     expect(view.frame()).not.toContain("Default");
     expect(view.frame()).toContain("/work/project");
@@ -160,9 +166,15 @@ describe("status line", () => {
 
 describe("status line press", () => {
   it("a segment with an installed action is a button that runs it; others stay text", async () => {
-    const t = await mount({ statusline: { left: "workspace,theme", right: "model" } });
+    const t = await mount({
+      statusline: { left: "workspace,theme", right: "model" },
+    });
     const ran: string[] = [];
-    t.actions.register({ id: "explorer.open", title: "Files", run: () => void ran.push("files") });
+    t.actions.register({
+      id: "explorer.open",
+      title: "Files",
+      run: () => void ran.push("files"),
+    });
     await t.settle();
     await t.view.user.press(t.view.getByRole("button", { name: /work\/project/u }));
     expect(ran).toEqual(["files"]);
@@ -172,7 +184,11 @@ describe("status line press", () => {
   it("the folder opens the projects picker when it is installed, ahead of the file tree", async () => {
     const t = await mount({ statusline: { left: "workspace", right: "" } });
     const ran: string[] = [];
-    t.actions.register({ id: "explorer.open", title: "Files", run: () => void ran.push("files") });
+    t.actions.register({
+      id: "explorer.open",
+      title: "Files",
+      run: () => void ran.push("files"),
+    });
     t.actions.register({
       id: "projects.open",
       title: "Projects",
@@ -186,12 +202,20 @@ describe("status line press", () => {
   it("a render can name its own action", async () => {
     const t = await mount({ statusline: { left: "weather", right: "run" } });
     const ran: string[] = [];
-    t.actions.register({ id: "weather.open", title: "w", run: () => void ran.push("w") });
+    t.actions.register({
+      id: "weather.open",
+      title: "w",
+      run: () => void ran.push("w"),
+    });
     t.slots.register({
       slot: "statusline.segment.weather",
       owner: "plugin:demo",
       op: { kind: "add" },
-      render: () => ({ text: "sunny", tone: "neutral", action: "weather.open" }),
+      render: () => ({
+        text: "sunny",
+        tone: "neutral",
+        action: "weather.open",
+      }),
     });
     await t.settle();
     await t.view.user.press(t.view.getByRole("button", { name: "sunny" }));
@@ -258,7 +282,12 @@ describe("status line styling", () => {
   it("the clock is 12-hour by default and follows turns.clock", async () => {
     const t = await mount({ statusline: { left: "clock", right: "" } });
     expect(t.view.frame()).toMatch(/\b\d{1,2}:\d{2} (AM|PM)/u);
-    t.config.set(configWith({ statusline: { left: "clock", right: "" }, turns: { clock: "24h" } }));
+    t.config.set(
+      configWith({
+        statusline: { left: "clock", right: "" },
+        turns: { clock: "24h" },
+      }),
+    );
     await t.settle();
     expect(t.view.frame()).toMatch(/\b\d{2}:\d{2}\b/u);
     expect(t.view.frame()).not.toMatch(/AM|PM/u);
@@ -281,7 +310,9 @@ describe("status line styling", () => {
   });
 
   it("pads each end of the bar by the density in whole columns", async () => {
-    const t = await mount({ statusline: { left: "theme", right: "", density: "comfortable" } });
+    const t = await mount({
+      statusline: { left: "theme", right: "", density: "comfortable" },
+    });
     const lead = () =>
       /^ */u.exec(
         t.view
@@ -290,7 +321,11 @@ describe("status line styling", () => {
           .find((line) => line.includes("Synthryn")) ?? "",
       )?.[0].length;
     expect(lead()).toBe(2);
-    t.config.set(configWith({ statusline: { left: "theme", right: "", density: "compact" } }));
+    t.config.set(
+      configWith({
+        statusline: { left: "theme", right: "", density: "compact" },
+      }),
+    );
     await t.settle();
     expect(lead()).toBe(1);
   });

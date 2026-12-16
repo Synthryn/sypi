@@ -217,22 +217,29 @@ export function SessionSidebar({
       aria-label="Sessions"
       className="flex flex-col flex-1 min-h-0 w-full bg-surface text-ink"
     >
-      <div className={`flex flex-row items-center shrink-0 ${px(1)} ${py(1)} ${gap(1)}`}>
-        <Button
-          testId="sidebar-new-session"
-          icon="plus"
-          iconOnly={false}
-          label="New session"
-          variant="secondary"
-          size="compact"
-          className="flex-1 min-w-0"
+      <div className={`flex flex-col shrink-0 ${px(1)} ${py(1)}`}>
+        <Pressable
+          variant="quiet"
+          size="sm"
+          aria-label="New session"
+          data-testid="sidebar-new-session"
           onPress={handleNewSession}
-        />
-        {!narrow && (
-          <span className={`shrink-0 ${theme.typography.mono} ${theme.typography.footnote}`}>
-            {newKey}
-          </span>
-        )}
+          className={({ defaultClassName, isHovered }) =>
+            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full rounded-button border border-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+              isHovered ? "bg-mist" : ""
+            }`
+          }
+        >
+          <Icon name="plus" />
+          <span className="shrink-0 whitespace-nowrap">New session</span>
+          {!narrow && (
+            <span
+              className={`shrink-0 text-subtle ${theme.typography.mono} ${theme.typography.footnote}`}
+            >
+              {newKey}
+            </span>
+          )}
+        </Pressable>
       </div>
 
       <ListHeading>Sessions</ListHeading>
@@ -244,7 +251,9 @@ export function SessionSidebar({
           const showMenu = actionsFor === entry.id;
           return (
             <div key={entry.id} className="flex flex-col">
-              <div className="flex flex-row items-center min-w-0">
+              <div
+                className={`flex flex-row items-center min-w-0 rounded-control ${isSelected ? "bg-selected" : ""}`}
+              >
                 <div className="flex-1 min-w-0">
                   <ListItem
                     inset
@@ -267,7 +276,7 @@ export function SessionSidebar({
                     }
                     className={({ isHovered }) =>
                       `flex flex-row items-center justify-center shrink-0 rounded-control px-1 ${
-                        isHovered ? "bg-mist text-ink" : "text-subtle"
+                        isHovered ? "text-ink" : "text-subtle"
                       }`
                     }
                   >

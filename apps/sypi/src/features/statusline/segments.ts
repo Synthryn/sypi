@@ -1,4 +1,5 @@
 import type { SypiConfig } from "../../config/schema.ts";
+import { workspaceParts } from "../../shell/workspace-parts.ts";
 import type { AppState } from "../../state/app-state.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { Theme } from "../../theme/tokens.ts";
@@ -80,7 +81,7 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
     app.runtime === undefined
       ? null
       : shortenPath(
-          app.runtime.workspace,
+          workspaceParts(app.runtime.workspace).path,
           config.statusline.workspaceMax,
           config.statusline.ellipsis,
         ),

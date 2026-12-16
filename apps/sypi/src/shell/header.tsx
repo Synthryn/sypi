@@ -7,7 +7,6 @@ import type { ClientStore } from "../state/client-store.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import {
-  Chip,
   Icon,
   IconButton,
   IconSlot,
@@ -89,15 +88,11 @@ export function Header({
     ? modelParts(runtime, config.modelRoles.effortFormat)
     : undefined;
 
-  const showProfileChip =
-    config.header.showSession &&
-    columns >= config.responsive.compactBelowColumns &&
-    (runtime?.profile ?? "") !== "";
   const { menuButton, menuLabel } = config.responsive;
   const size = metrics.headerRows === 1 ? "compact" : "regular";
   const showMenu = menuButton === "always" || (menuButton === "narrow" && narrow);
   const commandsKey = useShortcut("palette.open") ?? formatChord("ctrl+k");
-  const titleClass = `${theme.typography.body} ${theme.typography.strong}`;
+  const titleClass = theme.typography.body;
   const showSessionTitle = pageTitle !== undefined || activeSessionTitle !== undefined;
   const displayTitle = pageTitle ?? activeSessionTitle ?? "";
 
@@ -109,7 +104,10 @@ export function Header({
     ...(config.header.showSettings
       ? [{ action: "settings.open", label: config.header.settingsLabel }]
       : []),
-    { action: "extensions.open", label: PAGE_TITLES["extensions"] ?? "Plugins" },
+    {
+      action: "extensions.open",
+      label: PAGE_TITLES["extensions"] ?? "Plugins",
+    },
   ].filter((item) => actions.get(item.action) !== undefined);
 
   return (
@@ -173,18 +171,24 @@ export function Header({
             <Slot id="header.items" />
           </div>
         )}
-        {showProfileChip && runtime !== undefined && (
-          <Chip text={runtime.profile} onPress={() => void actions.run("profile.pick")} />
-        )}
         {!narrow && model !== undefined && model.head !== "" && (
-          <>
-            <Chip
-              text={model.head}
-              tail={model.tail}
-              onPress={() => void actions.run("model.pick")}
-            />
+          <Pressable
+            variant="quiet"
+            size="sm"
+            excludeFromTabOrder
+            aria-label={`Model: ${model.head}`}
+            data-testid="header-model"
+            onPress={() => void actions.run("model.pick")}
+            className={({ defaultClassName, isHovered }) =>
+              `${defaultClassName ?? ""} flex flex-row items-center shrink min-w-0 rounded-button ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                isHovered ? "bg-mist" : ""
+              }`
+            }
+          >
+            <span className="min-w-0 truncate">{model.head}</span>
+            {model.tail !== "" && <span className="shrink-0 text-subtle">{model.tail}</span>}
             <Icon name="chevronDown" className="text-subtle" />
-          </>
+          </Pressable>
         )}
       </div>
 
@@ -274,7 +278,7 @@ export function Header({
             onPress={() => void actions.run("palette.open")}
             className={({ defaultClassName, isHovered }) =>
               `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
-                isHovered ? "bg-mist" : ""
+                isHovered ? "bg-selected" : "bg-mist"
               }`
             }
           >
@@ -284,7 +288,7 @@ export function Header({
             <span>Commands</span>
             {columns >= 76 && (
               <span
-                className={`shrink-0 ${px(1)} rounded-sm bg-mist ${theme.typography.mono} ${theme.typography.footnote}`}
+                className={`shrink-0 text-subtle ${theme.typography.mono} ${theme.typography.footnote}`}
               >
                 {commandsKey}
               </span>
