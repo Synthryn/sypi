@@ -22,7 +22,7 @@ describe("the session's own title", () => {
       Promise.resolve({ ok: true as const, session: { ...s, title: c.title ?? null } }),
     );
     const titles = sessionTitles(client);
-    const library = titles.wrap({ list, update } as unknown as LibraryControl);
+    const library = titles.wrap({ list, update });
     titles.follow("s1");
     titles.follow("s1");
     await vi.waitFor(() => expect(client.pending().sessions["s1"]?.title).toBe("Old work"));

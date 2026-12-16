@@ -98,9 +98,7 @@ describe("git segment", () => {
   it("shows the branch, dirty count and divergence, and is hidden outside a repository", async () => {
     const fake = machine({ git: { branch: "feat/x", dirty: 3, ahead: 1, behind: 2 } });
     const t = await mount(fake, { statusline: { left: "git", right: "" } });
-    await vi.waitFor(() =>
-      expect(t.view.frame()).toContain("feat/x \u00b13 \u21911 \u21932"),
-    );
+    await vi.waitFor(() => expect(t.view.frame()).toContain("feat/x \u00b13 \u21911 \u21932"));
     t.config.set(configWith({ statusline: { left: "runtime", right: "" } }));
     await t.settle();
     fake.state.git = null;

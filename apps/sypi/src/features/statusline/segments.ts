@@ -76,9 +76,7 @@ let appVersion: string | undefined;
 
 export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   runtime: ({ app, config }) =>
-    app.runtime === undefined
-      ? config.labels.statusPlaceholder
-      : config.statusline.runtimeLabel,
+    app.runtime === undefined ? config.labels.statusPlaceholder : config.statusline.runtimeLabel,
   profile: ({ app }) => app.runtime?.profile ?? null,
   workspace: ({ app, config }) =>
     app.runtime === undefined

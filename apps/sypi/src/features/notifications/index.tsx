@@ -55,11 +55,7 @@ export function createNotificationsFeature(
         render: () => createElement(TerminalBridge, { link }),
       });
       // The minimal status row's `notify on`; Full has no such segment.
-      slots.declare(
-        "statusline.segment.notify",
-        notifySegment,
-        "minimal",
-      );
+      slots.declare("statusline.segment.notify", notifySegment, "minimal");
       const stop = watchEvents({
         client,
         app,
