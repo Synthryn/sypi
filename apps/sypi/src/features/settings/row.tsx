@@ -213,7 +213,7 @@ export const SettingRow = memo(function SettingRow({
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "pr-col-4"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
+      className={`flex flex-col ${narrow ? "px-2" : "pr-col-2"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {
@@ -259,6 +259,9 @@ export const SettingRow = memo(function SettingRow({
   );
 });
 
+/** With graphics the card's border takes a cell each side of its content: a rule spans it to meet the border. */
+const RULE_ACROSS_BORDER = "-mx-[1ch] px-[1ch]";
+
 /**
  * One slice of a group's card: the slices of a group stack into one card, the first with the
  * group's name. Cells draw its corners on the first and last slices.
@@ -286,6 +289,7 @@ export function SettingCard({
   readonly onPlaced: () => void;
 }): ReactElement | null {
   const { theme } = useEnvironment();
+  const cells = useCellCorners();
   // A click on the card's title or the room between its rows blurs everything; the keys go back to the page.
   const textPress = useTextPress(useContext(Refocus));
   const definition = rows[0];
@@ -313,7 +317,11 @@ export function SettingCard({
             {rows.map((row, at) => (
               <div
                 key={row.id}
-                className={roomy && (!first || at > 0) ? "border-t border-hair" : ""}
+                className={
+                  roomy && (!first || at > 0)
+                    ? `border-t border-hair ${cells ? "" : RULE_ACROSS_BORDER}`
+                    : ""
+                }
               >
                 <SettingRow
                   page={page}

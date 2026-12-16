@@ -1,7 +1,7 @@
 import type { ReactElement, Ref } from "react";
 import { TextArea, type DirectHandle } from "sytui";
-import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
+import { Icon } from "../ui/icon.tsx";
 import { useMetrics } from "../ui/metrics.ts";
 import { gap, px } from "../ui/space.ts";
 import { Capped, Rounded } from "../ui/rounded.tsx";
@@ -49,14 +49,13 @@ export function PageField({
   /** The field's fill; Settings uses the page's own, so only its border shows. */
   readonly fill?: string;
 }): ReactElement {
-  const { theme } = useEnvironment();
   const { buttonRows } = useMetrics();
   const height = rows ?? buttonRows;
   // Up to three rows is one bordered line; more is a multi-line edit.
   const multiline = rows !== undefined && rows > 3;
   const content = (
     <>
-      <span className="shrink-0 text-subtle">{theme.icons[icon]}</span>
+      <Icon name={icon} className="shrink-0 text-subtle" />
       <TextArea
         data-testid={testId}
         key={fieldKey}
