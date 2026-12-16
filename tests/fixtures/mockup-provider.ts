@@ -36,6 +36,8 @@ export interface Step {
   readonly tokens?: number;
   /** How long the model takes to answer: the reply meta reads its duration. */
   readonly delayMs?: number;
+  /** How long the call's tool takes once the person has allowed it: the tool card reads its duration. */
+  readonly toolMs?: number;
 }
 const steps: Step[] = [];
 
@@ -137,6 +139,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
     };
     const step = steps.shift() ?? { text: "Done.", cost: 0 };
     if (step.delayMs) skewClock(step.delayMs);
+    pendingToolMs = step.call ? (step.toolMs ?? 0) : 0;
     return answer(step, body.stream === true);
   };
   return {
@@ -385,6 +388,9 @@ function skewClock(ms: number): void {
   skew += ms;
 }
 
+/** The tool time of the call the model just made; the approval loop spends it once the call has been allowed. */
+let pendingToolMs = 0;
+
 function installSkewedClock(): void {
   if (skewed) return;
   skewed = true;
@@ -461,6 +467,7 @@ function refactorTurns(): readonly Turn[] {
           cost: COST,
           tokens: 1500,
           delayMs: 10_000,
+          toolMs: 2_060,
           file: { path: "src/auth/middleware.ts", content: REFRESH_BEFORE },
         },
         {
@@ -479,7 +486,7 @@ function refactorTurns(): readonly Turn[] {
           },
           cost: COST,
         },
-        edit("src/auth/middleware.ts", REFRESH_BEFORE, REFRESH_AFTER),
+        { ...edit("src/auth/middleware.ts", REFRESH_BEFORE, REFRESH_AFTER), toolMs: 2_260 },
         final(
           "Fixed: the comparison now uses milliseconds on both sides and expired tokens return 401. Running the suite again.",
           0.04,
@@ -561,7 +568,12 @@ async function runRefactor(
       void done.then(() => (settled = true));
       while (!settled) {
         const file = (await peer.openWorkspace()).pendingApproval;
-        if (file) await peer.decideApproval(file, "allow-once");
+        if (file) {
+          await peer.decideApproval(file, "allow-once");
+          // The tool runs from here, and the clock is read off at its end: it reads as the step's time.
+          skewClock(pendingToolMs);
+          pendingToolMs = 0;
+        }
         const command = (await peer.getCommandState()).pendingApproval;
         if (command)
           await peer.decideCommandApproval(

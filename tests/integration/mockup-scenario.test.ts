@@ -77,6 +77,11 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     );
     for (const entry of tools.filter((tool) => tool.tool === "command" || tool.tool === "edit"))
       expect(entry.durationMs).toEqual(expect.any(Number));
+    // The last turn's read, test run and edit read as the mockup's cards: 2.1s, 2.2s and 2.3s.
+    const lastTurn = tools.slice(-3);
+    expect(lastTurn.map((entry) => entry.tool)).toEqual(["read", "command", "edit"]);
+    const seconds = lastTurn.map((entry) => Math.round(Number(entry.durationMs) / 100) / 10);
+    expect(seconds).toEqual([2.1, 2.2, 2.3]);
     const users = runtime.transcript.filter((entry) => entry.kind === "user");
     expect(users).toHaveLength(5);
     expect(users.at(-1)).toMatchObject({
