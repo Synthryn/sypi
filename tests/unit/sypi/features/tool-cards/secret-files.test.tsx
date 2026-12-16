@@ -15,14 +15,14 @@ const read = (path: string) => ({
 
 describe("cards of a secret file", () => {
   it("shows a read of an environment file with its keys and no values", async () => {
-    const m = await mount([read(".env")]);
+    const m = await mount([read(".env")], { tools: { collapsedRead: false } });
     const frame = m.view.frame();
     expect(frame).toContain("NEIGHBOUR=[redacted]");
     expect(frame).not.toContain("plainvalue42");
   });
 
   it("shows a read of another file as written", async () => {
-    const m = await mount([read("notes.txt")]);
+    const m = await mount([read("notes.txt")], { tools: { collapsedRead: false } });
     expect(m.view.frame()).toContain("NEIGHBOUR=plainvalue42");
   });
 

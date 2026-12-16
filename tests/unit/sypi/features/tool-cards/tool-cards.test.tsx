@@ -44,17 +44,20 @@ describe("tool cards", () => {
     expect(rowWith(still.view.frame(), "run a")).toContain("\u25d0");
   });
 
-  it("starts a read open with its output as the preview, and folds a read with no kept output", async () => {
-    const m = await mount([
-      { id: "c1", name: "read", input: "read a.ts", output: "const preview = 1;\n", ok: true },
-      {
-        id: "c2",
-        name: "read",
-        input: "read b.ts",
-        output: "Tool result \u00b7 completed",
-        ok: true,
-      },
-    ]);
+  it("shows an opened read with its output as the preview, and folds a read with no kept output", async () => {
+    const m = await mount(
+      [
+        { id: "c1", name: "read", input: "read a.ts", output: "const preview = 1;\n", ok: true },
+        {
+          id: "c2",
+          name: "read",
+          input: "read b.ts",
+          output: "Tool result \u00b7 completed",
+          ok: true,
+        },
+      ],
+      { tools: { collapsedRead: false } },
+    );
     expect(m.view.frame()).toContain("const preview");
     expect(m.view.frame()).not.toContain("Tool result");
     await toggle(m, /b\.ts/u);
@@ -301,6 +304,8 @@ describe("tool cards", () => {
         },
       ],
       { tools: { collapsedWeb: false, collapsedSkill: false, collapsedOther: false } },
+      false,
+      60,
     );
     const frame = m.view.frame();
     expect(frame).toContain("https://example.com/doc");

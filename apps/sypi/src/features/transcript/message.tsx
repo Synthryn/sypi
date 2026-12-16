@@ -161,7 +161,7 @@ function Frame({
   const unboxed = !user && !failed;
   const replyHead =
     !user && !continued && (glyph !== "" || note !== false) ? (
-      <div className={`flex flex-row items-center min-w-0 pb-col-1 ${gap}`}>
+      <div className={`flex flex-row items-center min-w-0 ${gap}`}>
         {glyph !== "" && (
           <span
             className={`shrink-0 ${theme.typography.chrome} ${dim ? "text-subtle" : "text-accent"}`}
@@ -188,7 +188,7 @@ function Frame({
         <div className={bubble}>{children}</div>
       </div>
       {hasFooter && (
-        <div className={`flex flex-row items-center pt-col-1 ${gap} ${side}`}>
+        <div className={`flex flex-row items-center ${gap} ${side}`}>
           {user && note}
           {footer}
           <ReplyFootnote turn={turn} role={role} continued={continued} />
@@ -302,7 +302,7 @@ export function assistantMessage(
   metas: Store<TurnMetas> = NO_METAS,
 ): (props: MessageProps) => ReactElement {
   return function AssistantMessage({ messageId, followers = [], continued = false }) {
-    const { theme, config } = useEnvironment();
+    const { theme } = useEnvironment();
     const ids = [messageId, ...followers];
     const hasTools = useStore(client, (s) =>
       ids.some((id) => (selectMessage(s, id)?.toolCallIds.length ?? 0) > 0),
@@ -324,7 +324,7 @@ export function assistantMessage(
             <ToolCalls client={client} messageId={messageId} />
           </>
         ) : (
-          <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
+          <div className={`flex flex-col ${theme.spacing.compact.gap}`}>
             {ids.map((id) => (
               <Body key={id} client={client} messageId={id} />
             ))}

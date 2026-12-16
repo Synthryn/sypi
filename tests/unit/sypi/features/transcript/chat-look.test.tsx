@@ -277,7 +277,7 @@ describe("chat.tool*", () => {
   }
 
   it("opens every card, folds every card, or follows each tool's own setting", async () => {
-    const m = await withTools();
+    const m = await withTools({ tools: { collapsedRead: false } });
     expect(m.view.frame()).toContain("BASHOUT");
     expect(m.view.frame()).toContain("READOUT");
     await apply(m, { chat: { toolsOpen: "collapsed" }, progress: { cardMotion: false } });

@@ -18,6 +18,7 @@ import { Icon } from "../../ui/icon.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { useContextTarget } from "../context-menu/target.ts";
+import { useGraphics } from "../../shell/graphics.tsx";
 import { useTicker } from "../ticker.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
@@ -114,6 +115,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     (s) => sessionId !== undefined && toolCallId in selectSessionUi(s, sessionId).expanded,
   );
   const names = useStore(pluginNames, (s) => s);
+  const graphics = useGraphics();
   const target = useContextTarget("tool", { toolCallId });
   const running = call?.status === "running";
   const ascii = config.appearance.ascii;
@@ -148,21 +150,21 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     call.status === "running"
       ? {
           glyph: asciiSafe(ascii, spinner, "*"),
-          color: "bg-selected text-accent",
+          color: "text-accent",
         }
       : call.status === "done" && (exited ?? 0) === 0
         ? {
             glyph: asciiSafe(ascii, theme.icons.success, "+"),
-            color: "bg-success-soft text-success",
+            color: "text-success",
           }
         : call.status === "unknown"
           ? {
               glyph: asciiSafe(ascii, theme.icons.warning, "!"),
-              color: "bg-warning-soft text-warning",
+              color: "text-warning",
             }
           : {
               glyph: asciiSafe(ascii, theme.icons.danger, "x"),
-              color: "bg-danger-soft text-danger",
+              color: "text-danger",
             };
   const { gap, padCard } = theme.spacing[config.density];
   const padX = padCard.replace(/^p-/u, "px-");
@@ -181,11 +183,12 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
-    <div {...target} className={`flex flex-col w-full ${compactDensity ? "" : "pb-row-1"}`}>
+    <div {...target} className={`flex flex-col w-full ${compactDensity ? "" : "pb-[0.5rem]"}`}>
       <Rounded
         fill="bg-canvas"
         radius="rounded-card"
-        outline="border-hair"
+        {...(graphics ? {} : { outline: "border-hair" })}
+        frame={graphics ? "ring-1 ring-hair" : ""}
         pad=""
         cellPad=""
         className="flex flex-col w-full"
@@ -194,7 +197,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           <button
             data-testid={`tool-card-${toolCallId}`}
             aria-expanded={open}
-            className={`flex flex-col w-full ${padX} data-[hovered]:bg-mist ${PRESSED_ON_CARD}`}
+            className={`flex flex-col w-full ${padX} ${compactDensity ? "" : "py-[0.5rem]"} data-[hovered]:bg-mist ${PRESSED_ON_CARD}`}
             onClick={() => client.toggleExpanded(sessionId, toolCallId)}
           >
             <div
@@ -263,9 +266,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
                   {formatElapsed(timing.elapsedMs, config.intent)}
                 </span>
               )}
-              <span className={`shrink-0 px-chip-x rounded-chip ${status.color}`}>
-                {status.glyph}
-              </span>
+              <span className={`shrink-0 ${status.color}`}>{status.glyph}</span>
             </div>
           </button>
           {(kind === "plugin" || packaged) && batch !== undefined && (
@@ -274,8 +275,10 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </div>
           )}
           <Collapse open={open}>
-            <div className="flex flex-col -mx-[0.85ch] border-t border-hair">
-              <div className={`flex flex-col ${flat ? "" : `mx-[0.85ch] ${padX}`}`}>
+            <div className="flex flex-col rounded-b-card ring-1 ring-hair">
+              <div
+                className={`flex flex-col ${compactDensity ? "" : "py-[0.5rem]"} ${flat ? "" : padX}`}
+              >
                 {waiting &&
                   kind === "edit" && (
                     // Nothing to copy or open yet: the change is in the approval panel.
