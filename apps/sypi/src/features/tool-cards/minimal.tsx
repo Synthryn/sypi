@@ -15,6 +15,7 @@ import { useContextTarget } from "../context-menu/target.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Body } from "./body.tsx";
+import { changeCounts, hasDiff, MinimalDiff } from "./minimal-diff.tsx";
 import { asciiSafe, useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
 import { cardKind, filePathOf, parseCall } from "./model.ts";
@@ -70,7 +71,8 @@ function MinimalToolLine({
   const pictured =
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
   const failed = call.status === "failed";
-  const startOpen = failed || pictured;
+  // An edit opens to its change, like the web mockup; a read or a passing command stays a line.
+  const startOpen = failed || pictured || kind === "edit";
   const open = config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled;
   const glyph =
     call.status === "running" ? asciiSafe(ascii, spinner, "*") : asciiSafe(ascii, "\u25cf", "*");
@@ -78,7 +80,11 @@ function MinimalToolLine({
   const sep = asciiSafe(ascii, "\u00b7", "-");
   const lines = call.output.trim() === "" ? 0 : call.output.trimEnd().split("\n").length;
   const detail = [
-    call.status === "running" || lines === 0 ? "" : `${lines} ${lines === 1 ? "line" : "lines"}`,
+    call.status === "running" || lines === 0
+      ? ""
+      : kind === "edit" && hasDiff(parsed, call.output)
+        ? changeCounts(parsed, call.output)
+        : `${lines} ${lines === 1 ? "line" : "lines"}`,
     kind === "bash" && call.exitCode !== undefined && call.exitCode !== 0
       ? `exit ${call.exitCode}`
       : "",
@@ -117,6 +123,8 @@ function MinimalToolLine({
         <div className="flex flex-col pl-col-2">
           {waiting && kind === "edit" ? (
             <span className="text-subtle">{config.approvals.waiting}</span>
+          ) : kind === "edit" && hasDiff(parsed, call.output) ? (
+            <MinimalDiff call={parsed} path={file} output={call.output} />
           ) : (
             <Body
               client={client}

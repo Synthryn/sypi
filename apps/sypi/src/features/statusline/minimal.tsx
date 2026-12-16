@@ -113,7 +113,7 @@ export function MinimalStatusLine({
   while (kept.length > 1 && width() > room) kept.pop();
   return (
     <div
-      className={`flex flex-row bg-raised ${theme.typography.chrome} text-subtle`}
+      className={`flex flex-row px-1 bg-raised ${theme.typography.chrome} text-subtle`}
       style={sc.foreground === "" ? {} : { color: sc.foreground }}
     >
       {kept.some((part) => part.tone !== undefined || part.color !== undefined) ? (

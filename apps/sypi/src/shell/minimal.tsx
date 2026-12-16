@@ -10,6 +10,7 @@ import { regionRef } from "../features/tour/regions.ts";
 import { shellKeys } from "./shell-keys.ts";
 import { useArrival } from "./arrival.ts";
 import { useDrawn } from "./sidebars.tsx";
+import { asciiSafe } from "../features/tool-cards/card.tsx";
 
 /**
  * The Minimal presentation: the conversation, the cards that stand in for the composer, the
@@ -36,11 +37,18 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
   return (
     <div
       {...shellKeys(actions, panelOpen && !covered)}
-      className={`relative flex flex-col h-full w-full px-1 bg-canvas text-ink ${theme.typography.body}`}
+      className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
       style={{ glyphProfile: config.appearance.ascii ? "ascii" : "unicode" }}
     >
       <div className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
-        <div className={sheet ? "hidden" : "flex flex-col flex-1 min-h-0"}>
+        <div className={sheet ? "hidden" : "flex flex-col flex-1 min-h-0 px-1"}>
+          <button
+            data-testid="minimal-settings"
+            className="shrink-0 self-end text-subtle"
+            onClick={() => void actions.run("settings.open")}
+          >
+            {asciiSafe(config.appearance.ascii, theme.icons.settings, "*")}
+          </button>
           {bannerDrawn && (
             <div data-testid="chat-banner-slot" className="flex flex-col shrink-0">
               <Slot id="chat.banner" />
@@ -60,8 +68,8 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
         <div
           className={
             sheet
-              ? "flex flex-col flex-1 min-h-0"
-              : cappedClass(
+              ? "flex flex-col flex-1 min-h-0 px-1"
+              : `px-1 ${cappedClass(
                   1,
                   panelRows(
                     config.pluginViews,
@@ -72,23 +80,23 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
                   ),
                   false,
                   false,
-                )
+                )}`
           }
         >
           <Slot id="plugin.views" />
         </div>
-        <div className={cappedClass(config.ask.minRows, config.ask.maxRows, false, true)}>
+        <div className={`px-1 ${cappedClass(config.ask.minRows, config.ask.maxRows, false, true)}`}>
           <Slot id="ask" />
         </div>
         <div
           ref={regionRef("approvals")}
-          className={cappedClass(config.layout.dockMinRows, config.layout.dockMaxRows, false, true)}
+          className={`px-1 ${cappedClass(config.layout.dockMinRows, config.layout.dockMaxRows, false, true)}`}
         >
           <Slot id="approval" />
         </div>
         <div
           {...regionProps("composer")}
-          className={sheet ? "hidden" : "flex flex-col"}
+          className={sheet ? "hidden" : "flex flex-col px-1"}
           style={arrival}
         >
           <Slot id="composer" />

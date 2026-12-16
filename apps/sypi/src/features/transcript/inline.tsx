@@ -189,7 +189,7 @@ export function InlineTranscript({
             // Full width on the theme's background: the rows above the footer read as one surface.
             <WrittenRows>
               <div className="flex flex-col w-full bg-background">
-                <div className="flex flex-col w-full" style={width}>
+                <div className="flex flex-col w-full self-center" style={width}>
                   {item(group, at)}
                 </div>
               </div>
@@ -197,7 +197,10 @@ export function InlineTranscript({
           )}
         </Scrollback>
       )}
-      <div className="flex flex-col justify-end min-h-0 overflow-hidden w-full" style={width}>
+      <div
+        className="flex flex-col justify-end min-h-0 overflow-hidden w-full self-center"
+        style={width}
+      >
         {groups.slice(finished).map((whole, at) => {
           const group = unwritten(whole, log.ids);
           return (
