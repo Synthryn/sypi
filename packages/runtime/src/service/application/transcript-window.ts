@@ -102,6 +102,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   /** Prompts asking the person to allow a package to keep working; closing the runtime withdraws them. */
   const consentPrompts = new Map<AbortController, EventHistoryIdentity>();
   ctx.consentPrompts = consentPrompts;
+  runTools.timings = ctx.toolTimings;
   runTools.asks.attached = () => ctx.controllingUsers.size > 0;
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
@@ -189,6 +190,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
           if (call?.output !== undefined) content = call.output;
         }
       }
+      const durationMs = ctx.toolTimings?.read(scope, effect.effectId);
       results.push({
         id: `tool-${scope.submissionId}-${effect.effectId}`,
         kind: "tool",
@@ -203,6 +205,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         title: effect.effectId,
         content,
         original: { submissionId: scope.submissionId, effectId: effect.effectId },
+        ...(durationMs === undefined ? {} : { durationMs }),
         ...(call === undefined
           ? inFlightCall(scope.submissionId, effect)
           : {
@@ -289,6 +292,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
           ...(tool.tool === undefined ? {} : { tool: tool.tool }),
           ...(tool.input === undefined ? {} : { input: tool.input }),
           ...(tool.exitCode === undefined ? {} : { exitCode: tool.exitCode }),
+          ...(tool.durationMs === undefined ? {} : { durationMs: tool.durationMs }),
         });
     return cards;
   }

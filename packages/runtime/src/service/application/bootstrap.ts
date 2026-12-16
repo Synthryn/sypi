@@ -7,6 +7,7 @@ import { workspaceProfileSelection } from "../../profiles/workspace-selection.ts
 import { openWorkspaceDirectories } from "../../context/workspace-directories.ts";
 import { Redactor } from "../../redaction/redactor.ts";
 import { openContributorReceiptStore } from "../../storage/contributor-receipts.ts";
+import { openToolTimingStore } from "../../storage/tool-timings.ts";
 import { openUsageReceiptStore } from "../../storage/usage-receipts.ts";
 import { McpSettingsStore } from "../../mcp/settings.ts";
 import { randomUUID } from "node:crypto";
@@ -265,6 +266,13 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   } catch (error) {
     // Usage storage is optional evidence, never producer authority.
     reportFailure("usage receipts are unavailable", error);
+  }
+
+  try {
+    ctx.toolTimings = openToolTimingStore({ stateDirectory, workspaceDirectory });
+  } catch (error) {
+    // Durations are display only; without them a reloaded card just shows none.
+    reportFailure("tool timings are unavailable", error);
   }
 
   try {

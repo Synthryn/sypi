@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import type { ActivityEvent, ToolOutcome } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
+import type { ToolTimingStore } from "../storage/tool-timings.ts";
 import { Redactor } from "../redaction/redactor.ts";
 import { builtinRedact } from "../tools/har/query.ts";
 import { HarSources } from "../tools/har/tool.ts";
@@ -112,6 +113,8 @@ export class RunTools {
   readonly jobs: JobManager;
   /** What `@kind/...` addresses resolve against; the service fills it in. */
   readonly addresses = new AddressServices();
+  /** Set by the service: where each journaled call's duration is kept for reloaded transcripts. */
+  timings: ToolTimingStore | undefined;
   /** Set by the service: a plugin kept a turn going; it shows in the transcript as a marker. */
   onContinued: ((continuation: ContinuedTurn) => void) | undefined;
   /** Set by the service: the turn ended without a controller being heard; the person is told. */
@@ -446,6 +449,8 @@ export class BatchActivity {
     const elapsedMs = this.#elapsed(running);
     this.#sink({ kind: "tool.finished", ...this.#ids(callId), elapsedMs, outcome });
     const kind = this.#tools.get(callId) ?? "";
+    if (!UNJOURNALED_KINDS.has(kind))
+      this.#runTools.timings?.record(this.#scope, callId, elapsedMs);
     // A hook's refusal already left the card that names the package; a second would repeat it.
     const named = this.#runTools
       .refusedCalls(this.#scope.submissionId)

@@ -68,6 +68,12 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     // The refactor turns ran through the runtime: its tool cards come from real calls.
     expect(tools.some((entry) => entry.tool === "command" && entry.exitCode === 1)).toBe(true);
     expect(tools.at(-1)).toMatchObject({ tool: "edit", status: "completed" });
+    // Each real call's duration was saved with the history, so a reloaded card still shows it.
+    expect(tools.filter((entry) => entry.tool === "command" || entry.tool === "edit")).not.toEqual(
+      [],
+    );
+    for (const entry of tools.filter((tool) => tool.tool === "command" || tool.tool === "edit"))
+      expect(entry.durationMs).toEqual(expect.any(Number));
     const users = runtime.transcript.filter((entry) => entry.kind === "user");
     expect(users).toHaveLength(4);
     expect(users.at(-1)).toMatchObject({

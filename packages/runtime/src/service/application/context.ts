@@ -47,6 +47,7 @@ import type { PrivateNetworkDestinations } from "../../plugins/backends/destinat
 import type { McpConsentTarget } from "../../mcp/tool-consent.ts";
 import type { McpContextConsentTarget } from "../../mcp/context-consent.ts";
 import type { ContributorReceiptStore } from "../../storage/contributor-receipts.ts";
+import type { ToolTimingStore } from "../../storage/tool-timings.ts";
 import type { UsageReceiptStore } from "../../storage/usage-receipts.ts";
 import type { createChildUsage } from "../../usage/child-usage.ts";
 import type { McpSettingsStore } from "../../mcp/settings.ts";
@@ -203,6 +204,8 @@ export interface RuntimeContext {
   views: SessionViewStore;
   contributorReceipts: ContributorReceiptStore | undefined;
   usageReceipts: UsageReceiptStore | undefined;
+  /** How long each tool call ran, kept for reloaded transcripts. */
+  toolTimings: ToolTimingStore | undefined;
   journal: PrivateJournal;
 
   // transcript-window.ts
