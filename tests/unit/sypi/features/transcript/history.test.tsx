@@ -62,7 +62,8 @@ async function mount(
   // These paging tests read lists of same-role messages one item each; grouping has its own tests.
   const own = {
     ...settings,
-    transcript: { groupReplies: false },
+    // Spacing 2 keeps the old two-row gap (the action bar row now counts toward the setting), so each page spans as many rows as these paging cases were written for.
+    transcript: { groupReplies: false, spacing: 2 },
     progress: { smoothJump: false },
   };
   const t = await mountFeature(

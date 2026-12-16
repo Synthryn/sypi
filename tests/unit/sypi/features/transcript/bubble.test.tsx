@@ -103,7 +103,8 @@ describe("the chat bubble", () => {
     const tight = rowOf("line1") - rowOf("line0");
     m.config.set(configWith({ transcript: { style: "compact", spacing: 2 } }));
     await m.settle();
-    expect(rowOf("line1") - rowOf("line0")).toBe(tight + 2);
+    // The action bar's reserved row is empty room too, so it counts toward the spacing.
+    expect(rowOf("line1") - rowOf("line0")).toBe(tight + 1);
   });
 
   it("centres the conversation in a column of the width the setting names", async () => {

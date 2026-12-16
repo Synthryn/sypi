@@ -297,7 +297,6 @@ export const MessageItem = memo(function MessageItem({
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
   const minimal = useUiMode() === "minimal";
-  const gap = group?.continues === true ? "" : (SPACING_CLASS[config.transcript.spacing] ?? "");
   const margin = minimal && config.minimalMessages.gutter === "none" ? 0 : config.transcript.gutter;
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);
@@ -314,6 +313,9 @@ export const MessageItem = memo(function MessageItem({
     group?.at(-1) ?? messageId,
   );
   if (hidden) return <></>;
+  // The action bar's row is empty room under the message too, so it counts toward the spacing.
+  const rows = Math.max(0, config.transcript.spacing - (barShown ? 1 : 0));
+  const gap = group?.continues === true ? "" : (SPACING_CLASS[rows] ?? "");
   return (
     <div
       {...(slot === undefined ? {} : props)}

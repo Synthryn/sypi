@@ -204,7 +204,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             <div className="flex flex-row items-center shrink-0">
               <Button
                 icon="send"
-                variant="quiet"
+                variant="secondary"
                 size="compact"
                 iconOnly={false}
                 label={composer.sendLabel}

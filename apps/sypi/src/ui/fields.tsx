@@ -44,6 +44,8 @@ export function Switch({
   className = "",
 }: SwitchProps): ReactElement {
   const { config, theme } = useEnvironment();
+  // An on track's knob is the ink colour: SyTUI's own `primary-foreground` is dark on the accent, and a
+  // dark knob melts into the page behind the track, leaving a half-pill.
   return (
     <SytuiSwitch
       {...(checked === undefined ? {} : { isSelected: checked })}
@@ -54,7 +56,7 @@ export function Switch({
       aria-label={label}
       data-testid={testId ?? `switch-${testIdKey(label)}`}
       className={({ defaultClassName }) =>
-        `${defaultClassName ?? ""} ${theme.typography.body} text-ink ${className}`
+        `${defaultClassName ?? ""} ${theme.typography.body} text-ink [--color-primary-foreground:var(--color-ink)] ${className}`
       }
     >
       {hideLabel ? null : label}
