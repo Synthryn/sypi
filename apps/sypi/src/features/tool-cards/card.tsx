@@ -276,7 +276,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           )}
           <Collapse open={open}>
             <div className="flex flex-col rounded-b-card ring-1 ring-hair">
-              <div className={`flex flex-col ${flat ? "" : padX}`}>
+              <div
+                className={`flex flex-col ${compactDensity ? "" : "py-[0.5rem]"} ${flat ? "" : padX}`}
+              >
                 {waiting &&
                   kind === "edit" && (
                     // Nothing to copy or open yet: the change is in the approval panel.
