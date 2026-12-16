@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
@@ -181,14 +181,71 @@ export const MOCKUP_SESSIONS: readonly {
   { title: "Refactor auth middleware", turns: refactor },
 ];
 
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** How long before `now` each session last moved, as the mockup's sidebar ages read: 2h, Yesterday, Tue, Mon, Last week. */
+export function mockupAges(now: Date): Readonly<Record<string, number>> {
+  const since = (weekday: number): number => ((now.getDay() - weekday + 7) % 7 || 7) * DAY;
+  // Never closer than the row above it, so the ages stay in the mockup's order whatever today is.
+  const tuesday = Math.max(since(2), 2 * DAY);
+  return {
+    "Refactor auth middleware": 0,
+    "Fix flaky retry test": 2 * HOUR,
+    "Draft release notes": DAY,
+    "Bump tokio to 1.40": tuesday,
+    "Explain build.rs": Math.max(since(1), tuesday + DAY),
+    "Audit CI cache keys": 8 * DAY,
+    "Plan the storage migration": 9 * DAY,
+  };
+}
+
+/**
+ * What this client keeps in its own home, written the way the client writes it: the moved-packages
+ * offer already answered (the sessions seeded below are history, so the offer would otherwise be
+ * made), and when each session last moved, which is what the dashboard's ages read.
+ */
+export function seedMockupHome(
+  home: string,
+  sessions: ReadonlyMap<string, string>,
+  workspace: string,
+  now: Date,
+): void {
+  mkdirSync(join(home, "config"), { recursive: true });
+  appendFileSync(
+    join(home, "config", "settings.toml"),
+    "\n[extensions]\nupgradeNoticeDone = true\n",
+  );
+  const ages = mockupAges(now);
+  const book: Record<string, unknown> = {};
+  for (const session of MOCKUP_SESSIONS) {
+    const id = sessions.get(session.title);
+    const age = ages[session.title];
+    if (id === undefined || age === undefined) continue;
+    book[id] = {
+      workspace,
+      messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
+      at: now.getTime() - age,
+      title: session.title,
+    };
+  }
+  writeFileSync(join(home, "home-activity.json"), JSON.stringify(book));
+}
+
 /**
  * Imports the mockup's sessions into a running runtime through its session-pack import, the same
  * path a person's `unpack` takes, so the library, transcript and checkpoints draw from real state.
+ * With a client `home`, its persisted state is seeded too (see `seedMockupHome`).
  */
-export async function seedMockupSessions(runtime: {
-  readonly socketPath: string;
-  readonly credentialPaths: { readonly user: string };
-}): Promise<void> {
+export async function seedMockupSessions(
+  runtime: {
+    readonly socketPath: string;
+    readonly credentialPaths: { readonly user: string };
+  },
+  options: { readonly home?: string; readonly workspace?: string; readonly now?: Date } = {},
+): Promise<void> {
+  const now = options.now ?? new Date();
+  const imported = new Map<string, string>();
   const connection = await connectPrivateLocalService({
     socketPath: runtime.socketPath,
     credentialPath: runtime.credentialPaths.user,
@@ -209,14 +266,17 @@ export async function seedMockupSessions(runtime: {
         secretFiles: [],
         includeFiles: false,
         maxBytes: 1_000_000,
-        now: new Date(),
+        now,
       });
       const path = join(directory, `${index}.pack`);
       writeFileSync(path, bytes);
-      await peer.unpackSession({ path, maxBytes: 1_000_000, apply: true });
+      const result = await peer.unpackSession({ path, maxBytes: 1_000_000, apply: true });
+      if (result.imported !== undefined) imported.set(session.title, result.imported.sessionId);
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
     await connection.close();
   }
+  if (options.home !== undefined)
+    seedMockupHome(options.home, imported, options.workspace ?? "", now);
 }

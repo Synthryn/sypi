@@ -531,7 +531,11 @@ async function main(): Promise<void> {
             const { seedMockupSessions } = (await import(
               fixtureSourceUrl("mockup-provider.ts").href
             )) as MockupFixtureModule;
-            await seedMockupSessions(runtime);
+            const home = process.env["SYPI_HOME"];
+            await seedMockupSessions(runtime, {
+              ...(home !== undefined && isAbsolute(home) ? { home } : {}),
+              workspace: parsed.workspaceDirectory,
+            });
           },
         }
       : {}),

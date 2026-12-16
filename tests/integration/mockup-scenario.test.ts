@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -9,6 +9,7 @@ import { startPrivateRuntimeApplication } from "../../packages/runtime/src/servi
 import {
   createMockupProviderFixture,
   MOCKUP_SESSIONS,
+  mockupAges,
   seedMockupSessions,
 } from "../fixtures/mockup-provider.ts";
 
@@ -26,7 +27,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     fixtureProvider: true,
     provider,
   });
-  await seedMockupSessions(app);
+  const home = join(root, "home");
+  const now = new Date("2026-12-16T12:00:00");
+  await seedMockupSessions(app, { home, workspace: workspaceDirectory, now });
   const client = await connectPrivateLocalService({
     socketPath: app.socketPath,
     credentialPath: app.credentialPaths.user,
@@ -51,6 +54,28 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     expect(tools.map((entry) => entry.tool)).toContain("bash");
     expect(tools.some((entry) => entry.tool === "bash" && entry.exitCode === 1)).toBe(true);
     expect(tools.at(-1)).toMatchObject({ tool: "edit", status: "completed" });
+
+    // The client's own persisted state: the moved-packages offer is answered, and each session's
+    // last activity reads as the mockup's sidebar ages.
+    expect(readFileSync(join(home, "config", "settings.toml"), "utf8")).toContain(
+      "upgradeNoticeDone = true",
+    );
+    const book = JSON.parse(readFileSync(join(home, "home-activity.json"), "utf8")) as Record<
+      string,
+      { at: number; messages: number; title: string }
+    >;
+    const entry = book[refactor.identity.sessionId];
+    expect(entry).toMatchObject({ title: "Refactor auth middleware", at: now.getTime() });
+    const ageOf = (title: string): number => {
+      const found = Object.values(book).find((row) => row.title === title);
+      return Math.round((now.getTime() - (found?.at ?? 0)) / 3_600_000);
+    };
+    expect(ageOf("Fix flaky retry test")).toBe(2);
+    expect(ageOf("Draft release notes")).toBe(24);
+    // 2026-12-16 is a Wednesday: Tuesday is held at two days so it stays older than Yesterday.
+    expect(ageOf("Bump tokio to 1.40")).toBe(48);
+    expect(ageOf("Explain build.rs")).toBe(72);
+    expect(mockupAges(now)["Plan the storage migration"]).toBeGreaterThan(7 * 24 * 3_600_000);
   } finally {
     await client.close();
     await app.close();
