@@ -68,17 +68,29 @@ export function entryFromToast(
 }
 
 /**
- * A notice as an entry, or `undefined` for one a toast already covers (a job ending). The title and
- * body come from the notifications settings, so nothing from the conversation is kept here.
+ * A notice as an entry. `shown`: the notice is about the session the window shows, where a job's
+ * ending already raised a toast (kept by `entryFromToast`), so the job notice adds nothing. The
+ * title and body come from the notifications settings, so nothing from the conversation is kept
+ * here.
  */
 export function entryFromNotice(
   notice: Notice,
   id: number,
   at: number,
   words: CenterConfig,
+  shown: boolean,
 ): Entry | undefined {
-  if (notice.event === "jobFinished") return undefined;
   const base = { id, at, title: notice.title, text: notice.body, from: "", read: false } as const;
+  if (notice.event === "jobFinished") {
+    return shown
+      ? undefined
+      : {
+          ...base,
+          source: "job",
+          severity: notice.failed === true ? "danger" : "success",
+          actions: [],
+        };
+  }
   const open = (label: string): readonly ToastButton[] =>
     notice.sessionId === undefined
       ? []

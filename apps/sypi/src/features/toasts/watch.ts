@@ -21,8 +21,13 @@ export function watchJobs(deps: {
     for (const job of Object.values(entities.jobs)) {
       const before = seen.get(job.id);
       seen.set(job.id, job.status);
-      // The bar counts the workspace's jobs; a toast is for the ones of the session being read.
-      if (before === undefined || before === job.status || job.sessionId !== activeSessionId)
+      // The bar counts the workspace's jobs; a toast is for the ones of the session being read. A
+      // job first heard of already over is news only when no window was told it ended.
+      if (
+        (before === undefined && job.unseen !== true) ||
+        before === job.status ||
+        job.sessionId !== activeSessionId
+      )
         continue;
       if (job.status === "running" || job.status === "cancelled") continue;
       const ok = job.status === "exited" && job.exitCode === 0;
@@ -35,6 +40,9 @@ export function watchJobs(deps: {
       });
     }
   };
-  for (const job of Object.values(deps.client.get().entities.jobs)) seen.set(job.id, job.status);
+  // A job nobody was told had ended is news, not history.
+  for (const job of Object.values(deps.client.get().entities.jobs))
+    if (!job.unseen) seen.set(job.id, job.status);
+  check();
   return deps.client.subscribe(check);
 }

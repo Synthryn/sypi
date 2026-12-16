@@ -8,7 +8,7 @@ function jobOf(value: unknown): JobEntity | undefined {
   if (value === null || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
   const { jobId, sessionId, callId, label, status, startedAt, endedAt, exitCode, signal } = raw;
-  const { outputBytes, tail } = raw;
+  const { outputBytes, tail, unseen } = raw;
   return typeof jobId === "string" &&
     typeof sessionId === "string" &&
     typeof callId === "string" &&
@@ -33,6 +33,7 @@ function jobOf(value: unknown): JobEntity | undefined {
         signal,
         outputBytes,
         tail,
+        ...(unseen === true ? { unseen } : {}),
       }
     : undefined;
 }

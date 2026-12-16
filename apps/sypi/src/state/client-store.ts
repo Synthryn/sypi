@@ -71,8 +71,8 @@ export interface ClientStore extends Store<ClientState> {
   withdraw(sessionId: string, messageId: string): void;
   /**
    * Takes the runtime's report of the workspace's background jobs, those of sessions this window
-   * does not show included. A job first heard of already over is left out (it ended before this
-   * window looked), and one that ended stays as it ended.
+   * does not show included. A job first heard of already over is left out unless no window had
+   * been told of its ending (`unseen`); one that ended stays as it ended.
    */
   setJobs(jobs: readonly JobEntity[]): void;
   setDraft(sessionId: string, draft: string): void;
@@ -181,7 +181,11 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
         let changed = false;
         for (const job of jobs) {
           const known = next[job.id];
-          if (known === undefined ? job.status !== "running" : known.status !== "running") continue;
+          const skip =
+            known === undefined
+              ? job.status !== "running" && job.unseen !== true
+              : known.status !== "running";
+          if (skip) continue;
           if (known?.outputBytes === job.outputBytes && known.status === job.status) continue;
           next[job.id] = job;
           changed = true;

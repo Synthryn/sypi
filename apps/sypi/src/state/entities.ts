@@ -151,6 +151,8 @@ export interface JobEntity {
   readonly outputBytes: number;
   /** The newest output, redacted. */
   readonly tail: string;
+  /** The window first heard of this job already over, and no window had been told of its ending. */
+  readonly unseen?: boolean;
 }
 
 export interface ApprovalEntity {

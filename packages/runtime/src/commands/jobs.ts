@@ -238,12 +238,20 @@ export class JobManager {
       .map((job) => this.#snapshot(job));
   }
 
-  /** Every job the runtime keeps, in any session, with the session that owns it. */
-  listAll(): readonly { readonly sessionKey: string; readonly job: JobSnapshot }[] {
-    return [...this.#jobs.values()].map((job) => ({
-      sessionKey: job.sessionKey,
-      job: this.#snapshot(job),
-    }));
+  /**
+   * Every job the runtime keeps, in any session, with the session that owns it. `unseen`: the job
+   * ended and no window had read that until now, so this reader never heard of it ending.
+   */
+  listAll(): readonly {
+    readonly sessionKey: string;
+    readonly job: JobSnapshot;
+    readonly unseen: boolean;
+  }[] {
+    return [...this.#jobs.values()].map((job) => {
+      const unseen = job.status !== "running" && !job.told;
+      if (job.status !== "running") job.told = true;
+      return { sessionKey: job.sessionKey, job: this.#snapshot(job), unseen };
+    });
   }
 
   get(sessionKey: string, jobId: string): JobSnapshot | undefined {

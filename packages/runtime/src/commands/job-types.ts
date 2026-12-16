@@ -51,6 +51,8 @@ export interface Job {
   status: JobStatus;
   /** A `wait` has handed the model this job's ending. */
   delivered: boolean;
+  /** A window has read the job's ending (`listAll`); an ending nobody read is still news. */
+  told: boolean;
   /** Picks output lines the model asked to hear about while the job runs. */
   watch?: LineWatch;
   /** Keeps running when its run stops (`@jobs/<id>/mode`); the session ending still stops it. */
@@ -121,6 +123,7 @@ export function newJob(
     ...(external ? { external: external(finish) } : {}),
     status: "running",
     delivered: false,
+    told: false,
     detached: false,
     endedAt: null,
     exitCode: null,

@@ -137,7 +137,7 @@ function watched(settings: Values = {}) {
   emit({ type: "session.opened", title: "t" });
   // The window shows the session, as the adapter makes the first session it hears of the shown one.
   client.switchSession("s");
-  return { sent, emit, app, advance: (ms: number) => void (clock += ms) };
+  return { sent, emit, app, client, advance: (ms: number) => void (clock += ms) };
 }
 
 const ask = (askId: string, origin?: { id: string; origin: string }): Draft => ({
@@ -237,6 +237,29 @@ describe("what triggers a notice", () => {
       ["jobFinished", "SyPi: background job failed", "Job failed."],
     ]);
     expect(JSON.stringify(sent)).not.toContain("rm -rf");
+  });
+
+  it("a job that ended before the window looked is news only when no window was told of it", () => {
+    const { sent, client } = watched();
+    const job = {
+      sessionId: "other",
+      callId: "c",
+      label: "lint",
+      startedAt: 1,
+      endedAt: 5,
+      signal: null,
+      outputBytes: 0,
+      tail: "",
+      status: "exited" as const,
+      exitCode: 0,
+    };
+    client.setJobs([
+      { ...job, id: "old" },
+      { ...job, id: "fresh", unseen: true },
+    ]);
+    expect(sent.map((n) => n.event)).toEqual(["jobFinished"]);
+    client.setJobs([{ ...job, id: "fresh", unseen: true }]);
+    expect(sent).toHaveLength(1);
   });
 
   it("the jobFinished switch silences a job's notice", () => {

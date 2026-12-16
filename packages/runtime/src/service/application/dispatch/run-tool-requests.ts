@@ -71,9 +71,10 @@ export async function handleRunToolRequest(
     if (objectParams(call.params, []) === undefined)
       return rpcError(call, -32602, "invalid parameters");
     // Jobs belong to the workspace's runtime, not to the session a window shows.
-    const jobs = runTools.jobs.listAll().map(({ sessionKey, job }) => ({
+    const jobs = runTools.jobs.listAll().map(({ sessionKey, job, unseen }) => ({
       sessionId: (JSON.parse(sessionKey) as [string, string, string])[2],
       ...job,
+      unseen,
       tail: job.tail.slice(-MAX_ACTIVITY_TEXT),
     }));
     return response(call, { jobs });

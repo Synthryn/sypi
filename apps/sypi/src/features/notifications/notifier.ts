@@ -9,6 +9,8 @@ export interface Notice {
   readonly body: string;
   /** The session the notice is about, when it is about one. */
   readonly sessionId?: string;
+  /** A job notice: it ended badly. */
+  readonly failed?: boolean;
 }
 
 export type Channel = (notice: Notice) => void | Promise<void>;

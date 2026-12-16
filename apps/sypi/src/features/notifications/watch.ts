@@ -71,7 +71,8 @@ export function watchEvents(deps: WatchDeps): () => void {
     }
     for (const approval of Object.values(entities.approvals)) approvals.add(approval.id);
     for (const ask of Object.values(entities.asks)) asks.add(ask.id);
-    for (const job of Object.values(entities.jobs)) jobs.set(job.id, job.status);
+    // A job nobody was told had ended is news, not history.
+    for (const job of Object.values(entities.jobs)) if (!job.unseen) jobs.set(job.id, job.status);
   };
   seed();
 
@@ -121,7 +122,16 @@ export function watchEvents(deps: WatchDeps): () => void {
       if (before === job.status) continue;
       jobs.set(job.id, job.status);
       if (job.status === "running" || job.status === "cancelled") continue;
-      say("jobFinished", job.status === "exited" && job.exitCode === 0 ? "finished" : "failed");
+      const failed = !(job.status === "exited" && job.exitCode === 0);
+      deps.send({
+        ...noticeFor(
+          deps.config.get(),
+          "jobFinished",
+          failed ? "failed" : "finished",
+          job.sessionId,
+        ),
+        failed,
+      });
     }
   };
   const onOutside = (latest: QueueOutside) => {
@@ -147,6 +157,7 @@ export function watchEvents(deps: WatchDeps): () => void {
     paused = nowPaused;
     say("subscription", paused ? "paused" : "resumed");
   };
+  onJobs();
   const stops = [
     deps.client.subscribe(onClient),
     deps.client.subscribe(onJobs),

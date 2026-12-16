@@ -36,7 +36,7 @@ function Panel({
  */
 export const notificationCenter: Feature = {
   id: OWNER,
-  install({ slots, app, config, actions }) {
+  install({ slots, client, app, config, actions }) {
     const history = createStore<readonly Entry[]>([]);
     const dnd = createStore(config.get().center.dndOnStart);
     const open = createStore(false);
@@ -52,7 +52,15 @@ export const notificationCenter: Feature = {
       return quiet(dnd.get(), config.get().center, new Date()) ? "hold" : "show";
     });
     const stopNotices = observeNotices(app, (notice) =>
-      keep(entryFromNotice(notice, next++, Date.now(), config.get().center)),
+      keep(
+        entryFromNotice(
+          notice,
+          next++,
+          Date.now(),
+          config.get().center,
+          notice.sessionId === client.get().activeSessionId,
+        ),
+      ),
     );
     const trim = (): void => {
       const { limit } = config.get().center;
