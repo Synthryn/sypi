@@ -78,9 +78,7 @@ describe("onboarding starter and permissions", () => {
     await m.keys("{ArrowDown}");
     await forward(m, 1);
     await until(m, "Bring your settings");
-    expect(m.frame()).toContain(
-      "\u2191\u2193\u2190\u2192 browse  Space pick  Esc skip all",
-    );
+    expect(m.frame()).toContain("\u2191\u2193\u2190\u2192 browse  Space pick  Esc skip all");
     await forward(m, 2);
     await until(m, "Allow these (c)");
     expect(m.frame()).toContain("\u2191\u2193 move  Space choose  Esc skip all");

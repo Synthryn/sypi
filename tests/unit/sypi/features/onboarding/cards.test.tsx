@@ -126,9 +126,7 @@ describe("onboarding card", () => {
       rows: 40,
     });
     await toStep(wide, 6);
-    expect(wide.frame()).toContain(
-      "\u2191\u2193 choose  \u2190\u2192 dark or light  Esc skip all",
-    );
+    expect(wide.frame()).toContain("\u2191\u2193 choose  \u2190\u2192 dark or light  Esc skip all");
     const tighter = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
       columns: 62,
       rows: 40,

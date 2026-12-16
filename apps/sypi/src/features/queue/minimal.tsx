@@ -14,6 +14,10 @@ const ROW_TONE = {
   queued: "text-subtle",
 } as const;
 
+const act = (label: string, run: () => void): ReactElement => (
+  <button key={label} className="shrink-0 text-accent" onClick={run}>{`[${label}]`}</button>
+);
+
 /** The queue as flat rows above the composer: a bold title, one line per message, `[Verb]` links. */
 export function MinimalQueue({
   view,
@@ -26,9 +30,6 @@ export function MinimalQueue({
 }): ReactElement {
   const { config } = useEnvironment();
   const settings = config.queue;
-  const act = (label: string, run: () => void): ReactElement => (
-    <button key={label} className="shrink-0 text-accent" onClick={run}>{`[${label}]`}</button>
-  );
   return (
     <div className="flex flex-col">
       <div className="flex flex-row gap-2">
