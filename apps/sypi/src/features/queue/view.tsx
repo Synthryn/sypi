@@ -51,7 +51,7 @@ export function QueuePanel({
   return (
     // The conversation's column, the same edges as the cards and the composer.
     <div
-      className={`flex flex-col w-full self-center ${px(page)}`}
+      className={`flex flex-col shrink-0 w-full self-center pb-row-1 ${px(page)}`}
       style={{ maxWidth: `${config.transcript.columnWidth}ch` }}
     >
       <Rounded
