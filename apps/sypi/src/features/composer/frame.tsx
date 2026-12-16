@@ -71,10 +71,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const context = useStore(props.app, (s) => s.context);
   // The meter belongs to the conversation: the landing composer has no context to measure yet.
   const landing = useStore(props.app, (s) => s.stage !== undefined);
-  const meter =
-    !landing && !narrow && config.session.contextShow
-      ? context?.percent
-      : undefined;
+  const meter = !landing && !narrow && config.session.contextShow ? context?.percent : undefined;
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
   const vimActive = vimNormal !== undefined || config.keyPresets.preset === "vim";
   const outline = props.shell !== undefined ? "border-warning" : OUTLINE[composer.border];

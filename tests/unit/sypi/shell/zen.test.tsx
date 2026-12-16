@@ -7,10 +7,15 @@ type Mounted = Awaited<ReturnType<typeof mountShell>>;
 let mounted: Mounted | undefined;
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   // The header is found by its title, which is off by default.
-  mounted = await mountShell([toastsFeature, zenFeature], {
-    ...settings,
-    header: { showTitle: true },
-  }, undefined, { right: true });
+  mounted = await mountShell(
+    [toastsFeature, zenFeature],
+    {
+      ...settings,
+      header: { showTitle: true },
+    },
+    undefined,
+    { right: true },
+  );
   return mounted;
 }
 afterEach(async () => {

@@ -133,7 +133,7 @@ export function SessionSidebar({
     return () => {
       alive = false;
     };
-  }, [loadRecent, activeId]);
+  }, [loadRecent, activeId, config.library.untitled]);
 
   // One row per session: a live one takes its saved title and time from the library; newest first.
   const entries: SidebarSessionItem[] = [];

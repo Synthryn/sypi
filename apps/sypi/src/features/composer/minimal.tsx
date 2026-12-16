@@ -20,6 +20,8 @@ function fitHint(hint: string, room: number): string {
  * The Minimal composer: no buttons, a filled prompt that starts with a `›` glyph and grows with
  * the text, and the key hint on a quiet line under it.
  */
+const label = (text: string): string => ` ${text} `;
+
 export function MinimalFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
   const hint = useHintText(true);
@@ -27,7 +29,6 @@ export function MinimalFrame(props: FrameProps): ReactElement {
   const attach = props.onAttach !== undefined && columns >= 60;
   const send = columns >= 40;
   const stop = props.running && send;
-  const label = (text: string) => ` ${text} `;
   const caps =
     (attach ? label(config.ui.attachLabel).length : 0) +
     (stop ? label(config.composer.stopLabel).length + 1 : 0) +

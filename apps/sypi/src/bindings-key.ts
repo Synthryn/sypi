@@ -7,6 +7,7 @@ export const mountKey = (c: SypiConfig): string => JSON.stringify([terminalOptio
 /** The key settings: a change replaces the running app's keymap. */
 export const keysKey = (c: SypiConfig): string => JSON.stringify(keyBindings(c));
 export const terminalOptions = ({ environment: e, ui }: SypiConfig) => ({
+  text: "terminal" as const, // the user's terminal font draws every glyph, pixel surfaces included
   advanced: {
     // Ctrl+C reaches the keymap (a draft is cleared, not lost); closeOnSignals keeps the process signals closing the app.
     // Job control repaints after `fg` and lets the suspend action stop the client (POSIX only).
