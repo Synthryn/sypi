@@ -24,6 +24,7 @@ export function PageField({
   testId = "page-field",
   outline,
   pad = px(2),
+  fill = "bg-surface",
 }: {
   readonly fieldRef: Ref<DirectHandle>;
   /** A new key remounts the field, as a change of mode does. */
@@ -45,6 +46,8 @@ export function PageField({
   readonly outline?: string;
   /** Side padding of the field (`px-col-2` by default); Settings keeps its search field closer to the edge. */
   readonly pad?: string;
+  /** The field's fill; Settings uses the page's own, so only its border shows. */
+  readonly fill?: string;
 }): ReactElement {
   const { theme } = useEnvironment();
   const { buttonRows } = useMetrics();
@@ -67,7 +70,7 @@ export function PageField({
     </>
   );
   const box = {
-    fill: "bg-surface",
+    fill,
     radius: "rounded-control",
     pad,
     frame: "flex-1 min-w-0",

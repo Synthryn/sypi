@@ -157,6 +157,7 @@ export function TabStepper({
 
 /** The section list's width in columns: its longest name and the item padding, so no name is cut short. */
 const NAV_COLUMNS = 27;
+const NAV_ROW_ROWS = 2;
 
 /** Categorized sidebar of all Settings tabs with tinted selected row and optional search hit counts. */
 export function Sidebar({
@@ -168,7 +169,7 @@ export function Sidebar({
 }: {
   readonly page: SettingsPage;
   readonly counts?: Readonly<Record<string, number>>;
-  /** A blank row between tabs. */
+  /** A blank row between tabs (the side list always has one). */
   readonly roomy?: boolean;
   readonly fullWidth?: boolean;
   readonly onPicked?: () => void;
@@ -176,6 +177,9 @@ export function Sidebar({
   const tab = useStore(page.state, (s) => s.tab);
   const refocus = useContext(Refocus);
   const { theme } = useEnvironment();
+  const cells = useCellCorners();
+  // The side list is two rows a tab: with graphics the row itself is two rows and its pill spans it, on cells a blank row separates one-row pills.
+  const padded = !fullWidth && !cells;
   const list = useRef<DirectHandle>(null);
   const activeRef = useRef<DirectHandle>(null);
   useRevealOnSelect(list, activeRef, tab);
@@ -192,7 +196,7 @@ export function Sidebar({
       {groups.map((group, index) => (
         <div
           key={group.category}
-          className={`flex flex-col ${gapY(roomy ? 1 : 0)} ${index > 0 && !fullWidth ? "border-t border-hair" : ""}`}
+          className={`flex flex-col ${index > 0 && !fullWidth ? "border-t border-hair" : ""}`}
         >
           {fullWidth ? (
             <ListHeading className={index === 0 ? "pt-0" : ""}>{group.category}</ListHeading>
@@ -203,36 +207,39 @@ export function Sidebar({
               {group.category}
             </div>
           )}
-          {group.tabs.map((name) => {
-            const hits = counts?.[name];
-            const selected = name === tab;
-            return (
-              <div
-                key={name}
-                {...(selected && activeRef ? { ref: activeRef } : {})}
-                className="flex flex-col"
-              >
-                <ListItem
-                  testId={`settings-tab-${slug(name)}`}
-                  title={name}
-                  selected={selected}
-                  inset={!fullWidth}
-                  end={
-                    hits !== undefined && hits > 0 ? (
-                      <Badge tone="muted" testId={`settings-tab-count-${slug(name)}`}>
-                        {hits}
-                      </Badge>
-                    ) : undefined
-                  }
-                  onPress={() => {
-                    page.selectTab(name);
-                    onPicked?.();
-                    refocus();
-                  }}
-                />
-              </div>
-            );
-          })}
+          <div className={`flex flex-col ${gapY(roomy || (!fullWidth && cells) ? 1 : 0)}`}>
+            {group.tabs.map((name) => {
+              const hits = counts?.[name];
+              const selected = name === tab;
+              return (
+                <div
+                  key={name}
+                  {...(selected && activeRef ? { ref: activeRef } : {})}
+                  className="flex flex-col"
+                >
+                  <ListItem
+                    testId={`settings-tab-${slug(name)}`}
+                    title={name}
+                    selected={selected}
+                    inset={!fullWidth}
+                    {...(padded ? { className: `min-h-[${NAV_ROW_ROWS}rem]` } : {})}
+                    end={
+                      hits !== undefined && hits > 0 ? (
+                        <Badge tone="muted" testId={`settings-tab-count-${slug(name)}`}>
+                          {hits}
+                        </Badge>
+                      ) : undefined
+                    }
+                    onPress={() => {
+                      page.selectTab(name);
+                      onPicked?.();
+                      refocus();
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
         </div>
       ))}
     </div>

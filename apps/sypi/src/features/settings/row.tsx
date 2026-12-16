@@ -16,7 +16,8 @@ import { Switch } from "../../ui/fields.tsx";
 import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
-import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
+import { Capped, LESS_ONE_CELL, Rounded, useCellCorners } from "../../ui/rounded.tsx";
+import { FIELD_ROWS, Hairline } from "./hairline.tsx";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
@@ -70,6 +71,7 @@ function ValueChip({
   readonly selected: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
+  const cells = useCellCorners();
   const refocus = useContext(Refocus);
   // The value is the control: a click does what Enter does on its row.
   const press = (): void => {
@@ -92,9 +94,10 @@ function ValueChip({
     page.nameOf(definition, value) ??
     bindingName(value, config.modelRoles.unbound) ??
     shownText(definition, value);
-  // A number sits in a one-row input box: a border takes a row of its own, so the dim fill marks the field.
+  // A number sits in a hairline-bordered box with no fill, like the search field. On cells a border
+  // costs a row each side, so there it stays the one-row filled input.
   if (definition.type === "integer")
-    return (
+    return cells ? (
       <Capped
         fill="bg-surface text-ink"
         radius="rounded-field"
@@ -107,6 +110,22 @@ function ValueChip({
       >
         {text}
       </Capped>
+    ) : (
+      <Hairline frame="w-[20ch] shrink-0">
+        <Rounded
+          fill="bg-canvas text-ink"
+          radius="rounded-field"
+          style={{ height: `${FIELD_ROWS.graphics}rem` }}
+          pad={px(1)}
+          cellPad={px(1)}
+          frame="w-full"
+          className={`flex flex-col min-w-0 truncate justify-center ${theme.typography.chrome}`}
+          data-testid={`settings-value-${definition.id}`}
+          onClick={press}
+        >
+          {text}
+        </Rounded>
+      </Hairline>
     );
   return (
     <Capped
@@ -279,7 +298,7 @@ export function SettingCard({
         </div>
       )}
       <Rounded
-        fill="bg-raised"
+        fill="bg-canvas"
         outline="border-hair"
         edges={first ? (last ? "all" : "top") : last ? "bottom" : "middle"}
         radius={first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""}

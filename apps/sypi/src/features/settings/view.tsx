@@ -15,6 +15,7 @@ import {
   useTextPress,
 } from "../../ui/index.ts";
 import { useCellCorners } from "../../ui/rounded.tsx";
+import { FIELD_ROWS, Hairline } from "./hairline.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
 import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
@@ -39,7 +40,6 @@ type Item =
     };
 const SLICE = 3;
 /** A bordered one-line field: a border row, the line, a border row. */
-const FIELD_ROWS = 3;
 
 /** The full-screen Settings page: top toolbar, categorized sidebar, search, previews, explicit Save. */
 export function SettingsView({
@@ -156,21 +156,24 @@ export function SettingsView({
     : (shownPanel?.search?.(config) ??
       fill(ui.placeholder, { count: page.definitions.length.toLocaleString("en-US") }));
   const searchField = (
-    <PageField
-      testId="settings-search"
-      fieldRef={editing ? search : field}
-      fieldKey="search"
-      rows={FIELD_ROWS}
-      outline="border-border"
-      pad={px(1)}
-      placeholder={searchPlaceholder}
-      value={panelSearch || state.panel === undefined ? state.query : ""}
-      onChange={(value) => {
-        if (state.panel !== undefined && !panelSearch) return;
-        page.setQuery(value);
-      }}
-      onKeyDown={onKeyDown}
-    />
+    <Hairline frame="flex-1 min-w-0">
+      <PageField
+        testId="settings-search"
+        fieldRef={editing ? search : field}
+        fieldKey="search"
+        rows={cells ? FIELD_ROWS.cells : FIELD_ROWS.graphics}
+        {...(cells ? { outline: "border-border" } : {})}
+        fill="bg-canvas"
+        pad={px(1)}
+        placeholder={searchPlaceholder}
+        value={panelSearch || state.panel === undefined ? state.query : ""}
+        onChange={(value) => {
+          if (state.panel !== undefined && !panelSearch) return;
+          page.setQuery(value);
+        }}
+        onKeyDown={onKeyDown}
+      />
+    </Hairline>
   );
 
   const content =
