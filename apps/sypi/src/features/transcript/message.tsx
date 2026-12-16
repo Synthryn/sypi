@@ -93,13 +93,13 @@ function Frame({
   const hoverTime = config.chat.timestampWhen === "hover";
   // The time is drawn while the pointer is over the message (a tap on a touch screen).
   const hideTime = hoverTime && !over && !tapped;
-  const hover = hoverTime
-    ? {
-        onHoverStart: () => setOver(true),
-        onHoverEnd: () => setOver(false),
-        onClick: () => setTapped((was) => !was),
-      }
-    : {};
+  // The pointer also reveals the actions under your message (Edit): at rest the row is the meta alone.
+  const hover = {
+    onHoverStart: () => setOver(true),
+    onHoverEnd: () => setOver(false),
+    ...(hoverTime ? { onClick: () => setTapped((was) => !was) } : {}),
+  };
+  const actions = over || tapped ? footer : undefined;
   const label = `${theme.typography.chrome} ${theme.typography.strong} text-subtle`;
   // The reply's mark breathes while it streams, on the beat the live pulse already keeps.
   const dim = live && config.progress.typingMark && beat % 2 === 1;
@@ -138,7 +138,7 @@ function Frame({
         {t.roleLabels && marker}
         <div className="flex flex-1 flex-col min-w-0">
           {children}
-          {footer}
+          {actions}
           <ReplyFootnote turn={turn} role={role} continued={continued} />
         </div>
       </div>
@@ -149,7 +149,7 @@ function Frame({
       <div className="flex flex-col w-full" {...hover}>
         {heading}
         {children}
-        {footer}
+        {actions}
         <ReplyFootnote turn={turn} role={role} continued={continued} />
       </div>
     );
@@ -172,7 +172,9 @@ function Frame({
     : `flex flex-col ${wide && user ? "flex-1 min-w-0 " : ""}${widthClass} rounded-card ${pad} ${failed ? "bg-danger-soft" : "bg-surface"}`;
   const side = user && config.chat.userAlign === "right" ? "justify-end" : "justify-start";
   const hasFooter =
-    (user && note !== false) || footer !== undefined || (!user && !continued && turn !== undefined);
+    (user && note !== false) ||
+    actions !== undefined ||
+    (!user && !continued && turn !== undefined);
   return (
     <div className="flex flex-col w-full" {...hover}>
       {replyHead}
@@ -182,7 +184,7 @@ function Frame({
       {hasFooter && (
         <div className={`flex flex-row items-center ${gap} ${side}`}>
           {user && note}
-          {footer}
+          {actions}
           <ReplyFootnote turn={turn} role={role} continued={continued} />
         </div>
       )}

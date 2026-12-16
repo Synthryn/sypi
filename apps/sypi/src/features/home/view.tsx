@@ -264,7 +264,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
         windowRows >= config.layout.condenseRows && (
           // Straight under the composer and outside the scroller: the cards and suggestions give way before this line does.
           <div
-            className="flex flex-col shrink-0"
+            className="flex flex-col shrink-0 pt-row-1"
             style={{ width: `${config.hero.composerWidth}ch`, maxWidth: "100%" }}
           >
             <HintLine

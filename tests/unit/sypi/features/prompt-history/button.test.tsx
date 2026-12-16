@@ -56,14 +56,25 @@ async function start(settings: Record<string, Record<string, unknown>> = {}, mod
 const count = (m: { view: { frame(): string } }): number =>
   m.view.frame().split("\u270e").length - 1;
 
+type Mounted = Awaited<ReturnType<typeof start>>;
+async function hover(m: Mounted, text: string): Promise<void> {
+  await m.view.user.hover(m.view.getByText(text, { exact: false }));
+  await m.settle();
+}
+
 describe("the Edit button", () => {
-  it("sits under each message of yours", async () => {
+  it("stays hidden at rest and shows under the message the pointer is over", async () => {
     const m = await start();
-    expect(count(m)).toBe(2);
+    expect(count(m)).toBe(0);
+    await hover(m, "first question");
+    expect(count(m)).toBe(1);
+    await hover(m, "second question");
+    expect(count(m)).toBe(1);
   });
 
   it("puts the message it belongs to in the composer when pressed", async () => {
     const m = await start({ promptHistory: { editButton: "last" } });
+    await hover(m, "second question");
     await m.view.user.press(m.view.getByRole("button", { name: "Edit" }));
     await m.settle();
     expect(selectSessionUi(m.client.get(), "s1").editing).toMatchObject({
@@ -74,13 +85,18 @@ describe("the Edit button", () => {
 
   it("shows only on the latest message, or nowhere, by setting", async () => {
     const last = await start({ promptHistory: { editButton: "last" } });
+    await hover(last, "first question");
+    expect(count(last)).toBe(0);
+    await hover(last, "second question");
     expect(count(last)).toBe(1);
     const off = await start({ promptHistory: { editButton: "off" } });
+    await hover(off, "second question");
     expect(count(off)).toBe(0);
   });
 
   it("sits on the footnote row under the bubble, so the bubble hugs its text", async () => {
     const m = await start({ promptHistory: { editButton: "last" } });
+    await hover(m, "second question");
     const lines = m.view.frame().split("\n");
     const edit = lines.findIndex((l) => l.includes("\u270e"));
     const text = lines.findIndex((l) => l.includes("second question"));
@@ -94,11 +110,13 @@ describe("the Edit button", () => {
   it("stays out of the minimal transcript, whose turns land in scrollback, but keeps editing by command", async () => {
     const m = await start({ promptHistory: { editButton: "always" } }, "minimal");
     expect(m.view.frame()).toContain("second question");
+    await hover(m, "second question");
     expect(count(m)).toBe(0);
     await m.actions.run("message.edit.last");
     await m.settle();
     expect(selectSessionUi(m.client.get(), "s1").editing).toMatchObject({ number: 2 });
     const full = await start({ promptHistory: { editButton: "always" } }, "full");
-    expect(count(full)).toBe(2);
+    await hover(full, "second question");
+    expect(count(full)).toBe(1);
   });
 });

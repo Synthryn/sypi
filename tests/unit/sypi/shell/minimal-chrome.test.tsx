@@ -64,9 +64,10 @@ describe.each([
     expect(at("Reading the config")).toBeLessThan(prompt);
     const frame = m.view.frame();
     expect(frame).not.toContain("Send");
-    // The hint is the line right under the prompt row, not part of the placeholder.
+    // The hint sits under the prompt row after one blank row, not part of the placeholder.
     expect(lines[prompt]).not.toContain("shift+enter newline");
-    expect(lines[prompt + 1]).toContain("shift+enter newline");
+    expect(lines[prompt + 1]?.trim()).toBe("");
+    expect(lines[prompt + 2]).toContain("shift+enter newline");
     expect(frame).not.toContain("HEADER");
   });
 

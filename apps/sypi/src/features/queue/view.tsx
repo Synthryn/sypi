@@ -63,7 +63,8 @@ export function QueuePanel({
         cellPad={px(1)}
         className={`flex flex-col ${theme.typography.chrome}`}
       >
-        <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+        {/* Half a row under the title: the item rows read as its content, as the mockup spaces them. */}
+        <div className={`flex flex-row flex-wrap items-center pb-col-1 ${gap}`}>
           {view.paused ? (
             <Badge tone="warning" icon="warning">
               {titleLine(settings, view)}

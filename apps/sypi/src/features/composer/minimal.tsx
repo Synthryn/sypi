@@ -4,7 +4,7 @@ import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
-import { Rounded } from "../../ui/rounded.tsx";
+import { Rounded, useCellCorners } from "../../ui/rounded.tsx";
 import { px } from "../../ui/space.ts";
 
 const SEP = " \u00b7 ";
@@ -33,8 +33,9 @@ export function MinimalFrame(props: FrameProps): ReactElement {
     (attach ? label(config.ui.attachLabel).length : 0) +
     (stop ? label(config.composer.stopLabel).length + 1 : 0) +
     (send ? label(props.running ? "Queue" : config.composer.sendLabel).length : 0);
-  // One cell in from each edge (the shell's padding).
-  const room = Math.max(0, columns - 2 - caps);
+  const cells = useCellCorners();
+  // One cell in from each edge (the shell's padding), one more before the hint.
+  const room = Math.max(0, columns - 3 - caps);
   return (
     <div className={`flex flex-col ${theme.typography.body}`}>
       {props.list}
@@ -55,20 +56,23 @@ export function MinimalFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments" />
       <Slot id="composer.attachments.har" />
       <Slot id="composer.attachments.annotate" />
-      <Rounded
-        fill="bg-raised"
-        radius=""
-        pad={px(2)}
-        cellPad={px(1)}
-        // The mock's band is two rows: the prompt on the lower one, a blank row of band above it.
-        className="flex flex-col justify-end min-h-[2rem]"
-      >
-        <div className="flex flex-row items-start gap-1">
-          <span className="shrink-0 text-accent">{"\u203a"}</span>
-          <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
-        </div>
-      </Rounded>
-      <div className={`flex flex-row items-center ${theme.typography.chrome}`}>
+      {/* The mockup's band: half a row of fill above and below the prompt, half a row of canvas around
+          it. Cells have no half rows: two rows of band, the prompt on the lower, and a blank row under. */}
+      <div className={cells ? "flex flex-col pb-row-1" : "flex flex-col py-col-1"}>
+        <Rounded
+          fill="bg-raised"
+          radius=""
+          pad={cells ? px(2) : `${px(2)} py-col-1`}
+          cellPad={px(1)}
+          className={cells ? "flex flex-col justify-end min-h-[2rem]" : "flex flex-col"}
+        >
+          <div className="flex flex-row items-start gap-1">
+            <span className="shrink-0 text-accent">{"\u203a"}</span>
+            <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
+          </div>
+        </Rounded>
+      </div>
+      <div className={`flex flex-row items-center pl-col-1 ${theme.typography.chrome}`}>
         <span className="flex-1 min-w-0 truncate whitespace-pre text-subtle">
           {config.ui.hints && hint !== "" ? fitHint(hint, room) : ""}
         </span>

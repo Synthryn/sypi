@@ -32,17 +32,20 @@ const body = (frame: string): string[] => {
   const hint = lines.findIndex((line, at) => at > first && line.includes(HINT));
   expect(first).toBeGreaterThanOrEqual(0);
   expect(hint).toBeGreaterThan(first);
-  return lines
+  const rows = lines
     .slice(first, hint)
     .filter((line) => !edge(line))
     .map(inner);
+  // The band is followed by one blank row (the mockup's gap) before the hint.
+  expect(rows.at(-1)?.trim()).toBe("");
+  return rows.slice(0, -1);
 };
 
 describe.each([
   [110, 34],
   [60, 40],
 ])("minimal composer at %sx%s", (columns, rows) => {
-  it("is one prompt row with the hint on a line under it", async () => {
+  it("is one prompt row with the hint under it, a blank row between", async () => {
     const m = await start(columns, rows);
     const rowsBetween = body(m.view.frame());
     expect(rowsBetween).toHaveLength(1);
