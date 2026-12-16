@@ -229,7 +229,7 @@ export function SearchField({
         {...(quiet
           ? {
               className:
-                "flex flex-row items-center gap-1 px-2 rounded-field ring-1 ring-inset ring-border focus-within:ring-focus",
+                "flex flex-row items-center gap-1 px-2 h-[2rem] rounded-field ring-1 ring-inset ring-border focus-within:ring-focus",
             }
           : {})}
       >
@@ -237,7 +237,7 @@ export function SearchField({
         <Input
           data-testid={testId}
           className={({ defaultClassName }) =>
-            `${quiet ? "flex-1 min-w-[8ch] px-2 py-[8px] text-foreground" : (defaultClassName ?? "")} ${fieldInk(value)}`
+            `${quiet ? "flex-1 min-w-[8ch] px-2 py-0 text-foreground" : (defaultClassName ?? "")} ${fieldInk(value)}`
           }
           {...(placeholder === undefined ? {} : { placeholder })}
         />

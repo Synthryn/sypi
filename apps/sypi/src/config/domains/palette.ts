@@ -72,7 +72,7 @@ const paletteTop = intSetting({
 });
 const paletteRows = intSetting({
   id: "palette.rows",
-  default: 25,
+  default: 22,
   min: 10,
   max: 60,
   description:

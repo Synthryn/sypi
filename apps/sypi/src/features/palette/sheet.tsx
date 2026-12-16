@@ -204,7 +204,7 @@ export function PaletteSheet({
         ? 0
         : spotlight === undefined
           ? 3
-          : 2;
+          : 1;
   const chromeRows =
     4 +
     (headerBar === undefined ? 0 : headerBarRows + 1) +
