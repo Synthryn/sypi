@@ -39,6 +39,7 @@ export const modelsSignInConfig = (get: <T>(definition: SettingDefinition<T>) =>
   ),
   signInAccounts: pairs(get(modelsSignInAccounts)),
   signInRows: get(modelsSignInRows),
+  loginDetailsWidth: get(modelsLoginDetailsWidth),
 });
 
 export const modelsSignInModels = textSetting({
@@ -94,4 +95,14 @@ export const modelsSignInRows = intSetting({
   description:
     "Providers offered for sign-in in the model picker before anything is typed; typing a name finds the others.",
   ui: { tab: "Appearance", group: "Models", label: "Sign-in rows" },
+});
+
+export const modelsLoginDetailsWidth = intSetting({
+  id: "models.loginDetailsWidth",
+  default: 18,
+  min: 8,
+  max: 60,
+  description:
+    "Width of the column that names how each provider signs in (browser, API key) in the sign-in list, in cells.",
+  ui: { tab: "Appearance", group: "Models", label: "Sign-in method width" },
 });

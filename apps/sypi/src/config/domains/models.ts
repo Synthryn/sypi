@@ -364,6 +364,7 @@ export type ModelsConfig = TextValues<typeof MODELS_TEXT> &
     readonly favourites: readonly string[];
     readonly recentCount: number;
     readonly signInRows: number;
+    readonly loginDetailsWidth: number;
     readonly pickerWidth: number;
     readonly detailsWidth: number;
     /** Starting model per provider id. */

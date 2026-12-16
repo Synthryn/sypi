@@ -48,6 +48,7 @@ export function OptionCard({
   title,
   description,
   detail,
+  aside,
   chip,
   dense = false,
   testId,
@@ -62,6 +63,8 @@ export function OptionCard({
   readonly description?: string | undefined;
   /** A second, quieter line: who it is for. */
   readonly detail?: string | undefined;
+  /** Quiet text at the end of the title's line. */
+  readonly aside?: string | undefined;
   /** A badge beside the title, toned by how much it asks for. */
   readonly chip?: { readonly text: string; readonly tone: Tone } | undefined;
   readonly onPress: () => void;
@@ -93,6 +96,7 @@ export function OptionCard({
         {description !== undefined && <span className="text-ink break-words">{description}</span>}
         {detail !== undefined && <span className="text-subtle break-words">{detail}</span>}
       </div>
+      {aside !== undefined && <span className="text-subtle shrink-0">{aside}</span>}
     </div>
   );
 }

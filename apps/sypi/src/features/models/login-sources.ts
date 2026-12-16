@@ -16,6 +16,10 @@ const FLOW_LABEL = {
   cloud: "flowCloud",
 } as const;
 
+/** How `provider` signs in, in words: its refusal when the runtime cannot yet, else its flow. */
+export const methodLabel = (provider: ProviderEntry, text: ModelsConfig): string =>
+  provider.refusal ?? text[FLOW_LABEL[provider.flow]];
+
 const info = (id: string, label: string, description?: string, icon: IconId = "info") => ({
   id,
   icon,
@@ -103,7 +107,7 @@ export function providerSources(
       items: providers.map((provider) => ({
         id: signInId(provider),
         label: provider.label,
-        description: provider.refusal ?? text[FLOW_LABEL[provider.flow]],
+        description: methodLabel(provider, text),
         keywords: provider.id,
         isDisabled: provider.refusal !== undefined,
       })),

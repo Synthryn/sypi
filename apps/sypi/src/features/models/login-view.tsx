@@ -93,6 +93,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
         placeholder={text.loginPlaceholder}
         emptyLabel={state.loading ? text.providersLoading : text.emptyLabel}
         width={text.pickerWidth}
+        detailsWidth={text.loginDetailsWidth}
         sources={providerSources(state.providers, text, customFile)}
         onAction={(item, source) => {
           if (source.id === "customFile") return void login.customFile.act(item.id);

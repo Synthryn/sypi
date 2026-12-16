@@ -8,7 +8,7 @@ import {
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { MODELS_CATALOG_SETTINGS, modelsCatalogConfig } from "./models-catalogs.ts";
-import { MODELS_SIGN_IN_TEXT, modelsSignInText } from "./models-signin.ts";
+import { MODELS_SIGN_IN_TEXT, modelsLoginDetailsWidth, modelsSignInText } from "./models-signin.ts";
 import {
   MODEL_ROLES,
   type ModelRole,
@@ -352,6 +352,7 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   modelsDisabledProviders,
   ...MODELS_CATALOG_SETTINGS,
   ...MODELS_SIGN_IN_TEXT,
+  modelsLoginDetailsWidth,
   ...MODEL_TUNING_SETTINGS,
   ...MODEL_FALLBACK_SETTINGS,
   ...MODELS_CUSTOM_FILE_SETTINGS,

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import type { ModelsSource, ProviderEntry } from "../../runtime/models.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { gap } from "../../ui/space.ts";
+import { methodLabel } from "../models/login-sources.ts";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, OptionCard } from "./parts.tsx";
 
@@ -26,7 +27,8 @@ export function ProviderList({
   readonly phone: boolean;
   readonly primary: boolean;
 }): ReactElement {
-  const text = useEnvironment().config.onboarding.text;
+  const { config } = useEnvironment();
+  const text = config.onboarding.text;
   const [entries, setEntries] = useState<readonly ProviderEntry[]>([]);
   useEffect(() => {
     let live = true;
@@ -44,6 +46,7 @@ export function ProviderList({
           chosen={false}
           dense
           title={entry.label}
+          aside={methodLabel(entry, config.models)}
           onPress={() => void page.act(action, entry.id)}
         />
       ))}
