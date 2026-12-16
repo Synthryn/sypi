@@ -497,6 +497,32 @@ it("switching to another session drops the first session's open question and tod
   expect(session.activity.todos).toEqual([]);
 });
 
+it("jobs a snapshot brings are announced while that snapshot is the session's, not the one left", () => {
+  const seen: (string | undefined)[] = [];
+  const session: ReturnType<typeof createClientSession> = createClientSession(
+    () => undefined,
+    () => undefined,
+    () => seen.push(session.snapshot?.projection.identity.historyId),
+  );
+  const a = snapshotFrame("history-a", "5");
+  session.replaceSnapshot(a, runtimeSnapshot(a, "Work", "answer"));
+  const job = {
+    jobId: "job-1",
+    callId: "call-1",
+    label: "watch",
+    status: "running" as const,
+    startedAt: 1,
+    endedAt: null,
+    exitCode: null,
+    signal: null,
+    outputBytes: 0,
+    tail: "",
+  };
+  const b = snapshotFrame("history-b", "1");
+  session.replaceSnapshot(b, { ...runtimeSnapshot(b, "Work", "answer"), jobs: [job] });
+  expect(seen).toEqual(["history-b"]);
+});
+
 it("a read begun before newer events does not drop them", () => {
   const resyncs: string[] = [];
   const session = createClientSession(

@@ -143,7 +143,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
       messages?: { role: string; content?: unknown }[];
     };
     const step = steps.shift() ?? { text: "Done.", cost: 0 };
-    if (step.delayMs) await new Promise((wake) => setTimeout(wake, step.delayMs));
+    if (step.delayMs) skewClock(step.delayMs);
     return answer(step, body.stream === true);
   };
   return {
@@ -382,10 +382,40 @@ exit 1
  * inherit that PATH.
  */
 export function installMockupShim(): void {
+  installSkewedClock();
   mkdirSync(SHIM_DIRECTORY, { recursive: true });
   writeFileSync(join(SHIM_DIRECTORY, "npm"), NPM, { mode: 0o755 });
   process.env["PATH"] = `${SHIM_DIRECTORY}:${process.env["PATH"] ?? ""}`;
   setCommandEnvironmentPass(["PATH"]);
+}
+
+let skew = 0;
+let skewed = false;
+
+/**
+ * Reads a slow model answer's duration off the clock without waiting for it: the runtime's clocks
+ * run ahead by `ms` from here on, so the reply meta reads 10s and 15s and seeding stays quick.
+ */
+function skewClock(ms: number): void {
+  skew += ms;
+}
+
+function installSkewedClock(): void {
+  if (skewed) return;
+  skewed = true;
+  const realNow = Date.now.bind(Date);
+  const realPerformanceNow = performance.now.bind(performance);
+  class SkewedDate extends Date {
+    constructor(...args: [] | [number | string | Date]) {
+      if (args.length === 0) super(realNow() + skew);
+      else super(...(args as [number]));
+    }
+    static override now(): number {
+      return realNow() + skew;
+    }
+  }
+  globalThis.Date = SkewedDate as DateConstructor;
+  performance.now = () => realPerformanceNow() + skew;
 }
 
 interface Turn {

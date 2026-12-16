@@ -176,10 +176,8 @@ export function createClientSession(
           (seen) => !(runtime.jobs ?? []).some((j) => j.jobId === seen.jobId),
         ),
       ];
-      if (jobs.some((job, i) => job !== activity.jobs[i])) {
-        activity = { ...activity, jobs };
-        onActivity?.(activity);
-      }
+      const before = activity;
+      if (jobs.some((job, i) => job !== activity.jobs[i])) activity = { ...activity, jobs };
       if (
         todos.length > 0 ||
         asks.length > 0 ||
@@ -187,9 +185,10 @@ export function createClientSession(
         activity.asks.length > 0
       ) {
         activity = { ...activity, todos, asks };
-        onActivity?.(activity);
       }
       publish(projection, runtime);
+      // After the publish: a listener reads the session the snapshot now shows, not the one left.
+      if (activity !== before) onActivity?.(activity);
       return { status: "applied", duplicates: result.duplicates };
     },
 
