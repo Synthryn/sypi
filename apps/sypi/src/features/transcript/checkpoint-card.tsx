@@ -25,7 +25,8 @@ export function filesChangedBy(s: ClientState, ...messages: readonly MessageEnti
 }
 
 /**
- * The checkpoint a group of consecutive replies (one turn) earns: its turn's number in the session and
+ * The checkpoint a group of consecutive replies (one turn) earns: its turn's number in the session (a prompt
+ * that was stopped before any reply is not a turn, so the next prompt takes its number) and
  * the distinct files all its finished edits changed. With `at`, only the reply holding the group's last
  * edit gets it, so a turn draws one card, right after its last edit.
  */
@@ -45,9 +46,15 @@ export function useCheckpoint(
       if (last?.id !== at) return "";
     }
     const ids = selectMessageIds(s, head.sessionId);
-    const turn = ids
-      .slice(0, ids.indexOf(head.id) + 1)
-      .filter((id) => selectMessage(s, id)?.role === "user").length;
+    let turn = 0;
+    let answered = true;
+    for (const id of ids.slice(0, ids.indexOf(head.id) + 1)) {
+      const role = selectMessage(s, id)?.role;
+      if (role === "user") {
+        turn += answered ? 1 : 0;
+        answered = false;
+      } else if (role === "assistant") answered = true;
+    }
     return `${Math.max(1, turn)}:${files}`;
   });
   if (key === "") return undefined;

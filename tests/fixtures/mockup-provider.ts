@@ -165,7 +165,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
 }
 
 /** Sized by measurement: the request the finished conversation sends is 18% of it. */
-const CONTEXT_WINDOW = 48_000;
+const CONTEXT_WINDOW = 54_000;
 
 const PROVIDER = "imported";
 let serial = 0;
@@ -324,14 +324,32 @@ const REFRESH_AFTER = [
   "}",
   "",
 ].join("\n");
-/** Turn 2 renames the eight accessors of one file. */
+const PLAN = "# Plan\n- rename getToken to loadToken\n- add a retry helper\n";
+/** Turn 2 renames the eight accessors, which live in five files. */
 const KINDS = ["Access", "Refresh", "Session", "Csrf", "Id", "Device", "Scope", "Nonce"];
-const accessors = (verb: string): string =>
-  KINDS.map((kind) => `export const ${verb}${kind}Token = () => 1\n`).join("");
-const rename = edit("src/auth/accessors.ts", accessors("get"), accessors("load"), undefined, 0.15);
-/** Turn 3: the retry helper grows from one placeholder line to 31; turn 4 adds one more. */
+const ACCESSOR_FILES: readonly (readonly [string, readonly string[]])[] = [
+  ["src/auth/access.ts", KINDS.slice(0, 2)],
+  ["src/auth/session.ts", KINDS.slice(2, 4)],
+  ["src/auth/device.ts", KINDS.slice(4, 6)],
+  ["src/auth/scope.ts", KINDS.slice(6, 7)],
+  ["src/auth/nonce.ts", KINDS.slice(7)],
+];
+const accessors = (verb: string, kinds: readonly string[]): string =>
+  kinds.map((kind) => `export const ${verb}${kind}Token = () => 1\n`).join("");
+const rename = ACCESSOR_FILES.map(([path, kinds]) =>
+  edit(path, accessors("get", kinds), accessors("load", kinds), undefined, 0.03),
+);
+/** Turn 3: the retry helper grows from one placeholder line to 31 and is wired into two more files; turn 4 adds one more line. */
 const RETRY_BEFORE = "export const retries = 1\n";
 const RETRY_AFTER = `${RETRY_BEFORE}${Array.from({ length: 30 }, (_, index) => `export const backoff${index} = ${index}\n`).join("")}`;
+const WIRING = [
+  ["src/net/index.ts", "export {}\n", 'export {}\nexport * from "./retry"\n'],
+  [
+    "src/net/client.ts",
+    "export const client = 1\n",
+    'export const client = 1\nexport { retries } from "./retry"\n',
+  ],
+] as const;
 
 /** The turn-2 steps that start the build and the watcher (they run on) and three lints (they end once the window has attached, so each is announced). */
 const FINISHED_JOBS = 3;
@@ -417,7 +435,8 @@ interface Turn {
 
 /**
  * The conversation behind the mockup's chat screen: four turns, the last of them the transcript shown
- * there. Turn 2 also starts the background jobs, which only live once the runtime has restarted.
+ * there. Turn 1 saves its plan to a file, so all four change files; turn 2 also starts the
+ * background jobs, which only live once the runtime has restarted.
  */
 function refactorTurns(): readonly Turn[] {
   return [
@@ -426,40 +445,30 @@ function refactorTurns(): readonly Turn[] {
       steps: [
         {
           text: "Reading the auth module.",
-          call: { name: "read", args: { path: "src/auth/token.ts" } },
+          call: { name: "read", args: { path: "src/auth/index.ts" } },
           cost: 0.03,
-          file: { path: "src/auth/token.ts", content: "// auth\n" },
+          file: { path: "src/auth/index.ts", content: "// auth\n" },
         },
+        edit("src/auth/PLAN.md", "# Plan\n", PLAN, undefined, 0),
         final("Plan: rename getToken to loadToken, then add a retry helper.", 0.08),
       ],
     },
     {
       prompt: "rename getToken to loadToken",
-      steps: [...jobSteps(), rename, final("Renamed the eight accessors.", 0.07)],
+      steps: [...jobSteps(), ...rename, final("Renamed the eight accessors.", 0.07)],
     },
     {
-      prompt: "add a retry helper",
+      prompt: "add retry.ts and wire it in",
       steps: [
         edit("src/net/retry.ts", RETRY_BEFORE, RETRY_AFTER, "Adding the retry helper.", 0.09),
+        ...WIRING.map(([path, before, after]) => edit(path, before, after, undefined, 0)),
         final("Added the retry helper.", 0.15),
       ],
     },
     {
-      prompt: "fix the 401 retry loop in the auth middleware",
-      steps: [
-        edit(
-          "src/net/retry.ts",
-          RETRY_AFTER,
-          `${RETRY_AFTER}export const noRetryOn = [401]\n`,
-          "Stopping the loop from retrying a 401.",
-          0.04,
-        ),
-        final("A 401 now ends the retry loop.", 0.04),
-      ],
-    },
-    {
+      // The sidebar names a turn by its prompt's first line.
       prompt:
-        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+        "fix the 401 retry loop in the auth middleware\nThe refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
       steps: [
         {
           text: "Reading the middleware first. The expiry comparison uses seconds on one side and milliseconds on the other.",
@@ -487,6 +496,13 @@ function refactorTurns(): readonly Turn[] {
           cost: COST,
         },
         { ...edit("src/auth/middleware.ts", REFRESH_BEFORE, REFRESH_AFTER), toolMs: 2_260 },
+        edit(
+          "src/net/retry.ts",
+          RETRY_AFTER,
+          `${RETRY_AFTER}export const noRetryOn = [401]\n`,
+          undefined,
+          0.08,
+        ),
         final(
           "Fixed: the comparison now uses milliseconds on both sides and expired tokens return 401. Running the suite again.",
           0.04,
@@ -698,8 +714,16 @@ export async function finishMockupRefactor(
     );
     const row = page?.sessions.find((session) => session.metadata.title === REFACTOR);
     if (!row) throw new Error(`mockup fixture: the ${REFACTOR} session is not seeded`);
-    const turns = refactorTurns();
-    await runRefactor(runtime, peer, workspace, turns.slice(1), 1, row.identity.sessionId);
+    await runRefactor(
+      runtime,
+      peer,
+      workspace,
+      refactorTurns().slice(1),
+      1,
+      row.identity.sessionId,
+    );
+    // The app opens on a fresh session, as a person's does: it lists first, and the refactor is one pick away.
+    await peer.createSession((await peer.openWorkspace()).runtime.profile.id);
   } finally {
     await connection.close();
   }
@@ -708,28 +732,8 @@ export async function finishMockupRefactor(
 /** How long after the runtime reopens the live events land: the window has attached by then. */
 export const LIVE_AFTER_MS = 10_000;
 
-/**
- * What happens while the window is attached: the mockup's newest row appears, a session nobody has
- * written in yet, so its age reads `now` instead of aging past a minute before the window opens.
- */
-export async function scheduleMockupLive(
-  runtime: {
-    readonly socketPath: string;
-    readonly credentialPaths: { readonly user: string };
-  },
-  delayMs = LIVE_AFTER_MS,
-): Promise<void> {
+/** What happens while the window is attached: the three lints end now, so each is announced. */
+export async function scheduleMockupLive(delayMs = LIVE_AFTER_MS): Promise<void> {
   await new Promise((wake) => setTimeout(wake, delayMs));
-  // The three lints end now, after the window attached, so each is announced.
   writeFileSync(LINT_RELEASE, "");
-  const connection = await connectPrivateLocalService({
-    socketPath: runtime.socketPath,
-    credentialPath: runtime.credentialPaths.user,
-  });
-  try {
-    const peer = createRemoteProfilePeer(connection);
-    await peer.createSession((await peer.openWorkspace()).runtime.profile.id);
-  } finally {
-    await connection.close();
-  }
 }
