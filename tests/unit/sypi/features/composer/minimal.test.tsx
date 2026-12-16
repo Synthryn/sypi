@@ -21,14 +21,21 @@ const start = async (columns: number, rows: number, composer: Record<string, unk
   return mounted;
 };
 
-/** Rows from the prompt's `›` row to the hint line under it, exclusive. */
+/** A prompt row without the box's side edges (half blocks on cells). */
+const inner = (line: string): string => line.replace(/^\s*\u2590|\u258c\s*$/gu, "");
+const edge = (line: string): boolean => /^\s*[\u2580\u2584]+\s*$/u.test(line);
+
+/** The prompt box's rows from its `›` row to the hint line under it, edges and side blocks removed. */
 const body = (frame: string): string[] => {
   const lines = frame.split("\n");
-  const first = lines.findIndex((line) => line.trimStart().startsWith("\u203a"));
+  const first = lines.findIndex((line) => inner(line).trimStart().startsWith("\u203a"));
   const hint = lines.findIndex((line, at) => at > first && line.includes(HINT));
   expect(first).toBeGreaterThanOrEqual(0);
   expect(hint).toBeGreaterThan(first);
-  return lines.slice(first, hint);
+  return lines
+    .slice(first, hint)
+    .filter((line) => !edge(line))
+    .map(inner);
 };
 
 describe.each([
@@ -60,7 +67,7 @@ describe.each([
     await m.view.user.keyboard("/the");
     await m.settle();
     const lines = m.view.frame().split("\n");
-    const prompt = lines.findIndex((line) => line.trimStart().startsWith("\u203a /the"));
+    const prompt = lines.findIndex((line) => inner(line).trimStart().startsWith("\u203a /the"));
     expect(prompt).toBeGreaterThan(0);
     expect(lines.slice(0, prompt).join("\n")).toContain("/theme");
   });

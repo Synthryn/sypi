@@ -56,7 +56,7 @@ describe.each([
     await m.settle();
     const lines = m.view.frame().split("\n");
     const at = (text: string) => lines.findIndex((line) => line.includes(text));
-    const prompt = lines.findIndex((line) => line.trimStart().startsWith("\u203a"));
+    const prompt = lines.findIndex((line) => /^\s*\u2590?\s*\u203a/u.test(line));
     expect(prompt).toBeGreaterThan(0);
     expect(at("Reproduce the crash")).toBeGreaterThan(-1);
     expect(at("Reading the config")).toBeGreaterThan(at("Reproduce the crash"));
@@ -64,9 +64,10 @@ describe.each([
     expect(at("Reading the config")).toBeLessThan(prompt);
     const frame = m.view.frame();
     expect(frame).not.toContain("Send");
-    // The hint is the line right under the prompt, not part of the placeholder.
+    // The hint is the line under the prompt box (its bottom edge comes first), not part of the placeholder.
     expect(lines[prompt]).not.toContain("shift+enter newline");
-    expect(lines[prompt + 1]).toContain("shift+enter newline");
+    expect(lines[prompt + 1]).toMatch(/^\s*\u2580+\s*$/u);
+    expect(lines[prompt + 2]).toContain("shift+enter newline");
     expect(frame).not.toContain("HEADER");
   });
 

@@ -42,13 +42,14 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
     >
       <div className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
         <div className={sheet ? "hidden" : "flex flex-col flex-1 min-h-0 px-1"}>
-          <button
+          {/* A click target only: a focusable gear would take the launch focus from the conversation and the panel (Ctrl+, opens settings by key). */}
+          <span
             data-testid="minimal-settings"
             className="shrink-0 self-end text-subtle"
-            onClick={() => void actions.run("settings.open")}
+            onPointerUp={() => void actions.run("settings.open")}
           >
             {asciiSafe(config.appearance.ascii, theme.icons.settings, "*")}
-          </button>
+          </span>
           {bannerDrawn && (
             <div data-testid="chat-banner-slot" className="flex flex-col shrink-0">
               <Slot id="chat.banner" />
