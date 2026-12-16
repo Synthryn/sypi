@@ -259,52 +259,67 @@ export function HomeView(props: HomeViewProps): ReactElement {
     </div>
   );
   return (
-    <div
-      ref={root}
-      onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.height)}
-      className={`flex flex-1 min-h-0 flex-col items-center overflow-y-auto ${pad} ${landing ? py(1) : ""}`}
-    >
+    <div className="flex flex-1 min-h-0 flex-col items-center">
+      {landing &&
+        windowRows >= config.layout.condenseRows && (
+          // Straight under the composer and outside the scroller: the cards and suggestions give way before this line does.
+          <div
+            className="flex flex-col shrink-0"
+            style={{ width: `${config.hero.composerWidth}ch`, maxWidth: "100%" }}
+          >
+            <HintLine
+              hints={fillActions(text.hints, label)}
+              width={Math.min(
+                columns - (sidebarDocked ? config.layout.leftSidebarWidth : 0) - 4,
+                config.hero.composerWidth,
+              )}
+              capitalize
+            />
+          </div>
+        )}
       <div
-        // Under the composer the cards share its edges: the composer's own side padding, nothing more.
-        className={`flex flex-col max-w-full ${landing ? px(page) : padCard} ${gap}`}
-        style={{ width: `${width}ch` }}
+        ref={root}
+        onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.height)}
+        className={`flex flex-1 min-h-0 w-full flex-col items-center overflow-y-auto ${pad} ${landing ? py(1) : ""}`}
       >
-        {landing ? (
-          model === undefined && <ModelButton app={app} actions={actions} />
-        ) : (
-          <div className={`flex flex-row flex-wrap items-center ${gap}`}>
-            <GemMark />
-            <div className="flex flex-col flex-1 min-w-0">
-              <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-                {text.title}
-              </span>
-              <Sub>{ui.text.subtitle}</Sub>
+        <div
+          // Under the composer the cards share its edges: the composer's own side padding, nothing more.
+          className={`flex flex-col max-w-full ${landing ? px(page) : padCard} ${gap}`}
+          style={{ width: `${width}ch` }}
+        >
+          {landing ? (
+            model === undefined && <ModelButton app={app} actions={actions} />
+          ) : (
+            <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+              <GemMark />
+              <div className="flex flex-col flex-1 min-w-0">
+                <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+                  {text.title}
+                </span>
+                <Sub>{ui.text.subtitle}</Sub>
+              </div>
+              <ModelButton app={app} actions={actions} />
             </div>
-            <ModelButton app={app} actions={actions} />
-          </div>
-        )}
-        <Suggestions
-          client={client}
-          actions={actions}
-          {...(landing ? { room: room - above } : {})}
-        />
-        {stacked ? (
-          column(shown, left)
-        ) : (
-          <div className={`flex flex-row ${gap}`}>
-            {column(side(shown, true), left)}
-            {column(side(shown, false), right)}
-          </div>
-        )}
-        {landing && !calmLanding && !config.launch.quiet && directory !== undefined && (
-          <InfoLine data={data} directory={directory} />
-        )}
-        {!landing && ui.show.pluginCards && <PluginCards />}
-        <HintLine
-          hints={fillActions(text.hints, label)}
-          align={landing ? "text-center" : "text-left"}
-          capitalize={landing}
-        />
+          )}
+          <Suggestions
+            client={client}
+            actions={actions}
+            {...(landing ? { room: room - above } : {})}
+          />
+          {stacked ? (
+            column(shown, left)
+          ) : (
+            <div className={`flex flex-row ${gap}`}>
+              {column(side(shown, true), left)}
+              {column(side(shown, false), right)}
+            </div>
+          )}
+          {landing && !calmLanding && !config.launch.quiet && directory !== undefined && (
+            <InfoLine data={data} directory={directory} />
+          )}
+          {!landing && ui.show.pluginCards && <PluginCards />}
+          {!landing && <HintLine hints={fillActions(text.hints, label)} align="text-left" />}
+        </div>
       </div>
     </div>
   );
