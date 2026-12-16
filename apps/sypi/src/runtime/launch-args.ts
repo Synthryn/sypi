@@ -14,7 +14,7 @@ export interface Arguments {
   /** Start the runtime with its deterministic private provider instead of a configured one. */
   readonly fixtureProvider: boolean;
   /** Scripted behaviour of that provider; `subagents` has the model delegate to three child agents. */
-  readonly fixtureScenario: "subagents" | "ask" | "tools" | "jobs" | "chain" | undefined;
+  readonly fixtureScenario: "subagents" | "ask" | "tools" | "jobs" | "chain" | "mockup" | undefined;
 }
 
 /** What `--continue` and `--resume` ask for at launch. */
@@ -67,7 +67,10 @@ export function parseArguments(
   }
   // shortcut: replaces the saved folder list for this run, so --plugin-dir shows only these; merge when asked.
   if (bundleFolders.length > 0)
-    overrides.push({ id: "pluginBundles.directories", raw: JSON.stringify(bundleFolders) });
+    overrides.push({
+      id: "pluginBundles.directories",
+      raw: JSON.stringify(bundleFolders),
+    });
   const fixtureProvider = has(parsed, "--fixture-provider");
   const scenario = textOf(parsed, "--fixture-scenario");
   if (scenario !== undefined && !fixtureProvider) {
@@ -150,7 +153,7 @@ export function runtimeArguments(
   toolHeartbeatMs: number,
   fixtureProvider = false,
   access?: ToolAccess,
-  fixtureScenario?: "subagents" | "ask" | "tools" | "jobs" | "chain",
+  fixtureScenario?: "subagents" | "ask" | "tools" | "jobs" | "chain" | "mockup",
 ): string[] {
   const commands = access?.commands.filter((path) => existsSync(path)) ?? [];
   return [

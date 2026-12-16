@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MAX_LAST_USER_DETACH_GRACE_MS } from "./service/application/bootstrap.ts";
 import { startPrivateRuntimeApplication } from "./service/application.ts";
+import type * as MockupFixtureModule_ from "../../../tests/fixtures/mockup-provider.ts";
 import type {
   PrivateRuntimeApplicationOptions,
   PrivateRuntimeProvider,
@@ -23,6 +24,8 @@ import {
   tuningJobLimits,
   type RuntimeTuning,
 } from "./tuning.ts";
+
+type MockupFixtureModule = typeof MockupFixtureModule_;
 
 export {
   startPrivateRuntimeApplication,
@@ -342,11 +345,18 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
 
 /** The scripted fixture models: the factory each exports from its file under `tests/fixtures`. */
 const FIXTURE_SCENARIOS = {
-  subagents: { file: "subagent-provider.ts", factory: "createSubagentProviderFixture" },
+  subagents: {
+    file: "subagent-provider.ts",
+    factory: "createSubagentProviderFixture",
+  },
   ask: { file: "ask-provider.ts", factory: "createAskProviderFixture" },
   tools: { file: "tool-provider.ts", factory: "createToolProviderFixture" },
   jobs: { file: "jobs-provider.ts", factory: "createJobsProviderFixture" },
   chain: { file: "chain-provider.ts", factory: "createChainProviderFixture" },
+  mockup: {
+    file: "mockup-provider.ts",
+    factory: "createMockupProviderFixture",
+  },
 } as const;
 type FixtureScenario = keyof typeof FIXTURE_SCENARIOS;
 
@@ -418,7 +428,13 @@ const abandon = () => process.exit(1);
  * `background` keeps it alive with no client until it is signalled, instead of leaving once idle.
  */
 async function runPrivateHeadlessRuntime(
-  options: PrivateRuntimeApplicationOptions & { readonly background?: boolean },
+  options: PrivateRuntimeApplicationOptions & {
+    readonly background?: boolean;
+    /** Runs against the started runtime before any client is told it is ready. */
+    readonly seed?: (
+      runtime: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>,
+    ) => Promise<void>;
+  },
 ): Promise<void> {
   let wakes: Promise<(() => Promise<void>) | undefined> = Promise.resolve(undefined);
   let stop!: () => void;
@@ -437,6 +453,7 @@ async function runPrivateHeadlessRuntime(
   process.once("SIGTERM", abandon);
   process.once("disconnect", abandon);
   const runtime = await startPrivateRuntimeApplication(options);
+  await options.seed?.(runtime);
   process.removeListener("SIGINT", abandon);
   process.removeListener("SIGTERM", abandon);
   process.removeListener("disconnect", abandon);
@@ -508,6 +525,16 @@ async function main(): Promise<void> {
   if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning, parsed.workspaceDirectory);
   const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   await runPrivateHeadlessRuntime({
+    ...(parsed.fixtureScenario === "mockup"
+      ? {
+          seed: async (runtime) => {
+            const { seedMockupSessions } = (await import(
+              fixtureSourceUrl("mockup-provider.ts").href
+            )) as MockupFixtureModule;
+            await seedMockupSessions(runtime);
+          },
+        }
+      : {}),
     ...(jobs === undefined ? {} : { jobs }),
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
