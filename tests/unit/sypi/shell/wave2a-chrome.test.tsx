@@ -126,14 +126,16 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(ran).toEqual(["new"]);
 
     // Clicking another session switches activeSessionId cleanly.
-    const order = (): number[] =>
-      ["Alpha build", "Bug triage"].map((title) => t.view.frame().lastIndexOf(title));
+    const order = (): number => {
+      const frame = t.view.frame();
+      return Math.sign(frame.lastIndexOf("Alpha build") - frame.lastIndexOf("Bug triage"));
+    };
     const before = order();
     await t.view.user.press(t.view.getByRole("button", { name: "Bug triage" }));
     await t.settle();
     expect(t.client.get().activeSessionId).toBe("s2");
     // The list keeps its order: the session you opened does not float to the top.
-    expect(Math.sign(order()[0]! - order()[1]!)).toBe(Math.sign(before[0]! - before[1]!));
+    expect(order()).toBe(before);
   });
 
   it("left SessionSidebar keeps the Checkpoints group, with a count of 0 and an empty line, before any turn changed files", async () => {
