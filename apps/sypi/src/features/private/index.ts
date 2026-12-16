@@ -2,11 +2,12 @@ import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 
 const render: SegmentRender = ({ config }) => {
-  const { private: isPrivate, offline, privateLabel, offlineLabel } = config.privacy;
+  const { private: isPrivate, offline, privateLabel, offlineLabel, localLabel } = config.privacy;
   const text = [isPrivate ? privateLabel : "", offline ? offlineLabel : ""]
     .filter((label) => label !== "")
     .join(" · ");
-  return text === "" ? null : { text, tone: "warning" };
+  if (text !== "") return { text, tone: "warning" };
+  return isPrivate || offline || localLabel === "" ? null : { text: localLabel, tone: "neutral" };
 };
 
 /** The status line says so while the session is private or offline; each label is a setting, and empty hides it. */

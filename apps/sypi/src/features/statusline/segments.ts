@@ -76,7 +76,9 @@ let appVersion: string | undefined;
 
 export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   runtime: ({ app, config }) =>
-    app.runtime === undefined ? config.labels.statusPlaceholder : config.statusline.runtimeLabel,
+    app.runtime === undefined
+      ? config.labels.statusPlaceholder
+      : { text: config.statusline.runtimeLabel, tone: "success" },
   profile: ({ app }) => app.runtime?.profile ?? null,
   workspace: ({ app, config }) =>
     app.runtime === undefined
@@ -105,7 +107,10 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   cache: cacheSegment,
   rate: rateSegment,
   elapsed: elapsedSegment,
-  host: ({ host, config }) => (host.length === 0 ? null : host.join(config.statusline.hostJoin)),
+  host: ({ host, app, config }) => {
+    const parts = app.runtime?.host === undefined ? host : [...host, app.runtime.host];
+    return parts.length === 0 ? null : parts.join(config.statusline.hostJoin);
+  },
 };
 
 /**

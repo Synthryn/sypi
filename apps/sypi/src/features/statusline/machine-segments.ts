@@ -17,7 +17,7 @@ export const gitSegment: SegmentRender = ({ readings: { git }, config }) => {
     ...(git.ahead > 0 ? [`${ascii ? "^" : "\u2191"}${git.ahead}`] : []),
     ...(git.behind > 0 ? [`${ascii ? "v" : "\u2193"}${git.behind}`] : []),
   ];
-  return { text: parts.join(" "), tone: git.dirty > 0 ? "warning" : "neutral" };
+  return { text: parts.join(" "), tone: "accent" };
 };
 
 /** What the open session cost, from the runtime's receipts; tokens alone where no provider reported dollars. */

@@ -351,4 +351,25 @@ describe("private and offline notice", () => {
     // The bar really is crowded at this width: the default right group does not all fit.
     expect(frame).not.toContain("Synthryn Dark");
   });
+
+  it("says local only while neither private nor offline, and the flags replace it", async () => {
+    const both: Feature = {
+      id: "statusline-with-privacy",
+      install(context) {
+        const stops = [statusline.install(context), privacyIndicator.install(context)];
+        return () => {
+          for (const stop of stops) if (typeof stop === "function") stop();
+        };
+      },
+    };
+    mounted = await mountFeature(both, ["statusline"], { columns: 200 });
+    expect(mounted.view.frame()).toContain("local only");
+    await mounted.view.unmount();
+    mounted = await mountFeature(both, ["statusline"], {
+      settings: { privacy: { offline: true } },
+      columns: 200,
+    });
+    expect(mounted.view.frame()).toContain("offline");
+    expect(mounted.view.frame()).not.toContain("local only");
+  });
 });

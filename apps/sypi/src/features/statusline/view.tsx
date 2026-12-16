@@ -2,7 +2,7 @@ import { Prose } from "../../text/prose.tsx";
 import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "react";
 import { hostname } from "node:os";
 import { useRenderContext } from "sytui";
-import { hostSegments, useTerminalEnvironment } from "../environment/host.ts";
+import { hostSegments, isRemote, useTerminalEnvironment } from "../environment/host.ts";
 import { useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -134,7 +134,12 @@ export function StatusLine({
   const terminal = useTerminalEnvironment();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
   let minute = false;
-  const host = hostSegments(terminal, hostname(), config.environment.sshLabel);
+  const machine = hostname();
+  // Over SSH the label already names this machine; otherwise the segment starts with it.
+  const host = [
+    ...(isRemote(terminal) ? [] : [machine.split(".")[0] ?? machine]),
+    ...hostSegments(terminal, machine, config.environment.sshLabel),
+  ];
   const data: SegmentData = { app: appState, run, host, theme, config, now, readings };
   const sc = settings ?? config.statusline;
   const columns = width ?? viewport.columns;
@@ -198,7 +203,7 @@ export function StatusLine({
   const extra = slots
     .contributedUnder("statusline.segment.")
     .map((slot) => slot.slice("statusline.segment.".length))
-    .filter((id) => !lists.some((ids) => ids.includes(id)));
+    .filter((id) => !lists.some((ids) => ids.includes(id)) && !sc.minimalSegments.includes(id));
   const pressPad = touch ? TOUCH_PRESS_PAD : PRESS_PAD;
   const room = columns - 2 * pad - (chips ? 4 : 0);
 

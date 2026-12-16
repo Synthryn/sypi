@@ -6,6 +6,8 @@ import { createStore, type Store } from "./create-store.ts";
 export interface RuntimeStatus {
   readonly profile: string;
   readonly workspace: string;
+  /** The machine the runtime runs on, when it is not this one; the status line's host segment joins it after this machine's name. */
+  readonly host?: string;
   /** The model in use, once the runtime reports one. */
   readonly model?: string;
   /** The reasoning effort the model is set to, when one is. */

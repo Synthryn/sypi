@@ -9,6 +9,11 @@ const PRIVACY_TEXT = textTable("privacy", UI, {
     "Private label",
     "Status line text while the session is private; empty hides it.",
   ],
+  localLabel: [
+    "local only",
+    "Local label",
+    "Status line text while the session is neither private nor offline: it is kept on this machine; empty hides it.",
+  ],
   offlineLabel: [
     "offline",
     "Offline label",
