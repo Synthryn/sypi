@@ -206,7 +206,7 @@ export function PaletteSheet({
           ? 3
           : 1;
   const chromeRows =
-    4 +
+    (spotlight === undefined ? 4 : 3) +
     (headerBar === undefined ? 0 : headerBarRows + 1) +
     (scopeRows > 0 ? scopeRows + 1 : 0) +
     (footerRows > 0 ? footerRows + 1 : 0);
@@ -389,7 +389,7 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <PaletteHints hints={hints} scopes={scopeWordsList} />
+          <PaletteHints hints={hints} scopes={scopeWordsList} quiet={spotlight !== undefined} />
         )}
         {footer}
       </div>

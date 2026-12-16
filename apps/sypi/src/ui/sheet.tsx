@@ -83,7 +83,7 @@ export function SheetFrame({
   // The border takes one cell of each padding: a column at the sides, the title's row above, a row below.
   const bordered = useCellCorners() && !fullscreen;
   const side = px(bordered ? (Math.max(0, metrics.page - 1) as Cols) : metrics.page);
-  const below = bordered ? "" : "pb-row-1";
+  const below = bordered || quiet ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
       <ListScroller.Provider value={more.scroller}>

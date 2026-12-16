@@ -5,14 +5,17 @@ import { useEnvironment } from "../../theme/context.tsx";
 export function PaletteHints({
   hints,
   scopes,
+  quiet = false,
 }: {
   hints: string;
   scopes: readonly string[];
+  /** The spotlight palette's footer: a strip of its own fill with wider gaps. */
+  quiet?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
     <div
-      className={`-mb-row-1 -mx-col-3 flex flex-row flex-wrap items-center gap-x-col-1 px-col-3 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
+      className={`${quiet ? "-mt-1" : "-mb-row-1"} -mx-col-3 flex flex-row flex-wrap items-center ${quiet ? "bg-raised px-col-1" : "px-col-3"} gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
     >
       {hints
         .split(/(\{scopes\})/u)
