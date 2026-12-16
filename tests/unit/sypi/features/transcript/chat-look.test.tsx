@@ -279,11 +279,17 @@ describe("chat.tool*", () => {
   it("opens every card, folds every card, or follows each tool's own setting", async () => {
     const m = await withTools();
     expect(m.view.frame()).toContain("BASHOUT");
-    expect(m.view.frame()).not.toContain("READOUT");
-    await apply(m, { chat: { toolsOpen: "expanded" }, progress: { cardMotion: false } });
     expect(m.view.frame()).toContain("READOUT");
     await apply(m, { chat: { toolsOpen: "collapsed" }, progress: { cardMotion: false } });
     expect(m.view.frame()).not.toContain("BASHOUT");
+    expect(m.view.frame()).not.toContain("READOUT");
+    await apply(m, {
+      chat: { toolsOpen: "per-tool" },
+      tools: { collapsedRead: true },
+      progress: { cardMotion: false },
+    });
+    expect(m.view.frame()).toContain("BASHOUT");
+    expect(m.view.frame()).not.toContain("READOUT");
   });
 
   it("toolActivity: concise keeps only header rows, hidden drops the calls", async () => {

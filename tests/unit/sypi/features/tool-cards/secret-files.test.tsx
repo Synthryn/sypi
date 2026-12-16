@@ -16,7 +16,6 @@ const read = (path: string) => ({
 describe("cards of a secret file", () => {
   it("shows a read of an environment file with its keys and no values", async () => {
     const m = await mount([read(".env")]);
-    await toggle(m, /read/u);
     const frame = m.view.frame();
     expect(frame).toContain("NEIGHBOUR=[redacted]");
     expect(frame).not.toContain("plainvalue42");
@@ -24,7 +23,6 @@ describe("cards of a secret file", () => {
 
   it("shows a read of another file as written", async () => {
     const m = await mount([read("notes.txt")]);
-    await toggle(m, /read/u);
     expect(m.view.frame()).toContain("NEIGHBOUR=plainvalue42");
   });
 

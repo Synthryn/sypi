@@ -135,10 +135,12 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const file = filePathOf(kind, parsed);
   const pictured =
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
+  // The runtime sends only "Tool result · <outcome>" for a call whose output it did not keep: no preview to open.
+  const bare = call.output.startsWith("Tool result \u00b7 ");
   const startFolded =
     config.chat.toolsOpen === "per-tool"
       ? // A failed call starts open: the reason it failed is what the card is for.
-        t.collapsed[kind] && !pictured && !failed
+        (t.collapsed[kind] || (kind === "read" && bare)) && !pictured && !failed
       : config.chat.toolsOpen === "collapsed";
   // Concise keeps the header row only, except a failed call, whose reason is what the card is for.
   const open = config.chat.toolActivity === "concise" && !failed ? false : startFolded === toggled;

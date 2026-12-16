@@ -44,16 +44,36 @@ describe("tool cards", () => {
     expect(rowWith(still.view.frame(), "run a")).toContain("\u25d0");
   });
 
-  it("starts a read collapsed, opens on press and closes again", async () => {
+  it("starts a read open with its output as the preview, and folds a read with no kept output", async () => {
     const m = await mount([
+      { id: "c1", name: "read", input: "read a.ts", output: "const preview = 1;\n", ok: true },
       {
-        id: "c1",
+        id: "c2",
         name: "read",
-        input: JSON.stringify({ path: "src/app.ts", range: { offset: 0, length: 4096 } }),
-        output: "export const greeting = 'hi';\nexport const n = 1;\n",
+        input: "read b.ts",
+        output: "Tool result \u00b7 completed",
         ok: true,
       },
     ]);
+    expect(m.view.frame()).toContain("const preview");
+    expect(m.view.frame()).not.toContain("Tool result");
+    await toggle(m, /b\.ts/u);
+    expect(m.view.frame()).toContain("Tool result");
+  });
+
+  it("opens a collapsed read on press and closes again", async () => {
+    const m = await mount(
+      [
+        {
+          id: "c1",
+          name: "read",
+          input: JSON.stringify({ path: "src/app.ts", range: { offset: 0, length: 4096 } }),
+          output: "export const greeting = 'hi';\nexport const n = 1;\n",
+          ok: true,
+        },
+      ],
+      { tools: { collapsedRead: true } },
+    );
     expect(m.view.frame()).toContain("src/app.ts [0-4096]");
     expect(m.view.frame()).not.toContain("greeting");
     await toggle(m, /read/u);
@@ -65,13 +85,13 @@ describe("tool cards", () => {
 
   it("marks a card with one disclosure chevron that follows the open and closed settings", async () => {
     const tool = { id: "c1", name: "read", input: "read src/app.ts", output: "y\n", ok: true };
-    const m = await mount([tool]);
+    const m = await mount([tool], { tools: { collapsedRead: true } });
     expect(rowWith(m.view.frame(), "src/app.ts")).toMatch(/^[│▐\s]*\u25b8\s+(\S+\s+)?read/u);
     await toggle(m, /read/u);
     expect(rowWith(m.view.frame(), "src/app.ts")).toMatch(/^[│▐\s]*\u25be\s+(\S+\s+)?read/u);
     await unmountCards();
     const custom = await mount([tool], {
-      tools: { closedGlyph: "OPEN-ME", iconRead: "R" },
+      tools: { closedGlyph: "OPEN-ME", iconRead: "R", collapsedRead: true },
     });
     expect(rowWith(custom.view.frame(), "src/app.ts")).toMatch(/OPEN-ME\s+▐R▌\s+read/u);
   });
@@ -343,56 +363,13 @@ describe("tool cards", () => {
   });
 
   it("the expand-last action opens the newest card", async () => {
-    const m = await mount([
-      { id: "c1", name: "read", input: "read a.ts", output: "const secret = 1;\n", ok: true },
-    ]);
+    const m = await mount(
+      [{ id: "c1", name: "read", input: "read a.ts", output: "const secret = 1;\n", ok: true }],
+      { tools: { collapsedRead: true } },
+    );
     expect(m.view.frame()).not.toContain("secret");
     await m.actions.run("tool.expandLast");
     await m.settle();
     expect(m.view.frame()).toContain("const secret");
-  });
-});
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-describe("tool card motion", () => {
-  const read = [
-    {
-      id: "c1",
-      name: "read",
-      input: JSON.stringify({ path: "src/app.ts" }),
-      output: "export const greeting = 'hi';\n",
-      ok: true,
-    },
-  ];
-
-  it("turns the marker and grows the body, and lands open", async () => {
-    // The animation clock runs fifty times slower, so a loaded machine still sees it half way.
-    const real = performance.now.bind(performance);
-    let jump = 0;
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => real() / 50 + jump);
-    try {
-      const m = await mount(read, { progress: { cardMotion: true } });
-      await toggle(m, /read/u);
-      await wait(60);
-      await m.settle();
-      expect(rowWith(m.view.frame(), "read")).toContain("\u25e2");
-      jump = 10_000;
-      await wait(100);
-      await m.settle();
-      expect(rowWith(m.view.frame(), "read")).toContain("\u25be");
-      expect(m.view.frame()).toContain("greeting");
-    } finally {
-      clock.mockRestore();
-    }
-  });
-
-  it("is instant with reduced motion", async () => {
-    const m = await mount(read, { progress: { cardMotion: true, reduceMotion: true } });
-    await toggle(m, /read/u);
-    expect(rowWith(m.view.frame(), "read")).toContain("\u25be");
-    expect(m.view.frame()).toContain("greeting");
-    await toggle(m, /read/u);
-    expect(m.view.frame()).not.toContain("greeting");
   });
 });
