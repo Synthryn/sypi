@@ -134,7 +134,9 @@ function MinimalToolLine({
           ) : kind === "edit" && hasDiff(parsed, call.output) ? (
             <MinimalDiff call={parsed} path={file} output={call.output} />
           ) : (
-            <div className="ml-col-1 flex flex-col border-l border-hair pl-col-1">
+            <div className="flex flex-row gap-1">
+              {/* The mock's gutter: one bar under the status glyph, on the first output line only. */}
+              <span className="shrink-0 text-subtle">{asciiSafe(ascii, "\u2502", "|")}</span>
               <div className="flex flex-col flex-1 min-w-0">
                 <Body
                   client={client}

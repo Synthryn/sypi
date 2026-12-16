@@ -45,7 +45,7 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
           {/* A click target only: a focusable gear would take the launch focus from the conversation and the panel (Ctrl+, opens settings by key). */}
           <span
             data-testid="minimal-settings"
-            className="shrink-0 self-end text-subtle"
+            className="absolute top-0 right-1 text-subtle"
             onPointerUp={() => void actions.run("settings.open")}
           >
             {asciiSafe(config.appearance.ascii, theme.icons.settings, "*")}

@@ -10,7 +10,7 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-async function open(mode: UiMode, ok: boolean) {
+async function open(mode: UiMode, ok: boolean, text = "BODY-TEXT") {
   const m = await mountFeature(toolCards, ["stop"], {
     settings: { progress: { cardMotion: false } },
   });
@@ -27,7 +27,7 @@ async function open(mode: UiMode, ok: boolean) {
       name: "bash",
       input: '{"command":"make all"}',
     },
-    { sessionId: "s1", seq: 3, type: "toolcall.output", toolCallId: "t1", text: "BODY-TEXT" },
+    { sessionId: "s1", seq: 3, type: "toolcall.output", toolCallId: "t1", text },
     { sessionId: "s1", seq: 4, type: "toolcall.finished", toolCallId: "t1", ok },
   );
   m.slots.register({
@@ -61,6 +61,13 @@ describe("minimal tool line", () => {
     await m.view.user.press(m.view.getByText(/bash/u));
     await m.settle();
     expect(m.view.frame()).not.toContain("BODY-TEXT");
+  });
+
+  it("draws the output gutter bar on the first output line only", async () => {
+    const m = await open("minimal", false, "FIRST\nSECOND");
+    const rows = m.view.frame().split("\n");
+    expect(rows.find((r) => r.includes("FIRST"))).toMatch(/\u2502\s+FIRST/u);
+    expect(rows.find((r) => r.includes("SECOND"))).not.toContain("\u2502");
   });
 
   it("leaves the full card with its body shown as before", async () => {
