@@ -192,7 +192,8 @@ export function createTurnMeta(deps: {
       });
       const user = own.find((id) => role(id) === "user");
       const replies = own.filter((id) => role(id) === "assistant");
-      if (user !== undefined || own[0] === undefined) return { request: submissionId, user, replies };
+      if (user !== undefined || own[0] === undefined)
+        return { request: submissionId, user, replies };
       // An imported `history-` row stands for the request: its user row and the replies before this turn's own rows belong to it.
       const first = messages.indexOf(own[0]);
       let from = first;
@@ -243,17 +244,21 @@ export function createTurnMeta(deps: {
   const sync = (): void => {
     const state = client.get();
     const active = state.activeSessionId;
-    const session = active === undefined ? undefined : state.entities.sessions[active];
+    const current = active === undefined ? undefined : state.entities.sessions[active];
     // Saved history and the live window both hold replies the client never watched; each is read once per change of the list, and not while a run streams more in.
-    if (active !== undefined && session !== undefined && hydrated.get(active) !== session.messageIds) {
-      const running = session.runIds.some((id) => state.entities.runs[id]?.status === "running");
-      const known = store.get();
-      const untimed = session.messageIds.some(
-        (id) => known[id] === undefined && state.entities.messages[id]?.role !== "system",
+    if (
+      active !== undefined &&
+      current !== undefined &&
+      hydrated.get(active) !== current.messageIds
+    ) {
+      const running = current.runIds.some((id) => state.entities.runs[id]?.status === "running");
+      const timed = store.get();
+      const untimed = current.messageIds.some(
+        (id) => timed[id] === undefined && state.entities.messages[id]?.role !== "system",
       );
       if (!running && untimed) {
-        hydrated.set(active, session.messageIds);
-        void hydrate(session.messageIds).catch(() => undefined); // no receipts, no facts
+        hydrated.set(active, current.messageIds);
+        void hydrate(current.messageIds).catch(() => undefined); // no receipts, no facts
       }
     }
     for (const session of Object.values(state.entities.sessions)) {

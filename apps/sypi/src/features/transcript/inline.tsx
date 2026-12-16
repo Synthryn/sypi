@@ -102,10 +102,10 @@ function finishedCount(
   const request = groups.findLastIndex((g) => state.entities.messages[g[0] ?? ""]?.role === "user");
   // Scrollback rows are text, so a picture cannot be written: the turn that shows one, and what
   // follows it (the reply), stays live until the next request writes it with a placeholder card.
-  const shown = images.startOpen
+  const picture = images.startOpen
     ? groups.findLastIndex((g, at) => at > request && pictured(state, images, g))
     : -1;
-  const cap = shown < 0 ? groups.length : shown;
+  const cap = picture < 0 ? groups.length : picture;
   if (state.entities.runs[session?.runIds.at(-1) ?? ""]?.status !== "running")
     return Math.min(groups.length, cap);
   let done = request + 1;
