@@ -75,8 +75,8 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     await t.settle();
 
     const frame = t.view.frame();
-    // Sessions drawer button appears on narrow viewports where left sidebar is hidden.
-    expect(t.view.queryByRole("button", { name: "Sessions" })).not.toBeNull();
+    // Sessions folds into the one menu with the rest, so only the panels toggle remains.
+    expect(t.view.queryByRole("button", { name: "Sessions" })).toBeNull();
     // Settings folds into the one menu, which stays.
     expect(t.view.queryByRole("button", { name: "Settings" })).toBeNull();
     expect(t.view.queryByRole("button", { name: "Panels" })).not.toBeNull();

@@ -17,7 +17,7 @@ const catalog = buildCatalog(builtinThemes());
 async function mountWith(
   settings: Record<string, Record<string, unknown>> = {},
   size: { columns: number; model: string; effort?: string } = {
-    columns: 100,
+    columns: 120,
     model: "gpt-6.1-sol",
   },
 ) {
@@ -78,6 +78,22 @@ describe("the header", () => {
       expect(t.view.queryByRole("button", { name: "Menu" })).not.toBeNull();
     } finally {
       await t.view.unmount();
+    }
+  });
+
+  it("folds Sessions, the model and Settings into one menu, where the sidebar cannot dock", async () => {
+    const t = await mountWith({}, { columns: 80, model: "private-fixture-model" });
+    const wide = await mountWith({}, { columns: 160, model: "private-fixture-model" });
+    try {
+      expect(t.view.frame()).not.toContain("private-fixture-model");
+      expect(t.view.queryByRole("button", { name: "More" })).not.toBeNull();
+      expect(t.view.queryByRole("button", { name: "Sessions" })).toBeNull();
+      expect(t.view.queryByRole("button", { name: "Settings" })).toBeNull();
+      expect(wide.view.frame()).toContain("private-fixture-model");
+      expect(wide.view.queryByRole("button", { name: "More" })).toBeNull();
+    } finally {
+      await t.view.unmount();
+      await wide.view.unmount();
     }
   });
 

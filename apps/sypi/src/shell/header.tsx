@@ -70,7 +70,9 @@ export function Header({
   const leftDrawn = useDrawn("sidebar.left");
   const headerItemsDrawn = useDrawn("header.items");
   const hasLeftSidebar = leftDrawn || client !== undefined;
-  const showSessionsButton = hasLeftSidebar && !show.left;
+  // Where the Sessions sidebar cannot dock the header has no room for its full row: it folds into a menu.
+  const folded = narrow || columns < config.layout.leftSidebarMinColumns;
+  const showSessionsButton = hasLeftSidebar && !show.left && !folded;
   const pageTitle = useActivePageTitle();
 
   const activeSessionTitle = useClientSlice(
@@ -96,8 +98,9 @@ export function Header({
   const showSessionTitle = pageTitle !== undefined || activeSessionTitle !== undefined;
   const displayTitle = pageTitle ?? activeSessionTitle ?? "";
 
-  // Narrow: the model, Settings and Plugins fold into one menu; Commands keeps its own button.
+  // Folded: Sessions, the model, Settings and Plugins share one menu; the panels toggle and Commands stay.
   const overflowItems = [
+    ...(hasLeftSidebar && !show.left ? [{ action: SIDEBAR_TOGGLE.left, label: "Sessions" }] : []),
     ...(model !== undefined && model.head !== ""
       ? [{ action: "model.pick", label: model.head }]
       : []),
@@ -166,12 +169,12 @@ export function Header({
       <div
         className={`flex flex-row flex-1 min-w-0 items-center justify-end overflow-hidden ${gap(1)}`}
       >
-        {headerItemsDrawn && !narrow && (
+        {headerItemsDrawn && !folded && (
           <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
             <Slot id="header.items" />
           </div>
         )}
-        {!narrow && model !== undefined && model.head !== "" && (
+        {!folded && model !== undefined && model.head !== "" && (
           <Pressable
             variant="quiet"
             size="sm"
@@ -193,7 +196,7 @@ export function Header({
       </div>
 
       {config.header.showSettings &&
-        !narrow &&
+        !folded &&
         (columns >= 76 ? (
           <Pressable
             variant="quiet"
@@ -224,7 +227,7 @@ export function Header({
             onPress={() => void actions.run("settings.open")}
           />
         ))}
-      {narrow && overflowItems.length > 0 && (
+      {folded && overflowItems.length > 0 && (
         <MenuTrigger>
           <IconButton
             icon="more"
