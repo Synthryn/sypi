@@ -178,7 +178,7 @@ export function Sidebar({
       className={`flex flex-col min-h-0 overflow-y-auto ${
         fullWidth ? "flex-1 min-w-0" : "shrink-0 bg-surface"
       }`}
-      {...(fullWidth ? {} : { style: { width: "22ch" } })}
+      {...(fullWidth ? {} : { style: { width: "24ch" } })}
     >
       {groups.map((group, index) => (
         <div key={group.category} className={`flex flex-col ${gapY(roomy ? 1 : 0)}`}>
@@ -190,7 +190,7 @@ export function Sidebar({
               <div
                 key={name}
                 {...(selected && activeRef ? { ref: activeRef } : {})}
-                className="flex flex-col"
+                className={`flex flex-col ${px(1)}`}
               >
                 <ListItem
                   testId={`settings-tab-${slug(name)}`}

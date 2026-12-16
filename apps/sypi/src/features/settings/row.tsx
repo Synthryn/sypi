@@ -1,6 +1,5 @@
 import {
   createContext,
-  Fragment,
   memo,
   type ComponentProps,
   useContext,
@@ -14,11 +13,10 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
 import { Switch } from "../../ui/fields.tsx";
-import { Divider } from "../../ui/index.ts";
 import { Chip, PRESSED, SectionHeader } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
-import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
+import { Capped, LESS_ONE_CELL, Rounded, useCellCorners } from "../../ui/rounded.tsx";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
@@ -147,7 +145,7 @@ export function SettingDetail({
       : []),
     ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
     ...(parents.length > 0 ? [`${ui.parentFiles} ${parents.join(", ")}`] : []),
-  ].join("  |  ");
+  ].join(" · ");
   return <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>{detail}</span>;
 }
 
@@ -250,6 +248,7 @@ export function SettingCard({
 }): ReactElement | null {
   // A click on the card's title or the room between its rows blurs everything; the keys go back to the page.
   const textPress = useTextPress(useContext(Refocus));
+  const cells = useCellCorners();
   const definition = rows[0];
   if (definition === undefined) return null;
   return (
@@ -267,8 +266,12 @@ export function SettingCard({
         {first && <SectionHeader title={title(definition)} />}
         <div className={`flex flex-col ${roomy ? "pt-row-1" : ""}`}>
           {rows.map((row, at) => (
-            <Fragment key={row.id}>
-              {roomy && (!first || at > 0) && <Divider />}
+            <div
+              key={row.id}
+              className={
+                roomy && (!first || at > 0) ? (cells ? "border-t border-hair" : "pt-row-1") : ""
+              }
+            >
               <SettingRow
                 page={page}
                 definition={row}
@@ -276,7 +279,7 @@ export function SettingCard({
                 rowRef={rowRef}
                 onPlaced={onPlaced}
               />
-            </Fragment>
+            </div>
           ))}
         </div>
       </OnCardProvider>
