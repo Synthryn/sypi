@@ -1,47 +1,179 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lineHash } from "../../packages/runtime/src/tools/edit-formats/hashline.ts";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
-import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import {
+  createRemoteProfilePeer,
+  type RemoteProfilePeer,
+} from "../../packages/client/src/remote-profile-peer.ts";
+import {
+  encodeRpcRequest,
+  parseRpcEnvelope,
+} from "../../packages/protocol/src/rpc-envelope.ts";
 import { Redactor } from "../../packages/runtime/src/redaction/redactor.ts";
-import type { ToolCard } from "../../packages/runtime/src/storage/conversation.ts";
 import { buildPack } from "../../packages/runtime/src/sessions/pack.ts";
 import type {
   PackedRecord,
   PackedSubmission,
 } from "../../packages/runtime/src/storage/session-pack.ts";
-import { message, responseParts, type PrivateProviderFixture } from "./private-provider.ts";
+import type { PrivateRuntimeProvider } from "../../packages/runtime/src/service/application/types.ts";
 
 const MODEL = "claude-sonnet-5";
+const REFACTOR = "Refactor auth middleware";
 
-/** The scripted model for the `mockup` scenario: named as the mockup's model chip, answering one canned line. */
-export function createMockupProviderFixture(): PrivateProviderFixture {
-  let requestCount = 0;
-  const fetcher: typeof fetch = async (_input, init) => {
-    requestCount++;
-    if (new Headers(init?.headers).get("authorization") !== "Bearer fixture-only-key")
+/** One scripted model answer: optional text, at most one tool call, and what the router bills for it. */
+interface Step {
+  readonly text?: string;
+  readonly call?: {
+    readonly name: string;
+    readonly args: Record<string, unknown>;
+  };
+  readonly cost: number;
+}
+const steps: Step[] = [];
+
+const sse = (data: unknown): string => `data: ${JSON.stringify(data)}\n\n`;
+
+/** The answer in OpenRouter's chat-completions shape: the only one that carries `usage.cost`. */
+function answer(step: Step, stream: boolean): Response {
+  const usage = {
+    prompt_tokens: 700,
+    completion_tokens: 140,
+    total_tokens: 840,
+    cost: step.cost,
+    prompt_tokens_details: { cached_tokens: 0 },
+    completion_tokens_details: { reasoning_tokens: 0 },
+  };
+  const base = {
+    id: "gen-mockup",
+    provider: "Anthropic",
+    model: MODEL,
+    created: 1_800_000_000,
+  };
+  const calls = step.call && [
+    {
+      index: 0,
+      id: `call_${steps.length}`,
+      type: "function",
+      function: {
+        name: step.call.name,
+        arguments: JSON.stringify(step.call.args),
+      },
+    },
+  ];
+  const finish = calls ? "tool_calls" : "stop";
+  if (!stream)
+    return Response.json({
+      ...base,
+      object: "chat.completion",
+      choices: [
+        {
+          index: 0,
+          finish_reason: finish,
+          message: {
+            role: "assistant",
+            content: step.text ?? null,
+            tool_calls: calls,
+          },
+        },
+      ],
+      usage,
+    });
+  const chunk = (delta: object, reason: string | null) =>
+    sse({
+      ...base,
+      object: "chat.completion.chunk",
+      choices: [
+        {
+          index: 0,
+          delta,
+          finish_reason: reason,
+          native_finish_reason: reason,
+        },
+      ],
+    });
+  const body =
+    ": OPENROUTER PROCESSING\n\n" +
+    chunk(
+      {
+        role: "assistant",
+        content: "",
+        ...(calls ? { tool_calls: calls } : {}),
+      },
+      null,
+    ) +
+    (step.text === undefined
+      ? ""
+      : chunk({ role: "assistant", content: step.text }, null)) +
+    chunk({ role: "assistant", content: "" }, finish) +
+    sse({ ...base, object: "chat.completion.chunk", choices: [], usage }) +
+    "data: [DONE]\n\n";
+  return new Response(body, {
+    headers: { "content-type": "text/event-stream; charset=utf-8" },
+  });
+}
+
+/**
+ * The scripted model for the `mockup` scenario: named as the mockup's model chip, billing like an
+ * OpenRouter route, answering the seeded turns in order and "Done." to anything after them. Its
+ * context window is sized so the finished conversation reads as the mockup's 18%.
+ */
+export function createMockupProviderFixture(): PrivateRuntimeProvider {
+  const fetcher: typeof fetch = async (input, init) => {
+    if (
+      new Headers(init?.headers).get("authorization") !==
+      "Bearer fixture-only-key"
+    )
       throw new Error("fixture request did not use its selected credential");
-    return new Response(
-      responseParts("mockup-response", [message("mockup-message", "Done.")]).join(""),
-      { headers: { "content-type": "text/event-stream; charset=utf-8" } },
+    if (
+      !String(input instanceof Request ? input.url : input).endsWith(
+        "/chat/completions",
+      )
+    )
+      return Response.json({ data: [] });
+    const body = JSON.parse(String(init?.body)) as {
+      stream?: boolean;
+      tools?: { function: { name: string } }[];
+      messages?: { role: string; content?: unknown }[];
+    };
+    return answer(
+      steps.shift() ?? { text: "Done.", cost: 0 },
+      body.stream === true,
     );
   };
   return {
     label: "Deterministic private fixture · no network",
     credentialReference: "private-fixture-credential",
     modelReference: MODEL,
+    kind: "chat-completions",
+    service: "openrouter",
+    openrouter: { dataCollection: "deny", allowFallbacks: false },
     selection: {
       accountId: "private-fixture-account",
       apiKey: "fixture-only-key",
       model: MODEL,
     },
+    contextLimits: {
+      contextWindow: CONTEXT_WINDOW,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      source: "mockup fixture",
+    },
     fetcher,
-    requests: () => requestCount,
-    firstResponseEnded: () => requestCount > 0,
-    releaseFirstResponse: () => undefined,
-    firstRequestStarted: Promise.resolve(),
   };
 }
+
+/** Sized by measurement: the request the finished conversation sends is 18% of it. */
+const CONTEXT_WINDOW = 45_000;
 
 const PROVIDER = "imported";
 let serial = 0;
@@ -61,106 +193,13 @@ const said = (text: string): PackedRecord => ({
   providerId: PROVIDER,
   opaqueJson: null,
 });
-const cardOf = new Map<string, ToolCard>();
-const tool = (card: ToolCard): PackedRecord => {
-  const effectId = `effect-${++serial}`;
-  cardOf.set(effectId, card);
-  return {
-    recordId: `t${serial}`,
-    kind: "tool-result",
-    effectId,
-    contentJson: JSON.stringify({ content: card.content }),
-    providerId: PROVIDER,
-    opaqueJson: null,
-  };
-};
-const edit = (path: string, diff: string, durationMs?: number): PackedRecord =>
-  tool({
-    status: "completed",
-    tool: "edit",
-    input: JSON.stringify({ path, diff }),
-    content: diff,
-    ...(durationMs === undefined ? {} : { durationMs }),
-  });
 
-const FIX_DIFF = [
-  "  const exp = claims.exp * 1000",
-  "-  if (exp < Date.now() / 1000) {",
-  "+  if (exp <= Date.now()) {",
-  '+    return deny(res, 401, "token_expired")',
-  "+  }",
-].join("\n");
+const single = (
+  prompt: string,
+  answer: string,
+): readonly PackedSubmission[] => [{ records: [user(prompt), said(answer)] }];
 
-/** The conversation behind the mockup's chat screen: its last turn is the transcript shown there. */
-const refactor: readonly PackedSubmission[] = [
-  {
-    records: [
-      user("scaffold the auth module"),
-      said("Scaffolding the auth module."),
-      edit("src/auth/index.ts", `+export * from "./token"`),
-      said("Scaffolded."),
-    ],
-  },
-  {
-    records: [
-      user("rename getToken to readToken everywhere"),
-      said("Renaming it across the auth module."),
-      ...[
-        "src/auth/token.ts",
-        "src/auth/session.ts",
-        "src/auth/refresh.ts",
-        "src/api/routes.ts",
-        "src/api/client.ts",
-      ].map((path) => edit(path, `-getToken\n+readToken`)),
-      said("Renamed in five files."),
-    ],
-  },
-  {
-    records: [
-      user("add retry.ts and tests for the backoff"),
-      said("Adding the retry helper and its tests."),
-      ...["src/net/retry.ts", "src/net/retry.test.ts", "src/net/index.ts"].map((path) =>
-        edit(path, `+export * from "./retry"`),
-      ),
-      said("Added the helper with tests."),
-    ],
-  },
-  {
-    records: [
-      user(
-        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
-      ),
-      said(
-        "Reading the middleware first. The expiry comparison uses seconds on one side and milliseconds on the other.",
-      ),
-      tool({
-        status: "completed",
-        tool: "read",
-        input: JSON.stringify({ path: "src/auth/middleware.ts" }),
-        content: "export function guard(req, res) { /* ... */ }",
-        durationMs: 2100,
-      }),
-      tool({
-        status: "failed",
-        tool: "bash",
-        input: JSON.stringify({ command: "npm test -- auth" }),
-        content: "2 passed, 1 failed\nrefresh rejects expired token",
-        exitCode: 1,
-        durationMs: 2200,
-      }),
-      edit("src/auth/middleware.ts", FIX_DIFF, 2300),
-      said(
-        "Fixed: the comparison now uses milliseconds on both sides and expired tokens return 401. Running the suite again.",
-      ),
-    ],
-  },
-];
-
-const single = (prompt: string, answer: string): readonly PackedSubmission[] => [
-  { records: [user(prompt), said(answer)] },
-];
-
-/** Oldest first, so the newest import is the one the sidebar lists first. */
+/** Oldest first, so the newest import is the one the sidebar lists first; the refactor session is run after them. */
 export const MOCKUP_SESSIONS: readonly {
   readonly title: string;
   readonly turns: readonly PackedSubmission[];
@@ -189,7 +228,12 @@ export const MOCKUP_SESSIONS: readonly {
     title: "Fix flaky retry test",
     turns: single("Fix flaky retry test", "Pinned the clock."),
   },
-  { title: "Refactor auth middleware", turns: refactor },
+];
+
+/** Every session's title, oldest first. */
+export const MOCKUP_TITLES: readonly string[] = [
+  ...MOCKUP_SESSIONS.map((session) => session.title),
+  REFACTOR,
 ];
 
 const HOUR = 3_600_000;
@@ -197,7 +241,8 @@ const DAY = 24 * HOUR;
 
 /** How long before `now` each session last moved, as the mockup's sidebar ages read: 2h, Yesterday, Tue, Mon, Last week. */
 export function mockupAges(now: Date): Readonly<Record<string, number>> {
-  const since = (weekday: number): number => ((now.getDay() - weekday + 7) % 7 || 7) * DAY;
+  const since = (weekday: number): number =>
+    ((now.getDay() - weekday + 7) % 7 || 7) * DAY;
   // Never closer than the row above it, so the ages stay in the mockup's order whatever today is.
   const tuesday = Math.max(since(2), 2 * DAY);
   return {
@@ -218,41 +263,297 @@ export function mockupAges(now: Date): Readonly<Record<string, number>> {
  */
 export function seedMockupHome(
   home: string,
-  sessions: ReadonlyMap<string, string>,
+  sessions: ReadonlyMap<
+    string,
+    { readonly id: string; readonly messages: number }
+  >,
   workspace: string,
   now: Date,
 ): void {
   mkdirSync(home, { recursive: true });
   const ages = mockupAges(now);
   const book: Record<string, unknown> = {};
-  for (const session of MOCKUP_SESSIONS) {
-    const id = sessions.get(session.title);
-    const age = ages[session.title];
-    if (id === undefined || age === undefined) continue;
-    book[id] = {
+  for (const [title, session] of sessions) {
+    const age = ages[title];
+    if (age === undefined) continue;
+    book[session.id] = {
       workspace,
-      messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
+      messages: session.messages,
       at: now.getTime() - age,
-      title: session.title,
+      title,
     };
   }
   writeFileSync(join(home, "home-activity.json"), JSON.stringify(book));
 }
 
+const COST = 0.05;
+interface File {
+  readonly path: string;
+  readonly content: string;
+}
+/** The hashline payload (claude models edit in this format) that turns `before` into `after`: keep the shared first lines, replace or append the rest. */
+function hashlinePayload(before: string, after: string): string {
+  const old = before.split("\n").slice(0, -1);
+  const next = after.split("\n").slice(0, -1);
+  let keep = 0;
+  while (keep < old.length && keep < next.length && old[keep] === next[keep])
+    keep++;
+  const body = next.slice(keep).map((line) => `+${line}`);
+  if (keep === old.length) return ["append", ...body].join("\n");
+  const anchor = (index: number): string =>
+    `${index + 1}#${lineHash(old[index] ?? "")}`;
+  return [`replace ${anchor(keep)}..${anchor(old.length - 1)}`, ...body].join(
+    "\n",
+  );
+}
+const edit = (
+  path: string,
+  before: string,
+  after: string,
+  text?: string,
+): Step & { file: File } => ({
+  ...(text === undefined ? {} : { text }),
+  call: {
+    name: "edit",
+    args: {
+      path,
+      expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+      replacement: hashlinePayload(before, after),
+    },
+  },
+  cost: COST,
+  file: { path, content: before },
+});
+const final = (text: string, cost = COST): Step => ({ text, cost });
+
+const REFRESH_BEFORE =
+  "  const exp = claims.exp * 1000\n  if (exp < Date.now() / 1000) {\n";
+const REFRESH_AFTER = [
+  "  const exp = claims.exp * 1000",
+  "  if (exp <= Date.now()) {",
+  '    return deny(res, 401, "token_expired")',
+  "  }",
+  "",
+].join("\n");
+const TEST_BEFORE = 'it("accepts a live token", () => {})\n';
+const TEST_AFTER = `${TEST_BEFORE}it("rejects an expired token", () => {})\n`;
+const RENAMED = ["token", "session", "refresh"].map(
+  (name) => `src/auth/${name}.ts`,
+);
+const RENAMED_API = ["routes", "client"].map((name) => `src/api/${name}.ts`);
+const NET = ["src/net/retry.ts", "src/net/retry.test.ts", "src/net/index.ts"];
+
+interface Turn {
+  readonly prompt: string;
+  readonly steps: readonly (Step & { file?: File })[];
+}
+
+/** The conversation behind the mockup's chat screen: its last turn is the transcript shown there. */
+function refactorTurns(): readonly Turn[] {
+  return [
+    {
+      prompt: "scaffold the auth module",
+      steps: [
+        edit(
+          "src/auth/index.ts",
+          "// auth\n",
+          '// auth\nexport * from "./token"\n',
+          "Scaffolding the auth module.",
+        ),
+        final("Scaffolded."),
+      ],
+    },
+    {
+      prompt: "rename getToken to readToken everywhere",
+      steps: [
+        ...[...RENAMED, ...RENAMED_API].map((path, index) =>
+          edit(
+            path,
+            `export const getToken = () => token\n`,
+            `export const readToken = () => token\n`,
+            index === 0 ? "Renaming it across the auth module." : undefined,
+          ),
+        ),
+        final("Renamed in five files."),
+      ],
+    },
+    {
+      prompt: "add retry.ts and tests for the backoff",
+      steps: [
+        ...NET.map((path, index) =>
+          edit(
+            path,
+            "// retry\n",
+            '// retry\nexport * from "./retry"\n',
+            index === 0 ? "Adding the retry helper and its tests." : undefined,
+          ),
+        ),
+        final("Added the helper with tests."),
+      ],
+    },
+    {
+      prompt:
+        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+      steps: [
+        {
+          text: "Reading the middleware first. The expiry comparison uses seconds on one side and milliseconds on the other.",
+          call: { name: "read", args: { path: "src/auth/middleware.ts" } },
+          cost: COST,
+          file: { path: "src/auth/middleware.ts", content: REFRESH_BEFORE },
+        },
+        {
+          call: {
+            name: "command",
+            args: {
+              executable: "/bin/sh",
+              argv: [
+                "-c",
+                "printf '2 passed, 1 failed\\nrefresh rejects expired token\\n'; exit 1",
+              ],
+              cwd: ".",
+              why: "Run the auth tests.",
+              background: false,
+              interactive: false,
+              timeoutSeconds: 30,
+              nonInteractive: true,
+            },
+          },
+          cost: COST,
+        },
+        edit("src/auth/middleware.ts", REFRESH_BEFORE, REFRESH_AFTER),
+        edit("src/auth/middleware.test.ts", TEST_BEFORE, TEST_AFTER),
+        final(
+          "Fixed: the comparison now uses milliseconds on both sides and expired tokens return 401. Running the suite again.",
+          0.04,
+        ),
+      ],
+    },
+  ];
+}
+
+/** Resolves when the runtime reports the submission's turn finished. */
+function terminal(connection: {
+  onFrame(listener: (frame: Uint8Array) => void): () => void;
+}): Promise<unknown> {
+  return new Promise((resolve) => {
+    const off = connection.onFrame((frame) => {
+      const envelope = parseRpcEnvelope(frame);
+      if (
+        envelope.kind !== "notification" ||
+        envelope.method !== "runtime.session.terminal"
+      )
+        return;
+      off();
+      resolve(envelope.params);
+    });
+  });
+}
+
 /**
- * Imports the mockup's sessions into a running runtime through its session-pack import, the same
- * path a person's `unpack` takes, so the library, transcript and checkpoints draw from real state.
- * With a client `home`, its persisted state is seeded too (see `seedMockupHome`).
+ * Runs the mockup's refactor conversation as a person would: each prompt is submitted to the
+ * runtime, the model's scripted answers drive real tool calls, and every file or command approval is
+ * answered through the approval API, so receipts, usage, checkpoints and cost are the runtime's own.
+ */
+async function runRefactor(
+  runtime: {
+    readonly socketPath: string;
+    readonly credentialPaths: { readonly user: string };
+  },
+  peer: RemoteProfilePeer,
+  workspace: string,
+): Promise<{ readonly id: string; readonly messages: number }> {
+  const turns = refactorTurns();
+  // The turns edit real files; the workspace is put back as it was once they have run.
+  const before = new Map<string, string | null>();
+  for (const file of turns.flatMap((turn) =>
+    turn.steps.flatMap((step) => step.file ?? []),
+  )) {
+    const path = join(workspace, file.path);
+    if (!before.has(path))
+      before.set(path, existsSync(path) ? readFileSync(path, "utf8") : null);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file.content);
+  }
+  const opened = await peer.openWorkspace();
+  const created = await peer.createSession(opened.runtime.profile.id);
+  const identity = created.runtime.projection.identity;
+  // Submit holds its connection until the turn settles; approvals are answered on another.
+  const submitter = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  try {
+    const submitPeer = createRemoteProfilePeer(submitter);
+    for (const [index, turn] of turns.entries()) {
+      steps.push(...turn.steps);
+      const snapshot = await submitPeer.openWorkspace();
+      const done = terminal(submitter);
+      const sent = submitter.sendFrame(
+        encodeRpcRequest("client.session.submit", `mockup-submit-${index}`, {
+          sequenceId: `mockup-turn-${index}`,
+          payload: { text: turn.prompt },
+          selectionRevision: snapshot.runtime.selectionRevision,
+        }),
+      );
+      let settled = false;
+      void done.then(() => (settled = true));
+      while (!settled) {
+        const file = (await peer.openWorkspace()).pendingApproval;
+        if (file) await peer.decideApproval(file, "allow-once");
+        const command = (await peer.getCommandState()).pendingApproval;
+        if (command)
+          await peer.decideCommandApproval(
+            {
+              approvalId: command.approvalId,
+              callId: command.callId,
+              execution: command.execution,
+              binding: command.bindings.decision,
+            },
+            "allow-once",
+          );
+        if (!file && !command) await new Promise((wake) => setTimeout(wake, 5));
+      }
+      await sent;
+    }
+  } finally {
+    await submitter.close();
+    for (const [path, content] of before)
+      if (content === null) rmSync(path, { force: true });
+      else writeFileSync(path, content);
+  }
+  const metadata = await peer.getSessionMetadata?.(identity.sessionId);
+  if (metadata)
+    await peer.updateSessionMetadata?.(identity.sessionId, metadata.revision, {
+      title: REFACTOR,
+      pinned: metadata.pinned,
+      archived: metadata.archived,
+    });
+  const after = await peer.openWorkspace();
+  return { id: identity.sessionId, messages: after.runtime.transcript.length };
+}
+
+/**
+ * Brings the mockup's sessions into a running runtime: the five short ones through its
+ * session-pack import (the path a person's `unpack` takes), the refactor conversation by actually
+ * running its turns (see `runRefactor`). With a client `home`, its persisted state is seeded too
+ * (see `seedMockupHome`).
  */
 export async function seedMockupSessions(
   runtime: {
     readonly socketPath: string;
     readonly credentialPaths: { readonly user: string };
   },
-  options: { readonly home?: string; readonly workspace?: string; readonly now?: Date } = {},
+  options: {
+    readonly home?: string;
+    readonly workspace?: string;
+    readonly now?: Date;
+  } = {},
 ): Promise<void> {
   const now = options.now ?? new Date();
-  const imported = new Map<string, string>();
+  const seeded = new Map<
+    string,
+    { readonly id: string; readonly messages: number }
+  >();
   const connection = await connectPrivateLocalService({
     socketPath: runtime.socketPath,
     credentialPath: runtime.credentialPaths.user,
@@ -267,7 +568,7 @@ export async function seedMockupSessions(
         sourceSessionId: `mockup-${index}`,
         title: session.title,
         profileName: "mockup",
-        submissions: session.turns.map((one) => ({ ...one, cards: cardOf })),
+        submissions: session.turns.map((one) => ({ ...one, cards: new Map() })),
         redactor: new Redactor(),
         workspace: directory,
         privateRoots: [],
@@ -278,13 +579,28 @@ export async function seedMockupSessions(
       });
       const path = join(directory, `${index}.pack`);
       writeFileSync(path, bytes);
-      const result = await peer.unpackSession({ path, maxBytes: 1_000_000, apply: true });
-      if (result.imported !== undefined) imported.set(session.title, result.imported.sessionId);
+      const result = await peer.unpackSession({
+        path,
+        maxBytes: 1_000_000,
+        apply: true,
+      });
+      if (result.imported !== undefined)
+        seeded.set(session.title, {
+          id: result.imported.sessionId,
+          messages: session.turns.reduce(
+            (sum, turn) => sum + turn.records.length,
+            0,
+          ),
+        });
     }
+    seeded.set(
+      REFACTOR,
+      await runRefactor(runtime, peer, options.workspace ?? directory),
+    );
   } finally {
-    rmSync(directory, { recursive: true, force: true });
     await connection.close();
+    rmSync(directory, { recursive: true, force: true });
   }
   if (options.home !== undefined)
-    seedMockupHome(options.home, imported, options.workspace ?? "", now);
+    seedMockupHome(options.home, seeded, options.workspace ?? "", now);
 }

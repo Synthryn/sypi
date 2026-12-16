@@ -8,7 +8,7 @@ import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/sessi
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import {
   createMockupProviderFixture,
-  MOCKUP_SESSIONS,
+  MOCKUP_TITLES,
   mockupAges,
   seedMockupSessions,
 } from "../fixtures/mockup-provider.ts";
@@ -28,9 +28,21 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     workspaceDirectory,
     fixtureProvider: true,
     provider,
+    grants: [{ id: "mockup-files", directory: ".", operations: ["read", "edit"] }],
+    commandPolicy: {
+      grants: [{ id: "mockup-sh", executable: "/bin/sh", directory: "." }],
+      limits: {
+        deadlineMs: 5_000,
+        cleanupBudgetMs: 1_000,
+        terminationGraceMs: 100,
+        maxStdoutBytes: 4096,
+        maxStderrBytes: 4096,
+      },
+    },
   });
   const home = join(root, "home");
-  const now = new Date("2026-12-16T12:00:00");
+  // Midnight keeps every import older than the refactor run, which is stamped by the real clock.
+  const now = new Date("2026-12-16T00:00:00");
   await seedMockupSessions(app, { home, workspace: workspaceDirectory, now });
   const client = await connectPrivateLocalService({
     socketPath: app.socketPath,
@@ -44,21 +56,37 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       undefined,
     );
     const titles = page.sessions.map((row) => row.metadata.title);
-    expect(titles.slice(0, MOCKUP_SESSIONS.length)).toEqual(
-      MOCKUP_SESSIONS.map((session) => session.title).toReversed(),
-    );
+    expect(titles.slice(0, MOCKUP_TITLES.length)).toEqual(MOCKUP_TITLES.toReversed());
     const refactor = page.sessions.find(
       (row) => row.metadata.title === "Refactor auth middleware",
     ) as (typeof page.sessions)[number];
     await peer.openSession(refactor.identity.sessionId);
     const { runtime } = await peer.openSession(refactor.identity.sessionId);
     const tools = runtime.transcript.filter((entry) => entry.kind === "tool");
-    expect(tools.map((entry) => entry.tool)).toContain("bash");
-    expect(tools.some((entry) => entry.tool === "bash" && entry.exitCode === 1)).toBe(true);
+    // The refactor turns ran through the runtime: its tool cards come from real calls.
+    expect(tools.some((entry) => entry.tool === "command" && entry.exitCode === 1)).toBe(true);
     expect(tools.at(-1)).toMatchObject({ tool: "edit", status: "completed" });
-    // Each call's run time travels with its card, as it does for a run the runtime watched itself.
-    expect(tools.slice(-3).map((entry) => entry.durationMs)).toEqual([2100, 2200, 2300]);
-    expect(runtime.transcript.filter((entry) => entry.kind === "user")).toHaveLength(4);
+    const users = runtime.transcript.filter((entry) => entry.kind === "user");
+    expect(users).toHaveLength(4);
+    expect(users.at(-1)).toMatchObject({
+      content:
+        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+    });
+    // Real receipts: the OpenRouter-shaped answers bill $0.84 across the session's requests.
+    const saved = await peer.getSavedSessionRequests?.(refactor.identity.sessionId);
+    const readbacks = await Promise.all(
+      (saved?.requests ?? []).map((request) =>
+        peer.getSessionUsage(refactor.identity.sessionId, request.submissionId),
+      ),
+    );
+    expect(readbacks).toHaveLength(4);
+    const cost = readbacks
+      .flatMap((readback) => readback.calls)
+      .reduce((sum, row) => sum + (row.call.costUsd ?? 0), 0);
+    expect(cost).toBeCloseTo(0.84, 6);
+    // The context estimate the statusbar reads is 18% of the fixture model's window.
+    const context = await peer.getContextState(refactor.identity.sessionId);
+    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(18);
 
     // The client's own persisted state: each session's last activity reads as the mockup's sidebar ages.
     const book = JSON.parse(readFileSync(join(home, "home-activity.json"), "utf8")) as Record<
@@ -84,7 +112,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     await client.close();
     await app.close();
   }
-});
+}, 60_000);
 
 /** The state the mockup's status line and queue card show comes from the runtime's own paths (see `createMockupState`). */
 it("restarts into a suspended queued message, two running jobs and a profile named default", async () => {
