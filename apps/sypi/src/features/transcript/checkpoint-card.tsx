@@ -24,9 +24,22 @@ export function filesChangedBy(s: ClientState, ...messages: readonly MessageEnti
   return files.size;
 }
 
+/** How many earlier turns among these messages changed files (a prompt that was stopped or answered in text earns no checkpoint). */
+export function checkpointsBefore(s: ClientState, ids: readonly string[]): number {
+  let count = 0;
+  let files = 0;
+  for (const id of ids) {
+    const message = selectMessage(s, id);
+    if (message?.role === "user") {
+      if (files > 0) count += 1;
+      files = 0;
+    } else if (message?.role === "assistant") files += filesChangedBy(s, message);
+  }
+  return count;
+}
+
 /**
- * The checkpoint a group of consecutive replies (one turn) earns: its turn's number in the session (a prompt
- * that was stopped before any reply is not a turn, so the next prompt takes its number) and
+ * The checkpoint a group of consecutive replies (one turn) earns: its number among the session's checkpoints and
  * the distinct files all its finished edits changed. With `at`, only the reply holding the group's last
  * edit gets it, so a turn draws one card, right after its last edit.
  */
@@ -46,16 +59,7 @@ export function useCheckpoint(
       if (last?.id !== at) return "";
     }
     const ids = selectMessageIds(s, head.sessionId);
-    let turn = 0;
-    let answered = true;
-    for (const id of ids.slice(0, ids.indexOf(head.id) + 1)) {
-      const role = selectMessage(s, id)?.role;
-      if (role === "user") {
-        turn += answered ? 1 : 0;
-        answered = false;
-      } else if (role === "assistant") answered = true;
-    }
-    return `${Math.max(1, turn)}:${files}`;
+    return `${checkpointsBefore(s, ids.slice(0, ids.indexOf(head.id))) + 1}:${files}`;
   });
   if (key === "") return undefined;
   const [turn, files] = key.split(":").map(Number);

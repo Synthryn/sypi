@@ -214,10 +214,10 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     await t.settle();
     const frame = t.view.frame();
     expect(frame).toContain("Checkpoints");
-    expect(frame).toMatch(/Turn 3 \u00b7 rename it\s+1f/u);
+    expect(frame).toMatch(/Turn 2 \u00b7 rename it\s+1f/u);
     expect(frame).toMatch(/Turn 1 \u00b7 fix retry\s+2f/u);
-    expect(frame).not.toContain("Turn 2");
-    expect(frame.indexOf("Turn 3")).toBeLessThan(frame.indexOf("Turn 1"));
+    expect(frame).not.toContain("Turn 3");
+    expect(frame.indexOf("Turn 2")).toBeLessThan(frame.indexOf("Turn 1"));
   });
 
   it("left SessionSidebar opens as a slide-over drawer on narrow 50x30 via sidebar.left.toggle", async () => {

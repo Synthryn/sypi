@@ -85,7 +85,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     const users = runtime.transcript.filter((entry) => entry.kind === "user");
     expect(users).toHaveLength(4);
     expect(users.at(-1)).toMatchObject({
-      content: expect.stringMatching(/^fix the 401 retry loop/u),
+      content: expect.stringMatching(/^The refresh-token check in auth middleware/u),
     });
     // Real receipts: the OpenRouter-shaped answers bill $0.84 across the session's requests.
     const saved = await peer.getSavedSessionRequests?.(refactor.identity.sessionId);
@@ -170,7 +170,7 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
     expect(runtime.profile.label).toBe("default");
     // The refactor's last turn runs after the jobs start, so the conversation still ends on it.
     expect(runtime.transcript.filter((entry) => entry.kind === "user").at(-1)).toMatchObject({
-      content: expect.stringMatching(/^fix the 401 retry loop/u),
+      content: expect.stringMatching(/^The refresh-token check in auth middleware/u),
     });
     const live = runtime.queue?.rows.filter((row) =>
       ["queued", "running", "suspended"].includes(row.state),

@@ -21,10 +21,9 @@ function checkpointsOf(state: ClientState, sessionId: string): SidebarCheckpoint
   let turn = 0;
   let title = "";
   let files = 0;
-  // A prompt stopped before any reply is not a turn: the next prompt takes its number.
-  let answered = true;
+  // Checkpoints are numbered in order: a stopped or text-only prompt earns none.
   const close = (): void => {
-    if (files > 0) found.unshift({ session: sessionId, turn: Math.max(1, turn), title, files });
+    if (files > 0) found.unshift({ session: sessionId, turn: (turn += 1), title, files });
     files = 0;
   };
   for (const id of selectMessageIds(state, sessionId)) {
@@ -32,15 +31,12 @@ function checkpointsOf(state: ClientState, sessionId: string): SidebarCheckpoint
     if (message === undefined) continue;
     if (message.role === "user") {
       close();
-      turn += answered ? 1 : 0;
-      answered = false;
       const first = message.blockIds[0];
       title =
         (first === undefined ? "" : (selectBlock(state, first)?.text ?? ""))
           .split("\n")[0]
           ?.trim() ?? "";
     } else if (message.role === "assistant") {
-      answered = true;
       files += filesChangedBy(state, message);
     }
   }
