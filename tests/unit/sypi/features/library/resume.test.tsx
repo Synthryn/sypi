@@ -66,6 +66,31 @@ describe("switching sessions", () => {
     expect(m.client.get().activeSessionId).toBe("s003");
   });
 
+  it("keeps an Enter typed while the list is still loading", async () => {
+    const serving = new FakeServing();
+    const sessions = fixture(3);
+    const library = Object.assign(new FakeLibrary(sessions), { resume: serving.resume });
+    let release: (() => void) | undefined;
+    library.listGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const control = { library: library as LibraryControl, newSession: serving.newSession };
+    const m = await mountFeature(
+      libraryFeature({ control: control as unknown as RuntimeControl }),
+      ["transcript"],
+      {
+        before: ({ slots }) => slots.declare("transcript", () => <span>TRANSCRIPT</span>),
+      },
+    );
+    unmounts.push(() => m.view.unmount());
+    void m.actions.run(LIBRARY_OPEN);
+    await m.settle();
+    await m.view.user.keyboard("{Enter}");
+    release?.();
+    await m.settle();
+    expect(serving.served).toBe("s003");
+  });
+
   it("stays in the library, saying why, while a run is active", async () => {
     const serving = new FakeServing();
     serving.busy = true;

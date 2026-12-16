@@ -18,6 +18,7 @@ import { createSaved } from "./saved.ts";
 import { arrange, loadForks, type Arranged } from "./order.ts";
 import { fill } from "../../text/template.ts";
 import { createDeletion } from "./delete.ts";
+import { holdOpen } from "./hold.ts";
 
 const VIEWS: readonly LibraryView[] = ["active", "archived", "all"];
 
@@ -120,6 +121,8 @@ export function createLibrary(deps: {
     state.get().sessions.find((session) => session.id === state.get().selected);
   /** Bumped when the library opens or closes: a change still on its way then lands nowhere. */
   let epoch = 0;
+  /** The list read the open started: a key typed ahead of it waits for it instead of being lost. */
+  let listing: Promise<void> = Promise.resolve();
 
   /** The marked sessions, in list order; the selected one when none is marked. */
   const targets = (): readonly LibrarySession[] => {
@@ -260,18 +263,25 @@ export function createLibrary(deps: {
         return;
       }
       patch({ status: "loading" });
-      try {
-        const listed = await control.list();
-        patch({ status: "ready", sessions: listed, forks: await loadForks(deps.forks) });
-        // Named afterwards so the list shows at once; the names land when they are cut.
-        const titled = await titleUntitled(control, listed, config);
-        if (mine === epoch && titled !== listed) {
-          patch({ sessions: mergeTitled(state.get().sessions, titled) });
+      listing = (async () => {
+        try {
+          const listed = await control.list();
+          patch({ status: "ready", sessions: listed, forks: await loadForks(deps.forks) });
+          reselect();
+          // Named afterwards so the list shows at once; the names land when they are cut.
+          const titled = await titleUntitled(control, listed, config);
+          if (mine === epoch && titled !== listed) {
+            patch({ sessions: mergeTitled(state.get().sessions, titled) });
+          }
+        } catch (error) {
+          patch({
+            status: "ready",
+            notice: error instanceof Error ? error.message : String(error),
+          });
         }
-      } catch (error) {
-        patch({ status: "ready", notice: error instanceof Error ? error.message : String(error) });
-      }
-      reselect();
+        reselect();
+      })();
+      await listing;
     },
     togglePreview(shownNow) {
       patch({ peek: !shownNow });
@@ -369,29 +379,17 @@ export function createLibrary(deps: {
     savedHeading: () => saved.heading(),
     depthOf: (id) => cache?.depth.get(id) ?? 0,
     async activate() {
+      const mine = epoch;
+      if (state.get().status === "loading") await listing;
+      if (mine !== epoch) return;
       if (state.get().saved !== undefined) {
         await saved.open();
         return;
       }
       const session = current();
       if (session === undefined) return;
-      if (session.profileDeleted) {
-        patch({ notice: fill(deps.config().profileGone, { title: titleOf(session) }) });
-        return;
-      }
-      const own = deps.control()?.profileId?.();
-      if (
-        session.profileId !== null &&
-        own !== undefined &&
-        session.profileId !== own &&
-        state.get().confirming !== session.id
-      ) {
-        patch({
-          confirming: session.id,
-          notice: fill(deps.config().switchConfirm, { title: titleOf(session) }),
-        });
-        return;
-      }
+      const held = holdOpen(session, state.get().confirming, deps);
+      if (held !== undefined) return patch(held);
       const result = await deps.onOpen(session);
       if (result.ok) patch({ open: false, notice: undefined });
       else patch({ notice: result.reason });

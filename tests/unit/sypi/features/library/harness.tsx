@@ -41,7 +41,12 @@ export class FakeLibrary implements LibraryControl {
     this.recorded = recorded;
   }
   profileId = (): string | undefined => "p1";
-  list = (): Promise<readonly LibrarySession[]> => Promise.resolve(this.sessions);
+  /** Holds `list` until released, to act while the library is still loading. */
+  listGate: Promise<void> | undefined;
+  list = async (): Promise<readonly LibrarySession[]> => {
+    await this.listGate;
+    return this.sessions;
+  };
   remove = async (session: Pick<LibrarySession, "id">): Promise<ControlResult> => {
     const refused = this.refuseRemove.get(session.id);
     if (refused !== undefined) return { ok: false, reason: refused };
