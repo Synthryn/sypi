@@ -306,6 +306,7 @@ export function PaletteSheet({
             placeholder={clip(placeholder, room)}
             autoFocus
             onEscape={onClose}
+            quiet={spotlight !== undefined}
           />
           {headerBar}
           <ListBox

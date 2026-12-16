@@ -14,7 +14,6 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Feature } from "../feature.ts";
 import { RECENT, choose } from "./choose.ts";
-import { formatChord } from "../../ui/shortcut.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
 import { PaletteSheet, type PaletteItem, type PaletteSource } from "./sheet.tsx";
@@ -52,6 +51,9 @@ export interface PaletteDeps {
   /** The clock the recents age by. */
   readonly now?: () => number;
 }
+
+/** A chord as the palette shows it: `ctrl+n`, with function keys as `F1`. */
+const chordLabel = (chord: string): string => chord.replace(/\bf(\d+)$/u, "F$1");
 
 const SETTING_ITEMS: readonly PaletteItem[] = SETTINGS.definitions.map((definition) => ({
   id: definition.id,
@@ -145,7 +147,7 @@ export function paletteSources(
             const key = chords.get(action.id)?.[0] ?? action.keys?.[0];
             const slash = action.slash?.[0];
             const shortcut =
-              key !== undefined ? formatChord(key) : slash === undefined ? undefined : `/${slash}`;
+              key !== undefined ? chordLabel(key) : slash === undefined ? undefined : `/${slash}`;
             const unavailable = actions.inapplicable(action);
             return {
               id: action.id,

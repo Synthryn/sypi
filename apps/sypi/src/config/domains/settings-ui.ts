@@ -30,9 +30,9 @@ const flag = (key: string, value: boolean, name: string, description: string) =>
 const settingsUiTitle = label("title", "Settings", "Title", "Heading of the Settings page.");
 const settingsUiPlaceholder = label(
   "placeholder",
-  "Search settings",
+  "Search {count} settings",
   "Search hint",
-  "Hint in the Settings search field.",
+  "Hint in the Settings search field; {count} is how many settings there are.",
 );
 const settingsUiSave = label("save", "Save", "Save button", "Writes the staged changes.");
 const settingsUiRevert = label("revert", "Revert", "Revert button", "Drops every staged change.");

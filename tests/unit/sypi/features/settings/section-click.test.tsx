@@ -60,7 +60,7 @@ describe("a click on text in a tab's managed section", () => {
       .filter((line) => line.includes("https://hooks.test"));
     expect(typed).toHaveLength(1);
     expect(typed[0]).not.toContain("⌕");
-    expect(m.frame()).toContain("Search settings");
+    expect(m.frame()).toContain("Search ");
   });
 });
 

@@ -107,7 +107,8 @@ export function ModalSheet({
     };
   }, [manager]);
   const covered = useStore(aboveSheets, (value) => value);
-  const standard = standardModal(width, theme.modal);
+  // The quiet palette asks for its exact width, not the next standard size up.
+  const standard = spotlight === undefined ? standardModal(width, theme.modal) : undefined;
   const fixedBodyHeight =
     !fullscreen && height !== undefined
       ? Math.max(4, Math.min(height, Math.max(4, rows - 6)))

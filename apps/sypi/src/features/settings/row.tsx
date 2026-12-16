@@ -265,12 +265,11 @@ export function SettingCard({
         radius={first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""}
         frame={last ? "mb-row-1" : ""}
         className="flex flex-col"
-        pad={roomy && last ? "pb-row-1" : ""}
         cellPad={px(1)}
         {...textPress}
       >
         <OnCardProvider value>
-          <div className={`flex flex-col ${roomy ? "pt-row-1" : ""}`}>
+          <div className="flex flex-col">
             {rows.map((row, at) => (
               <div
                 key={row.id}

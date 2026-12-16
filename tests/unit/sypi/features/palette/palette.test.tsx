@@ -134,7 +134,7 @@ describe("command palette", () => {
     m.actions.register({
       id: "plugin.command.pkg.memory-list",
       title: "Memory list",
-      subtitle: "Show what the assistant remembers about this project",
+      subtitle: "Show what the assistant remembers",
       slash: ["memory-list"],
       owner: "plugin:commands",
       run: () => undefined,

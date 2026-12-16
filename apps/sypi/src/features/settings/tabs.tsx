@@ -1,4 +1,4 @@
-import { useContext, useRef, type ReactElement, type ReactNode } from "react";
+import { useContext, useRef, type ReactElement } from "react";
 import type { DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -6,6 +6,7 @@ import {
   Badge,
   Button,
   Divider,
+  Kbd,
   ListHeading,
   ListItem,
   Notice,
@@ -25,14 +26,11 @@ export function TopBar({
   narrow,
   browsingSections,
   onBack,
-  detail,
 }: {
   readonly page: SettingsPage;
   readonly narrow: boolean;
   readonly browsingSections: boolean;
   readonly onBack: () => void;
-  /** The selected setting's provenance line, between the title and the buttons. */
-  readonly detail?: ReactNode;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { page: padding } = useMetrics();
@@ -56,11 +54,10 @@ export function TopBar({
           />
         )}
         <span
-          className={`${detail === undefined ? "flex-1 min-w-0" : "shrink-0"} truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
+          className={`flex-1 min-w-0 truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
         >
           {ui.title}
         </span>
-        {detail}
         <div className={`flex flex-row items-center shrink-0 ${gapOf(1)}`}>
           {dirtyCount > 0 && (
             <Button
@@ -93,7 +90,8 @@ export function TopBar({
             size="compact"
             variant="secondary"
             tabStop={false}
-            label={narrow ? ui.close : `${ui.close} [esc]`}
+            label={ui.close}
+            trailing={narrow ? undefined : <Kbd keys="esc" literal flat />}
             onPress={() => page.close()}
           />
         </div>
@@ -190,13 +188,12 @@ export function Sidebar({
               <div
                 key={name}
                 {...(selected && activeRef ? { ref: activeRef } : {})}
-                className={`flex flex-col ${px(1)}`}
+                className="flex flex-col"
               >
                 <ListItem
                   testId={`settings-tab-${slug(name)}`}
                   title={name}
                   selected={selected}
-                  inset
                   end={
                     hits !== undefined && hits > 0 ? (
                       <Badge tone="muted" testId={`settings-tab-count-${slug(name)}`}>

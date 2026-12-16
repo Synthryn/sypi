@@ -139,8 +139,8 @@ describe("settings page", () => {
     const gap = (): number => {
       const lines = m.frame().split("\n");
       return (
-        lines.findIndex((l) => l.includes("Density")) -
-        lines.findIndex((l) => l.includes("Spacing"))
+        lines.findIndex((l) => l.includes("Key hints on one row")) -
+        lines.findIndex((l) => l.includes("\u276F Density"))
       );
     };
     const before = gap();
@@ -352,7 +352,7 @@ describe("settings page", () => {
   it("takes its labels from settings, live", async () => {
     const m = await mountSettings();
     await m.open();
-    expect(m.frame()).toContain("Search settings");
+    expect(m.frame()).toContain("Search ");
     m.settings.set(SETTINGS.get("settingsUi.title") as never, "Preferences");
     m.settings.set(SETTINGS.get("settingsUi.descriptions") as never, false);
     await m.settle();

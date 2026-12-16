@@ -19,6 +19,7 @@ import { useCellCorners } from "../../ui/rounded.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
 import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
+import { fill } from "../../text/template.ts";
 import { EditField, SettingCard, SettingDetail } from "./row.tsx";
 import { DiscardNotice, Sidebar, TabStepper, TopBar } from "./tabs.tsx";
 import type { Panels } from "./panels/index.tsx";
@@ -152,7 +153,7 @@ export function SettingsView({
   const searchPlaceholder = state.capturing
     ? ui.capture
     : (shownPanel?.search?.(config) ??
-      `${ui.placeholder} (${page.definitions.length.toLocaleString("en-US")})`);
+      fill(ui.placeholder, { count: page.definitions.length.toLocaleString("en-US") }));
   const searchField = (
     <PageField
       testId="settings-search"
@@ -265,11 +266,6 @@ export function SettingsView({
             narrow={narrow}
             browsingSections={showSectionList}
             onBack={() => setBrowsingSections(false)}
-            detail={
-              !narrow && shownPanel === undefined && selected !== undefined ? (
-                <SettingDetail page={page} definition={selected} />
-              ) : undefined
-            }
           />
           <div
             className={`flex flex-row flex-1 min-h-0 ${narrow || Active !== undefined ? "" : gapOf(1)}`}
@@ -291,7 +287,7 @@ export function SettingsView({
               </div>
               {searching && (
                 <span className={`${narrow ? pad : "pr-2"} ${theme.typography.footnote}`}>
-                  {`${list.length} / ${page.definitions.length}  ${ui.placeholder}`}
+                  {`${list.length} / ${page.definitions.length}`}
                 </span>
               )}
               {narrow && !searching && shownPanel === undefined && !showSectionList && (
@@ -300,6 +296,11 @@ export function SettingsView({
               {content}
             </div>
           </div>
+          {!narrow && shownPanel === undefined && selected !== undefined && (
+            <div className={`flex flex-row ${pad}`}>
+              <SettingDetail page={page} definition={selected} />
+            </div>
+          )}
           {state.confirmDiscard && (
             <div className={`flex flex-col ${pad}`}>
               <DiscardNotice page={page} />
