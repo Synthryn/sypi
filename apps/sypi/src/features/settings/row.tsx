@@ -100,7 +100,7 @@ function ValueChip({
         radius="rounded-field"
         pad={px(1)}
         capPad={px(1)}
-        frame="w-[22ch] shrink-0"
+        frame="w-[12ch] shrink-0"
         className={`min-w-0 truncate ${theme.typography.chrome}`}
         data-testid={`settings-value-${definition.id}`}
         onClick={press}

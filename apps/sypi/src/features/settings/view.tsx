@@ -38,6 +38,8 @@ type Item =
       readonly last: boolean;
     };
 const SLICE = 3;
+/** A bordered one-line field: a border row, the line, a border row. */
+const FIELD_ROWS = 3;
 
 /** The full-screen Settings page: top toolbar, categorized sidebar, search, previews, explicit Save. */
 export function SettingsView({
@@ -158,7 +160,8 @@ export function SettingsView({
       testId="settings-search"
       fieldRef={editing ? search : field}
       fieldKey="search"
-      rows={1}
+      rows={FIELD_ROWS}
+      outline="border-border"
       pad={px(1)}
       placeholder={searchPlaceholder}
       value={panelSearch || state.panel === undefined ? state.query : ""}
@@ -269,7 +272,7 @@ export function SettingsView({
           <div className="flex flex-row flex-1 min-h-0">
             {!narrow && Active === undefined && (
               <>
-                <Sidebar page={page} roomy={roomy} {...(counts === undefined ? {} : { counts })} />
+                <Sidebar page={page} {...(counts === undefined ? {} : { counts })} />
                 <Divider vertical />
               </>
             )}

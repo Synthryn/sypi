@@ -49,7 +49,8 @@ export function PageField({
   const { theme } = useEnvironment();
   const { buttonRows } = useMetrics();
   const height = rows ?? buttonRows;
-  const multiline = rows !== undefined && rows > 1;
+  // Up to three rows is one bordered line; more is a multi-line edit.
+  const multiline = rows !== undefined && rows > 3;
   const content = (
     <>
       <span className="shrink-0 text-subtle">{theme.icons[icon]}</span>
