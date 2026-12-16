@@ -64,7 +64,7 @@ const paletteWidth = intSetting({
 });
 const paletteTop = intSetting({
   id: "palette.top",
-  default: 13,
+  default: 20,
   min: 0,
   max: 60,
   description: "Percent of the window's height between its top edge and the command palette.",
@@ -72,7 +72,7 @@ const paletteTop = intSetting({
 });
 const paletteRows = intSetting({
   id: "palette.rows",
-  default: 24,
+  default: 25,
   min: 10,
   max: 60,
   description:

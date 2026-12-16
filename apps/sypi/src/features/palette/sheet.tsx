@@ -196,7 +196,7 @@ export function PaletteSheet({
       ? chipRows(scopeChips, innerCols, leadOf(hints)).length
       : hints === ""
         ? 0
-        : 1;
+        : 3;
   const chromeRows =
     4 +
     (headerBar === undefined ? 0 : headerBarRows + 1) +
@@ -228,7 +228,7 @@ export function PaletteSheet({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs the render that follows Enter, with its results
   }, [submits]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
-  const tall = airy ? "mb-row-1" : metrics.touch ? "py-row-1" : "";
+  const tall = airy ? "min-h-[2rem]" : metrics.touch ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
       key={key}
@@ -239,7 +239,7 @@ export function PaletteSheet({
       // The pointer chose a row: Enter runs that one, not the first result type-ahead would run.
       onHoverStart={() => typeAhead.release()}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
-      className={`flex flex-row ${aside ? "items-center" : "items-start"} gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
+      className={`flex flex-row ${aside || (airy && item.description === undefined) ? "items-center" : "items-start"} gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >
       {spotlight === undefined ? (
         <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
@@ -305,7 +305,6 @@ export function PaletteSheet({
             onChange={setQuery}
             placeholder={clip(placeholder, room)}
             autoFocus
-            quiet={spotlight !== undefined}
             onEscape={onClose}
           />
           {headerBar}
@@ -333,12 +332,12 @@ export function PaletteSheet({
               />
             )}
           >
-            {groups.map((group, at) =>
+            {groups.map((group) =>
               group.title === "" ? (
                 group.results.map(row)
               ) : (
                 <ListBoxSection key={group.title} id={group.title}>
-                  <Header className={`px-2 ${at === 0 ? "" : "pt-1"} ${theme.typography.footnote}`}>
+                  <Header className={`px-2 pt-row-1 ${theme.typography.footnote}`}>
                     {group.title}
                   </Header>
                   {group.results.map(row)}
@@ -379,9 +378,11 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <span className={`px-2 truncate ${theme.typography.footnote}`}>
-            {fill(hints, { scopes: scopeWordsList.join(" ") })}
-          </span>
+          <div className="-mx-col-2 mt-row-1 px-col-2 border-t border-hair">
+            <span className={`block truncate ${theme.typography.footnote}`}>
+              {fill(hints, { scopes: scopeWordsList.join(" ") })}
+            </span>
+          </div>
         )}
         {footer}
       </div>

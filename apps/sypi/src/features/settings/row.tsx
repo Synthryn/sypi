@@ -13,7 +13,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
 import { Switch } from "../../ui/fields.tsx";
-import { Chip, PRESSED, SectionHeader } from "../../ui/surfaces.tsx";
+import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
@@ -246,37 +246,48 @@ export function SettingCard({
   readonly rowRef: RefObject<DirectHandle | null>;
   readonly onPlaced: () => void;
 }): ReactElement | null {
+  const { theme } = useEnvironment();
   // A click on the card's title or the room between its rows blurs everything; the keys go back to the page.
   const textPress = useTextPress(useContext(Refocus));
   const definition = rows[0];
   if (definition === undefined) return null;
   return (
-    <Rounded
-      fill="bg-raised"
-      edges={first ? (last ? "all" : "top") : last ? "bottom" : "middle"}
-      radius={first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""}
-      frame={last ? "mb-row-1" : ""}
-      className="flex flex-col"
-      pad={`${px(2)} ${first ? "pt-row-1" : ""} ${last ? "pb-row-1" : ""}`}
-      cellPad={px(1)}
-      {...textPress}
-    >
-      <OnCardProvider value>
-        {first && <SectionHeader title={title(definition)} />}
-        <div className={`flex flex-col ${roomy ? "pt-row-1" : ""}`}>
-          {rows.map((row, at) => (
-            <div key={row.id} className={roomy && (!first || at > 0) ? "border-t border-hair" : ""}>
-              <SettingRow
-                page={page}
-                definition={row}
-                selected={row === selected}
-                rowRef={rowRef}
-                onPlaced={onPlaced}
-              />
-            </div>
-          ))}
+    <>
+      {first && (
+        <div className={`${px(1)} ${theme.typography.footnote}`} {...textPress}>
+          {title(definition)}
         </div>
-      </OnCardProvider>
-    </Rounded>
+      )}
+      <Rounded
+        fill="bg-raised"
+        outline="border-hair"
+        edges={first ? (last ? "all" : "top") : last ? "bottom" : "middle"}
+        radius={first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""}
+        frame={last ? "mb-row-1" : ""}
+        className="flex flex-col"
+        pad={roomy && last ? "pb-row-1" : ""}
+        cellPad={px(1)}
+        {...textPress}
+      >
+        <OnCardProvider value>
+          <div className={`flex flex-col ${roomy ? "pt-row-1" : ""}`}>
+            {rows.map((row, at) => (
+              <div
+                key={row.id}
+                className={roomy && (!first || at > 0) ? "border-t border-hair" : ""}
+              >
+                <SettingRow
+                  page={page}
+                  definition={row}
+                  selected={row === selected}
+                  rowRef={rowRef}
+                  onPlaced={onPlaced}
+                />
+              </div>
+            ))}
+          </div>
+        </OnCardProvider>
+      </Rounded>
+    </>
   );
 }

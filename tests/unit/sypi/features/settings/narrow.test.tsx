@@ -18,10 +18,10 @@ describe("the settings page on a narrow window", () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 40 });
     await m.open("theme.id");
     const lines = m.frame().split("\n");
-    const label = lines.findIndex((l) => /▐ Theme\s+▌/u.test(l));
+    const label = lines.findLastIndex((l) => /^\s*Theme\s*$/u.test(l));
     expect(label).toBeGreaterThan(-1);
     expect(lines[label]).not.toContain("Synthryn Dark");
-    expect(lines.slice(label + 1, label + 3).join("\n")).toContain("Synthryn Dark");
+    expect(lines.slice(label + 1, label + 5).join("\n")).toContain("Synthryn Dark");
   });
 
   it("moves to the next tab from its button", async () => {
