@@ -166,7 +166,7 @@ export function createTurnMeta(deps: {
 
   /** Saved replies take the time, duration and tokens their receipts recorded. */
   const hydrated = new Map<string, readonly string[]>();
-  const hydrate = async (history: readonly string[]): Promise<void> => {
+  const hydrate = async (messages: readonly string[]): Promise<void> => {
     const page = deps.requests?.();
     const read = deps.receipt();
     if (page === undefined || read === undefined) return;
@@ -181,42 +181,54 @@ export function createTurnMeta(deps: {
     } while (cursor !== undefined);
     done.sort((a, b) => (a.sequence < b.sequence ? -1 : a.sequence > b.sequence ? 1 : 0));
     const state = client.get();
-    // A reply is the first assistant message after a user message; the newest replies pair with the newest requests.
-    const turns: { user: string; reply: string }[] = [];
-    let user: string | undefined;
-    let waiting = false;
-    for (const id of history) {
-      const role = state.entities.messages[id]?.role;
-      if (role === "user") {
-        user = id;
-        waiting = true;
-      } else if (role === "assistant" && waiting && user !== undefined) {
-        turns.push({ user, reply: id });
-        waiting = false;
-      }
-    }
-    const count = Math.min(turns.length, done.length);
+    const role = (id: string | undefined): string | undefined =>
+      id === undefined ? undefined : state.entities.messages[id]?.role;
+    // A saved message's id names the submission it belongs to (`user-<id>`, `assistant-<id>`, `segment-<id>-<n>`, `tool-<id>-<call>`).
+    const turns = done.map(({ submissionId }) => {
+      const own = messages.filter((id) => {
+        const at = id.indexOf(`-${submissionId}`);
+        const after = id[at + submissionId.length + 1];
+        return at >= 0 && (after === undefined || after === "-");
+      });
+      const user = own.find((id) => role(id) === "user");
+      const replies = own.filter((id) => role(id) === "assistant");
+      if (user !== undefined || own[0] === undefined) return { request: submissionId, user, replies };
+      // An imported `history-` row stands for the request: its user row and the replies before this turn's own rows belong to it.
+      const first = messages.indexOf(own[0]);
+      let from = first;
+      while (from > 0 && role(messages[from - 1]) !== "user") from -= 1;
+      if (from <= 0) return { request: submissionId, user: undefined, replies };
+      const earlier = messages.slice(from, first).filter((id) => role(id) === "assistant");
+      return { request: submissionId, user: messages[from - 1], replies: [...earlier, ...replies] };
+    });
     const model = app.get().runtime?.model;
     const added: Record<string, TurnMeta> = {};
     await Promise.all(
-      Array.from({ length: count }, async (_, k) => {
-        const turn = turns[turns.length - count + k];
-        const request = done[done.length - count + k];
-        if (turn === undefined || request === undefined) return;
-        const receipt = await read(request.submissionId).catch(() => undefined);
+      turns.map(async (turn) => {
+        if (turn.replies.length === 0) return;
+        const receipt = await read(turn.request).catch(() => undefined);
         if (receipt === undefined) return;
         const { start, end } = spanOf(receipt);
-        const tokens = tokensOf(receipt);
         if (end === undefined) return;
-        added[turn.user] = { at: start ?? end };
-        added[turn.reply] = {
-          at: end,
-          ...(model === undefined ? {} : { model }),
-          ...(start === undefined ? {} : { startedAt: start }),
-          endedAt: end,
-          ...(tokens === undefined ? {} : { tokens }),
-          ...cacheOf(receipt),
-        };
+        if (turn.user !== undefined) added[turn.user] = { at: start ?? end };
+        // The receipt keeps one entry per model call, not per message: each reply takes its share of the calls, in order.
+        const calls = receipt.calls.filter((call) => call.reviewer === undefined);
+        turn.replies.forEach((reply, j) => {
+          const from = Math.floor((j * calls.length) / turn.replies.length);
+          const to = Math.max(from + 1, Math.floor(((j + 1) * calls.length) / turn.replies.length));
+          const own: Receipt = { ...receipt, calls: calls.slice(from, to) };
+          const span = own.calls.length === 0 ? { start, end } : spanOf(own);
+          const tokens = tokensOf(own);
+          const finished = span.end ?? end;
+          added[reply] = {
+            at: finished,
+            ...(model === undefined ? {} : { model }),
+            ...(span.start === undefined ? {} : { startedAt: span.start }),
+            endedAt: finished,
+            ...(tokens === undefined ? {} : { tokens }),
+            ...cacheOf(own),
+          };
+        });
       }),
     );
     if (Object.keys(added).length === 0) return;
@@ -231,11 +243,17 @@ export function createTurnMeta(deps: {
   const sync = (): void => {
     const state = client.get();
     const active = state.activeSessionId;
-    const history = active === undefined ? undefined : state.entities.sessions[active]?.historyIds;
-    if (active !== undefined && history !== undefined && history.length > 0) {
-      if (hydrated.get(active) !== history) {
-        hydrated.set(active, history);
-        void hydrate(history).catch(() => undefined); // no receipts, no facts
+    const session = active === undefined ? undefined : state.entities.sessions[active];
+    // Saved history and the live window both hold replies the client never watched; each is read once per change of the list, and not while a run streams more in.
+    if (active !== undefined && session !== undefined && hydrated.get(active) !== session.messageIds) {
+      const running = session.runIds.some((id) => state.entities.runs[id]?.status === "running");
+      const known = store.get();
+      const untimed = session.messageIds.some(
+        (id) => known[id] === undefined && state.entities.messages[id]?.role !== "system",
+      );
+      if (!running && untimed) {
+        hydrated.set(active, session.messageIds);
+        void hydrate(session.messageIds).catch(() => undefined); // no receipts, no facts
       }
     }
     for (const session of Object.values(state.entities.sessions)) {
