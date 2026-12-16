@@ -40,8 +40,7 @@ const call = (executable: string): CommandToolCall => ({
 
 it("resolves a bare name on the passed PATH to the program policy will judge", () => {
   const result = actionForCall(call("tool"), root);
-  expect(result).toMatchObject({ status: "ready" });
-  if (result.status === "ready") expect(result.action.executable).toBe(join(bin, "tool"));
+  expect(result).toMatchObject({ status: "ready", action: { executable: join(bin, "tool") } });
 });
 
 it("refuses a bare name PATH does not find, a non-executable file and a relative path", () => {
