@@ -27,8 +27,8 @@ function filesOf(turn: SavedTurn): number {
 export async function savedCheckpoints(
   library: RuntimeControl["library"],
 ): Promise<readonly SidebarCheckpoint[]> {
-  const recorded = library?.recorded;
-  if (library === undefined || recorded === undefined) return [];
+  const turnsOf = library?.recorded?.turns;
+  if (library === undefined || turnsOf === undefined) return [];
   const newest = (await library.list())
     .filter((session) => !session.archived)
     .toSorted((a, b) => (BigInt(b.sequence) > BigInt(a.sequence) ? 1 : -1))
@@ -36,7 +36,7 @@ export async function savedCheckpoints(
   const found = await Promise.all(
     newest.map(async (session): Promise<SidebarCheckpoint[]> => {
       try {
-        const turns = await recorded.turns(session.id);
+        const turns = await turnsOf(session.id);
         // Checkpoints are numbered in order: a stopped or text-only prompt earns none.
         const items = turns
           .map((turn) => ({

@@ -189,8 +189,7 @@ export function recordedControl(
     getAdmissionMetadata === undefined ||
     searchRecordedMessages === undefined ||
     pageFilteredRecordedSessions === undefined ||
-    pageRecordedMessages === undefined ||
-    pageRecordedTurns === undefined
+    pageRecordedMessages === undefined
   ) {
     return undefined;
   }
@@ -263,10 +262,15 @@ export function recordedControl(
         return undefined;
       }
     },
-    async turns(sessionId) {
-      const page = await pageRecordedTurns(scope(sessionId));
-      return page.turns.map(({ prompt, answered, tools }) => ({ prompt, answered, tools }));
-    },
+    // Only a runtime that can page saved turns offers them.
+    ...(pageRecordedTurns === undefined
+      ? {}
+      : {
+          async turns(sessionId: string) {
+            const page = await pageRecordedTurns(scope(sessionId));
+            return page.turns.map(({ prompt, answered, tools }) => ({ prompt, answered, tools }));
+          },
+        }),
     recent: (sessionId, count) => recentStored(peer, scope(sessionId), count),
     async messages(sessionId, submissionId) {
       const now = identity();

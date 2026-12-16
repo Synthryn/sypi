@@ -7,6 +7,6 @@ export interface SavedTurn {
 }
 
 export interface TurnsControl {
-  /** What each saved turn of a session asked and the tool calls that finished in it, oldest first. */
-  turns(sessionId: string): Promise<readonly SavedTurn[]>;
+  /** What each saved turn of a session asked and the tool calls that finished in it, oldest first; absent when the runtime cannot page them. */
+  readonly turns?: (sessionId: string) => Promise<readonly SavedTurn[]>;
 }
