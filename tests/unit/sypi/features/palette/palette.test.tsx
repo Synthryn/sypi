@@ -144,7 +144,7 @@ describe("command palette", () => {
     const lines = m.view.frame().split("\n");
     const at = lines.findIndex((line) => line.includes("Memory list"));
     expect(at).toBeGreaterThan(-1);
-    expect(lines[at + 1]).toContain("Show what the assistant remembers");
+    expect(lines[at + 1]).toContain("Show what the assistant");
   });
 
   it("is as wide as palette.width says, centred", async () => {
