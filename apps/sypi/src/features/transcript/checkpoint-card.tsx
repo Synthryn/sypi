@@ -11,9 +11,9 @@ import { gap, px } from "../../ui/space.ts";
 import { cardKind, filePathOf, parseCall } from "../tool-cards/model.ts";
 
 /** The files a reply's finished edits and writes changed. */
-export function filesChangedBy(s: ClientState, message: MessageEntity): number {
+export function filesChangedBy(s: ClientState, ...messages: readonly MessageEntity[]): number {
   const files = new Set<string>();
-  for (const id of message.toolCallIds) {
+  for (const id of messages.flatMap((message) => message.toolCallIds)) {
     const call = selectToolCall(s, id);
     if (call === undefined || call.status !== "done" || call.refused === true) continue;
     const kind = cardKind(call);
@@ -24,14 +24,18 @@ export function filesChangedBy(s: ClientState, message: MessageEntity): number {
 }
 
 /** The files a reply's finished edits and writes changed, and its turn's number in the session. */
-function useCheckpoint(
+export function useCheckpoint(
   client: ClientStore,
   messageId: string,
+  followers: readonly string[] = [],
 ): { readonly turn: number; readonly files: number } | undefined {
   const key = useStore(client, (s) => {
     const message = selectMessage(s, messageId);
     if (message === undefined || message.role !== "assistant") return "";
-    const files = filesChangedBy(s, message);
+    const parts = [message, ...followers.map((id) => selectMessage(s, id))].filter(
+      (part) => part !== undefined,
+    );
+    const files = filesChangedBy(s, ...parts);
     if (files === 0) return "";
     const ids = selectMessageIds(s, message.sessionId);
     const turn = ids

@@ -16,6 +16,7 @@ import { useFound } from "../find-bar/marks.ts";
 import { isNested } from "../tool-cards/nested-model.ts";
 import { FailedCard } from "./failed-card.tsx";
 import { joinBlocks } from "./failure.ts";
+import { MinimalCheckpoint } from "./minimal-checkpoint.tsx";
 import { Block, ToolCalls, type MessageProps, type ThinkingProps } from "./message.tsx";
 import type { Store } from "../../state/create-store.ts";
 import { MinimalFrame } from "./minimal-frame.tsx";
@@ -128,6 +129,7 @@ export function minimalAssistantMessage(
             )}
           </div>
         ))}
+        <MinimalCheckpoint client={client} messageId={messageId} followers={followers} />
       </MinimalFrame>
     );
   };

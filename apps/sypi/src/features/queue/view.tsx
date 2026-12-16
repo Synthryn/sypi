@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
+import { MinimalQueue } from "./minimal.tsx";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Badge } from "../../ui/badge.tsx";
@@ -40,6 +41,8 @@ export function QueuePanel({
   if (!shown(settings, view)) return null;
   const narrow = columns < settings.collapseBelowColumns;
   const open = !narrow || ui.expanded;
+  if (config.ui.mode === "minimal")
+    return <MinimalQueue view={view} control={control} open={open} />;
   const { gap, padCard } = theme.spacing[config.density];
   return (
     <Rounded
