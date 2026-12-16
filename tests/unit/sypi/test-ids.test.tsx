@@ -115,8 +115,10 @@ describe("data-testid", () => {
   });
 
   it("is unique per frame in the composer, with its input, context gauge and send", async () => {
-    const m = await mountComposer();
+    const m = await mountComposer({}, { columns: 120 });
     cleanups.push(() => m.view.unmount());
+    // The meter belongs to a conversation with a measured context, on a row wide enough for it.
+    m.context.app.set((s) => ({ ...s, context: { percent: 42, certainty: "known" } }));
     const ids = await frameIds(async () => {
       m.configStore.set((current) => ({ ...current }));
       await m.settle();
