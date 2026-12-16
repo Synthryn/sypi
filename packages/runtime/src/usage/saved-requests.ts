@@ -119,6 +119,7 @@ export function parseSavedSessionRequests(value: unknown): SavedSessionRequests 
           "invalid-tool-batch",
           "continuation-required",
           "reconciliation-required",
+          "stopped",
         ].includes(item["viewStatus"] as string))
     )
       return null;

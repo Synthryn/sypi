@@ -142,3 +142,9 @@ test("saved request catalog refuses foreign duplicate or malformed metadata with
   assert.throws(() => savedSessionRequests(identity, "profile", "client", discovery, [view, view]));
   assert.deepEqual(parseSavedSessionRequests(valid), valid);
 });
+
+test("saved request catalog lists a request whose view was stopped", () => {
+  const stopped: SavedSessionView = { ...view, status: "stopped" };
+  const result = savedSessionRequests(identity, "profile", "client", discovery, [stopped]);
+  assert.equal(result.requests[0]?.viewStatus, "stopped");
+});
