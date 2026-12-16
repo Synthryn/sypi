@@ -9,13 +9,13 @@ export function PaletteHints({
 }: {
   hints: string;
   scopes: readonly string[];
-  /** The spotlight palette's footer: a strip of its own fill with wider gaps. */
+  /** The spotlight palette's footer: right under the list, its rule full width. */
   quiet?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
     <div
-      className={`${quiet ? "-mt-1" : "-mb-row-1"} -mx-col-3 flex flex-row flex-wrap items-center ${quiet ? "bg-raised px-col-1" : "px-col-3"} gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
+      className={`${quiet ? "-mt-1 px-col-2" : "-mb-row-1 px-col-3"} -mx-col-3 flex flex-row flex-wrap items-center gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
     >
       {hints
         .split(/(\{scopes\})/u)

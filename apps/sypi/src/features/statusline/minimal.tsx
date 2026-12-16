@@ -6,19 +6,13 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { graphemes } from "../../text/graphemes.ts";
 import { probes } from "./probes.ts";
 import { latestRun, shortenPath, type SegmentData, type SegmentRender } from "./segments.ts";
-import type { SegmentTone } from "./layout.ts";
+import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
 import { separatorOf } from "./placement.ts";
 import { TEXT } from "./tones.ts";
 
-interface Part {
-  readonly id: string;
-  readonly text: string;
-  readonly tone?: SegmentTone | undefined;
-  readonly color?: string;
-}
+type Part = Pick<Placed, "id" | "text" | "tone" | "color">;
 
 /** `/Users/me/work` as `~/work`. */
 const homeShort = (path: string, home = homedir()): string =>
@@ -93,7 +87,11 @@ export function MinimalStatusLine({
     const text = (value: string): Part => ({
       id,
       text: `${icon === undefined ? "" : `${icon} `}${value}`,
-      ...(own?.startsWith("#") ? { color: own } : { tone: own as SegmentTone | undefined }),
+      ...(own === undefined
+        ? {}
+        : own.startsWith("#")
+          ? { color: own }
+          : { tone: own as SegmentTone }),
     });
     if (id === "workspace") {
       if (appState.runtime === undefined) return [];
@@ -115,25 +113,27 @@ export function MinimalStatusLine({
         ];
       });
   });
-  // One cell in from each edge: the shell's padding takes two columns.
-  const room = Math.max(1, columns - 2);
-  const kept = [...parts];
-  const width = () => graphemes(kept.map((part) => part.text).join(separator)).length;
-  while (kept.length > 1 && width() > room) kept.pop();
+  // The mockup band: two cells in from each edge. A narrow window drops the least important segment
+  // first (never the model), keeping the configured order, then clips the one left.
+  const room = Math.max(1, columns - 4);
+  const kept = fitSegments([parts], sc.priority, separator, room)[0] ?? [];
   return (
     <div
-      className={`flex flex-row px-col-1 bg-raised ${theme.typography.chrome} text-subtle`}
+      className={`flex flex-row px-col-2 ${sc.transparent ? "" : "bg-raised"} ${theme.typography.chrome} text-subtle`}
       style={sc.foreground === "" ? {} : { color: sc.foreground }}
     >
       {kept.some((part) => part.tone !== undefined || part.color !== undefined) ? (
         kept.map((part, at) => (
-          <span
-            key={part.id}
-            className={`whitespace-pre ${part.tone === undefined ? "" : TEXT[part.tone]}`}
-            style={part.color === undefined ? {} : { color: part.color }}
-          >
-            {at > 0 ? separator + part.text : part.text}
-          </span>
+          <div key={part.id} className="flex flex-row min-w-0">
+            {/* The separator keeps the row's own colour; only the segment takes its tone. */}
+            {at > 0 && <span className="whitespace-pre">{separator}</span>}
+            <span
+              className={`truncate whitespace-pre ${part.tone === undefined ? "" : TEXT[part.tone]}`}
+              style={part.color === undefined ? {} : { color: part.color }}
+            >
+              {part.text}
+            </span>
+          </div>
         ))
       ) : (
         <span className="truncate whitespace-pre">

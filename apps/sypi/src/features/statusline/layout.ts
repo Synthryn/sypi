@@ -63,14 +63,14 @@ export function centres(
  * With `centre`, a centre group counts as too wide until it can sit in the middle of the bar, so
  * the wider side gives way; without it the groups only have to fit side by side.
  */
-export function fitSegments(
-  groups: readonly (readonly Placed[])[],
+export function fitSegments<T extends Placed>(
+  groups: readonly (readonly T[])[],
   priority: readonly string[],
   separator: string,
   budget: number,
   centre = false,
   pressPad = PRESS_PAD,
-): Placed[][] {
+): T[][] {
   const of = (group: readonly Placed[]): number => cells(group, separator, pressPad);
   const rank = (id: string): number => {
     // The model is the last segment to go, so a phone keeps it (as in the web mockup).

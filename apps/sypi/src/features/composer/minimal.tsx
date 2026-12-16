@@ -4,7 +4,7 @@ import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
-import { Rounded, useCellCorners } from "../../ui/rounded.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
 import { px } from "../../ui/space.ts";
 
 const SEP = " \u00b7 ";
@@ -33,7 +33,6 @@ export function MinimalFrame(props: FrameProps): ReactElement {
     (attach ? label(config.ui.attachLabel).length : 0) +
     (stop ? label(config.composer.stopLabel).length + 1 : 0) +
     (send ? label(props.running ? "Queue" : config.composer.sendLabel).length : 0);
-  const cells = useCellCorners();
   // One cell in from each edge (the shell's padding), one more before the hint.
   const room = Math.max(0, columns - 3 - caps);
   return (
@@ -57,14 +56,14 @@ export function MinimalFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments.har" />
       <Slot id="composer.attachments.annotate" />
       {/* The mockup's band: half a row of fill above and below the prompt, half a row of canvas around
-          it. Cells have no half rows: two rows of band, the prompt on the lower, and a blank row under. */}
-      <div className={cells ? "flex flex-col pb-row-1" : "flex flex-col py-col-1"}>
+          it. The grid has no half rows: two rows of band, the prompt on the lower, and a blank row under. */}
+      <div className="flex flex-col pb-row-1">
         <Rounded
           fill="bg-raised"
           radius=""
-          pad={cells ? px(2) : `${px(2)} py-col-1`}
+          pad={px(2)}
           cellPad={px(1)}
-          className={cells ? "flex flex-col justify-end min-h-[2rem]" : "flex flex-col"}
+          className="flex flex-col justify-end min-h-[2rem]"
         >
           <div className="flex flex-row items-start gap-1">
             <span className="shrink-0 text-accent">{"\u203a"}</span>
