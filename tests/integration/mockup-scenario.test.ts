@@ -176,7 +176,7 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
       ),
     );
     if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
-    // Three lint runs, the build and the watcher; the lint runs end on their own a few seconds in.
+    // Three lint runs, the build and the watcher: the lints end at once, the other two run on.
     const statuses = (reply.result as { jobs: { status: string }[] }).jobs.map((job) => job.status);
     expect(statuses).toHaveLength(5);
     expect(statuses.filter((status) => status === "running").length).toBeGreaterThanOrEqual(2);
