@@ -71,7 +71,8 @@ function MinimalToolLine({
   const pictured =
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
   const failed =
-    call.status === "failed" || (kind === "bash" && call.exitCode !== undefined && call.exitCode !== 0);
+    call.status === "failed" ||
+    (kind === "bash" && call.exitCode !== undefined && call.exitCode !== 0);
   // An edit opens to its change, like the web mockup; a read or a passing command stays a line.
   const startOpen = failed || pictured || kind === "edit";
   const open = config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled;

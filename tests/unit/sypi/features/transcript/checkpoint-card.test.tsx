@@ -61,7 +61,8 @@ describe("the checkpoint card", () => {
 
   it("draws one card per turn, after the last reply with an edit, counting the whole turn", async () => {
     await run([{ id: "e1", name: "edit", input: '{"path":"a.ts"}', ok: true }]);
-    const m = mounted!;
+    const m = mounted;
+    if (m === undefined) throw new Error("not mounted");
     m.emit(
       { sessionId: S, seq: 100, type: "message.started", messageId: "a2", role: "assistant" },
       {

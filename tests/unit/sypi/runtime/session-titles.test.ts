@@ -37,7 +37,7 @@ describe("the session's own title", () => {
     const titles = sessionTitles(client);
     titles.follow("s1");
     const list = vi.fn<LibraryControl["list"]>(() => Promise.resolve([row("Old work")]));
-    titles.wrap({ list, update: vi.fn() });
+    titles.wrap({ list, update: vi.fn<LibraryControl["update"]>() });
     await vi.waitFor(() => expect(client.pending().sessions["s1"]?.title).toBe("Old work"));
   });
 });

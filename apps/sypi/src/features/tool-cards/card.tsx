@@ -63,19 +63,12 @@ const ASCII_KIND_ICON: Readonly<Record<ToolKind, string>> = {
   other: ">",
 };
 
-const DEFAULT_SPINNER =
-  "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f";
+const DEFAULT_SPINNER = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f";
 const ASCII_SPINNER = "|/-\\";
 
 /** Guarantees an ASCII glyph when ASCII appearance mode is enabled. */
-export const asciiSafe = (
-  ascii: boolean,
-  glyph: string,
-  fallback: string,
-): string =>
-  ascii && Array.from(glyph).some((ch) => (ch.codePointAt(0) ?? 0) >= 0x80)
-    ? fallback
-    : glyph;
+export const asciiSafe = (ascii: boolean, glyph: string, fallback: string): string =>
+  ascii && Array.from(glyph).some((ch) => (ch.codePointAt(0) ?? 0) >= 0x80) ? fallback : glyph;
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -93,16 +86,9 @@ export interface ToolCardProps {
 }
 
 /** Cycles through `tools.spinnerFrames` while `active`; otherwise rests on the first glyph. */
-export function useSpinner(
-  active: boolean,
-  frames: string,
-  ms: number,
-): string {
+export function useSpinner(active: boolean, frames: string, ms: number): string {
   const tick = useTicker(active, ms);
-  const glyphs = Array.from(
-    new Intl.Segmenter().segment(frames),
-    (part) => part.segment,
-  );
+  const glyphs = Array.from(new Intl.Segmenter().segment(frames), (part) => part.segment);
   return glyphs[tick % Math.max(1, glyphs.length)] ?? "";
 }
 
@@ -112,11 +98,7 @@ interface CardProps extends ToolCardProps {
   readonly kind: ToolKind | undefined;
 }
 
-export function ToolCard({
-  client,
-  toolCallId,
-  kind: fixed,
-}: CardProps): ReactElement {
+export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactElement {
   const { theme, config, actions } = useEnvironment();
   const metrics = useMetrics();
   const t = config.tools;
@@ -126,14 +108,11 @@ export function ToolCard({
   const waiting = useStore(client, (s) => selectWaiting(s, { toolCallId }));
   const sessionId = useStore(
     client,
-    (s) =>
-      selectMessage(s, call?.messageId ?? "")?.sessionId ?? s.activeSessionId,
+    (s) => selectMessage(s, call?.messageId ?? "")?.sessionId ?? s.activeSessionId,
   );
   const toggled = useStore(
     client,
-    (s) =>
-      sessionId !== undefined &&
-      toolCallId in selectSessionUi(s, sessionId).expanded,
+    (s) => sessionId !== undefined && toolCallId in selectSessionUi(s, sessionId).expanded,
   );
   const names = useStore(pluginNames, (s) => s);
   const graphics = useGraphics();
@@ -141,9 +120,7 @@ export function ToolCard({
   const running = call?.status === "running";
   const ascii = config.appearance.ascii;
   const spinnerFrames =
-    ascii && t.spinnerFrames === DEFAULT_SPINNER
-      ? ASCII_SPINNER
-      : t.spinnerFrames;
+    ascii && t.spinnerFrames === DEFAULT_SPINNER ? ASCII_SPINNER : t.spinnerFrames;
   const spinner = useSpinner(
     running && !config.progress.reduceMotion,
     spinnerFrames,
@@ -154,14 +131,12 @@ export function ToolCard({
   const kind = cardKind(call, fixed);
   const parsed = parseCall(call.name, call.input);
   // A command that ended with a non-zero exit failed, whatever the runtime called the call.
-  const exited =
-    kind === "bash" ? (call.exitCode ?? exitCode(call.output)) : undefined;
+  const exited = kind === "bash" ? (call.exitCode ?? exitCode(call.output)) : undefined;
   const failed = call.status === "failed" || (exited ?? 0) !== 0;
   // A card that returned pictures starts open: the pictures are what the call is for.
   const file = filePathOf(kind, parsed);
   const pictured =
-    config.images.startOpen &&
-    hasPicture(config.images, kind === "read", file, call.output);
+    config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
   // The runtime sends only "Tool result · <outcome>" for a call whose output it did not keep: no preview to open.
   const bare = call.output.startsWith("Tool result \u00b7 ");
   const startFolded =
@@ -170,10 +145,7 @@ export function ToolCard({
         (t.collapsed[kind] || (kind === "read" && bare)) && !pictured && !failed
       : config.chat.toolsOpen === "collapsed";
   // Concise keeps the header row only, except a failed call, whose reason is what the card is for.
-  const open =
-    config.chat.toolActivity === "concise" && !failed
-      ? false
-      : startFolded === toggled;
+  const open = config.chat.toolActivity === "concise" && !failed ? false : startFolded === toggled;
   const status =
     call.status === "running"
       ? {
@@ -199,22 +171,17 @@ export function ToolCard({
   const compactDensity = config.chat.toolDensity === "compact";
   const closedGlyph = ascii && t.closedGlyph === "\u25b8" ? ">" : t.closedGlyph;
   const openGlyph = ascii && t.openGlyph === "\u25be" ? "v" : t.openGlyph;
-  const {
-    heading,
-    summary,
-    ranBy,
-    batch,
-    labels,
-    packaged,
-    failedPackage,
-    stats,
-  } = callHeader(call, kind, parsed, names, config);
+  const { heading, summary, ranBy, batch, labels, packaged, failedPackage, stats } = callHeader(
+    call,
+    kind,
+    parsed,
+    names,
+    config,
+  );
   const flat = kind === "edit" && !waiting;
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
-    file !== "" &&
-    editorLabel !== "" &&
-    actions.get("panes.nvim.open") !== undefined;
+    file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
     <div {...target} className="flex flex-col w-full">
       <Rounded
@@ -236,9 +203,7 @@ export function ToolCard({
               className={`flex flex-col flex-1 min-w-0 ${PRESSED_ON_CARD}`}
               onClick={() => client.toggleExpanded(sessionId, toolCallId)}
             >
-              <div
-                className={`flex flex-row flex-nowrap items-center w-full ${gap}`}
-              >
+              <div className={`flex flex-row flex-nowrap items-center w-full ${gap}`}>
                 <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
                 {t.icons[kind] !== "" ? (
                   <Capped
@@ -281,16 +246,12 @@ export function ToolCard({
             >
               <div className={`flex flex-row flex-nowrap items-center ${gap}`}>
                 {stats !== undefined && stats.added > 0 && (
-                  <span
-                    className={`shrink-0 ${theme.typography.mono} text-success`}
-                  >
+                  <span className={`shrink-0 ${theme.typography.mono} text-success`}>
                     {`+${stats.added}`}
                   </span>
                 )}
                 {stats !== undefined && stats.removed > 0 && (
-                  <span
-                    className={`shrink-0 ${theme.typography.mono} text-danger`}
-                  >
+                  <span className={`shrink-0 ${theme.typography.mono} text-danger`}>
                     {`-${stats.removed}`}
                   </span>
                 )}
@@ -316,20 +277,13 @@ export function ToolCard({
                     {formatElapsed(timing.elapsedMs, config.intent)}
                   </span>
                 )}
-                <span className={`shrink-0 ${status.color}`}>
-                  {status.glyph}
-                </span>
+                <span className={`shrink-0 ${status.color}`}>{status.glyph}</span>
               </div>
             </button>
           </div>
           {(kind === "plugin" || packaged) && batch !== undefined && (
             <div className={padX}>
-              <AgentStrip
-                callId={toolCallId}
-                count={batch}
-                running={running}
-                labels={labels}
-              />
+              <AgentStrip callId={toolCallId} count={batch} running={running} labels={labels} />
             </div>
           )}
           <Collapse open={open}>
@@ -337,12 +291,11 @@ export function ToolCard({
               <div
                 className={`flex flex-col ${compactDensity ? "" : "py-[0.5rem]"} ${flat ? "" : padX}`}
               >
-                {waiting && kind === "edit" && (
-                  // Nothing to copy or open yet: the change is in the approval panel.
-                  <span className="text-subtle">
-                    {config.approvals.waiting}
-                  </span>
-                )}
+                {waiting &&
+                  kind === "edit" && (
+                    // Nothing to copy or open yet: the change is in the approval panel.
+                    <span className="text-subtle">{config.approvals.waiting}</span>
+                  )}
                 {!(waiting && kind === "edit") && (
                   <Body
                     client={client}
