@@ -127,7 +127,7 @@ describe("onboarding card", () => {
     });
     await toStep(wide, 6);
     expect(wide.frame()).toContain(
-      "\u2191\u2193 choose \u00b7 \u2190\u2192 dark or light \u00b7 Esc skip all",
+      "\u2191\u2193 choose  \u2190\u2192 dark or light  Esc skip all",
     );
     const tighter = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
       columns: 62,
@@ -151,7 +151,7 @@ describe("onboarding card", () => {
       .frame()
       .split("\n")
       .find((row) => row.includes("Carry on to the next part"));
-    expect(footer).toContain("\u2191\u2193 choose \u00b7 Esc skip all");
+    expect(footer).toContain("\u2191\u2193 choose  Esc skip all");
     expect(footer).not.toContain("\u2026");
   });
 

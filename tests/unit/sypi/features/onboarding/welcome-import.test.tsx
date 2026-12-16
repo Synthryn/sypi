@@ -345,7 +345,7 @@ describe("onboarding import: a tree of what other tools left", () => {
     const colour = await mount(40, "", 1, 120);
     await colour.view.user.press(colour.view.getByText(/CLAUDE\.md/u));
     expect(previewFooter(colour)).toContain(
-      "\u2191\u2193\u2190\u2192 browse \u00b7 Space pick \u00b7 Esc skip all",
+      "\u2191\u2193\u2190\u2192 browse  Space pick  Esc skip all",
     );
     await colour.view.unmount();
     // NO_COLOR frames each button in brackets, so the row has less room: a whole hint drops, none is cut.

@@ -56,7 +56,8 @@ export function LayoutMap(): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
   const layout = config.layout;
   const t = config.editors;
-  const show = regionsFor(layout, columns, rows);
+  // The map shows the right panel as it would sit when opened, so its width setting stays visible.
+  const show = regionsFor(layout, columns, rows, false, { right: true });
   const left = show.left ? layout.leftSidebarWidth : 0;
   const right = show.right ? layout.rightSidebarWidth : 0;
   const todos = !show.dock

@@ -79,11 +79,11 @@ describe("onboarding starter and permissions", () => {
     await forward(m, 1);
     await until(m, "Bring your settings");
     expect(m.frame()).toContain(
-      "\u2191\u2193\u2190\u2192 browse \u00b7 Space pick \u00b7 Esc skip all",
+      "\u2191\u2193\u2190\u2192 browse  Space pick  Esc skip all",
     );
     await forward(m, 2);
     await until(m, "Allow these (c)");
-    expect(m.frame()).toContain("\u2191\u2193 move \u00b7 Space choose \u00b7 Esc skip all");
+    expect(m.frame()).toContain("\u2191\u2193 move  Space choose  Esc skip all");
     expect(m.frame()).toContain("Show details (d)");
     await m.keys("d");
     expect(m.frame()).toContain("Hide details (d)");
