@@ -70,7 +70,8 @@ function MinimalToolLine({
   // A card that returned pictures starts open in Minimal too so Kitty graphics render inline.
   const pictured =
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
-  const failed = call.status === "failed";
+  const failed =
+    call.status === "failed" || (kind === "bash" && call.exitCode !== undefined && call.exitCode !== 0);
   // An edit opens to its change, like the web mockup; a read or a passing command stays a line.
   const startOpen = failed || pictured || kind === "edit";
   const open = config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled;
@@ -98,7 +99,7 @@ function MinimalToolLine({
         className="flex flex-row flex-nowrap gap-1 w-full"
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
-        <span className={`shrink-0 ${STATUS_TONE[call.status]}`}>{glyph}</span>
+        <span className={`shrink-0 ${STATUS_TONE[failed ? "failed" : call.status]}`}>{glyph}</span>
         <span className={`shrink-0 text-ink ${theme.typography.strong}`}>{header.heading}</span>
         <span className="flex-1 min-w-0 truncate whitespace-pre text-ink">
           {[header.summary, ...detail].filter((part) => part !== "").join(` ${sep} `)}
@@ -126,10 +127,7 @@ function MinimalToolLine({
           ) : kind === "edit" && hasDiff(parsed, call.output) ? (
             <MinimalDiff call={parsed} path={file} output={call.output} />
           ) : (
-            <div className="flex flex-row">
-              <span className="shrink-0 whitespace-pre text-subtle">
-                {`${asciiSafe(ascii, "\u23bf", "`-")} `}
-              </span>
+            <div className="ml-col-1 flex flex-col border-l border-hair pl-col-1">
               <div className="flex flex-col flex-1 min-w-0">
                 <Body
                   client={client}
@@ -145,7 +143,9 @@ function MinimalToolLine({
             </div>
           )}
           {!waiting && call.original !== undefined && (
-            <OriginalButton original={call.original} tool={call.name} />
+            <div className="self-start">
+              <OriginalButton original={call.original} tool={call.name} />
+            </div>
           )}
         </div>
       )}
