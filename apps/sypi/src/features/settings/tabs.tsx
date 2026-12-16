@@ -13,6 +13,7 @@ import {
   gap as gapOf,
   gapY,
   px,
+  useBarRule,
   useMetrics,
   useRevealOnSelect,
 } from "../../ui/index.ts";
@@ -34,13 +35,17 @@ export function TopBar({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const cells = useCellCorners();
-  const { page: padding } = useMetrics();
+  const { page: padding, headerRows } = useMetrics();
+  const { frame, rule } = useBarRule();
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
   const refocus = useContext(Refocus);
   return (
-    <div data-testid="settings-topbar" className="flex flex-col shrink-0 border-b border-hair">
-      <div className={`flex flex-row items-center pt-row-1 ${gapOf(1)} ${px(padding)}`}>
+    <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame}`}>
+      <div
+        className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}
+        style={{ minHeight: `${headerRows}rem` }}
+      >
         {narrow && browsingSections && (
           <Button
             testId="settings-back"
@@ -98,6 +103,7 @@ export function TopBar({
           />
         </div>
       </div>
+      {rule}
     </div>
   );
 }

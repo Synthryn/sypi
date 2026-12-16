@@ -1,4 +1,5 @@
 // Unified SyPi UI kit barrel.
+export { useBarRule } from "./bar-rule.tsx";
 export {
   TONE_CHIP,
   TONE_EDGE,
