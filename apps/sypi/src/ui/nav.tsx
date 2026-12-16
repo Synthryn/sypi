@@ -232,7 +232,7 @@ export function Disclosure({
         }
       >
         <Chevron open={isOpen} closed={theme.icons.chevronRight} opened={theme.icons.chevronDown} />
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className="min-w-0 truncate">{title}</span>
         {badge}
       </Pressable>
       <Collapse open={isOpen}>

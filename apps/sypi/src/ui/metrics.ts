@@ -15,6 +15,8 @@ export interface Metrics {
   readonly minColumns: number;
   /** Rows of the header's content: the mark's height, or one row when compact. */
   readonly headerRows: number;
+  /** Rows of the header mark: one, like a line of text, whatever the header's height. */
+  readonly markRows: number;
   /** Columns of padding at each side of a page. */
   readonly page: Cols;
 }
@@ -38,6 +40,7 @@ export function metricsFor(config: SypiConfig, columns: number, rows: number): M
     buttonRows,
     minColumns: touch ? ui.minTargetColumns : FLOOR_COLUMNS,
     headerRows: compactHeader || config.gem.mark === "none" ? FLOOR_ROWS : config.gem.rows,
+    markRows: FLOOR_ROWS,
     page: narrow ? 1 : 2,
   };
 }

@@ -12,6 +12,9 @@ export interface SidebarCheckpoint {
   readonly files: number;
 }
 
+/** Rows the group lists, newest first; the badge counts them all (the mockup shows 3 of 4). */
+export const SIDEBAR_CHECKPOINT_ROWS = 3;
+
 /** The turns of one session that changed files, newest first, each named by the prompt that started it. */
 function checkpointsOf(state: ClientState, sessionId: string): SidebarCheckpoint[] {
   const found: SidebarCheckpoint[] = [];
@@ -70,7 +73,7 @@ export function CheckpointsGroup({
           <Muted size="xs">None yet</Muted>
         </div>
       )}
-      {checkpoints.map((item) => (
+      {checkpoints.slice(0, SIDEBAR_CHECKPOINT_ROWS).map((item) => (
         <ListItem
           key={`${item.session}:${item.turn}`}
           inset
