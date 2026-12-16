@@ -33,6 +33,16 @@ const BASE: Readonly<Record<ButtonVariant, "primary" | "secondary" | "destructiv
   close: "quiet",
 };
 
+/** The text colour of a variant's icon, which a graphics terminal draws as pixels and so cannot inherit it. */
+const ICON_INK: Readonly<Record<ButtonVariant, string>> = {
+  primary: "text-on-accent",
+  secondary: "text-ink",
+  destructive: "text-on-accent",
+  quiet: "text-ink",
+  cancel: "text-danger",
+  close: "text-ink",
+};
+
 /** The colours a kit variant swaps into its base's classes (hover and pressed states included). */
 function recolor(classes: string, variant: ButtonVariant): string {
   // A quiet button has no surface: disabled, its words dim but no muted pill appears out of nowhere.
@@ -176,7 +186,7 @@ export function Button(props: ButtonProps): ReactElement {
   let stateFillNow = "";
   const content = (
     <div className="flex flex-row items-center justify-center gap-2 min-w-0">
-      {icon === undefined ? null : <Icon name={icon} />}
+      {icon === undefined ? null : <Icon name={icon} className={ICON_INK[variant]} />}
       {props.lead === undefined ? null : <span>{props.lead}</span>}
       {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
       {iconOnly ? null : props.trailing}

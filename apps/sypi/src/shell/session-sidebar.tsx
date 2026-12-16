@@ -291,7 +291,7 @@ export function SessionSidebar({
         className={`flex flex-row items-center shrink-0 border-t border-hair ${px(2)} ${py(1)} ${gap(1)}`}
       >
         <div className="flex flex-row justify-center self-start shrink-0 min-w-[2ch] text-subtle">
-          <Icon name="workspace" />
+          <Icon name="workspace" className="text-subtle" />
         </div>
         <div className="flex flex-col flex-1 min-w-0 justify-center">
           <Text truncate weight="medium">
