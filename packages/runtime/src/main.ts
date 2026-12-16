@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { MAX_LAST_USER_DETACH_GRACE_MS } from "./service/application/bootstrap.ts";
 import { startPrivateRuntimeApplication } from "./service/application.ts";
 import type * as MockupFixtureModule_ from "../../../tests/fixtures/mockup-provider.ts";
+import type * as MockupStateModule_ from "../../../tests/fixtures/mockup-state.ts";
 import type {
   PrivateRuntimeApplicationOptions,
   PrivateRuntimeProvider,
@@ -26,6 +27,7 @@ import {
 } from "./tuning.ts";
 
 type MockupFixtureModule = typeof MockupFixtureModule_;
+type MockupStateModule = typeof MockupStateModule_;
 
 export {
   startPrivateRuntimeApplication,
@@ -434,6 +436,10 @@ async function runPrivateHeadlessRuntime(
     readonly seed?: (
       runtime: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>,
     ) => Promise<void>;
+    /** Restarts the runtime after `seed` (recovery suspends queued work), then runs against the new one. */
+    readonly reopen?: (
+      runtime: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>,
+    ) => Promise<void>;
   },
 ): Promise<void> {
   let wakes: Promise<(() => Promise<void>) | undefined> = Promise.resolve(undefined);
@@ -452,8 +458,13 @@ async function runPrivateHeadlessRuntime(
   process.once("SIGINT", abandon);
   process.once("SIGTERM", abandon);
   process.once("disconnect", abandon);
-  const runtime = await startPrivateRuntimeApplication(options);
+  let runtime = await startPrivateRuntimeApplication(options);
   await options.seed?.(runtime);
+  if (options.reopen) {
+    await runtime.close();
+    runtime = await startPrivateRuntimeApplication(options);
+    await options.reopen(runtime);
+  }
   process.removeListener("SIGINT", abandon);
   process.removeListener("SIGTERM", abandon);
   process.removeListener("disconnect", abandon);
@@ -509,9 +520,18 @@ async function main(): Promise<void> {
       throw new Error("--skill requires a valid Skill ID");
     }
   }
-  const provider = parsed.fixtureProvider
+  const fixtureProvider = parsed.fixtureProvider
     ? await loadPrivateFixtureProvider(parsed.fixtureScenario)
     : parsed.provider;
+  const mockupState =
+    parsed.fixtureScenario === "mockup"
+      ? (
+          (await import(fixtureSourceUrl("mockup-state.ts").href)) as MockupStateModule
+        ).createMockupState()
+      : undefined;
+  const commandPolicy = parsed.commandPolicy ?? mockupState?.commandPolicy;
+  const provider =
+    mockupState && fixtureProvider ? mockupState.gate(fixtureProvider) : fixtureProvider;
   if (parsed.fixtureScenario === "subagents") {
     // The scenario's profile must exist before the runtime picks one; an existing one is left alone.
     const { openPrivateProfileStore } = await import("./profiles/private-store.ts");
@@ -525,7 +545,7 @@ async function main(): Promise<void> {
   if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning, parsed.workspaceDirectory);
   const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   await runPrivateHeadlessRuntime({
-    ...(parsed.fixtureScenario === "mockup"
+    ...(mockupState
       ? {
           seed: async (runtime) => {
             const { seedMockupSessions } = (await import(
@@ -536,7 +556,9 @@ async function main(): Promise<void> {
               ...(home !== undefined && isAbsolute(home) ? { home } : {}),
               workspace: parsed.workspaceDirectory,
             });
+            await mockupState.seed(runtime);
           },
+          reopen: mockupState.reopen,
         }
       : {}),
     ...(jobs === undefined ? {} : { jobs }),
@@ -559,7 +581,7 @@ async function main(): Promise<void> {
     ...(parsed.fixtureProvider || parsed.additionalProviders === undefined
       ? {}
       : { additionalProviders: parsed.additionalProviders }),
-    ...(parsed.commandPolicy === undefined ? {} : { commandPolicy: parsed.commandPolicy }),
+    ...(commandPolicy === undefined ? {} : { commandPolicy }),
     ...(parsed.selectedSkillIds === undefined ? {} : { selectedSkillIds: parsed.selectedSkillIds }),
     ...(parsed.grantDirectory === undefined && parsed.writeDirectory === undefined
       ? {}

@@ -12,6 +12,8 @@ import {
   mockupAges,
   seedMockupSessions,
 } from "../fixtures/mockup-provider.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
+import { createMockupState, QUEUED_PROMPT } from "../fixtures/mockup-state.ts";
 
 /** `--fixture-provider --fixture-provider-scenario mockup`: the mockup's sessions arrive through the runtime's own pack import. */
 it("seeds the mockup's sessions into the runtime's catalogue, newest first", async () => {
@@ -64,7 +66,10 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       { at: number; messages: number; title: string }
     >;
     const entry = book[refactor.identity.sessionId];
-    expect(entry).toMatchObject({ title: "Refactor auth middleware", at: now.getTime() });
+    expect(entry).toMatchObject({
+      title: "Refactor auth middleware",
+      at: now.getTime(),
+    });
     const ageOf = (title: string): number => {
       const found = Object.values(book).find((row) => row.title === title);
       return Math.round((now.getTime() - (found?.at ?? 0)) / 3_600_000);
@@ -80,3 +85,63 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     await app.close();
   }
 });
+
+/** The state the mockup's status line and queue card show comes from the runtime's own paths (see `createMockupState`). */
+it("restarts into a suspended queued message, two running jobs and a profile named default", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-mockup-state-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const state = createMockupState();
+  const options = {
+    stateDirectory,
+    workspaceDirectory,
+    fixtureProvider: true,
+    provider: state.gate(createMockupProviderFixture()),
+    commandPolicy: state.commandPolicy,
+  };
+  let app = await startPrivateRuntimeApplication(options);
+  await seedMockupSessions(app, { workspace: workspaceDirectory });
+  await state.seed(app);
+  await app.close();
+  app = await startPrivateRuntimeApplication(options);
+  await state.reopen(app);
+  const client = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
+  try {
+    const peer = createRemoteProfilePeer(client);
+    await peer.openWorkspace();
+    const page = await peer.pageSessionCatalog?.(
+      { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" },
+      undefined,
+    );
+    const refactor = page?.sessions.find(
+      (row) => row.metadata.title === "Refactor auth middleware",
+    );
+    const { runtime } = await peer.openSession(refactor?.identity.sessionId as string);
+    expect(runtime.profile.label).toBe("default");
+    const live = runtime.queue?.rows.filter((row) =>
+      ["queued", "running", "suspended"].includes(row.state),
+    );
+    expect(live?.map((row) => [row.state, row.text])).toEqual([["suspended", QUEUED_PROMPT]]);
+    // The peer's snapshot drops the jobs the runtime lists on open, so read the reply itself.
+    const reply = parseRpcEnvelope(
+      await client.sendFrame(
+        encodeRpcRequest("client.session.open", "jobs", {
+          sessionId: refactor?.identity.sessionId as string,
+        }),
+      ),
+    );
+    if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
+    expect((reply.result as { jobs: { status: string }[] }).jobs.map((job) => job.status)).toEqual([
+      "running",
+      "running",
+    ]);
+  } finally {
+    await client.close();
+    await app.close();
+  }
+}, 60_000);
