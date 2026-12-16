@@ -303,6 +303,7 @@ async function main(): Promise<void> {
         ),
         {
           keymap: keymap.compiled,
+          text: "terminal", // the user's terminal font draws every glyph, pixel surfaces included
           ...terminalOptions(current),
           onCommitted: firstCommit,
           ...(inspect === undefined ? {} : { onFrameAccessibility: inspect }),
