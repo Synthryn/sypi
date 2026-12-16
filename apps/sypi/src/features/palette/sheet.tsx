@@ -22,7 +22,7 @@ import { typeAhead } from "../../ui/type-ahead.ts";
 import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
 import { chipRows, FilterChips, type FilterChipItem } from "./filter-chips.tsx";
 import { rank, splitScopeQuery, toggleScopeQuery } from "./scopes.ts";
-import { PaletteHints } from "./hints.tsx";
+import { hintRows, PaletteHints } from "./hints.tsx";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
@@ -204,7 +204,8 @@ export function PaletteSheet({
         ? 0
         : spotlight === undefined
           ? 3
-          : 1;
+          : // The quiet row pads two cells in from the card's own border.
+            hintRows(hints, scopeWordsList, innerCols - 2);
   const chromeRows =
     (spotlight === undefined ? 4 : 3) +
     (headerBar === undefined ? 0 : headerBarRows + 1) +

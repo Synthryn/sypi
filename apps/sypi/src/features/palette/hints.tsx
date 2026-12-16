@@ -1,6 +1,26 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 
+function words(hints: string, scopes: readonly string[]): readonly string[] {
+  return hints
+    .split(/(\{scopes\})/u)
+    .flatMap((part) => (part === "{scopes}" ? scopes : part.trim() === "" ? [] : [part.trim()]));
+}
+
+/** Rows the hint row wraps to in `width` cells, one cell between items as drawn. */
+export function hintRows(hints: string, scopes: readonly string[], width: number): number {
+  let rows = 0;
+  let used = 0;
+  for (const word of words(hints, scopes)) {
+    const cells = word.length;
+    if (rows === 0 || used + 1 + cells > width) {
+      rows += 1;
+      used = cells;
+    } else used += 1 + cells;
+  }
+  return rows;
+}
+
 /** The palette's footer hint row; `{scopes}` expands to one item per scope word. */
 export function PaletteHints({
   hints,
@@ -17,15 +37,9 @@ export function PaletteHints({
     <div
       className={`${quiet ? "-mt-1 px-col-2" : "-mb-row-1 px-col-3"} -mx-col-3 flex flex-row flex-wrap items-center gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
     >
-      {hints
-        .split(/(\{scopes\})/u)
-        .flatMap((part, index) =>
-          part === "{scopes}"
-            ? scopes.map((word) => <span key={word}>{word}</span>)
-            : part.trim() === ""
-              ? []
-              : [<span key={`t${index}`}>{part.trim()}</span>],
-        )}
+      {words(hints, scopes).map((word, index) => (
+        <span key={`${index}${word}`}>{word}</span>
+      ))}
     </div>
   );
 }
