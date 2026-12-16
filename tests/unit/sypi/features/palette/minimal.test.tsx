@@ -28,7 +28,7 @@ describe("command palette in the minimal interface", () => {
     const m = await opened("minimal");
     const rows = m.view.frame().split("\n");
     const title = rows.find((line) => line.includes("Command palette")) ?? "";
-    expect(title.lastIndexOf("\u2715")).toBeGreaterThan(130);
+    expect(title.lastIndexOf("│")).toBeGreaterThan(130);
     const left = rows.filter((line) => /^[│┃]/u.test(line)).length;
     expect(left).toBeGreaterThan(20);
   });
@@ -40,6 +40,6 @@ describe("command palette in the minimal interface", () => {
         .frame()
         .split("\n")
         .find((line) => line.includes("Command palette")) ?? "";
-    expect(title.lastIndexOf("\u2715")).toBeLessThan(120);
+    expect(title.lastIndexOf("\u258c")).toBeLessThan(120);
   });
 });

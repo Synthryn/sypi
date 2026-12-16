@@ -158,7 +158,7 @@ describe("command palette", () => {
           .split("\n")
           .find((line) => line.includes("Command palette")) ?? "";
       await unmount?.();
-      return row.lastIndexOf("\u2715");
+      return row.lastIndexOf("\u258c");
     };
     // Sheets snap to the standard widths (responsive.modalMd 72, modalLg 90).
     const narrow = await closeAt(72);
@@ -288,7 +288,7 @@ describe("scoped search", () => {
     expect(frame).not.toContain("lazy dog");
     expect(frame).toContain("@say");
   });
-  it("leads each command with its own icon, not the generic command glyph", async () => {
+  it("shows each command as a plain row, with no icon glyph", async () => {
     const m = await mount();
     await m.actions.run(PALETTE_OPEN);
     await m.settle();
@@ -297,7 +297,7 @@ describe("scoped search", () => {
         .frame()
         .split("\n")
         .find((line) => line.includes("Choose model")) ?? "";
-    expect(row).toContain("\u25ce");
+    expect(row).not.toContain("\u25ce");
     expect(row).not.toContain("\u2318");
   });
 });

@@ -142,6 +142,8 @@ export function createLibrary(deps: {
       return running;
     }
     running = (async () => {
+      // Watch before reading, so a file written between the read and the watch is not missed.
+      watchFolders();
       try {
         do {
           dirty = false;
@@ -155,7 +157,6 @@ export function createLibrary(deps: {
       } finally {
         running = undefined;
       }
-      watchFolders();
     })();
     return running;
   }
