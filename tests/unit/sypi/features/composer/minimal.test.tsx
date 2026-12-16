@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { composerFeature } from "../../../../../apps/sypi/src/features/composer/index.ts";
 import { mountShell } from "../../shell/testing.tsx";
 
-const RULE = /^\s?─+\s?$/u;
+const HINT = "shift+enter newline";
 const SHIFT_ENTER = "\u001b[13;2u";
 
 let mounted: Awaited<ReturnType<typeof mountShell>> | undefined;
@@ -21,24 +21,26 @@ const start = async (columns: number, rows: number, composer: Record<string, unk
   return mounted;
 };
 
-/** Rows between the two rules and the prompt's text. */
+/** Rows from the prompt's `›` row to the hint line under it, exclusive. */
 const body = (frame: string): string[] => {
   const lines = frame.split("\n");
-  const rules = lines.flatMap((line, at) => (RULE.test(line) ? [at] : []));
-  expect(rules).toHaveLength(2);
-  return lines.slice((rules[0] ?? 0) + 1, rules[1]);
+  const first = lines.findIndex((line) => line.trimStart().startsWith("\u203a"));
+  const hint = lines.findIndex((line, at) => at > first && line.includes(HINT));
+  expect(first).toBeGreaterThanOrEqual(0);
+  expect(hint).toBeGreaterThan(first);
+  return lines.slice(first, hint);
 };
 
 describe.each([
   [110, 34],
   [60, 40],
 ])("minimal composer at %sx%s", (columns, rows) => {
-  it("is a prompt row between two rules with the hint as placeholder", async () => {
+  it("is one prompt row with the hint on a line under it", async () => {
     const m = await start(columns, rows);
     const rowsBetween = body(m.view.frame());
     expect(rowsBetween).toHaveLength(1);
     expect(rowsBetween[0]?.trimStart().startsWith("\u203a Message")).toBe(true);
-    expect(rowsBetween[0]).toContain("shift+enter newline");
+    expect(rowsBetween[0]).not.toContain(HINT);
     expect(m.view.frame()).not.toContain("Send ");
   });
 
@@ -52,15 +54,14 @@ describe.each([
     expect(body(m.view.frame())).toHaveLength(4);
   });
 
-  it("lists slash commands above the top rule", async () => {
+  it("lists slash commands above the prompt", async () => {
     const m = await start(columns, rows);
     await m.view.user.keyboard("/the");
     await m.settle();
     const lines = m.view.frame().split("\n");
     const prompt = lines.findIndex((line) => line.trimStart().startsWith("\u203a /the"));
     expect(prompt).toBeGreaterThan(0);
-    const top = lines.findLastIndex((line, at) => at < prompt && RULE.test(line));
-    expect(lines.slice(0, top).join("\n")).toContain("/theme");
+    expect(lines.slice(0, prompt).join("\n")).toContain("/theme");
   });
 });
 

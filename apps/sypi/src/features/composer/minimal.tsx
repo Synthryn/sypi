@@ -2,16 +2,15 @@ import type { ReactElement } from "react";
 import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";
-
-/** A full-width line in the border colour. */
-const Rule = (): ReactElement => <div className="border-t border-border" />;
+import { useHintText } from "./hint.ts";
 
 /**
- * The Minimal composer: no buttons, a rule above and below one prompt row that starts with a `›`
- * glyph and grows with the text. The key hint lives in the field's placeholder.
+ * The Minimal composer: no buttons, a filled prompt that starts with a `›` glyph and grows with
+ * the text, and the key hint on a quiet line under it.
  */
 export function MinimalFrame(props: FrameProps): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
+  const hint = useHintText();
   return (
     <div className={`flex flex-col ${theme.typography.body}`}>
       {props.list}
@@ -32,12 +31,13 @@ export function MinimalFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments" />
       <Slot id="composer.attachments.har" />
       <Slot id="composer.attachments.annotate" />
-      <Rule />
-      <div className="flex flex-row items-start gap-1">
+      <div className="flex flex-row items-start gap-1 px-col-1 bg-surface">
         <span className="shrink-0 text-accent">{"\u203a"}</span>
         <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
       </div>
-      <Rule />
+      {config.ui.hints && hint !== "" && (
+        <span className={`truncate text-subtle ${theme.typography.chrome}`}>{hint}</span>
+      )}
       {props.notice !== undefined && <span className="text-danger text-sm">{props.notice}</span>}
     </div>
   );

@@ -3,6 +3,7 @@ import type { Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { BUBBLE_WIDTH, PADDING_Y } from "./bubble-style.ts";
 import { avatarGlyph } from "./chat-look.ts";
+import { asciiSafe } from "../tool-cards/card.tsx";
 import { TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 
@@ -57,7 +58,18 @@ export function MinimalFrame({
         </div>
       )}
       <div className={`flex flex-row ${side}`}>
-        <div className={block}>{children}</div>
+        <div className={block}>
+          {user ? (
+            <div className="flex flex-row gap-1">
+              <span className="shrink-0 text-accent">
+                {asciiSafe(config.appearance.ascii, "\u203a", ">")}
+              </span>
+              <div className="flex flex-col flex-1 min-w-0">{children}</div>
+            </div>
+          ) : (
+            children
+          )}
+        </div>
       </div>
       {m.timestamps === "inherit" && !continued && (
         <div className={`flex flex-row ${side}`}>

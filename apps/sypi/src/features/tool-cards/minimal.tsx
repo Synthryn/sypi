@@ -73,13 +73,7 @@ function MinimalToolLine({
   const startOpen = failed || pictured;
   const open = config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled;
   const glyph =
-    call.status === "running"
-      ? asciiSafe(ascii, spinner, "*")
-      : call.status === "done"
-        ? asciiSafe(ascii, theme.icons.success, "+")
-        : call.status === "unknown"
-          ? asciiSafe(ascii, theme.icons.warning, "!")
-          : asciiSafe(ascii, theme.icons.danger, "x");
+    call.status === "running" ? asciiSafe(ascii, spinner, "*") : asciiSafe(ascii, "\u25cf", "*");
   const header = callHeader(call, kind, parsed, names, config);
   return (
     <div {...target} className="flex flex-col w-full">
@@ -89,7 +83,7 @@ function MinimalToolLine({
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
         <span className={`shrink-0 ${STATUS_TONE[call.status]}`}>{glyph}</span>
-        <span className="shrink-0 text-subtle">{header.heading}</span>
+        <span className={`shrink-0 text-ink ${theme.typography.strong}`}>{header.heading}</span>
         {header.summary !== "" && (
           <span className="flex-1 min-w-0 truncate text-subtle">{header.summary}</span>
         )}

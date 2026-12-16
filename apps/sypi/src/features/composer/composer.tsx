@@ -114,7 +114,7 @@ export function Composer(props: ComposerProps): ReactElement {
   };
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
-  const placeholder = usePlaceholder(ghost.text, minimal);
+  const placeholder = usePlaceholder(ghost.text, false);
   const accept = (index = selected): void => {
     const choice = matches[index];
     if (choice === undefined || trigger === undefined) return;
