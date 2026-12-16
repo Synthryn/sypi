@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { lineHash } from "../../packages/runtime/src/tools/edit-formats/hashline.ts";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -39,6 +39,8 @@ export interface Step {
     readonly args: Record<string, unknown>;
   };
   readonly cost: number;
+  /** Total tokens the router reports for the answer; the mockup's reply meta reads 1.5k and 1.6k. */
+  readonly tokens?: number;
 }
 const steps: Step[] = [];
 
@@ -46,10 +48,11 @@ const sse = (data: unknown): string => `data: ${JSON.stringify(data)}\n\n`;
 
 /** The answer in OpenRouter's chat-completions shape: the only one that carries `usage.cost`. */
 export function answer(step: Step, stream: boolean): Response {
+  const total = step.tokens ?? 840;
   const usage = {
-    prompt_tokens: 700,
-    completion_tokens: 140,
-    total_tokens: 840,
+    prompt_tokens: Math.round(total * 0.83),
+    completion_tokens: total - Math.round(total * 0.83),
+    total_tokens: total,
     cost: step.cost,
     prompt_tokens_details: { cached_tokens: 0 },
     completion_tokens_details: { reasoning_tokens: 0 },
@@ -274,6 +277,7 @@ const COST = 0.05;
 interface File {
   readonly path: string;
   readonly content: string;
+  readonly mode?: number;
 }
 /** The hashline payload (claude models edit in this format) that turns `before` into `after`: keep the shared first lines, replace or append the rest. */
 function hashlinePayload(before: string, after: string): string {
@@ -304,7 +308,11 @@ const edit = (
   cost: COST,
   file: { path, content: before },
 });
-const final = (text: string, cost = COST): Step => ({ text, cost });
+const final = (text: string, cost = COST, tokens?: number): Step => ({
+  text,
+  cost,
+  ...(tokens === undefined ? {} : { tokens }),
+});
 
 const REFRESH_BEFORE = "  const exp = claims.exp * 1000\n  if (exp < Date.now() / 1000) {\n";
 const REFRESH_AFTER = [
@@ -320,33 +328,54 @@ const RENAMED = ["token", "session", "refresh"].map((name) => `src/auth/${name}.
 const RENAMED_API = ["routes", "client"].map((name) => `src/api/${name}.ts`);
 const NET = ["src/net/retry.ts", "src/net/retry.test.ts", "src/net/index.ts"];
 
-const node = realpathSync(process.execPath);
-/** Jobs the last turn starts: the build and the watcher run on; the lint runs end a few seconds later, after the window has attached, so it announces each as a finished job. */
+/** Jobs the turn before the last starts: the build and the watcher run on; the lint runs end a few seconds later, after the window has attached, so it announces each as a finished job. */
 const FINISHED_JOBS = 3;
 const LINT_MS = 3500;
-const job = (id: string, script: string, why: string): Step => ({
+const job = (npm: string, id: string, name: string, why: string): Step => ({
   call: {
     id,
     name: "command",
-    args: { executable: node, argv: ["-e", script], cwd: ".", why, background: true, intent: null },
+    args: { executable: npm, argv: ["run", name], cwd: ".", why, background: true, intent: null },
   },
   cost: 0,
 });
-const jobSteps = (): readonly Step[] => [
+const jobSteps = (npm: string): readonly Step[] => [
   ...Array.from({ length: FINISHED_JOBS }, (_, index) =>
-    job(`call_lint_${index}`, `setTimeout(() => {}, ${LINT_MS})`, "Lint"),
+    job(npm, `call_lint_${index}`, "lint", "Lint"),
   ),
-  job("call_build", "setInterval(() => {}, 1000)", "Build"),
-  job("call_watch", "setInterval(() => {}, 1000)", "Watch"),
+  job(npm, "call_build", "build", "Build"),
+  job(npm, "call_watch", "watch", "Watch"),
 ];
+
+/**
+ * The workspace's `npm`: the command tool only takes absolute executables, so a shim in the
+ * workspace stands in for `npm test -- auth` (failing after 2.2s, as the mockup's card reads) and
+ * `npm run lint|build|watch` (a lint that ends after `LINT_MS`; a build and a watcher that run on).
+ */
+const NPM: File = {
+  path: "npm",
+  mode: 0o755,
+  content: `#!/bin/sh
+case "$2" in
+  build|watch) exec /bin/sleep 3600 ;;
+  lint) exec /bin/sleep ${LINT_MS / 1000} ;;
+esac
+/bin/sleep 2.2
+printf '2 passed, 1 failed\\nrefresh rejects expired token\\n'
+exit 1
+`,
+};
 
 interface Turn {
   readonly prompt: string;
+  /** Files the workspace has while the turn runs, beyond those its steps edit. */
+  readonly files?: readonly File[];
   readonly steps: readonly (Step & { file?: File })[];
 }
 
-/** The conversation behind the mockup's chat screen: its last turn is the transcript shown there. */
-function refactorTurns(): readonly Turn[] {
+/** The conversation behind the mockup's chat screen: its last turn is the transcript shown there; the one before starts the background jobs, which only live once the runtime has restarted. */
+function refactorTurns(workspace: string): readonly Turn[] {
+  const npm = join(workspace, NPM.path);
   return [
     {
       prompt: "scaffold the auth module",
@@ -389,25 +418,28 @@ function refactorTurns(): readonly Turn[] {
       ],
     },
     {
+      prompt: "start the build, the watcher and the lint",
+      files: [NPM],
+      steps: [...jobSteps(npm), final("Started.", 0)],
+    },
+    {
       prompt:
-        "fix the 401 retry\nThe refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+      files: [NPM],
       steps: [
-        ...jobSteps(),
         {
           text: "Reading the middleware first. The expiry comparison uses seconds on one side and milliseconds on the other.",
           call: { name: "read", args: { path: "src/auth/middleware.ts" } },
           cost: COST,
+          tokens: 1500,
           file: { path: "src/auth/middleware.ts", content: REFRESH_BEFORE },
         },
         {
           call: {
             name: "command",
             args: {
-              executable: "/bin/sh",
-              argv: [
-                "-c",
-                "printf '2 passed, 1 failed\\nrefresh rejects expired token\\n'; exit 1",
-              ],
+              executable: npm,
+              argv: ["test", "--", "auth"],
               cwd: ".",
               why: "Run the auth tests.",
               background: false,
@@ -423,6 +455,7 @@ function refactorTurns(): readonly Turn[] {
         final(
           "Fixed: the comparison now uses milliseconds on both sides and expired tokens return 401. Running the suite again.",
           0.04,
+          1600,
         ),
       ],
     },
@@ -462,11 +495,15 @@ async function runRefactor(
 ): Promise<{ readonly id: string; readonly messages: number }> {
   // The turns edit real files; the workspace is put back as it was once they have run.
   const before = new Map<string, string | null>();
-  for (const file of turns.flatMap((turn) => turn.steps.flatMap((step) => step.file ?? []))) {
+  for (const file of turns.flatMap((turn) => [
+    ...(turn.files ?? []),
+    ...turn.steps.flatMap((step) => step.file ?? []),
+  ])) {
     const path = join(workspace, file.path);
     if (!before.has(path)) before.set(path, existsSync(path) ? readFileSync(path, "utf8") : null);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, file.content);
+    if (file.mode !== undefined) chmodSync(path, file.mode);
   }
   const opened = await peer.openWorkspace();
   const identity = (
@@ -585,7 +622,7 @@ export async function seedMockupSessions(
           messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
         });
     }
-    const turns = refactorTurns().slice(0, -1);
+    const turns = refactorTurns(options.workspace ?? directory).slice(0, -2);
     seeded.set(
       REFACTOR,
       await runRefactor(runtime, peer, options.workspace ?? directory, turns, 0),
@@ -622,13 +659,13 @@ export async function finishMockupRefactor(
     );
     const row = page?.sessions.find((session) => session.metadata.title === REFACTOR);
     if (!row) throw new Error(`mockup fixture: the ${REFACTOR} session is not seeded`);
-    const turns = refactorTurns();
+    const turns = refactorTurns(workspace);
     await runRefactor(
       runtime,
       peer,
       workspace,
-      turns.slice(-1),
-      turns.length - 1,
+      turns.slice(-2),
+      turns.length - 2,
       row.identity.sessionId,
     );
   } finally {
