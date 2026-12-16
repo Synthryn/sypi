@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { PALETTE_OPEN, paletteFeature } from "../../../../apps/sypi/src/features/palette/index.tsx";
-import { toggleScopeQuery } from "../../../../apps/sypi/src/features/palette/sheet.tsx";
+import { toggleScopeQuery } from "../../../../apps/sypi/src/features/palette/scopes.ts";
 import { mountFeature } from "../features/testing.tsx";
 
 let unmount: (() => Promise<void>) | undefined;
@@ -27,7 +27,7 @@ describe("Command Palette @scope filter chips (R3-016 & R5a)", () => {
     expect(toggleScopeQuery("theme", "@settings", words)).toBe("@settings theme");
   });
 
-  it("renders clickable @scope buttons that filter the list and toggle back off", async () => {
+  it("filters the list to one scope when the query starts with its @word", async () => {
     const m = await mountFeature(paletteFeature, ["palette"], { columns: 120, rows: 30 });
     unmount = () => m.view.unmount();
     m.actions.register({ id: "demo.action", title: "Alpha command", run: () => undefined });
@@ -38,21 +38,13 @@ describe("Command Palette @scope filter chips (R3-016 & R5a)", () => {
     expect(m.view.frame()).toContain("Alpha command");
     expect(m.view.frame()).toContain("Beta session");
 
-    const sessionsChip = m.view.getByRole("button", { name: "@sessions", selected: false });
-    await m.view.user.press(sessionsChip);
+    await m.view.user.keyboard("@sessions ");
     await m.settle();
     expect(m.view.frame()).toContain("Beta session");
     expect(m.view.frame()).not.toContain("Alpha command");
-    expect(m.view.getByRole("button", { name: "@sessions", selected: true })).toBeTruthy();
-
-    // Clicking the active scope chip again clears the scope filter.
-    await m.view.user.press(m.view.getByRole("button", { name: "@sessions", selected: true }));
-    await m.settle();
-    expect(m.view.frame()).toContain("Alpha command");
-    expect(m.view.getByRole("button", { name: "@sessions", selected: false })).toBeTruthy();
   });
 
-  it("wraps all five @scope buttons cleanly at 45x60 and 50x30 with zero right-edge clipping", async () => {
+  it("keeps the @scope footer to one line that fits at 45x60 and 50x30", async () => {
     for (const size of [
       { columns: 45, rows: 60 },
       { columns: 50, rows: 30 },
@@ -62,10 +54,8 @@ describe("Command Palette @scope filter chips (R3-016 & R5a)", () => {
       await m.actions.run(PALETTE_OPEN);
       await m.settle();
       const frame = m.view.frame();
-      for (const word of ["@commands", "@sessions", "@settings", "@profiles", "@messages"]) {
-        expect(frame, `${word} at ${size.columns}x${size.rows}`).toContain(word);
-        expect(m.view.getByRole("button", { name: word })).toBeTruthy();
-      }
+      const footer = frame.split("\n").filter((line) => line.includes("Narrow with"));
+      expect(footer, `one footer line at ${size.columns}x${size.rows}`).toHaveLength(1);
       for (const line of frame.split("\n")) {
         expect(line.length).toBeLessThanOrEqual(size.columns);
       }

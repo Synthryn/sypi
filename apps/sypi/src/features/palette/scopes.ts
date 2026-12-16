@@ -139,3 +139,24 @@ export function clampLabel(label: string, size: number): string {
   const head = line.slice(0, size - 1);
   return `${/[\ud800-\udbff]$/u.test(head) ? head.slice(0, -1) : head}…`;
 }
+
+/** Leading scope token of `query` (case-insensitive) when it matches one of `words`, plus the remaining text. */
+export function splitScopeQuery(
+  query: string,
+  words: readonly string[],
+): { readonly active: string | undefined; readonly rest: string } {
+  const trimmed = query.trimStart();
+  const token = /^\S+/u.exec(trimmed)?.[0];
+  if (token === undefined) return { active: undefined, rest: "" };
+  const lower = token.toLowerCase();
+  const match = words.find((word) => word !== "" && word.toLowerCase() === lower);
+  if (match === undefined) return { active: undefined, rest: trimmed };
+  return { active: match.toLowerCase(), rest: trimmed.slice(token.length).trimStart() };
+}
+
+/** Toggles or switches the leading `@scope ` prefix in `query`, preserving any search terms after it. */
+export function toggleScopeQuery(query: string, word: string, allWords: readonly string[]): string {
+  const { active, rest } = splitScopeQuery(query, allWords);
+  if (active === word.toLowerCase()) return rest;
+  return rest === "" ? `${word} ` : `${word} ${rest}`;
+}

@@ -21,7 +21,7 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
 import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
 import { chipRows, FilterChips, type FilterChipItem } from "./filter-chips.tsx";
-import { rank } from "./scopes.ts";
+import { rank, splitScopeQuery, toggleScopeQuery } from "./scopes.ts";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
@@ -29,27 +29,6 @@ const SEARCH_CHROME = 9;
 /** Fixed body height (in rows) for desktop searchable modals so loading, empty, error and loaded states share one frame (R5a). */
 export const paletteBodyRows = (viewportRows: number): number =>
   Math.max(10, Math.min(28, viewportRows - 10));
-
-/** Leading scope token of `query` (case-insensitive) when it matches one of `words`, plus the remaining text. */
-export function splitScopeQuery(
-  query: string,
-  words: readonly string[],
-): { readonly active: string | undefined; readonly rest: string } {
-  const trimmed = query.trimStart();
-  const token = /^\S+/u.exec(trimmed)?.[0];
-  if (token === undefined) return { active: undefined, rest: "" };
-  const lower = token.toLowerCase();
-  const match = words.find((word) => word !== "" && word.toLowerCase() === lower);
-  if (match === undefined) return { active: undefined, rest: trimmed };
-  return { active: match.toLowerCase(), rest: trimmed.slice(token.length).trimStart() };
-}
-
-/** Toggles or switches the leading `@scope ` prefix in `query`, preserving any search terms after it. */
-export function toggleScopeQuery(query: string, word: string, allWords: readonly string[]): string {
-  const { active, rest } = splitScopeQuery(query, allWords);
-  if (active === word.toLowerCase()) return rest;
-  return rest === "" ? `${word} ` : `${word} ${rest}`;
-}
 
 /** An entry of the palette; `icon` is the glyph in the column before its label. */
 export interface PaletteItem extends CommandPaletteItem {
@@ -141,6 +120,7 @@ export function PaletteSheet({
   rows: airyRows,
   detailsWidth = 0,
   closeOnAction = true,
+  spotlight,
   initialQuery = "",
   onAction,
   onClose,
@@ -173,6 +153,8 @@ export function PaletteSheet({
   /** Cells of a column for each entry's details on a window that is not narrow; 0 puts them under the name. */
   readonly detailsWidth?: number;
   readonly closeOnAction?: boolean;
+  /** Set: the quiet palette look: near the top (`top` percent of the window), plain rows, an outlined field and the scope words as one hint line. */
+  readonly spotlight?: { readonly top: number };
   /** What the search field holds when the sheet opens (`/model llama`). */
   readonly initialQuery?: string;
   readonly onAction: (item: PaletteItem, source: PaletteSource) => void;
@@ -210,7 +192,7 @@ export function PaletteSheet({
     : paletteBodyRows(viewportRows);
   const innerCols = Math.max(16, (fullscreen ? columns : Math.min(width, columns - 2)) - 4);
   const scopeRows =
-    scopeChips !== undefined && scopeChips.length > 0
+    scopeChips !== undefined && scopeChips.length > 0 && spotlight === undefined
       ? chipRows(scopeChips, innerCols, leadOf(hints)).length
       : hints === ""
         ? 0
@@ -259,9 +241,11 @@ export function PaletteSheet({
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
       className={`flex flex-row ${aside ? "items-center" : "items-start"} gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >
-      <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
-        {item.icon === undefined ? null : <Icon name={item.icon} />}
-      </div>
+      {spotlight === undefined ? (
+        <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
+          {item.icon === undefined ? null : <Icon name={item.icon} />}
+        </div>
+      ) : null}
       <div className="flex flex-col flex-1 min-w-0">
         <span className={aside ? "break-words" : "truncate"}>{item.label}</span>
         {item.description === undefined || aside ? null : (
@@ -296,6 +280,9 @@ export function PaletteSheet({
       onClose={onClose}
       width={width}
       fit={airy}
+      {...(spotlight === undefined
+        ? {}
+        : { spotlight: { top: Math.round((viewportRows * spotlight.top) / 100) } })}
       {...(fullscreen ? {} : { height: bodyRows })}
     >
       <div
@@ -318,6 +305,7 @@ export function PaletteSheet({
             onChange={setQuery}
             placeholder={clip(placeholder, room)}
             autoFocus
+            quiet={spotlight !== undefined}
             onEscape={onClose}
           />
           {headerBar}
@@ -375,7 +363,7 @@ export function PaletteSheet({
             )}
           </ListBox>
         </Autocomplete>
-        {scopeChips !== undefined && scopeChips.length > 0 ? (
+        {scopeChips !== undefined && scopeChips.length > 0 && spotlight === undefined ? (
           <FilterChips
             ariaLabel="Filter by scope"
             testId="palette-scopes"
@@ -391,7 +379,9 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <span className={`px-2 ${theme.typography.footnote}`}>{hints}</span>
+          <span className={`px-2 truncate ${theme.typography.footnote}`}>
+            {fill(hints, { scopes: scopeWordsList.join(" ") })}
+          </span>
         )}
         {footer}
       </div>

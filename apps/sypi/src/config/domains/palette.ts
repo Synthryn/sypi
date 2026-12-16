@@ -62,6 +62,14 @@ const paletteWidth = intSetting({
   description: "Columns wide the command palette is, as far as the window allows.",
   ui: ui("Width"),
 });
+const paletteTop = intSetting({
+  id: "palette.top",
+  default: 13,
+  min: 0,
+  max: 60,
+  description: "Percent of the window's height between its top edge and the command palette.",
+  ui: ui("Distance from the top (%)"),
+});
 const paletteRows = intSetting({
   id: "palette.rows",
   default: 24,
@@ -201,6 +209,7 @@ export const PALETTE_SETTINGS = [
   paletteSessionsTitle,
   paletteSettingsTitle,
   paletteWidth,
+  paletteTop,
   paletteRows,
   paletteRowsNarrow,
 ] as const;
@@ -210,6 +219,7 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly placeholder: string;
   readonly maxResults: number;
   readonly width: number;
+  readonly top: number;
   readonly rows: number;
   readonly rowsNarrow: number;
   readonly sessions: boolean;
@@ -244,6 +254,7 @@ export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     placeholder: get(palettePlaceholder),
     maxResults: get(paletteMaxResults),
     width: get(paletteWidth),
+    top: get(paletteTop),
     rows: get(paletteRows),
     rowsNarrow: get(paletteRowsNarrow),
     sessions: get(paletteSessions),

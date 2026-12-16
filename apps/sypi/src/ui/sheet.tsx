@@ -30,6 +30,7 @@ export function SheetFrame({
   footer,
   fill = "bg-raised",
   fullscreen = false,
+  quiet = false,
   scrollRef = null,
   closeTestId = "modal-close",
   onScroll,
@@ -40,6 +41,8 @@ export function SheetFrame({
   readonly footer?: ReactNode;
   readonly fill?: string;
   readonly fullscreen?: boolean;
+  /** A small muted caption in place of the title, and no close icon (Esc and the scrim close it). */
+  readonly quiet?: boolean;
   /** The scrolling content box, for a view that pages it from a search field. */
   readonly scrollRef?: Ref<DirectHandle>;
   /** Two sheets can be open at once (a review over a manager): the upper one names its own close. */
@@ -121,19 +124,21 @@ export function SheetFrame({
           >
             <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
               <span
-                className={`truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
+                className={`truncate ${quiet ? theme.typography.footnote : `${theme.typography.body} ${theme.typography.strong} text-ink`}`}
               >
                 {title}
               </span>
             </div>
-            <IconButton
-              icon="close"
-              variant="close"
-              label={config.responsive.closeLabel}
-              testId={closeTestId}
-              tabStop={false}
-              onPress={onClose}
-            />
+            {quiet ? null : (
+              <IconButton
+                icon="close"
+                variant="close"
+                label={config.responsive.closeLabel}
+                testId={closeTestId}
+                tabStop={false}
+                onPress={onClose}
+              />
+            )}
           </div>
         </Rounded>
       </ListScroller.Provider>

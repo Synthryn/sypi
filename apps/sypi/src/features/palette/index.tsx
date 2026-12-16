@@ -272,6 +272,7 @@ function Palette({
       scopeChips={scopeChips}
       width={config.palette.width}
       rows={config.palette.rows}
+      spotlight={{ top: config.palette.top }}
       onClose={() => open.set(false)}
       sources={paletteSources(
         config,

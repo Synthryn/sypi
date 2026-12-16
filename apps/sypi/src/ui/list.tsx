@@ -192,6 +192,7 @@ export function SearchField({
   autoFocus,
   onKeyDown,
   onEscape,
+  quiet = false,
   testId = "search-field",
 }: {
   readonly value: string;
@@ -205,6 +206,8 @@ export function SearchField({
   readonly onKeyDown?: (event: KeyboardEvent) => void;
   /** Esc closes what holds the field at once, even with text in it. */
   readonly onEscape?: () => void;
+  /** A subtle outline that stays the border colour on focus, instead of the accent ring. */
+  readonly quiet?: boolean;
   readonly testId?: string;
 }): ReactElement {
   return (
@@ -222,11 +225,17 @@ export function SearchField({
       }}
       className="flex flex-col w-full"
     >
-      <Group>
+      <Group
+        {...(quiet
+          ? { className: "flex flex-row items-center gap-1 px-2 rounded-field ring-1 ring-border" }
+          : {})}
+      >
         <Icon name="search" className="text-subtle" />
         <Input
           data-testid={testId}
-          className={({ defaultClassName }) => `${defaultClassName ?? ""} ${fieldInk(value)}`}
+          className={({ defaultClassName }) =>
+            `${quiet ? "flex-1 min-w-[8ch] px-2 py-[16px] text-foreground" : (defaultClassName ?? "")} ${fieldInk(value)}`
+          }
           {...(placeholder === undefined ? {} : { placeholder })}
         />
       </Group>

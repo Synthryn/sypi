@@ -55,6 +55,7 @@ export function ModalSheet({
   testId,
   onKeyDown,
   fit = false,
+  spotlight,
   children,
 }: {
   /** The accessible name of the dialog. */
@@ -80,6 +81,8 @@ export function ModalSheet({
   }) => void;
   /** A short dialog that holds its content: on a narrow window it stays a card (the window's width, the content's height) instead of filling the screen. */
   readonly fit?: boolean;
+  /** A quiet card near the top (the command palette), `top` rows down. The kit paints the one backdrop; no second scrim goes over it. */
+  readonly spotlight?: { readonly top: number };
   readonly children: ReactNode;
 }): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
@@ -115,6 +118,7 @@ export function ModalSheet({
       onClose={onClose}
       fill={fullscreen ? "bg-canvas" : "bg-overlay"}
       fullscreen={fullscreen}
+      quiet={spotlight !== undefined}
       onScroll={scrolled}
       {...(scrollRef === undefined ? {} : { scrollRef })}
       {...(closeTestId === undefined ? {} : { closeTestId })}
@@ -148,7 +152,10 @@ export function ModalSheet({
       {...(invokerId === undefined ? {} : { invokerId })}
       isDismissable={!covered}
       onOpenChange={(next) => !next && !covered && onClose()}
-      className={`w-full h-full flex flex-col items-center justify-center ${fullscreen ? "bg-canvas" : "bg-scrim px-2 py-row-1"}`}
+      className={`w-full h-full flex flex-col items-center ${spotlight === undefined ? "justify-center" : "justify-start"} ${fullscreen ? "bg-canvas" : `${spotlight === undefined ? "bg-scrim" : ""} px-2 py-row-1`}`}
+      {...(spotlight === undefined || fullscreen
+        ? {}
+        : { style: { paddingTop: `${spotlight.top}rem` } })}
     >
       <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
         <Dialog
