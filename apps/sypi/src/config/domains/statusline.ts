@@ -138,6 +138,18 @@ const statuslineHostJoin = text(
   "Joins the host facts (ssh, tmux...) in the host segment.",
   "Host joiner",
 );
+const statuslineLocalHost = text(
+  "localHost",
+  "",
+  "Name of this machine in the host segment. Empty uses the machine's own short host name.",
+  "This machine's name",
+);
+const statuslineRuntimeHost = text(
+  "runtimeHost",
+  "",
+  "Name of the machine the runtime runs on when it is not this one; the host segment joins it after this machine's name. Empty names none.",
+  "Runtime machine",
+);
 const statuslineRunIdle = text("runIdle", "idle", "Run segment with no active run.", "Run: idle");
 const statuslineRunRunning = text(
   "runRunning",
@@ -169,6 +181,8 @@ export const STATUSLINE_SETTINGS = [
   statuslineWorkspaceMax,
   statuslineRuntimeLabel,
   statuslineHostJoin,
+  statuslineLocalHost,
+  statuslineRuntimeHost,
   statuslineRunIdle,
   statuslineRunRunning,
   statuslineRunFailed,
@@ -191,6 +205,8 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   readonly workspaceMax: number;
   readonly runtimeLabel: string;
   readonly hostJoin: string;
+  readonly localHost: string;
+  readonly runtimeHost: string;
   readonly run: {
     readonly idle: string;
     readonly running: string;
@@ -225,6 +241,8 @@ export function statuslineConfig(
     workspaceMax: get(statuslineWorkspaceMax),
     runtimeLabel: get(statuslineRuntimeLabel),
     hostJoin: get(statuslineHostJoin),
+    localHost: get(statuslineLocalHost),
+    runtimeHost: get(statuslineRuntimeHost),
     run: {
       idle: get(statuslineRunIdle),
       running: get(statuslineRunRunning),

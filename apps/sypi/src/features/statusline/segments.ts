@@ -108,7 +108,8 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   rate: rateSegment,
   elapsed: elapsedSegment,
   host: ({ host, app, config }) => {
-    const parts = app.runtime?.host === undefined ? host : [...host, app.runtime.host];
+    const runtimeHost = app.runtime?.host ?? (config.statusline.runtimeHost || undefined);
+    const parts = runtimeHost === undefined ? host : [...host, runtimeHost];
     return parts.length === 0 ? null : parts.join(config.statusline.hostJoin);
   },
 };

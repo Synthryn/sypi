@@ -33,6 +33,14 @@ describe("host segment", () => {
     expect(view.frame()).not.toContain("tmux");
   });
 
+  it("names this machine and the runtime's from the settings, joined", async () => {
+    stub({});
+    const { view } = await mount({
+      statusline: { right: "host", localHost: "mbp", runtimeHost: "pve1" },
+    });
+    expect(view.frame()).toContain("mbp+pve1");
+  });
+
   it("over SSH survives a narrow bar that drops the theme name", async () => {
     stub({ SSH_TTY: "/dev/pts/3" });
     const narrow = await mountFeature(statusline, ["statusline"], {

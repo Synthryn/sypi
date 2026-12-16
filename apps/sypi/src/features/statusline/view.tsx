@@ -129,7 +129,9 @@ export function StatusLine({
   const machine = hostname();
   // Over SSH the label already names this machine; otherwise the segment starts with it.
   const host = [
-    ...(isRemote(terminal) ? [] : [machine.split(".")[0] ?? machine]),
+    ...(isRemote(terminal)
+      ? []
+      : [config.statusline.localHost || (machine.split(".")[0] ?? machine)]),
     ...hostSegments(terminal, machine, config.environment.sshLabel),
   ];
   const data: SegmentData = { app: appState, run, host, theme, config, now, readings };
