@@ -40,7 +40,8 @@ import { homeFeature } from "./features/home/index.tsx";
 import { recapFeature } from "./features/session-commands/recap.ts";
 import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
-import { setRecentLoader } from "./shell/shell-client.ts";
+import { setCheckpointLoader, setRecentLoader } from "./shell/shell-client.ts";
+import { savedCheckpoints } from "./shell/workspace-checkpoints.ts";
 import { forkFeature } from "./features/fork/index.tsx";
 import { projectsFeature } from "./features/projects/index.tsx";
 import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
@@ -305,7 +306,11 @@ export function lateFeatures(deps: {
       install: ({ app }) => {
         // The catalogue connects after install, so it is read when the list loads.
         setRecentLoader(app, async () => (await control.library?.list()) ?? []);
-        return () => setRecentLoader(app, undefined);
+        setCheckpointLoader(app, () => savedCheckpoints(control.library));
+        return () => {
+          setRecentLoader(app, undefined);
+          setCheckpointLoader(app, undefined);
+        };
       },
     },
     lazyHandoff({ control }),

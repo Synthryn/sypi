@@ -55,6 +55,7 @@ import type { RecordedMessagePage } from "../../runtime/src/sessions/recorded-me
 import type { RecordedMessageSearchPage } from "../../runtime/src/sessions/recorded-message-search.ts";
 import type { RecordedSessionFilterPage } from "../../runtime/src/sessions/recorded-session-filters.ts";
 import type { SessionFilter } from "../../runtime/src/storage/session-filter-pages.ts";
+import type { RecordedTurnPage } from "../../runtime/src/sessions/recorded-turns.ts";
 import type { RecordedReplyPreview } from "../../runtime/src/sessions/recorded-reply.ts";
 import type { ContributorReadback } from "../../runtime/src/usage/contributors.ts";
 import type { UsageReadback } from "../../runtime/src/usage/reported.ts";
@@ -237,6 +238,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     identity: EventHistoryIdentity,
     selection?: { readonly submissionId: string; readonly cursor?: string },
   ): Promise<RecordedMessagePage>;
+  /** What each saved turn of a stored session asked and which tools finished in it; reads, never replays. */
+  pageRecordedTurns?(identity: EventHistoryIdentity): Promise<RecordedTurnPage>;
   searchRecordedMessages?(query: string, cursor?: string): Promise<RecordedMessageSearchPage>;
   pageFilteredRecordedSessions?(
     filter: SessionFilter,

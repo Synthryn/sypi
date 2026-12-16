@@ -312,6 +312,7 @@ async function route(
     "client.session.history.page",
     "client.session.recorded.messages.page",
     "client.session.recorded.messages.search",
+    "client.session.recorded.turns",
     "client.session.recorded.filtered.page",
     "client.session.recorded.admissions.page",
     "client.session.admission.metadata.get",

@@ -232,6 +232,21 @@ export async function handleSessionHistoryRequest(
         return response(call, unavailable);
       }
     }
+    case "client.session.recorded.turns": {
+      const params = objectParams(call.params, ["sessionId"]);
+      if (!params || !identifier(params["sessionId"]))
+        return rpcError(call, -32602, "invalid parameters");
+      const { runtimeId } = sessionIdentity(
+        stateDirectory,
+        ctx.windowOf(connectionId).session.profile.id,
+      );
+      const identity = { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] };
+      try {
+        return response(call, { identity, turns: await ctx.recordedTurns(identity) });
+      } catch {
+        return rpcError(call, -32004, "recorded turns unavailable");
+      }
+    }
     case "client.session.recorded.messages.search": {
       const params = objectParamsWithOptional(call.params, ["query"], ["cursor"]);
       const query = params?.["query"];

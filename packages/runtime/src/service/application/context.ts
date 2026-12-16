@@ -55,6 +55,7 @@ import type { AcpMcpSessions } from "../../mcp/acp-passthrough.ts";
 import type { McpBudget, McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
 import type { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
+import type { RecordedTurn } from "../../sessions/recorded-turns.ts";
 import type { QueuePolicy, WholeQueue } from "./queue-folders.ts";
 import type { RpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
@@ -217,6 +218,7 @@ export interface RuntimeContext {
   userShell: UserShellLog;
   childEntries: (childRunId: string) => Promise<PrivateRuntimeSnapshot["transcript"] | undefined>;
   toolCards: (scope: ConversationScope) => Promise<ReadonlyMap<string, ToolCard>>;
+  recordedTurns: (identity: EventHistoryIdentity) => Promise<readonly RecordedTurn[]>;
   refreshAssistantWindow: (current: SessionContext) => Promise<void>;
   refreshRunningWindow: (current: SessionContext) => Promise<void>;
   snapshotFor: (

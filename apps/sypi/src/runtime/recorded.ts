@@ -183,12 +183,14 @@ export function recordedControl(
   const searchRecordedMessages = peer.searchRecordedMessages?.bind(peer);
   const pageFilteredRecordedSessions = peer.pageFilteredRecordedSessions?.bind(peer);
   const pageRecordedMessages = peer.pageRecordedMessages?.bind(peer);
+  const pageRecordedTurns = peer.pageRecordedTurns?.bind(peer);
   if (
     pageRecordedAdmissions === undefined ||
     getAdmissionMetadata === undefined ||
     searchRecordedMessages === undefined ||
     pageFilteredRecordedSessions === undefined ||
-    pageRecordedMessages === undefined
+    pageRecordedMessages === undefined ||
+    pageRecordedTurns === undefined
   ) {
     return undefined;
   }
@@ -260,6 +262,10 @@ export function recordedControl(
       } catch {
         return undefined;
       }
+    },
+    async turns(sessionId) {
+      const page = await pageRecordedTurns(scope(sessionId));
+      return page.turns.map(({ prompt, answered, tools }) => ({ prompt, answered, tools }));
     },
     recent: (sessionId, count) => recentStored(peer, scope(sessionId), count),
     async messages(sessionId, submissionId) {

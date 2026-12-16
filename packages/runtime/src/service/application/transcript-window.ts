@@ -34,12 +34,14 @@ import {
   visibleTranscriptEntries,
   withCompactionMarkers,
 } from "./transcript.ts";
+import type { RecordedTurn } from "../../sessions/recorded-turns.ts";
 import type { RuntimeContext } from "./context.ts";
 import { folderShowing, ownersOfAdmitted } from "./folder-owners.ts";
 
 export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void> {
   ctx.childEntries = childEntries;
   ctx.toolCards = toolCards;
+  ctx.recordedTurns = recordedTurns;
   ctx.refreshAssistantWindow = refreshAssistantWindow;
   ctx.refreshRunningWindow = refreshRunningWindow;
   ctx.snapshotFor = snapshotFor;
@@ -295,6 +297,36 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
           ...(tool.durationMs === undefined ? {} : { durationMs: tool.durationMs }),
         });
     return cards;
+  }
+  /** The turns a stored session recorded, read without showing it: each prompt and its finished tool calls. */
+  async function recordedTurns(identity: EventHistoryIdentity): Promise<readonly RecordedTurn[]> {
+    const turns: RecordedTurn[] = [];
+    for (const { scope } of (await ctx.journal.discoverSubmissions(identity, null)).submissions) {
+      const view = ctx.views.readSessionView(identity, scope.clientId, scope.submissionId);
+      if (view === undefined) continue;
+      const conversation = { ...scope, profileId: view.profileId };
+      const page = await ctx.journal.pageConversationText(conversation);
+      const first = page?.messages.find((part) => part.kind === "user-message");
+      let text = "";
+      for (const part of page?.messages ?? []) {
+        if (part.kind !== "user-message" || part.sequence !== first?.sequence) break;
+        text += part.text;
+      }
+      const entries = await toolEntries(conversation);
+      const replied = await ctx.journal.conversation.readLatestAssistantText(conversation);
+      const tools = entries.flatMap((entry) =>
+        entry.status === "completed" && entry.tool !== undefined
+          ? [{ tool: entry.tool, input: entry.input ?? "" }]
+          : [],
+      );
+      turns.push({
+        submissionId: scope.submissionId,
+        prompt: shownText(text).slice(0, MAX_HISTORY_TEXT),
+        answered: entries.length > 0 || (replied?.length ?? 0) > 0,
+        tools,
+      });
+    }
+    return turns;
   }
   async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;

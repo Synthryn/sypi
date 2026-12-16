@@ -287,7 +287,7 @@ export function SessionSidebar({
             <Slot id="sidebar.left" />
           </Disclosure>
         )}
-        <CheckpointsGroup client={client} />
+        <CheckpointsGroup app={app} client={client} />
         <Disclosure
           title="Notifications"
           defaultOpen

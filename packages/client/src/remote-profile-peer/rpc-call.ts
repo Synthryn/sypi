@@ -154,6 +154,7 @@ export function installRpcCall(ctx: PeerContext): void {
         method === "client.session.history.page" ||
         method === "client.session.recorded.messages.page" ||
         method === "client.session.recorded.messages.search" ||
+        method === "client.session.recorded.turns" ||
         method === "client.session.recorded.filtered.page" ||
         method === "client.session.recorded.admissions.page" ||
         method === "client.session.usage.requests.page") &&

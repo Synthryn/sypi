@@ -1,4 +1,8 @@
 import {
+  parseRecordedTurnPage,
+  type RecordedTurnPage,
+} from "../../../runtime/src/sessions/recorded-turns.ts";
+import {
   historyIdentifier,
   historyMessageIdentifier,
   parseSessionHistoryPage,
@@ -65,6 +69,7 @@ export function historyMethods(
   | "pageSessionHistory"
   | "pageRecordedAdmissions"
   | "pageRecordedMessages"
+  | "pageRecordedTurns"
   | "searchRecordedMessages"
   | "pageFilteredRecordedSessions"
   | "previewRecordedReply"
@@ -208,6 +213,25 @@ export function historyMethods(
         (cursor !== undefined && page.cursor !== cursor)
       )
         throw new Error("private runtime returned invalid recorded admissions");
+      return page;
+    },
+    async pageRecordedTurns(identity): Promise<RecordedTurnPage> {
+      if (!identity || !stopIdentifier(identity.sessionId))
+        throw new TypeError("invalid recorded session identity");
+      let value: unknown;
+      try {
+        value = await call("client.session.recorded.turns", { sessionId: identity.sessionId });
+      } catch {
+        throw new Error("recorded turns unavailable");
+      }
+      const page = parseRecordedTurnPage(value);
+      if (
+        !page ||
+        page.identity.runtimeId !== identity.runtimeId ||
+        page.identity.historyId !== identity.historyId ||
+        page.identity.sessionId !== identity.sessionId
+      )
+        throw new Error("private runtime returned invalid recorded turns");
       return page;
     },
     async pageRecordedMessages(identity, selection): Promise<RecordedMessagePage> {

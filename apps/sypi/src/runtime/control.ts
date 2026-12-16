@@ -1,4 +1,5 @@
 import type { ModelRole } from "../../../../packages/protocol/src/model-controls.ts";
+import type { TurnsControl } from "./turns-control.ts";
 import type { AddressControl } from "./address-types.ts";
 import type {
   ContextControl,
@@ -241,7 +242,6 @@ export interface SavedMessageHit {
 /** The runtime's recovery state of a saved session. */
 export const RECOVERY_STATES = ["pending", "outcome-unknown", "completed", "terminal"] as const;
 export type RecoveryName = (typeof RECOVERY_STATES)[number];
-
 /** A stored message as read back, one per sequence number. */
 export interface StoredMessage {
   readonly sequence: string;
@@ -249,7 +249,7 @@ export interface StoredMessage {
   readonly text: string;
 }
 
-export interface RecordedControl {
+export interface RecordedControl extends TurnsControl {
   /** The admissions of one stored session, newest first. */
   admissions(sessionId: string, cursor?: string): Promise<Paged<AdmissionRow>>;
   /** The runtime's metadata of one admission as `name: value` lines; `undefined` when it has none. */

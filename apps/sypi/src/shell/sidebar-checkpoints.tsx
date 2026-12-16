@@ -1,16 +1,11 @@
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { filesChangedBy } from "../features/transcript/checkpoint-card.tsx";
 import type { ClientState, ClientStore } from "../state/client-store.ts";
 import { selectBlock, selectMessage, selectMessageIds } from "../state/selectors.ts";
 import { Disclosure, ListItem, Muted, px } from "../ui/index.ts";
-import { useClientSlice } from "./shell-client.ts";
-
-export interface SidebarCheckpoint {
-  readonly session: string;
-  readonly turn: number;
-  readonly title: string;
-  readonly files: number;
-}
+import { getCheckpointLoader, useClientSlice } from "./shell-client.ts";
+import type { AppStore } from "../state/app-state.ts";
+import type { SidebarCheckpoint } from "./workspace-checkpoints.ts";
 
 /** Rows the group lists, newest first; the badge counts them all (the mockup shows 3 of 4). */
 export const SIDEBAR_CHECKPOINT_ROWS = 3;
@@ -44,23 +39,44 @@ function checkpointsOf(state: ClientState, sessionId: string): SidebarCheckpoint
   return found;
 }
 
-/** The workspace's checkpoints: the active session's first, then every other session the client holds. */
-function workspaceCheckpoints(state: ClientState): string {
+/** The checkpoints of the sessions the client holds (the active one first), and which sessions those are. */
+function heldCheckpoints(state: ClientState): string {
   const ids = Object.keys(state.entities.sessions);
   const active = state.activeSessionId;
   const ordered = active === undefined ? ids : [active, ...ids.filter((id) => id !== active)];
-  return JSON.stringify(ordered.flatMap((id) => checkpointsOf(state, id)));
+  const held = ids.filter((id) => (state.entities.sessions[id]?.messageIds.length ?? 0) > 0);
+  return JSON.stringify({ held, found: ordered.flatMap((id) => checkpointsOf(state, id)) });
 }
 
-/** The sidebar's Checkpoints group: one row per workspace turn that changed files; a line says so while there are none. */
+/**
+ * The workspace's checkpoints: those of the sessions the client holds, then those of the newest
+ * stored sessions it does not (they were never opened, so their turns are read from the runtime).
+ */
 export function CheckpointsGroup({
+  app,
   client,
 }: {
+  readonly app: AppStore;
   readonly client: ClientStore | undefined;
 }): ReactElement {
-  const checkpoints = JSON.parse(
-    useClientSlice(client, workspaceCheckpoints, "[]"),
-  ) as readonly SidebarCheckpoint[];
+  const { held, found } = JSON.parse(
+    useClientSlice(client, heldCheckpoints, '{"held":[],"found":[]}'),
+  ) as { readonly held: readonly string[]; readonly found: readonly SidebarCheckpoint[] };
+  const load = getCheckpointLoader(app);
+  const activeId = useClientSlice(client, (state) => state.activeSessionId, undefined);
+  const [saved, setSaved] = useState<readonly SidebarCheckpoint[]>([]);
+  useEffect(() => {
+    if (load === undefined) return;
+    let alive = true;
+    // An unavailable library leaves the held sessions' checkpoints.
+    load()
+      .then((items) => alive && setSaved(items))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [load, activeId]);
+  const checkpoints = [...found, ...saved.filter((item) => !held.includes(item.session))];
   return (
     <Disclosure
       title="Checkpoints"

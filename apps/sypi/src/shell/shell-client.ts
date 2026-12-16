@@ -1,6 +1,7 @@
 import { useRef, useSyncExternalStore } from "react";
 import type { LibrarySession } from "../runtime/control.ts";
 import type { AppStore } from "../state/app-state.ts";
+import type { SidebarCheckpoint } from "./workspace-checkpoints.ts";
 import type { ClientState, ClientStore } from "../state/client-store.ts";
 
 /**
@@ -28,6 +29,20 @@ export function setRecentLoader(
   else recents.set(app, load);
   notify();
 }
+
+const checkpointLoaders = new WeakMap<AppStore, () => Promise<readonly SidebarCheckpoint[]>>();
+
+/** Where the sidebar reads the checkpoints of the workspace's stored sessions from. */
+export function setCheckpointLoader(
+  app: AppStore,
+  load: (() => Promise<readonly SidebarCheckpoint[]>) | undefined,
+): void {
+  if (load === undefined) checkpointLoaders.delete(app);
+  else checkpointLoaders.set(app, load);
+  notify();
+}
+
+export const getCheckpointLoader = (app: AppStore) => checkpointLoaders.get(app);
 
 export const getRecentLoader = (app: AppStore) => recents.get(app);
 
