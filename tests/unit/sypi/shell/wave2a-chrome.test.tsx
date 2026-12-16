@@ -127,8 +127,8 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
 
     // Clicking another session switches activeSessionId cleanly.
     const order = (): number => {
-      const frame = t.view.frame();
-      return Math.sign(frame.lastIndexOf("Alpha build") - frame.lastIndexOf("Bug triage"));
+      const now = t.view.frame();
+      return Math.sign(now.lastIndexOf("Alpha build") - now.lastIndexOf("Bug triage"));
     };
     const before = order();
     await t.view.user.press(t.view.getByRole("button", { name: "Bug triage" }));
