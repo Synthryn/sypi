@@ -75,7 +75,7 @@ describe("runtime adapter", () => {
     const { entities, activeSessionId } = client.get();
     expect(activeSessionId).toBe(SESSION);
     const session = entities.sessions[SESSION];
-    expect(session?.title).toBe("Fixture");
+    expect(session?.title).toBe("");
     expect(session?.messageIds).toEqual(["user-1", "assistant-1"]);
     expect(entities.messages["user-1"]?.role).toBe("user");
     expect(entities.blocks["user-1:text"]?.text).toBe("Explain how the fixture works.");

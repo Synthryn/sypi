@@ -57,6 +57,7 @@ const sessionOf = (
     : {}),
   sequence: row.admissionSequence,
   revision: row.metadata.revision,
+  ...(row.startedAt === null ? {} : { updatedAt: row.startedAt }),
 });
 
 /** The session catalogue over the peer; `undefined` when the peer has none. */

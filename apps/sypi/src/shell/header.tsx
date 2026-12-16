@@ -71,9 +71,11 @@ export function Header({
   const leftDrawn = useDrawn("sidebar.left");
   const headerItemsDrawn = useDrawn("header.items");
   const hasLeftSidebar = leftDrawn || client !== undefined;
-  // Where the Sessions sidebar cannot dock the header has no room for its full row: it folds into a menu.
-  const folded = narrow || columns < config.layout.leftSidebarMinColumns;
+  // Only truly narrow widths fold the row into a menu.
+  const folded = narrow;
   const showSessionsButton = hasLeftSidebar && !show.left && !folded;
+  // Without the docked sidebar the header is the mockup's compact row: no mark, no title.
+  const compact = columns < config.layout.leftSidebarMinColumns;
   const pageTitle = useActivePageTitle();
 
   const activeSessionTitle = useClientSlice(
@@ -131,13 +133,14 @@ export function Header({
           onPress={() => void actions.run(SIDEBAR_TOGGLE.left)}
         />
       )}
-      {config.header.showMark && (
+      {config.header.showMark && !compact && (
         <GemMark rows={Math.min(config.gem.rows, metrics.headerRows)} box={metrics.headerRows} />
       )}
       {config.header.showTitle && (
         <span className={`shrink-0 pr-2 ${titleClass} text-ink`}>{config.labels.title}</span>
       )}
       {showSessionTitle &&
+        !compact &&
         (pageTitle !== undefined ? (
           <span
             data-testid="header-page-title"
@@ -281,7 +284,7 @@ export function Header({
             data-testid="header-commands"
             onPress={() => void actions.run("palette.open")}
             className={({ defaultClassName, isHovered }) =>
-              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${size === "compact" ? "" : "border border-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-selected" : "bg-mist"
               }`
             }

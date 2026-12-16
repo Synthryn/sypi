@@ -81,14 +81,13 @@ describe("the header", () => {
     }
   });
 
-  it("folds Sessions, the model and Settings into one menu, where the sidebar cannot dock", async () => {
+  it("keeps the model and Settings on one row where the sidebar cannot dock", async () => {
     const t = await mountWith({}, { columns: 80, model: "private-fixture-model" });
     const wide = await mountWith({}, { columns: 160, model: "private-fixture-model" });
     try {
-      expect(t.view.frame()).not.toContain("private-fixture-model");
-      expect(t.view.queryByRole("button", { name: "More" })).not.toBeNull();
-      expect(t.view.queryByRole("button", { name: "Sessions" })).toBeNull();
-      expect(t.view.queryByRole("button", { name: "Settings" })).toBeNull();
+      expect(t.view.frame()).toContain("private-fixture-model");
+      expect(t.view.queryByRole("button", { name: "More" })).toBeNull();
+      expect(t.view.queryByRole("button", { name: "Settings" })).not.toBeNull();
       expect(wide.view.frame()).toContain("private-fixture-model");
       expect(wide.view.queryByRole("button", { name: "More" })).toBeNull();
     } finally {

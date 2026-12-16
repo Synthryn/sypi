@@ -303,8 +303,8 @@ export function lateFeatures(deps: {
     {
       id: "session-list-source",
       install: ({ app }) => {
-        const library = control.library;
-        setRecentLoader(app, library === undefined ? undefined : () => library.list());
+        // The catalogue connects after install, so it is read when the list loads.
+        setRecentLoader(app, async () => (await control.library?.list()) ?? []);
         return () => setRecentLoader(app, undefined);
       },
     },

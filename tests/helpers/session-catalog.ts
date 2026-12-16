@@ -18,6 +18,7 @@ export function sessionCatalogFixture(input: SessionCatalogIdentityFixture): Ses
       profileId: null,
       recovery: "pending",
       metadata: { title: null, pinned: false, archived: false, revision: "0" },
+      startedAt: null,
     })),
     sequenceCut: "1000000",
     revision: "0",

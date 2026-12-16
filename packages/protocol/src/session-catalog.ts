@@ -42,6 +42,8 @@ export interface SessionCatalogRow {
   readonly profileId: string | null;
   readonly recovery: SessionCatalogRecovery;
   readonly metadata: SessionMetadata;
+  /** Epoch ms the session was first recorded (or imported with); `null` for a legacy session. */
+  readonly startedAt: number | null;
 }
 export interface SessionCatalogPage {
   readonly schemaVersion: 1;
@@ -152,6 +154,7 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
       "profileId",
       "recovery",
       "metadata",
+      "startedAt",
     ]) ||
     !catalogRecord(value["identity"], ["runtimeId", "historyId", "sessionId"]) ||
     !catalogIdentifier(value["identity"]["runtimeId"]) ||
@@ -161,7 +164,9 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
     !catalogSequence(value["admissionSequence"]) ||
     value["admissionSequence"] === "0" ||
     (value["profileId"] !== null && !catalogIdentifier(value["profileId"])) ||
-    !catalogRecovery(value["recovery"])
+    !catalogRecovery(value["recovery"]) ||
+    (value["startedAt"] !== null &&
+      !(typeof value["startedAt"] === "number" && Number.isSafeInteger(value["startedAt"])))
   )
     throw new TypeError("invalid session catalogue row");
   return Object.freeze({
@@ -175,6 +180,7 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
     profileId: value["profileId"],
     recovery: value["recovery"],
     metadata: parseSessionMetadata(value["metadata"]),
+    startedAt: value["startedAt"],
   });
 }
 function compareText(left: string, right: string): number {

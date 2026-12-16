@@ -133,6 +133,8 @@ export function findExisting(
 }
 
 export interface ConversationImportInput {
+  /** When the pack was made (ISO); the imported session keeps it as its start time. */
+  readonly createdAt?: string;
   readonly identity: Pick<EventHistoryIdentity, "runtimeId" | "historyId">;
   /** The client the imported submissions belong to: the importer, never the pack's own. */
   readonly clientId: string;
@@ -278,6 +280,7 @@ export function importConversation(
     database,
     { runtimeId, historyId, sessionId: input.targetSessionId },
     input.targetProfileId,
+    input.createdAt,
   );
   return { forkOf, submissions: copied };
 }

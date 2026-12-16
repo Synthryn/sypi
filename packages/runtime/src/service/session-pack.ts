@@ -122,6 +122,7 @@ export async function unpackSession(
       targetSessionId: sessionId,
       targetProfileId: profileId,
       sourceSessionId: manifest.sourceSessionId,
+      createdAt: manifest.createdAt,
       submissions: pack.submissions,
     });
     await finishFork(deps, { profileId }, target, imported, manifest.title ?? undefined);

@@ -137,8 +137,8 @@ export function createRuntimeAdapter(
         out.push({ ...event, sessionId, seq: ++seq });
       };
 
-      const title = view.profile.label;
-      if (entities.sessions[sessionId]?.title !== title) emit({ type: "session.opened", title });
+      // The title is the session's own; the library supplies it, never the profile's label.
+      if (entities.sessions[sessionId] === undefined) emit({ type: "session.opened", title: "" });
 
       // The nearest already-known message after each row, in one backwards pass (linear in rows).
       const following = Array.from<string | undefined>({ length: view.transcript.length });

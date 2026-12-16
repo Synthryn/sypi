@@ -66,13 +66,13 @@ export function formatRelativeAge(at: number | undefined, now: number): string {
   return "Last week";
 }
 
-/** When this run last saw each session do something: the library keeps no timestamps to list. */
+/** When this run last saw each session do something; the library only knows when a session started. */
 const lastSeen = new Map<string, number>();
 
+/** Only destinations outside the terminal are listed (as in the mockup): the terminal always shows its own notices. */
 const CHANNEL_NAMES: Readonly<Record<string, string>> = {
-  terminal: "Terminal",
   native: "Desktop",
-  ntfy: "ntfy",
+  ntfy: "Webhook",
 };
 
 function isUserSessionId(id: string): boolean {
@@ -118,7 +118,10 @@ export function SessionSidebar({
             .filter((item) => !item.archived)
             .map((item) => ({
               id: item.id,
-              title: item.title === null || item.title.trim() === "" ? item.id : item.title,
+              title:
+                item.title === null || item.title.trim() === ""
+                  ? config.library.untitled
+                  : item.title,
               ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }),
             })),
         );
@@ -130,38 +133,35 @@ export function SessionSidebar({
     return () => {
       alive = false;
     };
-  }, [loadRecent]);
+  }, [loadRecent, activeId]);
 
-  // Build deduplicated list: active session first, then other live sessions, then lazy saved ones.
+  // One row per session: a live one takes its saved title and time from the library; newest first.
   const entries: SidebarSessionItem[] = [];
   const seen = new Set<string>();
+  const saved = new Map(recent.map((item) => [item.id, item]));
   const addSession = (item: SidebarSessionItem): void => {
     if (seen.has(item.id) || !isUserSessionId(item.id)) return;
     seen.add(item.id);
     entries.push(item);
   };
-
-  if (activeId !== undefined && isUserSessionId(activeId)) {
-    const activeEntity = liveSessions?.[activeId];
-    addSession({
-      id: activeId,
-      title:
-        activeEntity?.title !== undefined && activeEntity.title.trim() !== ""
-          ? activeEntity.title
-          : "New session",
-    });
+  const liveRows = Object.values(liveSessions ?? {});
+  if (activeId !== undefined && liveSessions?.[activeId] === undefined) {
+    liveRows.unshift({ id: activeId, title: "" } as (typeof liveRows)[number]);
   }
-  if (liveSessions !== undefined) {
-    for (const session of Object.values(liveSessions)) {
-      addSession({
-        id: session.id,
-        title: session.title.trim() !== "" ? session.title : "New session",
-      });
-    }
+  for (const session of liveRows) {
+    const known = saved.get(session.id);
+    const seenAt = lastSeen.get(session.id);
+    const at = Math.max(known?.updatedAt ?? 0, seenAt ?? 0) || undefined;
+    addSession({
+      id: session.id,
+      title: session.title.trim() !== "" ? session.title : (known?.title ?? "New session"),
+      ...(at === undefined ? {} : { updatedAt: at }),
+    });
   }
   for (const item of recent) {
     addSession(item);
   }
+  entries.sort((x, y) => (y.updatedAt ?? 0) - (x.updatedAt ?? 0));
   if (entries.length === 0) {
     entries.push({ id: "current", title: "New session" });
   }
@@ -242,12 +242,12 @@ export function SessionSidebar({
       <div {...more.track} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(1)}`}>
         {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
-          const age = formatRelativeAge(entry.updatedAt ?? lastSeen.get(entry.id), referenceNow);
+          const age = formatRelativeAge(entry.updatedAt, referenceNow);
           const showMenu = actionsFor === entry.id;
           return (
             <div key={entry.id} className="flex flex-col">
               <div
-                className={`flex flex-row items-center min-w-0 rounded-control ${isSelected ? "bg-selected" : ""}`}
+                className={`flex flex-row items-center min-w-0 min-h-[2rem] rounded-control ${isSelected ? "bg-selected" : ""}`}
               >
                 <div className="flex-1 min-w-0">
                   <ListItem
@@ -320,15 +320,20 @@ export function SessionSidebar({
           testId="sidebar-notifications"
           badge={notifications.enabled ? undefined : "off"}
         >
-          {Object.entries(notifications.channels).map(([channel, on]) => (
-            <div key={channel} className={`flex flex-row items-center min-w-0 ${px(2)} ${gap(1)}`}>
-              <span className={on ? "text-success" : "text-subtle"}>
-                {config.appearance.ascii ? "*" : "\u25cf"}
-              </span>
-              <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel] ?? channel}</span>
-              <Muted size="xs">{on ? "on" : "off"}</Muted>
-            </div>
-          ))}
+          {Object.entries(notifications.channels)
+            .filter(([channel]) => channel in CHANNEL_NAMES)
+            .map(([channel, on]) => (
+              <div
+                key={channel}
+                className={`flex flex-row items-center min-w-0 ${px(2)} ${gap(1)}`}
+              >
+                <span className={on ? "text-success" : "text-subtle"}>
+                  {config.appearance.ascii ? "*" : "\u25cf"}
+                </span>
+                <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel]}</span>
+                <Muted size="xs">{on ? "on" : "off"}</Muted>
+              </div>
+            ))}
         </Disclosure>
       </div>
 

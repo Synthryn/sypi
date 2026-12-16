@@ -17,10 +17,16 @@ function checkpointsOf(state: ClientState, sessionId: string | undefined): strin
   const found: SidebarCheckpoint[] = [];
   let turn = 0;
   let title = "";
+  let files = 0;
+  const close = (): void => {
+    if (files > 0) found.unshift({ turn: Math.max(1, turn), title, files });
+    files = 0;
+  };
   for (const id of selectMessageIds(state, sessionId)) {
     const message = selectMessage(state, id);
     if (message === undefined) continue;
     if (message.role === "user") {
+      close();
       turn += 1;
       const first = message.blockIds[0];
       title =
@@ -28,10 +34,10 @@ function checkpointsOf(state: ClientState, sessionId: string | undefined): strin
           .split("\n")[0]
           ?.trim() ?? "";
     } else if (message.role === "assistant") {
-      const files = filesChangedBy(state, message);
-      if (files > 0) found.unshift({ turn: Math.max(1, turn), title, files });
+      files += filesChangedBy(state, message);
     }
   }
+  close();
   return JSON.stringify(found);
 }
 

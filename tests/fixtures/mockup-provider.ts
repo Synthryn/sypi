@@ -251,6 +251,7 @@ export async function seedMockupSessions(
     credentialPath: runtime.credentialPaths.user,
   });
   const directory = mkdtempSync(join(tmpdir(), "sypi-mockup-"));
+  const ages = mockupAges(now);
   try {
     const peer = createRemoteProfilePeer(connection);
     await peer.openWorkspace();
@@ -266,7 +267,7 @@ export async function seedMockupSessions(
         secretFiles: [],
         includeFiles: false,
         maxBytes: 1_000_000,
-        now,
+        now: new Date(now.getTime() - (ages[session.title] ?? 0)),
       });
       const path = join(directory, `${index}.pack`);
       writeFileSync(path, bytes);

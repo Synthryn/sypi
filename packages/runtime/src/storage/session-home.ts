@@ -27,19 +27,14 @@ export function recordSessionHome(
   database: DatabaseSync,
   identity: EventHistoryIdentity,
   homeProfileId: string,
+  createdAt: string = new Date().toISOString(),
 ): void {
   database
     .prepare(
       `INSERT OR IGNORE INTO session_home_v2 (runtime_id, history_id, session_id, home_profile_id,
          created_at, state_json, state_revision) VALUES (?, ?, ?, ?, ?, '{"version":1}', '0')`,
     )
-    .run(
-      identity.runtimeId,
-      identity.historyId,
-      identity.sessionId,
-      homeProfileId,
-      new Date().toISOString(),
-    );
+    .run(identity.runtimeId, identity.historyId, identity.sessionId, homeProfileId, createdAt);
 }
 
 /** The recorded home profile; a session with no row is a legacy one, resolved by the caller. */
