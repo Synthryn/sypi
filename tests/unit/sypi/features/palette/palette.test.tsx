@@ -304,7 +304,7 @@ describe("scoped search", () => {
 
 describe("palette icon column", () => {
   it("starts every row's title in the same column whatever its icon", async () => {
-    const m = await mountFeature(paletteFeature, ["palette"]);
+    const m = await mountFeature(paletteFeature, ["palette"], { rows: 60 });
     unmount = () => m.view.unmount();
     m.actions.register({ id: "status.open", title: "Zstatus", run: () => {} });
     m.actions.register({ id: "session.compact", title: "Zcompact", run: () => {} });
