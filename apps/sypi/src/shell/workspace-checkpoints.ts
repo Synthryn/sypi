@@ -1,5 +1,6 @@
 import { cardKind, filePathOf, parseCall } from "../features/tool-cards/model.ts";
 import type { RuntimeControl } from "../runtime/control.ts";
+import type { SavedTurn } from "../runtime/turns-control.ts";
 
 export interface SidebarCheckpoint {
   readonly session: string;
