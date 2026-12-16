@@ -36,20 +36,17 @@ export async function savedCheckpoints(
     newest.map(async (session): Promise<SidebarCheckpoint[]> => {
       try {
         const turns = await recorded.turns(session.id);
-        // A prompt stopped before any reply is not a turn: the next prompt takes its number.
-        let number = 0;
-        let answered = true;
-        const items = turns.map((turn) => {
-          number += answered ? 1 : 0;
-          answered = turn.answered;
-          return {
+        // Checkpoints are numbered in order: a stopped or text-only prompt earns none.
+        const items = turns
+          .map((turn) => ({
             session: session.id,
-            turn: number,
+            turn: 0,
             title: turn.prompt.split("\n")[0]?.trim() ?? "",
             files: filesOf(turn),
-          };
-        });
-        return items.filter((item) => item.files > 0).toReversed();
+          }))
+          .filter((item) => item.files > 0)
+          .map((item, at) => ({ ...item, turn: at + 1 }));
+        return items.toReversed();
       } catch {
         return [];
       }

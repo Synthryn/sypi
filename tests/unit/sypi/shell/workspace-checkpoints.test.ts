@@ -37,7 +37,7 @@ function library(turns: Record<string, readonly SavedTurn[]>, sessions: LibraryS
 }
 
 describe("savedCheckpoints", () => {
-  it("lists a stored session's file-changing turns newest first, skipping stopped prompts", async () => {
+  it("lists a stored session's file-changing turns newest first, numbered among those turns", async () => {
     const items = await savedCheckpoints(
       library(
         {
@@ -52,8 +52,8 @@ describe("savedCheckpoints", () => {
       ),
     );
     expect(items).toEqual([
-      { session: "a", turn: 3, title: "fix it", files: 1 },
-      { session: "a", turn: 2, title: "rename it", files: 2 },
+      { session: "a", turn: 2, title: "fix it", files: 1 },
+      { session: "a", turn: 1, title: "rename it", files: 2 },
     ]);
   });
 
