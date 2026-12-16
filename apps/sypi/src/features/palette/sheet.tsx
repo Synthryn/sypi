@@ -345,7 +345,7 @@ export function PaletteSheet({
                 group.results.map(row)
               ) : (
                 <ListBoxSection key={group.title} id={group.title}>
-                  <Header className={`px-2 pt-row-1 ${theme.typography.footnote}`}>
+                  <Header className={`px-2 ${spotlight === undefined ? "pt-row-1" : ""} ${theme.typography.footnote}`}>
                     {group.title}
                   </Header>
                   {group.results.map(row)}
@@ -386,10 +386,16 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <div className="-mx-col-2 px-col-1 border-t border-hair">
-            <span className={`block truncate ${theme.typography.footnote}`}>
-              {fill(hints, { scopes: scopeWordsList.join(" ") })}
-            </span>
+          <div
+            className={`-mb-row-1 -mx-col-2 flex flex-row flex-wrap items-center gap-x-col-1 px-col-2 min-h-[2rem] border-t border-hair ${theme.typography.footnote}`}
+          >
+            {hints.split(/(\{scopes\})/u).flatMap((part, index) =>
+              part === "{scopes}"
+                ? scopeWordsList.map((word) => <span key={word}>{word}</span>)
+                : part.trim() === ""
+                  ? []
+                  : [<span key={`t${index}`}>{part.trim()}</span>],
+            )}
           </div>
         )}
         {footer}
