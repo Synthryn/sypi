@@ -100,9 +100,9 @@ describe("the live fixture through the whole shell", () => {
     const frame = t.view.frame();
     expect(columnOf(frame, "Todos 0/3")).toBeGreaterThan(80);
     expect(frame).toContain("\u25ba Read src/app.ts");
-    expect(frame).toContain("\u25b8 \u00b6 read");
+    expect(frame).toContain("\u25b8 \u2261 read");
     expect(frame).not.toContain("Jump to live");
-    expect(lineOf(frame, "Permission needed")).toBeGreaterThan(lineOf(frame, "\u25b8 \u00b6 read"));
+    expect(lineOf(frame, "Permission needed")).toBeGreaterThan(lineOf(frame, "\u25b8 \u2261 read"));
   });
 
   it("todosInSidebar=false puts the stack above the composer instead", async () => {
@@ -121,7 +121,7 @@ describe("the live fixture through the whole shell", () => {
     expect(frame.split("\n").find((line) => line.includes("Todos 0/3"))).toContain("Read src/app");
     expect(frame).toContain("Permission needed");
     expect(frame).not.toContain("Jump to live");
-    expect(frame).toContain("\u25b8 \u00b6 read");
+    expect(frame).toContain("\u25b8 \u2261 read");
   });
 
   it("todoSummaryBelowColumns decides where the summary gives way to the full stack", async () => {
