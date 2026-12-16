@@ -13,12 +13,7 @@ export function useBarRule(): { readonly frame: string; readonly rule: ReactElem
   if (graphics) {
     return {
       frame: "relative",
-      rule: (
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 border-b border-hair"
-        />
-      ),
+      rule: <div aria-hidden="true" className="absolute inset-x-0 bottom-0 border-b border-hair" />,
     };
   }
   return { frame: cells ? "" : "border-b border-hair", rule: null };

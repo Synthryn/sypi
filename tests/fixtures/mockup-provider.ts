@@ -1,13 +1,6 @@
 import { createHash } from "node:crypto";
 import { lineHash } from "../../packages/runtime/src/tools/edit-formats/hashline.ts";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setCommandEnvironmentPass } from "../../packages/runtime/src/sessions/command-policy.ts";
@@ -348,9 +341,7 @@ const job = (id: string, name: string, why: string): Step => ({
   cost: 0,
 });
 const jobSteps = (): Step[] => [
-  ...Array.from({ length: FINISHED_JOBS }, (_, index) =>
-    job(`call_lint_${index}`, "lint", "Lint"),
-  ),
+  ...Array.from({ length: FINISHED_JOBS }, (_, index) => job(`call_lint_${index}`, "lint", "Lint")),
   job("call_build", "build", "Build"),
   job("call_watch", "watch", "Watch"),
 ];
@@ -436,11 +427,7 @@ function refactorTurns(): readonly Turn[] {
     },
     {
       prompt: "rename getToken to loadToken",
-      steps: [
-        ...jobSteps(),
-        rename,
-        final("Renamed the eight accessors.", 0.07),
-      ],
+      steps: [...jobSteps(), rename, final("Renamed the eight accessors.", 0.07)],
     },
     {
       prompt: "add a retry helper",
