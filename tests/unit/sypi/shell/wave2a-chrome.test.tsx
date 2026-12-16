@@ -131,6 +131,19 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(t.client.get().activeSessionId).toBe("s2");
   });
 
+  it("left SessionSidebar keeps the Checkpoints group, with a count of 0 and an empty line, before any turn changed files", async () => {
+    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 });
+    mounted = t;
+    t.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Quiet" });
+    t.client.flush();
+    t.client.switchSession("s1");
+    await t.settle();
+    const frame = t.view.frame();
+    expect(frame).toContain("Checkpoints");
+    expect(frame).toContain("None yet");
+    expect(frame.indexOf("Checkpoints")).toBeLessThan(frame.indexOf("Notifications"));
+  });
+
   it("left SessionSidebar lists the turns that changed files as Checkpoints, newest first", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 });
     mounted = t;

@@ -35,16 +35,15 @@ function checkpointsOf(state: ClientState, sessionId: string | undefined): strin
   return JSON.stringify(found);
 }
 
-/** The sidebar's Checkpoints group: one row per turn that changed files, newest first. */
+/** The sidebar's Checkpoints group: one row per turn that changed files, newest first; a line says so while there are none. */
 export function CheckpointsGroup({
   client,
 }: {
   readonly client: ClientStore | undefined;
-}): ReactElement | null {
+}): ReactElement {
   const checkpoints = JSON.parse(
     useClientSlice(client, (state) => checkpointsOf(state, state.activeSessionId), "[]"),
   ) as readonly SidebarCheckpoint[];
-  if (checkpoints.length === 0) return null;
   return (
     <Disclosure
       title="Checkpoints"
@@ -52,6 +51,11 @@ export function CheckpointsGroup({
       testId="sidebar-checkpoints"
       badge={<Muted size="xs">{String(checkpoints.length)}</Muted>}
     >
+      {checkpoints.length === 0 && (
+        <div data-testid="sidebar-checkpoints-empty" className="px-2">
+          <Muted size="xs">None yet</Muted>
+        </div>
+      )}
       {checkpoints.map((item) => (
         <ListItem
           key={item.turn}

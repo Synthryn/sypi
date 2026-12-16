@@ -8,6 +8,7 @@ import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Header } from "./header.tsx";
+import { LandingHints } from "./landing-hints.tsx";
 import { HeaderRegion } from "./header-region.tsx";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { panesBeside } from "./responsive.ts";
@@ -277,6 +278,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 className="flex flex-col shrink min-h-0 overflow-hidden"
                 style={{ height: `${crowded ? 0 : staged.belowRows}rem` }}
               >
+                {!crowded && <LandingHints actions={actions} />}
                 {stage?.below === true && !crowded && (
                   <Slot id="hero.below" props={{ opacity: staged.artOpacity }} />
                 )}
