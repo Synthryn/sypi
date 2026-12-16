@@ -22,6 +22,7 @@ import { typeAhead } from "../../ui/type-ahead.ts";
 import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
 import { chipRows, FilterChips, type FilterChipItem } from "./filter-chips.tsx";
 import { rank, splitScopeQuery, toggleScopeQuery } from "./scopes.ts";
+import { PaletteHints } from "./hints.tsx";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
@@ -345,7 +346,9 @@ export function PaletteSheet({
                 group.results.map(row)
               ) : (
                 <ListBoxSection key={group.title} id={group.title}>
-                  <Header className={`px-2 ${spotlight === undefined ? "pt-row-1" : ""} ${theme.typography.footnote}`}>
+                  <Header
+                    className={`px-2 ${spotlight === undefined ? "pt-row-1" : ""} ${theme.typography.footnote}`}
+                  >
                     {group.title}
                   </Header>
                   {group.results.map(row)}
@@ -386,17 +389,7 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <div
-            className={`-mb-row-1 -mx-col-2 flex flex-row flex-wrap items-center gap-x-col-1 px-col-2 min-h-[2rem] border-t border-hair ${theme.typography.footnote}`}
-          >
-            {hints.split(/(\{scopes\})/u).flatMap((part, index) =>
-              part === "{scopes}"
-                ? scopeWordsList.map((word) => <span key={word}>{word}</span>)
-                : part.trim() === ""
-                  ? []
-                  : [<span key={`t${index}`}>{part.trim()}</span>],
-            )}
-          </div>
+          <PaletteHints hints={hints} scopes={scopeWordsList} />
         )}
         {footer}
       </div>

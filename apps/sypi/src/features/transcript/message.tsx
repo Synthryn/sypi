@@ -10,7 +10,7 @@ import { useRevealedText } from "./reveal.ts";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { joinBlocks } from "./failure.ts";
 import { FailedCard } from "./failed-card.tsx";
-import { GemMark } from "../../shell/gem-mark.tsx";
+import { ReplyAvatar } from "./reply-avatar.tsx";
 import { Shimmer } from "./shimmer.tsx";
 import type { Group } from "./groups.ts";
 import { TurnHeader } from "./turn-header.tsx";
@@ -163,18 +163,7 @@ function Frame({
   const replyHead =
     !user && !continued && (glyph !== "" || note !== false) ? (
       <div className={`flex flex-row items-center min-w-0 ${gap}`}>
-        {glyph !== "" &&
-          (config.chat.avatar === "gem" ? (
-            <div className={`shrink-0${dim ? " invisible" : ""}`}>
-              <GemMark rows={1} />
-            </div>
-          ) : (
-            <span
-              className={`shrink-0 ${theme.typography.chrome} ${dim ? "text-subtle" : "text-accent"}`}
-            >
-              {glyph}
-            </span>
-          ))}
+        {glyph !== "" && <ReplyAvatar glyph={glyph} dim={dim} />}
         {note}
       </div>
     ) : null;

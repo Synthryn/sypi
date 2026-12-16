@@ -1,13 +1,6 @@
 import { createHash } from "node:crypto";
 import { lineHash } from "../../packages/runtime/src/tools/edit-formats/hashline.ts";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
@@ -15,10 +8,7 @@ import {
   createRemoteProfilePeer,
   type RemoteProfilePeer,
 } from "../../packages/client/src/remote-profile-peer.ts";
-import {
-  encodeRpcRequest,
-  parseRpcEnvelope,
-} from "../../packages/protocol/src/rpc-envelope.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import { Redactor } from "../../packages/runtime/src/redaction/redactor.ts";
 import { buildPack } from "../../packages/runtime/src/sessions/pack.ts";
 import type {
@@ -31,9 +21,11 @@ const MODEL = "claude-sonnet-5";
 const REFACTOR = "Refactor auth middleware";
 
 /** One scripted model answer: optional text, at most one tool call, and what the router bills for it. */
-interface Step {
+export interface Step {
   readonly text?: string;
   readonly call?: {
+    /** Unique within the run; defaults to the scripted turn's position. */
+    readonly id?: string;
     readonly name: string;
     readonly args: Record<string, unknown>;
   };
@@ -44,7 +36,7 @@ const steps: Step[] = [];
 const sse = (data: unknown): string => `data: ${JSON.stringify(data)}\n\n`;
 
 /** The answer in OpenRouter's chat-completions shape: the only one that carries `usage.cost`. */
-function answer(step: Step, stream: boolean): Response {
+export function answer(step: Step, stream: boolean): Response {
   const usage = {
     prompt_tokens: 700,
     completion_tokens: 140,
@@ -62,7 +54,7 @@ function answer(step: Step, stream: boolean): Response {
   const calls = step.call && [
     {
       index: 0,
-      id: `call_${steps.length}`,
+      id: step.call.id ?? `call_${steps.length}`,
       type: "function",
       function: {
         name: step.call.name,
@@ -111,9 +103,7 @@ function answer(step: Step, stream: boolean): Response {
       },
       null,
     ) +
-    (step.text === undefined
-      ? ""
-      : chunk({ role: "assistant", content: step.text }, null)) +
+    (step.text === undefined ? "" : chunk({ role: "assistant", content: step.text }, null)) +
     chunk({ role: "assistant", content: "" }, finish) +
     sse({ ...base, object: "chat.completion.chunk", choices: [], usage }) +
     "data: [DONE]\n\n";
@@ -129,26 +119,16 @@ function answer(step: Step, stream: boolean): Response {
  */
 export function createMockupProviderFixture(): PrivateRuntimeProvider {
   const fetcher: typeof fetch = async (input, init) => {
-    if (
-      new Headers(init?.headers).get("authorization") !==
-      "Bearer fixture-only-key"
-    )
+    if (new Headers(init?.headers).get("authorization") !== "Bearer fixture-only-key")
       throw new Error("fixture request did not use its selected credential");
-    if (
-      !String(input instanceof Request ? input.url : input).endsWith(
-        "/chat/completions",
-      )
-    )
+    if (!String(input instanceof Request ? input.url : input).endsWith("/chat/completions"))
       return Response.json({ data: [] });
     const body = JSON.parse(String(init?.body)) as {
       stream?: boolean;
       tools?: { function: { name: string } }[];
       messages?: { role: string; content?: unknown }[];
     };
-    return answer(
-      steps.shift() ?? { text: "Done.", cost: 0 },
-      body.stream === true,
-    );
+    return answer(steps.shift() ?? { text: "Done.", cost: 0 }, body.stream === true);
   };
   return {
     label: "Deterministic private fixture · no network",
@@ -194,10 +174,9 @@ const said = (text: string): PackedRecord => ({
   opaqueJson: null,
 });
 
-const single = (
-  prompt: string,
-  answer: string,
-): readonly PackedSubmission[] => [{ records: [user(prompt), said(answer)] }];
+const single = (prompt: string, answer: string): readonly PackedSubmission[] => [
+  { records: [user(prompt), said(answer)] },
+];
 
 /** Oldest first, so the newest import is the one the sidebar lists first; the refactor session is run after them. */
 export const MOCKUP_SESSIONS: readonly {
@@ -241,8 +220,7 @@ const DAY = 24 * HOUR;
 
 /** How long before `now` each session last moved, as the mockup's sidebar ages read: 2h, Yesterday, Tue, Mon, Last week. */
 export function mockupAges(now: Date): Readonly<Record<string, number>> {
-  const since = (weekday: number): number =>
-    ((now.getDay() - weekday + 7) % 7 || 7) * DAY;
+  const since = (weekday: number): number => ((now.getDay() - weekday + 7) % 7 || 7) * DAY;
   // Never closer than the row above it, so the ages stay in the mockup's order whatever today is.
   const tuesday = Math.max(since(2), 2 * DAY);
   return {
@@ -263,10 +241,7 @@ export function mockupAges(now: Date): Readonly<Record<string, number>> {
  */
 export function seedMockupHome(
   home: string,
-  sessions: ReadonlyMap<
-    string,
-    { readonly id: string; readonly messages: number }
-  >,
+  sessions: ReadonlyMap<string, { readonly id: string; readonly messages: number }>,
   workspace: string,
   now: Date,
 ): void {
@@ -296,15 +271,11 @@ function hashlinePayload(before: string, after: string): string {
   const old = before.split("\n").slice(0, -1);
   const next = after.split("\n").slice(0, -1);
   let keep = 0;
-  while (keep < old.length && keep < next.length && old[keep] === next[keep])
-    keep++;
+  while (keep < old.length && keep < next.length && old[keep] === next[keep]) keep++;
   const body = next.slice(keep).map((line) => `+${line}`);
   if (keep === old.length) return ["append", ...body].join("\n");
-  const anchor = (index: number): string =>
-    `${index + 1}#${lineHash(old[index] ?? "")}`;
-  return [`replace ${anchor(keep)}..${anchor(old.length - 1)}`, ...body].join(
-    "\n",
-  );
+  const anchor = (index: number): string => `${index + 1}#${lineHash(old[index] ?? "")}`;
+  return [`replace ${anchor(keep)}..${anchor(old.length - 1)}`, ...body].join("\n");
 }
 const edit = (
   path: string,
@@ -326,8 +297,7 @@ const edit = (
 });
 const final = (text: string, cost = COST): Step => ({ text, cost });
 
-const REFRESH_BEFORE =
-  "  const exp = claims.exp * 1000\n  if (exp < Date.now() / 1000) {\n";
+const REFRESH_BEFORE = "  const exp = claims.exp * 1000\n  if (exp < Date.now() / 1000) {\n";
 const REFRESH_AFTER = [
   "  const exp = claims.exp * 1000",
   "  if (exp <= Date.now()) {",
@@ -337,9 +307,7 @@ const REFRESH_AFTER = [
 ].join("\n");
 const TEST_BEFORE = 'it("accepts a live token", () => {})\n';
 const TEST_AFTER = `${TEST_BEFORE}it("rejects an expired token", () => {})\n`;
-const RENAMED = ["token", "session", "refresh"].map(
-  (name) => `src/auth/${name}.ts`,
-);
+const RENAMED = ["token", "session", "refresh"].map((name) => `src/auth/${name}.ts`);
 const RENAMED_API = ["routes", "client"].map((name) => `src/api/${name}.ts`);
 const NET = ["src/net/retry.ts", "src/net/retry.test.ts", "src/net/index.ts"];
 
@@ -438,10 +406,7 @@ function terminal(connection: {
   return new Promise((resolve) => {
     const off = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
-      if (
-        envelope.kind !== "notification" ||
-        envelope.method !== "runtime.session.terminal"
-      )
+      if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal")
         return;
       off();
       resolve(envelope.params);
@@ -465,12 +430,9 @@ async function runRefactor(
   const turns = refactorTurns();
   // The turns edit real files; the workspace is put back as it was once they have run.
   const before = new Map<string, string | null>();
-  for (const file of turns.flatMap((turn) =>
-    turn.steps.flatMap((step) => step.file ?? []),
-  )) {
+  for (const file of turns.flatMap((turn) => turn.steps.flatMap((step) => step.file ?? []))) {
     const path = join(workspace, file.path);
-    if (!before.has(path))
-      before.set(path, existsSync(path) ? readFileSync(path, "utf8") : null);
+    if (!before.has(path)) before.set(path, existsSync(path) ? readFileSync(path, "utf8") : null);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, file.content);
   }
@@ -550,10 +512,7 @@ export async function seedMockupSessions(
   } = {},
 ): Promise<void> {
   const now = options.now ?? new Date();
-  const seeded = new Map<
-    string,
-    { readonly id: string; readonly messages: number }
-  >();
+  const seeded = new Map<string, { readonly id: string; readonly messages: number }>();
   const connection = await connectPrivateLocalService({
     socketPath: runtime.socketPath,
     credentialPath: runtime.credentialPaths.user,
@@ -587,16 +546,10 @@ export async function seedMockupSessions(
       if (result.imported !== undefined)
         seeded.set(session.title, {
           id: result.imported.sessionId,
-          messages: session.turns.reduce(
-            (sum, turn) => sum + turn.records.length,
-            0,
-          ),
+          messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
         });
     }
-    seeded.set(
-      REFACTOR,
-      await runRefactor(runtime, peer, options.workspace ?? directory),
-    );
+    seeded.set(REFACTOR, await runRefactor(runtime, peer, options.workspace ?? directory));
   } finally {
     await connection.close();
     rmSync(directory, { recursive: true, force: true });

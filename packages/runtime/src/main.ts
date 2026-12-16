@@ -558,7 +558,7 @@ async function main(): Promise<void> {
             });
             await mockupState.seed(runtime);
           },
-          reopen: mockupState.reopen,
+          reopen: (runtime) => mockupState.reopen(runtime),
         }
       : {}),
     ...(jobs === undefined ? {} : { jobs }),

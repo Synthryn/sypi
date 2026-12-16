@@ -5,7 +5,7 @@ import { createRemoteProfilePeer } from "../../packages/client/src/remote-profil
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import { call, message, responseParts } from "./private-provider.ts";
+import { answer, type Step } from "./mockup-provider.ts";
 
 type Runtime = {
   readonly socketPath: string;
@@ -28,6 +28,19 @@ const background = (script: string, why: string): string =>
     intent: null,
   });
 const BUILD = "setInterval(() => {}, 1000)";
+/** One tool call per answer (the chat-completions script's shape): build, then watcher, then a closing line. */
+const jobSteps: readonly Step[] = [
+  {
+    text: "Starting the build and a watcher in the background. ",
+    call: { id: "call_build", name: "command", args: JSON.parse(background(BUILD, "Build")) },
+    cost: 0,
+  },
+  {
+    call: { id: "call_watch", name: "command", args: JSON.parse(background(BUILD, "Watch")) },
+    cost: 0,
+  },
+  { text: "Both are running in the background.", cost: 0 },
+];
 
 async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -47,6 +60,7 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 export function createMockupState() {
   let holding = false;
   let scripting = false;
+  let scripted = 0;
   let heldStart!: () => void;
   const held = new Promise<void>((resolve) => (heldStart = resolve));
 
@@ -62,18 +76,9 @@ export function createMockupState() {
         );
       }
       if (!scripting) return provider.fetcher(input, init);
-      const id = `mockup-jobs-${Date.now()}`;
-      const started = typeof init?.body === "string" && init.body.includes("function_call_output");
-      const parts = started
-        ? [message(`${id}-done`, "Both are running in the background.")]
-        : [
-            message(`${id}-lead`, "Starting the build and a watcher in the background. "),
-            call(`${id}-build`, `${id}-build-call`, "command", background(BUILD, "Build")),
-            call(`${id}-watch`, `${id}-watch-call`, "command", background(BUILD, "Watch")),
-          ];
-      return new Response(responseParts(id, parts).join(""), {
-        headers: { "content-type": "text/event-stream; charset=utf-8" },
-      });
+      const stream = typeof init?.body === "string" && init.body.includes('"stream":true');
+      const step = jobSteps[Math.min(scripted++, jobSteps.length - 1)];
+      return answer(step ?? { cost: 0 }, stream);
     },
   });
 
