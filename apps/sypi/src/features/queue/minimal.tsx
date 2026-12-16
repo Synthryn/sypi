@@ -3,6 +3,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import {
   buttonLabel,
   rowLine,
+  stateLabel,
   titleLine,
   type QueueControl,
   type SessionQueueView,
@@ -46,12 +47,17 @@ export function MinimalQueue({
         view.rows.map((row, index) => {
           const label = (template: string) => buttonLabel(template, index, view.rows.length);
           return (
-            <div key={row.id} className="flex flex-row gap-2">
-              <span
-                className={`flex-1 min-w-0 truncate ${view.paused && row.state === "queued" ? ROW_TONE.suspended : ROW_TONE[row.state]}`}
-              >
-                {rowLine(settings, row, index, view.paused)}
-              </span>
+            <div key={row.id} className="flex flex-row gap-col-2">
+              <div className="flex flex-row min-w-0">
+                <span
+                  className={`shrink-0 whitespace-pre ${view.paused && row.state === "queued" ? ROW_TONE.suspended : ROW_TONE[row.state]}`}
+                >
+                  {`${index + 1} ${stateLabel(settings, row, view.paused)} `}
+                </span>
+                <span className="min-w-0 truncate whitespace-pre text-ink">
+                  {rowLine(settings, row, index, view.paused)}
+                </span>
+              </div>
               {row.state === "suspended" &&
                 act(label(settings.resumeLabel), () => void control.resume(row.id))}
               {row.state === "queued" &&
