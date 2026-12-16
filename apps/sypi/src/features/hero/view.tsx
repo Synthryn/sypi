@@ -150,7 +150,7 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
   };
   const frame = (child: ReactElement | null): ReactElement => (
     <div
-      className="flex flex-col flex-1 w-full items-center justify-center pointer-events-none"
+      className="flex flex-col flex-1 w-full items-center justify-end pointer-events-none"
       onLayoutChange={measure}
     >
       {child}

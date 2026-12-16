@@ -10,7 +10,6 @@ import {
   Disclosure,
   Icon,
   IconButton,
-  IconSlot,
   Kbd,
   ListHeading,
   ListItem,
@@ -21,6 +20,7 @@ import {
   gap,
   px,
   py,
+  useCellCorners,
   useMoreBelow,
   useShortcut,
 } from "../ui/index.ts";
@@ -67,6 +67,8 @@ export function formatRelativeAge(at: number | undefined, now: number): string {
 
 /** When this run last saw each session do something; the library only knows when a session started. */
 const lastSeen = new Map<string, number>();
+/** When this run first listed each session: the list keeps its order while you switch between rows. */
+const firstSeen = new Map<string, number>();
 
 /** Only destinations outside the terminal are listed (as in the mockup): the terminal always shows its own notices. */
 const CHANNEL_NAMES: Readonly<Record<string, string>> = {
@@ -102,6 +104,7 @@ export function SessionSidebar({
   const loadRecent = explicitLoad ?? getRecentLoader(app);
   const [recent, setRecent] = useState<readonly SidebarSessionItem[]>([]);
   const more = useMoreBelow();
+  const cells = useCellCorners();
 
   // Populate persisted recent sessions lazily without blocking first paint or polling at idle.
   useEffect(() => {
@@ -137,9 +140,12 @@ export function SessionSidebar({
   const entries: SidebarSessionItem[] = [];
   const seen = new Set<string>();
   const saved = new Map(recent.map((item) => [item.id, item]));
+  const order = new Map<string, number>();
   const addSession = (item: SidebarSessionItem): void => {
     if (seen.has(item.id) || !isUserSessionId(item.id)) return;
     seen.add(item.id);
+    if (!firstSeen.has(item.id)) firstSeen.set(item.id, Date.now());
+    order.set(item.id, saved.get(item.id)?.updatedAt ?? firstSeen.get(item.id) ?? 0);
     entries.push(item);
   };
   const liveRows = Object.values(liveSessions ?? {});
@@ -159,7 +165,7 @@ export function SessionSidebar({
   for (const item of recent) {
     addSession(item);
   }
-  entries.sort((x, y) => (y.updatedAt ?? 0) - (x.updatedAt ?? 0));
+  entries.sort((x, y) => (order.get(y.id) ?? 0) - (order.get(x.id) ?? 0));
   if (entries.length === 0) {
     entries.push({ id: "current", title: "New session" });
   }
@@ -207,7 +213,7 @@ export function SessionSidebar({
           data-testid="sidebar-new-session"
           onPress={handleNewSession}
           className={({ defaultClassName, isHovered }) =>
-            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full rounded-button border border-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full rounded-button ${cells ? "border border-hair" : "ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
               isHovered ? "bg-mist" : ""
             }`
           }
@@ -284,10 +290,10 @@ export function SessionSidebar({
         data-testid="sidebar-workspace-footer"
         className={`flex flex-row items-center shrink-0 border-t border-hair ${px(2)} ${py(1)} ${gap(1)}`}
       >
-        <IconSlot>
-          <Icon name="workspace" className="text-subtle" />
-        </IconSlot>
-        <div className="flex flex-col flex-1 min-w-0">
+        <div className="flex flex-row justify-center self-start shrink-0 min-w-[2ch] text-subtle">
+          <Icon name="workspace" />
+        </div>
+        <div className="flex flex-col flex-1 min-w-0 justify-center">
           <Text truncate weight="medium">
             {ws.name}
           </Text>
@@ -297,18 +303,20 @@ export function SessionSidebar({
             </Muted>
           )}
         </div>
-        <IconButton
-          icon="sliders"
-          variant="quiet"
-          size="compact"
-          tabStop={false}
-          label="Workspace settings"
-          testId="sidebar-workspace-settings"
-          onPress={() => {
-            void actions.run("settings.open");
-            onClose?.();
-          }}
-        />
+        <div className="flex flex-row shrink-0 self-start">
+          <IconButton
+            icon="sliders"
+            variant="quiet"
+            size="compact"
+            tabStop={false}
+            label="Workspace settings"
+            testId="sidebar-workspace-settings"
+            onPress={() => {
+              void actions.run("settings.open");
+              onClose?.();
+            }}
+          />
+        </div>
       </div>
     </div>
   );

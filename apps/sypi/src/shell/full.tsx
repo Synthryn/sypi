@@ -17,6 +17,8 @@ import { useShellClient } from "./shell-client.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { placement } from "../features/statusline/placement.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
+import { useCellCorners } from "../ui/rounded.tsx";
+import { py } from "../ui/space.ts";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
 import { shellKeys } from "./shell-keys.ts";
@@ -140,12 +142,17 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const panelFocused = useStore(app, (state) => state.panelFocused === true);
   const panelHome = useStore(app, (state) => state.panelHome === true);
   const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
+  // A hair rule between bar and conversation is a pixel line; cells would spend a whole row on it.
+  const cells = useCellCorners();
   const place = placement(config.statusline, columns);
   // A narrow window gives a page the header's rows: the page's own title row has its close button.
   const paged = usePageOpen() && columns < config.responsive.narrowColumns;
   const arrival = useArrival(app, "full");
   const bar = (!zen || config.zen.statusline) && (
-    <div ref={regionRef("statusline")} className="flex flex-col shrink-0">
+    <div
+      ref={regionRef("statusline")}
+      className={`flex flex-col shrink-0 ${cells ? "" : place === "bottom" ? "border-t border-hair" : place === "top" ? "border-b border-hair" : ""}`}
+    >
       <Slot id="statusline" />
     </div>
   );
@@ -216,7 +223,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               {staged !== undefined &&
                 !crowded && (
                   // The art is only drawn: it must not catch the clicks meant for the messages it fades off.
-                  <div className="absolute inset-0 flex flex-col justify-center items-center pointer-events-none">
+                  <div
+                    className={`absolute inset-0 flex flex-col justify-end items-center pointer-events-none ${py(1)}`}
+                  >
                     <Slot id="hero" props={{ opacity: staged.artOpacity }} />
                   </div>
                 )}
