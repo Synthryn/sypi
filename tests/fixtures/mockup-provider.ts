@@ -169,7 +169,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
 }
 
 /** Sized by measurement: the request the finished conversation sends is 18% of it. */
-const CONTEXT_WINDOW = 52_000;
+const CONTEXT_WINDOW = 48_000;
 
 const PROVIDER = "imported";
 let serial = 0;
@@ -319,31 +319,23 @@ const final = (text: string, cost = COST, tokens?: number, delayMs?: number): St
   ...(delayMs === undefined ? {} : { delayMs }),
 });
 
-const REFRESH_BEFORE = "  const exp = claims.exp * 1000\n  if (exp < Date.now() / 1000) {\n";
+/** The mock's snippet sits at column 0: the file is a bare excerpt, not an indented function body. */
+const REFRESH_BEFORE = "const exp = claims.exp * 1000\nif (exp < Date.now() / 1000) {\n";
 const REFRESH_AFTER = [
-  "  const exp = claims.exp * 1000",
-  "  if (exp <= Date.now()) {",
-  '    return deny(res, 401, "token_expired")',
-  "  }",
+  "const exp = claims.exp * 1000",
+  "if (exp <= Date.now()) {",
+  '  return deny(res, 401, "token_expired")',
+  "}",
   "",
 ].join("\n");
-/** Turn 2 renames one accessor in each of five files. */
-const KINDS = ["Access", "Refresh", "Session", "Csrf", "Id"];
-const accessor = (verb: string, kind: string): string =>
-  `export const ${verb}${kind}Token = () => 1\n`;
-const renames = KINDS.map((kind) =>
-  edit(
-    `src/auth/${kind.toLowerCase()}.ts`,
-    accessor("get", kind),
-    accessor("load", kind),
-    undefined,
-    0.03,
-  ),
-);
-/** Turn 3: the retry helper (4 placeholder lines replaced by a 23-line implementation), plus two files that use it. */
-const RETRY_BEFORE =
-  "export const retries = 1\nexport const delay = 100\nexport const factor = 2\nexport const cap = 1000\n";
-const RETRY_AFTER = `${Array.from({ length: 23 }, (_, index) => `export const backoff${index} = ${index}`).join("\n")}\n`;
+/** Turn 2 renames the eight accessors of one file. */
+const KINDS = ["Access", "Refresh", "Session", "Csrf", "Id", "Device", "Scope", "Nonce"];
+const accessors = (verb: string): string =>
+  KINDS.map((kind) => `export const ${verb}${kind}Token = () => 1\n`).join("");
+const rename = edit("src/auth/accessors.ts", accessors("get"), accessors("load"), undefined, 0.15);
+/** Turn 3: the retry helper grows from one placeholder line to 31; turn 4 adds one more. */
+const RETRY_BEFORE = "export const retries = 1\n";
+const RETRY_AFTER = `${RETRY_BEFORE}${Array.from({ length: 30 }, (_, index) => `export const backoff${index} = ${index}\n`).join("")}`;
 
 /** The turn-2 steps that start the build and the watcher (they run on) and three lints (they end at once, before the window attaches, so none is announced as a toast). */
 const FINISHED_JOBS = 3;
@@ -446,41 +438,26 @@ function refactorTurns(): readonly Turn[] {
       prompt: "rename getToken to loadToken",
       steps: [
         ...jobSteps(),
-        ...renames,
-        final("Renamed it in all five files.", 0.07),
+        rename,
+        final("Renamed the eight accessors.", 0.07),
       ],
     },
     {
-      prompt: "add retry.ts and wire it in",
+      prompt: "add a retry helper",
       steps: [
-        edit("src/net/retry.ts", RETRY_BEFORE, RETRY_AFTER, "Adding the retry helper.", 0.03),
-        edit("src/net/index.ts", "export {}\n", 'export * from "./retry.ts"\n', undefined, 0.03),
-        edit(
-          "src/auth/client.ts",
-          "export const client = 1\n",
-          'import { retries } from "../net/retry.ts"\n',
-          undefined,
-          0.03,
-        ),
-        final("Added the helper and wired it in.", 0.15),
+        edit("src/net/retry.ts", RETRY_BEFORE, RETRY_AFTER, "Adding the retry helper.", 0.09),
+        final("Added the retry helper.", 0.15),
       ],
     },
     {
       prompt: "fix the 401 retry loop in the auth middleware",
       steps: [
         edit(
-          "src/net/index.ts",
-          'export * from "./retry.ts"\n',
-          'export * from "./retry.ts"\nexport const noRetryOn = [401]\n',
+          "src/net/retry.ts",
+          RETRY_AFTER,
+          `${RETRY_AFTER}export const noRetryOn = [401]\n`,
           "Stopping the loop from retrying a 401.",
-          0.02,
-        ),
-        edit(
-          "src/auth/client.ts",
-          'import { retries } from "../net/retry.ts"\n',
-          'import { retries } from "../net/retry.ts"\nimport { noRetryOn } from "../net/index.ts"\n',
-          undefined,
-          0.02,
+          0.04,
         ),
         final("A 401 now ends the retry loop.", 0.04),
       ],
@@ -722,7 +699,32 @@ export async function finishMockupRefactor(
     if (!row) throw new Error(`mockup fixture: the ${REFACTOR} session is not seeded`);
     const turns = refactorTurns();
     await runRefactor(runtime, peer, workspace, turns.slice(1), 1, row.identity.sessionId);
-    // The mockup's newest row: a session nobody has written in yet, made after the refactor's last turn.
+  } finally {
+    await connection.close();
+  }
+}
+
+/** How long after the runtime reopens the live events land: the window has attached by then. */
+export const LIVE_AFTER_MS = 10_000;
+
+/**
+ * What happens while the window is attached: the mockup's newest row appears, a session nobody has
+ * written in yet, so its age reads `now` instead of aging past a minute before the window opens.
+ */
+export async function scheduleMockupLive(
+  runtime: {
+    readonly socketPath: string;
+    readonly credentialPaths: { readonly user: string };
+  },
+  delayMs = LIVE_AFTER_MS,
+): Promise<void> {
+  await new Promise((wake) => setTimeout(wake, delayMs));
+  const connection = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  try {
+    const peer = createRemoteProfilePeer(connection);
     await peer.createSession((await peer.openWorkspace()).runtime.profile.id);
   } finally {
     await connection.close();

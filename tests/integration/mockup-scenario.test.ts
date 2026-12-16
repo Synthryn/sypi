@@ -77,7 +77,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     for (const entry of tools.filter((tool) => tool.tool === "command" || tool.tool === "edit"))
       expect(entry.durationMs).toEqual(expect.any(Number));
     const users = runtime.transcript.filter((entry) => entry.kind === "user");
-    expect(users).toHaveLength(4);
+    expect(users).toHaveLength(5);
     expect(users.at(-1)).toMatchObject({
       content: expect.stringMatching(/^The refresh-token check/u),
     });
@@ -93,9 +93,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       .flatMap((readback) => readback.calls)
       .reduce((sum, row) => sum + (row.call.costUsd ?? 0), 0);
     expect(cost).toBeCloseTo(0.84, 6);
-    // The context estimate the statusbar reads is the mockup's 18% of the fixture model's window.
+    // The context estimate the statusbar reads: 17% before the queued message, the mockup's 18% with it.
     const context = await peer.getContextState(refactor.identity.sessionId);
-    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(18);
+    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(17);
 
     // The client's own persisted state: each session's last activity reads as the mockup's sidebar ages.
     const book = JSON.parse(readFileSync(join(home, "home-activity.json"), "utf8")) as Record<

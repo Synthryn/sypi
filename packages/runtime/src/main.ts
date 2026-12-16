@@ -571,10 +571,14 @@ async function main(): Promise<void> {
           },
           reopen: async (runtime) => {
             await mockupState.reopen(runtime);
-            const { finishMockupRefactor } = (await import(
+            const { finishMockupRefactor, scheduleMockupLive } = (await import(
               fixtureSourceUrl("mockup-provider.ts").href
             )) as MockupFixtureModule;
             await finishMockupRefactor(runtime, parsed.workspaceDirectory);
+            // Left running: the events land after the window has attached.
+            void scheduleMockupLive(runtime).catch((error: unknown) =>
+              process.stderr.write(`mockup live events failed: ${String(error)}\n`),
+            );
           },
         }
       : {}),
