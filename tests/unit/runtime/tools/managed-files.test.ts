@@ -18,6 +18,7 @@ import {
   type JournalScope,
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import { createManagedFileTools } from "../../../../packages/runtime/src/tools/managed-files.ts";
+import { retainedCall } from "../../../../packages/runtime/src/sessions/retained-call.ts";
 import { retainedFileReadOriginal } from "../../../../packages/runtime/src/tools/managed-files/retained.ts";
 import {
   type ManagedFileApprovalRequest,
@@ -684,6 +685,20 @@ it("once and persistent file consent preserve revision and path boundaries after
       policy: { grants: [{ id: "ceiling", directory: ".", operations: ["read"] }] },
     });
     expect(retained?.grantId).toBe("ceiling");
+    // The saved transcript hands the read's text to the card so it can start open with a preview.
+    expect(
+      retainedCall(
+        { retainedOriginal: () => undefined } as never,
+        {
+          value,
+          effect,
+          scope,
+          profileId: execution.profileId,
+          root: workspace,
+          policy: { grants: [{ id: "ceiling", directory: ".", operations: ["read"] }] },
+        } as never,
+      ),
+    ).toMatchObject({ tool: "read", output: (value as { result: { text: string } }).result.text });
     const consentId = retained?.operation["grantId"];
     if (typeof consentId !== "string") throw new Error("retained consent identity missing");
     const operation = { family: "file", operation: "read", path: "notes.txt" } as const;

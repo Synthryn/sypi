@@ -287,6 +287,8 @@ export function retainedCall(
           ? { range: { offset: read.operation["offset"], length: read.operation["length"] } }
           : {}),
       },
+      // retainedFileReadOriginal has checked the text against the read's revision or range.
+      ...(live && typeof result["text"] === "string" ? { output: result["text"] } : {}),
     };
   }
   return undefined;
