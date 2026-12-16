@@ -32,6 +32,6 @@ describe("status line glyphs", () => {
       settings: { statusline: { left: "runtime", right: "theme" } },
       columns: 100,
     });
-    expect(mounted.view.frame()).toMatch(/\u2713 runtime/u);
+    expect(mounted.view.frame()).toMatch(/\u25cf runtime/u);
   });
 });

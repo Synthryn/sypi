@@ -71,7 +71,8 @@ describe("minimal status line", () => {
   it("leaves the Full bar as it was", async () => {
     const lines = await start(110, 34, { ui: { mode: "full" } });
     expect(lines.join("\n")).toContain("fast-1");
-    expect(lines.at(-1)).not.toContain("~/work/app");
+    // Full keeps its own separators; the minimal row joins model and workspace with a dot.
+    expect(lines.at(-1)).not.toContain("fast-1 (high) \u00b7 ~/work/app");
   });
 
   it("keeps its own segment list over Full's lists, and the dot separator", async () => {

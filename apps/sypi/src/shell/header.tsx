@@ -94,7 +94,6 @@ export function Header({
     : undefined;
 
   const { menuButton, menuLabel } = config.responsive;
-  const size = "compact";
   const showMenu = menuButton === "always" || (menuButton === "narrow" && narrow);
   const commandsKey = useShortcut("palette.open") ?? formatChord("ctrl+k");
   const titleClass = theme.typography.body;
@@ -125,7 +124,7 @@ export function Header({
         <IconButton
           icon="panels"
           variant={show.drawer === "left" ? "secondary" : "quiet"}
-          size={size}
+          size="compact"
           tabStop={false}
           label="Sessions"
           testId="header-sessions"
@@ -223,7 +222,7 @@ export function Header({
           <IconButton
             icon="settings"
             variant="quiet"
-            size={size}
+            size="compact"
             tabStop={false}
             label={config.header.settingsLabel}
             testId="header-settings"
@@ -235,7 +234,7 @@ export function Header({
           <IconButton
             icon="more"
             variant="quiet"
-            size={size}
+            size="compact"
             tabStop={false}
             label={config.responsive.overflowLabel}
             testId="header-overflow"
@@ -262,13 +261,13 @@ export function Header({
           </Popover>
         </MenuTrigger>
       )}
-      <PanelsButton app={app} size={size} />
+      <PanelsButton app={app} size="compact" />
       {showMenu &&
         (narrow ? (
           <IconButton
             icon="menu"
             variant="quiet"
-            size={size}
+            size="compact"
             tabStop={false}
             label={menuLabel}
             testId="header-commands"
@@ -299,7 +298,7 @@ export function Header({
         <IconButton
           icon="settings"
           variant="quiet"
-          size={size}
+          size="compact"
           tabStop={false}
           label="Open settings"
           testId="header-gear"

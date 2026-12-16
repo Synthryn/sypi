@@ -101,7 +101,7 @@ describe("the live fixture through the whole shell", () => {
   });
 
   it("at 120 columns the todos live in the sidebar and the transcript keeps its tail", async () => {
-    const t = await waiting({ columns: 120, rows: 36 });
+    const t = await waiting({ columns: 120, rows: 36 }, { tools: { collapsedRead: false } });
     const frame = t.view.frame();
     expect(columnOf(frame, "Todos 0/3")).toBeGreaterThan(80);
     expect(frame).toContain("\u25ba Read src/app.ts");
@@ -119,7 +119,7 @@ describe("the live fixture through the whole shell", () => {
   });
 
   it("at 40 columns the stack is one summary line and the approval stays reachable", async () => {
-    const t = await waiting({ columns: 40, rows: 36 });
+    const t = await waiting({ columns: 40, rows: 36 }, { tools: { collapsedRead: false } });
     const frame = t.view.frame();
     expect(frame).toContain("Todos 0/3");
     expect(frame).not.toContain("Change the greeting");
