@@ -39,11 +39,11 @@ export function ApprovalDock({
   const { theme, config, actions } = useEnvironment();
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
-  const { columns, rows } = useRenderContext().viewport;
+  const { columns } = useRenderContext().viewport;
   const { touch, buttonRows } = useMetrics();
   const roomy = useRoomy();
-  // Card actions take the regular button size; a short window keeps them one row.
-  const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
+  // Card actions use the compact button size, in step with the cards above.
+  const tight = "compact" as const;
   const narrow = columns < config.responsive.narrowColumns;
   const wide = !narrow && columns >= config.approvals.inlineColumns;
   // The approval whose long command is shown in full.

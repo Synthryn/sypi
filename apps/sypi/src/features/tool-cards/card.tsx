@@ -30,7 +30,7 @@ import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 
 /** Default semantic icon for each tool kind when `tools.icon*` is left empty. */
 const KIND_ICON: Readonly<Record<ToolKind, IconId>> = {
-  read: "book",
+  read: "document",
   search: "search",
   edit: "edit",
   write: "note",

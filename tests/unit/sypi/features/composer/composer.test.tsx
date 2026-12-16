@@ -165,6 +165,8 @@ describe("composer", () => {
       startRun(client);
       await view.user.keyboard("x");
       expect(view.frame()).toContain("Stop");
+      // Escape stops the run, but no key cap for it sits between Stop and Queue.
+      expect(view.frame()).not.toMatch(/Escape|esc/iu);
       expect(view.frame()).not.toContain("Send");
       await view.user.press(view.getByRole("button", { name: "Stop" }));
       expect(stops).toEqual([1]);

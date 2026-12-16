@@ -78,7 +78,8 @@ export function ComposerFrame(props: FrameProps): ReactElement {
 
   return (
     <div
-      className={`flex flex-col ${px(metrics.page)} ${narrow ? "" : py(0)}`}
+      className={`flex flex-col w-full self-center ${px(metrics.page)} ${narrow ? "" : py(0)}`}
+      style={{ maxWidth: `${config.transcript.columnWidth}ch` }}
       onLayoutChange={(event: DirectLayoutEvent) => {
         const w = event.contentRect.width;
         if (w > 0 && w !== boxWidth) setBoxWidth(w);
@@ -177,7 +178,6 @@ export function ComposerFrame(props: FrameProps): ReactElement {
                   testId="composer-stop"
                   onPress={props.onStop}
                 />
-                {showKeyCap && <Kbd keys="escape" />}
               </div>
               <div className="flex flex-row items-center">
                 <Button

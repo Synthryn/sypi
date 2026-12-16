@@ -51,6 +51,7 @@ export const COMMAND_ICONS = {
   lock: ["\u25c8", "\uf023", "#", "\u{1f512}"],
   flask: ["\u2697", "\uf0c3", "t", "\u{1f9ea}"],
   book: ["\u00b6", "\uf02d", "b", "\u{1f4d6}"],
+  document: ["\u2261", "\uf15b", "f", "\u{1f4c4}"],
   image: ["\u25e9", "\uf03e", "i", "\u{1f5bc}"],
   mic: ["\u266b", "\uf130", "m", "\u{1f3a4}"],
   undo: ["\u21b6", "\uf0e2", "<", "\u21a9"],

@@ -29,13 +29,13 @@ export function DockCard({
   readonly children: ReactNode;
   readonly maxRows: number;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   const { page } = useMetrics();
   const roomy = useRoomy();
   return (
     <div
-      className={`flex flex-col min-h-0 shrink ${px(page)} ${roomy ? "pb-row-1" : ""}`}
-      style={{ maxHeight: `${maxRows}rem` }}
+      className={`flex flex-col min-h-0 shrink w-full self-center ${px(page)} ${roomy ? "pb-row-1" : ""}`}
+      style={{ maxHeight: `${maxRows}rem`, maxWidth: `${config.transcript.columnWidth}ch` }}
     >
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
