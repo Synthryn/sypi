@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
@@ -201,9 +201,9 @@ export function mockupAges(now: Date): Readonly<Record<string, number>> {
 }
 
 /**
- * What this client keeps in its own home, written the way the client writes it: the moved-packages
- * offer already answered (the sessions seeded below are history, so the offer would otherwise be
- * made), and when each session last moved, which is what the dashboard's ages read.
+ * What this client keeps in its own home, written the way the client writes it: when each session
+ * last moved, which is what the dashboard's ages read. Client settings (the moved-packages offer)
+ * are the launcher's: the client has read them before its runtime, and so this seed, starts.
  */
 export function seedMockupHome(
   home: string,
@@ -211,11 +211,7 @@ export function seedMockupHome(
   workspace: string,
   now: Date,
 ): void {
-  mkdirSync(join(home, "config"), { recursive: true });
-  appendFileSync(
-    join(home, "config", "settings.toml"),
-    "\n[extensions]\nupgradeNoticeDone = true\n",
-  );
+  mkdirSync(home, { recursive: true });
   const ages = mockupAges(now);
   const book: Record<string, unknown> = {};
   for (const session of MOCKUP_SESSIONS) {
