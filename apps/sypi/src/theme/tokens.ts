@@ -196,6 +196,8 @@ export interface ComponentSpace {
   readonly fieldY: string;
   /** Height of a labelled text box: its bordered frame, not the one row of text inside. */
   readonly fieldHeight: string;
+  /** Cells kept for the actions at the end of a Minimal queue row, so they line up whatever the message length. */
+  readonly queueActions: string;
 }
 
 export const COMPONENT_SPACE_KEYS = [
@@ -206,6 +208,7 @@ export const COMPONENT_SPACE_KEYS = [
   "fieldX",
   "fieldY",
   "fieldHeight",
+  "queueActions",
 ] as const satisfies readonly (keyof ComponentSpace)[];
 
 /** The component spacing of a theme that states none: each follows its step of the scale. */
@@ -218,6 +221,7 @@ export function componentSpaceDefaults(space: Space): ComponentSpace {
     fieldX: space.col1,
     fieldY: space.row1,
     fieldHeight: "3rem",
+    queueActions: "48ch",
   };
 }
 

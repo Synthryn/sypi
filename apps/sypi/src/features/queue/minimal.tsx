@@ -47,9 +47,9 @@ export function MinimalQueue({
         view.rows.map((row, index) => {
           const label = (template: string) => buttonLabel(template, index, view.rows.length);
           return (
-            <div key={row.id} className="flex flex-row gap-col-2">
-              {/* The actions start at one column, 50 cells in, whatever the message length. */}
-              <div className="flex flex-row min-w-[48ch] shrink">
+            <div key={row.id} className="flex flex-row">
+              {/* The message fills the row; the actions keep their own column at its end. */}
+              <div className="flex flex-row flex-1 min-w-0">
                 <span
                   className={`shrink-0 whitespace-pre ${view.paused && row.state === "queued" ? ROW_TONE.suspended : ROW_TONE[row.state]}`}
                 >
@@ -59,12 +59,14 @@ export function MinimalQueue({
                   {rowLine(settings, row, index, view.paused)}
                 </span>
               </div>
-              {row.state === "suspended" &&
-                act(label(settings.resumeLabel), () => void control.resume(row.id))}
-              {row.state === "queued" &&
-                act(label(settings.editLabel), () => void control.edit(row))}
-              {row.state !== "running" &&
-                act(label(settings.removeLabel), () => void control.remove(row.id))}
+              <div className="flex flex-row gap-col-2 pl-col-2 w-queue-actions shrink-0">
+                {row.state === "suspended" &&
+                  act(label(settings.resumeLabel), () => void control.resume(row.id))}
+                {row.state === "queued" &&
+                  act(label(settings.editLabel), () => void control.edit(row))}
+                {row.state !== "running" &&
+                  act(label(settings.removeLabel), () => void control.remove(row.id))}
+              </div>
             </div>
           );
         })}
