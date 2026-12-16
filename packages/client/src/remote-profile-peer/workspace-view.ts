@@ -1,5 +1,9 @@
 import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
-import { parseTodoPhases, parseAskRequest } from "../../../protocol/src/event-decode.ts";
+import {
+  parseTodoPhases,
+  parseAskRequest,
+  parseJobSnapshot,
+} from "../../../protocol/src/event-decode.ts";
 import { parsePrivateNextDestination } from "../../../protocol/src/provider-destination.ts";
 import type { RuntimeClientSnapshot } from "../snapshot.ts";
 import type { RemoteWorkspaceSnapshot } from "../remote-profile-peer.ts";
@@ -67,6 +71,11 @@ export function installWorkspaceView(ctx: PeerContext): void {
         ...(change ? { change } : {}),
       };
     });
+    const jobs = (Array.isArray(snapshot["jobs"]) ? snapshot["jobs"] : []).map((entry) => {
+      const job = parseJobSnapshot(controlValue(entry));
+      if (!job) throw new Error("private runtime returned an invalid background job");
+      return job;
+    });
     const runtime: RuntimeClientSnapshot = {
       connection: "connected",
       profile: { id: profile["id"], label: profile["label"] },
@@ -76,6 +85,7 @@ export function installWorkspaceView(ctx: PeerContext): void {
       ...(snapshot["queue"] === undefined ? {} : { queue: privateRuntimeQueue(snapshot["queue"]) }),
       ...(todos === undefined ? {} : { todos }),
       ...(asks.length === 0 ? {} : { asks }),
+      ...(jobs.length === 0 ? {} : { jobs }),
       ...(text(snapshot["selectionRevision"])
         ? { selectionRevision: snapshot["selectionRevision"] }
         : {}),

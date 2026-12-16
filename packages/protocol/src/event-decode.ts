@@ -202,6 +202,26 @@ export function parseAskRequest(
   return event?.kind === "ask.requested" ? event : undefined;
 }
 
+/** Validates one background job received outside an event frame, e.g. in a session snapshot. */
+export function parseJobSnapshot(
+  value: ControlValue | undefined,
+):
+  | Omit<Extract<ActivityEvent, { kind: "job.updated" }>, "kind" | "clientId" | "submissionId">
+  | undefined {
+  const fields = asObject(value);
+  const event = fields
+    ? activityEvent("job.updated", {
+        ...fields,
+        kind: "job.updated",
+        clientId: "-",
+        submissionId: "-",
+      })
+    : undefined;
+  if (event?.kind !== "job.updated") return undefined;
+  const { kind: _kind, clientId: _client, submissionId: _submission, ...job } = event;
+  return job;
+}
+
 function askOptions(value: ControlValue | undefined): readonly AskOption[] | undefined {
   const raw = arrayValues(value);
   if (!raw || raw.length > MAX_ASK_OPTIONS) return undefined;

@@ -161,21 +161,21 @@ describe("git segment", () => {
 });
 
 describe("cost segment", () => {
-  it("shows the session's dollars and tokens from the runtime totals, refreshed when a run ends", async () => {
+  it("shows the session's dollars from the runtime totals, refreshed when a run ends", async () => {
     let totals: SessionUsage | undefined = usageOf(9_000, 3_400, 0.4217);
     const t = await mount(
       machine(),
       { statusline: { left: "cost", right: "" } },
       async () => totals,
     );
-    await vi.waitFor(() => expect(t.view.frame()).toContain("$0.42 \u00b7 12k"));
+    await vi.waitFor(() => expect(t.view.frame()).toContain("$0.42"));
     totals = usageOf(40_000, 6_000, 12.34);
     t.emit(
       { sessionId: "a", seq: 1, type: "session.opened", title: "t" },
       { sessionId: "a", seq: 2, type: "run.started", runId: "r1" },
       { sessionId: "a", seq: 3, type: "run.finished", runId: "r1", status: "done" },
     );
-    await vi.waitFor(() => expect(t.view.frame()).toContain("$12.3 \u00b7 46k"));
+    await vi.waitFor(() => expect(t.view.frame()).toContain("$12.3"));
   });
 
   it("shows tokens alone when no provider reported dollars, and hides with nothing to total", async () => {

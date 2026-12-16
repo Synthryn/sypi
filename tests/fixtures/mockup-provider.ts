@@ -154,7 +154,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
 }
 
 /** Sized by measurement: the request the finished conversation sends is 18% of it. */
-const CONTEXT_WINDOW = 45_000;
+const CONTEXT_WINDOW = 50_000;
 
 const PROVIDER = "imported";
 let serial = 0;

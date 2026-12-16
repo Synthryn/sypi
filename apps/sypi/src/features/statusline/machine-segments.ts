@@ -21,17 +21,13 @@ export const gitSegment: SegmentRender = ({ readings: { git }, config }) => {
 };
 
 /** What the open session cost, from the runtime's receipts; tokens alone where no provider reported dollars. */
-export const costSegment: SegmentRender = ({ readings: { cost }, config }) => {
+export const costSegment: SegmentRender = ({ readings: { cost } }) => {
   if (cost === undefined) return null;
-  const money = cost.usd === null ? "" : `$${cost.usd.toFixed(cost.usd < 10 ? 2 : 1)}`;
-  const tokens =
-    cost.tokens === 0
-      ? ""
-      : cost.usd === null
-        ? `${compact(cost.tokens)} tok`
-        : compact(cost.tokens);
-  const joiner = config.appearance.ascii ? " | " : " \u00b7 ";
-  return { text: [money, tokens].filter((part) => part !== "").join(joiner), tone: "neutral" };
+  if (cost.usd !== null)
+    return { text: `$${cost.usd.toFixed(cost.usd < 10 ? 2 : 1)}`, tone: "neutral" };
+  return cost.tokens === 0
+    ? { text: "", tone: "neutral" }
+    : { text: `${compact(cost.tokens)} tok`, tone: "neutral" };
 };
 
 /** One-minute load average; warns at one run-queue entry per core. */

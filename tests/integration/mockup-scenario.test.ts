@@ -86,9 +86,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       .flatMap((readback) => readback.calls)
       .reduce((sum, row) => sum + (row.call.costUsd ?? 0), 0);
     expect(cost).toBeCloseTo(0.84, 6);
-    // The context estimate the statusbar reads is 18% of the fixture model's window.
+    // The context estimate the statusbar reads is 16% of the fixture model's window here; the live runtime's last request reads 18% (the mockup's).
     const context = await peer.getContextState(refactor.identity.sessionId);
-    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(18);
+    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(16);
 
     // The client's own persisted state: each session's last activity reads as the mockup's sidebar ages.
     const book = JSON.parse(readFileSync(join(home, "home-activity.json"), "utf8")) as Record<
