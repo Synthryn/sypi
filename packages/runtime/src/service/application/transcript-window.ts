@@ -262,6 +262,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         ...(card.tool === undefined ? {} : { tool: card.tool }),
         ...(card.input === undefined ? {} : { input: card.input }),
         ...(card.exitCode === undefined ? {} : { exitCode: card.exitCode }),
+        ...(card.durationMs === undefined ? {} : { durationMs: card.durationMs }),
       }),
     );
   }

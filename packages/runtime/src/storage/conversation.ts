@@ -73,6 +73,8 @@ export interface ToolCard {
   readonly tool?: string;
   readonly input?: string;
   readonly exitCode?: number;
+  /** How long the call ran. */
+  readonly durationMs?: number;
 }
 
 const CARD_STATUSES = new Set(["completed", "failed", "cancelled", "unknown"]);
@@ -80,12 +82,14 @@ const CARD_STATUSES = new Set(["completed", "failed", "cancelled", "unknown"]);
 /** `value` as a tool card, or undefined when it is not exactly one. */
 export function decodeToolCard(value: unknown): ToolCard | undefined {
   if (
-    !exactKeys(value, ["status", "content"], ["tool", "input", "exitCode"]) ||
+    !exactKeys(value, ["status", "content"], ["tool", "input", "exitCode", "durationMs"]) ||
     !CARD_STATUSES.has(value["status"] as string) ||
     typeof value["content"] !== "string" ||
     (value["tool"] !== undefined && typeof value["tool"] !== "string") ||
     (value["input"] !== undefined && typeof value["input"] !== "string") ||
-    (value["exitCode"] !== undefined && !Number.isSafeInteger(value["exitCode"]))
+    (value["exitCode"] !== undefined && !Number.isSafeInteger(value["exitCode"])) ||
+    (value["durationMs"] !== undefined &&
+      !(Number.isSafeInteger(value["durationMs"]) && (value["durationMs"] as number) >= 0))
   )
     return undefined;
   return value as unknown as ToolCard;

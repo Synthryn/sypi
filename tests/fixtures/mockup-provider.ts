@@ -74,12 +74,13 @@ const tool = (card: ToolCard): PackedRecord => {
     opaqueJson: null,
   };
 };
-const edit = (path: string, diff: string): PackedRecord =>
+const edit = (path: string, diff: string, durationMs?: number): PackedRecord =>
   tool({
     status: "completed",
     tool: "edit",
     input: JSON.stringify({ path, diff }),
     content: diff,
+    ...(durationMs === undefined ? {} : { durationMs }),
   });
 
 const FIX_DIFF = [
@@ -92,6 +93,14 @@ const FIX_DIFF = [
 
 /** The conversation behind the mockup's chat screen: its last turn is the transcript shown there. */
 const refactor: readonly PackedSubmission[] = [
+  {
+    records: [
+      user("scaffold the auth module"),
+      said("Scaffolding the auth module."),
+      edit("src/auth/index.ts", `+export * from "./token"`),
+      said("Scaffolded."),
+    ],
+  },
   {
     records: [
       user("rename getToken to readToken everywhere"),
@@ -119,7 +128,7 @@ const refactor: readonly PackedSubmission[] = [
   {
     records: [
       user(
-        "fix the 401 retry on expired tokens\nThe refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
       ),
       said(
         "Reading the middleware first. The expiry comparison uses seconds on one side and milliseconds on the other.",
@@ -129,6 +138,7 @@ const refactor: readonly PackedSubmission[] = [
         tool: "read",
         input: JSON.stringify({ path: "src/auth/middleware.ts" }),
         content: "export function guard(req, res) { /* ... */ }",
+        durationMs: 2100,
       }),
       tool({
         status: "failed",
@@ -136,8 +146,9 @@ const refactor: readonly PackedSubmission[] = [
         input: JSON.stringify({ command: "npm test -- auth" }),
         content: "2 passed, 1 failed\nrefresh rejects expired token",
         exitCode: 1,
+        durationMs: 2200,
       }),
-      edit("src/auth/middleware.ts", FIX_DIFF),
+      edit("src/auth/middleware.ts", FIX_DIFF, 2300),
       said(
         "Fixed: the comparison now uses milliseconds on both sides and expired tokens return 401. Running the suite again.",
       ),

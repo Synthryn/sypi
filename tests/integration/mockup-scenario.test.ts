@@ -54,6 +54,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     expect(tools.map((entry) => entry.tool)).toContain("bash");
     expect(tools.some((entry) => entry.tool === "bash" && entry.exitCode === 1)).toBe(true);
     expect(tools.at(-1)).toMatchObject({ tool: "edit", status: "completed" });
+    // Each call's run time travels with its card, as it does for a run the runtime watched itself.
+    expect(tools.slice(-3).map((entry) => entry.durationMs)).toEqual([2100, 2200, 2300]);
+    expect(runtime.transcript.filter((entry) => entry.kind === "user")).toHaveLength(4);
 
     // The client's own persisted state: each session's last activity reads as the mockup's sidebar ages.
     const book = JSON.parse(readFileSync(join(home, "home-activity.json"), "utf8")) as Record<
