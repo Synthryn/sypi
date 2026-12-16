@@ -157,6 +157,7 @@ export function TabStepper({
 
 /** The section list's width in columns: its longest name and the item padding, so no name is cut short. */
 const NAV_COLUMNS = 27;
+const NAV_ROW_ROWS = 2;
 
 /** Categorized sidebar of all Settings tabs with tinted selected row and optional search hit counts. */
 export function Sidebar({
@@ -176,7 +177,9 @@ export function Sidebar({
   const tab = useStore(page.state, (s) => s.tab);
   const refocus = useContext(Refocus);
   const { theme } = useEnvironment();
-  // The side list is two rows a tab: a one-row pill, so its label is centred in it, and a blank row.
+  const cells = useCellCorners();
+  // The side list is two rows a tab: with graphics the row itself is two rows and its pill spans it, on cells a blank row separates one-row pills.
+  const padded = !fullWidth && !cells;
   const list = useRef<DirectHandle>(null);
   const activeRef = useRef<DirectHandle>(null);
   useRevealOnSelect(list, activeRef, tab);
@@ -204,7 +207,7 @@ export function Sidebar({
               {group.category}
             </div>
           )}
-          <div className={`flex flex-col ${gapY(roomy || !fullWidth ? 1 : 0)}`}>
+          <div className={`flex flex-col ${gapY(roomy || (!fullWidth && cells) ? 1 : 0)}`}>
             {group.tabs.map((name) => {
               const hits = counts?.[name];
               const selected = name === tab;
@@ -219,6 +222,7 @@ export function Sidebar({
                     title={name}
                     selected={selected}
                     inset={!fullWidth}
+                    {...(padded ? { className: `min-h-[${NAV_ROW_ROWS}rem]` } : {})}
                     end={
                       hits !== undefined && hits > 0 ? (
                         <Badge tone="muted" testId={`settings-tab-count-${slug(name)}`}>
