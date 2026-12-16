@@ -112,6 +112,7 @@ describe("intent line", () => {
     const config = configWith({ intent: { unitSeconds: "sec", unitMinutes: "min" } }).intent;
     expect(formatElapsed(65_000, config)).toBe("1min05sec");
     expect(formatElapsed(1500, config)).toBe("1.5sec");
+    expect(formatElapsed(10_400, config)).toBe("10sec");
   });
 
   it("leaves a generic tool name out of the line, and the hidden names are a setting", async () => {

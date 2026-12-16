@@ -70,9 +70,10 @@ const codeWrap = boolSetting({
 });
 const toolDensity = choiceSetting({
   id: "chat.toolDensity",
-  default: "compact",
+  default: "normal",
   options: ["compact", "normal"] as const,
-  description: "Padding of tool cards: compact (default) draws the header and body flush; normal pads each by a row.",
+  description:
+    "Padding of tool cards: normal (default) pads the header by a row; compact draws them flush.",
   ui: ui("Tool cards", "Density"),
 });
 export const toolActivity = choiceSetting({

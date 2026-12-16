@@ -238,8 +238,26 @@ describe("tool cards", () => {
         exitCode: 1,
       },
     ]);
+    m.emit({
+      type: "tool.started",
+      sessionId: "s1",
+      seq: 90,
+      callId: "c2",
+      tool: "command",
+      startedAt: 1,
+    });
+    m.emit({
+      type: "tool.finished",
+      sessionId: "s1",
+      seq: 91,
+      callId: "c2",
+      elapsedMs: 2200,
+      outcome: "failed",
+    });
+    await m.settle();
     expect(m.view.frame()).not.toContain("exit 0");
-    expect(m.view.frame()).toContain("exit 1");
+    // The header's right side reads: exit chip, duration, then the failure mark.
+    expect(m.view.frame()).toMatch(/exit 1\s+2\.2s\s+\S/u);
   });
 
   it("draws an edit from the diff in its arguments", async () => {

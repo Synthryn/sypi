@@ -195,7 +195,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
       >
         <OnCardProvider value>
           <div
-            className={`flex flex-row flex-nowrap items-center w-full ${padX} ${compactDensity ? "" : "py-[0.5rem]"} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
+            className={`flex flex-row flex-nowrap items-center w-full ${padX} ${compactDensity ? "" : open ? "pt-[0.5rem]" : "py-[0.5rem]"} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
           >
             <button
               data-testid={`tool-card-${toolCallId}`}
@@ -287,10 +287,8 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </div>
           )}
           <Collapse open={open}>
-            <div className="flex flex-col rounded-b-card ring-1 ring-hair">
-              <div
-                className={`flex flex-col ${compactDensity ? "" : "py-[0.5rem]"} ${flat ? "" : padX}`}
-              >
+            <div className="flex flex-col rounded-b-card ring-1 ring-hair border-t border-hair">
+              <div className={`flex flex-col ${flat ? "" : padX}`}>
                 {waiting &&
                   kind === "edit" && (
                     // Nothing to copy or open yet: the change is in the approval panel.

@@ -6,6 +6,7 @@ import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Badge } from "../../ui/badge.tsx";
 import { Button } from "../../ui/button.tsx";
+import { useGraphics } from "../../shell/graphics.tsx";
 import { Rounded } from "../../ui/rounded.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { px, py } from "../../ui/space.ts";
@@ -36,6 +37,7 @@ export function QueuePanel({
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const { page } = useMetrics();
+  const graphics = useGraphics();
   const { columns } = useRenderContext().viewport;
   const view = useStore(scoped, (state) => state);
   const ui = useStore(control.ui, (state) => state);
@@ -55,7 +57,8 @@ export function QueuePanel({
       <Rounded
         fill="bg-canvas"
         radius="rounded-card"
-        outline="border-hair"
+        {...(graphics ? {} : { outline: "border-hair" })}
+        frame={graphics ? "ring-1 ring-hair" : ""}
         pad={`${px(2)} ${py(0)}`}
         cellPad={px(1)}
         className={`flex flex-col ${theme.typography.chrome}`}

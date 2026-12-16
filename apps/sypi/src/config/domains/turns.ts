@@ -44,12 +44,7 @@ const tokens = boolSetting({
   description: "Show the tokens the provider reported for the reply, once its receipt is read.",
   ui: ui("Token count"),
 });
-const separator = text(
-  "separator",
-  "  \u00b7  ",
-  "Separator",
-  "Between the parts of a turn header.",
-);
+const separator = text("separator", " \u00b7 ", "Separator", "Between the parts of a turn header.");
 const timeGap = text(
   "timeGap",
   "  ",

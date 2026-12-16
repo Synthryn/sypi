@@ -42,7 +42,8 @@ export function selectIntent(state: ClientState): IntentModel | undefined {
 }
 
 export function formatElapsed(ms: number, config: IntentConfig): string {
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}${config.unitSeconds}`;
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}${config.unitSeconds}`;
+  if (ms < 60_000) return `${Math.floor(ms / 1000)}${config.unitSeconds}`;
   const minutes = Math.floor(ms / 60_000);
   const seconds = Math.floor((ms % 60_000) / 1000);
   return `${minutes}${config.unitMinutes}${String(seconds).padStart(2, "0")}${config.unitSeconds}`;
