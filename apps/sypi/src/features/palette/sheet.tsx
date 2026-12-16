@@ -191,8 +191,8 @@ export function PaletteSheet({
         10,
         Math.min(
           narrowWindow ? config.palette.rowsNarrow : (airyRows ?? 0),
-          // The card hangs below the spotlight offset, so it only has the window left under it.
-          viewportRows - Math.max(6, topRows + 2),
+          // The card hangs below the spotlight offset, so it only has the window left under it, less its title rows.
+          viewportRows - Math.max(6, topRows + 5),
         ),
       )
     : paletteBodyRows(viewportRows);

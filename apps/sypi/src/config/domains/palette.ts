@@ -56,7 +56,7 @@ const paletteSettingsTitle = textSetting({
 
 const paletteWidth = intSetting({
   id: "palette.width",
-  default: 70,
+  default: 68,
   min: 30,
   max: 200,
   description: "Columns wide the command palette is, as far as the window allows.",

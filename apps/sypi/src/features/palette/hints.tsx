@@ -12,7 +12,7 @@ export function PaletteHints({
   const { theme } = useEnvironment();
   return (
     <div
-      className={`-mb-row-1 -mx-col-2 flex flex-row flex-wrap items-center gap-x-col-1 px-col-2 min-h-[2rem] border-t border-hair ${theme.typography.footnote}`}
+      className={`-mb-row-1 -mx-col-3 flex flex-row flex-wrap items-center gap-x-col-1 px-col-3 min-h-[2rem] border-t border-hair bg-mist ${theme.typography.footnote}`}
     >
       {hints
         .split(/(\{scopes\})/u)
