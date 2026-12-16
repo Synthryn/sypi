@@ -11,7 +11,7 @@ import { probes } from "./probes.ts";
 import { latestRun, shortenPath, type SegmentData, type SegmentRender } from "./segments.ts";
 import type { SegmentTone } from "./layout.ts";
 import { separatorOf } from "./placement.ts";
-import { TEXT } from "./view.tsx";
+import { TEXT } from "./tones.ts";
 
 interface Part {
   readonly id: string;

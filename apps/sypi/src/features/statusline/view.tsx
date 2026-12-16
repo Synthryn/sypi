@@ -33,6 +33,7 @@ import { focusEnd } from "./focus.ts";
 import { probes } from "./probes.ts";
 import { placement, separatorOf } from "./placement.ts";
 import { graphemes } from "../../text/graphemes.ts";
+import { FILL, QUIET_SEGMENTS, TEXT } from "./tones.ts";
 
 /** Horizontal padding of the bar by `density`: the cells at each end and the class that draws them. */
 const PADDING = {
@@ -44,39 +45,7 @@ const PADDING = {
 /** Segments that read the runtime's answer: a placeholder until it connects. */
 const WAITS_FOR_RUNTIME: ReadonlySet<string> = new Set(["profile", "workspace", "model"]);
 
-/** Segments drawn in the bar's quiet colour when they carry no tone; the rest are full-strength text, as in the web mockup. */
-const QUIET_SEGMENTS: ReadonlySet<string> = new Set([
-  "host",
-  "theme",
-  "version",
-  "versions",
-  "load",
-  "clock",
-  "battery",
-  "privacy",
-  "profile",
-]);
-
 const OVERFLOW_ACTIONS: readonly string[] = ["extensions.open", "plugins.open", "palette.open"];
-
-/** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
-export const TEXT: Readonly<Record<SegmentTone, string>> = {
-  neutral: "",
-  accent: "text-accent",
-  info: "text-info",
-  success: "text-success",
-  warning: "text-warning",
-  danger: "text-danger",
-};
-const FILL: Readonly<Record<SegmentTone, string>> = {
-  // Inset (canvas) so a chip never melts into the raised composer above the bar, in dark or light.
-  neutral: "bg-canvas text-ink",
-  accent: "bg-canvas text-accent",
-  info: "bg-info-soft text-info",
-  success: "bg-success-soft text-success",
-  warning: "bg-warning-soft text-warning",
-  danger: "bg-danger-soft text-danger",
-};
 
 const own = (item: Placed) => ({
   ...(item.color === undefined ? {} : { color: item.color }),
@@ -112,6 +81,16 @@ function segmentBody(item: Placed, className = ""): ReactElement {
     </div>
   );
 }
+
+/** The text colour of a segment: its own colour, its tone, or quiet/full ink by kind. */
+const tint = (item: Placed): string =>
+  item.color !== undefined
+    ? ""
+    : item.tone !== undefined && item.tone !== "neutral"
+      ? TEXT[item.tone]
+      : QUIET_SEGMENTS.has(item.id)
+        ? "text-subtle"
+        : "text-ink";
 
 /** Ids of the chips that stand for segments cut for room. */
 const OVERFLOW_ID = "__plugin-overflow__";
@@ -300,14 +279,6 @@ export function StatusLine({
     return () => probes.show(owner, []);
   }, [owner, listed]);
   useEffect(() => probes.refresh(), [tick]);
-  const tint = (item: Placed): string =>
-    item.color !== undefined
-      ? ""
-      : item.tone !== undefined && item.tone !== "neutral"
-        ? TEXT[item.tone]
-        : QUIET_SEGMENTS.has(item.id)
-          ? "text-subtle"
-          : "text-ink";
   const draw = (items: readonly Placed[]): ReactElement =>
     chips ? (
       <div className="flex flex-row items-center gap-1">
