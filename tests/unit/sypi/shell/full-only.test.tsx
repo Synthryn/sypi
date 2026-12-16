@@ -6,6 +6,8 @@ import { zenFeature } from "../../../../apps/sypi/src/shell/zen.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountShell>>;
 let mounted: Mounted | undefined;
+// A minimal toast wraps inside its box; read its words across the wrap.
+const flat = (frame: string) => frame.replaceAll(/\s+/gu, " ");
 async function mount(mode: "full" | "minimal") {
   mounted = await mountShell([toastsFeature, zenFeature, sidebarsFeature], {
     ui: { mode },
@@ -24,7 +26,7 @@ describe("zen and the sidebars in the Minimal interface", () => {
     await t.actions.run("zen.toggle");
     await t.settle();
     expect(t.app.get().zen).not.toBe(true);
-    const frame = t.view.frame();
+    const frame = flat(t.view.frame());
     expect(frame).toContain("Zen mode is part of the Full interface");
     expect(frame).not.toContain("Zen mode on");
   });
@@ -33,10 +35,10 @@ describe("zen and the sidebars in the Minimal interface", () => {
     const t = await mount("minimal");
     await t.actions.run("sidebar.left.toggle");
     await t.settle();
-    expect(t.view.frame()).toContain("The left sidebar is part of the Full interface");
+    expect(flat(t.view.frame())).toContain("The left sidebar is part of the Full interface");
     await t.actions.run("sidebar.right.toggle");
     await t.settle();
-    expect(t.view.frame()).toContain("The right sidebar is part of the Full interface");
+    expect(flat(t.view.frame())).toContain("The right sidebar is part of the Full interface");
     expect(t.app.get().sidebars ?? {}).toEqual({});
   });
 
