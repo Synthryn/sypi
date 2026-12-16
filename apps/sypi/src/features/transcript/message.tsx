@@ -213,9 +213,11 @@ function TextBlock({
 export function ToolCalls({
   client,
   messageId,
+  group = [messageId],
 }: {
   client: ClientStore;
   messageId: string;
+  group?: readonly string[];
 }): ReactElement {
   const message = useStore(client, (s) => selectMessage(s, messageId));
   return (
@@ -223,13 +225,21 @@ export function ToolCalls({
       {message?.toolCallIds.map((id) => (
         <ToolCall key={id} client={client} id={id} />
       ))}
-      <CheckpointCard client={client} messageId={messageId} />
+      <CheckpointCard client={client} messageId={messageId} group={group} />
     </>
   );
 }
 
 /** The blocks of a message in order, then its tool calls. Thinking blocks go through their own slot. */
-function Body({ client, messageId }: { client: ClientStore; messageId: string }): ReactElement {
+function Body({
+  client,
+  messageId,
+  group,
+}: {
+  client: ClientStore;
+  messageId: string;
+  group: readonly string[];
+}): ReactElement {
   const message = useStore(client, (s) => selectMessage(s, messageId));
   const streaming = useStore(client, (s) => isStreaming(s, messageId));
   return (
@@ -237,7 +247,7 @@ function Body({ client, messageId }: { client: ClientStore; messageId: string })
       {message?.blockIds.map((blockId) => (
         <Block key={blockId} client={client} blockId={blockId} streaming={streaming} />
       ))}
-      <ToolCalls client={client} messageId={messageId} />
+      <ToolCalls client={client} messageId={messageId} group={group} />
     </>
   );
 }
@@ -321,7 +331,7 @@ export function assistantMessage(
         ) : (
           <div className={`flex flex-col ${theme.spacing.compact.gap}`}>
             {ids.map((id) => (
-              <Body key={id} client={client} messageId={id} />
+              <Body key={id} client={client} messageId={id} group={ids} />
             ))}
           </div>
         )}

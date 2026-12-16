@@ -32,10 +32,11 @@ const BARE_CLASSES = {
   hunk: "hidden",
 } as const;
 
-/** A card's diff: full-width changed rows straight on the card, no boxed panel, no hunk row. */
+/** A card's diff: full-width changed rows straight on the card, their text inset, no boxed panel, no hunk row. */
 const FLAT_CLASSES = {
   ...DIFF_CLASSES,
   root: "flex flex-col w-full min-w-0",
+  line: "flex flex-row px-2",
   hunk: "hidden",
 } as const;
 
@@ -91,6 +92,7 @@ export function DiffBody({
         context={context ?? config.tools.diffContext}
         classes={classes}
         lineNumbers={!flat}
+        fileHeaders={!flat}
         splitMinWidth={SPLIT_MIN}
       />
     </div>

@@ -27,7 +27,8 @@ async function mountCard(
       return () => stop.forEach((undo) => undo());
     },
   };
-  const m = await mountFeature(both, ["transcript"], { settings: options.settings ?? {} });
+  const settings = { originals: { showOnCards: true }, ...options.settings };
+  const m = await mountFeature(both, ["transcript"], { settings });
   unmounts.push(() => m.view.unmount());
   m.client.switchSession("s1");
   m.emit(
@@ -60,7 +61,7 @@ describe("original button on a tool card", () => {
   it("opens the stored original of that call from the card", async () => {
     const m = await mountCard();
     expect(m.view.frame()).toContain("Show original");
-    await m.view.user.press(m.view.getByText("Show original"));
+    await m.view.user.press(m.view.getByRole("button", { name: "Show original" }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     await m.settle();
     expect(m.originals.reads).toEqual([REF]);
@@ -74,12 +75,20 @@ describe("original button on a tool card", () => {
   });
 
   it("follows the label and the show-on-cards setting", async () => {
-    const m = await mountCard({ settings: { originals: { cardButton: "Full output" } } });
+    const m = await mountCard({
+      settings: { originals: { showOnCards: true, cardButton: "Full output" } },
+    });
     expect(m.view.frame()).toContain("Full output");
     expect(m.view.frame()).not.toContain("Show original");
 
     const hidden = await mountCard({ settings: { originals: { showOnCards: false } } });
     expect(hidden.view.frame()).toContain("preview…");
     expect(hidden.view.frame()).not.toContain("Show original");
+  });
+
+  it("draws no button on the card by default", async () => {
+    const m = await mountCard({ settings: { originals: {} } });
+    expect(m.view.frame()).toContain("preview…");
+    expect(m.view.frame()).not.toContain("Show original");
   });
 });

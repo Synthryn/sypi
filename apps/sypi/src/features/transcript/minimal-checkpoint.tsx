@@ -15,7 +15,7 @@ export function MinimalCheckpoint({
 }): ReactElement | null {
   const { config } = useEnvironment();
   const t = config.turns;
-  const found = useCheckpoint(client, messageId, followers);
+  const found = useCheckpoint(client, [messageId, ...followers]);
   if (!t.checkpointCard || found === undefined) return null;
   const detail = t.checkpointDetail
     .replace("{turn}", String(found.turn))

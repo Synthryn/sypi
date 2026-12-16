@@ -58,4 +58,26 @@ describe("the checkpoint card", () => {
     ]);
     expect(frame).not.toContain("Checkpoint");
   });
+
+  it("draws one card per turn, after the last reply with an edit, counting the whole turn", async () => {
+    await run([{ id: "e1", name: "edit", input: '{"path":"a.ts"}', ok: true }]);
+    const m = mounted!;
+    m.emit(
+      { sessionId: S, seq: 100, type: "message.started", messageId: "a2", role: "assistant" },
+      {
+        sessionId: S,
+        seq: 101,
+        type: "toolcall.started",
+        messageId: "a2",
+        toolCallId: "e2",
+        name: "edit",
+        input: '{"path":"b.ts"}',
+      },
+      { sessionId: S, seq: 102, type: "toolcall.finished", toolCallId: "e2", ok: true },
+    );
+    await m.settle();
+    const frame = m.view.frame();
+    expect(frame.match(/Checkpoint/g)).toHaveLength(1);
+    expect(frame).toContain("turn 1 \u00b7 2 files");
+  });
 });
