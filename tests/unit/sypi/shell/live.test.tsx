@@ -31,7 +31,12 @@ export async function mountLive(
   const config = testConfig(settings);
   const configStore = createStore(config);
   const client = createClientStore();
-  const store = createAppStore({ themeId: config.theme.id, runtime: undefined });
+  const store = createAppStore({
+    themeId: config.theme.id,
+    runtime: undefined,
+    // The right panel is closed until asked for; ask only where it fits beside the conversation.
+    ...(size.columns >= 100 ? { sidebars: { right: true } } : {}),
+  });
   const session = fixtureSession("tools", "/work", client, { autoApproveMs: false });
   const control = session.control;
   const runControl = runControlFeature({ client, control, config: configStore });

@@ -95,7 +95,7 @@ describe("the composer card", () => {
     }
   });
 
-  it("keeps the context gauge out of the card, and draws Send quiet with its key inside, Stop and Queue while running", async () => {
+  it("draws the context meter beside Send in a conversation, Send quiet with its key inside, Stop and Queue while running", async () => {
     const { view, client, context, settle } = await mount({}, { columns: 120 });
     try {
       context.app.set((s) => ({
@@ -103,9 +103,18 @@ describe("the composer card", () => {
         context: { percent: 42, certainty: "known" },
       }));
       await settle();
-      expect(view.frame()).not.toContain("ctx");
+      expect(view.frame()).toContain("ctx 42%");
       const sendRow = view.frame().split("\n")[rowWith(view.frame(), "Send")] ?? "";
       expect(sendRow).toMatch(/Send\s+\u23ce/u);
+
+      context.app.set((s) => ({
+        ...s,
+        stage: { progress: 0, composerWidth: 60, belowShare: 30, below: true, artRows: 10 },
+      }));
+      await settle();
+      expect(view.frame()).not.toContain("ctx");
+      context.app.set((s) => ({ ...s, stage: undefined }));
+      await settle();
 
       client.push(
         { type: "session.opened", sessionId: "s1", seq: 1, title: "S" },

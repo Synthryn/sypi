@@ -99,16 +99,16 @@ describe("sidebars without room beside the conversation", () => {
     expect(t.view.frame()).toContain("TRANSCRIPT");
   });
 
-  it("hides a sidebar that fits when asked, and shows it again", async () => {
+  it("opens a right panel that fits only when asked, and closes it again", async () => {
     const t = await mount({ columns: 140, rows: 30 });
-    await t.settle();
-    expect(t.view.frame()).toContain("RIGHTBAR");
-    await t.actions.run("sidebar.right.toggle");
     await t.settle();
     expect(t.view.frame()).not.toContain("RIGHTBAR");
     await t.actions.run("sidebar.right.toggle");
     await t.settle();
     expect(t.view.frame()).toContain("RIGHTBAR");
+    await t.actions.run("sidebar.right.toggle");
+    await t.settle();
+    expect(t.view.frame()).not.toContain("RIGHTBAR");
   });
 
   it("follows the button and label settings", async () => {

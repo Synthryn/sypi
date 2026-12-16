@@ -83,7 +83,7 @@ const statuslineUnlisted = choiceSetting({
 });
 const statuslineSeparator = text(
   "separator",
-  "  \u00b7  ",
+  " \u00b7 ",
   "Drawn between segments of a group when Separator style is custom.",
   "Separator",
 );

@@ -6,6 +6,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Badge } from "../../ui/badge.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
+import { ContextGauge } from "../../ui/chat.tsx";
 import { Kbd } from "../../ui/kbd.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Rounded } from "../../ui/rounded.tsx";
@@ -51,7 +52,7 @@ const OUTLINE = {
  *   quiet newline hint (hidden on narrow), and Send (or Stop + Queue while running).
  */
 export function ComposerFrame(props: FrameProps): ReactElement {
-  const { config } = useEnvironment();
+  const { config, actions } = useEnvironment();
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
   const [boxWidth, setBoxWidth] = useState(columns);
@@ -67,6 +68,13 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const completion = note === undefined ? props.completion : undefined;
   const attach = props.onAttach;
   const planMode = useStore(props.app, (s) => s.planMode);
+  const context = useStore(props.app, (s) => s.context);
+  // The meter belongs to the conversation: the landing composer has no context to measure yet.
+  const landing = useStore(props.app, (s) => s.stage !== undefined);
+  const meter =
+    !landing && !narrow && config.session.contextShow
+      ? context?.percent
+      : undefined;
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
   const vimActive = vimNormal !== undefined || config.keyPresets.preset === "vim";
   const outline = props.shell !== undefined ? "border-warning" : OUTLINE[composer.border];
@@ -150,6 +158,13 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             </Badge>
           )}
           <div className="flex-1" />
+          {meter === undefined || meter === null ? null : (
+            <ContextGauge
+              pct={meter}
+              className="shrink-0"
+              onPress={() => void actions.run("context.open")}
+            />
+          )}
           {showInlineHint && (
             <span className="min-w-0 truncate text-subtle text-sm">
               {props.pastes.length > 0 ? "chips are sent in full" : hint}
@@ -186,16 +201,19 @@ export function ComposerFrame(props: FrameProps): ReactElement {
               />
             </div>
           ) : (
-            <Button
-              icon="send"
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              label={composer.sendLabel}
-              testId="composer-send"
-              trailing={showKeyCap ? <Kbd flat>{enterGlyph}</Kbd> : undefined}
-              onPress={props.onSend}
-            />
+            // Send is the one thing on the row that never gives way: the hint and the meter shrink first.
+            <div className="flex flex-row items-center shrink-0">
+              <Button
+                icon="send"
+                variant="quiet"
+                size="compact"
+                iconOnly={false}
+                label={composer.sendLabel}
+                testId="composer-send"
+                trailing={showKeyCap ? <Kbd flat>{enterGlyph}</Kbd> : undefined}
+                onPress={props.onSend}
+              />
+            </div>
           )}
         </div>
       </Rounded>

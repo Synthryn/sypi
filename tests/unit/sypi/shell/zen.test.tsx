@@ -10,7 +10,7 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   mounted = await mountShell([toastsFeature, zenFeature], {
     ...settings,
     header: { showTitle: true },
-  });
+  }, undefined, { right: true });
   return mounted;
 }
 afterEach(async () => {

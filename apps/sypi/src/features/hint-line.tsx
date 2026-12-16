@@ -45,7 +45,7 @@ export function HintLine({
   if (line === "" || !config.ui.pageHints || narrow) return null;
   return (
     <span
-      className={`${oneRow ? "truncate" : "break-words"} ${align} ${theme.typography.footnote}`}
+      className={`${oneRow ? "truncate whitespace-pre" : "whitespace-pre-wrap break-words"} ${align} ${theme.typography.footnote}`}
     >
       {line}
     </span>

@@ -92,7 +92,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
 
   it("left SessionSidebar renders New session, active session highlight, panels disclosure, and workspace footer", async () => {
     const ran: string[] = [];
-    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 });
+    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
     t.app.set((state) => ({
       ...state,
@@ -132,7 +132,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
   });
 
   it("left SessionSidebar keeps the Checkpoints group, with a count of 0 and an empty line, before any turn changed files", async () => {
-    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 });
+    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
     t.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Quiet" });
     t.client.flush();
@@ -145,7 +145,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
   });
 
   it("left SessionSidebar lists the turns that changed files as Checkpoints, newest first", async () => {
-    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 });
+    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
     const S = "s1";
     let seq = 0;
@@ -238,7 +238,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
   });
 
   it("right RightRail switches between Todos, Changes, and Jobs tabs and closes cleanly", async () => {
-    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 });
+    const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
     t.slots.restoreDefaultLayout();
     t.slots.declare("sidebar.right", () => null);
@@ -306,6 +306,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
       [sidebarsFeature],
       { layout: { rightSidebarWidth: 60 } },
       { columns: 150, rows: 40 },
+      { right: true },
     );
     mounted = t;
     t.slots.restoreDefaultLayout();

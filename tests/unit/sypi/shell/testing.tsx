@@ -5,7 +5,7 @@ import { App } from "../../../../apps/sypi/src/app.tsx";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
 import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
-import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
+import { createAppStore, type AppState } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
@@ -24,12 +24,15 @@ export async function mountShell(
   features: readonly Feature[],
   settings: Record<string, Record<string, unknown>> = {},
   size: { columns: number; rows: number } = { columns: 120, rows: 36 },
+  /** Which sidebars were asked for; the right one is closed until it is. */
+  sidebars?: AppState["sidebars"],
 ) {
   const config = testConfig(settings);
   const configStore = createStore<SypiConfig>(config);
   const app = createAppStore({
     themeId: config.theme.id,
     runtime: { profile: "Default", workspace: "/work" },
+    ...(sidebars === undefined ? {} : { sidebars }),
   });
   const client = createClientStore({ schedule: () => () => undefined });
   const actions = shippedActionRegistry();

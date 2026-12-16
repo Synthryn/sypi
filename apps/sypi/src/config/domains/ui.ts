@@ -109,7 +109,7 @@ const pageHints = boolSetting({
 });
 const hintSeparator = textSetting({
   id: "ui.hintSeparator",
-  default: "  \u00b7  ",
+  default: "  ",
   description: "What stands between the keys of a page's hint line.",
   ui: ui("Hint separator"),
 });

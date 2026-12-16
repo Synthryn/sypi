@@ -57,7 +57,7 @@ export const sidebarsFeature: Feature = {
       const fits = seen.columns >= min;
       const hasSlot = slots.resolve(`sidebar.${side}`).length > 0;
       // The left sidebar always hosts SessionSidebar once sidebarsFeature is installed.
-      const defaultShown = side === "left" ? hasSlot || getShellClient(app) !== undefined : hasSlot;
+      const defaultShown = side === "left" && (hasSlot || getShellClient(app) !== undefined);
       const asked = app.get().sidebars ?? {};
       const currentlyOpen =
         asked[side] === true ? true : asked[side] === false ? false : defaultShown && fits;

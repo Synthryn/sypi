@@ -17,7 +17,7 @@ const draw = async (
 
 describe("HintLine", () => {
   it("is one footnote line of the keys joined by the separator setting", async () => {
-    expect(await draw({})).toContain("Enter open \u00b7 Tab view \u00b7 Esc close");
+    expect(await draw({})).toContain("Enter open  Tab view  Esc close");
     expect(await draw({ ui: { hintSeparator: " / " } })).toContain(
       "Enter open / Tab view / Esc close",
     );
@@ -29,7 +29,7 @@ describe("HintLine", () => {
   });
 
   it("keeps Esc when the line is short of room and drops the least important hints", async () => {
-    const t = await mountKit(<HintLine hints={HINTS} width={32} />, {}, { columns: 80, rows: 10 });
+    const t = await mountKit(<HintLine hints={HINTS} width={26} />, {}, { columns: 80, rows: 10 });
     const frame = t.view.frame();
     await t.view.unmount();
     expect(frame).toContain("Esc close");

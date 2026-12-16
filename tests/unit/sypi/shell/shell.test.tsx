@@ -59,6 +59,7 @@ const tall = (app: ReturnType<typeof createAppStore>) =>
 async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   size: { columns: number; rows: number } = { columns: 120, rows: 36 },
+  open = true,
 ) {
   // These tests find the header by its title, which is off by default.
   const config = testConfig({ ...settings, header: { showTitle: true, ...settings["header"] } });
@@ -66,6 +67,8 @@ async function mount(
   const store = createAppStore({
     themeId: config.theme.id,
     runtime: { profile: "Default", workspace: "/work" },
+    // The right panel stays closed until asked for.
+    ...(open ? { sidebars: { right: true } } : {}),
   });
   const actions = shippedActionRegistry();
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
@@ -253,7 +256,7 @@ describe("Shell compositions", () => {
 
   it("sidebars show at 120 columns when the threshold allows and hide at 40", async () => {
     const wide = await mount({ layout: { rightSidebarMinColumns: 100 } });
-    const phone = await mount({}, { columns: 40, rows: 20 });
+    const phone = await mount({}, { columns: 40, rows: 20 }, false);
     try {
       expect(wide.view.frame()).toContain("LEFTBAR");
       expect(wide.view.frame()).toContain("RIGHTBAR");
@@ -267,8 +270,8 @@ describe("Shell compositions", () => {
     }
   });
 
-  it("the right sidebar waits for its own threshold", async () => {
-    const { view } = await mount({ layout: { rightSidebarMinColumns: 130 } });
+  it("the right sidebar stays closed until asked for, even where it fits", async () => {
+    const { view } = await mount({ layout: { rightSidebarMinColumns: 100 } }, undefined, false);
     try {
       expect(view.frame()).toContain("LEFTBAR");
       expect(view.frame()).not.toContain("RIGHTBAR");

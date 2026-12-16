@@ -34,7 +34,8 @@ export function regionsFor(
   const full = !zen;
   const fitsLeft = columns >= layout.leftSidebarMinColumns;
   const fitsRight = columns >= layout.rightSidebarMinColumns;
-  const right = full && fitsRight && prefs.right !== false;
+  // Like the mockup, the right panel opens when asked for (the header panels button) and is closed otherwise.
+  const right = full && fitsRight && prefs.right === true;
   const left = full && fitsLeft && prefs.left !== false;
   return {
     header: full,
