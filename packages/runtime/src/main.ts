@@ -558,7 +558,13 @@ async function main(): Promise<void> {
             });
             await mockupState.seed(runtime);
           },
-          reopen: (runtime) => mockupState.reopen(runtime),
+          reopen: async (runtime) => {
+            await mockupState.reopen(runtime);
+            const { finishMockupRefactor } = (await import(
+              fixtureSourceUrl("mockup-provider.ts").href
+            )) as MockupFixtureModule;
+            await finishMockupRefactor(runtime, parsed.workspaceDirectory);
+          },
         }
       : {}),
     ...(jobs === undefined ? {} : { jobs }),

@@ -8,6 +8,7 @@ import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/sessi
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import {
   createMockupProviderFixture,
+  finishMockupRefactor,
   MOCKUP_TITLES,
   mockupAges,
   seedMockupSessions,
@@ -44,6 +45,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
   // Midnight keeps every import older than the refactor run, which is stamped by the real clock.
   const now = new Date("2026-12-16T00:00:00");
   await seedMockupSessions(app, { home, workspace: workspaceDirectory, now });
+  await finishMockupRefactor(app, workspaceDirectory);
   const client = await connectPrivateLocalService({
     socketPath: app.socketPath,
     credentialPath: app.credentialPaths.user,
@@ -135,6 +137,7 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
   await app.close();
   app = await startPrivateRuntimeApplication(options);
   await state.reopen(app);
+  await finishMockupRefactor(app, workspaceDirectory);
   const client = await connectPrivateLocalService({
     socketPath: app.socketPath,
     credentialPath: app.credentialPaths.user,
@@ -151,6 +154,10 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
     );
     const { runtime } = await peer.openSession(refactor?.identity.sessionId as string);
     expect(runtime.profile.label).toBe("default");
+    // The refactor's last turn runs after the jobs start, so the conversation still ends on it.
+    expect(runtime.transcript.filter((entry) => entry.kind === "user").at(-1)).toMatchObject({
+      content: expect.stringMatching(/^The refresh-token check/u),
+    });
     const live = runtime.queue?.rows.filter((row) =>
       ["queued", "running", "suspended"].includes(row.state),
     );

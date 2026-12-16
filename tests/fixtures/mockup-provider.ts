@@ -9,6 +9,7 @@ import {
   type RemoteProfilePeer,
 } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
+import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
 import { Redactor } from "../../packages/runtime/src/redaction/redactor.ts";
 import { buildPack } from "../../packages/runtime/src/sessions/pack.ts";
 import type {
@@ -426,8 +427,10 @@ async function runRefactor(
   },
   peer: RemoteProfilePeer,
   workspace: string,
+  turns: readonly Turn[],
+  first: number,
+  sessionId?: string,
 ): Promise<{ readonly id: string; readonly messages: number }> {
-  const turns = refactorTurns();
   // The turns edit real files; the workspace is put back as it was once they have run.
   const before = new Map<string, string | null>();
   for (const file of turns.flatMap((turn) => turn.steps.flatMap((step) => step.file ?? []))) {
@@ -437,8 +440,11 @@ async function runRefactor(
     writeFileSync(path, file.content);
   }
   const opened = await peer.openWorkspace();
-  const created = await peer.createSession(opened.runtime.profile.id);
-  const identity = created.runtime.projection.identity;
+  const identity = (
+    sessionId === undefined
+      ? await peer.createSession(opened.runtime.profile.id)
+      : await peer.openSession(sessionId)
+  ).runtime.projection.identity;
   // Submit holds its connection until the turn settles; approvals are answered on another.
   const submitter = await connectPrivateLocalService({
     socketPath: runtime.socketPath,
@@ -446,7 +452,8 @@ async function runRefactor(
   });
   try {
     const submitPeer = createRemoteProfilePeer(submitter);
-    for (const [index, turn] of turns.entries()) {
+    for (const [offset, turn] of turns.entries()) {
+      const index = first + offset;
       steps.push(...turn.steps);
       const snapshot = await submitPeer.openWorkspace();
       const done = terminal(submitter);
@@ -484,7 +491,7 @@ async function runRefactor(
       else writeFileSync(path, content);
   }
   const metadata = await peer.getSessionMetadata?.(identity.sessionId);
-  if (metadata)
+  if (metadata && sessionId === undefined)
     await peer.updateSessionMetadata?.(identity.sessionId, metadata.revision, {
       title: REFACTOR,
       pinned: metadata.pinned,
@@ -549,11 +556,53 @@ export async function seedMockupSessions(
           messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
         });
     }
-    seeded.set(REFACTOR, await runRefactor(runtime, peer, options.workspace ?? directory));
+    const turns = refactorTurns().slice(0, -1);
+    seeded.set(
+      REFACTOR,
+      await runRefactor(runtime, peer, options.workspace ?? directory, turns, 0),
+    );
   } finally {
     await connection.close();
     rmSync(directory, { recursive: true, force: true });
   }
   if (options.home !== undefined)
     seedMockupHome(options.home, seeded, options.workspace ?? "", now);
+}
+
+/**
+ * Runs the refactor conversation's last turn in its seeded session: after the runtime restarts and
+ * the session's background jobs start, so the conversation ends where the mockup's does.
+ */
+export async function finishMockupRefactor(
+  runtime: {
+    readonly socketPath: string;
+    readonly credentialPaths: { readonly user: string };
+  },
+  workspace: string,
+): Promise<void> {
+  const connection = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  try {
+    const peer = createRemoteProfilePeer(connection);
+    await peer.openWorkspace();
+    const page = await peer.pageSessionCatalog?.(
+      { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" },
+      undefined,
+    );
+    const row = page?.sessions.find((session) => session.metadata.title === REFACTOR);
+    if (!row) throw new Error(`mockup fixture: the ${REFACTOR} session is not seeded`);
+    const turns = refactorTurns();
+    await runRefactor(
+      runtime,
+      peer,
+      workspace,
+      turns.slice(-1),
+      turns.length - 1,
+      row.identity.sessionId,
+    );
+  } finally {
+    await connection.close();
+  }
 }
