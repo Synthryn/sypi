@@ -64,7 +64,7 @@ const checkpointCard = boolSetting({
 });
 const checkpointTitle = text(
   "checkpointTitle",
-  "Checkpoint",
+  "Checkpoints",
   "Checkpoint title",
   "The checkpoint card's heading.",
 );

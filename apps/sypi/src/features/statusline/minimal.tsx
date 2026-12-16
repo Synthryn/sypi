@@ -102,9 +102,17 @@ export function MinimalStatusLine({
     return slots
       .resolve(`statusline.segment.${id}`, "minimal")
       .map((item) => (item.render as SegmentRender)(data))
-      .map((part) => (typeof part === "object" && part !== null ? part.text : part))
-      .filter((value): value is string => typeof value === "string" && value !== "")
-      .map(text);
+      .flatMap((part) => {
+        const value = typeof part === "object" && part !== null ? part.text : part;
+        if (typeof value !== "string" || value === "") return [];
+        // A tone the segment itself reports (a dirty branch, notifications on) unless the config picked one.
+        const made = text(value);
+        return [
+          own === undefined && typeof part === "object" && part !== null && part.tone !== undefined
+            ? { ...made, tone: part.tone }
+            : made,
+        ];
+      });
   });
   // One cell in from each edge: the shell's padding takes two columns.
   const room = Math.max(1, columns - 2);

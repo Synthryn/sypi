@@ -56,7 +56,7 @@ describe("minimal messages follow the message-look settings", () => {
   it("keeps the out-of-box look when only the full view's settings are changed", async () => {
     const base = await rows("minimal");
     expect(indent(base, "hello there")).toBeLessThan(3);
-    expect(indent(base, "plain answer")).toBe(0);
+    expect(indent(base, "plain answer")).toBe(2);
     expect(base.join("\n")).not.toMatch(CLOCK);
     expect(base.join("\n")).not.toContain("SyPi");
     expect(base.join("\n")).not.toContain("\u25c7");
@@ -73,7 +73,7 @@ describe("minimal messages follow the message-look settings", () => {
     const right = await rows("minimal", { transcript: { minimalUserAlign: "right" } });
     expect(indent(right, "hello there")).toBeGreaterThan(40);
     expect(indent(left, "hello there")).toBeLessThan(3);
-    expect(indent(right, "plain answer")).toBe(0);
+    expect(indent(right, "plain answer")).toBe(2);
   });
 
   it("follows chat.userAlign when asked to inherit", async () => {
@@ -141,9 +141,9 @@ describe("minimal messages follow the message-look settings", () => {
 
   it("keeps the edges clear by the shared gutter when asked to inherit it", async () => {
     const some = await rows("minimal", { transcript: { minimalGutter: "inherit", gutter: 3 } });
-    expect(indent(some, "plain answer")).toBe(3);
+    expect(indent(some, "plain answer")).toBe(5);
     const none = await rows("minimal", { transcript: { minimalGutter: "inherit", gutter: 0 } });
-    expect(indent(none, "plain answer")).toBe(0);
+    expect(indent(none, "plain answer")).toBe(2);
   });
 
   it("leaves the full interface unchanged by the minimal-only settings", async () => {

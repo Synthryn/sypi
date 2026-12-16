@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { detectEnvironment } from "sytui";
 import { isRemote } from "../environment/host.ts";
 import type { Feature } from "../feature.ts";
+import type { SegmentRender } from "../statusline/segments.ts";
 import type { QueueOutside } from "../../runtime/queue.ts";
 import type { Store } from "../../state/create-store.ts";
 import { TerminalBridge, type TerminalLink } from "./bridge.tsx";
@@ -10,6 +11,11 @@ import { createMux } from "../multiplexers/service.ts";
 import { announceNotice } from "./observers.ts";
 import { createNotifier, type Channels } from "./notifier.ts";
 import { watchEvents } from "./watch.ts";
+
+const notifySegment: SegmentRender = ({ config }) => {
+  const on = config.notifications.enabled;
+  return { text: `notify ${on ? "on" : "off"}`, tone: on ? "success" : "neutral" };
+};
 
 /**
  * Notifications for a finished run, an approval request, a subscription pausing or resuming and
@@ -48,6 +54,12 @@ export function createNotificationsFeature(
         op: { kind: "add", placement: "before" },
         render: () => createElement(TerminalBridge, { link }),
       });
+      // The minimal status row's `notify on`; Full has no such segment.
+      slots.declare(
+        "statusline.segment.notify",
+        notifySegment,
+        "minimal",
+      );
       const stop = watchEvents({
         client,
         app,

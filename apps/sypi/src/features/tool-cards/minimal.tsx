@@ -120,22 +120,29 @@ function MinimalToolLine({
         />
       )}
       {open && (
-        <div className="flex flex-col pl-col-2">
+        <div className="flex flex-col">
           {waiting && kind === "edit" ? (
-            <span className="text-subtle">{config.approvals.waiting}</span>
+            <span className="pl-col-2 text-subtle">{config.approvals.waiting}</span>
           ) : kind === "edit" && hasDiff(parsed, call.output) ? (
             <MinimalDiff call={parsed} path={file} output={call.output} />
           ) : (
-            <Body
-              client={client}
-              sessionId={sessionId}
-              cardId={toolCallId}
-              kind={kind}
-              call={parsed}
-              output={waiting ? config.approvals.waiting : call.output}
-              exitCode={call.exitCode}
-              failed={header.failedPackage}
-            />
+            <div className="flex flex-row">
+              <span className="shrink-0 whitespace-pre text-subtle">
+                {`${asciiSafe(ascii, "\u23bf", "`-")} `}
+              </span>
+              <div className="flex flex-col flex-1 min-w-0">
+                <Body
+                  client={client}
+                  sessionId={sessionId}
+                  cardId={toolCallId}
+                  kind={kind}
+                  call={parsed}
+                  output={waiting ? config.approvals.waiting : call.output}
+                  exitCode={call.exitCode}
+                  failed={header.failedPackage}
+                />
+              </div>
+            </div>
           )}
           {!waiting && call.original !== undefined && (
             <OriginalButton original={call.original} tool={call.name} />

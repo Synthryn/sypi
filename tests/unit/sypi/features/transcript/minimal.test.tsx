@@ -87,7 +87,7 @@ describe("minimal transcript", () => {
     const frame = m.view.frame();
     expect(frame).toContain("plain answer");
     expect(frame).not.toContain("\u25c7");
-    expect((rowsOf(frame)[rowIndex(frame, "plain answer")] ?? "").search(/\S/u)).toBe(0);
+    expect((rowsOf(frame)[rowIndex(frame, "plain answer")] ?? "").search(/\S/u)).toBe(2);
   });
 
   it("keeps a tool call to one line and opens its body with the expand press", async () => {

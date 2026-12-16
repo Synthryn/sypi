@@ -22,7 +22,7 @@ export function MinimalCheckpoint({
     .replace("{files}", `${found.files} ${found.files === 1 ? "file" : "files"}`);
   return (
     <div data-testid={`checkpoint-${messageId}`} className="flex flex-col pt-4">
-      <div className="flex flex-row whitespace-pre text-subtle">
+      <div className="-mx-col-2 flex flex-row whitespace-pre text-subtle">
         <span>{"\u2500\u2500 "}</span>
         <span className="text-info">{`\u25c7 ${t.checkpointTitle} `}</span>
         <span className="flex-1 min-w-0 overflow-hidden">{"\u2500".repeat(400)}</span>

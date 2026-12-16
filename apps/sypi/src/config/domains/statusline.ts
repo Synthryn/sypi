@@ -89,7 +89,7 @@ const statuslineSeparator = text(
 );
 const statuslineMinimalSegments = ids(
   "minimalSegments",
-  "model,workspace,git,changes,context",
+  "model,workspace,git,changes,context,notify",
   "Segments of the one-row status line in the minimal interface, in order; the row drops from the right end when the window is narrow. Empty follows the Left, Centre and Right segments (left first) and the Narrow lists.",
   "Minimal segments",
 );

@@ -37,13 +37,13 @@ export function MinimalDiff({
     .split("\n")
     .filter((line) => !/^(@@|\+\+\+ |--- )/u.test(line) && line !== "");
   return (
-    <div className="flex flex-col w-full">
+    <div className="flex flex-col -mx-col-2">
       {rows.map((line, index) => {
         const mark = line[0] === "+" || line[0] === "-" ? line[0] : " ";
         const [tone, ground] = ROW[mark];
         return (
           // The rows of a patch have no identity but their position.
-          <div key={index} className={`flex flex-row gap-1 w-full ${ground}`}>
+          <div key={index} className={`flex flex-row gap-1 w-full px-col-2 ${ground}`}>
             <span className={`shrink-0 ${tone}`}>{mark}</span>
             <span
               className={`flex-1 min-w-0 whitespace-pre ${tone === "text-subtle" ? tone : "text-ink"}`}

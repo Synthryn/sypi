@@ -31,7 +31,11 @@ export function MinimalQueue({
   const { config } = useEnvironment();
   const settings = config.queue;
   return (
-    <div className="flex flex-col">
+    // The conversation's column, its text edge: the queue reads as part of it, not of the composer.
+    <div
+      className="flex flex-col w-full self-center px-col-2"
+      style={{ maxWidth: `${config.transcript.columnWidth}ch` }}
+    >
       <div className="flex flex-row gap-2">
         <span className="font-bold text-ink">{titleLine(settings, view)}</span>
         {view.paused && act(settings.continueLabel, () => void control.continue(view.session))}
