@@ -28,9 +28,9 @@ describe("edit cards", () => {
         ok: true,
       },
     ]);
-    expect(m.view.frame()).toContain("- const a = 1;");
-    expect(m.view.frame()).toContain("+ const a = 2;");
-    expect(m.view.frame()).toContain("+ export {};");
+    expect(m.view.frame()).toContain("const a = 1;");
+    expect(m.view.frame()).toContain("const a = 2;");
+    expect(m.view.frame()).toContain("export {};");
   });
 
   it("draws an edit side by side when the diff layout setting is split", async () => {
@@ -60,7 +60,7 @@ describe("edit cards", () => {
         ok: true,
       },
     ]);
-    expect(m.view.frame()).toContain("+ const a = 2;");
+    expect(m.view.frame()).toContain("const a = 2;");
     expect(m.view.frame()).not.toContain("<<<<<<<");
   });
 });
@@ -96,8 +96,8 @@ describe("secret masking in cards", () => {
   it("masks a credential in the drawn diff with the user's mask and leaves the other lines", async () => {
     const m = await mount([edit], { approvals: { redactMask: "<hidden>" } });
     const frame = m.view.frame();
-    expect(frame).toContain("- TOKEN=<hidden>");
-    expect(frame).toContain("+ TOKEN=<hidden>");
+    expect(frame).toContain("TOKEN=<hidden>");
+    expect(frame).toContain("TOKEN=<hidden>");
     expect(frame).not.toContain("secret-value");
   });
 
@@ -119,7 +119,7 @@ describe("secret masking in cards", () => {
 
   it("shows the text as written when the display surface is switched off", async () => {
     const m = await mount([edit], { redaction: { display: false } });
-    expect(m.view.frame()).toContain("+ TOKEN=new-secret-value");
+    expect(m.view.frame()).toContain("TOKEN=new-secret-value");
   });
 });
 

@@ -65,7 +65,7 @@ export function CheckpointCard({
     .replace("{files}", `${found.files} ${found.files === 1 ? "file" : "files"}`);
   return (
     <Rounded
-      fill="bg-raised"
+      fill="bg-surface"
       radius="rounded-card"
       outline="border-hair"
       pad={px(2)}

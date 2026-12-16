@@ -40,10 +40,11 @@ export function DockCard({
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
         <Rounded
-          fill="bg-raised"
-          radius={roomy ? "rounded-dialog" : ""}
+          fill="bg-canvas"
+          radius={roomy ? "rounded-card" : ""}
+          outline="border-hair"
           frame="min-h-0 shrink"
-          pad={`${px(2)} ${roomy ? py(1) : py(0)}`}
+          pad={`${px(1)} ${py(0)}`}
           cellPad={px(1)}
           className={`flex flex-col min-h-0 ${theme.typography.body}`}
         >

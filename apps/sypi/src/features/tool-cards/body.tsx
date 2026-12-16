@@ -130,6 +130,7 @@ function alongsidePicture(output: string): ReactElement | undefined {
 export function Body(props: BodyProps): ReactElement | null {
   const { client, sessionId, cardId, kind, call } = props;
   const { config, theme } = useEnvironment();
+  const inset = theme.spacing[config.density].padCard.replace(/^p-/u, "px-");
   const names = useStore(pluginNames, (s) => s);
   const kinds = useAddressKinds();
   // Commands, paths and what a program printed are code: they never take the proportional face.
@@ -231,14 +232,16 @@ export function Body(props: BodyProps): ReactElement | null {
       return (
         <div className="flex flex-col">
           {!drawn ? (
-            rows(lines, mono, true)
+            <div className={inset}>{rows(lines, mono, true)}</div>
           ) : modalLines > 0 && lines.length > modalLines ? (
-            <LargeDiff diff={whole} />
+            <div className={inset}>
+              <LargeDiff diff={whole} />
+            </div>
           ) : (
             rows(lines, (text) => <DiffBody diff={text} flat />)
           )}
-          {warned}
-          <div className="flex flex-row flex-wrap gap-x-2 items-center">
+          {warned && <div className={inset}>{warned}</div>}
+          <div className={`flex flex-row flex-wrap gap-x-2 items-center ${inset}`}>
             <CopyDiff patch={whole} />
             <CopyHunks patch={whole} />
           </div>

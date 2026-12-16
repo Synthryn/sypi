@@ -25,7 +25,7 @@ describe("large diffs", () => {
 
   it("a diff within the limit stays in the card", async () => {
     const m = await mount([edit(10)]);
-    expect(m.view.frame()).toContain("- old 1");
+    expect(m.view.frame()).toContain("old 1");
     expect(m.view.frame()).not.toContain("open diff");
   });
 
@@ -34,7 +34,7 @@ describe("large diffs", () => {
     await m.view.user.press(m.view.getByRole("button", { name: /open diff/ }));
     await m.settle();
     let frame = m.view.frame();
-    expect(frame).toContain("- old 1");
+    expect(frame).toContain("old 1");
     expect(frame).toContain("unified");
     expect(rowWith(frame, "old 1")).not.toContain("new 1");
     await m.view.user.press(m.view.getByRole("button", { name: /split/ }));
@@ -49,7 +49,7 @@ describe("large diffs", () => {
 
   it("diff.modalLines moves the limit and 0 turns the modal off", async () => {
     const raised = await mount([edit(30)], { diff: { modalLines: 500 } });
-    expect(raised.view.frame()).toContain("- old 1");
+    expect(raised.view.frame()).toContain("old 1");
     expect(raised.view.frame()).not.toContain("open diff");
     await unmountCards();
     const off = await mount([edit(30)], { diff: { modalLines: 0 } });

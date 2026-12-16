@@ -74,7 +74,7 @@ const numbered = (count: number, prefix: string) =>
 
 describe("how much of the dock the diff gets", () => {
   it("fits fourteen changed rows beside the answers in the default dock height, with no header rows", async () => {
-    const t = await mount({ approvals: { showArguments: false }, layout: { dockMaxRows: 16 } });
+    const t = await mount({ approvals: { showArguments: false }, layout: { dockMaxRows: 18 } }, 18);
     try {
       await t.ask("a1", withDiff("", `${numbered(16, "row")}\n`));
       const frame = t.view.frame();
@@ -128,13 +128,16 @@ describe("how much of the dock the diff gets", () => {
 });
 
 const open = () =>
-  mount({
-    approvals: { showArguments: false, diffLines: 100, smoothScroll: false },
-    layout: { dockMaxRows: 16 },
-  });
+  mount(
+    {
+      approvals: { showArguments: false, diffLines: 100, smoothScroll: false },
+      layout: { dockMaxRows: 18 },
+    },
+    18,
+  );
 
 // A drawn diff row ends its line, so `row 1` never matches `row 15`.
-const row = (n: number) => new RegExp(`row ${n} *$`, "mu");
+const row = (n: number) => new RegExp(`row ${n} *│?$`, "mu");
 
 describe("scrolling the dock with the keys", () => {
   const long = withDiff("", `${numbered(40, "row")}\n`);

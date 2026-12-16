@@ -46,7 +46,7 @@ export function QueuePanel({
   const { gap, padCard } = theme.spacing[config.density];
   return (
     <Rounded
-      fill="bg-surface"
+      fill="bg-canvas"
       radius="rounded-card"
       outline="border-hair"
       pad={padCard}

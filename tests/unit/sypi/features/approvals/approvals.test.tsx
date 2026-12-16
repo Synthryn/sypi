@@ -333,7 +333,7 @@ describe("critical command", () => {
         everyCall: true,
         critical: "recursively deletes a system or home directory",
       });
-      const frame = t.view.frame().replace(/\s+/gu, " ");
+      const frame = t.view.frame().replace(/[│\s]+/gu, " ");
       expect(frame).toContain(
         "Always asks, even with Approve all: it recursively deletes a system or home directory.",
       );

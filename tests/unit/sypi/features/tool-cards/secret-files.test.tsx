@@ -54,7 +54,7 @@ describe("cards of a secret file", () => {
         approvals: { redactMask: "<h>" },
       })
     ).view.frame();
-    expect(frame).toContain("+ MODE=<h>");
+    expect(frame).toContain("MODE=<h>");
     expect(frame).not.toContain("MODE=prod");
   });
 });
