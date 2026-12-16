@@ -82,9 +82,10 @@ export function MinimalStatusLine({
       : sc.unlisted === "right"
         ? [...named, ...extra]
         : named;
+  // The row's own mark is padded one more space each side, as the mock draws it.
   const separator =
     sc.minimalSeparator !== ""
-      ? sc.minimalSeparator
+      ? ` ${sc.minimalSeparator} `
       : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
   const parts = ids.flatMap((id) => {
     const icon = sc.segmentIcons[id];

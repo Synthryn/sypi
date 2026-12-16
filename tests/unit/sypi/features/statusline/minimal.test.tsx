@@ -51,7 +51,7 @@ describe("minimal status line", () => {
     expect(row).toContain("fast-1");
     expect(row).toContain("high");
     expect(row).toContain("~/work/app");
-    expect(row).toContain("\u2387 main \u00b12 \u00b7 ctx 42%");
+    expect(row).toContain("\u2387 main \u00b12  \u00b7  ctx 42%");
     expect(row.indexOf("fast-1")).toBeLessThan(row.indexOf("~/work/app"));
     expect(row.indexOf("~/work/app")).toBeLessThan(row.indexOf("main"));
     expect(row.indexOf("main")).toBeLessThan(row.indexOf("ctx 42%"));
@@ -72,18 +72,18 @@ describe("minimal status line", () => {
     const lines = await start(110, 34, { ui: { mode: "full" } });
     expect(lines.join("\n")).toContain("fast-1");
     // Full keeps its own separators; the minimal row joins model and workspace with a dot.
-    expect(lines.at(-1)).not.toContain("fast-1 (high) \u00b7 ~/work/app");
+    expect(lines.at(-1)).not.toContain("fast-1 (high)  \u00b7  ~/work/app");
   });
 
   it("keeps its own segment list over Full's lists, and the dot separator", async () => {
     const row = (await start(110, 34, minimal({ left: "theme", right: "run" }))).at(-1) ?? "";
-    expect(row).toContain("fast-1 (high) \u00b7 ~/work/app");
+    expect(row).toContain("fast-1 (high)  \u00b7  ~/work/app");
     expect(row).not.toContain("idle");
   });
 
   it("minimalSegments sets the row's segments and order", async () => {
     const row = (await start(110, 34, minimal({ minimalSegments: "context,model" }))).at(-1) ?? "";
-    expect(row).toContain("ctx 42% \u00b7");
+    expect(row).toContain("ctx 42%  \u00b7");
     expect(row).not.toContain("~/work/app");
     expect(row.indexOf("ctx 42%")).toBeLessThan(row.indexOf("fast-1"));
   });
@@ -97,7 +97,7 @@ describe("minimal status line", () => {
           minimal({ minimalSegments: "", left: "run", center: "context", right: "workspace" }),
         )
       ).at(-1) ?? "";
-    expect(row).toContain("idle \u00b7 ctx 42% \u00b7 ~/work/app");
+    expect(row).toContain("idle  \u00b7  ctx 42%  \u00b7  ~/work/app");
     expect(row).not.toContain("fast-1");
   });
 
@@ -110,7 +110,7 @@ describe("minimal status line", () => {
     const own =
       (await start(110, 34, minimal({ minimalSeparator: " | ", separatorStyle: "pipe" }))).at(-1) ??
       "";
-    expect(own).toContain("fast-1 (high) | ~/work/app");
+    expect(own).toContain("fast-1 (high)  |  ~/work/app");
   });
 
   it("shows segment icons", async () => {
@@ -130,12 +130,12 @@ describe("minimal status line", () => {
     expect(first.at(-1)).not.toContain("sunny");
     add();
     await mounted?.settle();
-    expect(mounted?.view.frame().split("\n").at(-1)).toMatch(/ctx 42% \u00b7 sunny/u);
+    expect(mounted?.view.frame().split("\n").at(-1)).toMatch(/ctx 42%  \u00b7  sunny/u);
     await mounted?.stop();
     await start(110, 34, minimal({ unlisted: "left" }));
     add();
     await mounted?.settle();
-    expect(mounted?.view.frame().split("\n").at(-1)).toMatch(/sunny \u00b7 .*fast-1/u);
+    expect(mounted?.view.frame().split("\n").at(-1)).toMatch(/sunny  \u00b7  .*fast-1/u);
     await mounted?.stop();
     await start(110, 34, minimal({ unlisted: "hidden" }));
     add();

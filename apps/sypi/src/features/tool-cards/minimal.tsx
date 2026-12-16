@@ -102,9 +102,15 @@ function MinimalToolLine({
       >
         <span className={`shrink-0 ${STATUS_TONE[failed ? "failed" : call.status]}`}>{glyph}</span>
         <span className={`shrink-0 text-ink ${theme.typography.strong}`}>{header.heading}</span>
-        <span className="flex-1 min-w-0 truncate whitespace-pre text-ink">
-          {[header.summary, ...detail].filter((part) => part !== "").join(` ${sep} `)}
-        </span>
+        {/* The argument gives way to a long command; the line count and exit code stay in view. */}
+        <div className="flex flex-row flex-1 min-w-0">
+          <span className="shrink min-w-0 truncate whitespace-pre text-ink">{header.summary}</span>
+          {detail.length > 0 && (
+            <span className="shrink-0 whitespace-pre text-ink">
+              {`${header.summary === "" ? "" : ` ${sep} `}${detail.join(` ${sep} `)}`}
+            </span>
+          )}
+        </div>
         {header.ranBy !== "" && <span className="shrink-0 text-subtle">{header.ranBy}</span>}
         {t.showElapsed && timing !== undefined && (
           <span className="shrink-0 whitespace-pre text-subtle">
