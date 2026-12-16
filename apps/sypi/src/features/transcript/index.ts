@@ -60,6 +60,10 @@ export function createTranscriptFeature(
           const saved = deps.runtime?.().savedRequests;
           return saved === undefined ? undefined : (id) => saved.receipt(id);
         },
+        requests: () => {
+          const saved = deps.runtime?.().savedRequests;
+          return saved === undefined ? undefined : (cursor) => saved.page(cursor);
+        },
       });
       const paging = createHistoryPaging({
         client,

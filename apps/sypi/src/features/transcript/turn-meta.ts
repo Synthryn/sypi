@@ -1,4 +1,4 @@
-import type { Receipt } from "../../runtime/saved-requests.ts";
+import type { Receipt, SavedRequestPage } from "../../runtime/saved-requests.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
@@ -73,6 +73,17 @@ export function cacheOf(receipt: Receipt): { input?: number; cacheRead?: number 
   };
 }
 
+/** When a receipt's reply began and ended: its first call's start and its last call's finish. */
+export function spanOf(receipt: Receipt): { readonly start?: number; readonly end?: number } {
+  const calls = receipt.calls.filter((call) => call.reviewer === undefined);
+  const starts = calls.flatMap((call) => (call.startedAt === null ? [] : [call.startedAt]));
+  const ends = calls.flatMap((call) => (call.finishedAt === null ? [] : [call.finishedAt]));
+  return {
+    ...(starts.length === 0 ? {} : { start: Math.min(...starts) }),
+    ...(ends.length === 0 ? {} : { end: Math.max(...ends) }),
+  };
+}
+
 /** The first assistant message after the session's newest user message: the reply's leader. */
 function newestLeader(state: ClientState, sessionId: string): string | undefined {
   const ids = state.entities.sessions[sessionId]?.messageIds ?? [];
@@ -95,6 +106,8 @@ export function createTurnMeta(deps: {
   readonly client: ClientStore;
   readonly app: AppStore;
   readonly receipt: () => ((submissionId: string) => Promise<Receipt>) | undefined;
+  /** Saved requests of the active session, newest first; absent where the runtime keeps none. */
+  readonly requests?: () => ((cursor?: string) => Promise<SavedRequestPage>) | undefined;
   readonly now?: () => number;
 }): TurnMetaSource {
   const { client, app } = deps;
@@ -151,8 +164,80 @@ export function createTurnMeta(deps: {
       .catch(() => undefined); // no receipt, no token count: the rest of the header stands
   };
 
+  /** Saved replies take the time, duration and tokens their receipts recorded. */
+  const hydrated = new Map<string, readonly string[]>();
+  const hydrate = async (history: readonly string[]): Promise<void> => {
+    const page = deps.requests?.();
+    const read = deps.receipt();
+    if (page === undefined || read === undefined) return;
+    const done: { sequence: bigint; submissionId: string }[] = [];
+    let cursor: string | undefined;
+    do {
+      const next = await page(cursor);
+      for (const request of next.requests)
+        if (request.state === "completed" || request.state === "terminal")
+          done.push({ sequence: BigInt(request.sequence), submissionId: request.submissionId });
+      cursor = next.cursor;
+    } while (cursor !== undefined);
+    done.sort((a, b) => (a.sequence < b.sequence ? -1 : a.sequence > b.sequence ? 1 : 0));
+    const state = client.get();
+    // A reply is the first assistant message after a user message; the newest replies pair with the newest requests.
+    const turns: { user: string; reply: string }[] = [];
+    let user: string | undefined;
+    let waiting = false;
+    for (const id of history) {
+      const role = state.entities.messages[id]?.role;
+      if (role === "user") {
+        user = id;
+        waiting = true;
+      } else if (role === "assistant" && waiting && user !== undefined) {
+        turns.push({ user, reply: id });
+        waiting = false;
+      }
+    }
+    const count = Math.min(turns.length, done.length);
+    const model = app.get().runtime?.model;
+    const added: Record<string, TurnMeta> = {};
+    await Promise.all(
+      Array.from({ length: count }, async (_, k) => {
+        const turn = turns[turns.length - count + k];
+        const request = done[done.length - count + k];
+        if (turn === undefined || request === undefined) return;
+        const receipt = await read(request.submissionId).catch(() => undefined);
+        if (receipt === undefined) return;
+        const { start, end } = spanOf(receipt);
+        const tokens = tokensOf(receipt);
+        if (end === undefined) return;
+        added[turn.user] = { at: start ?? end };
+        added[turn.reply] = {
+          at: end,
+          ...(model === undefined ? {} : { model }),
+          ...(start === undefined ? {} : { startedAt: start }),
+          endedAt: end,
+          ...(tokens === undefined ? {} : { tokens }),
+          ...cacheOf(receipt),
+        };
+      }),
+    );
+    if (Object.keys(added).length === 0) return;
+    store.set((all) => {
+      const next = { ...all };
+      // What the client saw live stands over what the receipt says.
+      for (const [id, meta] of Object.entries(added)) next[id] ??= meta;
+      return next;
+    });
+  };
+
   const sync = (): void => {
     const state = client.get();
+    const active = state.activeSessionId;
+    const history = active === undefined ? undefined : state.entities.sessions[active]?.historyIds;
+    if (active !== undefined && history !== undefined && history.length > 0) {
+      if (hydrated.get(active) !== history) {
+        hydrated.set(active, history);
+        void hydrate(history).catch(() => undefined); // no receipts, no facts
+      }
+    }
     for (const session of Object.values(state.entities.sessions)) {
       // Streaming text changes the store on every delta; only new messages or runs matter here.
       const last = unchanged.get(session.id);
