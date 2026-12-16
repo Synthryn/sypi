@@ -85,6 +85,14 @@ const toolsBodyRows = intSetting({
   description: "Most rows of a tool card body before 'show more'.",
   ui: ui("Tool cards", "Body rows"),
 });
+const toolsPreviewRows = intSetting({
+  id: "tools.previewRows",
+  default: 3,
+  min: 1,
+  max: 500,
+  description: "Rows of a read card's output shown when it opens, before 'show more'.",
+  ui: ui("Tool cards", "Preview rows"),
+});
 const toolsDiffMode = choiceSetting({
   id: "tools.diffMode",
   default: "unified",
@@ -278,6 +286,7 @@ export const TOOLS_SETTINGS = [
   ...Object.values(titles),
   ...Object.values(icons),
   toolsBodyRows,
+  toolsPreviewRows,
   toolsDiffMode,
   toolsDiffContext,
   toolsShowElapsed,
@@ -314,6 +323,7 @@ export interface ToolsConfig {
   readonly titles: Readonly<Record<ToolKind, string>>;
   readonly icons: Readonly<Record<ToolKind, string>>;
   readonly bodyRows: number;
+  readonly previewRows: number;
   readonly diffMode: "unified" | "split";
   readonly diffContext: number;
   readonly showElapsed: boolean;
@@ -353,6 +363,7 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     titles: read(titles),
     icons: read(icons),
     bodyRows: get(toolsBodyRows),
+    previewRows: get(toolsPreviewRows),
     diffMode: get(toolsDiffMode),
     diffContext: get(toolsDiffContext),
     showElapsed: get(toolsShowElapsed),

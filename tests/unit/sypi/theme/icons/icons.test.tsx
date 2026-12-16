@@ -61,7 +61,7 @@ describe("icon packs in the drawn client", () => {
   it("switching the pack redraws todos, tool cards and the rest, and switching back restores them", async () => {
     const { view, configStore } = await mountApp();
     expect(view.frame()).toContain("\u25ba Read src/app.ts");
-    expect(view.frame()).toContain("\u25b8 \u2261 read");
+    expect(view.frame()).toContain("\u25be \u2261 read");
     configStore.set(testConfig({ appearance: { icons: "ascii" } }));
     await view.user.advanceTime(50);
     expect(view.frame()).toContain("[~] Read src/app.ts");
@@ -69,7 +69,7 @@ describe("icon packs in the drawn client", () => {
     configStore.set(testConfig({ appearance: { icons: "emoji" } }));
     await view.user.advanceTime(50);
     expect(view.frame()).toContain("\u{1f504} Read src/app.ts");
-    expect(view.frame()).toContain("\u25b8 \u2590\u{1f4d6}\u258c read");
+    expect(view.frame()).toContain("\u25be \u2590\u{1f4d6}\u258c read");
     configStore.set(testConfig());
     await view.user.advanceTime(50);
     expect(view.frame()).toContain("\u25ba Read src/app.ts");

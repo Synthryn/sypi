@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
 import { useAddressKinds } from "../addresses/kinds.ts";
 import { CodeBlock, Markdown } from "sytui";
@@ -10,7 +10,7 @@ import {
   maskResultForDisplay,
 } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { selectSessionUi } from "../../state/selectors.ts";
+import { Rows, type RowsProps } from "./rows.tsx";
 import { useStore } from "../../state/store.ts";
 import { AddressLink } from "./address-link.tsx";
 import { Arguments } from "./arguments.tsx";
@@ -46,53 +46,6 @@ import {
 import { searchMatches } from "./search-model.ts";
 import { FolderBody, GlobBody } from "./file-bodies.tsx";
 import { folderListing, globMatches, imageCaption, noticeOf } from "./file-results.ts";
-
-interface RowsProps {
-  readonly client: ClientStore;
-  readonly sessionId: string;
-  /** Key under which the session remembers that this body is shown in full. */
-  readonly stateKey: string;
-  readonly lines: readonly string[];
-  /** Keep the end instead of the start (command output: the tail is what matters). */
-  readonly tail?: boolean;
-  readonly render: (text: string) => ReactNode;
-}
-
-/** At most `tools.bodyRows` rows, with a button to show every row and one to shorten again. */
-function Rows({
-  client,
-  sessionId,
-  stateKey,
-  lines,
-  tail = false,
-  render,
-}: RowsProps): ReactElement {
-  const { config } = useEnvironment();
-  const t = config.tools;
-  const all = useStore(client, (s) => stateKey in selectSessionUi(s, sessionId).expanded);
-  if (lines.length === 0) return <></>;
-  const hidden = Math.max(0, lines.length - t.bodyRows);
-  const shown =
-    all || hidden === 0 ? lines : tail ? lines.slice(hidden) : lines.slice(0, t.bodyRows);
-  const toggle =
-    hidden === 0 ? null : (
-      <Button
-        label={all ? t.lessLabel : t.moreLabel.replace("{n}", String(hidden))}
-        variant="quiet"
-        size="compact"
-        iconOnly={false}
-        className="self-start text-accent"
-        onPress={() => client.toggleExpanded(sessionId, stateKey)}
-      />
-    );
-  return (
-    <div className="flex flex-col">
-      {tail && toggle}
-      {render(shown.join("\n"))}
-      {!tail && toggle}
-    </div>
-  );
-}
 
 /** Copies the patch as drawn, secrets masked; the label is a setting and an empty one hides the button. */
 function CopyDiff({ patch }: { readonly patch: string }): ReactElement {
@@ -187,13 +140,19 @@ export function Body(props: BodyProps): ReactElement | null {
   // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
   const mask = (text: string): string => maskForDisplay(text, config);
   const output = maskResultForDisplay(props.output, config);
-  const rows = (lines: readonly string[], render: RowsProps["render"], tail = false) => (
+  const rows = (
+    lines: readonly string[],
+    render: RowsProps["render"],
+    tail = false,
+    limit?: number,
+  ) => (
     <Rows
       client={client}
       sessionId={sessionId}
       stateKey={`${cardId}:all`}
       lines={lines}
       tail={tail}
+      limit={limit}
       render={render}
     />
   );
@@ -242,7 +201,7 @@ export function Body(props: BodyProps): ReactElement | null {
             <span className="text-subtle">{`bytes ${bytes.from}-${bytes.to}`}</span>
           )}
           <AddressLink path={path} />
-          {rows(lines, code(languageOf(path), first))}
+          {rows(lines, code(languageOf(path), first), false, config.tools.previewRows)}
         </div>
       );
     }
