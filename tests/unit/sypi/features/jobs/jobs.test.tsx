@@ -233,6 +233,24 @@ describe("jobs status segment", () => {
   });
 });
 
+describe("jobs status segment across sessions", () => {
+  it("counts the workspace's jobs on a session that started none", async () => {
+    const t = await mount();
+    t.client.setJobs([{ ...job({ id: "elsewhere" }), sessionId: "other" }]);
+    t.client.switchSession("fresh");
+    await t.settle();
+    expect(t.frame()).toContain("jobs 1");
+    t.client.setJobs([
+      {
+        ...job({ id: "elsewhere", status: "exited", exitCode: 0, endedAt: NOW }),
+        sessionId: "other",
+      },
+    ]);
+    await t.settle();
+    expect(t.frame()).not.toContain("jobs ");
+  });
+});
+
 describe("job viewer", () => {
   it("opens from the tray, loads the newest output and follows new output as the job writes", async () => {
     const t = await mount();

@@ -27,12 +27,9 @@ export function chipText(job: JobEntity, config: JobsConfig, ascii = false): str
   return fill(config.chips[stateOf(job)], { code: job.exitCode ?? (ascii ? "-" : "\u2013") });
 }
 
-/** The active session's jobs in the order they started; the same array while they are unchanged. */
+/** The workspace's jobs, whichever session started them, in the order they started. */
 export function selectJobs(state: ClientState): readonly JobEntity[] {
-  const sessionId = state.activeSessionId;
-  return sessionId === undefined
-    ? NONE
-    : Object.values(state.entities.jobs).filter((job) => job.sessionId === sessionId);
+  return Object.values(state.entities.jobs);
 }
 const NONE: readonly JobEntity[] = [];
 

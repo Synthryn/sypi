@@ -17,10 +17,13 @@ export function watchJobs(deps: {
 }): () => void {
   const seen = new Map<string, string>();
   const check = (): void => {
-    for (const job of Object.values(deps.client.get().entities.jobs)) {
+    const { entities, activeSessionId } = deps.client.get();
+    for (const job of Object.values(entities.jobs)) {
       const before = seen.get(job.id);
       seen.set(job.id, job.status);
-      if (before === undefined || before === job.status) continue;
+      // The bar counts the workspace's jobs; a toast is for the ones of the session being read.
+      if (before === undefined || before === job.status || job.sessionId !== activeSessionId)
+        continue;
       if (job.status === "running" || job.status === "cancelled") continue;
       const ok = job.status === "exited" && job.exitCode === 0;
       const words = deps.config.get().toasts;

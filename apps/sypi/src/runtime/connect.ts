@@ -22,6 +22,7 @@ import type { RuntimeEndpoint } from "./attach.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { peerLeftovers } from "./leftovers.ts";
 import { createSubscriptionSource, loadPauses } from "./subscription.ts";
+import { loadJobs } from "./jobs-feed.ts";
 import { resetsSource } from "./resets.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
@@ -201,6 +202,7 @@ export async function connectRuntime(
     apply(opened, openCommand);
     void loadPauses(subscription, () => request("client.subscription.state", {}), client);
     void followQueue(request, session.snapshot?.queue, queue);
+    void loadJobs(request, client);
     const tools = readToolsFirst(resync, (frames) => session.receiveEventFrames(frames));
     const stopListening = routeNotices(connection, {
       frame: (frame) => tools.frame(frame),
@@ -208,9 +210,8 @@ export async function connectRuntime(
       resync: () => void resync(),
       queue: (params) => queue.followNotice(params),
       pauses: (pauses) => subscription.pauses.set(pauses),
-      context: () => {
-        for (const listener of contextListeners) listener();
-      },
+      jobs: () => void loadJobs(request, client),
+      context: () => contextListeners.forEach((listener) => listener()),
       hostTool: hostTools.receive,
       plugin: (method, params) => opens.receive(method, params),
     });

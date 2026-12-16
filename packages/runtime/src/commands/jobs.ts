@@ -76,6 +76,8 @@ export class JobManager {
    * full inbox or a flood of messages refuses it).
    */
   onNotice: ((notice: JobNotice) => boolean) | undefined;
+  /** Set by the service: a job started or ended, in any session. */
+  onChange: (() => void) | undefined;
 
   constructor(limits: Partial<JobLimits> = {}) {
     this.limits = Object.freeze({ ...DEFAULT_JOB_LIMITS, ...limits });
@@ -120,10 +122,12 @@ export class JobManager {
       this.#emit(job);
       this.#evict(job.sessionKey);
       this.#announceEnd(job);
+      this.#changed();
       input.onEnd?.();
       finish();
     })();
     this.#emit(job);
+    this.#changed();
     return this.#snapshot(job);
   }
 
@@ -162,6 +166,7 @@ export class JobManager {
       { once: true },
     );
     this.#emit(job);
+    this.#changed();
     return this.#snapshot(job);
   }
 
@@ -194,6 +199,7 @@ export class JobManager {
     this.#emit(job);
     this.#evict(job.sessionKey);
     this.#announceEnd(job);
+    this.#changed();
     job.external?.finish();
   }
 
@@ -230,6 +236,14 @@ export class JobManager {
     return [...this.#jobs.values()]
       .filter((job) => job.sessionKey === sessionKey)
       .map((job) => this.#snapshot(job));
+  }
+
+  /** Every job the runtime keeps, in any session, with the session that owns it. */
+  listAll(): readonly { readonly sessionKey: string; readonly job: JobSnapshot }[] {
+    return [...this.#jobs.values()].map((job) => ({
+      sessionKey: job.sessionKey,
+      job: this.#snapshot(job),
+    }));
   }
 
   get(sessionKey: string, jobId: string): JobSnapshot | undefined {
@@ -458,6 +472,14 @@ export class JobManager {
       outputBytes: job.output.written,
       tail: safe(decode(tail, tail.length === job.output.written, true)),
     });
+  }
+
+  #changed(): void {
+    try {
+      this.onChange?.();
+    } catch {
+      // A window that cannot be told changes nothing about the job.
+    }
   }
 
   #emit(job: Job): void {

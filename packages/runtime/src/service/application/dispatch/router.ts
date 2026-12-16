@@ -225,6 +225,7 @@ async function route(
     "client.hosttools.result",
     "client.hosttools.update",
     "client.job.cancel",
+    "client.jobs.state",
     "client.job.output",
     "client.address.read",
     "client.address.kinds",

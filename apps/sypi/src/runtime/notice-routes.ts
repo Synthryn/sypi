@@ -15,6 +15,8 @@ export interface NoticeRoutes {
   readonly queue: (params: Record<string, unknown> | undefined) => void;
   readonly pauses: (pauses: readonly SubscriptionPauseView[]) => void;
   readonly context: () => void;
+  /** A background job started or ended in some session. */
+  readonly jobs: () => void;
   /** A call or cancel for the tools this connection declared. */
   readonly hostTool: (method: string, params: Record<string, unknown> | undefined) => void;
   readonly plugin: (method: string, params: Record<string, unknown> | undefined) => void;
@@ -51,6 +53,8 @@ export function routeNotices(
     } else if (envelope.method === "runtime.subscription.pause") {
       const pauses = parseSubscriptionPauses(params?.["pauses"]);
       if (pauses !== undefined) routes.pauses(pauses);
+    } else if (envelope.method === "runtime.jobs.changed") {
+      routes.jobs();
     } else if (envelope.method.startsWith("runtime.context.")) {
       routes.context();
     } else if (

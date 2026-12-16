@@ -1,3 +1,4 @@
+import { MAX_ACTIVITY_TEXT } from "../../../../../protocol/src/event-contract.ts";
 import { AddressError } from "../../../addresses/types.ts";
 import { builtinRedact } from "../../../tools/har/query.ts";
 import { userAddressRun } from "../addresses.ts";
@@ -65,6 +66,17 @@ export async function handleRunToolRequest(
     } catch (error) {
       return rpcError(call, -32008, error instanceof AddressError ? error.message : "unavailable");
     }
+  }
+  if (call.method === "client.jobs.state") {
+    if (objectParams(call.params, []) === undefined)
+      return rpcError(call, -32602, "invalid parameters");
+    // Jobs belong to the workspace's runtime, not to the session a window shows.
+    const jobs = runTools.jobs.listAll().map(({ sessionKey, job }) => ({
+      sessionId: (JSON.parse(sessionKey) as [string, string, string])[2],
+      ...job,
+      tail: job.tail.slice(-MAX_ACTIVITY_TEXT),
+    }));
+    return response(call, { jobs });
   }
   if (call.method === "client.job.cancel") {
     const params = objectParams(call.params, ["jobId"]);

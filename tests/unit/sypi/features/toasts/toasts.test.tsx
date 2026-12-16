@@ -213,6 +213,7 @@ describe("toasts", () => {
     const t = await mount();
     let seq = 0;
     t.emit({ type: "session.opened", sessionId: "s", seq: ++seq, title: "Work" });
+    t.client.switchSession("s");
     t.emit({ type: "job.updated", sessionId: "s", seq: ++seq, job: job("running", null) });
     await t.settle();
     expect(t.view.frame()).not.toContain("pnpm test");

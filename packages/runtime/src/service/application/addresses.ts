@@ -40,7 +40,7 @@ import { displayText } from "../../sessions/user-context.ts";
 import { childProgress } from "./child-progress.ts";
 import { retargetChild } from "./child-retarget.ts";
 import { providerBindingForReferences } from "./provider-binding.ts";
-import { controlValue, isRecord } from "./rpc-frames.ts";
+import { controlValue, isRecord, notify } from "./rpc-frames.ts";
 import { mcpAddressPort, settingsChangePort } from "./address-ports.ts";
 import { builtinRedact } from "../../tools/har/query.ts";
 import { parseSessionState } from "../../sessions/session-state.ts";
@@ -558,6 +558,7 @@ export function installAddresses(ctx: RuntimeContext): void {
   });
   ctx.runTools.addresses.runtime = runtime;
   ctx.runTools.jobs.onNotice = (notice) => deliverJobNotice(ctx, notice);
+  ctx.runTools.jobs.onChange = () => notify(ctx.fanout, "runtime.jobs.changed", {});
 }
 
 /**

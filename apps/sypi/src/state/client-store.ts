@@ -1,4 +1,4 @@
-import { EMPTY_ENTITIES, type Entities } from "./entities.ts";
+import { EMPTY_ENTITIES, type Entities, type JobEntity } from "./entities.ts";
 import { applyEvents, type UiEvent } from "./events.ts";
 import { onFrame } from "./frame.ts";
 import { withHistory, withoutMessage, type HistoryMessage } from "./history.ts";
@@ -69,6 +69,12 @@ export interface ClientStore extends Store<ClientState> {
   setHistory(sessionId: string, messages: readonly HistoryMessage[]): void;
   /** Takes a message out of the session again, e.g. one shown before the runtime refused it. */
   withdraw(sessionId: string, messageId: string): void;
+  /**
+   * Takes the runtime's report of the workspace's background jobs, those of sessions this window
+   * does not show included. A job first heard of already over is left out (it ended before this
+   * window looked), and one that ended stays as it ended.
+   */
+  setJobs(jobs: readonly JobEntity[]): void;
   setDraft(sessionId: string, draft: string): void;
   setScrollAnchor(sessionId: string, anchor: ScrollAnchor | undefined): void;
   toggleExpanded(sessionId: string, id: string): void;
@@ -166,6 +172,21 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
       store.set((state) => {
         const entities = withoutMessage(state.entities, sessionId, messageId);
         return entities === state.entities ? state : { ...state, entities };
+      });
+    },
+    setJobs(jobs) {
+      flush();
+      store.set((state) => {
+        const next = { ...state.entities.jobs };
+        let changed = false;
+        for (const job of jobs) {
+          const known = next[job.id];
+          if (known === undefined ? job.status !== "running" : known.status !== "running") continue;
+          if (known?.outputBytes === job.outputBytes && known.status === job.status) continue;
+          next[job.id] = job;
+          changed = true;
+        }
+        return changed ? { ...state, entities: { ...state.entities, jobs: next } } : state;
       });
     },
     setDraft: (sessionId, draft) =>
