@@ -265,6 +265,7 @@ export function SettingCard({
         radius={first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""}
         frame={last ? "mb-row-1" : ""}
         className="flex flex-col"
+        pad=""
         cellPad={px(1)}
         {...textPress}
       >
