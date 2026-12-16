@@ -146,7 +146,10 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const open = config.chat.toolActivity === "concise" && !failed ? false : startFolded === toggled;
   const status =
     call.status === "running"
-      ? { glyph: asciiSafe(ascii, spinner, "*"), color: "bg-selected text-accent" }
+      ? {
+          glyph: asciiSafe(ascii, spinner, "*"),
+          color: "bg-selected text-accent",
+        }
       : call.status === "done" && (exited ?? 0) === 0
         ? {
             glyph: asciiSafe(ascii, theme.icons.success, "+"),
@@ -173,13 +176,14 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     names,
     config,
   );
+  const flat = kind === "edit" && !waiting;
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
     <div {...target} className={`flex flex-col w-full ${compactDensity ? "" : "pb-row-1"}`}>
       <Rounded
-        fill="bg-raised"
+        fill="bg-canvas"
         radius="rounded-card"
         outline="border-hair"
         pad=""
@@ -271,41 +275,43 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           )}
           <Collapse open={open}>
             <div
-              className={`flex flex-col border-t border-hair ${kind === "edit" && !waiting ? "" : padX}`}
+              className={`flex flex-col -mx-[0.85ch] border-t border-hair`}
             >
-              {waiting &&
-                kind === "edit" && (
-                  // Nothing to copy or open yet: the change is in the approval panel.
-                  <span className="text-subtle">{config.approvals.waiting}</span>
+              <div className={`flex flex-col ${flat ? "" : `mx-[0.85ch] ${padX}`}`}>
+                {waiting &&
+                  kind === "edit" && (
+                    // Nothing to copy or open yet: the change is in the approval panel.
+                    <span className="text-subtle">{config.approvals.waiting}</span>
+                  )}
+                {!(waiting && kind === "edit") && (
+                  <Body
+                    client={client}
+                    sessionId={sessionId}
+                    cardId={toolCallId}
+                    kind={kind}
+                    call={parsed}
+                    output={waiting ? config.approvals.waiting : call.output}
+                    exitCode={call.exitCode}
+                    failed={failedPackage}
+                  />
                 )}
-              {!(waiting && kind === "edit") && (
-                <Body
-                  client={client}
-                  sessionId={sessionId}
-                  cardId={toolCallId}
-                  kind={kind}
-                  call={parsed}
-                  output={waiting ? config.approvals.waiting : call.output}
-                  exitCode={call.exitCode}
-                  failed={failedPackage}
-                />
-              )}
-              {((editable && !waiting) || (!waiting && call.original !== undefined)) && (
-                <div className="flex flex-row flex-wrap items-center gap-x-2">
-                  {editable && (
-                    <Button
-                      label={editorLabel}
-                      variant="quiet"
-                      size="compact"
-                      iconOnly={false}
-                      onPress={() => void actions.run("panes.nvim.open", file)}
-                    />
-                  )}
-                  {!waiting && call.original !== undefined && (
-                    <OriginalButton original={call.original} tool={call.name} />
-                  )}
-                </div>
-              )}
+                {((editable && !waiting) || (!waiting && call.original !== undefined)) && (
+                  <div className="flex flex-row flex-wrap items-center gap-x-2">
+                    {editable && (
+                      <Button
+                        label={editorLabel}
+                        variant="quiet"
+                        size="compact"
+                        iconOnly={false}
+                        onPress={() => void actions.run("panes.nvim.open", file)}
+                      />
+                    )}
+                    {!waiting && call.original !== undefined && (
+                      <OriginalButton original={call.original} tool={call.name} />
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </Collapse>
         </OnCardProvider>
