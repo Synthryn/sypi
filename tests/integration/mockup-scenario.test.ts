@@ -71,8 +71,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     const users = runtime.transcript.filter((entry) => entry.kind === "user");
     expect(users).toHaveLength(4);
     expect(users.at(-1)).toMatchObject({
-      content:
-        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+      content: expect.stringMatching(/^fix the 401 retry\nThe refresh-token check/u),
     });
     // Real receipts: the OpenRouter-shaped answers bill $0.84 across the session's requests.
     const saved = await peer.getSavedSessionRequests?.(refactor.identity.sessionId);
@@ -86,9 +85,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       .flatMap((readback) => readback.calls)
       .reduce((sum, row) => sum + (row.call.costUsd ?? 0), 0);
     expect(cost).toBeCloseTo(0.84, 6);
-    // The context estimate the statusbar reads is 16% of the fixture model's window here; the live runtime's last request reads 18% (the mockup's).
+    // The context estimate the statusbar reads is the mockup's 18% of the fixture model's window.
     const context = await peer.getContextState(refactor.identity.sessionId);
-    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(16);
+    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(18);
 
     // The client's own persisted state: each session's last activity reads as the mockup's sidebar ages.
     const book = JSON.parse(readFileSync(join(home, "home-activity.json"), "utf8")) as Record<
@@ -156,7 +155,7 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
     expect(runtime.profile.label).toBe("default");
     // The refactor's last turn runs after the jobs start, so the conversation still ends on it.
     expect(runtime.transcript.filter((entry) => entry.kind === "user").at(-1)).toMatchObject({
-      content: expect.stringMatching(/^The refresh-token check/u),
+      content: expect.stringMatching(/^fix the 401 retry\nThe refresh-token check/u),
     });
     const live = runtime.queue?.rows.filter((row) =>
       ["queued", "running", "suspended"].includes(row.state),
@@ -171,10 +170,10 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
       ),
     );
     if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
-    expect((reply.result as { jobs: { status: string }[] }).jobs.map((job) => job.status)).toEqual([
-      "running",
-      "running",
-    ]);
+    // Three lint runs, the build and the watcher; the lint runs end on their own a few seconds in.
+    const statuses = (reply.result as { jobs: { status: string }[] }).jobs.map((job) => job.status);
+    expect(statuses).toHaveLength(5);
+    expect(statuses.filter((status) => status === "running").length).toBeGreaterThanOrEqual(2);
   } finally {
     await client.close();
     await app.close();

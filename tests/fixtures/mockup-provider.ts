@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { lineHash } from "../../packages/runtime/src/tools/edit-formats/hashline.ts";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
@@ -312,6 +320,26 @@ const RENAMED = ["token", "session", "refresh"].map((name) => `src/auth/${name}.
 const RENAMED_API = ["routes", "client"].map((name) => `src/api/${name}.ts`);
 const NET = ["src/net/retry.ts", "src/net/retry.test.ts", "src/net/index.ts"];
 
+const node = realpathSync(process.execPath);
+/** Jobs the last turn starts: the build and the watcher run on; the lint runs end a few seconds later, after the window has attached, so it announces each as a finished job. */
+const FINISHED_JOBS = 3;
+const LINT_MS = 3500;
+const job = (id: string, script: string, why: string): Step => ({
+  call: {
+    id,
+    name: "command",
+    args: { executable: node, argv: ["-e", script], cwd: ".", why, background: true, intent: null },
+  },
+  cost: 0,
+});
+const jobSteps = (): readonly Step[] => [
+  ...Array.from({ length: FINISHED_JOBS }, (_, index) =>
+    job(`call_lint_${index}`, `setTimeout(() => {}, ${LINT_MS})`, "Lint"),
+  ),
+  job("call_build", "setInterval(() => {}, 1000)", "Build"),
+  job("call_watch", "setInterval(() => {}, 1000)", "Watch"),
+];
+
 interface Turn {
   readonly prompt: string;
   readonly steps: readonly (Step & { file?: File })[];
@@ -362,8 +390,9 @@ function refactorTurns(): readonly Turn[] {
     },
     {
       prompt:
-        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+        "fix the 401 retry\nThe refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
       steps: [
+        ...jobSteps(),
         {
           text: "Reading the middleware first. The expiry comparison uses seconds on one side and milliseconds on the other.",
           call: { name: "read", args: { path: "src/auth/middleware.ts" } },

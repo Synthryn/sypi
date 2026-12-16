@@ -543,7 +543,9 @@ async function main(): Promise<void> {
   }
   installNetworkProxy(parsed.tuning?.networkProxy ?? "");
   if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning, parsed.workspaceDirectory);
-  const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
+  const tunedJobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
+  // The mockup's jobs end while the window is attached; their endings must not start turns of their own.
+  const jobs = mockupState ? { ...tunedJobs, autoDeliver: false } : tunedJobs;
   await runPrivateHeadlessRuntime({
     ...(mockupState
       ? {

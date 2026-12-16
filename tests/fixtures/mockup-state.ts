@@ -1,11 +1,9 @@
-import { realpathSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import { answer, type Step } from "./mockup-provider.ts";
 
 type Runtime = {
   readonly socketPath: string;
@@ -15,32 +13,6 @@ type Runtime = {
 const SESSION = "Refactor auth middleware";
 const BUSY_PROMPT = "Run the suite again";
 export const QUEUED_PROMPT = "run the migration dry run again";
-const JOBS_PROMPT = "Start the build and a watcher in the background";
-const node = realpathSync(process.execPath);
-
-const background = (script: string, why: string): string =>
-  JSON.stringify({
-    executable: node,
-    argv: ["-e", script],
-    cwd: ".",
-    why,
-    background: true,
-    intent: null,
-  });
-const BUILD = "setInterval(() => {}, 1000)";
-/** One tool call per answer (the chat-completions script's shape): build, then watcher, then a closing line. */
-const jobSteps: readonly Step[] = [
-  {
-    text: "Starting the build and a watcher in the background. ",
-    call: { id: "call_build", name: "command", args: JSON.parse(background(BUILD, "Build")) },
-    cost: 0,
-  },
-  {
-    call: { id: "call_watch", name: "command", args: JSON.parse(background(BUILD, "Watch")) },
-    cost: 0,
-  },
-  { text: "Both are running in the background.", cost: 0 },
-];
 
 async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -53,14 +25,12 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 
 /**
  * What the mockup shows beyond its sessions, reached through the runtime's own paths. `gate` wraps
- * the scripted model so a run can be held (to queue behind it) and so one prompt starts two
- * background commands; `seed` queues a message behind a stopped run, and `reopen` (run once the
- * runtime has restarted, which turns queued rows into suspended ones) starts the jobs.
+ * the scripted model so a run can be held (to queue behind it); `seed` queues a message behind a
+ * stopped run, and `reopen` (run once the runtime has restarted, which turns queued rows into
+ * suspended ones) resumes the queue.
  */
 export function createMockupState() {
   let holding = false;
-  let scripting = false;
-  let scripted = 0;
   let heldStart!: () => void;
   const held = new Promise<void>((resolve) => (heldStart = resolve));
 
@@ -75,10 +45,7 @@ export function createMockupState() {
           ),
         );
       }
-      if (!scripting) return provider.fetcher(input, init);
-      const stream = typeof init?.body === "string" && init.body.includes('"stream":true');
-      const step = jobSteps[Math.min(scripted++, jobSteps.length - 1)];
-      return answer(step ?? { cost: 0 }, stream);
+      return provider.fetcher(input, init);
     },
   });
 
@@ -150,27 +117,12 @@ export function createMockupState() {
       }
     },
 
-    /** Starts two background jobs in the session; they run until the runtime ends. */
+    /** Resumes the queue the restart paused; the refactor's last turn then starts the background jobs. */
     async reopen(runtime: Runtime): Promise<void> {
-      const { connection, peer, rpc, submit, sessionId } = await open(runtime);
+      const { connection, rpc } = await open(runtime);
       try {
         await rpc("client.queue.continue");
-        scripting = true;
-        await submit(JOBS_PROMPT);
-        await until(async () => {
-          const queue = await rpc("client.queue.snapshot");
-          for (const waiting of queue["waitingApprovals"] as ControlObject[])
-            await peer.decideCommandApproval(waiting["target"] as never, "allow-once");
-          const opened = await rpc("client.session.open", { sessionId });
-          return ((opened["jobs"] as unknown[] | undefined)?.length ?? 0) >= 2 ? true : undefined;
-        }, "both jobs to start");
-        await until(async () => {
-          const rows = (await rpc("client.queue.snapshot"))["rows"] as ControlObject[];
-          return rows.some((row) => row["state"] === "running") ? undefined : true;
-        }, "the jobs run to end");
-        scripting = false;
       } finally {
-        scripting = false;
         await connection.close();
       }
     },
