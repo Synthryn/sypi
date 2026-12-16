@@ -350,7 +350,7 @@ export const BASE_DESIGN = {
     settings: "\u2699",
     close: "\u2715",
     search: "\u2315",
-    attach: "\u{1F4CE}",
+    attach: "\u2295",
     mode: "\u25D0",
     more: "\u2026",
     ...UNICODE_COMMAND_ICONS,

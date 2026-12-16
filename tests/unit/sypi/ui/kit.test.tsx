@@ -86,7 +86,7 @@ describe("Button", () => {
     const words = await mountKit(node, { ui: { labels: "all" } });
     try {
       expect(quiet.view.frame()).not.toContain("Attach");
-      expect(quiet.view.frame()).toContain("\u{1F4CE}");
+      expect(quiet.view.frame()).toContain("\u2295");
       expect(quiet.view.getByRole("button", { name: "Attach" })).toBeDefined();
       expect(words.view.frame()).toContain("Attach");
     } finally {
