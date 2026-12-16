@@ -496,16 +496,9 @@ function refactorTurns(): readonly Turn[] {
           cost: COST,
         },
         { ...edit("src/auth/middleware.ts", REFRESH_BEFORE, REFRESH_AFTER), toolMs: 2_260 },
-        edit(
-          "src/net/retry.ts",
-          RETRY_AFTER,
-          `${RETRY_AFTER}export const noRetryOn = [401]\n`,
-          undefined,
-          0.08,
-        ),
         final(
           "Fixed: the comparison now uses milliseconds on both sides and expired tokens return 401. Running the suite again.",
-          0.04,
+          0.12,
           1600,
           15_000,
         ),
