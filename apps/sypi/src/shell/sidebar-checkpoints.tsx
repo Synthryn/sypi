@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { filesChangedBy } from "../features/transcript/checkpoint-card.tsx";
 import type { ClientState, ClientStore } from "../state/client-store.ts";
 import { selectBlock, selectMessage, selectMessageIds } from "../state/selectors.ts";
-import { Disclosure, ListItem, Muted } from "../ui/index.ts";
+import { Disclosure, ListItem, Muted, px } from "../ui/index.ts";
 import { useClientSlice } from "./shell-client.ts";
 
 export interface SidebarCheckpoint {
@@ -65,11 +65,12 @@ export function CheckpointsGroup({
     <Disclosure
       title="Checkpoints"
       defaultOpen
+      indent={1}
       testId="sidebar-checkpoints"
       badge={<Muted size="xs">{String(checkpoints.length)}</Muted>}
     >
       {checkpoints.length === 0 && (
-        <div data-testid="sidebar-checkpoints-empty" className="px-2">
+        <div data-testid="sidebar-checkpoints-empty" className={px(2)}>
           <Muted size="xs">None yet</Muted>
         </div>
       )}

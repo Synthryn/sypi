@@ -5,7 +5,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { StatusDot } from "./badge.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
 import { Icon } from "./icon.tsx";
-import { gap, gapY, px, py } from "./space.ts";
+import { gap, gapY, px, py, type Cols } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 
@@ -189,6 +189,8 @@ export interface DisclosureProps {
   readonly open?: boolean;
   readonly defaultOpen?: boolean;
   readonly onToggle?: (open: boolean) => void;
+  /** Columns the content is indented from the trigger's edge (default 2). */
+  readonly indent?: Cols;
   readonly className?: string;
   readonly testId?: string;
   readonly children: ReactNode;
@@ -201,6 +203,7 @@ export function Disclosure({
   open: controlled,
   defaultOpen = false,
   onToggle,
+  indent = 2,
   className = "",
   testId,
   children,
@@ -236,7 +239,7 @@ export function Disclosure({
         {badge}
       </Pressable>
       <Collapse open={isOpen}>
-        <div className={`flex flex-col ${px(2)} ${py(0)}`}>{children}</div>
+        <div className={`flex flex-col ${px(indent)} ${py(0)}`}>{children}</div>
       </Collapse>
     </div>
   );

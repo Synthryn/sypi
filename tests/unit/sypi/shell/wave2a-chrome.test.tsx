@@ -118,7 +118,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(frame).toContain("Sidebar panels");
     expect(frame).toContain("LEFTBAR");
     expect(frame).toContain("sypi");
-    expect(frame).toContain("/Users/dev/sy\u2026");
+    expect(frame).toContain("/Users/dev/sypi");
     expect(t.view.queryByRole("button", { name: "Workspace settings" })).not.toBeNull();
 
     // Clicking New session dispatches session.new.
