@@ -105,7 +105,7 @@ export function QueuePanel({
             {row.state === "suspended" && (
               <Button
                 testId={`queue-resume-${index}`}
-                label={buttonLabel(settings.resumeLabel, index)}
+                label={buttonLabel(settings.resumeLabel, index, view.rows.length)}
                 variant="quiet"
                 size="compact"
                 iconOnly={false}
@@ -115,7 +115,7 @@ export function QueuePanel({
             {row.state === "queued" && (
               <Button
                 testId={`queue-edit-${index}`}
-                label={buttonLabel(settings.editLabel, index)}
+                label={buttonLabel(settings.editLabel, index, view.rows.length)}
                 variant="quiet"
                 size="compact"
                 iconOnly={false}
@@ -125,7 +125,7 @@ export function QueuePanel({
             {row.state !== "running" && (
               <Button
                 testId={`queue-remove-${index}`}
-                label={buttonLabel(settings.removeLabel, index)}
+                label={buttonLabel(settings.removeLabel, index, view.rows.length)}
                 variant="quiet"
                 size="compact"
                 iconOnly={false}

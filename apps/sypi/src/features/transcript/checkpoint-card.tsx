@@ -77,6 +77,7 @@ export function CheckpointCard({
         <span className="text-subtle flex-1 min-w-0 truncate">{detail}</span>
         <Badge tone="success">{t.checkpointSaved}</Badge>
       </div>
+      <div aria-hidden="true" className="w-full border-t border-hair" />
       <span className="text-subtle">{t.checkpointNote}</span>
     </Rounded>
   );

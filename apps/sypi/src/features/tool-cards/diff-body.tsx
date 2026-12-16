@@ -32,6 +32,13 @@ const BARE_CLASSES = {
   hunk: "hidden",
 } as const;
 
+/** A card's diff: full-width changed rows straight on the card, no boxed panel, no hunk row. */
+const FLAT_CLASSES = {
+  ...DIFF_CLASSES,
+  root: "flex flex-col w-full min-w-0",
+  hunk: "hidden",
+} as const;
+
 /** Narrowest view that keeps the split layout; narrower draws one column. */
 const SPLIT_MIN = 80;
 
@@ -47,11 +54,14 @@ const WRAPPED_CODE = "flex-1 min-w-0 flex flex-row flex-wrap";
 export function DiffBody({
   diff,
   bare = false,
+  flat = false,
   mode,
   context,
 }: {
   readonly diff: string;
   readonly bare?: boolean;
+  /** The card's own diff: no panel, no line numbers, rows edge to edge. */
+  readonly flat?: boolean;
   /** Overrides the tool cards' layout and context settings, for a page with settings of its own. */
   readonly mode?: "unified" | "split";
   readonly context?: number;
@@ -63,7 +73,7 @@ export function DiffBody({
   const layout = mode ?? config.tools.diffMode;
   const wrap = config.diff.longLines === "wrap";
   const classes = {
-    ...(bare ? BARE_CLASSES : DIFF_CLASSES),
+    ...(flat ? FLAT_CLASSES : bare ? BARE_CLASSES : DIFF_CLASSES),
     ...(wrap ? { code: WRAPPED_CODE } : {}),
   };
   const patch = asPatch(diff);
@@ -80,6 +90,7 @@ export function DiffBody({
         mode={layout}
         context={context ?? config.tools.diffContext}
         classes={classes}
+        lineNumbers={!flat}
         splitMinWidth={SPLIT_MIN}
       />
     </div>

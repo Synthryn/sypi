@@ -35,11 +35,15 @@ export function rowLine(
 }
 
 export function titleLine(config: QueueConfig, view: SessionQueueView): string {
-  return fill(view.paused ? config.pausedTitle : config.title, { count: String(view.rows.length) });
+  const title = fill(view.paused ? config.pausedTitle : config.title, {
+    count: String(view.rows.length),
+  });
+  return view.rows.length === 1 ? title.replace(/\bitems\b/u, "item") : title;
 }
 
-export const buttonLabel = (template: string, index: number): string =>
-  fill(template, { index: String(index + 1) });
+/** A button's label; the place only tells rows apart, so a lone row's button says just the verb. */
+export const buttonLabel = (template: string, index: number, count: number): string =>
+  fill(template, { index: count === 1 ? "" : String(index + 1) }).trim();
 
 /**
  * The panel shows while a message waits behind another or is held back by a pause. A pause with

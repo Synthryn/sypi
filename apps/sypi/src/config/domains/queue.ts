@@ -86,19 +86,19 @@ const queueRemoveLabel = text(
   "removeLabel",
   "Remove {index}",
   "Remove button",
-  "Button that withdraws one message; {index} is its place.",
+  "Button that withdraws one message; {index} is its place, left out while only one message waits.",
 );
 const queueEditLabel = text(
   "editLabel",
   "Edit {index}",
   "Edit button",
-  "Button that takes one waiting message back into the composer; {index} is its place.",
+  "Button that takes one waiting message back into the composer; {index} is its place, left out while only one message waits.",
 );
 const queueResumeLabel = text(
   "resumeLabel",
   "Resume {index}",
   "Resume button",
-  "Button that re-admits one suspended message; {index} is its place.",
+  "Button that re-admits one suspended message; {index} is its place, left out while only one message waits.",
 );
 const queueContinueLabel = text(
   "continueLabel",

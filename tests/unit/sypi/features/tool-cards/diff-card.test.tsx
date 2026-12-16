@@ -158,7 +158,7 @@ describe("copying a diff", () => {
 
   it("copies only the chosen hunk's new text, without markers or the other hunks", async () => {
     copied.length = 0;
-    const m = await mount([twoHunks]);
+    const m = await mount([twoHunks], { copy: { hunk: "copy hunk {n}" } });
     await m.view.user.press(m.view.getByRole("button", { name: "copy hunk 2" }));
     await m.view.user.press(m.view.getByRole("button", { name: "copy hunk 1" }));
     expect(copied).toEqual(["new two\ntail", "keep\nnew one"]);

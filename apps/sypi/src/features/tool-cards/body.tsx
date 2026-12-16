@@ -235,7 +235,7 @@ export function Body(props: BodyProps): ReactElement | null {
           ) : modalLines > 0 && lines.length > modalLines ? (
             <LargeDiff diff={whole} />
           ) : (
-            rows(lines, (text) => <DiffBody diff={text} />)
+            rows(lines, (text) => <DiffBody diff={text} flat />)
           )}
           {warned}
           <div className="flex flex-row flex-wrap gap-x-2 items-center">

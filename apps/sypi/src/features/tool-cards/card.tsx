@@ -270,7 +270,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </div>
           )}
           <Collapse open={open}>
-            <div className={`flex flex-col border-t border-hair ${padX}`}>
+            <div
+              className={`flex flex-col border-t border-hair ${kind === "edit" && !waiting ? "" : padX}`}
+            >
               {waiting &&
                 kind === "edit" && (
                   // Nothing to copy or open yet: the change is in the approval panel.

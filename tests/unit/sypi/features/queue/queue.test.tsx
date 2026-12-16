@@ -255,7 +255,7 @@ describe("the queue settings", () => {
     expect(frame).toContain("On hold (1)");
     expect(frame).toContain("#1 [held] a rather \u2026");
     expect(frame).toContain("Go on");
-    expect(frame).toContain("Drop 1");
+    expect(frame).toContain("Drop");
 
     t.config.set(configWith({ queue: { collapseBelowColumns: 200 } }));
     await t.settle();
