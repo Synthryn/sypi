@@ -56,7 +56,8 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
             </div>
           )}
           <div {...regionProps("transcript")} className="flex flex-col flex-1 min-h-0">
-            <Slot id="transcript" />
+            {/* Unmounted while a sheet or pane covers it, so it writes its turns afresh when it returns. */}
+            {!sheet && !covered && <Slot id="transcript" />}
           </div>
           <div className={cappedClass(1, config.layout.todoMaxRows, true, false)}>
             <Slot id="todos" />

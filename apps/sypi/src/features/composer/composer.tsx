@@ -286,6 +286,7 @@ export function Composer(props: ComposerProps): ReactElement {
       notice={notice}
       completion={open || pasteMenu.open ? undefined : ghost.word}
       running={running}
+      ready={draft.trim() !== ""}
       shell={shellMode}
       onAttach={actions.get("images.attach") === undefined ? undefined : attach.toggle}
       onSend={() => void submit()}

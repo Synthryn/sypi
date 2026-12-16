@@ -30,6 +30,8 @@ export interface FrameProps {
   /** The word the last typed word completes to (Tab accepts); drawn as the quiet hint line. */
   readonly completion?: string | undefined;
   readonly running: boolean;
+  /** Whether there is a draft to send; Minimal dims Send without one. */
+  readonly ready?: boolean;
   /** Whether the draft is a shell line (`share` adds output to context, `local` keeps it local). */
   readonly shell?: "share" | "local" | undefined;
   /** The + button; without it the button is not drawn. */

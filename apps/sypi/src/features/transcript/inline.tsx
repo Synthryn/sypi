@@ -30,10 +30,12 @@ interface Written {
 }
 
 /**
- * What each client's scrollback holds. A page that takes the transcript's place unmounts it;
- * coming back must not write the same turns into the terminal again.
+ * The clients whose transcript has been on screen. A page or sheet that takes the transcript's
+ * place grows the footer over the rows written above it; coming back, the viewport is left with
+ * blank rows where they were. So a returning transcript clears the screen and writes its turns
+ * again, which leaves the conversation from the top, as it was before the page opened.
  */
-const writtenTo = new WeakMap<ClientStore, Written>();
+const shown = new WeakSet<ClientStore>();
 
 /**
  * Adds the finished messages not written yet. Written rows cannot move, so a tool call that
@@ -145,12 +147,9 @@ export function InlineTranscript({
   // Written scrollback cannot change: another session, a cleared one or older history loaded in
   // front starts over on a cleared screen, before anything of the new list is written.
   const epoch = `${sessionId ?? ""}\n${groups[0]?.[0] ?? ""}`;
-  const [written, setWritten] = useState(epoch);
-  // What an earlier mount already wrote for this list; the `<Scrollback>` writes only the rest.
-  const [log, setLog] = useState((): Written => {
-    const prior = writtenTo.get(client);
-    return { epoch, ids: new Set(prior?.epoch === epoch ? prior.ids : []), pieces: [] };
-  });
+  // The first mount keeps the terminal's earlier scrollback; a return clears it and writes anew.
+  const [written, setWritten] = useState(() => (shown.has(client) ? "" : epoch));
+  const [log, setLog] = useState((): Written => ({ epoch, ids: new Set(), pieces: [] }));
   // The screen is cleared for a new list: nothing of it is written yet.
   if (log.epoch !== epoch) setLog({ epoch, ids: new Set(), pieces: [] });
   const pieces = useMemo(() => {
@@ -159,8 +158,8 @@ export function InlineTranscript({
     return [...log.pieces];
   }, [client, log, epoch, groups, finished]);
   useEffect(() => {
-    if (written === epoch && log.epoch === epoch) writtenTo.set(client, log);
-  }, [client, epoch, written, log]);
+    shown.add(client);
+  }, [client]);
   useEffect(() => {
     if (written === epoch) return undefined;
     let live = true;

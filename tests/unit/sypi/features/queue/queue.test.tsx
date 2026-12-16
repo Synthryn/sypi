@@ -240,7 +240,7 @@ describe("the Minimal queue", () => {
     );
     const row = rowOf(t.view.frame(), "run the migration");
     expect(row).toMatch(
-      /^\s*1 suspended run the migration dry run again\s{2}\[Resume\]\s{2}\[Remove\]\s*$/u,
+      /^\s*1 suspended run the migration dry run again\s{2,}\[Resume\]\s{2}\[Remove\]\s*$/u,
     );
   });
 });

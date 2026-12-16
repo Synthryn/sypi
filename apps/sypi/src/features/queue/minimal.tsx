@@ -48,7 +48,8 @@ export function MinimalQueue({
           const label = (template: string) => buttonLabel(template, index, view.rows.length);
           return (
             <div key={row.id} className="flex flex-row gap-col-2">
-              <div className="flex flex-row min-w-0">
+              {/* The actions start at one column, 50 cells in, whatever the message length. */}
+              <div className="flex flex-row min-w-[48ch] shrink">
                 <span
                   className={`shrink-0 whitespace-pre ${view.paused && row.state === "queued" ? ROW_TONE.suspended : ROW_TONE[row.state]}`}
                 >

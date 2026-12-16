@@ -57,10 +57,11 @@ export function MinimalFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments.annotate" />
       <Rounded
         fill="bg-raised"
-        radius="rounded-card"
+        radius=""
         pad={px(2)}
         cellPad={px(1)}
-        className="flex flex-col justify-center min-h-[3rem]"
+        // The mock's band is two rows: the prompt on the lower one, a blank row of band above it.
+        className="flex flex-col justify-end min-h-[2rem]"
       >
         <div className="flex flex-row items-start gap-1">
           <span className="shrink-0 text-accent">{"\u203a"}</span>
@@ -86,7 +87,10 @@ export function MinimalFrame(props: FrameProps): ReactElement {
         )}
         {stop && " "}
         {send && (
-          <button className="shrink-0 whitespace-pre bg-raised text-subtle" onClick={props.onSend}>
+          <button
+            className={`shrink-0 whitespace-pre bg-raised ${props.ready === false ? "text-subtle-dim" : "text-subtle"}`}
+            onClick={props.onSend}
+          >
             {label(props.running ? "Queue" : config.composer.sendLabel)}
           </button>
         )}
