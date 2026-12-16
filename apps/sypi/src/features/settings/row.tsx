@@ -88,17 +88,18 @@ function ValueChip({
         onChange={press}
       />
     );
-  // A number sits in an input box; the other values are chips.
+  const text =
+    page.nameOf(definition, value) ??
+    bindingName(value, config.modelRoles.unbound) ??
+    shownText(definition, value);
+  // A number sits in a bordered input box; the other values are chips.
   const box = definition.type === "integer";
-  const tone = box
-    ? "bg-canvas text-ink"
-    : selected
-      ? "bg-accent text-on-accent"
-      : "bg-overlay text-ink";
   return (
     <Capped
-      fill={tone}
-      radius={box ? "rounded-field ring-1 ring-border" : "rounded-chip"}
+      fill={
+        box ? "bg-canvas text-ink" : selected ? "bg-accent text-on-accent" : "bg-overlay text-ink"
+      }
+      radius={box ? "rounded-field ring-1 ring-ring" : "rounded-chip"}
       pad="px-chip-x"
       capPad={LESS_ONE_CELL["px-chip-x"] ?? ""}
       frame={box ? "w-[22ch]" : "max-w-1/2"}
@@ -106,9 +107,7 @@ function ValueChip({
       data-testid={`settings-value-${definition.id}`}
       onClick={press}
     >
-      {page.nameOf(definition, value) ??
-        bindingName(value, config.modelRoles.unbound) ??
-        shownText(definition, value)}
+      {text}
     </Capped>
   );
 }
@@ -183,7 +182,7 @@ export const SettingRow = memo(function SettingRow({
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
+      className={`flex flex-col ${narrow ? "px-2" : "px-1"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {
@@ -258,7 +257,7 @@ export function SettingCard({
   return (
     <>
       {first && (
-        <div className={`${px(1)} ${theme.typography.footnote}`} {...textPress}>
+        <div className={theme.typography.footnote} {...textPress}>
           {title(definition)}
         </div>
       )}

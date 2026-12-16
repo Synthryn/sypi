@@ -1,5 +1,5 @@
 import { useContext, useRef, type ReactElement } from "react";
-import type { DirectHandle } from "sytui";
+import { Button as Pressable, type DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -16,6 +16,7 @@ import {
   useMetrics,
   useRevealOnSelect,
 } from "../../ui/index.ts";
+import { useCellCorners } from "../../ui/rounded.tsx";
 import { categorizeTabs, slug } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
 
@@ -32,12 +33,13 @@ export function TopBar({
   readonly onBack: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
+  const cells = useCellCorners();
   const { page: padding } = useMetrics();
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
   const refocus = useContext(Refocus);
   return (
-    <div data-testid="settings-topbar" className="flex flex-col shrink-0 bg-surface">
+    <div data-testid="settings-topbar" className="flex flex-col shrink-0 border-b border-hair">
       <div className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}>
         {narrow && browsingSections && (
           <Button
@@ -84,15 +86,20 @@ export function TopBar({
               }}
             />
           )}
-          <Button
-            testId="settings-close"
-            size="compact"
-            variant="secondary"
-            tabStop={false}
-            label={ui.close}
-            trailing={narrow ? undefined : <Kbd keys="esc" literal flat />}
+          <Pressable
+            variant="quiet"
+            size="sm"
+            aria-label={ui.close}
+            data-testid="settings-close"
+            excludeFromTabOrder
             onPress={() => page.close()}
-          />
+            className={({ defaultClassName, isHovered }) =>
+              `${defaultClassName ?? ""} flex flex-row items-center justify-center rounded-button ${cells ? "border border-hair" : "ring-1 ring-hair"} ${px(1)} ${gapOf(1)} ${theme.typography.chrome} text-ink ${isHovered ? "bg-mist" : ""}`
+            }
+          >
+            <span className="shrink-0 whitespace-nowrap">{ui.close}</span>
+            {!narrow && <Kbd keys="esc" literal flat />}
+          </Pressable>
         </div>
       </div>
     </div>
@@ -163,6 +170,7 @@ export function Sidebar({
 }): ReactElement {
   const tab = useStore(page.state, (s) => s.tab);
   const refocus = useContext(Refocus);
+  const { theme } = useEnvironment();
   const list = useRef<DirectHandle>(null);
   const activeRef = useRef<DirectHandle>(null);
   useRevealOnSelect(list, activeRef, tab);
@@ -172,16 +180,24 @@ export function Sidebar({
       ref={list}
       data-testid="settings-sidebar"
       className={`flex flex-col min-h-0 overflow-y-auto ${
-        fullWidth ? "flex-1 min-w-0" : "shrink-0 bg-surface"
+        fullWidth ? "flex-1 min-w-0" : "shrink-0"
       }`}
       {...(fullWidth ? {} : { style: { width: "26ch" } })}
     >
       {groups.map((group, index) => (
         <div
           key={group.category}
-          className={`flex flex-col ${fullWidth ? "" : "px-1"} ${gapY(roomy ? 1 : 0)}`}
+          className={`flex flex-col ${gapY(roomy ? 1 : 0)} ${index > 0 && !fullWidth ? "border-t border-hair" : ""}`}
         >
-          <ListHeading className={index === 0 ? "pt-0" : ""}>{group.category}</ListHeading>
+          {fullWidth ? (
+            <ListHeading className={index === 0 ? "pt-0" : ""}>{group.category}</ListHeading>
+          ) : (
+            <div
+              className={`${fullWidth ? "" : px(1)} ${index === 0 ? "" : "pt-row-1"} ${theme.typography.caption} font-medium text-subtle`}
+            >
+              {group.category}
+            </div>
+          )}
           {group.tabs.map((name) => {
             const hits = counts?.[name];
             const selected = name === tab;

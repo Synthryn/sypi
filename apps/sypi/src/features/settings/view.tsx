@@ -9,7 +9,6 @@ import {
   Divider,
   EmptyState,
   Refocus,
-  gap as gapOf,
   gapY,
   px,
   useMetrics,
@@ -129,6 +128,8 @@ export function SettingsView({
     [searching, page.definitions, state.query],
   );
   const pad = px(useMetrics().page);
+  // A page beside the section list starts two cells past its divider.
+  const gutter = "pl-col-2 pr-2";
   const items: Item[] = [
     ...(state.query === "" ? [{ section: true } as const] : []),
     ...groups.flatMap((group) =>
@@ -180,7 +181,7 @@ export function SettingsView({
       <div
         key={state.tab}
         ref={body}
-        className={`flex flex-col flex-1 min-w-0 min-h-0 ${narrow ? pad : "pr-2"}`}
+        className={`flex flex-col flex-1 min-w-0 min-h-0 ${narrow ? pad : gutter}`}
       >
         {list.length === 0 ? (
           <EmptyState
@@ -267,12 +268,10 @@ export function SettingsView({
             browsingSections={showSectionList}
             onBack={() => setBrowsingSections(false)}
           />
-          <div
-            className={`flex flex-row flex-1 min-h-0 ${narrow || Active !== undefined ? "" : gapOf(1)}`}
-          >
+          <div className="flex flex-row flex-1 min-h-0">
             {!narrow && Active === undefined && (
               <>
-                <Sidebar page={page} roomy={roomy} {...(counts === undefined ? {} : { counts })} />
+                <Sidebar page={page} {...(counts === undefined ? {} : { counts })} />
                 <Divider vertical />
               </>
             )}
@@ -280,13 +279,11 @@ export function SettingsView({
               className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)}`}
               style={capped ? { maxWidth: `${ui.contentColumns}ch` } : undefined}
             >
-              <div
-                className={`flex flex-row ${narrow ? pad : Active !== undefined ? pad : "pr-2"}`}
-              >
+              <div className={`flex flex-row ${narrow || Active !== undefined ? pad : gutter}`}>
                 {searchField}
               </div>
               {searching && (
-                <span className={`${narrow ? pad : "pr-2"} ${theme.typography.footnote}`}>
+                <span className={`${narrow ? pad : gutter} ${theme.typography.footnote}`}>
                   {`${list.length} / ${page.definitions.length}`}
                 </span>
               )}
