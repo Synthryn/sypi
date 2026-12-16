@@ -4,7 +4,6 @@ import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
 import {
   Divider,
@@ -21,9 +20,8 @@ import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
 import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
 import { EditField, SettingCard, SettingDetail } from "./row.tsx";
-import { DiscardNotice, ResetAction, Sidebar, TabStepper, TopBar } from "./tabs.tsx";
+import { DiscardNotice, Sidebar, TabStepper, TopBar } from "./tabs.tsx";
 import type { Panels } from "./panels/index.tsx";
-import { withSave } from "./panels/frame.tsx";
 import type { SettingsPage } from "./state.ts";
 
 /**
@@ -40,8 +38,8 @@ type Item =
       readonly last: boolean;
     };
 const SLICE = 3;
-/** Columns the Reset button needs in the footer alongside the hint line. */
-const RESET_WIDE = 14;
+/** Rows of the search field when it is drawn with its border. */
+const FIELD_ROWS = 3;
 
 /** The full-screen Settings page: top toolbar, categorized sidebar, search, previews, explicit Save. */
 export function SettingsView({
@@ -93,8 +91,9 @@ export function SettingsView({
   const tall = rows >= 30;
   // Compact density drops the blank rows between settings, as a short window does.
   const roomy = tall && config.density !== "compact";
-  const short = !tall && !narrow;
   const searching = state.query.trim() !== "" && state.panel === undefined;
+  // A section page reads best at a measure; the editor panels use the whole width.
+  const capped = !narrow && Active === undefined;
   const showSectionList = narrow && browsingSections && !searching && shownPanel === undefined;
 
   useEffect(() => {
@@ -159,7 +158,8 @@ export function SettingsView({
       testId="settings-search"
       fieldRef={editing ? search : field}
       fieldKey="search"
-      rows={1}
+      rows={tall && !narrow ? FIELD_ROWS : 1}
+      outline="border-border"
       placeholder={searchPlaceholder}
       value={panelSearch || state.panel === undefined ? state.query : ""}
       onChange={(value) => {
@@ -265,6 +265,11 @@ export function SettingsView({
             narrow={narrow}
             browsingSections={showSectionList}
             onBack={() => setBrowsingSections(false)}
+            detail={
+              !narrow && shownPanel === undefined && selected !== undefined ? (
+                <SettingDetail page={page} definition={selected} />
+              ) : undefined
+            }
           />
           <div
             className={`flex flex-row flex-1 min-h-0 ${narrow || Active !== undefined ? "" : gapOf(1)}`}
@@ -275,7 +280,10 @@ export function SettingsView({
                 <Divider vertical />
               </>
             )}
-            <div className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)}`}>
+            <div
+              className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)}`}
+              style={capped ? { maxWidth: `${ui.contentColumns}ch` } : undefined}
+            >
               <div
                 className={`flex flex-row ${narrow ? pad : Active !== undefined ? pad : "pr-2"}`}
               >
@@ -292,42 +300,16 @@ export function SettingsView({
               {content}
             </div>
           </div>
-          {shownPanel === undefined && selected !== undefined && !showSectionList && (
-            <div className={`flex flex-col ${pad}`}>
-              <SettingDetail page={page} definition={selected} />
-            </div>
-          )}
           {state.confirmDiscard && (
             <div className={`flex flex-col ${pad}`}>
               <DiscardNotice page={page} />
             </div>
           )}
-          <div
-            className={`flex ${narrow ? "flex-col" : `flex-row items-center ${gapOf(2)}`} ${pad}`}
-          >
-            <div className="flex flex-col flex-1 min-w-0">
-              {state.notice !== undefined ? (
-                <span className={theme.typography.footnote}>{state.notice}</span>
-              ) : (
-                shownPanel === undefined && (
-                  <HintLine
-                    hints={withSave(ui.hints, config)}
-                    align="text-left"
-                    {...(narrow ? {} : { width: columns - 4 - RESET_WIDE })}
-                  />
-                )
-              )}
+          {state.notice !== undefined && (
+            <div className={`flex flex-col ${pad}`}>
+              <span className={theme.typography.footnote}>{state.notice}</span>
             </div>
-            <div
-              className={`flex flex-row items-center justify-end ${narrow ? "" : "shrink-0"} ${gapOf(1)}`}
-            >
-              <ResetAction
-                page={page}
-                size={short ? "compact" : undefined}
-                className={narrow ? "flex-1" : ""}
-              />
-            </div>
-          </div>
+          )}
         </div>
       </EditField.Provider>
     </Refocus.Provider>

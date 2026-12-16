@@ -83,7 +83,7 @@ describe("settings page scrolling", () => {
     const end = tab[run - 1]?.ui.label ?? "?";
     for (let at = 0; at < 120 && m.frame().includes(end); at += 1) await wheel(m, 1);
     // Then its bottom border and the gap below it.
-    await wheel(m, 3);
+    await wheel(m, 4);
     expect(m.frame()).not.toContain("\u276F");
     // Wider rows, then the narrow layout that drops the sidebar: neither is a request to see the selection.
     for (const columns of [100, 45]) {

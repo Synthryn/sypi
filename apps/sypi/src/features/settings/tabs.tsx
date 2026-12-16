@@ -1,4 +1,4 @@
-import { useContext, useRef, type ReactElement } from "react";
+import { useContext, useRef, type ReactElement, type ReactNode } from "react";
 import type { DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -25,11 +25,14 @@ export function TopBar({
   narrow,
   browsingSections,
   onBack,
+  detail,
 }: {
   readonly page: SettingsPage;
   readonly narrow: boolean;
   readonly browsingSections: boolean;
   readonly onBack: () => void;
+  /** The selected setting's provenance line, between the title and the buttons. */
+  readonly detail?: ReactNode;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { page: padding } = useMetrics();
@@ -53,10 +56,11 @@ export function TopBar({
           />
         )}
         <span
-          className={`flex-1 min-w-0 truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
+          className={`${detail === undefined ? "flex-1 min-w-0" : "shrink-0"} truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
         >
           {ui.title}
         </span>
+        {detail}
         <div className={`flex flex-row items-center shrink-0 ${gapOf(1)}`}>
           {dirtyCount > 0 && (
             <Button
@@ -250,35 +254,5 @@ export function DiscardNotice({ page }: { readonly page: SettingsPage }): ReactE
         </div>
       </div>
     </Notice>
-  );
-}
-
-/** Footer Reset button for the selected setting; gives focus back to the page field once pressed. */
-export function ResetAction({
-  page,
-  size,
-  className,
-}: {
-  readonly page: SettingsPage;
-  readonly size: "compact" | undefined;
-  readonly className: string;
-}): ReactElement {
-  const { config } = useEnvironment();
-  const ui = config.settingsUi;
-  const refocus = useContext(Refocus);
-  useStore(page.state, (s) => s);
-  return (
-    <Button
-      testId="settings-reset"
-      size={size}
-      variant="quiet"
-      className={className}
-      label={ui.reset}
-      disabled={!page.canReset()}
-      onPress={() => {
-        page.resetSelected();
-        refocus();
-      }}
-    />
   );
 }

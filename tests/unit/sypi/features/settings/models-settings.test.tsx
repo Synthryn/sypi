@@ -10,7 +10,7 @@ memory = [{ credential = "a", model = "b" }, { credential = "c", model = "d" }]
 `;
 
 const rowOf = async (id: string, columns: number) => {
-  const m = await mountSettings({ global: FILE }, [], { columns, rows: 40 });
+  const m = await mountSettings({ global: FILE }, [], { columns, rows: 44 });
   await m.open(id);
   return m
     .frame()

@@ -70,22 +70,11 @@ describe("the settings page on a narrow window", () => {
     expect(m.frame()).not.toMatch(/Themes and appearance \(/u);
   });
 
-  it("keeps the hint line and Reset on one row at 80x24 without cutting into the list", async () => {
-    const m = await mountSettings({}, [], { columns: 80, rows: 24 });
-    await m.open();
-    const lines = m.frame().split("\n");
-    const footer = lines.findIndex((l) => l.includes("Reset"));
-    expect(lines[footer]).toMatch(/Ctrl\+S save.*Reset/u);
-    expect(lines.slice(footer + 1).join("")).not.toMatch(/Reset/u);
-    expect(lines.slice(0, footer).join("\n")).not.toContain("Reset");
-  });
-
-  it("puts the hint line beside Reset on a tall window", async () => {
+  it("draws no footer under the list: no hint line and no Reset button", async () => {
     const m = await mountSettings({}, [], { columns: 100, rows: 40 });
     await m.open();
-    const lines = m.frame().split("\n");
-    const footer = lines.findIndex((l) => l.includes("Reset"));
-    expect(lines[footer]).toMatch(/Ctrl\+S save.*Reset/u);
+    expect(m.frame()).not.toContain("Left/Right adjust");
+    expect(m.view.queryByRole("button", { name: "Reset" })).toBeNull();
   });
 
   it("keeps the open tab in the list of a window too short for every tab", async () => {

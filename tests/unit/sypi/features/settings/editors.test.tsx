@@ -259,7 +259,7 @@ describe("themes and appearance editor", () => {
     // Up from the first row leaves rather than wrapping to the last theme.
     await m.keys("{ArrowUp}".repeat(themes.length));
     expect(m.frame()).not.toContain("Dark (37)");
-    expect(m.frame()).toContain("Ctrl+S save");
+    expect(m.frame()).toContain("Behaviour");
   });
 
   it("groups the themes as Dark and Light and previews one from the Light group", async () => {

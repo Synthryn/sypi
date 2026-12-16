@@ -204,7 +204,8 @@ Each row shows the layer and file the value comes from (`settingsUi.setIn`); a v
 project folder above the workspace names the whole path of that file, and the line under the list
 names every such file read (`settingsUi.parentFiles`). It also shows whether a change is
 staged (`settingsUi.unsaved`) and whether it needs a restart. `settingsUi.descriptions` and
-`settingsUi.defaults` hide the description and the default. The page also hosts the editors for
+`settingsUi.defaults` hide the description and the default; `settingsUi.contentColumns` caps the
+width of the list. The page also hosts the editors for
 the theme, the key map and the status line, and the pages of plugins (slot
 `settings.section.<tab>`), permissions, MCP, skills and extensions.
 

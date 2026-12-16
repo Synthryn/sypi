@@ -116,9 +116,9 @@ function ValueChip({
 }
 
 /**
- * Where the selected setting is set, its default and range. It sits outside the list: a line that
- * opened under the selected row would push every row below it down on each arrow key, and moving
- * that many rows costs the engine most of a second.
+ * Where the selected setting is set, its default and range, on one line in the top bar. It sits
+ * outside the list: a line that opened under the selected row would push every row below it down
+ * on each arrow key, and moving that many rows costs the engine most of a second.
  */
 export function SettingDetail({
   page,
@@ -146,17 +146,9 @@ export function SettingDetail({
         ]
       : []),
     ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
+    ...(parents.length > 0 ? [`${ui.parentFiles} ${parents.join(", ")}`] : []),
   ].join("  |  ");
-  return (
-    <div className="flex flex-col">
-      <span className={`break-words ${theme.typography.footnote}`}>{detail}</span>
-      {parents.length > 0 && (
-        <span className={`break-words ${theme.typography.footnote}`}>
-          {`${ui.parentFiles} ${parents.join(", ")}`}
-        </span>
-      )}
-    </div>
-  );
+  return <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>{detail}</span>;
 }
 
 /** One setting: label, value and badges, and its description. */

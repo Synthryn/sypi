@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
 
@@ -36,12 +36,6 @@ const settingsUiPlaceholder = label(
 );
 const settingsUiSave = label("save", "Save", "Save button", "Writes the staged changes.");
 const settingsUiRevert = label("revert", "Revert", "Revert button", "Drops every staged change.");
-const settingsUiReset = label(
-  "reset",
-  "Reset",
-  "Reset button",
-  "Stages the selected setting back to its default.",
-);
 const settingsUiClose = label("close", "Close", "Close button", "Leaves the Settings page.");
 const settingsUiDefault = label(
   "defaultLabel",
@@ -103,13 +97,15 @@ const settingsUiBlocked = label(
   "Blocked-save notice",
   "Shown when saving while an edit holds an invalid value.",
 );
-const settingsUiHints = label(
-  "hints",
-  "Up/Down choose  PgUp/PgDn scroll  Tab next tab  Enter edit  Left/Right adjust",
-  "Hints",
-  "Key hints under the list; empty hides them.",
-  true,
-);
+const settingsUiWidth = intSetting({
+  id: "settingsUi.contentColumns",
+  default: 80,
+  min: 40,
+  max: 400,
+  description:
+    "Widest the settings list grows, in terminal columns, so descriptions wrap next to their control on a wide window.",
+  ui: ui("Settings page", "Content width"),
+});
 const settingsUiDescriptions = flag(
   "descriptions",
   true,
@@ -147,7 +143,6 @@ export const SETTINGS_UI_SETTINGS = [
   settingsUiPlaceholder,
   settingsUiSave,
   settingsUiRevert,
-  settingsUiReset,
   settingsUiClose,
   settingsUiDefault,
   settingsUiSetIn,
@@ -159,7 +154,7 @@ export const SETTINGS_UI_SETTINGS = [
   settingsUiNoMatches,
   settingsUiCapture,
   settingsUiBlocked,
-  settingsUiHints,
+  settingsUiWidth,
   settingsUiDescriptions,
   settingsUiDefaults,
   settingsUiKeySave,
@@ -173,7 +168,6 @@ export interface SettingsUiConfig {
   readonly placeholder: string;
   readonly save: string;
   readonly revert: string;
-  readonly reset: string;
   readonly close: string;
   readonly defaultLabel: string;
   readonly setIn: string;
@@ -185,7 +179,7 @@ export interface SettingsUiConfig {
   readonly noMatches: string;
   readonly capture: string;
   readonly blocked: string;
-  readonly hints: string;
+  readonly contentColumns: number;
   readonly descriptions: boolean;
   readonly defaults: boolean;
   readonly keySave: string;
@@ -202,7 +196,6 @@ export function settingsUiConfig(
     placeholder: get(settingsUiPlaceholder),
     save: get(settingsUiSave),
     revert: get(settingsUiRevert),
-    reset: get(settingsUiReset),
     close: get(settingsUiClose),
     defaultLabel: get(settingsUiDefault),
     setIn: get(settingsUiSetIn),
@@ -214,7 +207,7 @@ export function settingsUiConfig(
     noMatches: get(settingsUiNoMatches),
     capture: get(settingsUiCapture),
     blocked: get(settingsUiBlocked),
-    hints: get(settingsUiHints),
+    contentColumns: get(settingsUiWidth),
     descriptions: get(settingsUiDescriptions),
     defaults: get(settingsUiDefaults),
     keySave: get(settingsUiKeySave),

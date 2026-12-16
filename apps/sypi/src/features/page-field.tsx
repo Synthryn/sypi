@@ -22,6 +22,7 @@ export function PageField({
   icon = "search",
   rows,
   testId = "page-field",
+  outline,
 }: {
   readonly fieldRef: Ref<DirectHandle>;
   /** A new key remounts the field, as a change of mode does. */
@@ -39,6 +40,8 @@ export function PageField({
   readonly rows?: number | undefined;
   /** `<area>-<thing>`; the page names its own field. */
   readonly testId?: string;
+  /** A border colour (`border-border`) the field draws when it is tall enough to hold one. */
+  readonly outline?: string;
 }): ReactElement {
   const { theme } = useEnvironment();
   const { buttonRows } = useMetrics();
@@ -70,7 +73,7 @@ export function PageField({
   };
   // One row takes round caps on cells; a taller field takes the rounded border in place of its padding rows.
   return height > 1 ? (
-    <Rounded {...box} cellPad={px(1)}>
+    <Rounded {...box} {...(outline === undefined ? {} : { outline })} cellPad={px(1)}>
       {content}
     </Rounded>
   ) : (
