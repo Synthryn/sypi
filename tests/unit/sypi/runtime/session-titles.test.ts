@@ -30,4 +30,14 @@ describe("the session's own title", () => {
     await library?.update(row("Old work"), { title: "Renamed" });
     expect(client.pending().sessions["s1"]?.title).toBe("Renamed");
   });
+
+  it("is looked up for a session shown before the library was wired", async () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "" });
+    const titles = sessionTitles(client);
+    titles.follow("s1");
+    const list = vi.fn<LibraryControl["list"]>(() => Promise.resolve([row("Old work")]));
+    titles.wrap({ list, update: vi.fn() });
+    await vi.waitFor(() => expect(client.pending().sessions["s1"]?.title).toBe("Old work"));
+  });
 });
