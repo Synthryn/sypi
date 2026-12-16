@@ -7,7 +7,11 @@ import {
 } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Controls", label });
-const launchUi = (label: string) => ({ tab: "Appearance", group: "Intro", label });
+const launchUi = (label: string) => ({
+  tab: "Appearance",
+  group: "Intro",
+  label,
+});
 
 const mode = choiceSetting({
   id: "ui.mode",
@@ -86,6 +90,15 @@ const hintText = textSetting({
   description:
     "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",
   ui: { tab: "Composer", group: "Hint", label: "Hint text" },
+});
+const minimalHintText = textSetting({
+  id: "ui.minimalHintText",
+  default:
+    "{send} send \u00b7 {newline} newline \u00b7 / commands \u00b7 @ files \u00b7 ctrl+k palette",
+  empty: true,
+  description:
+    "The hint under the Minimal prompt, which has no Send button; {send} and {newline} become the keys bound to those actions. Empty shows none.",
+  ui: { tab: "Composer", group: "Hint", label: "Minimal hint text" },
 });
 const pageHints = boolSetting({
   id: "ui.pageHints",
@@ -189,6 +202,7 @@ export const UI_SETTINGS = [
   labels,
   hints,
   hintText,
+  minimalHintText,
   pageHints,
   hintSeparator,
   attachLabel,
@@ -216,6 +230,7 @@ export interface UiConfig {
   readonly labels: "primary" | "all" | "none";
   readonly hints: boolean;
   readonly hintText: string;
+  readonly minimalHintText: string;
   readonly pageHints: boolean;
   readonly hintSeparator: string;
   readonly attachLabel: string;
@@ -246,6 +261,7 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
     labels: get(labels),
     hints: get(hints),
     hintText: get(hintText),
+    minimalHintText: get(minimalHintText),
     pageHints: get(pageHints),
     hintSeparator: get(hintSeparator),
     attachLabel: get(attachLabel),

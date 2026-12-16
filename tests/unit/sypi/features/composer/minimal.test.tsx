@@ -42,6 +42,7 @@ describe.each([
     expect(rowsBetween[0]?.trimStart().startsWith("\u203a Message")).toBe(true);
     expect(rowsBetween[0]).not.toContain(HINT);
     expect(m.view.frame()).not.toContain("Send ");
+    expect(m.view.frame()).toContain("enter send \u00b7 shift+enter newline");
   });
 
   it("grows with the text up to the configured maximum", async () => {

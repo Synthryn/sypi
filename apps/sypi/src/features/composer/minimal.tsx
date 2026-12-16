@@ -10,7 +10,7 @@ import { useHintText } from "./hint.ts";
  */
 export function MinimalFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
-  const hint = useHintText();
+  const hint = useHintText(true);
   return (
     <div className={`flex flex-col ${theme.typography.body}`}>
       {props.list}
