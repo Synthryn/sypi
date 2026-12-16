@@ -330,7 +330,7 @@ const rename = edit("src/auth/accessors.ts", accessors("get"), accessors("load")
 const RETRY_BEFORE = "export const retries = 1\n";
 const RETRY_AFTER = `${RETRY_BEFORE}${Array.from({ length: 30 }, (_, index) => `export const backoff${index} = ${index}\n`).join("")}`;
 
-/** The turn-2 steps that start the build and the watcher (they run on) and three lints (they end at once, before the window attaches, so none is announced as a toast). */
+/** The turn-2 steps that start the build and the watcher (they run on) and three lints (they end once the window has attached, so each is announced). */
 const FINISHED_JOBS = 3;
 const job = (id: string, name: string, why: string): Step => ({
   call: {
@@ -348,10 +348,11 @@ const jobSteps = (): Step[] => [
 
 /** Where the workspace's `npm` shim lives: outside the workspace, put on the runtime's PATH by `installMockupShim`. */
 const SHIM_DIRECTORY = join(tmpdir(), "sypi-mockup-bin");
+const LINT_RELEASE = join(SHIM_DIRECTORY, "lint-release");
 const NPM = `#!/bin/sh
 case "$2" in
   build|watch) exec /bin/sleep 3600 ;;
-  lint) exit 0 ;;
+  lint) while [ ! -e "${LINT_RELEASE}" ]; do /bin/sleep 0.2; done; exit 0 ;;
 esac
 /bin/sleep 2.1
 printf '2 passed, 1 failed\\nrefresh rejects expired token\\n'
@@ -360,13 +361,14 @@ exit 1
 
 /**
  * A stand-in `npm` for the mockup's cards: `npm test -- auth` fails after 2.2s, as the mockup's card
- * reads, and `npm run lint|build|watch` are a lint that ends at once and a build and a watcher that
+ * reads, and `npm run lint|build|watch` are a lint that ends when the live events land and a build and a watcher that
  * run on. Commands name it bare, so the runtime finds it on the PATH this puts first, and commands
  * inherit that PATH.
  */
 export function installMockupShim(): void {
   installSkewedClock();
   mkdirSync(SHIM_DIRECTORY, { recursive: true });
+  rmSync(LINT_RELEASE, { force: true });
   writeFileSync(join(SHIM_DIRECTORY, "npm"), NPM, { mode: 0o755 });
   process.env["PATH"] = `${SHIM_DIRECTORY}:${process.env["PATH"] ?? ""}`;
   setCommandEnvironmentPass(["PATH"]);
@@ -706,6 +708,8 @@ export async function scheduleMockupLive(
   delayMs = LIVE_AFTER_MS,
 ): Promise<void> {
   await new Promise((wake) => setTimeout(wake, delayMs));
+  // The three lints end now, after the window attached, so each is announced.
+  writeFileSync(LINT_RELEASE, "");
   const connection = await connectPrivateLocalService({
     socketPath: runtime.socketPath,
     credentialPath: runtime.credentialPaths.user,

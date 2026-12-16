@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
@@ -12,6 +12,7 @@ import {
   finishMockupRefactor,
   MOCKUP_TITLES,
   mockupAges,
+  scheduleMockupLive,
   seedMockupSessions,
 } from "../fixtures/mockup-provider.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
@@ -179,10 +180,25 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
       ),
     );
     if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
-    // Three lint runs, the build and the watcher: the lints end at once, the other two run on.
+    // Three lint runs, the build and the watcher: the lints wait for the live events, the other two run on.
     const statuses = (reply.result as { jobs: { status: string }[] }).jobs.map((job) => job.status);
     expect(statuses).toHaveLength(5);
     expect(statuses.filter((status) => status === "running").length).toBeGreaterThanOrEqual(2);
+    // The runs ended long ago: the lints ending now still reach a client attached to the session.
+    const ended = new Set<string>();
+    client.onFrame((frame) => {
+      const note = JSON.parse(new TextDecoder().decode(frame)) as {
+        method?: string;
+        params?: { frame?: string };
+      };
+      if (note.method !== "runtime.session.event" || note.params?.frame === undefined) return;
+      const { event } = JSON.parse(note.params.frame) as {
+        event: { kind: string; status?: string; jobId?: string };
+      };
+      if (event.kind === "job.updated" && event.status === "exited") ended.add(event.jobId ?? "");
+    });
+    await scheduleMockupLive(app, 0);
+    await vi.waitFor(() => expect(ended.size).toBe(3), { timeout: 10_000 });
   } finally {
     await client.close();
     await app.close();
