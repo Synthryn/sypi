@@ -44,6 +44,19 @@ const PADDING = {
 /** Segments that read the runtime's answer: a placeholder until it connects. */
 const WAITS_FOR_RUNTIME: ReadonlySet<string> = new Set(["profile", "workspace", "model"]);
 
+/** Segments drawn in the bar's quiet colour when they carry no tone; the rest are full-strength text, as in the web mockup. */
+const QUIET_SEGMENTS: ReadonlySet<string> = new Set([
+  "host",
+  "theme",
+  "version",
+  "versions",
+  "load",
+  "clock",
+  "battery",
+  "privacy",
+  "profile",
+]);
+
 const OVERFLOW_ACTIONS: readonly string[] = ["extensions.open", "plugins.open", "palette.open"];
 
 /** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
@@ -288,7 +301,13 @@ export function StatusLine({
   }, [owner, listed]);
   useEffect(() => probes.refresh(), [tick]);
   const tint = (item: Placed): string =>
-    item.color === undefined ? TEXT[item.tone ?? "neutral"] : "";
+    item.color !== undefined
+      ? ""
+      : item.tone !== undefined && item.tone !== "neutral"
+        ? TEXT[item.tone]
+        : QUIET_SEGMENTS.has(item.id)
+          ? "text-subtle"
+          : "text-ink";
   const draw = (items: readonly Placed[]): ReactElement =>
     chips ? (
       <div className="flex flex-row items-center gap-1">
@@ -316,7 +335,7 @@ export function StatusLine({
         {items.map((item, at) => (
           <div key={item.id} className="flex flex-row items-center">
             {at > 0 && <Prose text={separator} className="shrink-0" />}
-            {press(item, `${tint(item)} px-1`, segmentBody(item, tint(item)))}
+            {press(item, `${tint(item)} ${touch ? "px-1" : ""}`, segmentBody(item, tint(item)))}
           </div>
         ))}
       </div>

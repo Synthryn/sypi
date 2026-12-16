@@ -28,7 +28,10 @@ export function PressSegment({
       variant="quiet"
       size={metrics.touch ? metrics.button : "sm"}
       onPress={() => void actions.run(action)}
-      className={({ defaultClassName }) => `${defaultClassName} ${className}`}
+      // A desktop segment drops the kit's column of padding: the separator alone spaces the bar, as in the mockup.
+      className={({ defaultClassName }) =>
+        `${metrics.touch ? defaultClassName : (defaultClassName ?? "").replace("px-2", "")} ${className}`
+      }
     >
       {children}
     </Pressable>
