@@ -92,8 +92,10 @@ export async function mount(
   });
   unmounts.push(() => m.view.unmount());
   m.client.switchSession("s002");
+  // The session's own title comes from the catalogue, never the profile's label.
+  m.client.push({ type: "session.opened", sessionId: "s002", seq: 1, title: "Old work" });
   createRuntimeAdapter(m.client).ingest({
-    profile: { id: "p", label: "Old work" },
+    profile: { id: "p", label: "Work profile" },
     projection: {
       identity: { sessionId: "s002" },
       submissions: [],

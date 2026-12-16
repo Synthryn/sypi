@@ -1,0 +1,33 @@
+import { describe, expect, it, vi } from "vitest";
+import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
+import { sessionTitles } from "../../../../apps/sypi/src/runtime/session-titles.ts";
+import type { LibraryControl, LibrarySession } from "../../../../apps/sypi/src/runtime/control.ts";
+
+const row = (title: string | null): LibrarySession => ({
+  id: "s1",
+  title,
+  pinned: false,
+  archived: false,
+  profileId: "p",
+  sequence: "1",
+  revision: "1",
+});
+
+describe("the session's own title", () => {
+  it("is the catalogue's, looked up once, and follows a rename made through the library", async () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "" });
+    const list = vi.fn(() => Promise.resolve([row("Old work")]));
+    const update = vi.fn((s: LibrarySession, c: { title?: string | null }) =>
+      Promise.resolve({ ok: true as const, session: { ...s, title: c.title ?? null } }),
+    );
+    const titles = sessionTitles(client);
+    const library = titles.wrap({ list, update } as unknown as LibraryControl)!;
+    titles.follow("s1");
+    titles.follow("s1");
+    await vi.waitFor(() => expect(client.pending().sessions["s1"]?.title).toBe("Old work"));
+    expect(list).toHaveBeenCalledTimes(1);
+    await library.update(row("Old work"), { title: "Renamed" });
+    expect(client.pending().sessions["s1"]?.title).toBe("Renamed");
+  });
+});

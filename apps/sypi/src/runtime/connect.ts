@@ -15,6 +15,7 @@ import type {
 } from "../../../../packages/runtime/src/service/application/types.ts";
 import { commandOffered, noOffers, type CommandOffered } from "./approval-patterns.ts";
 import type { ClientStore } from "../state/client-store.ts";
+import { sessionTitles } from "./session-titles.ts";
 import { createRuntimeAdapter, type SystemText } from "./adapter.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEndpoint } from "./attach.ts";
@@ -96,6 +97,7 @@ export async function connectRuntime(
       autoApprove: extensions?.autoApprove,
       delegationPin: delegationPackage(extensions?.checkout?.catalog.packages),
     });
+    const titles = sessionTitles(client);
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
     let pending: PrivateRuntimeApproval | undefined;
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
@@ -123,6 +125,7 @@ export async function connectRuntime(
           ...(pending === undefined ? [] : [pending.approvalId]),
         ]),
       });
+      titles.follow(snapshot.projection.identity.sessionId);
       // A waiting approval the last read did not describe: read again until one does.
       approvals.see(snapshot.projection.waitingApprovals, (id) => details[id] !== undefined);
     };
@@ -275,7 +278,7 @@ export async function connectRuntime(
         const state = sessionId === undefined ? null : await peer.getContextState(sessionId);
         return state === null ? undefined : contextViewOf(state);
       },
-      library: libraryControl(peer, switching.resume, () => session.snapshot),
+      library: titles.wrap(libraryControl(peer, switching.resume, () => session.snapshot)),
       newSession: switching.newSession,
       fork: switching.fork,
       handoff: switching.handoff,
