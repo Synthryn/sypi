@@ -182,7 +182,7 @@ export const SettingRow = memo(function SettingRow({
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "px-1"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
+      className={`flex flex-col ${narrow ? "px-2" : "pl-1 pr-col-3"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {
@@ -191,26 +191,33 @@ export const SettingRow = memo(function SettingRow({
       }}
     >
       <div className="flex flex-row items-center gap-x-2">
-        <span className="text-accent">{marked ? theme.icons.prompt : " "}</span>
-        <span className={`flex-1 min-w-0 break-words ${theme.typography.strong} text-ink`}>
-          {definition.ui.label}
-        </span>
-        {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
-        {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
-        {!editing && (
+        <div className="flex flex-col flex-1 min-w-0">
+          <div className="flex flex-row items-center gap-x-2">
+            <span className="text-accent">{marked ? theme.icons.prompt : " "}</span>
+            <span className={`flex-1 min-w-0 break-words ${theme.typography.strong} text-ink`}>
+              {definition.ui.label}
+            </span>
+            {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
+            {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
+            {narrow && !editing && (
+              <ValueChip page={page} definition={definition} value={value} selected={selected} />
+            )}
+          </div>
+          {editing && <InlineEdit page={page} definition={definition} />}
+          {narrow && (pending !== undefined || !definition.hot) && (
+            <div className="flex flex-row flex-wrap items-center gap-x-2 pl-3">
+              {pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
+              {!definition.hot && <Chip tone="warning" text={ui.restart} />}
+            </div>
+          )}
+          <span className={`pl-3 ${theme.typography.footnote}`}>
+            {ui.descriptions ? definition.description : definition.id}
+          </span>
+        </div>
+        {!narrow && !editing && (
           <ValueChip page={page} definition={definition} value={value} selected={selected} />
         )}
       </div>
-      {editing && <InlineEdit page={page} definition={definition} />}
-      {narrow && (pending !== undefined || !definition.hot) && (
-        <div className="flex flex-row flex-wrap items-center gap-x-2 pl-3">
-          {pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
-          {!definition.hot && <Chip tone="warning" text={ui.restart} />}
-        </div>
-      )}
-      <span className={`pl-3 ${theme.typography.footnote}`}>
-        {ui.descriptions ? definition.description : definition.id}
-      </span>
       {ignored.map((problem) => (
         <div key={`${problem.file}:${problem.line ?? 0}`} className="pl-3 flex flex-row">
           <Chip

@@ -23,6 +23,13 @@ afterEach(async () => {
   for (const undo of cleanups.splice(0)) await undo();
 });
 
+/** A wide row's text: its title line and the lines under it, where the value sits beside the description. */
+export const rowText = (frame: string, title: string, lines = 5): string => {
+  const rows = frame.split("\n");
+  const at = rows.findIndex((line) => line.includes(title));
+  return at < 0 ? "" : rows.slice(at, at + lines).join("\n");
+};
+
 export const CTRL_S = "{Control>}s{/Control}";
 export const CTRL_R = "{Control>}r{/Control}";
 export const CTRL_L = "{Control>}l{/Control}";

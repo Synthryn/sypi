@@ -38,7 +38,7 @@ describe("a field in a settings panel", () => {
     });
     const m = await mountSettings({}, [pluginSettingsFeature({ extensions, editor })], {
       columns: 150,
-      rows: 26,
+      rows: 29,
       still: true,
     });
     await m.open("extensions.showCatalog");

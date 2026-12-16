@@ -153,6 +153,9 @@ export function TabStepper({
   );
 }
 
+/** The section list's width in columns: its longest name and the item padding, so no name is cut short. */
+const NAV_COLUMNS = 27;
+
 /** Categorized sidebar of all Settings tabs with tinted selected row and optional search hit counts. */
 export function Sidebar({
   page,
@@ -182,7 +185,7 @@ export function Sidebar({
       className={`flex flex-col min-h-0 overflow-y-auto ${
         fullWidth ? "flex-1 min-w-0" : "shrink-0"
       }`}
-      {...(fullWidth ? {} : { style: { width: "26ch" } })}
+      {...(fullWidth ? {} : { style: { width: `${NAV_COLUMNS}ch` } })}
     >
       {groups.map((group, index) => (
         <div

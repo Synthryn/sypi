@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
-import { CTRL_L, CTRL_R, CTRL_S, mountSettings } from "./harness.tsx";
+import { CTRL_L, CTRL_R, CTRL_S, mountSettings, rowText } from "./harness.tsx";
 
 const BACKSPACES = (n: number): string => "{Backspace}".repeat(n);
 
@@ -26,7 +26,7 @@ describe("settings page", () => {
     });
     await m.open("theme.id");
     const rows = m.frame().split("\n");
-    expect(rows.find((row) => row.includes("\u276f Theme"))).toContain("Nord");
+    expect(rowText(m.frame(), "\u276f Theme")).toContain("Nord");
     expect(rows.some((row) => /\btheme\.id = nord\b/u.test(row))).toBe(true);
     expect(rows.some((row) => /\bnord\b/u.test(row) && !row.includes("theme.id ="))).toBe(false);
   });
@@ -76,11 +76,7 @@ describe("settings page", () => {
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Press the new key");
     await m.keys("{Alt>}g{/Alt}");
-    const row =
-      m
-        .frame()
-        .split("\n")
-        .find((line) => line.includes("Next theme")) ?? "";
+    const row = rowText(m.frame(), "Next theme");
     expect(row).toContain("alt+g");
     expect(row).toContain("unsaved");
     expect(m.frame()).not.toContain("Press the new key");
@@ -124,11 +120,7 @@ describe("settings page", () => {
     const m = await mountSettings();
     await m.open("keys.themeNext");
     await m.keys("{Enter}{Escape}");
-    const row =
-      m
-        .frame()
-        .split("\n")
-        .find((line) => line.includes("Next theme")) ?? "";
+    const row = rowText(m.frame(), "Next theme");
     expect(row).toContain("ctrl+t");
     expect(m.frame()).toContain("Settings");
   });
@@ -151,19 +143,10 @@ describe("settings page", () => {
   it("offers the 12-hour clock as Time format, and 24-hour is one choice away", async () => {
     const m = await mountSettings({}, [], { columns: 120, rows: 50 });
     await m.open("turns.clock");
-    const row =
-      m
-        .frame()
-        .split("\n")
-        .find((line) => line.includes("Time format")) ?? "";
+    const row = rowText(m.frame(), "Time format");
     expect(row).toContain("12h");
     await m.keys("{ArrowRight}");
-    expect(
-      m
-        .frame()
-        .split("\n")
-        .find((line) => line.includes("Time format")),
-    ).toContain("24h");
+    expect(rowText(m.frame(), "Time format")).toContain("24h");
   });
 
   it("focuses the setting the palette names, on its own tab", async () => {

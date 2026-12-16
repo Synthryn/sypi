@@ -271,7 +271,7 @@ export function SettingsView({
           <div className="flex flex-row flex-1 min-h-0">
             {!narrow && Active === undefined && (
               <>
-                <Sidebar page={page} {...(counts === undefined ? {} : { counts })} />
+                <Sidebar page={page} roomy={roomy} {...(counts === undefined ? {} : { counts })} />
                 <Divider vertical />
               </>
             )}
