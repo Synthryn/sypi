@@ -8,6 +8,7 @@ import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/sessi
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import {
   createMockupProviderFixture,
+  installMockupShim,
   finishMockupRefactor,
   MOCKUP_TITLES,
   mockupAges,
@@ -23,6 +24,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory);
+  installMockupShim();
   const provider = createMockupProviderFixture();
   const app = await startPrivateRuntimeApplication({
     stateDirectory,
@@ -75,7 +77,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     for (const entry of tools.filter((tool) => tool.tool === "command" || tool.tool === "edit"))
       expect(entry.durationMs).toEqual(expect.any(Number));
     const users = runtime.transcript.filter((entry) => entry.kind === "user");
-    expect(users).toHaveLength(5);
+    expect(users).toHaveLength(4);
     expect(users.at(-1)).toMatchObject({
       content: expect.stringMatching(/^The refresh-token check/u),
     });
@@ -128,6 +130,7 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory);
+  installMockupShim();
   const state = createMockupState();
   const options = {
     stateDirectory,

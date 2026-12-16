@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { lineHash } from "../../packages/runtime/src/tools/edit-formats/hashline.ts";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setCommandEnvironmentPass } from "../../packages/runtime/src/sessions/command-policy.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
@@ -169,7 +169,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
 }
 
 /** Sized by measurement: the request the finished conversation sends is 18% of it. */
-const CONTEXT_WINDOW = 44_500;
+const CONTEXT_WINDOW = 52_000;
 
 const PROVIDER = "imported";
 let serial = 0;
@@ -281,7 +281,6 @@ const COST = 0.05;
 interface File {
   readonly path: string;
   readonly content: string;
-  readonly mode?: number;
 }
 /** The hashline payload (claude models edit in this format) that turns `before` into `after`: keep the shared first lines, replace or append the rest. */
 function hashlinePayload(before: string, after: string): string {
@@ -299,6 +298,7 @@ const edit = (
   before: string,
   after: string,
   text?: string,
+  cost = COST,
 ): Step & { file: File } => ({
   ...(text === undefined ? {} : { text }),
   call: {
@@ -309,7 +309,7 @@ const edit = (
       replacement: hashlinePayload(before, after),
     },
   },
-  cost: COST,
+  cost,
   file: { path, content: before },
 });
 const final = (text: string, cost = COST, tokens?: number, delayMs?: number): Step => ({
@@ -327,97 +327,137 @@ const REFRESH_AFTER = [
   "  }",
   "",
 ].join("\n");
-/** The auth module's token file as the first two turns leave it: 8 settings, then 4 accessors renamed in turn two. */
-const TOKEN_0 = "// auth\n";
-const SETTINGS = Array.from({ length: 8 }, (_, index) => `export const ttl${index} = ${index}`);
-const accessors = (verb: string): string[] =>
-  ["Access", "Refresh", "Session", "Csrf"].map(
-    (kind) => `export const ${verb}${kind}Token = () => 1`,
-  );
-const TOKEN_1 = `${[TOKEN_0.trimEnd(), ...SETTINGS, ...accessors("get")].join("\n")}\n`;
-const TOKEN_2 = `${[TOKEN_0.trimEnd(), ...SETTINGS, ...accessors("read")].join("\n")}\n`;
-/** The retry helper: 4 placeholder lines replaced by a 23-line implementation. */
+/** Turn 2 renames one accessor in each of five files. */
+const KINDS = ["Access", "Refresh", "Session", "Csrf", "Id"];
+const accessor = (verb: string, kind: string): string =>
+  `export const ${verb}${kind}Token = () => 1\n`;
+const renames = KINDS.map((kind) =>
+  edit(
+    `src/auth/${kind.toLowerCase()}.ts`,
+    accessor("get", kind),
+    accessor("load", kind),
+    undefined,
+    0.03,
+  ),
+);
+/** Turn 3: the retry helper (4 placeholder lines replaced by a 23-line implementation), plus two files that use it. */
 const RETRY_BEFORE =
   "export const retries = 1\nexport const delay = 100\nexport const factor = 2\nexport const cap = 1000\n";
 const RETRY_AFTER = `${Array.from({ length: 23 }, (_, index) => `export const backoff${index} = ${index}`).join("\n")}\n`;
 
-/** The turn that starts the build and the watcher (they run on) and three lints (they end at once, before the window attaches, so none is announced as a toast). */
+/** The turn-2 steps that start the build and the watcher (they run on) and three lints (they end at once, before the window attaches, so none is announced as a toast). */
 const FINISHED_JOBS = 3;
-const job = (npm: string, id: string, name: string, why: string): Step => ({
+const job = (id: string, name: string, why: string): Step => ({
   call: {
     id,
     name: "command",
-    args: { executable: npm, argv: ["run", name], cwd: ".", why, background: true, intent: null },
+    args: { executable: "npm", argv: ["run", name], cwd: ".", why, background: true, intent: null },
   },
   cost: 0,
 });
-const jobsTurn = (npm: string): Turn => ({
-  prompt: "start the build, the watcher and the lint",
-  files: [NPM],
-  steps: [
-    ...Array.from({ length: FINISHED_JOBS }, (_, index) =>
-      job(npm, `call_lint_${index}`, "lint", "Lint"),
-    ),
-    job(npm, "call_build", "build", "Build"),
-    job(npm, "call_watch", "watch", "Watch"),
-    final("Started.", 0),
-  ],
-});
+const jobSteps = (): Step[] => [
+  ...Array.from({ length: FINISHED_JOBS }, (_, index) =>
+    job(`call_lint_${index}`, "lint", "Lint"),
+  ),
+  job("call_build", "build", "Build"),
+  job("call_watch", "watch", "Watch"),
+];
 
-/**
- * The workspace's `npm`: the command tool only takes absolute executables, so a shim in the
- * workspace stands in for `npm test -- auth` (failing after 2.2s, as the mockup's card reads) and
- * `npm run lint|build|watch` (a lint that ends at once; a build and a watcher that run on).
- */
-const NPM: File = {
-  path: "npm",
-  mode: 0o755,
-  content: `#!/bin/sh
+/** Where the workspace's `npm` shim lives: outside the workspace, put on the runtime's PATH by `installMockupShim`. */
+const SHIM_DIRECTORY = join(tmpdir(), "sypi-mockup-bin");
+const NPM = `#!/bin/sh
 case "$2" in
   build|watch) exec /bin/sleep 3600 ;;
   lint) exit 0 ;;
 esac
-/bin/sleep 2.2
+/bin/sleep 2.1
 printf '2 passed, 1 failed\\nrefresh rejects expired token\\n'
 exit 1
-`,
-};
+`;
+
+/**
+ * A stand-in `npm` for the mockup's cards: `npm test -- auth` fails after 2.2s, as the mockup's card
+ * reads, and `npm run lint|build|watch` are a lint that ends at once and a build and a watcher that
+ * run on. Commands name it bare, so the runtime finds it on the PATH this puts first, and commands
+ * inherit that PATH.
+ */
+export function installMockupShim(): void {
+  mkdirSync(SHIM_DIRECTORY, { recursive: true });
+  writeFileSync(join(SHIM_DIRECTORY, "npm"), NPM, { mode: 0o755 });
+  process.env["PATH"] = `${SHIM_DIRECTORY}:${process.env["PATH"] ?? ""}`;
+  setCommandEnvironmentPass(["PATH"]);
+}
 
 interface Turn {
   readonly prompt: string;
-  /** Files the workspace has while the turn runs, beyond those its steps edit. */
-  readonly files?: readonly File[];
   /** How long the person takes to allow each file edit, which the edit card reads as its duration. */
   readonly steps: readonly (Step & { file?: File })[];
 }
 
-/** The conversation behind the mockup's chat screen: its last turn is the transcript shown there; the one before starts the background jobs, which only live once the runtime has restarted. */
-function refactorTurns(workspace: string): readonly Turn[] {
-  const npm = join(workspace, NPM.path);
+/**
+ * The conversation behind the mockup's chat screen: four turns, the last of them the transcript shown
+ * there. Turn 2 also starts the background jobs, which only live once the runtime has restarted.
+ */
+function refactorTurns(): readonly Turn[] {
   return [
     {
-      prompt: "scaffold the auth module",
+      prompt: "read the auth module and propose a plan",
       steps: [
-        edit("src/auth/token.ts", TOKEN_0, TOKEN_1, "Scaffolding the auth module."),
-        final("Scaffolded."),
+        {
+          text: "Reading the auth module.",
+          call: { name: "read", args: { path: "src/auth/token.ts" } },
+          cost: 0.03,
+          file: { path: "src/auth/token.ts", content: "// auth\n" },
+        },
+        final("Plan: rename getToken to loadToken, then add a retry helper.", 0.08),
       ],
     },
-    jobsTurn(npm),
     {
-      prompt: "rename getToken to readToken everywhere",
-      steps: [edit("src/auth/token.ts", TOKEN_1, TOKEN_2, "Renaming it."), final("Renamed.", 0.25)],
+      prompt: "rename getToken to loadToken",
+      steps: [
+        ...jobSteps(),
+        ...renames,
+        final("Renamed it in all five files.", 0.07),
+      ],
     },
     {
-      prompt: "add retry.ts and tests for the backoff",
+      prompt: "add retry.ts and wire it in",
       steps: [
-        edit("src/net/retry.ts", RETRY_BEFORE, RETRY_AFTER, "Adding the retry helper."),
-        final("Added the helper.", 0.2),
+        edit("src/net/retry.ts", RETRY_BEFORE, RETRY_AFTER, "Adding the retry helper.", 0.03),
+        edit("src/net/index.ts", "export {}\n", 'export * from "./retry.ts"\n', undefined, 0.03),
+        edit(
+          "src/auth/client.ts",
+          "export const client = 1\n",
+          'import { retries } from "../net/retry.ts"\n',
+          undefined,
+          0.03,
+        ),
+        final("Added the helper and wired it in.", 0.15),
+      ],
+    },
+    {
+      prompt: "fix the 401 retry loop in the auth middleware",
+      steps: [
+        edit(
+          "src/net/index.ts",
+          'export * from "./retry.ts"\n',
+          'export * from "./retry.ts"\nexport const noRetryOn = [401]\n',
+          "Stopping the loop from retrying a 401.",
+          0.02,
+        ),
+        edit(
+          "src/auth/client.ts",
+          'import { retries } from "../net/retry.ts"\n',
+          'import { retries } from "../net/retry.ts"\nimport { noRetryOn } from "../net/index.ts"\n',
+          undefined,
+          0.02,
+        ),
+        final("A 401 now ends the retry loop.", 0.04),
       ],
     },
     {
       prompt:
         "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
-      files: [NPM],
       steps: [
         {
           text: "Reading the middleware first. The expiry comparison uses seconds on one side and milliseconds on the other.",
@@ -431,7 +471,7 @@ function refactorTurns(workspace: string): readonly Turn[] {
           call: {
             name: "command",
             args: {
-              executable: npm,
+              executable: "npm",
               argv: ["test", "--", "auth"],
               cwd: ".",
               why: "Run the auth tests.",
@@ -488,17 +528,13 @@ async function runRefactor(
 ): Promise<{ readonly id: string; readonly messages: number }> {
   // The turns edit real files; the workspace is put back as it was once they have run.
   const before = new Map<string, string | null>();
-  for (const file of turns.flatMap((turn) => [
-    ...(turn.files ?? []),
-    ...turn.steps.flatMap((step) => step.file ?? []),
-  ])) {
+  for (const file of turns.flatMap((turn) => turn.steps.flatMap((step) => step.file ?? []))) {
     const path = join(workspace, file.path);
     // The first content a file is given is the one it starts with; later edits build on the earlier ones.
     if (before.has(path)) continue;
     before.set(path, existsSync(path) ? readFileSync(path, "utf8") : null);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, file.content);
-    if (file.mode !== undefined) chmodSync(path, file.mode);
   }
   const opened = await peer.openWorkspace();
   const identity = (
@@ -617,7 +653,7 @@ export async function seedMockupSessions(
           messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
         });
     }
-    const turns = refactorTurns(options.workspace ?? directory).slice(0, 1);
+    const turns = refactorTurns().slice(0, 1);
     seeded.set(
       REFACTOR,
       await runRefactor(runtime, peer, options.workspace ?? directory, turns, 0),
@@ -654,8 +690,10 @@ export async function finishMockupRefactor(
     );
     const row = page?.sessions.find((session) => session.metadata.title === REFACTOR);
     if (!row) throw new Error(`mockup fixture: the ${REFACTOR} session is not seeded`);
-    const turns = refactorTurns(workspace);
+    const turns = refactorTurns();
     await runRefactor(runtime, peer, workspace, turns.slice(1), 1, row.identity.sessionId);
+    // The mockup's newest row: a session nobody has written in yet, made after the refactor's last turn.
+    await peer.createSession((await peer.openWorkspace()).runtime.profile.id);
   } finally {
     await connection.close();
   }

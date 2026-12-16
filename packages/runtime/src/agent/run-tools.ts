@@ -449,8 +449,7 @@ export class BatchActivity {
     const elapsedMs = this.#elapsed(running);
     this.#sink({ kind: "tool.finished", ...this.#ids(callId), elapsedMs, outcome });
     const kind = this.#tools.get(callId) ?? "";
-    if (!UNJOURNALED_KINDS.has(kind))
-      this.#runTools.timings?.record(this.#scope, callId, elapsedMs);
+    this.#runTools.timings?.record(this.#scope, callId, elapsedMs);
     // A hook's refusal already left the card that names the package; a second would repeat it.
     const named = this.#runTools
       .refusedCalls(this.#scope.submissionId)

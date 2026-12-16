@@ -835,25 +835,31 @@ it("retained edit diffs redact rotated PEM bodies while preserving ordinary hunk
         "pem",
         "heading\n-----BEGIN PRIVATE KEY-----\noldOpaqueBody\noldSecondLine\n-----END PRIVATE KEY-----\n",
         "heading\n-----BEGIN PRIVATE KEY-----\nnewOpaqueBody\nnewSecondLine\n-----END PRIVATE KEY-----\n",
-        "@@ -3,2 +3,2 @@\n-[redacted]\n-[redacted]\n+[redacted]\n+[redacted]",
+        "@@ -1,5 +1,5 @@\n heading\n [redacted]\n-[redacted]\n-[redacted]\n+[redacted]\n+[redacted]\n [redacted]",
       ],
       [
         "assigned-pem",
         "heading\nsecret=-----BEGIN PRIVATE KEY-----\noldOpaqueBody\noldSecondLine\n-----END PRIVATE KEY-----\n",
         "heading\nsecret=-----BEGIN PRIVATE KEY-----\nnewOpaqueBody\nnewSecondLine\n-----END PRIVATE KEY-----\n",
-        "@@ -3,2 +3,2 @@\n-[redacted]\n-[redacted]\n+[redacted]\n+[redacted]",
+        "@@ -1,5 +1,5 @@\n heading\n secret=[redacted]\n-[redacted]\n-[redacted]\n+[redacted]\n+[redacted]\n [redacted]",
       ],
       [
         "below-multiline-credential",
         'password="first private line\nsecond private line"\nheading\nold prose\nold second line\nfooter\n',
         'password="first private line\nsecond private line"\nheading\nnew prose\nnew second line\nfooter\n',
-        "@@ -4,2 +4,2 @@\n-old prose\n-old second line\n+new prose\n+new second line",
+        "@@ -1,6 +1,6 @@\n password=[redacted]\n \n heading\n-old prose\n-old second line\n+new prose\n+new second line\n footer",
       ],
       [
         "ordinary",
         "heading\nold prose\nold second line\nfooter\n",
         "heading\nnew prose\nnew second line\nfooter\n",
-        "@@ -2,2 +2,2 @@\n-old prose\n-old second line\n+new prose\n+new second line",
+        "@@ -1,4 +1,4 @@\n heading\n-old prose\n-old second line\n+new prose\n+new second line\n footer",
+      ],
+      [
+        "context-capped",
+        "a\nb\nc\nd\nold1\nold2\ne\nf\ng\nh\n",
+        "a\nb\nc\nd\nnew1\nnew2\ne\nf\ng\nh\n",
+        "@@ -2,8 +2,8 @@\n b\n c\n d\n-old1\n-old2\n+new1\n+new2\n e\n f\n g",
       ],
     ]) {
       if (!callId || !before || !after || !expected) throw new Error("missing test case");

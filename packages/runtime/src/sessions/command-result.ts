@@ -1,5 +1,6 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { resolveProgram } from "../commands/compound-command.ts";
 import type {
   CommandAction,
   CommandDecisionReceipt,
@@ -14,6 +15,7 @@ import {
   canonicalExecutable,
   checkedRelativePath,
   isRecord,
+  passedCommandEnvironment,
   relativeWithin,
 } from "./command-policy.ts";
 
@@ -52,8 +54,15 @@ const REFUSED: CallAction = Object.freeze({ status: "refused" });
 
 export function actionForCall(call: CommandToolCall, workspaceRoot: string): CallAction {
   try {
-    if (!isAbsolute(call.executable) || call.executable.includes("\0")) return REFUSED;
-    const executable = canonicalExecutable(call.executable);
+    if (call.executable.includes("\0")) return REFUSED;
+    // A bare program name is found the way a shell would, on the PATH the command will run with.
+    const named = isAbsolute(call.executable)
+      ? call.executable
+      : call.executable.includes("/")
+        ? undefined
+        : resolveProgram(call.executable, { ...passedCommandEnvironment(), ...call.environment });
+    if (named === undefined) return REFUSED;
+    const executable = canonicalExecutable(named);
     if (typeof executable !== "string")
       return { status: "refused", detail: `The executable ${executable.why}.` };
     const cwd = commandCwd(call.cwd, workspaceRoot);

@@ -1,4 +1,5 @@
-import { relative } from "node:path";
+import { basename, relative } from "node:path";
+import { resolveProgram } from "../commands/compound-command.ts";
 import { isExpiredOriginal } from "../artifacts/originals.ts";
 import { isRecord } from "../migration/history/model.ts";
 import {
@@ -7,6 +8,7 @@ import {
 } from "../tools/managed-files/retained.ts";
 import { matchesJournalOperation } from "../storage/journal.ts";
 import type { RuntimeCommandExecutionOwner } from "./command-execution.ts";
+import { passedCommandEnvironment } from "./command-policy.ts";
 
 /**
  * Command output as a person reads it: the runtime escapes control characters in captured output
@@ -120,6 +122,13 @@ function describeSearchOrWrite(
   }
 }
 
+/** A program that PATH finds by its bare name shows as that name, as the model wrote it; any other keeps its path. */
+function shownProgram(executable: unknown): unknown {
+  if (typeof executable !== "string") return executable;
+  const name = basename(executable);
+  return resolveProgram(name, passedCommandEnvironment()) === executable ? name : executable;
+}
+
 /**
  * Reads the arguments (and a command's exit code and output) back from a call's retained original.
  * Only originals the owning tool still accepts as its own are described; anything else is `undefined`.
@@ -142,7 +151,7 @@ export function retainedCall(
     return {
       tool: "command",
       input: {
-        executable: action["executable"],
+        executable: shownProgram(action["executable"]),
         argv: action["argv"],
         // The stored directory is absolute; a client shows it as the workspace-relative path the model gave.
         cwd:

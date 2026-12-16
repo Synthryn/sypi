@@ -40,6 +40,9 @@ import {
   priorEffect,
 } from "./intent.ts";
 
+/** Unchanged lines kept on each side of a saved edit diff. */
+const DIFF_CONTEXT = 3;
+
 export const NO_CHANGE: ManagedFileToolResult = {
   status: "rejected",
   reason: "no change: the file already has exactly this content",
@@ -382,12 +385,21 @@ export function createEditOperation(
             const safeNewLines = redactStructured(final.text, {
               preserveLines: true,
             }).value.split("\n");
+            // Unchanged lines around the change, so a card can show where it sits; the file's trailing newline is no line.
+            const ctxBefore = Math.min(DIFF_CONTEXT, prefix);
+            const trailing = newLines.length - newEnd - (final.text.endsWith("\n") ? 1 : 0);
+            const ctxAfter = Math.max(0, Math.min(DIFF_CONTEXT, trailing));
+            const start = prefix - ctxBefore;
+            const context = (lines: readonly string[], from: number, count: number): string[] =>
+              lines.slice(from, from + count).map((line) => ` ${line}`);
             const diff = [
               `--- ${resource.relativePath}`,
               `+++ ${resource.relativePath}`,
-              `@@ -${prefix + 1},${removed} +${prefix + 1},${added} @@`,
+              `@@ -${start + 1},${ctxBefore + removed + ctxAfter} +${start + 1},${ctxBefore + added + ctxAfter} @@`,
+              ...context(safeNewLines, start, ctxBefore),
               ...safeOldLines.slice(prefix, oldEnd).map((line) => `-${line}`),
               ...safeNewLines.slice(prefix, newEnd).map((line) => `+${line}`),
+              ...context(safeNewLines, newEnd, ctxAfter),
             ].join("\n");
             try {
               await options.originalStore.capture(intent.effect, {

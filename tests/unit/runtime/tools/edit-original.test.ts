@@ -59,8 +59,8 @@ it.each([false, true])(
           added: 2,
           removed: 1,
           diff: credentials
-            ? "--- notes.txt\n+++ notes.txt\n@@ -2,1 +2,2 @@\n-refresh_token=[redacted]\n+password=[redacted]\n+extra"
-            : "--- notes.txt\n+++ notes.txt\n@@ -2,1 +2,2 @@\n-old\n+new\n+extra",
+            ? "--- notes.txt\n+++ notes.txt\n@@ -1,3 +1,4 @@\n keep\n-refresh_token=[redacted]\n+password=[redacted]\n+extra\n end"
+            : "--- notes.txt\n+++ notes.txt\n@@ -1,3 +1,4 @@\n keep\n-old\n+new\n+extra\n end",
         },
       });
       if (!value) throw new Error("edit original missing");

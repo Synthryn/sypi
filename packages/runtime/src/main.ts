@@ -287,6 +287,11 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       "command reviewer configuration requires provider, model, and credential reference",
     );
   }
+  // The mockup's commands name `npm` bare, which the runtime finds on the PATH they inherit.
+  const mockupTuning =
+    fixtureScenario === "mockup"
+      ? { ...tuning, commandEnvPass: [...(tuning?.commandEnvPass ?? []), "PATH"] }
+      : tuning;
   const commandLimits = tuning === undefined ? undefined : tuningCommandLimits(tuning);
   const commandPolicy: RuntimeCommandPolicy | undefined =
     commandExecutables.length === 0 &&
@@ -341,7 +346,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       ? {}
       : { additionalProviders: providerBindings.additionalProviders }),
     ...(commandPolicy === undefined ? {} : { commandPolicy }),
-    ...(tuning === undefined ? {} : { tuning }),
+    ...(mockupTuning === undefined ? {} : { tuning: mockupTuning }),
   };
 }
 
@@ -546,6 +551,10 @@ async function main(): Promise<void> {
   const tunedJobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   // The mockup's jobs end while the window is attached; their endings must not start turns of their own.
   const jobs = mockupState ? { ...tunedJobs, autoDeliver: false } : tunedJobs;
+  if (mockupState)
+    (
+      (await import(fixtureSourceUrl("mockup-provider.ts").href)) as MockupFixtureModule
+    ).installMockupShim();
   await runPrivateHeadlessRuntime({
     ...(mockupState
       ? {
