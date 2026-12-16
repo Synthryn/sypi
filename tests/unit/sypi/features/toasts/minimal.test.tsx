@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { mountFeature } from "../testing.tsx";
 import { showToast } from "../../../../../apps/sypi/src/features/toasts/hub.ts";
@@ -10,25 +11,32 @@ afterEach(async () => {
 });
 
 async function toasted(mode: "full" | "minimal") {
-  const m = await mountFeature(toastsFeature, ["toasts"], {
+  const m = await mountFeature(toastsFeature, ["toasts", "dock"], {
     settings: { ui: { mode }, progress: { reduceMotion: true } },
     columns: 80,
     rows: 20,
+    inline: mode === "minimal",
+    before: ({ slots }) => {
+      slots.declare("dock", () => createElement("span", null, "› Message SyPi"));
+    },
   });
   unmount = () => m.view.unmount();
-  showToast(m.app, { tone: "success", text: "Copied to the clipboard" });
+  showToast(m.app, { tone: "success", text: "Job finished: npm run lint" });
   await m.settle();
   return m;
 }
 
 describe("toasts in the minimal interface", () => {
-  it("is one plain line along the bottom edge, not a card", async () => {
+  it("is a box above the composer that leaves the composer row whole", async () => {
     const m = await toasted("minimal");
     const rows = m.view.frame().split("\n");
-    const at = rows.findIndex((line) => line.includes("Copied to the clipboard"));
-    expect(at).toBeGreaterThan(14);
-    expect(rows[at]).not.toMatch(/[│┃╭╮]/u);
-    expect(rows.filter((line) => line.trim() !== "")).toHaveLength(1);
+    const at = rows.findIndex((line) => line.includes("Job finished: npm run lint"));
+    const composer = rows.findIndex((line) => line.includes("› Message SyPi"));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(composer).toBeGreaterThan(at);
+    expect(rows[composer]?.trim()).toBe("› Message SyPi");
+    expect(rows[at]).not.toContain("Message");
+    expect(rows[at]?.trimEnd().endsWith("lint")).toBe(true);
   });
 
   it("Full still floats a card top right", async () => {

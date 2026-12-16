@@ -1,59 +1,55 @@
-import { useContext, type ReactElement } from "react";
-import {
-  Toast,
-  ToastRegion,
-  ToastStateContext,
-  type ToastProps,
-  type ToastQueue,
-  useRenderContext,
-} from "sytui";
+import { useSyncExternalStore, type ReactElement } from "react";
+import { type ToastQueue, useRenderContext } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PRESSED } from "../../ui/surfaces.tsx";
-import type { ToastRequest, ToastTone } from "./hub.ts";
+import { TONE_SOFT, TONE_TEXT } from "../../ui/tone.ts";
+import type { ToastRequest } from "./hub.ts";
 
-const TONE: Readonly<Record<ToastTone, string>> = {
-  info: "text-info",
-  success: "text-success",
-  warning: "text-warning",
-  danger: "text-danger",
-};
+/** How many notices Minimal stacks; older ones wait their turn in the notification center. */
+const SHOWN = 3;
 
-/** One notification as a single dim line: the tone's glyph, the title and the text; a press runs its action and dismisses it. */
-function ToastLine({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"] }): ReactElement {
-  const { theme, actions } = useEnvironment();
-  // The region sizes to its content: the line is given the window less the shell's one-cell margins.
-  const { columns } = useRenderContext().viewport;
-  const state = useContext(ToastStateContext);
-  const request = toast.content;
-  const tone = request.tone ?? "info";
-  const press = (): void => {
-    if (request.actionId !== undefined) void actions.run(request.actionId, request.argument);
-    state?.close(toast.key);
-  };
-  const text = request.title === undefined ? request.text : `${request.title}: ${request.text}`;
-  return (
-    <Toast toast={toast} style={{ width: `${columns - 2}ch` }} className="flex flex-row ml-1">
-      <button
-        data-testid="toast-action"
-        className={`flex flex-row flex-1 min-w-0 gap-1 text-left ${PRESSED}`}
-        onClick={press}
-      >
-        <span className={`shrink-0 ${TONE[tone]}`}>{theme.icons[tone]}</span>
-        <span className="flex-1 min-w-0 truncate text-subtle">{text}</span>
-      </button>
-    </Toast>
-  );
-}
-
-/** Minimal's toasts: one dim line at a time along the bottom edge, never a floating card. */
+/**
+ * Minimal's toasts: a soft box per notice, right-aligned in the flow under the settings gear's
+ * row. The footer grows to hold them, so they never draw over the composer, the hint row or the
+ * status line; a press runs the notice's action and dismisses it.
+ */
 export function MinimalToasts({
   queue,
 }: {
   readonly queue: ToastQueue<ToastRequest>;
-}): ReactElement {
+}): ReactElement | null {
+  const { theme, config, actions } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
+  const toasts = useSyncExternalStore(
+    (listener) => queue.subscribe(listener),
+    () => queue.visibleToasts,
+  );
+  if (toasts.length === 0) return null;
+  const width = Math.min(config.toasts.width, columns - 2);
   return (
-    <ToastRegion queue={queue} placement="bottom start">
-      {({ toast }) => <ToastLine toast={toast} />}
-    </ToastRegion>
+    <div className="flex flex-col items-end shrink-0 pt-row-1" data-testid="minimal-toasts">
+      {toasts.slice(-SHOWN).map((toast) => {
+        const request = toast.content;
+        const tone = request.tone ?? "info";
+        const press = (): void => {
+          if (request.actionId !== undefined) void actions.run(request.actionId, request.argument);
+          queue.close(toast.key);
+        };
+        return (
+          <button
+            key={toast.key}
+            data-testid="toast-action"
+            style={{ width: `${width}ch` }}
+            className={`flex flex-col px-col-1 text-left ${TONE_SOFT[tone]} ${PRESSED}`}
+            onClick={press}
+          >
+            <span
+              className={TONE_TEXT[tone]}
+            >{`${theme.icons[tone]} ${request.title ?? request.text}`}</span>
+            {request.title !== undefined && <span className="text-subtle">{request.text}</span>}
+          </button>
+        );
+      })}
+    </div>
   );
 }

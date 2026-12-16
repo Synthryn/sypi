@@ -50,6 +50,7 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
           >
             {asciiSafe(config.appearance.ascii, theme.icons.settings, "*")}
           </span>
+          <Slot id="toasts" />
           {bannerDrawn && (
             <div data-testid="chat-banner-slot" className="flex flex-col shrink-0">
               <Slot id="chat.banner" />
@@ -113,7 +114,6 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
       </div>
       <Slot id="panes" props={{ reservedColumns: 0 }} />
       <Slot id="palette" />
-      <Slot id="toasts" />
       <Slot id="launch" />
       <Slot id="approval.sheet" />
     </div>
