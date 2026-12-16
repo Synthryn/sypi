@@ -81,15 +81,17 @@ function Capped({
   );
 }
 
-/** Whether a full-screen page (Settings, the library...) stands in for the conversation. */
-function usePageOpen(): boolean {
+/** Whether a full-screen page (Settings, the library...) stands in for the conversation; `owner` asks for that page only. */
+function usePageOpen(owner?: string): boolean {
   const slots = useSlots();
   const mode = useUiMode();
   useSyncExternalStore(
     (listener) => slots.subscribe(listener),
     () => slots.generation("transcript"),
   );
-  return slots.resolve("transcript", mode).some((item) => item.kind === "replace");
+  return slots
+    .resolve("transcript", mode)
+    .some((item) => item.kind === "replace" && (owner === undefined || item.owner === owner));
 }
 
 /**
@@ -122,7 +124,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const leftDrawn = useDrawn("sidebar.left");
   const rightDrawn = useDrawn("sidebar.right");
   const bannerDrawn = useDrawn("chat.banner");
-  const leftVisible = show.left && !covered && (leftDrawn || hasClient);
+  // Settings brings its own category nav in place of the session sidebar.
+  const settingsOpen = usePageOpen("settings");
+  const leftVisible = show.left && !covered && !settingsOpen && (leftDrawn || hasClient);
   const rightVisible = show.right && !covered && (rightDrawn || prefs?.right === true);
   const panes = {
     reservedColumns:

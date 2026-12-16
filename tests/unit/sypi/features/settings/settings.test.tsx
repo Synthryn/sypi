@@ -45,7 +45,7 @@ describe("settings page", () => {
   });
 
   it("keeps the keyboard in the page after a click on a tab or a row, so Escape still leaves", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 40 });
+    const m = await mountSettings({}, [], { columns: 120, rows: 100 });
     await m.open();
     await m.view.user.press(m.view.getByText("Hotkeys"));
     await m.settle();
@@ -56,7 +56,7 @@ describe("settings page", () => {
   });
 
   it("a click on a key's value captures a chord; Escape drops the capture, then leaves", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 40 });
+    const m = await mountSettings({}, [], { columns: 120, rows: 100 });
     await m.open();
     await m.view.user.press(m.view.getByText("Hotkeys"));
     await m.settle();

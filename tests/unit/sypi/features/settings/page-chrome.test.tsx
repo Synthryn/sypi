@@ -22,7 +22,7 @@ describe("settings sidebar categories", () => {
   });
 
   it("shows the category headings and every tab in a tall window", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 45, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 100, still: true });
     await m.open();
     const frame = m.frame();
     expect(frame).toContain("Appearance");
@@ -54,7 +54,7 @@ describe("settings toolbar and search", () => {
   });
 
   it("counts search hits per tab and offers Clear search when nothing matches", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 45, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 100, still: true });
     await m.open();
     await m.keys("heartbeat");
     const counts = Object.entries(hitCounts(SETTINGS.definitions, "heartbeat")).filter(

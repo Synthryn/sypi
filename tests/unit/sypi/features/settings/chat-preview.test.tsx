@@ -7,7 +7,7 @@ const columnOf = (frame: string, text: string): number =>
 
 describe("the live preview in Settings", () => {
   it("lists the visual tabs together under Appearance, before the text labels", async () => {
-    const m = await mountSettings({}, [], { rows: 60, columns: 120 });
+    const m = await mountSettings({}, [], { rows: 120, columns: 120 });
     await m.open("chat.userAlign");
     const tabs = rows(m.frame()).join("\n");
     const order = ["Appearance", "Theme", "Chat  ", "Composer", "Layout", "Text & labels"].map(
@@ -29,7 +29,7 @@ describe("the live preview in Settings", () => {
   });
 
   it("previews the composer border and the header title as staged", async () => {
-    const m = await mountSettings({}, [], { rows: 120, columns: 120 });
+    const m = await mountSettings({}, [], { rows: 200, columns: 120 });
     await m.open("header.showTitle");
     const before = m
       .frame()

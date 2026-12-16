@@ -16,6 +16,7 @@ import {
   useMetrics,
   useTextPress,
 } from "../../ui/index.ts";
+import { useCellCorners } from "../../ui/rounded.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
 import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
@@ -66,8 +67,10 @@ export function SettingsView({
   const search = useRef<DirectHandle>(null);
   // Stable: the rows read it from context and must not redraw on every keystroke.
   const refocus = useCallback(() => (field.current ?? search.current)?.focus(), []);
+  // The field is rebuilt when boxes change how they draw (ASCII mode turns round caps square): focus follows it.
+  const cells = useCellCorners();
   // The page took the composer's place: the field takes its focus, again after each mode switch.
-  useEffect(() => refocus(), [editing, refocus]);
+  useEffect(() => refocus(), [editing, refocus, cells]);
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);
   const sectionPress = useTextPress(refocus);
@@ -171,7 +174,7 @@ export function SettingsView({
     Active !== undefined ? (
       <Active />
     ) : showSectionList ? (
-      <Sidebar page={page} fullWidth onPicked={() => setBrowsingSections(false)} />
+      <Sidebar page={page} fullWidth roomy={roomy} onPicked={() => setBrowsingSections(false)} />
     ) : (
       <div
         key={state.tab}
@@ -268,7 +271,7 @@ export function SettingsView({
           >
             {!narrow && Active === undefined && (
               <>
-                <Sidebar page={page} {...(counts === undefined ? {} : { counts })} />
+                <Sidebar page={page} roomy={roomy} {...(counts === undefined ? {} : { counts })} />
                 <Divider vertical />
               </>
             )}

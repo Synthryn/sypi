@@ -11,6 +11,7 @@ import {
   Notice,
   Refocus,
   gap as gapOf,
+  gapY,
   px,
   useMetrics,
   useRevealOnSelect,
@@ -145,15 +146,18 @@ export function TabStepper({
   );
 }
 
-/** Categorized sidebar of all Settings tabs with filled-row highlight and optional search hit counts. */
+/** Categorized sidebar of all Settings tabs with tinted selected row and optional search hit counts. */
 export function Sidebar({
   page,
   counts,
   fullWidth = false,
+  roomy = false,
   onPicked,
 }: {
   readonly page: SettingsPage;
   readonly counts?: Readonly<Record<string, number>>;
+  /** A blank row between tabs. */
+  readonly roomy?: boolean;
   readonly fullWidth?: boolean;
   readonly onPicked?: () => void;
 }): ReactElement {
@@ -173,7 +177,7 @@ export function Sidebar({
       {...(fullWidth ? {} : { style: { width: "22ch" } })}
     >
       {groups.map((group, index) => (
-        <div key={group.category} className="flex flex-col">
+        <div key={group.category} className={`flex flex-col ${gapY(roomy ? 1 : 0)}`}>
           <ListHeading className={index === 0 ? "pt-0" : ""}>{group.category}</ListHeading>
           {group.tabs.map((name) => {
             const hits = counts?.[name];

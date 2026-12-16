@@ -25,6 +25,8 @@ export interface SwitchProps {
   readonly defaultChecked?: boolean;
   readonly onChange?: (checked: boolean) => void;
   readonly label: string;
+  /** Draw the track alone; the label stays as the accessible name. */
+  readonly hideLabel?: boolean;
   readonly disabled?: boolean;
   readonly testId?: string;
   readonly className?: string;
@@ -36,6 +38,7 @@ export function Switch({
   defaultChecked,
   onChange,
   label,
+  hideLabel = false,
   disabled = false,
   testId,
   className = "",
@@ -54,7 +57,7 @@ export function Switch({
         `${defaultClassName ?? ""} ${theme.typography.body} text-ink ${className}`
       }
     >
-      {label}
+      {hideLabel ? null : label}
     </SytuiSwitch>
   );
 }

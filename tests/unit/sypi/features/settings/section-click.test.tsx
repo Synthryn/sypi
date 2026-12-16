@@ -81,10 +81,10 @@ describe("a click on text in a settings group card", () => {
     expect(m.frame()).toContain("TRANSCRIPT");
   });
 
-  it("lets a value chip in the card answer and hand the keys to the search field", async () => {
+  it("lets a value switch in the card answer and hand the keys to the search field", async () => {
     const m = await mountSettings({}, [], { columns: 150, rows: 44 });
     await m.open("ui.hints");
-    await m.view.user.press(m.view.getByText(/^true$/u));
+    await m.view.user.press(m.view.getByRole("switch", { name: /hint line/iu }));
     await m.settle();
     expect(m.frame()).toContain("unsaved");
     await m.view.user.keyboard("zq");

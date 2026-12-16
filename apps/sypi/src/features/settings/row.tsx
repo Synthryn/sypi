@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   memo,
   type ComponentProps,
   useContext,
@@ -12,9 +13,11 @@ import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
+import { Switch } from "../../ui/fields.tsx";
+import { Divider } from "../../ui/index.ts";
 import { Chip, PRESSED, SectionHeader } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
-import { gapY, px } from "../../ui/space.ts";
+import { px } from "../../ui/space.ts";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
@@ -70,12 +73,30 @@ function ValueChip({
 }): ReactElement {
   const { config } = useEnvironment();
   const refocus = useContext(Refocus);
-  const tone =
-    value === true
-      ? "bg-success-soft text-ink"
-      : selected
-        ? "bg-accent text-on-accent"
-        : "bg-overlay text-ink";
+  // The value is the control: a click does what Enter does on its row.
+  const press = (): void => {
+    page.select(definition.id);
+    page.activate();
+    refocus();
+  };
+  // A switch for a boolean (its own track says on or off, never `true`/`false` text).
+  if (definition.type === "boolean")
+    return (
+      <Switch
+        label={definition.ui.label}
+        hideLabel
+        testId={`settings-value-${definition.id}`}
+        checked={value === true}
+        onChange={press}
+      />
+    );
+  // A number sits in an input box; the other values are chips.
+  const box = definition.type === "integer";
+  const tone = box
+    ? "bg-surface text-ink"
+    : selected
+      ? "bg-accent text-on-accent"
+      : "bg-overlay text-ink";
   return (
     <Capped
       fill={tone}
@@ -85,12 +106,7 @@ function ValueChip({
       frame="max-w-1/2"
       className="min-w-0 truncate"
       data-testid={`settings-value-${definition.id}`}
-      // The value is the control: a click does what Enter does on its row.
-      onClick={() => {
-        page.select(definition.id);
-        page.activate();
-        refocus();
-      }}
+      onClick={press}
     >
       {page.nameOf(definition, value) ??
         bindingName(value, config.modelRoles.unbound) ??
@@ -173,7 +189,7 @@ export const SettingRow = memo(function SettingRow({
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} ${PRESSED} rounded-row`}
+      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-mist" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {
@@ -233,7 +249,7 @@ export function SettingCard({
   readonly rows: readonly SettingDefinition[];
   readonly first: boolean;
   readonly last: boolean;
-  /** Blank rows between settings. */
+  /** Rules between the settings of a card. */
   readonly roomy: boolean;
   readonly title: (definition: SettingDefinition) => string;
   readonly selected: SettingDefinition | undefined;
@@ -244,30 +260,31 @@ export function SettingCard({
   const textPress = useTextPress(useContext(Refocus));
   const definition = rows[0];
   if (definition === undefined) return null;
-  const space = gapY(roomy ? 1 : 0);
   return (
     <Rounded
       fill="bg-raised"
       edges={first ? (last ? "all" : "top") : last ? "bottom" : "middle"}
       radius={first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""}
       frame={last ? "mb-row-1" : ""}
-      className={`flex flex-col ${space}`}
-      pad={`${px(2)} ${first ? "pt-row-1" : ""} ${last || roomy ? "pb-row-1" : ""}`}
-      cellPad={`${px(1)} ${!last && roomy ? "pb-row-1" : ""}`}
+      className="flex flex-col"
+      pad={`${px(2)} ${first ? "pt-row-1" : ""} ${last ? "pb-row-1" : ""}`}
+      cellPad={px(1)}
       {...textPress}
     >
       <OnCardProvider value>
         {first && <SectionHeader title={title(definition)} />}
-        <div className={`flex flex-col ${space}`}>
-          {rows.map((row) => (
-            <SettingRow
-              key={row.id}
-              page={page}
-              definition={row}
-              selected={row === selected}
-              rowRef={rowRef}
-              onPlaced={onPlaced}
-            />
+        <div className={`flex flex-col ${roomy ? "pt-row-1" : ""}`}>
+          {rows.map((row, at) => (
+            <Fragment key={row.id}>
+              {roomy && (!first || at > 0) && <Divider />}
+              <SettingRow
+                page={page}
+                definition={row}
+                selected={row === selected}
+                rowRef={rowRef}
+                onPlaced={onPlaced}
+              />
+            </Fragment>
           ))}
         </div>
       </OnCardProvider>
