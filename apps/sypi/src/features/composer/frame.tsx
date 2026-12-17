@@ -168,6 +168,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           {meter === undefined || meter === null ? null : (
             <ContextGauge
               pct={meter}
+              width={5}
               className="shrink-0"
               onPress={() => void actions.run("context.open")}
             />
