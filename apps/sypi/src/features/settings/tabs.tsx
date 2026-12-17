@@ -1,6 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
 import type { DirectHandle } from "sytui";
-import { useUiMode } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -36,7 +35,6 @@ export function TopBar({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const cells = useCellCorners();
-  const { page: padding } = useMetrics();
   const { frame, rule } = useBarRule();
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
@@ -44,9 +42,7 @@ export function TopBar({
   const refocus = useContext(Refocus);
   return (
     <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame}`}>
-      <div
-        className={`flex flex-row items-center ${gapOf(1)} ${useUiMode() === "minimal" ? "pl-col-2 pr-col-1" : px(padding)}`}
-      >
+      <div className={`flex flex-row items-center ${gapOf(1)} pl-col-2`}>
         {narrow && browsingSections && (
           <Button
             testId="settings-back"
@@ -112,7 +108,7 @@ export function TopBar({
             label={ui.close}
             size="compact"
             className={cells ? "" : "ring-1 ring-border"}
-            trailing={narrow ? undefined : <Kbd keys="esc" literal flat />}
+            trailing={narrow ? undefined : <Kbd keys="esc" literal flat className="-ml-col-1" />}
             onPress={() => page.close()}
           />
         </div>

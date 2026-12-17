@@ -30,11 +30,7 @@ export function CardFrame({
       outline="border-hair"
     >
       {part === "theme" ? null : (
-        <div
-          className={`border-b border-hair bg-surface px-1 text-subtle ${theme.typography.footnote}`}
-        >
-          {title}
-        </div>
+        <div className={`bg-surface px-1 text-subtle ${theme.typography.footnote}`}>{title}</div>
       )}
       {children}
     </Rounded>

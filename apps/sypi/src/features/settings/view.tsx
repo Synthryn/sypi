@@ -219,7 +219,7 @@ export function SettingsView({
                 return (
                   <div
                     ref={section}
-                    className={`flex flex-col mb-row-1 ${gapY(1)}`}
+                    className="flex flex-col mb-row-1"
                     {...sectionPress}
                     onKeyDown={(event) => {
                       if (event.key.startsWith("Page")) return keys.current(event);
