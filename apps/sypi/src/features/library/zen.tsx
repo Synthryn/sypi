@@ -44,6 +44,7 @@ export function ZenLibraryView({
   const saved = state.saved;
   const deleting = state.deleting;
   const notice = state.notice ?? saved?.notice;
+  const sep = ` ${config.ui.hintSeparator.trim()} `;
   const footer =
     notice ??
     (saved !== undefined
@@ -175,13 +176,13 @@ export function ZenLibraryView({
       data-testid="library-zen"
       className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}
     >
-      <div className="flex flex-row shrink-0 px-1">
-        <span className="text-accent">{ui.title}</span>
+      <div className="flex flex-row shrink-0">
+        <span className="font-bold text-accent">{ui.title}</span>
         <span className="flex-1 min-w-0 truncate whitespace-pre">
           {`  ${saved === undefined ? state.sessions.length : library.savedHeading()}`}
           {renaming ? `  ${ui.renaming}` : ""}
         </span>
-        <span className="shrink-0 text-subtle" onClick={() => library.close()}>
+        <span className="shrink-0 pr-col-4 text-subtle" onClick={() => library.close()}>
           esc close
         </span>
       </div>
@@ -194,7 +195,7 @@ export function ZenLibraryView({
           rows={1}
           icon={renaming ? "prompt" : "search"}
           fill="bg-canvas"
-          pad="px-1"
+          pad="px-0"
           placeholder={
             renaming || saved?.kind === "admissions"
               ? ""
@@ -223,7 +224,7 @@ export function ZenLibraryView({
           <SavedList view={saved} fit={fit} />
         ) : (
           <>
-            {empty && <span className="px-1 text-subtle">{emptyText}</span>}
+            {empty && <span className="text-subtle">{emptyText}</span>}
             {list.slice(first, end).map((session, offset) => {
               const chosen = session.id === state.selected;
               const marked = state.marked.has(session.id);
@@ -237,14 +238,13 @@ export function ZenLibraryView({
                 <div
                   key={session.id}
                   data-testid={`library-row-${first + offset}`}
-                  className={`flex flex-row px-1 whitespace-pre ${chosen ? "bg-selected" : ""}`}
+                  className={`flex flex-row whitespace-pre ${chosen ? "bg-selected" : ""}`}
                   onClick={pick(() => library.select(session.id))}
                 >
-                  <span className="text-subtle">{`${chosen ? "\u25b8" : " "} ${marked ? checks.checkOn : checks.checkOff} `}</span>
+                  <span className="text-accent">{chosen ? "\u25b8" : " "}</span>
+                  <span className="text-subtle">{` ${marked ? checks.checkOn : checks.checkOff} `}</span>
                   <span className="flex-1 min-w-0 truncate">{session.title ?? ui.untitled}</span>
-                  <span className="shrink-0 text-subtle">
-                    {marks.join(` ${config.ui.hintSeparator} `)}
-                  </span>
+                  <span className="shrink-0 text-subtle">{marks.join(sep)}</span>
                 </div>
               );
             })}
@@ -252,7 +252,7 @@ export function ZenLibraryView({
         )}
       </div>
       {saved === undefined && (
-        <div className="flex flex-row shrink-0 gap-x-1 px-1 whitespace-pre">
+        <div className="flex flex-row shrink-0 gap-x-1 whitespace-pre">
           <button
             data-testid="library-new"
             className={`${cap} bg-raised text-ink`}
@@ -276,9 +276,9 @@ export function ZenLibraryView({
         </div>
       )}
       <div className="border-t border-hair shrink-0" />
-      <div className="flex flex-col shrink-0 px-1">
+      <div className="flex flex-col shrink-0">
         <span className={`truncate whitespace-pre ${theme.typography.footnote}`}>
-          {footer.replaceAll("  ", config.ui.hintSeparator)}
+          {footer.replaceAll("  ", sep)}
         </span>
       </div>
       {deleting !== undefined && <DeleteConfirm {...{ library, state, ui, refocus }} />}

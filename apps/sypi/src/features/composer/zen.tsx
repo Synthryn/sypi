@@ -107,12 +107,17 @@ export function ZenFrame(props: FrameProps): ReactElement {
         {stop && " "}
         {send && (
           <button
-            className={`shrink-0 whitespace-pre bg-raised ${props.ready === false ? "text-subtle-dim" : "text-subtle"}`}
+            className={`shrink-0 flex flex-row whitespace-pre ${props.ready === false ? "text-subtle-dim" : "text-subtle"}`}
             onClick={props.onSend}
           >
-            {ascii
-              ? `[${label(props.running ? "Queue" : config.composer.sendLabel)}]`
-              : label(props.running ? "Queue" : config.composer.sendLabel)}
+            {/* The mockup's cap: half a cell of fill each side of the label. */}
+            {!ascii && <span className="text-raised">{"\u2590"}</span>}
+            <span className="bg-raised">
+              {ascii
+                ? `[${label(props.running ? "Queue" : config.composer.sendLabel)}]`
+                : label(props.running ? "Queue" : config.composer.sendLabel)}
+            </span>
+            {!ascii && <span className="text-raised">{"\u258c"}</span>}
           </button>
         )}
       </div>

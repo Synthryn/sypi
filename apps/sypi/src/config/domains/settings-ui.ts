@@ -34,6 +34,12 @@ const settingsUiPlaceholder = label(
   "Search hint",
   "Hint in the Settings search field.",
 );
+const settingsUiZenPlaceholder = label(
+  "zenPlaceholder",
+  "Search all settings",
+  "Zen search hint",
+  "Hint in the Settings search field in the Zen and Minimal layouts.",
+);
 const settingsUiSave = label("save", "Save", "Save button", "Writes the staged changes.");
 const settingsUiRevert = label("revert", "Revert", "Revert button", "Drops every staged change.");
 const settingsUiReset = label(
@@ -154,6 +160,7 @@ const settingsUiKeyScope = chord(
 export const SETTINGS_UI_SETTINGS = [
   settingsUiTitle,
   settingsUiPlaceholder,
+  settingsUiZenPlaceholder,
   settingsUiSave,
   settingsUiRevert,
   settingsUiReset,
@@ -181,6 +188,7 @@ export const SETTINGS_UI_SETTINGS = [
 export interface SettingsUiConfig {
   readonly title: string;
   readonly placeholder: string;
+  readonly zenPlaceholder: string;
   readonly save: string;
   readonly revert: string;
   readonly reset: string;
@@ -211,6 +219,7 @@ export function settingsUiConfig(
   return {
     title: get(settingsUiTitle),
     placeholder: get(settingsUiPlaceholder),
+    zenPlaceholder: get(settingsUiZenPlaceholder),
     save: get(settingsUiSave),
     revert: get(settingsUiRevert),
     reset: get(settingsUiReset),

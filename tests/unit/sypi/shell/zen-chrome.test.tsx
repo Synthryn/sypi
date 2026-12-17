@@ -66,7 +66,7 @@ describe.each([
     expect(frame).not.toContain("Send");
     // The hint sits under the band's lower half-block row, not part of the placeholder.
     expect(lines[prompt]).not.toContain("shift+enter newline");
-    expect(lines[prompt + 1]).toMatch(/^\s*\u2580+\s*$/u);
+    expect(lines[prompt + 1]).toMatch(/^\s*\u259d\u2580+\u2598\s*$/u);
     expect(lines[prompt + 2]).toContain("enter send");
     expect(frame).not.toContain("HEADER");
   });

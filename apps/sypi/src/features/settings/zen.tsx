@@ -3,7 +3,6 @@ import { VirtualFeed, type DirectHandle, type VirtualFeedHandle } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../../text/template.ts";
 import { Refocus } from "../../ui/index.ts";
 import { DiscardNotice } from "./tabs.tsx";
 import { PageField } from "../page-field.tsx";
@@ -48,7 +47,7 @@ export function ZenSettingsView({
   const editing = state.editing !== undefined;
   const sections = !inSection && !searching;
   const shownPanel = panels.all.find((p) => p.id === state.panel);
-  const sep = config.ui.hintSeparator;
+  const sep = ` ${config.ui.hintSeparator.trim()} `;
 
   const hintOf = (d: SettingDefinition): string => {
     const value = shownValue(page.settings.effective(d), state.pending[d.id]);
@@ -84,7 +83,7 @@ export function ZenSettingsView({
           (d, i, all): Line => ({
             key: d.id,
             ...(searching ? {} : all[i - 1]?.ui.group !== d.ui.group ? { head: d.ui.group } : {}),
-            label: searching ? `${d.ui.label}  ${d.ui.tab} ${sep} ${d.ui.group}` : d.ui.label,
+            label: searching ? `${d.ui.label}  ${d.ui.tab}${sep}${d.ui.group}` : d.ui.label,
             hint: hintOf(d),
             run: () => {
               page.select(d.id);
@@ -170,7 +169,7 @@ export function ZenSettingsView({
       : ["\u2191\u2193 select", "\u23ce open"]),
     "type to search",
     ...(inSection && !searching ? [] : ["esc back"]),
-  ].join(` ${sep} `);
+  ].join(sep);
   const picked = current?.definition;
   const note = picked === undefined ? "" : ui.descriptions ? picked.description : picked.id;
   const staged = picked === undefined ? undefined : state.pending[picked.id];
@@ -180,23 +179,21 @@ export function ZenSettingsView({
       : [
           ...(ui.defaults ? [`${ui.defaultLabel} ${shownText(picked, picked.default)}`] : []),
           ...(staged === undefined ? [] : [`${ui.setIn} ${staged.scope}`]),
-        ].join(` ${sep} `);
+        ].join(sep);
   const dirty = Object.keys(state.pending).length;
   const title = inSection && !searching ? state.tab : "";
-  const placeholder = state.capturing
-    ? ui.capture
-    : fill(ui.placeholder, { count: page.definitions.length.toLocaleString("en-US") });
+  const placeholder = state.capturing ? ui.capture : ui.zenPlaceholder;
 
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
         data-testid="settings-view"
         onKeyDown={base.onRootKeyDown}
-        className={`flex flex-col flex-1 h-full min-h-0 bg-canvas text-ink ${theme.typography.body}`}
+        className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}
       >
-        <div className="flex flex-row shrink-0 px-1">
+        <div className="flex flex-row shrink-0">
           <div className="flex flex-row flex-1 min-w-0">
-            <span className="text-accent">Settings</span>
+            <span className="font-bold text-accent">Settings</span>
             {title === "" ? null : <span className="font-bold text-ink">{`  ${title}`}</span>}
           </div>
           {dirty > 0 && (
@@ -204,13 +201,13 @@ export function ZenSettingsView({
               {`${ui.save} (${dirty})`}
             </button>
           )}
-          <span className="shrink-0 text-subtle" onClick={() => page.close()}>
+          <span className="shrink-0 pr-col-4 text-subtle" onClick={() => page.close()}>
             esc close
           </span>
         </div>
         <div className="border-b border-hair shrink-0" />
         {inSection && !searching && (
-          <div className="flex flex-col shrink-0 px-1">
+          <div className="flex flex-col shrink-0">
             <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
           </div>
         )}
@@ -222,7 +219,7 @@ export function ZenSettingsView({
             rows={1}
             icon={editing ? "prompt" : "search"}
             fill="bg-canvas"
-            pad="px-1"
+            pad="px-0"
             placeholder={placeholder}
             value={editing ? (state.editing ?? "") : state.query}
             onChange={(value) => (editing ? page.setEditText(value) : page.setQuery(value))}
@@ -230,7 +227,7 @@ export function ZenSettingsView({
           />
         </div>
         {state.confirmDiscard && (
-          <div className="flex flex-col px-1">
+          <div className="flex flex-col">
             <DiscardNotice page={page} />
           </div>
         )}
@@ -243,16 +240,17 @@ export function ZenSettingsView({
             initialPosition="head"
             followTail={false}
             overscan={4}
+            initialItems={lines.length}
             className="flex flex-col flex-1 min-w-0 min-h-0"
             renderItem={(line) => {
               const chosen = line.key === current?.key;
               return (
                 <div className="flex flex-col" data-testid={`settings-zen-${line.key}`}>
                   {line.head === undefined ? null : (
-                    <span className="px-1 font-bold text-subtle">{line.head}</span>
+                    <span className="font-bold text-subtle">{line.head}</span>
                   )}
                   <div
-                    className={`flex flex-row gap-x-1 px-1 ${chosen ? "bg-selected" : ""}`}
+                    className={`flex flex-row gap-x-1 ${chosen ? "bg-selected" : ""}`}
                     onClick={() => {
                       setAt(lines.indexOf(line));
                       line.run();

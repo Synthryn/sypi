@@ -37,7 +37,7 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
   const bannerDrawn = useDrawn("chat.banner");
   const takenOver = useDrawn("takeover");
   const composerDrawn = useDrawn("composer");
-  // A page that hides the composer (Settings, Sessions...) keeps the window to itself.
+  // A page that hides the composer (Settings, Sessions...) keeps the whole window: the inline root otherwise fits its content.
   // The empty conversation fills the window with the artwork and a centred composer; a turn brings the footer back to its content's height.
   const landing = useZenLanding(app) && composerDrawn && !sheet && !covered;
   const status = (
@@ -77,7 +77,7 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
       className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
       style={{
         glyphProfile: config.appearance.ascii ? "ascii" : "unicode",
-        ...(landing ? { height: `${rows}rem` } : {}),
+        ...(landing || !composerDrawn ? { height: `${rows}rem` } : {}),
       }}
     >
       <div className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
