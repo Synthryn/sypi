@@ -59,12 +59,12 @@ const statuslineTransparent = boolSetting({
 const statuslineLeft = ids(
   "left",
   "runtime,workspace",
-  "Segments in the left group, in order. A segment left out of both groups is hidden. The profile and the model are in the header by default; add `profile` or `model` here to repeat them.",
+  "Segments in the left group, in order. A segment left out of both groups is hidden.",
   "Left segments",
 );
 const statuslineRight = ids(
   "right",
-  "mode,plan,subscription,context,agents,jobs,notifications,run,theme,host",
+  "mode,plan,subscription,context,agents,jobs,notifications,run,host,privacy,git,model,clock,cost,profile",
   "Segments in the right group, in order. A segment left out of both groups is hidden.",
   "Right segments",
 );

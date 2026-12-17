@@ -14,9 +14,6 @@ export const PADDING = {
   spacious: [3, px(3)],
 } as const;
 
-/** Segments that read the runtime's answer: a placeholder until it connects. */
-export const WAITS_FOR_RUNTIME: ReadonlySet<string> = new Set(["profile", "workspace", "model"]);
-
 export const OVERFLOW_ACTIONS: readonly string[] = [
   "extensions.open",
   "plugins.open",

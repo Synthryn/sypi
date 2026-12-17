@@ -121,7 +121,7 @@ describe("git segment", () => {
     expect(t.view.frame()).not.toContain("feat/x");
   });
 
-  it("holds the segment's place while its first read is out, so the bar paints at once", async () => {
+  it("paints at once without a placeholder while the first read is out, then adds the segment", async () => {
     const fake = machine({
       git: { branch: "slow", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 },
     });
@@ -136,7 +136,8 @@ describe("git segment", () => {
     const slow = { ...fake, sources: { ...fake.sources, git } };
     const t = await mount(slow, { statusline: { left: "runtime,git", right: "" } });
     await flush(t);
-    expect(t.view.frame()).toContain("\u2026");
+    expect(t.view.frame()).toContain("runtime");
+    expect(t.view.frame()).not.toContain("\u2026");
     expect(t.view.frame()).not.toContain("slow");
     release?.();
     await vi.waitFor(() => expect(t.view.frame()).toContain("slow"));

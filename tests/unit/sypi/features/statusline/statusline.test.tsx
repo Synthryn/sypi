@@ -71,12 +71,12 @@ describe("status line", () => {
     expect(row()).toContain("\u00b7");
   });
 
-  it("keeps the profile out of the bar by default, and adds it when the setting lists it", async () => {
+  it("shows the profile at the end of the bar by default, and drops it when the setting leaves it out", async () => {
     const { view, config, settle } = await mount();
-    expect(view.frame()).not.toContain("Default");
-    config.set(configWith({ statusline: { right: "model,profile" } }));
-    await settle();
     expect(view.frame()).toContain("Default");
+    config.set(configWith({ statusline: { right: "model" } }));
+    await settle();
+    expect(view.frame()).not.toContain("Default");
   });
 
   it("a segment left out of the settings is hidden, and applying settings redraws live", async () => {
@@ -150,7 +150,7 @@ describe("status line", () => {
 
   it("the priority setting decides what survives", async () => {
     const { view } = await mount(
-      { statusline: { priority: "theme,workspace,profile,runtime,run" } },
+      { statusline: { right: "theme,profile", priority: "theme,workspace,profile,runtime,run" } },
       40,
     );
     expect(view.frame()).toContain("Synthryn Dark");

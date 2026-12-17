@@ -23,9 +23,3 @@ export const labelComposerPlaceholder = textSetting({
   description: "Placeholder in the empty composer.",
   ui: { tab: "Composer", group: "Hint", label: "Placeholder" },
 });
-export const labelStatusPlaceholder = label(
-  "statusPlaceholder",
-  "status line",
-  "Status line text while the runtime is not attached.",
-  "Status placeholder",
-);

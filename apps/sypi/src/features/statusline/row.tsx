@@ -2,6 +2,10 @@ import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Gap } from "./gap.tsx";
 import type { Part, StatusParts } from "./parts.ts";
+import { contextGaugeTone } from "../../ui/chat.tsx";
+import { ProgressBar } from "../../ui/spinner.tsx";
+import { TONE_TEXT } from "../../ui/tone.ts";
+import { METER_CELLS } from "./layout.ts";
 import { FILL, TEXT } from "./tones.ts";
 
 const own = (part: Part): { color?: string; backgroundColor?: string } => ({
@@ -13,6 +17,30 @@ const look = (part: Part): { className: string; style: { color?: string } } => (
   className: `truncate whitespace-pre ${part.tone === undefined ? "" : TEXT[part.tone]}`,
   style: own(part),
 });
+
+/** A segment's text, with the meter or the pill the minimal bar gives the context and the model. */
+function Body({ part }: { readonly part: Part }): ReactElement {
+  if (part.pill === true)
+    return (
+      <span className="bg-accent text-on-accent font-bold whitespace-pre">{` ${part.text} `}</span>
+    );
+  if (part.meter === undefined) return <>{part.text}</>;
+  const tone = contextGaugeTone(part.meter);
+  return (
+    <span className="flex flex-row items-center">
+      <ProgressBar
+        value={part.meter}
+        size="sm"
+        width={METER_CELLS}
+        tone={tone === "muted" ? "accent" : tone}
+        label="Context window"
+      />
+      <span
+        className={`whitespace-pre ${tone === "muted" ? "text-ink" : TONE_TEXT[tone]}`}
+      >{` ${part.text}`}</span>
+    </span>
+  );
+}
 
 /** A group of segments joined by `separator`, or as chips when `statusline.chips` is on. */
 function Group({
@@ -41,7 +69,12 @@ function Group({
     );
   if (
     !parts.some(
-      (part) => part.tone !== undefined || part.color !== undefined || part.fill !== undefined,
+      (part) =>
+        part.tone !== undefined ||
+        part.color !== undefined ||
+        part.fill !== undefined ||
+        part.meter !== undefined ||
+        part.pill === true,
     )
   )
     return (
@@ -53,7 +86,9 @@ function Group({
         <div key={part.id} className="flex flex-row min-w-0">
           {/* The separator keeps the row's own colour; only the segment takes its tone. */}
           {at > 0 && <span className="whitespace-pre">{separator}</span>}
-          <span {...look(part)}>{part.text}</span>
+          <div {...look(part)}>
+            <Body part={part} />
+          </div>
         </div>
       ))}
     </div>

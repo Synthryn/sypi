@@ -54,7 +54,6 @@ import {
   keyThemeNext,
   labelComposerPlaceholder,
   labelEmptyTranscript,
-  labelStatusPlaceholder,
   labelTitle,
   themeDirectory,
   themeId,
@@ -111,7 +110,6 @@ export interface SypiConfig extends DomainConfig {
     readonly title: string;
     readonly emptyTranscript: string;
     readonly composerPlaceholder: string;
-    readonly statusPlaceholder: string;
   };
   readonly keys: {
     readonly themeNext: string;
@@ -270,7 +268,6 @@ export function configFromGetter(
       title: get(labelTitle),
       emptyTranscript: get(labelEmptyTranscript),
       composerPlaceholder: get(labelComposerPlaceholder),
-      statusPlaceholder: get(labelStatusPlaceholder),
     },
     keys: {
       themeNext: get(keyThemeNext),

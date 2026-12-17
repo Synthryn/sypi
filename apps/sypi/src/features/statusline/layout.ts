@@ -7,10 +7,15 @@ export const PRESS_PAD = 0;
 export const TOUCH_PRESS_PAD = 4;
 /** Cells a leading StatusDot + gap adds to a segment. */
 export const DOT_PAD = 2;
+/** Cells of a context meter and the gap before its percentage, and of the padding a pill adds. */
+export const METER_CELLS = 8;
+export const PILL_PAD = 2;
 const span = (item: Placed, pressPad: number): number =>
   width(item.text) +
   (item.action === undefined ? 0 : pressPad) +
-  (item.dot === undefined ? 0 : DOT_PAD);
+  (item.dot === undefined ? 0 : DOT_PAD) +
+  (item.meter === undefined ? 0 : METER_CELLS + 1) +
+  (item.pill === true ? PILL_PAD : 0);
 
 /** How a package marks a segment; `neutral` leaves the bar's own colour. */
 export type SegmentTone = "neutral" | "accent" | "info" | "success" | "warning" | "danger";
@@ -32,6 +37,10 @@ export interface Placed {
   readonly fill?: string;
   /** Optional leading StatusDot (used for runtime and active run segments). */
   readonly dot?: PlacedDot;
+  /** A context meter at this percentage, drawn before the text (the minimal bar). */
+  readonly meter?: number;
+  /** The text on a filled pill (the minimal bar's model). */
+  readonly pill?: boolean;
 }
 
 /** Cells of one group: its texts and the separators between them. */

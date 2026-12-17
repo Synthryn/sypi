@@ -93,10 +93,7 @@ export function workspaceLabel(
 let appVersion: string | undefined;
 
 export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
-  runtime: ({ app, config }) =>
-    app.runtime === undefined
-      ? config.labels.statusPlaceholder
-      : { text: config.statusline.runtimeLabel, tone: "success" },
+  runtime: ({ config }) => ({ text: config.statusline.runtimeLabel, tone: "success" }),
   profile: ({ app }) => app.runtime?.profile ?? null,
   workspace: ({ app, config }) =>
     app.runtime === undefined ? null : workspaceLabel(app.runtime.workspace, config.statusline),

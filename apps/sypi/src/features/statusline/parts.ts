@@ -13,7 +13,7 @@ import { useMinuteTick } from "./minute.ts";
 import { useSecondTick } from "./second.ts";
 
 /** One segment as a one-row bar draws it: its text and the tone or `#rrggbb` it asks for. */
-export type Part = Pick<Placed, "id" | "text" | "tone" | "color" | "fill">;
+export type Part = Pick<Placed, "id" | "text" | "tone" | "color" | "fill" | "meter" | "pill">;
 
 /** The segments that fit a row, by region, and what joins them: what every one-row statusline draws. */
 export interface StatusParts {
@@ -100,9 +100,14 @@ export function useStatusParts(
       const icon = sc.segmentIcons[id];
       const own = sc.segmentTones[id];
       const fill = sc.segmentFills[id];
+      const percent = appState.context?.percent;
+      // Minimal draws the context as a meter and the model on a pill; the others spell them out.
+      const meter = mode === "minimal" && id === "context" && typeof percent === "number";
       const text = (value: string): Part => ({
         id,
-        text: `${icon === undefined ? "" : `${icon} `}${value}`,
+        text: meter ? `${percent}%` : `${icon === undefined ? "" : `${icon} `}${value}`,
+        ...(meter ? { meter: percent } : {}),
+        ...(mode === "minimal" && id === "model" ? { pill: true } : {}),
         ...(fill === undefined ? {} : { fill }),
         ...(own === undefined
           ? {}

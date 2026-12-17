@@ -67,16 +67,6 @@ const workspace = (d: ProbeDeps): string | undefined => d.app.get().runtime?.wor
  */
 export function createProbes() {
   const readings = createStore<Readings>({});
-  /** Keys whose first read came back (with a value or none); the bar holds a placeholder until then. */
-  const answered = createStore<ReadonlySet<Key>>(new Set());
-  const answer = (key: Key, done: boolean): void =>
-    answered.set((all) => {
-      if (all.has(key) === done) return all;
-      const next = new Set(all);
-      if (done) next.add(key);
-      else next.delete(key);
-      return next;
-    });
   const owners = new Map<symbol, ReadonlySet<Key>>();
   let deps: ProbeDeps | undefined;
   /** Newest read per key; an older answer arriving late is dropped. */
@@ -120,7 +110,6 @@ export function createProbes() {
         busy.delete(key);
         if (deps === d && serial.get(key) === mine && wants(key)) {
           put(key, value);
-          answer(key, true);
         }
         if (again.delete(key)) read(key, probe);
         return undefined;
@@ -161,12 +150,6 @@ export function createProbes() {
 
   return {
     readings,
-    answered,
-    /** Whether segment `id` waits on its first read, so the bar shows a placeholder in its place. */
-    waiting: (id: string, done: ReadonlySet<Key>): boolean => {
-      const key = READS_FOR[id] ?? id;
-      return key in reads && !done.has(key as Key);
-    },
     /** What `owner` (one status line on screen) lists; reads each segment that just became wanted. */
     show(owner: symbol, ids: readonly string[]): void {
       const before = new Set(Object.keys(reads).filter((key) => wants(key as Key)));
@@ -181,7 +164,6 @@ export function createProbes() {
           busy.delete(key);
           again.delete(key);
           put(key, null);
-          answer(key, false);
         } else if (!before.has(key)) reads[key]();
       }
       if (!before.has("load") && !before.has("battery")) stamp();
@@ -275,7 +257,6 @@ export function createProbes() {
         busy.clear();
         again.clear();
         readings.set({});
-        answered.set(new Set());
       };
     },
   };

@@ -40,7 +40,6 @@ import {
   OVERFLOW_ACTIONS,
   OVERFLOW_ID,
   PADDING,
-  WAITS_FOR_RUNTIME,
 } from "./view-parts.tsx";
 
 export function StatusLine({
@@ -66,7 +65,6 @@ export function StatusLine({
   const run = useStore(client, latestRun);
   useStore(focusEnd, (end) => end);
   const readings = useStore(probes.readings, (all) => all);
-  const answered = useStore(probes.answered, (all) => all);
   const owner = useRef(Symbol("statusline")).current;
   const { viewport } = useRenderContext();
   const { touch } = useMetrics();
@@ -94,13 +92,7 @@ export function StatusLine({
       )
       .filter((part): part is TonedText => typeof part.text === "string" && part.text !== "");
     if (parts.some((part) => part.refresh === "minute")) minute = true;
-    if (parts.length === 0) {
-      // Nothing to show yet only because it is still being read: hold its place so the bar paints at once.
-      const waiting =
-        (appState.runtime === undefined && WAITS_FOR_RUNTIME.has(id)) ||
-        probes.waiting(id, answered);
-      return waiting ? { id, text: sc.ellipsis } : undefined;
-    }
+    if (parts.length === 0) return undefined;
     const asked = parts.find((part) => part.tone !== "neutral")?.tone;
     const picked = sc.segmentTones[id];
     const hex = picked?.startsWith("#") ? picked : undefined;

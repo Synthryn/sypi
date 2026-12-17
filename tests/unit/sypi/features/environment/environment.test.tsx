@@ -45,7 +45,7 @@ describe("host segment", () => {
     stub({ SSH_TTY: "/dev/pts/3" });
     const narrow = await mountFeature(statusline, ["statusline"], {
       settings: { statusline: { left: "runtime", right: "theme,host", chips: false } },
-      columns: hostname().length + 22,
+      columns: hostname().length + 28,
     });
     try {
       expect(narrow.view.frame()).toContain(`ssh ${hostname()}`);

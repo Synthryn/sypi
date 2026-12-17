@@ -80,3 +80,34 @@ describe("statusline settings reach every interface", () => {
     });
   }
 });
+
+describe("the default statusline matches the mock in every interface", () => {
+  for (const mode of ["full", "zen", "minimal"]) {
+    it(`${mode}: runtime, workspace, then git, model, clock and profile, with no placeholder`, async () => {
+      mounted = await mountShell(
+        [createStatusline({ sources })],
+        { ui: { mode }, turns: { clock: "24h" } },
+        { columns: 160, rows: 34 },
+      );
+      const row = () =>
+        mounted?.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("runtime")) ?? "";
+      expect(row()).not.toContain("\u2026");
+      mounted.app.set((state) => ({
+        ...state,
+        runtime: { profile: "Default", workspace: `${homedir()}/work/app`, model: "acme/fast-1" },
+      }));
+      await vi.waitFor(async () => {
+        await mounted?.settle();
+        expect(row()).toContain("\u2191");
+      });
+      const order = ["runtime", "~/work/app", "feat/x", "fast-1", "09:05", "Default"].map((text) =>
+        row().indexOf(text),
+      );
+      expect(order, row()).not.toContain(-1);
+      expect(order, row()).toEqual(order.toSorted((a, b) => a - b));
+    });
+  }
+});
