@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fieldEdit } from "../../ui/index.ts";
+import { ZenCap } from "../../ui/zen-cap.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { PageField } from "../page-field.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
@@ -20,7 +21,6 @@ interface KeyEvent {
 
 /** Rows the page spends besides the list: title, rule, search, summary, caps, rule, hint and the shell's status line. */
 const CHROME_ROWS = 9;
-const cap = "shrink-0 whitespace-pre";
 
 /**
  * Zen's session library: a plain list under a one-line summary, with New, Admissions, Find and
@@ -45,6 +45,8 @@ export function ZenLibraryView({
   const deleting = state.deleting;
   const notice = state.notice ?? saved?.notice;
   const sep = ` ${config.ui.hintSeparator.trim()} `;
+  const ascii = config.appearance.ascii;
+  const raised = { fill: "bg-raised", ink: "text-ink", edge: "text-raised", ascii };
   const footer =
     notice ??
     (saved !== undefined
@@ -196,6 +198,7 @@ export function ZenLibraryView({
           icon={renaming ? "prompt" : "search"}
           fill="bg-canvas"
           pad="px-0"
+          glyph
           placeholder={
             renaming || saved?.kind === "admissions"
               ? ""
@@ -253,26 +256,28 @@ export function ZenLibraryView({
       </div>
       {saved === undefined && (
         <div className="flex flex-row shrink-0 gap-x-1 whitespace-pre">
-          <button
-            data-testid="library-new"
-            className={`${cap} bg-raised text-ink`}
-            onClick={onNew}
-          >{` ${ui.capNew} `}</button>
-          <button
-            data-testid="library-admissions"
-            className={`${cap} bg-raised text-ink`}
-            onClick={pick(() => void library.openAdmissions())}
-          >{` ${ui.capAdmissions} `}</button>
-          <button
-            data-testid="library-find"
-            className={`${cap} bg-raised text-ink`}
-            onClick={pick(() => library.startSearch())}
-          >{` ${ui.capFind} `}</button>
-          <button
-            data-testid="library-delete"
-            className={`${cap} bg-danger/20 text-danger`}
-            onClick={pick(() => void library.requestDelete())}
-          >{` ${ui.capDelete} `}</button>
+          <ZenCap {...raised} testId="library-new" label={ui.capNew} onPress={onNew} />
+          <ZenCap
+            {...raised}
+            testId="library-admissions"
+            label={ui.capAdmissions}
+            onPress={pick(() => void library.openAdmissions())}
+          />
+          <ZenCap
+            {...raised}
+            testId="library-find"
+            label={ui.capFind}
+            onPress={pick(() => library.startSearch())}
+          />
+          <ZenCap
+            testId="library-delete"
+            fill="bg-danger/20"
+            ink="text-danger"
+            edge="text-danger/20"
+            ascii={ascii}
+            label={ui.capDelete}
+            onPress={pick(() => void library.requestDelete())}
+          />
         </div>
       )}
       <div className="border-t border-hair shrink-0" />

@@ -6,6 +6,7 @@ import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
 import { promptMarker } from "./marker.ts";
 import { ZenBox } from "../../ui/zen-box.tsx";
+import { ZenCap } from "../../ui/zen-cap.tsx";
 import { asciiSafe } from "../tool-cards/card.tsx";
 
 /**
@@ -47,13 +48,13 @@ export function ZenFrame(props: FrameProps): ReactElement {
   const columns = Math.min(useRenderContext().viewport.columns, (width ?? Infinity) + 2);
   const attach = props.onAttach !== undefined && columns >= 60;
   const send = columns >= 40;
+  const ascii = config.appearance.ascii;
   const stop = props.running && send;
   const caps =
     (attach ? label(config.ui.attachLabel).length : 0) +
-    (stop ? label(config.composer.stopLabel).length + 1 : 0) +
+    (stop ? label(config.composer.stopLabel).length + 2 : 0) +
     (send ? label(props.running ? "Queue" : config.composer.sendLabel).length + 3 : 0);
   // The mockup's composer is four cells inside the window; its hint keeps two cells of that for its edges.
-  const ascii = config.appearance.ascii;
   const room = Math.max(0, columns - 6 - caps - (ascii && send ? 2 : 0));
   return (
     <div
@@ -97,14 +98,15 @@ export function ZenFrame(props: FrameProps): ReactElement {
           </button>
         )}
         {stop && (
-          <button
-            className="shrink-0 whitespace-pre bg-danger/20 text-danger"
-            onClick={props.onStop}
-          >
-            {label(config.composer.stopLabel)}
-          </button>
+          <ZenCap
+            fill="bg-danger/20"
+            ink="text-danger"
+            edge="text-danger/20"
+            ascii={ascii}
+            label={config.composer.stopLabel}
+            onPress={props.onStop}
+          />
         )}
-        {stop && " "}
         {send && (
           <button
             className={`shrink-0 flex flex-row whitespace-pre ${props.ready === false ? "text-subtle-dim" : "text-subtle"}`}

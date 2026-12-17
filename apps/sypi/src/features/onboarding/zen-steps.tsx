@@ -188,11 +188,19 @@ export function ZenProvider({
       go(at);
       return true;
     }
+    if (event.key === "c" && !search.active) {
+      page.toggleCatalogs();
+      return true;
+    }
     return search.keys(event);
   });
   const on = CATALOGS.filter((source) => config.models.sources.includes(source)).length;
-  const box = on === CATALOGS.length ? "[x]" : "[ ]";
-  const note = signedIn ?? text["providerNone"] ?? "";
+  const box = ascii
+    ? on === CATALOGS.length
+      ? "[x]"
+      : "[ ]"
+    : (text[on === CATALOGS.length ? "zenBoxOn" : "zenBoxOff"] ?? "");
+  const note = signedIn ?? text["zenNothingYet"] ?? "";
   return (
     <>
       <ZenPara as="muted">{text["providerBody"] ?? ""}</ZenPara>
@@ -212,7 +220,7 @@ export function ZenProvider({
         className={`whitespace-pre ${on > 0 ? "text-accent" : "text-subtle"}`}
         onPointerDown={() => page.toggleCatalogs()}
       >
-        {`   ${box} ${text["catalogsLabelKeyed"] ?? ""}`}
+        {`   ${fill(text["zenCatalogs"] ?? "", { box })}`}
       </span>
       <span> </span>
       {rows.length > 0 ? (

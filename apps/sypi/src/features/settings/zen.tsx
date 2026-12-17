@@ -220,6 +220,7 @@ export function ZenSettingsView({
             icon={editing ? "prompt" : "search"}
             fill="bg-canvas"
             pad="px-0"
+            glyph
             placeholder={placeholder}
             value={editing ? (state.editing ?? "") : state.query}
             onChange={(value) => (editing ? page.setEditText(value) : page.setQuery(value))}

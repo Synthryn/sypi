@@ -1,6 +1,7 @@
 import type { ReactElement, Ref } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import type { IconId } from "../theme/tokens.ts";
+import { useEnvironment } from "../theme/context.tsx";
 import { Icon } from "../ui/icon.tsx";
 import { useMetrics } from "../ui/metrics.ts";
 import { gap, px } from "../ui/space.ts";
@@ -25,6 +26,7 @@ export function PageField({
   outline,
   pad = px(2),
   fill = "bg-surface",
+  glyph = false,
 }: {
   readonly fieldRef: Ref<DirectHandle>;
   /** A new key remounts the field, as a change of mode does. */
@@ -48,14 +50,21 @@ export function PageField({
   readonly pad?: string;
   /** The field's fill; Settings uses the page's own, so only its border shows. */
   readonly fill?: string;
+  /** Draw the icon pack's glyph in the accent, one cell wide, in place of the line icon (Zen's search line). */
+  readonly glyph?: boolean;
 }): ReactElement {
   const { buttonRows } = useMetrics();
+  const { theme } = useEnvironment();
   const height = rows ?? buttonRows;
   // Up to three rows is one bordered line; more is a multi-line edit.
   const multiline = rows !== undefined && rows > 3;
   const content = (
     <>
-      <Icon name={icon} className="shrink-0 text-subtle" />
+      {glyph ? (
+        <span className="shrink-0 text-accent">{theme.icons[icon]}</span>
+      ) : (
+        <Icon name={icon} className="shrink-0 text-subtle" />
+      )}
       <TextArea
         data-testid={testId}
         key={fieldKey}

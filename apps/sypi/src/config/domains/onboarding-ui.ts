@@ -71,6 +71,18 @@ const zen = labelSettings("onboarding", "Onboarding in Zen", {
   zenThemeSearch: ["Theme search hint", "theme name", "Placeholder of the theme search."],
   zenProviderSearch: ["Provider search hint", "provider", "Placeholder of the provider search."],
   zenNoMatch: ["No match line", 'Nothing matches "{query}".', "Shown when a search finds nothing."],
+  zenNothingYet: [
+    "Nothing connected line",
+    "Nothing connected yet",
+    "Line above the provider list before a sign-in.",
+  ],
+  zenCatalogs: [
+    "Catalogs switch",
+    "{box} Use public model catalogs (c)",
+    "The Zen provider step's catalogs switch; {box} is its tick box.",
+  ],
+  zenBoxOn: ["Ticked box", "\u2612", "The tick box of a switch that is on, in Zen."],
+  zenBoxOff: ["Empty box", "\u2610", "The tick box of a switch that is off, in Zen."],
   zenConnected: ["Connected count", "{count} connected", "Line above the provider list."],
   zenPreviewRead: ["Preview read line", "read", "The tool word of the theme preview's first line."],
   zenPreviewWrite: [
