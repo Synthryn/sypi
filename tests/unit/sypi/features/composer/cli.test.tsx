@@ -39,4 +39,18 @@ describe("minimal composer", () => {
     expect(prompt).toBeGreaterThanOrEqual(0);
     expect(item).toBeGreaterThan(prompt);
   });
+
+  it("draws the composer.marker setting, none included", async () => {
+    mounted = await mountShell(
+      [composerFeature],
+      { ui: { mode: "minimal" }, composer: { marker: "none" } },
+      { columns: 100, rows: 30 },
+    );
+    await mounted.settle();
+    const row = mounted.view
+      .frame()
+      .split("\n")
+      .find((line) => line.includes("Message"));
+    expect(row?.trimStart().startsWith("Message")).toBe(true);
+  });
 });

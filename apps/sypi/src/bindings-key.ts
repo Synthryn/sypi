@@ -13,7 +13,7 @@ export const terminalOptions = ({ environment: e, ui }: SypiConfig) => ({
     // Job control repaints after `fg` and lets the suspend action stop the client (POSIX only).
     interrupts: { enabled: false, jobControl: process.platform !== "win32" },
     // Zen lives under the terminal's own scrollback: finished turns are written above a footer that fits its content.
-    ...(ui.mode !== "full"
+    ...(ui.mode === "zen"
       ? ({
           screenMode: "split-footer",
           footerHeight: "auto",

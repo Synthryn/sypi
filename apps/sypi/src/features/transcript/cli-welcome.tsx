@@ -3,8 +3,6 @@ import { useRenderContext } from "sytui";
 import { version } from "../../cli/version.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../../text/template.ts";
-import { shortPath } from "../projects/row.tsx";
 import { useActionLabel } from "../tour/label.ts";
 import { fillActions } from "../tour/model.ts";
 import type { HomeProps } from "./empty.tsx";
@@ -22,11 +20,11 @@ const TONES = {
 } as const;
 const WORD = ["S", "y", "P", "i"];
 const LOGO_MIN_COLUMNS = 60;
+const TIP_WIDTH = 76;
 
 /**
  * The empty session in the minimal interface: the block-letter logo (a name line under 60
- * columns), the version, a centred tip, then what the session says about itself (model and
- * workspace). The same `hero.tint`, tips and empty-state texts the other interfaces read.
+ * columns), the version, a centred tip, then a prompt to choose a model while none is set. The same `hero.tint`, tips and empty-state texts the other interfaces read.
  */
 export function CliWelcome({ app, actions }: HomeProps): ReactElement {
   const { config } = useEnvironment();
@@ -55,21 +53,24 @@ export function CliWelcome({ app, actions }: HomeProps): ReactElement {
         )}
         <span className="text-subtle">v{version()}</span>
         {tip !== undefined && (
-          <div className="flex flex-row flex-wrap justify-center gap-1 w-full pt-row-1 px-col-2 text-center italic text-subtle">
+          <div
+            className="flex flex-row flex-wrap justify-center gap-1 pt-row-1 pb-row-1 px-col-2 text-center italic text-subtle"
+            style={{ width: `${Math.min(columns - 4, TIP_WIDTH)}ch` }}
+          >
             <span className="font-bold text-accent">Tip:</span>
             <span>{fillActions(tip, label)}</span>
           </div>
         )}
       </div>
-      <span
-        data-testid={model === undefined ? "transcript-choose-model" : "transcript-model"}
-        className="pt-row-1 px-col-1 truncate whitespace-pre text-subtle"
-        onClick={() => void actions.run("model.pick")}
-      >
-        {model === undefined
-          ? text.chooseModel
-          : `${fill(text.model, { model })}${runtime === undefined ? "" : ` · ${shortPath(runtime.workspace)}`}`}
-      </span>
+      {model === undefined && (
+        <span
+          data-testid="transcript-choose-model"
+          className="py-row-1 px-col-2 truncate whitespace-pre text-subtle"
+          onClick={() => void actions.run("model.pick")}
+        >
+          {text.chooseModel}
+        </span>
+      )}
     </div>
   );
 }

@@ -122,13 +122,10 @@ export function InlineTranscript({
   client,
   app,
   actions,
-  wide = false,
 }: {
   client: ClientStore;
   app: AppStore;
   actions: ActionRegistry;
-  /** The minimal interface: the whole width, not Zen's centred column. */
-  wide?: boolean;
 }): ReactElement {
   const terminal = useApp();
   const sessionId = useStore(client, (s) => s.activeSessionId);
@@ -181,7 +178,7 @@ export function InlineTranscript({
   if (sessionId === undefined || groups.length === 0) {
     return <EmptyState client={client} app={app} actions={actions} />;
   }
-  const width = wide ? {} : { maxWidth: `${columnWidth}ch` };
+  const width = { maxWidth: `${columnWidth}ch` };
   const item = (group: Group, at: number): ReactElement => (
     <MessageItem client={client} messageId={group[0] ?? ""} group={group} position={at} />
   );

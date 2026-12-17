@@ -19,7 +19,7 @@ import { useStore } from "../state/store.ts";
 /** True on a phone or narrow window, and always in Zen, where every modal fills the screen. */
 export function useFullscreen(): boolean {
   const { config } = useEnvironment();
-  const zen = useUiMode() !== "full";
+  const zen = useUiMode() === "zen";
   const { columns } = useRenderContext().viewport;
   return zen || columns < config.responsive.narrowColumns;
 }
@@ -90,7 +90,7 @@ export function ModalSheet({
 }): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
   const { theme, actions } = useEnvironment();
-  const zen = useUiMode() !== "full";
+  const zen = useUiMode() === "zen";
   const fullscreen = useFullscreen() && !fit;
   const cells = useCellCorners();
   const invokerId = useModalOpen(actions);

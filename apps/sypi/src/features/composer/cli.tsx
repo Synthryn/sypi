@@ -1,9 +1,9 @@
 import type { ReactElement } from "react";
 import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { asciiSafe } from "../tool-cards/card.tsx";
 import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
+import { promptMarker } from "./marker.ts";
 
 /**
  * The minimal composer, as a CLI prompt: a `❯` and the field on one row (growing with the text),
@@ -12,6 +12,7 @@ import { useHintText } from "./hint.ts";
 export function CliFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
   const hint = useHintText(true);
+  const marker = promptMarker(config.composer.marker, config.appearance.ascii);
   return (
     <div className={`flex flex-col ${theme.typography.body}`}>
       <Slot id="composer.banner" />
@@ -32,9 +33,7 @@ export function CliFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments.har" />
       <Slot id="composer.attachments.annotate" />
       <div className="flex flex-row items-start gap-1">
-        <span className="shrink-0 font-bold text-accent">
-          {asciiSafe(config.appearance.ascii, "\u276f", ">")}
-        </span>
+        {marker !== "" && <span className="shrink-0 font-bold text-accent">{marker}</span>}
         <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
         {config.ui.hints && hint !== "" && (
           <span className={`shrink truncate whitespace-pre text-subtle ${theme.typography.chrome}`}>

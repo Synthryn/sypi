@@ -17,14 +17,7 @@ import { asciiSafe } from "../features/tool-cards/card.tsx";
  * composer and one status line, one cell in from each edge. No header, sidebars, split or art;
  * panes, the palette and sheets open over the whole screen.
  */
-export function ZenShell({
-  app,
-  statusAbove = false,
-}: {
-  readonly app: AppStore;
-  /** The minimal interface: the status line sits above the prompt, as a CLI draws it. */
-  readonly statusAbove?: boolean;
-}): ReactElement {
+export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
   const { theme, config, actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
   useRegionFocus(() => {
@@ -122,8 +115,8 @@ export function ZenShell({
         >
           <Slot id="approval" />
         </div>
-        {statusAbove ? status : composer}
-        {statusAbove ? composer : status}
+        {composer}
+        {status}
       </div>
       <Slot id="panes" props={{ reservedColumns: 0 }} />
       <Slot id="palette" />

@@ -80,11 +80,6 @@ export function createTranscriptFeature(
         "zen",
       );
       slots.declare("home", (props: HomeProps) => createElement(WelcomeCard, props));
-      slots.declare(
-        "transcript",
-        () => createElement(InlineTranscript, { client, app, actions, wide: true }),
-        "minimal",
-      );
       slots.declare("home", (props: HomeProps) => createElement(ZenWelcome, props), "zen");
       slots.declare("home", (props: HomeProps) => createElement(CliWelcome, props), "minimal");
       declareMessages(slots, client, turns.store);
