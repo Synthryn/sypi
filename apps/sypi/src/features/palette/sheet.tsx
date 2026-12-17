@@ -142,7 +142,7 @@ export function PaletteSheet({
     ? Math.max(
         10,
         Math.min(
-          narrowWindow ? config.palette.rowsNarrow : (airyRows ?? 0),
+          (narrowWindow ? config.palette.rowsNarrow : (airyRows ?? 0)) - (spotlight ? 3 : 0), // the card's title and padding are `rows` too
           // The card hangs below the spotlight offset, so it only has the window left under it, less its title rows.
           viewportRows - Math.max(6, topRows + 5),
         ),

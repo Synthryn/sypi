@@ -49,7 +49,7 @@ export function CheatsheetView(props: {
 
 /** Rows of the sheet at most, and the rows its title, search gap and padding take off the body. */
 const SHEET_ROWS = 31;
-const FRAME_ROWS = 5;
+const FRAME_ROWS = 7;
 
 function FullCheatsheetView({
   actions,

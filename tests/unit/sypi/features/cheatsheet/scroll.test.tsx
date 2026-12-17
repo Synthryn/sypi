@@ -70,7 +70,7 @@ describe("shortcut sheet scrolling from the search box", () => {
     await m.view.user.keyboard("{PageDown}".repeat(3));
     await m.settle();
     expect(m.view.frame()).toContain("Action 2");
-    await m.view.user.scroll(m.view.getByText("Action 25"), -20);
+    await m.view.user.scroll(m.view.getByText("Action 20"), -20);
     await m.settle();
     expect(m.view.frame()).toContain("Action 10");
     await m.view.user.keyboard("{ArrowDown}");
