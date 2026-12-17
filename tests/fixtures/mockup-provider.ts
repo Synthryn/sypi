@@ -231,8 +231,7 @@ export const MOCKUP_TITLES: readonly string[] = [
   REFACTOR,
 ];
 
-/** The one session the mockup pins in its library, and the two it keeps out of the active view. */
-const PINNED = "Draft release notes";
+/** The two sessions the mockup keeps out of the active view. */
 const ARCHIVED: readonly string[] = ["Bump tokio to 1.40", "Explain build.rs"];
 
 const HOUR = 3_600_000;
@@ -519,8 +518,6 @@ interface Turn {
  * there. Turn 1 saves its plan to a file, so all four change files; turn 2 also starts the
  * background jobs, which only live once the runtime has restarted.
  */
-/** The turns before the refactor's own: they run in a scratch session. */
-const SETUP_TURNS = 3;
 function refactorTurns(): readonly Turn[] {
   return [
     {
@@ -781,15 +778,12 @@ export async function seedMockupSessions(
         maxBytes: 1_000_000,
         apply: true,
       });
-      if (
-        result.imported !== undefined &&
-        (session.title === PINNED || ARCHIVED.includes(session.title))
-      ) {
+      if (result.imported !== undefined && ARCHIVED.includes(session.title)) {
         const metadata = await peer.getSessionMetadata?.(result.imported.sessionId);
         if (metadata)
           await peer.updateSessionMetadata?.(result.imported.sessionId, metadata.revision, {
             title: metadata.title,
-            pinned: session.title === PINNED,
+            pinned: false,
             archived: ARCHIVED.includes(session.title),
           });
       }
@@ -799,8 +793,7 @@ export async function seedMockupSessions(
           messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
         });
     }
-    // The refactor session is the mockup's one-turn chat: the earlier turns run in a scratch session.
-    const turns = refactorTurns().slice(SETUP_TURNS);
+    const turns = refactorTurns().slice(0, 1);
     seeded.set(
       REFACTOR,
       await runRefactor(runtime, peer, options.workspace ?? directory, turns, 0),
@@ -840,14 +833,16 @@ export async function finishMockupRefactor(
     // Its standing grant moves the authority epoch, which would retire the claims of the turns run
     // after it: connect first, so the refactor's cards keep their saved output.
     await connectMockupMcp(peer);
-    // The setup turns (they start the jobs) run in a scratch session that is deleted afterwards, so
-    // the refactor session keeps only the mockup's transcript.
-    const profileId = (await peer.openWorkspace()).runtime.profile.id;
-    const scratch = (await peer.createSession(profileId)).runtime.projection.identity.sessionId;
-    await runRefactor(runtime, peer, workspace, refactorTurns().slice(0, SETUP_TURNS), 1, scratch);
+    await runRefactor(
+      runtime,
+      peer,
+      workspace,
+      refactorTurns().slice(1),
+      1,
+      row.identity.sessionId,
+    );
     // The app opens on a fresh session, as a person's does: it lists first, and the refactor is one pick away.
-    await peer.createSession(profileId);
-    await peer.deleteSession?.(scratch);
+    await peer.createSession((await peer.openWorkspace()).runtime.profile.id);
     void allowOutdated(runtime).catch((error: unknown) =>
       process.stderr.write(`mockup upgrade turn failed: ${String(error)}\n`),
     );

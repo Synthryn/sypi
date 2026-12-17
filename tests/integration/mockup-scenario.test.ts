@@ -99,9 +99,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       .flatMap((readback) => readback.calls)
       .reduce((sum, row) => sum + (row.call.costUsd ?? 0), 0);
     expect(cost).toBeCloseTo(0.84, 6);
-    // The context estimate the statusbar reads: 17% before the queued message, the mockup's 18% with it.
+    // The context estimate the statusbar reads: the mockup's 18%.
     const context = await peer.getContextState(refactor.identity.sessionId);
-    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(17);
+    expect(Math.round((context?.capacity.ratio ?? 0) * 100)).toBe(18);
 
     // The client's own persisted state: each session's last activity reads as the mockup's sidebar ages.
     const book = JSON.parse(readFileSync(join(home, "home-activity.json"), "utf8")) as Record<
@@ -144,6 +144,7 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
     fixtureProvider: true,
     provider: state.gate(createMockupProviderFixture()),
     commandPolicy: state.commandPolicy,
+    accountFetcher: state.accountFetcher,
   };
   let app = await startPrivateRuntimeApplication(options);
   await seedMockupSessions(app, { workspace: workspaceDirectory });
