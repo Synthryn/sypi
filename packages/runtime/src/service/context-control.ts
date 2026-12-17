@@ -1,3 +1,4 @@
+import { neutralUsage, type UsageObservation } from "../usage/reported.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { ORIGINAL_DAY_MS } from "../artifacts/retention.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -174,6 +175,25 @@ export function createContextControl(input: {
   });
   return {
     state: (sessionId: string) => states.get(sessionId) ?? null,
+    /** The provider counted the request the readback describes: its size is known, not estimated. */
+    reported(sessionId: string, call: UsageObservation["call"]): void {
+      const state = states.get(sessionId);
+      const tokens = neutralUsage(call).inputTokens;
+      if (state === undefined || tokens === null || !Number.isSafeInteger(tokens) || tokens < 0)
+        return;
+      const { capacity } = state;
+      const allowance = capacity.inputAllowance;
+      const next: ContextReadback = {
+        ...state,
+        capacity: {
+          ...capacity,
+          input: { status: "known", tokens, source: "provider-reported input tokens" },
+          ratio: allowance !== null && allowance > 0 ? tokens / allowance : null,
+        },
+      };
+      states.set(sessionId, next);
+      input.publish("runtime.context.changed", next as unknown as ControlValue);
+    },
     /** Compact the session's conversation at its next request; one pending ask per session. */
     stageManual(sessionId: string, instructions: string, method?: "shake"): void {
       manual.set(sessionId, method === undefined ? { instructions } : { instructions, method });

@@ -35,6 +35,8 @@ export interface Step {
   readonly cost: number;
   /** Total tokens the router reports for the answer; the mockup's reply meta reads 1.5k and 1.6k. */
   readonly tokens?: number;
+  /** Input tokens the router reports for the request, where the conversation sent more than the reply's share. */
+  readonly prompt?: number;
   /** How long the model takes to answer: the reply meta reads its duration. */
   readonly delayMs?: number;
   /** How long the call's tool takes once the person has allowed it: the tool card reads its duration. */
@@ -47,8 +49,9 @@ const sse = (data: unknown): string => `data: ${JSON.stringify(data)}\n\n`;
 /** The answer in OpenRouter's chat-completions shape: the only one that carries `usage.cost`. */
 export function answer(step: Step, stream: boolean): Response {
   const total = step.tokens ?? 840;
+  const prompt = step.prompt ?? Math.round(total * 0.83);
   const usage = {
-    prompt_tokens: Math.round(total * 0.83),
+    prompt_tokens: prompt,
     completion_tokens: total - Math.round(total * 0.83),
     total_tokens: total,
     cost: step.cost,
@@ -165,7 +168,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
   };
 }
 
-/** Sized by measurement: the request the finished conversation sends is 18% of it. */
+/** Sized so the finished conversation's 9.7k reported prompt tokens are 18% of it. */
 const CONTEXT_WINDOW = 54_000;
 
 const PROVIDER = "imported";
@@ -309,10 +312,17 @@ const edit = (
   cost,
   file: { path, content: before },
 });
-const final = (text: string, cost = COST, tokens?: number, delayMs?: number): Step => ({
+const final = (
+  text: string,
+  cost = COST,
+  tokens?: number,
+  delayMs?: number,
+  prompt?: number,
+): Step => ({
   text,
   cost,
   ...(tokens === undefined ? {} : { tokens }),
+  ...(prompt === undefined ? {} : { prompt }),
   ...(delayMs === undefined ? {} : { delayMs }),
 });
 
@@ -567,6 +577,7 @@ function refactorTurns(): readonly Turn[] {
           0.12,
           1600,
           15_000,
+          9_720,
         ),
       ],
     },

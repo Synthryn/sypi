@@ -223,6 +223,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
                 config.hero.composerWidth + 2 * page,
               )}
               capitalize
+              separator={text.hintSeparator}
             />
           </div>
         )}

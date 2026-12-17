@@ -71,9 +71,9 @@ describe("Wave 2A statusline routing, StatusDot, overflow chip, and clock", () =
     expect(asciiFrame).not.toContain("\u2713");
   });
 
-  it("shows +N more overflow chip when unlisted plugin status segments are clipped on narrow widths", async () => {
+  it("shows the overflow chip when unlisted plugin status segments are clipped on narrow widths", async () => {
     mounted = await mountFeature(statusline, ["statusline"], {
-      settings: { statusline: { left: "runtime", right: "run" } },
+      settings: { statusline: { left: "runtime", right: "run", overflowLabel: "+{count} more" } },
       columns: 44,
     });
     mounted.slots.register({

@@ -20,6 +20,7 @@ export function HintLine({
   width,
   onNarrow = false,
   capitalize = false,
+  separator: own,
 }: {
   readonly hints: string;
   /** Alignment class for the line. */
@@ -30,11 +31,13 @@ export function HintLine({
   readonly onNarrow?: boolean;
   /** Write each key cap with capitals (`Ctrl+K`), as the landing does. */
   readonly capitalize?: boolean;
+  /** Text between the hints; `ui.hintSeparator` by default. */
+  readonly separator?: string;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const oneRow = config.layout.hintsOneRow;
-  const separator = config.ui.hintSeparator;
+  const separator = own ?? config.ui.hintSeparator;
   // Each kept hint costs its text and one separator; the last has none, so the room gains one.
   const size = (hint: Hint): number => plain(hint).length + separator.length;
   const room = (width ?? columns - 4) + separator.length;

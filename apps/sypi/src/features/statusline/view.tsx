@@ -31,6 +31,7 @@ import { focusEnd } from "./focus.ts";
 import { probes } from "./probes.ts";
 import { placement, separatorOf } from "./placement.ts";
 import { graphemes } from "../../text/graphemes.ts";
+import { fill as fillTemplate } from "../../text/template.ts";
 import {
   clip,
   CORE_OVERFLOW_ID,
@@ -153,13 +154,14 @@ export function StatusLine({
     pressPad,
   );
 
-  // When unlisted plugin segments are clipped on a narrow width, surface a `+N more` overflow chip.
+  // When unlisted plugin segments are clipped on a narrow width, surface the overflow chip.
   const keptExtraCount = fit.flat().filter((item) => extraSet.has(item.id)).length;
+  const overflowText = (count: number) => fillTemplate(sc.overflowLabel, { count });
   let hiddenPlugins = sc.unlisted === "hidden" ? 0 : Math.max(0, extraPlacedCount - keptExtraCount);
   if (hiddenPlugins > 0) {
     const overflowAction = OVERFLOW_ACTIONS.find((id) => actions.get(id) !== undefined);
     const overflowReserve =
-      graphemes(`+${hiddenPlugins} more`).length +
+      graphemes(overflowText(hiddenPlugins)).length +
       graphemes(separator).length +
       (overflowAction === undefined ? 0 : pressPad);
     if (room > overflowReserve + 4) {
@@ -176,7 +178,7 @@ export function StatusLine({
       if (hiddenPlugins > 0) {
         const overflowItem: Placed = {
           id: OVERFLOW_ID,
-          text: `+${hiddenPlugins} more`,
+          text: overflowText(hiddenPlugins),
           tone: "accent",
           ...(overflowAction === undefined ? {} : { action: overflowAction }),
         };

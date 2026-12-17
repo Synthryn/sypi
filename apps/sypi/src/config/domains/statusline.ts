@@ -107,6 +107,12 @@ const statuslineEllipsis = text(
   "Marks a shortened workspace path.",
   "Ellipsis",
 );
+const statuslineOverflowLabel = text(
+  "overflowLabel",
+  "\u2026",
+  "Text of the chip that stands for plugin segments the width pushed out; {count} is how many.",
+  "Overflow label",
+);
 const statuslineWorkspaceMax = intSetting({
   id: "statusline.workspaceMax",
   default: 28,
@@ -165,6 +171,7 @@ export const STATUSLINE_SETTINGS = [
   statuslineChips,
   statuslineTones,
   statuslineEllipsis,
+  statuslineOverflowLabel,
   statuslineWorkspaceMax,
   statuslineRuntimeLabel,
   statuslineHostJoin,
@@ -189,6 +196,7 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   readonly chips: boolean;
   readonly tones: boolean;
   readonly ellipsis: string;
+  readonly overflowLabel: string;
   readonly workspaceMax: number;
   readonly runtimeLabel: string;
   readonly hostJoin: string;
@@ -224,6 +232,7 @@ export function statuslineConfig(
     chips: get(statuslineChips),
     tones: get(statuslineTones),
     ellipsis: get(statuslineEllipsis),
+    overflowLabel: get(statuslineOverflowLabel),
     workspaceMax: get(statuslineWorkspaceMax),
     runtimeLabel: get(statuslineRuntimeLabel),
     hostJoin: get(statuslineHostJoin),

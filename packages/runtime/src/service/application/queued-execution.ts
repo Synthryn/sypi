@@ -436,11 +436,11 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
               ),
             ],
           }),
-      recordContributors: (observation: ContributorObservation) => {
-        ctx.contributorReceipts?.record(observation);
-      },
+      recordContributors: (observation: ContributorObservation) =>
+        ctx.contributorReceipts?.record(observation),
       recordUsage: (observation: UsageObservation) => {
         ctx.usageReceipts?.record(observation);
+        ctx.contextControl.reported(current.identity.sessionId, observation.call);
         if (admitted.admission.receipt.queue?.enqueue.child) {
           ctx.childUsage.record(
             current.identity.sessionId,

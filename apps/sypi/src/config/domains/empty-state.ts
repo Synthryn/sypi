@@ -64,6 +64,13 @@ const emptyStateHints = textSetting({
   ui: ui("Key hints"),
 });
 
+const emptyStateHintSeparator = textSetting({
+  id: "emptyState.hintSeparator",
+  default: "   ",
+  description: "What stands between the key hints under the full layout's landing composer.",
+  ui: ui("Key hint separator"),
+});
+
 const emptyStateWidth = intSetting({
   id: "emptyState.width",
   default: 64,
@@ -81,6 +88,7 @@ export const EMPTY_STATE_SETTINGS = [
   emptyStateMore,
   emptyStateLess,
   emptyStateHints,
+  emptyStateHintSeparator,
   emptyStateWidth,
   ...HOME_SETTINGS,
   ...PROJECTS_SETTINGS,
@@ -94,6 +102,7 @@ export interface EmptyStateConfig {
   readonly more: string;
   readonly less: string;
   readonly hints: string;
+  readonly hintSeparator: string;
   readonly width: number;
   readonly home: HomeConfig;
 }
@@ -112,6 +121,7 @@ export function emptyStateConfig(
     more: get(emptyStateMore),
     less: get(emptyStateLess),
     hints: get(emptyStateHints),
+    hintSeparator: get(emptyStateHintSeparator),
     width: get(emptyStateWidth),
     home: homeConfig(get),
   };

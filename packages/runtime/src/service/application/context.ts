@@ -1,3 +1,4 @@
+import type { UsageObservation } from "../../usage/reported.ts";
 import type { UsagePoller } from "../usage-poller.ts";
 import type { WorkspaceContext } from "./workspace-context.ts";
 import type { FolderOwners } from "./folder-owners.ts";
@@ -464,6 +465,7 @@ export interface RuntimeContext {
   grantRoutes: ReturnType<typeof createGrantRoutes>;
   contextControl: {
     state: (sessionId: string) => ContextReadback | null;
+    reported(sessionId: string, call: UsageObservation["call"]): void;
     stageManual(sessionId: string, instructions: string, method?: "shake"): void;
     unstageManual: (sessionId: string) => boolean;
     prune(
