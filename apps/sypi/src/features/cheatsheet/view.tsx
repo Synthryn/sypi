@@ -7,6 +7,8 @@ import { Icon } from "../../ui/icon.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { actionIconId as actionIcon } from "../../actions/action-icons.ts";
 import { ModalSheet, scrollKey, scrolled } from "../modal-sheet.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
+import { ZenCheatsheetView } from "./zen.tsx";
 import { columns, sections, type Entry, type Section } from "./model.ts";
 
 const CLIP = "overflow-hidden whitespace-nowrap text-ellipsis";
@@ -98,7 +100,16 @@ function Group({
 }
 
 /** The searchable keyboard shortcut sheet over the live actions; `onClose` dismisses, `onRebind` opens Settings. */
-export function CheatsheetView({
+export function CheatsheetView(props: {
+  readonly actions: ActionRegistry;
+  readonly onClose: () => void;
+  readonly onRebind: () => void;
+}): ReactElement {
+  const zen = useUiMode() === "zen";
+  return zen ? <ZenCheatsheetView {...props} /> : <FullCheatsheetView {...props} />;
+}
+
+function FullCheatsheetView({
   actions,
   onClose,
   onRebind,

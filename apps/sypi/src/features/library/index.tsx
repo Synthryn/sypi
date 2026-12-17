@@ -1,3 +1,4 @@
+import type { ComponentProps, ReactElement } from "react";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { ControlResult, LibrarySession, RuntimeControl } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -11,12 +12,24 @@ import { titleSession, watchTitles } from "./model-title.ts";
 import { createPacking } from "./pack.ts";
 import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
+import { ZenLibraryView } from "./zen.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 import { fill } from "../../text/template.ts";
 
 /** The declared action behind `/resume` and its key. */
 export const LIBRARY_OPEN = "session.switch";
 /** The declared action behind `/new` and its key. */
 export const SESSION_NEW = "session.new";
+/** Zen lists the sessions plainly; Full and Minimal share the full page. */
+function ModeView(props: ComponentProps<typeof ZenLibraryView>): ReactElement {
+  const { library, onPack } = props;
+  return useUiMode() === "zen" ? (
+    <ZenLibraryView {...props} />
+  ) : (
+    <LibraryView library={library} onPack={onPack} />
+  );
+}
+
 /** The declared action behind `/rename`. */
 export const SESSION_RENAME = "session.rename";
 /** Continues the session named by its argument (a session id); the palette's session entries run it. */
@@ -99,7 +112,16 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         slots,
         "library",
         library.state,
-        () => <LibraryView library={library} onPack={packSelected} />,
+        () => (
+          <ModeView
+            library={library}
+            onPack={packSelected}
+            onNew={() => {
+              library.close();
+              void actions.run(SESSION_NEW);
+            }}
+          />
+        ),
         () => library.close(),
       );
       const fail = (template: string, reason: string): ActionResult => {

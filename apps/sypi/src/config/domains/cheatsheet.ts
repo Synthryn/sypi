@@ -55,6 +55,11 @@ const TEXT = textTable(
       "Rebind link",
       "Button that opens Settings on the Keys tab.",
     ],
+    unbound: [
+      "(unbound)",
+      "Unbound label",
+      "Shown in Zen's key list for an action that has no key.",
+    ],
     closeLabel: ["Close", "Close button", "Label of the close button."],
     global: ["Global", "Global heading", "Heading of the area of app-wide actions."],
     composer: ["Composer", "Composer heading", "Heading of the area of prompt-box actions."],

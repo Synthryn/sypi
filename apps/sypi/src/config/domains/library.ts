@@ -91,6 +91,18 @@ const LIBRARY_TEXT = textTable("library", UI, {
     "Preview key",
     "Shows or hides the preview of the selected session; in the saved lists, the metadata of the selected admission.",
   ],
+  capNew: ["New", "Zen new cap", "Zen's button that starts a new session."],
+  capAdmissions: [
+    "Admissions",
+    "Zen admissions cap",
+    "Zen's button that browses the admissions of the selected session.",
+  ],
+  capFind: ["Find", "Zen find cap", "Zen's button that searches the saved messages."],
+  capDelete: [
+    "Delete",
+    "Zen delete cap",
+    "Zen's button that deletes the selected or marked sessions.",
+  ],
   previewLabel: [
     "Preview",
     "Preview button",
