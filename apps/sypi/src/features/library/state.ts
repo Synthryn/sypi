@@ -7,7 +7,6 @@ import type {
   LibrarySession,
 } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
-import { countMessages } from "./counts.ts";
 import { createStore } from "../../state/create-store.ts";
 import { mergeTitled, titleUntitled } from "./auto-title.ts";
 import { readPreview, type SessionPreview } from "./preview.ts";
@@ -379,7 +378,6 @@ export function createLibrary(deps: {
     back: () => saved.close(),
     savedHeading: () => saved.heading(),
     depthOf: (id) => cache?.depth.get(id) ?? 0,
-    count: (id) => countMessages(deps.control()?.recorded, id),
     async activate() {
       const mine = epoch;
       if (state.get().status === "loading") await listing;

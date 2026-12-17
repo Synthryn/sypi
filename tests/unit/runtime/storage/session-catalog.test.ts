@@ -310,3 +310,34 @@ it("metadata writes and cursors reject stale or foreign identity without replay"
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("the catalogue counts a session's user and assistant messages, not its tool records", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalogue-count-"));
+  const journal = await openJournal(join(directory, "journal.sqlite"));
+  try {
+    const target = scope("counted");
+    await save(journal, target);
+    await journal.conversation.appendRecord({
+      ...target,
+      recordId: "reply",
+      kind: "assistant-message",
+      content: { text: "answer" },
+      provider: { providerId: "synthetic-provider", accountBindingId: "synthetic-account" },
+    });
+    const effect = { identity: target.identity, clientId: target.clientId, submissionId: "first" };
+    await journal.recordIntent(effect, "tool", { operation: "read" });
+    await journal.recordResult(effect, "tool", "completed");
+    await journal.conversation.appendRecord({
+      ...target,
+      recordId: "tool-result",
+      kind: "tool-result",
+      effectId: "tool",
+      content: { text: "output" },
+    });
+    const rows = await collect(journal, { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" });
+    expect(rows.map((row) => row.messages)).toEqual([2]);
+  } finally {
+    await journal.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

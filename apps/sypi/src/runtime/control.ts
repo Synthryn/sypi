@@ -360,9 +360,10 @@ export interface LibrarySession {
   /** Admission order as a decimal string; a larger number is more recent. */
   readonly sequence: string;
   readonly revision: string; // the metadata revision an update is checked against
-  /** When it last changed (epoch ms), if known; and where its last turn stands. */
+  /** When it last changed (epoch ms), where its last turn stands, and its user+assistant message count; each if known. */
   readonly updatedAt?: number;
   readonly recovery?: RecoveryName;
+  readonly messages?: number;
 }
 
 export interface LibraryChange {
@@ -374,7 +375,6 @@ export interface LibraryChange {
 export type LibraryResult =
   | { readonly ok: true; readonly session: LibrarySession }
   | { readonly ok: false; readonly reason: string };
-
 export type SideOutcome =
   | { readonly status: "answered"; readonly text: string; readonly usage?: SideUsage }
   | { readonly status: "cancelled" }

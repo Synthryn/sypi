@@ -6,7 +6,6 @@ import { fill } from "../../text/template.ts";
 import { Badge, Icon, ListRow } from "../../ui/index.ts";
 import { formatRelativeAge } from "../../shell/session-sidebar.tsx";
 import { linkLine } from "../fork/model.ts";
-import { useMessageCount } from "./counts.ts";
 import type { Library } from "./types.ts";
 
 const ASCII_ONLY = /^[\x20-\x7e]*$/u;
@@ -46,7 +45,7 @@ export const LibraryRow = memo(function LibraryRow({
   readonly messages: number | undefined;
 }): ReactElement {
   const { config } = useEnvironment();
-  const messages = useMessageCount(library, session.id, loaded);
+  const messages = loaded ?? session.messages;
   const ui = config.library;
   const ascii = config.appearance.ascii;
   const badges = [

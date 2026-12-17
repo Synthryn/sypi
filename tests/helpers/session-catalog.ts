@@ -19,6 +19,7 @@ export function sessionCatalogFixture(input: SessionCatalogIdentityFixture): Ses
       recovery: "pending",
       metadata: { title: null, pinned: false, archived: false, revision: "0" },
       startedAt: null,
+      messages: 0,
     })),
     sequenceCut: "1000000",
     revision: "0",

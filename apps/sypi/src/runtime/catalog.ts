@@ -58,6 +58,7 @@ const sessionOf = (
   sequence: row.admissionSequence,
   revision: row.metadata.revision,
   recovery: row.recovery,
+  messages: row.messages,
   ...(row.startedAt === null ? {} : { updatedAt: row.startedAt }),
 });
 
