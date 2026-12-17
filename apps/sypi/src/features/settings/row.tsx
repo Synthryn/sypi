@@ -338,7 +338,7 @@ export function SettingCard({
   return (
     <>
       {first && (
-        <div className={theme.typography.footnote} {...textPress}>
+        <div className={`${theme.typography.footnote} ${theme.typography.strong}`} {...textPress}>
           {title(definition)}
         </div>
       )}
