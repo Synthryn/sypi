@@ -101,6 +101,7 @@ export function shellCommand(text: string, config: ComposerConfig): ShellLine | 
 export function slashCandidates(
   actions: readonly (Pick<ActionMeta, "id" | "title" | "slash"> & {
     readonly icon?: string | undefined;
+    readonly retitled?: boolean | undefined;
   })[],
   query: string,
   config: ComposerConfig,

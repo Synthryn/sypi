@@ -215,6 +215,7 @@ export function matchRank(
 export function completions(
   actions: readonly (Pick<ActionMeta, "id" | "title" | "slash"> & {
     readonly icon?: string | undefined;
+    readonly retitled?: boolean | undefined;
   })[],
   query: string,
   mode: ComposerConfig["completionMatch"],
@@ -235,11 +236,11 @@ export function completions(
         actionId: action.id,
         name: matched,
         aliases: names.filter((name) => name !== matched),
-        title: slashDescription(names) ?? action.title,
+        title: (action.retitled ? undefined : slashDescription(action.id)) ?? action.title,
         icon: action.icon,
       },
       rank: best.rank,
-      order: slashPosition(names) * actions.length + order,
+      order: slashPosition(action.id) * actions.length + order,
     });
   });
   return ranked.toSorted((a, b) => a.rank - b.rank || a.order - b.order).map((r) => r.item);

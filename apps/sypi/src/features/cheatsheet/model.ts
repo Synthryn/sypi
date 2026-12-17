@@ -71,7 +71,7 @@ export function sections(
       !action.hidden && (action.palette || action.keys.length > 0 || action.slash.length > 0),
   );
   const entries = resolved.map((action) => ({
-    area: (action.owner === "core" ? tableArea(action.title) : undefined) ?? areaOf(action),
+    area: (action.owner === "core" ? tableArea(action.id) : undefined) ?? areaOf(action),
     entry: {
       id: action.id,
       title: action.title,
@@ -87,7 +87,7 @@ export function sections(
     const own = entries
       .filter((e) => e.area === area)
       .map((e) => e.entry)
-      .toSorted((a, b) => tablePosition(a.title) - tablePosition(b.title));
+      .toSorted((a, b) => tablePosition(a.id) - tablePosition(b.id));
     const kept = rank(
       own.map((entry) => ({
         ...entry,

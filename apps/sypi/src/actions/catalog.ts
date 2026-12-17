@@ -34,6 +34,8 @@ export const NO_OVERRIDES: ActionOverrides = { keymap: {}, commands: {} };
 export interface ResolvedAction {
   readonly id: string;
   readonly title: string;
+  /** The user gave it a title (`commands.<id>.title`), which menus show instead of their own wording. */
+  readonly retitled: boolean;
   readonly icon: string | undefined;
   readonly owner: ActionOwner;
   readonly keys: readonly string[];
@@ -124,6 +126,7 @@ export function buildCatalog(
         action: {
           id: spec.id,
           title: command?.title ?? spec.title,
+          retitled: command?.title !== undefined,
           icon: actionIconOf(spec.id, spec.icon),
           owner: spec.owner ?? "core",
           keys: [] as string[],
