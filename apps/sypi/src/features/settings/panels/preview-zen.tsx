@@ -53,6 +53,7 @@ export const ZEN_KIT: PreviewKit = {
       pastes={[]}
       notice={undefined}
       running={false}
+      onAttach={() => undefined}
       onSend={() => undefined}
       onStop={() => undefined}
     />

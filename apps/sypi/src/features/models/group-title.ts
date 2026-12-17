@@ -60,7 +60,7 @@ export const failureSource = (
   title: "",
   items: failures.map((failure) => ({
     id: failure.credentialId,
-    label: failure.provider,
+    label: fill(config.failedItem, { provider: failure.provider }),
     group: fill(config.groupFailed, { provider: failure.provider }),
     icon: "warning" as const,
     description: failure.reason,

@@ -146,7 +146,7 @@ export function SheetFrame({
                 data-testid={closeTestId}
                 excludeFromTabOrder
                 onPress={onClose}
-                className={theme.typography.footnote}
+                className={`${theme.typography.footnote} pr-col-4`}
               >
                 esc close
               </Pressable>

@@ -10,6 +10,11 @@ const SIGN_IN_TEXT = textTable(
       "Subscription model note",
       "Shown on a subscription's sign-in form in place of a model field; {provider} is the provider's name.",
     ],
+    failedItem: [
+      "Could not list {provider}",
+      "Could-not-list entry",
+      "Entry of an account whose models could not be listed; {provider}.",
+    ],
   },
 );
 export const MODELS_SIGN_IN_TEXT: readonly SettingDefinition[] = Object.values(SIGN_IN_TEXT);
