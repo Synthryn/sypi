@@ -11,7 +11,7 @@ const questionMark = boolSetting({
 });
 const width = intSetting({
   id: "cheatsheet.width",
-  default: 120,
+  default: 80,
   min: 40,
   max: 240,
   description: "Width of the shortcut sheet, in cells; it never exceeds the window.",
@@ -48,11 +48,7 @@ const TEXT = textTable(
   { group: "Hotkeys" },
   {
     title: ["Hotkeys", "Title", "Heading of the shortcut sheet."],
-    placeholder: [
-      "Search shortcuts and commands",
-      "Placeholder",
-      "Hint in the sheet's search field.",
-    ],
+    placeholder: ["Search keys", "Placeholder", "Hint in the sheet's search field."],
     emptyLabel: ["No matching shortcuts", "Empty text", "Shown when the search finds nothing."],
     rebindLabel: [
       "Rebind keys in Settings",

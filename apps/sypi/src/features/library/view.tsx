@@ -231,115 +231,120 @@ export function LibraryView({
           onPress={() => library.close()}
         />
       </div>
-      <div className={`flex flex-row ${pad}`}>
-        <PageField
-          testId="library-search"
-          fieldRef={field}
-          fieldKey={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
-          icon={renaming ? "prompt" : "search"}
-          placeholder={
-            renaming || saved?.kind === "admissions"
-              ? ""
-              : saved?.kind === "messages"
-                ? ui.searchPlaceholder
-                : ui.placeholder
-          }
-          value={
-            renaming ? (state.renaming ?? "") : saved === undefined ? state.query : saved.query
-          }
-          onChange={(value) =>
-            renaming
-              ? library.setRenameText(value)
-              : saved?.kind === "admissions"
-                ? undefined
-                : library.setQuery(value)
-          }
-          onKeyDown={onKeyDown}
-        />
-      </div>
-      {saved === undefined && (
-        <div className={`flex flex-row flex-wrap items-center ${gap(1)} ${pad}`}>
-          <Segmented
-            testId="library-view"
-            label="View"
-            value={state.view}
-            segments={[
-              { id: "active", label: ui.active },
-              { id: "archived", label: ui.archivedView },
-              { id: "all", label: ui.all },
-            ]}
-            onChange={(id) => {
-              library.setView(id as LibraryViewFilter);
-              refocus();
-            }}
-          />
-          <Chip
-            text={summary.scope}
-            onPress={() => {
-              library.toggleScope();
-              refocus();
-            }}
+      <div
+        className="flex flex-col flex-1 min-h-0 self-center"
+        style={{ width: `${previewShown && !stacked ? columns : Math.min(ui.width, columns)}ch` }}
+      >
+        <div className={`flex flex-row ${pad}`}>
+          <PageField
+            testId="library-search"
+            fieldRef={field}
+            fieldKey={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
+            icon={renaming ? "prompt" : "search"}
+            placeholder={
+              renaming || saved?.kind === "admissions"
+                ? ""
+                : saved?.kind === "messages"
+                  ? ui.searchPlaceholder
+                  : ui.placeholder
+            }
+            value={
+              renaming ? (state.renaming ?? "") : saved === undefined ? state.query : saved.query
+            }
+            onChange={(value) =>
+              renaming
+                ? library.setRenameText(value)
+                : saved?.kind === "admissions"
+                  ? undefined
+                  : library.setQuery(value)
+            }
+            onKeyDown={onKeyDown}
           />
         </div>
-      )}
-      {saved === undefined && (
-        <Summary
-          template={ui.summary}
-          values={summary}
-          className={`${pad} pt-row-1 ${theme.typography.footnote}`}
-          onScope={() => (library.toggleScope(), refocus())}
-        />
-      )}
-      {saved === undefined ? (
-        <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${pad}`}>
-          <div className="flex flex-col flex-1 min-w-0 min-h-0">
-            {shown.length === 0 && isLoading && (
-              <div className="flex flex-col px-2">
-                <Loading label={state.filtering ? ui.filtering : ui.loading} />
-                <Skeleton rows={3} />
-              </div>
-            )}
-            {shown.length === 0 && isUnavailable && (
-              <ErrorState title={ui.unavailable} onRetry={() => void library.open()} />
-            )}
-            {shown.length === 0 && !isLoading && !isUnavailable && fresh && (
-              <EmptyState
-                icon="session"
-                iconTone="accent"
-                title={ui.noSessionsTitle}
-                hint={ui.noSessions}
-              />
-            )}
-            {shown.length === 0 && !isLoading && !isUnavailable && !fresh && (
-              <EmptyState icon="search" title={ui.noMatches} />
-            )}
-            {shown.map((session, offset) => (
-              <LibraryRow
-                position={first + offset}
-                key={session.id}
-                library={library}
-                session={session}
-                selected={session.id === state.selected}
-                marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
-                link={nested ? state.forks.get(session.id) : undefined}
-                depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
-                refocus={refocus}
-                roomy={rowHeight > 1}
-              />
-            ))}
-          </div>
-          {previewShown && (
-            <SessionPreviewPane
-              session={list.find((session) => session.id === state.selected)}
-              preview={
-                state.selected === undefined ? undefined : state.previews.get(state.selected)
-              }
+        {saved === undefined && (
+          <div className={`flex flex-row flex-wrap items-center ${gap(1)} ${pad}`}>
+            <Segmented
+              testId="library-view"
+              label="View"
+              value={state.view}
+              segments={[
+                { id: "active", label: ui.active },
+                { id: "archived", label: ui.archivedView },
+                { id: "all", label: ui.all },
+              ]}
+              onChange={(id) => {
+                library.setView(id as LibraryViewFilter);
+                refocus();
+              }}
             />
-          )}
-        </div>
-      ) : (
-        <SavedList view={saved} fit={fit} />
-      )}
+            <Chip
+              text={summary.scope}
+              onPress={() => {
+                library.toggleScope();
+                refocus();
+              }}
+            />
+          </div>
+        )}
+        {saved === undefined && (
+          <Summary
+            template={ui.summary}
+            values={summary}
+            className={`${pad} pt-row-1 ${theme.typography.footnote}`}
+            onScope={() => (library.toggleScope(), refocus())}
+          />
+        )}
+        {saved === undefined ? (
+          <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${pad}`}>
+            <div className="flex flex-col flex-1 min-w-0 min-h-0">
+              {shown.length === 0 && isLoading && (
+                <div className="flex flex-col px-2">
+                  <Loading label={state.filtering ? ui.filtering : ui.loading} />
+                  <Skeleton rows={3} />
+                </div>
+              )}
+              {shown.length === 0 && isUnavailable && (
+                <ErrorState title={ui.unavailable} onRetry={() => void library.open()} />
+              )}
+              {shown.length === 0 && !isLoading && !isUnavailable && fresh && (
+                <EmptyState
+                  icon="session"
+                  iconTone="accent"
+                  title={ui.noSessionsTitle}
+                  hint={ui.noSessions}
+                />
+              )}
+              {shown.length === 0 && !isLoading && !isUnavailable && !fresh && (
+                <EmptyState icon="search" title={ui.noMatches} />
+              )}
+              {shown.map((session, offset) => (
+                <LibraryRow
+                  position={first + offset}
+                  key={session.id}
+                  library={library}
+                  session={session}
+                  selected={session.id === state.selected}
+                  marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
+                  link={nested ? state.forks.get(session.id) : undefined}
+                  depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
+                  refocus={refocus}
+                  roomy={rowHeight > 1}
+                />
+              ))}
+            </div>
+            {previewShown && (
+              <SessionPreviewPane
+                session={list.find((session) => session.id === state.selected)}
+                preview={
+                  state.selected === undefined ? undefined : state.previews.get(state.selected)
+                }
+              />
+            )}
+          </div>
+        ) : (
+          <SavedList view={saved} fit={fit} />
+        )}
+      </div>
       <div className={`flex flex-col ${pad}`}>
         {notice === undefined ? (
           <HintLine hints={footer} align="text-left" onNarrow />

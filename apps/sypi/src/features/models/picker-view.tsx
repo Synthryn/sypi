@@ -7,7 +7,8 @@ import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { FilterChips } from "../palette/filter-chips.tsx";
-import { paletteBodyRows, PaletteSheet } from "../palette/sheet.tsx";
+import { paletteBodyRows } from "../palette/results.ts";
+import { PaletteSheet } from "../palette/sheet.tsx";
 import { availableProviders, destinationName, levelSources, pickerSources } from "./model.ts";
 import { catalogHintShown, defaultOnlyProviders } from "./catalog-hint.ts";
 import { PRESET_ROW } from "./preset-rows.ts";
@@ -303,6 +304,7 @@ export function PickerView({
           : fill(config.modelRoles.pickerTitle, { role: ROLE_LABEL[state.role] })
       }
       placeholder={text.pickerPlaceholder}
+      hint="type to search · ↑↓ select · ⏎ use · esc close"
       emptyLabel={text.emptyLabel}
       maxResults={text.maxResults}
       width={text.pickerWidth}

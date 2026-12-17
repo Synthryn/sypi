@@ -1,4 +1,4 @@
-import type { PaletteItem } from "../palette/sheet.tsx";
+import type { PaletteItem } from "../palette/results.ts";
 import { PRESET_NAME, type ModelPresetsConfig } from "../../config/domains/model-presets.ts";
 import { fill } from "../../text/template.ts";
 import { searchItems } from "./search.ts";

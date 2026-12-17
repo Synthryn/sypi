@@ -6,7 +6,7 @@ import { TextBox } from "../../../../apps/sypi/src/ui/text-box.tsx";
 import { mountKit } from "../ui/testing.tsx";
 import { mountFeature } from "./testing.tsx";
 import { composerFeature } from "../../../../apps/sypi/src/features/composer/index.ts";
-import { ModalSheet, standardModal } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
+import { ModalSheet } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
 import { outline, OUTLINE_OPEN } from "../../../../apps/sypi/src/features/outline/index.tsx";
 import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
 
@@ -74,25 +74,6 @@ describe("modal sheet scrim", () => {
     } finally {
       await t.view.unmount();
     }
-  });
-});
-
-describe("standard modal widths", () => {
-  const modal = { sm: "56ch", md: "72ch", lg: "90ch", xl: "120ch", full: "100%" };
-  it("a dialog gets the smallest of sm, md, lg and xl that holds what it asked for", () => {
-    expect([50, 56, 60, 72, 80, 90, 100, 120].map((w) => standardModal(w, modal))).toEqual([
-      "w-modal-sm",
-      "w-modal-sm",
-      "w-modal-md",
-      "w-modal-md",
-      "w-modal-lg",
-      "w-modal-lg",
-      "w-modal-xl",
-      "w-modal-xl",
-    ]);
-  });
-  it("keeps a wider ask than xl as it is", () => {
-    expect(standardModal(140, modal)).toBeUndefined();
   });
 });
 

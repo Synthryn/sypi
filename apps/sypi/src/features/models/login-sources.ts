@@ -1,7 +1,7 @@
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ProviderEntry } from "../../runtime/models.ts";
 import type { IconId } from "../../theme/tokens.ts";
-import type { PaletteSource } from "../palette/sheet.tsx";
+import type { PaletteSource } from "../palette/results.ts";
 import { rank } from "../palette/scopes.ts";
 import { fill } from "../../text/template.ts";
 import type { CustomFileView } from "./login-custom-file.ts";

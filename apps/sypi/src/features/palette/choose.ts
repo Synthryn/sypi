@@ -5,7 +5,7 @@ import { SESSION_RESUME } from "../library/index.tsx";
 import { showToast } from "../toasts/hub.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import { splitKey } from "./recents.ts";
-import type { PaletteItem, PaletteSource } from "./sheet.tsx";
+import type { PaletteItem, PaletteSource } from "./results.ts";
 
 export const RECENT = "recent";
 const SETTINGS_OPEN = "settings.open";

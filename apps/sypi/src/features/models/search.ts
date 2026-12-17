@@ -1,4 +1,4 @@
-import type { PaletteItem } from "../palette/sheet.tsx";
+import type { PaletteItem } from "../palette/results.ts";
 
 /** Letters and digits only, lower-cased: "GPT-6.1-Sol" and "gpt 61 sol" both become words of "gpt61sol". */
 export const squash = (text: string): string =>

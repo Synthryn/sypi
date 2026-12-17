@@ -310,7 +310,7 @@ const modelsRecentCount = intSetting({
 });
 const modelsPickerWidth = intSetting({
   id: "models.pickerWidth",
-  default: 96,
+  default: 68,
   min: 40,
   max: 240,
   description:

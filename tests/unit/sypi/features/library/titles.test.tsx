@@ -107,7 +107,11 @@ describe("session preview", () => {
   it("shows the last messages of the selected session beside the list on a wide screen", async () => {
     const recorded = new FakeRecorded();
     recorded.stored = { "s003/": stored(9), "s002/": stored(2) };
-    const m = await mountLibrary(new FakeLibrary(fixture(3), recorded), {}, 150);
+    const m = await mountLibrary(
+      new FakeLibrary(fixture(3), recorded),
+      { library: { preview: true } },
+      150,
+    );
     await m.open();
     expect(m.frame()).toContain("message number 9");
     expect(m.frame()).toContain("message number 4");
@@ -131,7 +135,11 @@ describe("session preview", () => {
   });
 
   it("says when a session has nothing stored", async () => {
-    const m = await mountLibrary(new FakeLibrary(fixture(1), new FakeRecorded()), {}, 150);
+    const m = await mountLibrary(
+      new FakeLibrary(fixture(1), new FakeRecorded()),
+      { library: { preview: true } },
+      150,
+    );
     await m.open();
     expect(m.frame()).toContain("This session has no stored messages");
   });

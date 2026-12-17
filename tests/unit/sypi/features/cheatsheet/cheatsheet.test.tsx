@@ -151,7 +151,7 @@ describe("shortcut sheet", () => {
   });
 
   it("puts areas side by side when wide and in one column when narrow", async () => {
-    const wide = await mount();
+    const wide = await mount({ cheatsheet: { width: 120 } });
     await wide.open();
     const frame = wide.view.frame();
     expect(rowOf(frame, "Global")).toBe(rowOf(frame, "Transcript"));

@@ -24,13 +24,15 @@ async function opened(mode: "full" | "zen") {
 }
 
 describe("command palette in the zen interface", () => {
-  it("fills the width and height with a bordered panel", async () => {
+  it("fills the width and height as a titled screen with a hint line", async () => {
     const m = await opened("zen");
     const rows = m.view.frame().split("\n");
     const title = rows.find((line) => line.includes("Command palette")) ?? "";
-    expect(title.lastIndexOf("│")).toBeGreaterThan(130);
-    const left = rows.filter((line) => /^[│┃]/u.test(line)).length;
-    expect(left).toBeGreaterThan(20);
+    expect(title.trimEnd().endsWith("esc close")).toBe(true);
+    expect(title.trimEnd().length).toBeGreaterThan(130);
+    expect(
+      rows.some((line) => line.includes("type to filter · ↑↓ select · ⏎ run · esc close")),
+    ).toBe(true);
   });
 
   it("Full keeps the centred card", async () => {

@@ -171,7 +171,7 @@ export async function mountModels(
   const values: Values = {
     statusline: { left: "model", right: "" },
     ...settings,
-    models: { catalogHintDismissed: true, ...settings["models"] },
+    models: { catalogHintDismissed: true, pickerWidth: 120, ...settings["models"] },
   };
   /** What the settings hold now; saving a preset or a tier changes it as the real store does. */
   const applied = (table: string, key: string, value: unknown): void =>

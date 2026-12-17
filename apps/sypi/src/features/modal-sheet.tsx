@@ -10,7 +10,6 @@ import {
 } from "sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
 import { useCellCorners } from "../ui/rounded.tsx";
-import type { Modal as ModalWidths } from "../theme/tokens.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useUiMode } from "../slots/slot.tsx";
@@ -22,19 +21,6 @@ export function useFullscreen(): boolean {
   const zen = useUiMode() === "zen";
   const { columns } = useRenderContext().viewport;
   return zen || columns < config.responsive.narrowColumns;
-}
-
-/** The standard modals, smallest first, with the theme token class that draws each. */
-const STANDARD = [
-  ["sm", "w-modal-sm"],
-  ["md", "w-modal-md"],
-  ["lg", "w-modal-lg"],
-  ["xl", "w-modal-xl"],
-] as const;
-
-/** The class of the smallest standard modal (`modal.sm` to `modal.xl`) that holds `wanted` columns; none when the ask is wider. */
-export function standardModal(wanted: number, modal: ModalWidths): string | undefined {
-  return STANDARD.find(([size]) => Number.parseFloat(modal[size]) >= wanted)?.[1];
 }
 
 /**
@@ -63,7 +49,7 @@ export function ModalSheet({
   readonly label: string;
   readonly title: string;
   readonly onClose: () => void;
-  /** Columns wanted on a window that has room: drawn at the smallest standard size (the theme's `modal` tokens) that holds it, capped to the window. */
+  /** Columns of the card on a window that has room, capped to the window. */
   readonly width: number;
   /** Optional fixed body height in terminal rows on desktop (clamped to the viewport), so search/async modals keep one stable size across loading, empty and filtered states. */
   readonly height?: number;
@@ -89,7 +75,7 @@ export function ModalSheet({
   readonly children: ReactNode;
 }): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
-  const { theme, actions } = useEnvironment();
+  const { actions } = useEnvironment();
   const zen = useUiMode() === "zen";
   const fullscreen = useFullscreen() && !fit;
   const cells = useCellCorners();
@@ -110,8 +96,6 @@ export function ModalSheet({
     };
   }, [manager]);
   const covered = useStore(aboveSheets, (value) => value);
-  // The quiet palette asks for its exact width, not the next standard size up.
-  const standard = spotlight === undefined ? standardModal(width, theme.modal) : undefined;
   const fixedBodyHeight =
     !fullscreen && height !== undefined
       ? Math.max(4, Math.min(height, Math.max(4, rows - 6)))
@@ -166,15 +150,8 @@ export function ModalSheet({
         <Dialog
           aria-label={label}
           data-testid={testId ?? `modal-${testIdKey(label)}`}
-          className={`flex flex-col ${fullscreen ? `w-modal-full h-full` : `max-h-full ${standard ?? ""}`}`}
-          {...(fullscreen
-            ? {}
-            : {
-                style:
-                  standard === undefined
-                    ? { width: `${Math.min(width, columns - 2)}ch` }
-                    : { maxWidth: `${columns - 2}ch` },
-              })}
+          className={`flex flex-col ${fullscreen ? `w-modal-full h-full` : "max-h-full"}`}
+          {...(fullscreen ? {} : { style: { width: `${Math.min(width, columns - 2)}ch` } })}
         >
           {/* No rise-in: a dialog must already be where it stays, or a click or a measure just after it opens lands a row off. */}
           {fullscreen ? (

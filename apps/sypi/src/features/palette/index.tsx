@@ -16,7 +16,8 @@ import type { Feature } from "../feature.ts";
 import { RECENT, choose } from "./choose.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
-import { PaletteSheet, type PaletteItem, type PaletteSource } from "./sheet.tsx";
+import type { PaletteItem, PaletteSource } from "./results.ts";
+import { PaletteSheet } from "./sheet.tsx";
 import {
   createRecents,
   fileStorage,

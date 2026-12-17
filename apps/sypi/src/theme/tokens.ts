@@ -226,24 +226,14 @@ export function componentSpaceDefaults(space: Space): ComponentSpace {
 }
 
 /**
- * Widths of the standard modals (`w-modal-sm`...): a dialog asks for a width and gets the smallest
- * standard one that holds it, `full` on a phone or narrow window. Lengths in `ch` (a cell), or `%`.
+ * Width of a modal (`w-modal-full`) on a phone or narrow window; a dialog elsewhere is exactly the
+ * columns it asks for. A length in `ch` (a cell), or `%`.
  */
 export interface Modal {
-  readonly sm: string;
-  readonly md: string;
-  readonly lg: string;
-  readonly xl: string;
   readonly full: string;
 }
 
-export const MODAL_KEYS = [
-  "sm",
-  "md",
-  "lg",
-  "xl",
-  "full",
-] as const satisfies readonly (keyof Modal)[];
+export const MODAL_KEYS = ["full"] as const satisfies readonly (keyof Modal)[];
 
 export interface Elevation {
   readonly card: string;
@@ -329,7 +319,7 @@ export const BASE_DESIGN = {
     row1: "1rem",
     row2: "2rem",
   },
-  modal: { sm: "56ch", md: "72ch", lg: "90ch", xl: "120ch", full: "100%" },
+  modal: { full: "100%" },
   elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-xl" },
   motion: {
     micro: 120,

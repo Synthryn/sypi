@@ -252,10 +252,18 @@ const libraryTitleRefreshAfterPrompts = intSetting({
 });
 const libraryPreview = boolSetting({
   id: "library.preview",
-  default: true,
+  default: false,
   description:
     "Show a preview of the selected session beside the list when the screen is wide enough. On a narrow screen the preview key shows it below the list.",
   ui: { ...UI, label: "Preview beside the list" },
+});
+const libraryWidth = intSetting({
+  id: "library.width",
+  default: 76,
+  min: 40,
+  max: 240,
+  description: "Width, in columns, of the session library's column.",
+  ui: { ...UI, label: "Library width" },
 });
 const libraryPreviewWidth = intSetting({
   id: "library.previewWidth",
@@ -307,6 +315,7 @@ export const LIBRARY_SETTINGS = [
   libraryTitles,
   libraryAutoTitleLength,
   libraryTitleRefreshAfterPrompts,
+  libraryWidth,
   libraryPreview,
   libraryPreviewWidth,
   libraryPreviewMessages,
@@ -323,6 +332,7 @@ export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> &
     readonly titles: (typeof LIBRARY_TITLES)[number];
     readonly autoTitleLength: number;
     readonly titleRefreshAfterPrompts: number;
+    readonly width: number;
     readonly preview: boolean;
     readonly previewWidth: number;
     readonly previewMessages: number;
@@ -341,6 +351,7 @@ export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     titles: get(libraryTitles),
     autoTitleLength: get(libraryAutoTitleLength),
     titleRefreshAfterPrompts: get(libraryTitleRefreshAfterPrompts),
+    width: get(libraryWidth),
     preview: get(libraryPreview),
     previewWidth: get(libraryPreviewWidth),
     previewMessages: get(libraryPreviewMessages),

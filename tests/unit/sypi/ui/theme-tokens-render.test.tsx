@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { ModalSheet } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
 import { Button } from "../../../../apps/sypi/src/ui/button.tsx";
 import { Chip } from "../../../../apps/sypi/src/ui/surfaces.tsx";
 import { TextBox } from "../../../../apps/sypi/src/ui/text-box.tsx";
@@ -93,34 +92,5 @@ describe("theme tokens reach the rendered controls", () => {
       }
     };
     expect(await rows({ componentSpace: { fieldHeight: "5rem" } })).toBe((await rows()) + 2);
-  });
-
-  it("the modal widths are theme tokens: a wider modal.sm moves the footer's right edge", async () => {
-    const sheet = (
-      <ModalSheet
-        label="Pick"
-        title="Pick one"
-        width={50}
-        onClose={() => undefined}
-        footer={<Button label="Done" onPress={() => undefined} />}
-      >
-        <span>Body</span>
-      </ModalSheet>
-    );
-    const edge = async (overrides?: Overrides) => {
-      const t = await mountKit(sheet, settings, { columns: 140, rows: 30 }, overrides);
-      try {
-        const row =
-          t.view
-            .frame()
-            .split("\n")
-            .find((line) => line.includes("Done")) ?? "";
-        return row.trimEnd().length;
-      } finally {
-        await t.view.unmount();
-      }
-    };
-    const base = await edge();
-    expect(await edge({ modal: { sm: "80ch" } })).toBeGreaterThan(base + 10);
   });
 });
