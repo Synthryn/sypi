@@ -1,4 +1,4 @@
-import { useContext, useRef, type ReactElement } from "react";
+import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
 import type { DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -196,6 +196,12 @@ export function Sidebar({
   const padded = !fullWidth && !cells;
   const list = useRef<DirectHandle>(null);
   const activeRef = useRef<DirectHandle>(null);
+  // The first reveal runs before the rows are laid out; one redraw after mount reveals a tab opened to directly.
+  const [, laidOut] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => laidOut(true), 0);
+    return () => clearTimeout(timer);
+  }, []);
   useRevealOnSelect(list, activeRef, tab);
   const groups = categorizeTabs(page.tabs);
   return (

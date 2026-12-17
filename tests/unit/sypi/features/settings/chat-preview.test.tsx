@@ -92,6 +92,18 @@ describe("the live preview in Settings", () => {
     expect(zen.frame()).toContain("previewed in Full");
   });
 
+  it("removes the hint line from the zen preview when the staged toggle is turned off", async () => {
+    const m = await mountSettings({ global: '[ui]\nmode = "zen"\n' }, [], {
+      rows: 200,
+      columns: 140,
+    });
+    await m.open("ui.hints");
+    expect(m.frame()).toContain("enter send");
+    await m.keys("{Enter}");
+    expect(m.frame()).not.toContain("enter send");
+    expect(m.read("global")).not.toContain("hints");
+  });
+
   it("names the minimal interface on its own preview", async () => {
     const m = await mountSettings({ global: '[ui]\nmode = "minimal"\n' }, [], {
       rows: 200,

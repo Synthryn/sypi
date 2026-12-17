@@ -8,6 +8,7 @@ import {
 import { PRESETS } from "../../features/statusline/presets.ts";
 import {
   STATUSLINE_STYLE_SETTINGS,
+  statuslineGap,
   statuslineStyleConfig,
   type StatuslineStyleConfig,
 } from "./statusline-style.ts";
@@ -40,14 +41,6 @@ const statuslinePreset = choiceSetting({
   options: ["custom", ...PRESETS.map((preset) => preset.id)],
   description: `A whole bar in one choice: ${PRESETS.map((preset) => (preset.blurb === undefined ? preset.id : `${preset.id} (${preset.blurb})`)).join(", ")} replace the left, centre and right segments, the separator and chips with that preset's; custom uses your own settings below.`,
   ui: { tab: "Appearance", group: "Status line", label: "Preset" },
-});
-const statuslineGap = choiceSetting({
-  id: "statusline.gap",
-  default: "blank",
-  options: ["blank", "rule"] as const,
-  description:
-    "What fills the space between the left and the right segments: blank, or a thin line across it as Oh My Pi draws its bar. The omp preset always draws the line.",
-  ui: { tab: "Appearance", group: "Status line", label: "Gap between groups" },
 });
 const statuslinePluginStatus = boolSetting({
   id: "statusline.pluginStatus",
@@ -169,7 +162,6 @@ export const STATUSLINE_SETTINGS = [
   statuslinePriority,
   statuslineUnlisted,
   statuslineSeparator,
-  statuslineGap,
   statuslineChips,
   statuslineTones,
   statuslineEllipsis,

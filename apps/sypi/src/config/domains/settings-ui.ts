@@ -105,7 +105,7 @@ const settingsUiBlocked = label(
 );
 const settingsUiWidth = intSetting({
   id: "settingsUi.contentColumns",
-  default: 79,
+  default: 88,
   min: 40,
   max: 400,
   description:

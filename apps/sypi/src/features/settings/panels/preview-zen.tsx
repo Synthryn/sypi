@@ -16,11 +16,13 @@ function Ruled({
   readonly title: string;
   readonly children: ReactNode;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
+  const rule = config.appearance.ascii ? "-" : "\u2500";
   return (
     <div data-testid={`settings-preview-${part}`} className="flex flex-col">
-      <span className={`${theme.typography.chrome} text-subtle`}>{title}</span>
-      <Divider />
+      <span
+        className={`${theme.typography.chrome} overflow-hidden whitespace-nowrap text-subtle`}
+      >{`${rule} ${title} ${rule.repeat(240)}`}</span>
       {children}
       <Divider />
     </div>

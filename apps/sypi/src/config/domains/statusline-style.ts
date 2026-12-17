@@ -157,6 +157,14 @@ const statuslineSegmentFills = textSetting({
   description: "Fill behind a segment, as `id=#rrggbb` pairs.",
   ui: ui("Segment fills"),
 });
+export const statuslineGap = choiceSetting({
+  id: "statusline.gap",
+  default: "blank",
+  options: ["blank", "rule"] as const,
+  description:
+    "What fills the space between the left and the right segments: blank, or a thin line across it as Oh My Pi draws its bar. The omp preset always draws the line.",
+  ui: ui("Gap between groups"),
+});
 const statuslineSeparatorStyle = choiceSetting({
   id: "statusline.separatorStyle",
   default: "custom",
@@ -230,6 +238,7 @@ export const STATUSLINE_STYLE_SETTINGS = [
   statuslineForeground,
   statuslineBackground,
   statuslineSegmentFills,
+  statuslineGap,
   statuslineSeparatorStyle,
   statuslineModelFormat,
   statuslineProviderIcon,
