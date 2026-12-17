@@ -22,6 +22,7 @@ import {
   useShortcut,
 } from "../ui/index.ts";
 import { HalfRow } from "../ui/zen-box.tsx";
+import { SidebarWorkspace } from "./sidebar-workspace.tsx";
 import { CheckpointsGroup } from "./sidebar-checkpoints.tsx";
 import { getRecentLoader, useClientSlice, useShellClient } from "./shell-client.ts";
 
@@ -79,7 +80,7 @@ function isUserSessionId(id: string): boolean {
 
 /**
  * Left sessions sidebar: New session button, scrollable session list with filled-row active
- * highlight, collapsible Panels section for `sidebar.left` contributors, and no project footer.
+ * highlight, collapsible Panels section for `sidebar.left` contributors, and the workspace footer.
  */
 export function SessionSidebar({
   app,
@@ -221,7 +222,7 @@ export function SessionSidebar({
         </Pressable>
       </div>
 
-      <ListHeading flush>Sessions</ListHeading>
+      <ListHeading>Sessions</ListHeading>
 
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
         {/* The mockup centres a label in a highlight two rows tall; the grid has no half rows, so each
@@ -262,7 +263,7 @@ export function SessionSidebar({
 
       <div
         data-testid="sidebar-left-panels"
-        className="flex flex-col shrink-0 max-h-[45%] border-t border-hair overflow-y-auto pb-[5rem]"
+        className="flex flex-col shrink-0 max-h-[45%] border-t border-hair overflow-y-auto"
       >
         <ListHeading>Panels</ListHeading>
         {hasPanels && (
@@ -300,6 +301,7 @@ export function SessionSidebar({
             ))}
         </Disclosure>
       </div>
+      <SidebarWorkspace app={app} />
     </div>
   );
 }

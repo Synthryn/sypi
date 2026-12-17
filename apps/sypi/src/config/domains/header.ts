@@ -47,6 +47,13 @@ const headerSettingsLabel = textSetting({
   ui: ui("Settings button label"),
 });
 
+const headerSidebarSettingsLabel = textSetting({
+  id: "header.sidebarSettingsLabel",
+  default: "Workspace settings",
+  description: "The name of the sidebar footer's settings button.",
+  ui: ui("Sidebar settings button label"),
+});
+
 /** The header's chips, with the small-screen settings the chrome follows. */
 export const HEADER_SETTINGS: readonly SettingDefinition[] = [
   headerShowSession,
@@ -56,6 +63,7 @@ export const HEADER_SETTINGS: readonly SettingDefinition[] = [
   headerShowSettings,
   headerShowGear,
   headerSettingsLabel,
+  headerSidebarSettingsLabel,
   ...RESPONSIVE_SETTINGS,
 ];
 
@@ -67,6 +75,7 @@ export interface HeaderConfig {
   readonly showSettings: boolean;
   readonly showGear: boolean;
   readonly settingsLabel: string;
+  readonly sidebarSettingsLabel: string;
 }
 
 export function headerConfig(get: <T>(definition: SettingDefinition<T>) => T): HeaderConfig {
@@ -78,5 +87,6 @@ export function headerConfig(get: <T>(definition: SettingDefinition<T>) => T): H
     showSettings: get(headerShowSettings),
     showGear: get(headerShowGear),
     settingsLabel: get(headerSettingsLabel),
+    sidebarSettingsLabel: get(headerSidebarSettingsLabel),
   };
 }
