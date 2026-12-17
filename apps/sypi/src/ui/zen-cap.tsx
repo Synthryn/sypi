@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 
 /**
  * Zen's cap: a padded label with half a cell of its fill each side (▐ ▌), so the cap reads as one
- * rounded chip and takes two cells more than its label. Square brackets stand in on ASCII.
+ * rounded chip and takes two cells more than its label. Square brackets take the half cells on ASCII.
  */
 export function ZenCap({
   label,
@@ -28,7 +28,7 @@ export function ZenCap({
       onClick={onPress}
     >
       {!ascii && <span className={edge}>{"\u2590"}</span>}
-      <span className={`${fill} ${ink}`}>{ascii ? `[ ${label} ]` : ` ${label} `}</span>
+      <span className={`${fill} ${ink}`}>{ascii ? `[${label}]` : ` ${label} `}</span>
       {!ascii && <span className={edge}>{"\u258c"}</span>}
     </button>
   );
