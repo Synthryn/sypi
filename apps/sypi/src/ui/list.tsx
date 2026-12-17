@@ -229,7 +229,7 @@ export function SearchField({
         {...(quiet
           ? {
               className:
-                "flex flex-row items-center gap-1 px-2 h-[2rem] rounded-field ring-1 ring-inset ring-border focus-within:ring-focus",
+                "flex flex-row items-center gap-1 px-2 h-[3rem] bg-canvas rounded-field ring-1 ring-inset ring-border focus-within:ring-focus",
             }
           : {})}
       >

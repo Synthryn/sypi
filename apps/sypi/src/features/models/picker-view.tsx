@@ -303,6 +303,7 @@ export function PickerView({
           : fill(config.modelRoles.pickerTitle, { role: ROLE_LABEL[state.role] })
       }
       placeholder={text.pickerPlaceholder}
+      zenHint="type to search · ↑↓ select · ⏎ use · esc close"
       emptyLabel={text.emptyLabel}
       maxResults={text.maxResults}
       width={text.pickerWidth}

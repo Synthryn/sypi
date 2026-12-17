@@ -56,6 +56,7 @@ export function ModalSheet({
   onKeyDown,
   fit = false,
   spotlight,
+  hint = "esc close",
   children,
 }: {
   /** The accessible name of the dialog. */
@@ -83,6 +84,8 @@ export function ModalSheet({
   readonly fit?: boolean;
   /** A quiet card near the top (the command palette), `top` rows down. The kit paints the one backdrop; no second scrim goes over it. */
   readonly spotlight?: { readonly top: number };
+  /** The key hints under the content of Zen's full-screen sheet. */
+  readonly hint?: string;
   readonly children: ReactNode;
 }): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
@@ -119,7 +122,8 @@ export function ModalSheet({
       onClose={onClose}
       fill={fullscreen ? "bg-canvas" : "bg-overlay"}
       fullscreen={fullscreen}
-      quiet={spotlight !== undefined}
+      quiet={spotlight !== undefined && !zen}
+      {...(zen && fullscreen ? { zenHint: hint } : {})}
       onScroll={scrolled}
       {...(scrollRef === undefined ? {} : { scrollRef })}
       {...(closeTestId === undefined ? {} : { closeTestId })}
@@ -162,7 +166,7 @@ export function ModalSheet({
         <Dialog
           aria-label={label}
           data-testid={testId ?? `modal-${testIdKey(label)}`}
-          className={`flex flex-col ${fullscreen ? `w-modal-full h-full ${zen ? "border border-border" : ""}` : `max-h-full ${standard ?? ""}`}`}
+          className={`flex flex-col ${fullscreen ? `w-modal-full h-full` : `max-h-full ${standard ?? ""}`}`}
           {...(fullscreen
             ? {}
             : {

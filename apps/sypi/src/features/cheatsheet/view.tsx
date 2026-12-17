@@ -138,6 +138,7 @@ export function CheatsheetView({
       title={sheet.title}
       onClose={onClose}
       width={width}
+      hint="type to filter · esc close"
       footer={
         <Button label={sheet.rebindLabel} icon="settings" iconOnly={false} onPress={onRebind} />
       }

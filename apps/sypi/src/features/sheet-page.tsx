@@ -4,6 +4,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { revealIn } from "./extensions/reveal.ts";
 import { HintLine } from "./hint-line.tsx";
 import { ModalSheet, scrollKey } from "./modal-sheet.tsx";
+import { useUiMode } from "../slots/slot.tsx";
 import { Leave, Reveal } from "../ui/page-focus.ts";
 
 /**
@@ -33,6 +34,7 @@ export function SheetPage({
 }): ReactElement {
   const { config } = useEnvironment();
   const body = useRef<DirectHandle>(null);
+  const zen = useUiMode() !== "full";
   return (
     <ModalSheet
       label={label}
@@ -40,6 +42,7 @@ export function SheetPage({
       onClose={onClose}
       width={width}
       scrollRef={body}
+      hint={config.sheets.hints.replace(/ {2,}/gu, " · ")}
       onKeyDown={(event) => {
         // Focus can land on a button (the close icon, a footer action) once the control that held
         // it goes away; the page keys still page the body. Arrows stay with the focused control.
@@ -50,7 +53,9 @@ export function SheetPage({
       footer={
         <div className="flex flex-col flex-1 min-w-0">
           {footer}
-          <HintLine hints={config.sheets.hints} align="text-left" width={width - 6} />
+          {zen ? null : (
+            <HintLine hints={config.sheets.hints} align="text-left" width={width - 6} />
+          )}
         </div>
       }
     >

@@ -289,6 +289,7 @@ export function PaletteSheet({
       onClose={onClose}
       width={width}
       fit={airy}
+      hint="type to filter · ↑↓ select · ⏎ run · esc close"
       {...(spotlight === undefined
         ? {}
         : { spotlight: { top: Math.round((viewportRows * spotlight.top) / 100) } })}
