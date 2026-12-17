@@ -76,12 +76,12 @@ describe("the live preview in Settings", () => {
     const full = await mountSettings({}, [], { rows: 200, columns: 120 });
     await full.open("composer.border");
     expect(full.frame()).toContain("Message SyPi");
-    const zen = await mountSettings({ global: '[ui]\nmode = "minimal"\n' }, [], {
+    const zen = await mountSettings({ global: '[ui]\nmode = "zen"\n' }, [], {
       rows: 200,
       columns: 120,
     });
     await zen.open("composer.border");
-    expect(zen.frame()).toContain("Preview · Minimal");
+    expect(zen.frame()).toContain("Preview · Zen");
     expect(zen.frame()).not.toContain("Preview · Full");
     expect(full.frame()).toContain("Preview · Full");
     expect(zen.frame()).not.toBe(full.frame());
@@ -89,5 +89,14 @@ describe("the live preview in Settings", () => {
     await zen.open("layout.leftSidebarWidth");
     expect(zen.frame()).not.toContain("Your 120×60 terminal");
     expect(zen.frame()).toContain("previewed in Full");
+  });
+
+  it("names the minimal interface on its own preview", async () => {
+    const m = await mountSettings({ global: '[ui]\nmode = "minimal"\n' }, [], {
+      rows: 200,
+      columns: 120,
+    });
+    await m.open("composer.border");
+    expect(m.frame()).toContain("Preview · Minimal");
   });
 });

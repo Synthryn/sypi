@@ -4,6 +4,7 @@ import { Header } from "../../../shell/header.tsx";
 import { Card, Disclosure } from "../../../ui/index.ts";
 import { ComposerFrame } from "../../composer/frame.tsx";
 import { LayoutMap } from "./layout-preview.tsx";
+import { MINIMAL_KIT } from "./preview-cli.tsx";
 import { ZEN_KIT } from "./preview-zen.tsx";
 import { Conversation, Field } from "./preview-sample.tsx";
 import { StatusLinePreview, ToolCardPreview } from "./visual-previews.tsx";
@@ -74,7 +75,7 @@ const FULL_KIT: PreviewKit = {
     ),
 };
 
-const KITS: Record<UiMode, PreviewKit> = { full: FULL_KIT, minimal: ZEN_KIT };
+const KITS: Record<UiMode, PreviewKit> = { full: FULL_KIT, zen: ZEN_KIT, minimal: MINIMAL_KIT };
 
 export const previewKit = (mode: UiMode): PreviewKit => KITS[mode];
 

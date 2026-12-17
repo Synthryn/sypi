@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
-import { MinimalFrame } from "../../composer/minimal.tsx";
-import { MinimalStatusLine } from "../../statusline/minimal.tsx";
+import { ZenFrame } from "../../composer/zen.tsx";
+import { ZenStatusLine } from "../../statusline/zen.tsx";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { Divider } from "../../../ui/card.tsx";
 import { Conversation, Field } from "./preview-sample.tsx";
@@ -38,9 +38,9 @@ function FullOnly(): ReactElement {
 
 /** The Zen interface's preview pieces: its one-row status line, filled prompt and one-line tool calls. */
 export const ZEN_KIT: PreviewKit = {
-  status: (ctx) => <MinimalStatusLine app={ctx.app} client={ctx.client} />,
+  status: (ctx) => <ZenStatusLine app={ctx.app} client={ctx.client} />,
   composer: (ctx) => (
-    <MinimalFrame
+    <ZenFrame
       list={null}
       app={ctx.app}
       field={<Field />}
