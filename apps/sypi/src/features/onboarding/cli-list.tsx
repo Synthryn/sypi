@@ -9,7 +9,7 @@ export interface Option {
 }
 
 const ROWS = 9;
-const NAME_MAX = 17;
+const NAME_MAX = 18;
 const NOTE_MIN_COLUMNS = 40;
 
 const fit = (text: string, width: number): string =>

@@ -1,7 +1,7 @@
-import type { ReactElement } from "react";
+import { useSyncExternalStore, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { selectMessageIds } from "../state/selectors.ts";
-import { Slot } from "../slots/slot.tsx";
+import { Slot, useSlots, useUiMode } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
@@ -40,6 +40,14 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
   // A panel the keyboard is in fills the screen; asks and approvals still show, as they need an answer.
   const sheet = panelOpen && panelFocused && !covered;
   const takenOver = useDrawn("takeover");
+  // A full-screen page (Settings...) stands in for the conversation and takes the status line with it.
+  const slots = useSlots();
+  const mode = useUiMode();
+  useSyncExternalStore(
+    (listener) => slots.subscribe(listener),
+    () => slots.generation("transcript"),
+  );
+  const paged = slots.resolve("transcript", mode).some((item) => item.kind === "replace");
   // A flow that owns the whole window (first-run setup) draws alone, with only the overlays above it.
   if (takenOver)
     return (
@@ -65,7 +73,7 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
         </div>
         <div
           {...regionProps("transcript")}
-          className={sheet ? "hidden" : `flex flex-col min-h-0 ${empty ? "" : "flex-1"}`}
+          className={sheet ? "hidden" : `flex flex-col min-h-0 ${empty && !paged ? "" : "flex-1"}`}
         >
           {/* Unmounted while a sheet or pane covers it, so it is laid out afresh when it returns. */}
           {!sheet && !covered && <Slot id="transcript" />}
@@ -108,7 +116,10 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
         >
           <Slot id="approval" />
         </div>
-        <div ref={regionRef("statusline")} className={sheet ? "hidden" : "flex flex-col shrink-0"}>
+        <div
+          ref={regionRef("statusline")}
+          className={sheet || paged ? "hidden" : "flex flex-col shrink-0"}
+        >
           <Slot id="statusline" />
         </div>
         <div {...regionProps("composer")} className={sheet ? "hidden" : "flex flex-col shrink-0"}>
