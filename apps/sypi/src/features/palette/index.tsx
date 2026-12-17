@@ -185,9 +185,8 @@ export function paletteSources(
       };
       const usable = ranked.filter((item) => !("isDisabled" in item));
       // With nothing typed, the featured actions lead and the rest follow in the slash menu's order.
-      const names = new Map(actions.list().map((action) => [action.id, action.slash] as const));
       const at = (item: { readonly id: string }): number =>
-        place(item) * 1000 + slashPosition(names.get(item.id));
+        place(item) * 1000 + slashPosition(item.id);
       return [
         ...(text === "" ? usable.toSorted((a, b) => at(a) - at(b)) : usable),
         ...ranked.filter((item) => "isDisabled" in item),
