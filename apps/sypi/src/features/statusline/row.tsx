@@ -4,9 +4,14 @@ import { Gap } from "./gap.tsx";
 import type { Part, StatusParts } from "./parts.ts";
 import { FILL, TEXT } from "./tones.ts";
 
+const own = (part: Part): { color?: string; backgroundColor?: string } => ({
+  ...(part.color === undefined ? {} : { color: part.color }),
+  ...(part.fill === undefined ? {} : { backgroundColor: part.fill }),
+});
+
 const look = (part: Part): { className: string; style: { color?: string } } => ({
   className: `truncate whitespace-pre ${part.tone === undefined ? "" : TEXT[part.tone]}`,
-  style: part.color === undefined ? {} : { color: part.color },
+  style: own(part),
 });
 
 /** A group of segments joined by `separator`, or as chips when `statusline.chips` is on. */
@@ -27,14 +32,18 @@ function Group({
           <div
             key={part.id}
             className={`${FILL[part.tone ?? "neutral"]} px-chip-x rounded-chip truncate whitespace-pre`}
-            style={part.color === undefined ? {} : { color: part.color }}
+            style={own(part)}
           >
             {part.text}
           </div>
         ))}
       </div>
     );
-  if (!parts.some((part) => part.tone !== undefined || part.color !== undefined))
+  if (
+    !parts.some(
+      (part) => part.tone !== undefined || part.color !== undefined || part.fill !== undefined,
+    )
+  )
     return (
       <span className="truncate whitespace-pre">{parts.map((p) => p.text).join(separator)}</span>
     );

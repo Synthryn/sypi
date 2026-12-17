@@ -1,0 +1,82 @@
+import { homedir } from "node:os";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createStatusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
+import type { Sources } from "../../../../../apps/sypi/src/features/statusline/sources.ts";
+import { mountShell } from "../../shell/testing.tsx";
+
+const sources: Sources = {
+  git: async () => ({
+    branch: "feat/x",
+    dirty: 5,
+    staged: 1,
+    unstaged: 2,
+    untracked: 3,
+    ahead: 1,
+    behind: 0,
+  }),
+  battery: async () => null,
+  versions: async () => ({}),
+  load: () => ({ load1: 0, cpus: 1 }),
+};
+
+let mounted: Awaited<ReturnType<typeof mountShell>> | undefined;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 7));
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  await mounted?.stop();
+  mounted = undefined;
+});
+
+/** The text of the status line in one interface: the frame with the stand-in surfaces dropped. */
+async function bar(mode: string, statusline: Record<string, unknown>): Promise<string> {
+  mounted = await mountShell(
+    [createStatusline({ sources })],
+    {
+      ui: { mode },
+      turns: { clock: "24h" },
+      statusline: { left: "workspace,git,clock", center: "", right: "", ...statusline },
+    },
+    { columns: 120, rows: 34 },
+  );
+  mounted.app.set((state) => ({
+    ...state,
+    runtime: { profile: "Default", workspace: `${homedir()}/work/app` },
+  }));
+  await vi.waitFor(async () => {
+    await mounted?.settle();
+    expect(mounted?.view.frame()).toContain("\u2191");
+  });
+  const lines = mounted.view.frame().split("\n");
+  return lines.find((line) => /\d\d:\d\d/u.test(line)) ?? "";
+}
+
+/** Every setting that shapes a segment's text, with what each interface's row must then show. */
+const CASES: readonly (readonly [string, Record<string, unknown>, RegExp])[] = [
+  ["clock seconds", { clockSeconds: true }, /09:05:07/u],
+  ["clock minutes", { clockSeconds: false }, /09:05(?!:)/u],
+  ["workspace name", { workspaceStyle: "name" }, /^\s*app\b.*feat\/x/u],
+  ["workspace short", { workspaceStyle: "short" }, /~\/w\/app/u],
+  ["workspace path", { workspaceStyle: "path" }, /~\/work\/app/u],
+  ["git count", { gitDetail: "count" }, /feat\/x \u00b15 \u21911/u],
+  ["git split", { gitDetail: "split" }, /feat\/x \+1 ~2 \?3 \u21911/u],
+  ["git without detail", { gitDetail: "none" }, /feat\/x \u21911/u],
+  ["git without branch", { gitBranch: false, gitDetail: "split" }, /\+1 ~2 \?3 \u21911/u],
+  ["segment icon", { segmentIcons: "clock=@" }, /@ 09:05/u],
+  ["separator style", { separatorStyle: "pipe" }, /\u2502 .*\u2502 /u],
+];
+
+describe("statusline settings reach every interface", () => {
+  for (const [name, settings, expected] of CASES) {
+    it(`${name}: full, zen and minimal draw it alike`, async () => {
+      for (const mode of ["full", "zen", "minimal"]) {
+        const row = await bar(mode, settings);
+        expect(row, `${mode}: ${row}`).toMatch(expected);
+        await mounted?.stop();
+        mounted = undefined;
+      }
+    });
+  }
+});

@@ -11,6 +11,9 @@ export interface Preset {
   /** Per-segment glyphs and tones, under the user's own `segmentIcons` / `segmentTones`. */
   readonly icons?: Readonly<Record<string, string>>;
   readonly tones?: Readonly<Record<string, string>>;
+  /** How the git and workspace segments word themselves under this preset. */
+  readonly gitDetail?: "count" | "split" | "none";
+  readonly workspaceStyle?: "path" | "name" | "short";
   readonly values: Readonly<{
     left: string;
     center: string;
@@ -82,6 +85,8 @@ export const PRESETS: readonly Preset[] = [
     rule: true,
     icons: { profile: "\u2316", model: "\u25d0", workspace: "\u25a3", git: "\u2387" },
     tones: { model: "accent", workspace: "info", git: "info" },
+    gitDetail: "split",
+    workspaceStyle: "short",
     values: {
       left: "profile,model,workspace,git,context",
       center: "",

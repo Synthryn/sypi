@@ -4,7 +4,7 @@ import type { SegmentRender } from "./segments.ts";
 
 /** The wall clock; follows the host's minute tick, so it stays current on an idle screen. */
 export const clockSegment: SegmentRender = ({ config }) => {
-  const text = clockText(Date.now(), config.turns.clock);
+  const text = clockText(Date.now(), config.turns.clock, false, config.statusline.clockSeconds);
   return { text, tone: "neutral", refresh: "minute" };
 };
 

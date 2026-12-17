@@ -8,6 +8,10 @@ export interface Git {
   readonly branch: string;
   /** Changed and untracked paths. */
   readonly dirty: number;
+  /** Of those, paths with a change in the index, a change in the worktree, and not yet tracked. */
+  readonly staged: number;
+  readonly unstaged: number;
+  readonly untracked: number;
   readonly ahead: number;
   readonly behind: number;
 }
@@ -44,11 +48,15 @@ export function parseGit(out: string): Git | null {
   const [head = "", ...rest] = out.split("\n");
   const match = /^## (?:No commits yet on |Initial commit on )?(.+?)(?:\.\.\.|\s|$)/u.exec(head);
   if (match?.[1] === undefined) return null;
+  const changes = rest.filter((line) => line !== "");
   const count = (word: string): number =>
     Number(new RegExp(`${word} (\\d+)`, "u").exec(head)?.[1] ?? 0);
   return {
     branch: head.startsWith("## HEAD (no branch)") ? "detached" : match[1],
-    dirty: rest.filter((line) => line !== "").length,
+    dirty: changes.length,
+    staged: changes.filter((line) => !"? ".includes(line.charAt(0))).length,
+    unstaged: changes.filter((line) => !line.startsWith("??") && line.charAt(1) !== " ").length,
+    untracked: changes.filter((line) => line.startsWith("??")).length,
     ahead: count("ahead"),
     behind: count("behind"),
   };

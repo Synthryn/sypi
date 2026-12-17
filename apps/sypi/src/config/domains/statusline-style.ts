@@ -34,6 +34,8 @@ export const MODEL_FORMATS = [
   "short+provider",
 ] as const;
 export type ModelFormat = (typeof MODEL_FORMATS)[number];
+export const GIT_DETAILS = ["count", "split", "none"] as const;
+export const WORKSPACE_STYLES = ["path", "name", "short"] as const;
 const HEX = "#[0-9a-fA-F]{6}";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Status line", label });
@@ -180,7 +182,40 @@ const statuslineProviderIcon = boolSetting({
   ui: ui("Provider icon"),
 });
 
+const statuslineGitBranch = boolSetting({
+  id: "statusline.gitBranch",
+  default: true,
+  description: "Name the branch in the git segment; off leaves only the change and sync marks.",
+  ui: ui("Git branch"),
+});
+const statuslineGitDetail = choiceSetting({
+  id: "statusline.gitDetail",
+  default: "count",
+  options: GIT_DETAILS,
+  description:
+    "How the git segment counts changed paths: count (one \u00b1n total), split (+staged ~unstaged ?untracked, as Oh My Pi shows them) or none.",
+  ui: ui("Git changes"),
+});
+const statuslineClockSeconds = boolSetting({
+  id: "statusline.clockSeconds",
+  default: false,
+  description: "Show seconds in the clock segment.",
+  ui: ui("Clock seconds"),
+});
+const statuslineWorkspaceStyle = choiceSetting({
+  id: "statusline.workspaceStyle",
+  default: "path",
+  options: WORKSPACE_STYLES,
+  description:
+    "How the workspace segment names the folder: path (home as ~, cut to Workspace width), name (the folder alone) or short (leading folders as their first letter, as Oh My Pi abbreviates).",
+  ui: ui("Workspace style"),
+});
+
 export const STATUSLINE_STYLE_SETTINGS = [
+  statuslineGitBranch,
+  statuslineGitDetail,
+  statuslineClockSeconds,
+  statuslineWorkspaceStyle,
   statuslineCenter,
   statuslineNarrowBelow,
   statuslineNarrowLeft,
@@ -220,6 +255,10 @@ export interface StatuslineStyleConfig {
   readonly separatorStyle: SeparatorStyle;
   readonly modelFormat: ModelFormat;
   readonly providerIcon: boolean;
+  readonly gitBranch: boolean;
+  readonly gitDetail: (typeof GIT_DETAILS)[number];
+  readonly clockSeconds: boolean;
+  readonly workspaceStyle: (typeof WORKSPACE_STYLES)[number];
 }
 
 const list = (value: string): readonly string[] =>
@@ -257,5 +296,9 @@ export function statuslineStyleConfig(
     separatorStyle: get(statuslineSeparatorStyle),
     modelFormat: get(statuslineModelFormat),
     providerIcon: get(statuslineProviderIcon),
+    gitBranch: get(statuslineGitBranch),
+    gitDetail: get(statuslineGitDetail),
+    clockSeconds: get(statuslineClockSeconds),
+    workspaceStyle: get(statuslineWorkspaceStyle),
   };
 }

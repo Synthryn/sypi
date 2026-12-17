@@ -7,17 +7,26 @@ export function compact(n: number): string {
   return `${(n / 1e6).toFixed(1)}M`;
 }
 
-/** The branch, `±n` changed paths, `↑n` unpushed and `↓n` unpulled commits; read on run, workspace and show events. */
+const mark = (n: number, glyph: string): string[] => (n > 0 ? [`${glyph}${n}`] : []);
+
+/** The branch, the changed paths (`±n`, or `+staged ~unstaged ?untracked`), `↑n` unpushed and `↓n` unpulled commits; read on run, workspace and show events. */
 export const gitSegment: SegmentRender = ({ readings: { git }, config }) => {
   if (git === undefined) return null;
+  const { gitBranch, gitDetail } = config.statusline;
   const ascii = config.appearance.ascii;
+  const changes =
+    gitDetail === "count"
+      ? mark(git.dirty, ascii ? "~" : "\u00b1")
+      : gitDetail === "split"
+        ? [...mark(git.staged, "+"), ...mark(git.unstaged, "~"), ...mark(git.untracked, "?")]
+        : [];
   const parts = [
-    git.branch,
-    ...(git.dirty > 0 ? [`${ascii ? "~" : "\u00b1"}${git.dirty}`] : []),
-    ...(git.ahead > 0 ? [`${ascii ? "^" : "\u2191"}${git.ahead}`] : []),
-    ...(git.behind > 0 ? [`${ascii ? "v" : "\u2193"}${git.behind}`] : []),
+    ...(gitBranch ? [git.branch] : []),
+    ...changes,
+    ...mark(git.ahead, ascii ? "^" : "\u2191"),
+    ...mark(git.behind, ascii ? "v" : "\u2193"),
   ];
-  return { text: parts.join(" "), tone: "accent" };
+  return parts.length === 0 ? null : { text: parts.join(" "), tone: "accent" };
 };
 
 /** What the open session cost, from the runtime's receipts; tokens alone where no provider reported dollars. */

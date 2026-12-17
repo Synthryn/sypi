@@ -1,5 +1,4 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { homedir } from "node:os";
 import { useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -9,10 +8,12 @@ import type { UiMode } from "../../slots/registry.ts";
 import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
 import { separatorOf } from "./placement.ts";
 import { probes } from "./probes.ts";
-import { latestRun, shortenPath, type SegmentData, type SegmentRender } from "./segments.ts";
+import { latestRun, workspaceLabel, type SegmentData, type SegmentRender } from "./segments.ts";
+import { useMinuteTick } from "./minute.ts";
+import { useSecondTick } from "./second.ts";
 
 /** One segment as a one-row bar draws it: its text and the tone or `#rrggbb` it asks for. */
-export type Part = Pick<Placed, "id" | "text" | "tone" | "color">;
+export type Part = Pick<Placed, "id" | "text" | "tone" | "color" | "fill">;
 
 /** The segments that fit a row, by region, and what joins them: what every one-row statusline draws. */
 export interface StatusParts {
@@ -23,10 +24,6 @@ export interface StatusParts {
   /** `rule`: a line is drawn across the gap between the left group and the rest. */
   readonly gap: "blank" | "rule";
 }
-
-/** `/Users/me/work` as `~/work`. */
-const homeShort = (path: string, home = homedir()): string =>
-  path === home ? "~" : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 
 /**
  * The statusline settings resolved into the segments a one-row bar shows: the left, centre and
@@ -52,10 +49,18 @@ export function useStatusParts(
   const run = useStore(client, latestRun);
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol(`statusline.${mode}`)).current;
+  const sc = config.statusline;
+  useSecondTick(sc);
+  // Without this a clock, or a load, battery or cost reading, never moves on a one-row bar.
+  const listed = [sc.left, sc.center, sc.right, sc.narrowLeft, sc.narrowCenter, sc.narrowRight]
+    .flat()
+    .join(",");
+  const tick = useMinuteTick(/\b(clock|focus|load|battery|elapsed)\b/u.test(listed));
   useEffect(() => {
-    probes.show(owner, ["git"]);
+    probes.show(owner, listed.split(","));
     return () => probes.show(owner, []);
-  }, [owner]);
+  }, [owner, listed]);
+  useEffect(() => probes.refresh(), [tick]);
   const data: SegmentData = {
     app: appState,
     run,
@@ -65,7 +70,6 @@ export function useStatusParts(
     now: Date.now(),
     readings,
   };
-  const sc = config.statusline;
   const narrow =
     room < sc.narrowBelow &&
     sc.narrowLeft.length + sc.narrowCenter.length + sc.narrowRight.length > 0;
@@ -95,9 +99,11 @@ export function useStatusParts(
     ids.flatMap((id) => {
       const icon = sc.segmentIcons[id];
       const own = sc.segmentTones[id];
+      const fill = sc.segmentFills[id];
       const text = (value: string): Part => ({
         id,
         text: `${icon === undefined ? "" : `${icon} `}${value}`,
+        ...(fill === undefined ? {} : { fill }),
         ...(own === undefined
           ? {}
           : own.startsWith("#")
@@ -106,9 +112,7 @@ export function useStatusParts(
       });
       if (id === "workspace") {
         if (appState.runtime === undefined) return [];
-        return [
-          text(shortenPath(homeShort(appState.runtime.workspace), sc.workspaceMax, sc.ellipsis)),
-        ];
+        return [text(workspaceLabel(appState.runtime.workspace, sc))];
       }
       return slots
         .resolve(`statusline.segment.${id}`, mode)

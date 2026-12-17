@@ -1,4 +1,3 @@
-import { Prose } from "../../text/prose.tsx";
 import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "react";
 import { hostname } from "node:os";
 import { useRenderContext } from "sytui";
@@ -9,7 +8,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { StatusDot, gap, px, useMetrics } from "../../ui/index.ts";
+import { useMetrics } from "../../ui/index.ts";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import {
   centres,
@@ -17,7 +16,6 @@ import {
   PRESS_PAD,
   TOUCH_PRESS_PAD,
   type Placed,
-  type PlacedDot,
   type SegmentTone,
 } from "./layout.ts";
 import {
@@ -27,75 +25,23 @@ import {
   type SegmentRender,
   type TonedText,
 } from "./segments.ts";
-import { press } from "./press.tsx";
 import { useMinuteTick } from "./minute.ts";
+import { useSecondTick } from "./second.ts";
 import { useNow } from "../subscription/clock.ts";
 import { focusEnd } from "./focus.ts";
 import { probes } from "./probes.ts";
 import { placement, separatorOf } from "./placement.ts";
 import { graphemes } from "../../text/graphemes.ts";
-import { FILL, QUIET_SEGMENTS, TEXT } from "./tones.ts";
-
-/** Horizontal padding of the bar by `density`: the cells at each end and the class that draws them. */
-const PADDING = {
-  compact: [1, px(1)],
-  comfortable: [2, px(2)],
-  spacious: [3, px(3)],
-} as const;
-
-/** Segments that read the runtime's answer: a placeholder until it connects. */
-const WAITS_FOR_RUNTIME: ReadonlySet<string> = new Set(["profile", "workspace", "model"]);
-
-const OVERFLOW_ACTIONS: readonly string[] = ["extensions.open", "plugins.open", "palette.open"];
-
-const own = (item: Placed) => ({
-  ...(item.color === undefined ? {} : { color: item.color }),
-  ...(item.fill === undefined ? {} : { backgroundColor: item.fill }),
-});
-
-function dotFor(id: string, connected: boolean, run: SegmentData["run"]): PlacedDot | undefined {
-  if (id === "runtime") {
-    return { tone: connected ? "success" : "muted", pulse: false };
-  }
-  if (id === "run") {
-    if (run === "running") return { tone: "accent", pulse: true };
-    if (run === "failed") return { tone: "danger", pulse: false };
-    return undefined;
-  }
-  return undefined;
-}
-
-function segmentBody(item: Placed, className = ""): ReactElement {
-  return (
-    <div
-      className={`flex flex-row items-center ${item.dot === undefined ? "" : gap(1)} ${className}`}
-      style={own(item)}
-    >
-      {item.dot === undefined ? null : (
-        <StatusDot
-          tone={item.dot.tone}
-          pulse={item.dot.pulse}
-          testId={`statusline-dot-${item.id}`}
-        />
-      )}
-      <Prose text={item.text} />
-    </div>
-  );
-}
-
-/** The text colour of a segment: its own colour, its tone, or quiet/full ink by kind. */
-const tint = (item: Placed): string =>
-  item.color !== undefined
-    ? ""
-    : item.tone !== undefined && item.tone !== "neutral"
-      ? TEXT[item.tone]
-      : QUIET_SEGMENTS.has(item.id)
-        ? "text-subtle"
-        : "text-ink";
-
-/** Ids of the chips that stand for segments cut for room. */
-const OVERFLOW_ID = "__plugin-overflow__";
-const CORE_OVERFLOW_ID = "__core-overflow__";
+import {
+  clip,
+  CORE_OVERFLOW_ID,
+  dotFor,
+  Draw,
+  OVERFLOW_ACTIONS,
+  OVERFLOW_ID,
+  PADDING,
+  WAITS_FOR_RUNTIME,
+} from "./view-parts.tsx";
 
 export function StatusLine({
   app,
@@ -137,6 +83,7 @@ export function StatusLine({
   ];
   const data: SegmentData = { app: appState, run, host, theme, config, now, readings };
   const sc = settings ?? config.statusline;
+  useSecondTick(sc);
   const columns = width ?? viewport.columns;
   const place = (id: string): Placed | undefined => {
     const parts = slots
@@ -284,40 +231,9 @@ export function StatusLine({
     return () => probes.show(owner, []);
   }, [owner, listed]);
   useEffect(() => probes.refresh(), [tick]);
-  const draw = (items: readonly Placed[]): ReactElement =>
-    chips ? (
-      <div className="flex flex-row items-center gap-1">
-        {items.map((item) => {
-          const look = `${FILL[item.tone ?? "neutral"]} px-chip-x rounded-chip`;
-          // Only a segment that does something is a filled chip; the rest read as plain text.
-          return item.action === undefined ? (
-            <div key={item.id} className={`${tint(item)} px-chip-x`}>
-              {segmentBody(item)}
-            </div>
-          ) : (
-            press(item, look, segmentBody(item))
-          );
-        })}
-      </div>
-    ) : items.some(
-        (item) =>
-          item.tone !== undefined ||
-          item.action !== undefined ||
-          item.color !== undefined ||
-          item.fill !== undefined ||
-          item.dot !== undefined,
-      ) ? (
-      <div className="flex flex-row items-center">
-        {items.map((item, at) => (
-          <div key={item.id} className="flex flex-row items-center">
-            {at > 0 && <Prose text={separator} className="shrink-0" />}
-            {press(item, `${tint(item)} ${touch ? "px-1" : ""}`, segmentBody(item, tint(item)))}
-          </div>
-        ))}
-      </div>
-    ) : (
-      <Prose text={items.map((item) => item.text).join(separator)} />
-    );
+  const draw = (items: readonly Placed[]): ReactElement => (
+    <Draw items={items} chips={chips} separator={separator} touch={touch} />
+  );
   const barStyle = {
     ...(sc.foreground === "" ? {} : { color: sc.foreground }),
     ...(sc.background === "" || sc.transparent ? {} : { backgroundColor: sc.background }),
@@ -372,11 +288,4 @@ export function StatusLine({
       )}
     </div>
   );
-}
-
-/** `text` cut to `max` cells with `ellipsis` as the last one(s). */
-function clip(text: string, max: number, ellipsis: string): string {
-  const cells = graphemes(text);
-  if (cells.length <= max) return text;
-  return `${cells.slice(0, Math.max(1, max - graphemes(ellipsis).length)).join("")}${ellipsis}`;
 }

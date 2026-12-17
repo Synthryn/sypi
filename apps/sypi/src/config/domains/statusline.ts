@@ -252,6 +252,8 @@ export function statuslineConfig(
           chips: preset.values.chips,
           density: preset.values.density,
           separatorStyle: preset.style ?? "custom",
+          gitDetail: preset.gitDetail ?? style.gitDetail,
+          workspaceStyle: preset.workspaceStyle ?? style.workspaceStyle,
           segmentIcons: { ...preset.icons, ...style.segmentIcons },
           segmentTones: { ...preset.tones, ...style.segmentTones },
         }),

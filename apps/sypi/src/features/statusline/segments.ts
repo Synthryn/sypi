@@ -72,6 +72,24 @@ export function shortenPath(path: string, max: number, ellipsis: string): string
   return result.length <= max ? result : `${ellipsis}${kept.slice(-(max - ellipsis.length))}`;
 }
 
+/** The workspace as `statusline.workspaceStyle` words it: the home-relative path cut to fit, the folder's name, or the path with leading folders cut to their first letter. */
+export function workspaceLabel(
+  workspace: string,
+  sc: Pick<SypiConfig["statusline"], "workspaceStyle" | "workspaceMax" | "ellipsis">,
+): string {
+  const path = workspaceParts(workspace).path;
+  if (sc.workspaceStyle === "name") return workspaceParts(workspace).name;
+  if (sc.workspaceStyle === "short") {
+    const parts = path.split("/");
+    return parts
+      .map((part, at) =>
+        at < parts.length - 1 && part.length > 1 && part !== "~" ? part.charAt(0) : part,
+      )
+      .join("/");
+  }
+  return shortenPath(path, sc.workspaceMax, sc.ellipsis);
+}
+
 let appVersion: string | undefined;
 
 export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
@@ -81,13 +99,7 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
       : { text: config.statusline.runtimeLabel, tone: "success" },
   profile: ({ app }) => app.runtime?.profile ?? null,
   workspace: ({ app, config }) =>
-    app.runtime === undefined
-      ? null
-      : shortenPath(
-          workspaceParts(app.runtime.workspace).path,
-          config.statusline.workspaceMax,
-          config.statusline.ellipsis,
-        ),
+    app.runtime === undefined ? null : workspaceLabel(app.runtime.workspace, config.statusline),
   model: modelSegment,
   effort: effortSegment,
   run: ({ run, config }) =>

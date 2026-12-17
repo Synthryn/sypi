@@ -21,7 +21,10 @@ describe("git.enabled", () => {
   it("stops the status line's branch reads, and starts them again when turned back on", async () => {
     let reads = 0;
     const sources: Sources = {
-      git: async () => (reads++, { branch: "feat/x", dirty: 0, ahead: 0, behind: 0 }),
+      git: async () => (
+        reads++,
+        { branch: "feat/x", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 }
+      ),
       battery: async () => null,
       versions: async () => ({}),
       load: () => ({ load1: 0, cpus: 1 }),

@@ -87,6 +87,9 @@ describe("git segment", () => {
     expect(parseGit("## main...origin/main [ahead 2, behind 1]\n M a.ts\n?? b.ts\n")).toEqual({
       branch: "main",
       dirty: 2,
+      staged: 0,
+      unstaged: 1,
+      untracked: 1,
       ahead: 2,
       behind: 1,
     });
@@ -96,7 +99,17 @@ describe("git segment", () => {
   });
 
   it("shows the branch, dirty count and divergence, and is hidden outside a repository", async () => {
-    const fake = machine({ git: { branch: "feat/x", dirty: 3, ahead: 1, behind: 2 } });
+    const fake = machine({
+      git: {
+        branch: "feat/x",
+        dirty: 3,
+        staged: 0,
+        unstaged: 3,
+        untracked: 0,
+        ahead: 1,
+        behind: 2,
+      },
+    });
     const t = await mount(fake, { statusline: { left: "git", right: "" } });
     await vi.waitFor(() => expect(t.view.frame()).toContain("feat/x \u00b13 \u21911 \u21932"));
     t.config.set(configWith({ statusline: { left: "runtime", right: "" } }));
@@ -109,7 +122,9 @@ describe("git segment", () => {
   });
 
   it("holds the segment's place while its first read is out, so the bar paints at once", async () => {
-    const fake = machine({ git: { branch: "slow", dirty: 0, ahead: 0, behind: 0 } });
+    const fake = machine({
+      git: { branch: "slow", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 },
+    });
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -130,7 +145,9 @@ describe("git segment", () => {
 
   it("reads again when a run ends or the workspace changes, never on a timer, and not while hidden", async () => {
     const timers = watchMinuteTimers();
-    const hidden = machine({ git: { branch: "main", dirty: 0, ahead: 0, behind: 0 } });
+    const hidden = machine({
+      git: { branch: "main", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 },
+    });
     const off = await mount(hidden, { statusline: { left: "runtime", right: "" } });
     off.emit(
       { sessionId: "a", seq: 1, type: "session.opened", title: "t" },
@@ -143,10 +160,20 @@ describe("git segment", () => {
     expect(timers.armed).toHaveLength(0);
     await off.view.unmount();
 
-    const fake = machine({ git: { branch: "main", dirty: 0, ahead: 0, behind: 0 } });
+    const fake = machine({
+      git: { branch: "main", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 },
+    });
     const t = await mount(fake, { statusline: { left: "git", right: "" } });
     await vi.waitFor(() => expect(fake.calls.git).toBe(1));
-    fake.state.git = { branch: "main", dirty: 2, ahead: 0, behind: 0 };
+    fake.state.git = {
+      branch: "main",
+      dirty: 2,
+      staged: 0,
+      unstaged: 2,
+      untracked: 0,
+      ahead: 0,
+      behind: 0,
+    };
     t.emit(
       { sessionId: "a", seq: 1, type: "session.opened", title: "t" },
       { sessionId: "a", seq: 2, type: "run.started", runId: "r1" },
