@@ -141,7 +141,7 @@ describe("context and host read alike in every interface", () => {
       mounted.app.set((state) => ({
         ...state,
         runtime: { profile: "Default", workspace: `${homedir()}/work/app` },
-        context: { percent: 18, certainty: "provider" },
+        context: { percent: 18, certainty: "known" },
       }));
       const row = () =>
         mounted?.view
