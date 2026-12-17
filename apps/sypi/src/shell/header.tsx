@@ -157,7 +157,7 @@ export function Header({
               }
             }}
             className={({ isHovered }) =>
-              `flex flex-row items-center min-w-[5ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${
+              `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }
