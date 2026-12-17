@@ -82,7 +82,6 @@ export function OnboardingView({
   }, [step, body]);
 
   const action = id === "provider" ? text["providerAction"] : undefined;
-
   const move = (delta: number): void => {
     if (id === "theme") page.moveTheme(delta);
     else if (id === "starter") page.moveStarter(delta);
@@ -171,7 +170,7 @@ export function OnboardingView({
   const listRows =
     screenRows -
     CHROME_ROWS -
-    (tight ? 0 : 2) -
+    (tight ? 0 : 4) -
     wrapRows(text[`${id}Body`] ?? "", contentColumns - 4).length;
   const importing = id === "import";
   /** The steps whose list scrolls on its own under a fixed head. */
@@ -256,7 +255,7 @@ export function OnboardingView({
               <Reveal.Provider value={(target) => revealIn(body.current, target)}>
                 <div
                   {...track}
-                  className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${zen ? "" : `${px(phone ? 1 : 2)} ${py(tight ? 0 : 1)} ${space}`}`}
+                  className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${zen ? "" : `${px(phone ? 1 : 2)} ${tight ? "py-0" : "pt-2 pb-1"} ${space}`}`}
                   style={zen ? { paddingTop: "1rem" } : undefined}
                 >
                   <div
@@ -285,7 +284,8 @@ export function OnboardingView({
                         ) : (
                           <StepHead
                             id={id}
-                            badge={importing && flow.picked.length > 0 ? flow.picked.length : 0}
+                            airy={!tight}
+                            badge={importing ? flow.picked.length : 0}
                           />
                         )}
                         {action !== undefined && (

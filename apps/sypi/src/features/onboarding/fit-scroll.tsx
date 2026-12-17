@@ -2,8 +2,8 @@ import type { ReactElement, ReactNode } from "react";
 import { MoreBelow, Reveal, useMoreBelow } from "../../ui/index.ts";
 import { revealIn } from "../extensions/reveal.ts";
 
-/** The space between two rows of a list: none, since a card's edge rows already part them. */
-export const ROW_GAP = "0";
+/** The space between two rows of a list: one row, matching the mock. */
+export const ROW_GAP = "1rem";
 
 /** A list that takes the rest of the step's height and scrolls on its own, so what sits above and below it stays put. */
 export function FitScroll({ children }: { readonly children: ReactNode }): ReactElement {

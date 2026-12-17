@@ -48,7 +48,7 @@ export function StepRail({
     <nav
       aria-label="Setup steps"
       data-testid="onboarding-step-rail"
-      className={`flex flex-col shrink-0 w-[27ch] ${rule.frame} bg-surface overflow-y-auto ${px(1)} ${py(1)} ${gapY(0)}`}
+      className={`flex flex-col shrink-0 w-[27ch] ${rule.frame} bg-surface overflow-y-auto pl-2 pr-1 ${py(1)} ${gapY(0)}`}
     >
       {steps.map((stepId, index) => {
         const isCurrent = index === current;

@@ -4,7 +4,7 @@ import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Icon } from "../../ui/icon.tsx";
+import { useBarRule } from "../../ui/bar-rule.tsx";
 import { Rounded } from "../../ui/rounded.tsx";
 import { matchesChord } from "../composer/model.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
@@ -31,6 +31,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
   const state = useStore(finder.state, (value) => value);
   const field = useRef<DirectHandle>(null);
   const narrow = useNarrow();
+  const rule = useBarRule("bottom");
   useEffect(() => field.current?.focus(), [state.focus, state.open]);
   if (!state.open) return null;
   const words = config.find;
@@ -45,10 +46,10 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
   };
   const input = (
     <FieldFrame
-      fill="bg-raised"
+      fill="bg-canvas"
+      bordered
       className="flex flex-row items-center flex-1 min-w-0 gap-1 h-field-height"
     >
-      <Icon name="search" className="text-subtle" />
       <Input
         ref={field}
         data-testid="find-input"
@@ -152,10 +153,13 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
     );
   }
   return (
-    <div className={`flex flex-row items-center gap-2 px-2 shrink-0 ${body}`}>
+    <div
+      className={`flex flex-row items-center gap-2 px-2 shrink-0 bg-surface ${rule.frame} ${body}`}
+    >
       {input}
       {options}
       {closer}
+      {rule.rule}
     </div>
   );
 }

@@ -1,21 +1,24 @@
 import type { ReactElement } from "react";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Chip, gap } from "../../ui/index.ts";
+import { Chip, gap, gapY } from "../../ui/index.ts";
 import { WelcomeArt } from "./intro.tsx";
 
 /** A step's title with its picked-count chip (import), then its text. */
 export function StepHead({
   id,
   badge,
+  airy,
 }: {
   readonly id: string;
   readonly badge: number;
+  /** A blank row between title and text, the mock's two-row title. */
+  readonly airy: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
   return (
-    <div className="flex flex-col items-start">
+    <div className={`flex flex-col items-start ${airy ? gapY(1) : ""}`}>
       <div className={`flex flex-row items-center ${gap(1)}`}>
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {text[`${id}Title`] ?? id}
