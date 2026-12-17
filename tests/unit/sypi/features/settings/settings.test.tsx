@@ -178,7 +178,7 @@ describe("settings page", () => {
     await m.open("palette.maxResults");
     const frame = m.frame();
     expect(frame).toMatch(/set in project settings\.toml:2/u);
-    expect(frame).toContain("default 50");
+    expect(frame).toContain("default 15");
   });
 
   it("says a project file's program setting is ignored and keeps the default", async () => {
@@ -204,7 +204,7 @@ describe("settings page", () => {
     expect(m.read("global")).toMatch(/\[palette\]/u);
     expect(m.read("global")).toMatch(/sessions = false/u);
     expect(m.config.get().palette.sessions).toBe(false);
-    expect(m.config.get().palette.maxResults).toBe(51);
+    expect(m.config.get().palette.maxResults).toBe(16);
   });
 
   it("cycles an enum and edits text, refusing an invalid integer", async () => {
@@ -291,11 +291,11 @@ describe("settings page", () => {
     await m.open("palette.maxResults");
     await m.keys("{ArrowRight}");
     await m.keys(CTRL_S);
-    expect(m.config.get().palette.maxResults).toBe(51);
+    expect(m.config.get().palette.maxResults).toBe(16);
     await m.keys(CTRL_R);
     expect(m.frame()).toContain("unsaved");
     await m.keys(CTRL_S);
-    expect(m.config.get().palette.maxResults).toBe(50);
+    expect(m.config.get().palette.maxResults).toBe(15);
     expect(m.read("global")).not.toMatch(/maxResults/u);
   });
 

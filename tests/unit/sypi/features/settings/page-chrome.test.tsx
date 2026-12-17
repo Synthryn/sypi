@@ -50,7 +50,7 @@ describe("settings toolbar and search", () => {
 
     expect(m.view.queryByRole("button", { name: save })).toBeNull();
     expect(m.read("global")).toContain("sessions = false");
-    expect(m.read("global")).toContain("maxResults = 51");
+    expect(m.read("global")).toContain("maxResults = 16");
   });
 
   it("counts search hits per tab and offers Clear search when nothing matches", async () => {
