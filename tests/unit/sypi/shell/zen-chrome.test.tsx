@@ -56,7 +56,7 @@ describe.each([
     await m.settle();
     const lines = m.view.frame().split("\n");
     const at = (text: string) => lines.findIndex((line) => line.includes(text));
-    const prompt = lines.findIndex((line) => /^\s*\u2590?\s*\u203a/u.test(line));
+    const prompt = lines.findIndex((line) => /^\s*\u2590?\s*\u276f/u.test(line));
     expect(prompt).toBeGreaterThan(0);
     expect(at("Reproduce the crash")).toBeGreaterThan(-1);
     expect(at("Reading the config")).toBeGreaterThan(at("Reproduce the crash"));
@@ -86,6 +86,6 @@ describe("full is unchanged", () => {
     await m.settle();
     const frame = m.view.frame();
     expect(frame).toContain("Send");
-    expect(frame).not.toContain("\u203a");
+    expect(frame).not.toContain("\u276f");
   });
 });

@@ -51,7 +51,7 @@ describe("onboarding welcome", () => {
   it("nothing moves while the art plays: the title and words sit on the rows the finished welcome uses", async () => {
     const moving = (await playing()).frame();
     const still = (await mountOnboarding(freshRoot())).frame();
-    for (const text of ["Welcome to SyPi", "Set up SyPi"]) {
+    for (const text of ["Set up SyPi"]) {
       expect(rowOf(still, text)).toBeGreaterThan(0);
       expect(rowOf(moving, text)).toBe(rowOf(still, text));
     }
@@ -331,7 +331,7 @@ describe("onboarding import: a tree of what other tools left", () => {
   it("with nothing picked Enter goes on, and the profile name an import makes is a setting", async () => {
     const m = await mount(50, '[onboarding]\nimportName = "From elsewhere"\n');
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Sign in to providers");
+    expect(m.frame()).toContain("Sign in to a provider");
     await m.keys("{ArrowLeft}");
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");
@@ -345,7 +345,7 @@ describe("onboarding import: a tree of what other tools left", () => {
     const colour = await mount(40, "", 1, 120);
     await colour.view.user.press(colour.view.getByText(/CLAUDE\.md/u));
     expect(previewFooter(colour)).toContain(
-      "\u2191\u2193\u2190\u2192 browse  Space pick  Esc skip all",
+      "\u2191\u2193\u2190\u2192 browse  \u00b7  Space pick  \u00b7  Esc skip all",
     );
     await colour.view.unmount();
     // NO_COLOR frames each button in brackets, so the row has less room: a whole hint drops, none is cut.

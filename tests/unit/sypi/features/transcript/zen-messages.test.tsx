@@ -48,52 +48,31 @@ const indent = (frame: readonly string[], text: string) =>
   (frame[at(frame, text)] ?? "").search(/\S/u);
 // A 12-hour clock writes 9:05 AM with a one-digit hour.
 const CLOCK = /\b\d{1,2}:\d\d\b/u;
-const noClock = (frame: readonly string[]) => frame.join("\n").replace(/\d\d:\d\d/gu, "hh:mm");
 const widest = (frame: readonly string[]) =>
   Math.max(...frame.filter((r) => r.includes("word")).map((r) => r.trim().length));
 
 describe("zen messages follow the message-look settings", () => {
-  it("keeps the out-of-box look when only the full view's settings are changed", async () => {
+  it("draws the shared out-of-box look: your block at the right, the reply at the gutter", async () => {
     const base = await rows("zen");
-    expect(indent(base, "hello there")).toBeLessThan(3);
-    expect(indent(base, "plain answer")).toBe(2);
+    expect(indent(base, "hello there")).toBeGreaterThan(40);
+    expect(indent(base, "plain answer")).toBe(4);
     expect(base.join("\n")).not.toMatch(CLOCK);
     expect(base.join("\n")).not.toContain("SyPi");
     expect(base.join("\n")).not.toContain("\u25c7");
-    // Shared look settings whose Full default would change Zen stay out of it until it opts in.
-    const shared = await rows("zen", {
-      chat: { userAlign: "right", timestampWhen: "always" },
-      transcript: { bubbleWidth: "1/2", gutter: 3, roleLabels: true },
-    });
-    expect(shared).toEqual(base);
   });
 
-  it("puts the user block at the right edge, shrunk to its words", async () => {
-    const left = await rows("zen", { transcript: { zenUserAlign: "left" } });
-    const right = await rows("zen", { transcript: { zenUserAlign: "right" } });
+  it("follows chat.userAlign, with auto meaning right here", async () => {
+    const left = await rows("zen", { chat: { userAlign: "left" } });
+    expect(indent(left, "hello there")).toBeLessThan(8);
+    const right = await rows("zen", { chat: { userAlign: "right" } });
     expect(indent(right, "hello there")).toBeGreaterThan(40);
-    expect(indent(left, "hello there")).toBeLessThan(3);
-    expect(indent(right, "plain answer")).toBe(2);
   });
 
-  it("follows chat.userAlign when asked to inherit", async () => {
-    const inherit = { zenUserAlign: "inherit" };
-    const right = await rows("zen", { transcript: inherit, chat: { userAlign: "right" } });
-    const left = await rows("zen", { transcript: inherit, chat: { userAlign: "left" } });
-    expect(indent(right, "hello there")).toBeGreaterThan(40);
-    expect(indent(left, "hello there")).toBeLessThan(3);
-  });
-
-  it("caps a right-hand block at the bubble width when inheriting it", async () => {
+  it("caps a right-hand block at the bubble width", async () => {
     const long = "word ".repeat(30).trim();
-    const right = { zenUserAlign: "right" };
-    const full = await rows("zen", { transcript: right }, long);
-    const half = await rows(
-      "zen",
-      { transcript: { ...right, zenBubbleWidth: "inherit", bubbleWidth: "1/2" } },
-      long,
-    );
-    expect(widest(full)).toBeGreaterThan(40);
+    const full = await rows("zen", { transcript: { bubbleWidth: "full" } }, long);
+    const half = await rows("zen", { transcript: { bubbleWidth: "1/2" } }, long);
+    expect(widest(full)).toBeGreaterThan(widest(half));
     expect(widest(half)).toBeLessThanOrEqual(30);
   });
 
@@ -139,26 +118,10 @@ describe("zen messages follow the message-look settings", () => {
     expect(dated.join("\n")).toMatch(/[A-Z][a-z]{2} \d+ \d{1,2}:\d\d\b/u);
   });
 
-  it("keeps the edges clear by the shared gutter when asked to inherit it", async () => {
-    const some = await rows("zen", { transcript: { zenGutter: "inherit", gutter: 3 } });
+  it("keeps the edges clear by the shared gutter", async () => {
+    const some = await rows("zen", { transcript: { gutter: "3" } });
     expect(indent(some, "plain answer")).toBe(5);
-    const none = await rows("zen", { transcript: { zenGutter: "inherit", gutter: 0 } });
+    const none = await rows("zen", { transcript: { gutter: "0" } });
     expect(indent(none, "plain answer")).toBe(2);
-  });
-
-  it("leaves the full interface unchanged by the zen-only settings", async () => {
-    const base = noClock(await rows("full"));
-    const set = noClock(
-      await rows("full", {
-        transcript: {
-          zenUserAlign: "left",
-          zenBubbleWidth: "inherit",
-          zenRoleLine: "inherit",
-          zenTimestamps: "inherit",
-          zenGutter: "inherit",
-        },
-      }),
-    );
-    expect(set).toBe(base);
   });
 });

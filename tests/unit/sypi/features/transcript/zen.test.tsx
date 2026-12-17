@@ -87,7 +87,7 @@ describe("zen transcript", () => {
     const frame = m.view.frame();
     expect(frame).toContain("plain answer");
     expect(frame).not.toContain("\u25c7");
-    expect((rowsOf(frame)[rowIndex(frame, "plain answer")] ?? "").search(/\S/u)).toBe(2);
+    expect((rowsOf(frame)[rowIndex(frame, "plain answer")] ?? "").search(/\S/u)).toBe(4);
   });
 
   it("keeps a tool call to one line and opens its body with the expand press", async () => {

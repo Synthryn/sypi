@@ -116,8 +116,8 @@ describe("jobs tray", () => {
     for (const text of ["pnpm run build", "1m05s", "Cancel", "compiling c"]) {
       expect(t.frame()).toContain(text);
     }
-    // The preview is the newest line, not the whole tail.
-    expect(t.frame()).not.toContain("compiling b");
+    // The preview is the newest two lines (jobs.tailLines), not the whole tail.
+    expect(t.frame()).not.toContain("compiling a");
     expect(t.frame()).toMatch(/\u25c6\s+pnpm run build/u);
   });
 

@@ -40,10 +40,10 @@ describe("the composer card", () => {
     const custom = await mount({ ui: { hintText: "{send} sends" } }, { columns: 120 });
     const phone = await mount({}, { columns: 50 });
     try {
-      expect(hinted.view.frame()).toContain("shift+enter newline");
-      expect(hidden.view.frame()).not.toContain("newline");
+      expect(hinted.view.frame()).toContain("shift+enter for a new line");
+      expect(hidden.view.frame()).not.toContain("new line");
       expect(custom.view.frame()).toContain("enter sends");
-      expect(phone.view.frame()).not.toContain("newline");
+      expect(phone.view.frame()).not.toContain("new line");
     } finally {
       for (const t of [hinted, hidden, custom, phone]) await t.view.unmount();
     }

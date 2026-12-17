@@ -171,7 +171,7 @@ describe("command palette", () => {
     const m = await mount();
     await m.actions.run(PALETTE_OPEN);
     await m.settle();
-    await m.view.user.keyboard("Most results");
+    await m.view.user.keyboard("results the palette lists");
     await m.view.user.keyboard("{Enter}");
     await m.settle();
     expect(m.ran).toEqual(["settings:palette.maxResults"]);
@@ -182,7 +182,7 @@ describe("command palette", () => {
     await m.actions.run(PALETTE_OPEN);
     await m.settle();
     expect(m.view.frame()).toContain("Do something");
-    await m.view.user.keyboard("Most results");
+    await m.view.user.keyboard("results the palette lists");
     await m.settle();
     expect(m.view.frame()).not.toContain("Command palette / Most results");
     expect(m.view.frame()).not.toContain("Interface / Command palette");

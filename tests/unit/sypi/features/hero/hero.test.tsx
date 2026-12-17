@@ -111,7 +111,7 @@ const artRows = (frame: string): number =>
 
 describe("the landing in the shell", () => {
   it("draws the artwork above a composer pinned near the bottom", async () => {
-    const { shell } = await landing();
+    const { shell } = await landing({ hero: { belowShare: 5 } });
     // The artwork arrives through a lazy chunk and an async load: wait for it rather than for a quiet frame.
     await vi.waitFor(async () => {
       await shell.settle();
@@ -320,7 +320,7 @@ describe("the landing's settings", () => {
 
 describe("a small window", () => {
   it("fits the artwork to 80 x 24", async () => {
-    const { shell } = await landing({}, { columns: 80, rows: 24 });
+    const { shell } = await landing({ hero: { belowShare: 5 } }, { columns: 80, rows: 24 });
     const frame = shell.view.frame();
     expect(art(frame)).toBeGreaterThan(30);
     expect(Math.max(...frame.split("\n").map((line) => line.length))).toBeLessThanOrEqual(80);

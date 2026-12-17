@@ -81,7 +81,7 @@ describe("the chat bubble", () => {
     expect(before.left).toBeGreaterThan(0);
     // The user's bubble pads its words by two cells; the assistant text stands at the margin itself.
     expect(before.right).toBe(before.left + 2);
-    m.config.set(configWith({ transcript: { gutter: 0 } }));
+    m.config.set(configWith({ transcript: { gutter: "0" } }));
     await m.settle();
     expect(margins()).toEqual({ left: before.left - 2, right: before.right - 2 });
   });
@@ -123,7 +123,7 @@ describe("the chat bubble", () => {
       return 100 - row.trimEnd().length;
     };
     const wide = right();
-    m.config.set(configWith({ transcript: { columnWidth: 60 } }));
+    m.config.set(configWith({ transcript: { columnWidth: "60" } }));
     await m.settle();
     expect(right()).toBe(wide + 20);
   });

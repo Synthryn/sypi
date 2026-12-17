@@ -149,7 +149,7 @@ describe("context viewer", () => {
     expect(frame).toContain("Tool result");
     expect(frame).toContain("estimates");
     // 100 (instructions) + 10 + 30 + 5 + 100 + 10 = 255 over 6 blocks.
-    expect(frame).toContain("Blocks: 6, about 255 tokens");
+    expect(frame).toContain("6 blocks, about 255 tokens");
   });
 
   it("drops a turn only after the confirm, and the dropped blocks stay listed but stop counting", async () => {
@@ -167,7 +167,7 @@ describe("context viewer", () => {
     expect(frame).toContain("Dropped. It will not be sent again");
     expect(frame).toContain("text 1");
     expect(frame).toContain("dropped");
-    expect(frame).toContain("Blocks: 4, about 215 tokens");
+    expect(frame).toContain("4 blocks, about 215 tokens");
   });
 
   it("offers no drop for an unfinished turn and refuses while a run is active", async () => {

@@ -70,10 +70,10 @@ describe("the settings page on a narrow window", () => {
     expect(m.frame()).not.toMatch(/Themes and appearance \(/u);
   });
 
-  it("draws no footer under the list: no hint line and no Reset button", async () => {
+  it("draws the key hints under the list and no Reset button while the setting is at its default", async () => {
     const m = await mountSettings({}, [], { columns: 100, rows: 40 });
     await m.open();
-    expect(m.frame()).not.toContain("Left/Right adjust");
+    expect(m.frame()).toContain("Left/Right adjust");
     expect(m.view.queryByRole("button", { name: "Reset" })).toBeNull();
   });
 

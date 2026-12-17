@@ -43,7 +43,7 @@ describe("image tool results", () => {
 
     const cell = await open([tool], {}, false);
     expect(cell.view.screen.queryByText("image 1")).toBeNull();
-    expect(cell.view.frame()).toMatch(/\[image: image 1 29\.\d KiB\]/u);
+    expect(cell.view.frame()).toMatch(/image 1\s+\d+x\d+\s+29\.\d KiB/u);
     expect(cell.view.frame()).toContain("160x100");
     expect(cell.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
   });
@@ -56,7 +56,7 @@ describe("image tool results", () => {
 
     const asciiFallback = await open([tool], { appearance: { ascii: true } }, false);
     const frame = asciiFallback.view.frame();
-    expect(frame).toMatch(/\[image: image 1 29\.\d KiB\]/u);
+    expect(frame).toMatch(/image 1\s+\d+x\d+\s+29\.\d KiB/u);
     expect(frame).toContain("+---");
     expect(frame).toContain("|");
   });
@@ -144,7 +144,7 @@ describe("image tool results", () => {
         await read.settle();
         expect(read.view.frame()).toContain("logo.png");
       });
-      expect(read.view.frame()).toMatch(/\[image: logo\.png 29\.\d KiB\]/u);
+      expect(read.view.frame()).toMatch(/logo\.png\s+\d+x\d+\s+29\.\d KiB/u);
       expect(read.view.frame()).toContain("160x100");
       await unmountCards();
 
@@ -154,7 +154,7 @@ describe("image tool results", () => {
         {},
         false,
       );
-      expect(inline.view.frame()).toMatch(/\[image: image 1 29\.\d KiB\]/u);
+      expect(inline.view.frame()).toMatch(/image 1\s+\d+x\d+\s+29\.\d KiB/u);
       expect(inline.view.frame()).toContain("160x100");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -193,7 +193,7 @@ describe("fitBox", () => {
 describe("image cards start open", () => {
   it("opens a collapsed kind when it returned a picture, unless the setting says not to", async () => {
     const started = await mount([tool], {}, false);
-    expect(started.view.frame()).toMatch(/\[image: image 1 29\.\d KiB\]/u);
+    expect(started.view.frame()).toMatch(/image 1\s+\d+x\d+\s+29\.\d KiB/u);
     await unmountCards();
     const shut = await mount([tool], { images: { startOpen: false } }, false);
     expect(shut.view.frame()).not.toMatch(/160x100/u);

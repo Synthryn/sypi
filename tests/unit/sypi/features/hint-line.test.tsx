@@ -17,7 +17,7 @@ const draw = async (
 
 describe("HintLine", () => {
   it("is one footnote line of the keys joined by the separator setting", async () => {
-    expect(await draw({})).toContain("Enter open  Tab view  Esc close");
+    expect(await draw({})).toContain("Enter open  \u00b7  Tab view  \u00b7  Esc close");
     expect(await draw({ ui: { hintSeparator: " / " } })).toContain(
       "Enter open / Tab view / Esc close",
     );

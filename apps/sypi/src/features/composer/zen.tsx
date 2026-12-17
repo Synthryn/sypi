@@ -18,11 +18,7 @@ function fitHint(hint: string, room: number): string {
 }
 
 /**
-<<<<<<< HEAD:apps/sypi/src/features/composer/zen.tsx
- * The Zen composer: no buttons, a filled prompt that starts with a `›` glyph and grows with
-=======
  * The Zen composer: no buttons, a filled prompt that starts with a `❯` glyph (`composer.marker`) and grows with
->>>>>>> b3c13c5ed (feat(settings): sync setting keys and defaults with the mockup):apps/sypi/src/features/composer/minimal.tsx
  * the text, and the key hint on a quiet line under it.
  */
 const label = (text: string): string => ` ${text} `;

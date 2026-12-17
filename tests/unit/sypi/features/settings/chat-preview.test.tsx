@@ -24,6 +24,7 @@ describe("the live preview in Settings", () => {
     const right = columnOf(m.frame(), "Rename the helper.");
     expect(right).toBeGreaterThan(60);
     await m.keys("{Enter}");
+    await m.keys("{Enter}");
     expect(columnOf(m.frame(), "Rename the helper.")).toBeLessThan(right - 30);
     expect(m.read("global")).toBe("");
   });

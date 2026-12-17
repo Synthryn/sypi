@@ -15,7 +15,7 @@ async function atProvider(globalToml = "", columns = 120): Promise<Mounted> {
     rows: 60,
   });
   await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-  expect(m.frame()).toContain("Sign in to providers");
+  expect(m.frame()).toContain("Sign in to a provider");
   return m;
 }
 

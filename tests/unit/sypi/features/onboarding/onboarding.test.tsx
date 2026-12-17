@@ -14,11 +14,11 @@ describe("onboarding", () => {
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Bring your settings");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Sign in to providers");
+    expect(m.frame()).toContain("Sign in to a provider");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Permissions");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Quick start");
+    expect(m.frame()).toContain("Quick-start bundles");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Choose a theme");
     await m.keys("{ArrowDown}");
@@ -33,7 +33,7 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Ctrl+S");
     expect(m.frame()).not.toContain("Ctrl+,");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("You are all set");
+    expect(m.frame()).toContain("You are set");
     expect(m.written()).not.toContain("done = true");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("TRANSCRIPT");
@@ -130,7 +130,7 @@ describe("onboarding", () => {
       rows: 60,
     });
     await phone.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-    expect(phone.frame()).toContain("Sign in to providers");
+    expect(phone.frame()).toContain("Sign in to a provider");
     expect(phone.frame()).not.toContain("(a)");
     expect(phone.frame()).not.toContain("Esc");
   });
@@ -141,7 +141,7 @@ describe("onboarding", () => {
       rows: 60,
     });
     await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-    expect(m.frame()).toContain("Sign in to providers");
+    expect(m.frame()).toContain("Sign in to a provider");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Search providers");
     expect(m.frame()).not.toContain("Not available yet");
@@ -169,7 +169,7 @@ describe("onboarding", () => {
     await m.keys("sk-1");
     await m.keys("{Enter}");
     await m.keys("{Escape}");
-    expect(m.frame()).toContain("Sign in to providers");
+    expect(m.frame()).toContain("Sign in to a provider");
     expect(m.frame()).toContain("Signed in to Beta.");
   });
 

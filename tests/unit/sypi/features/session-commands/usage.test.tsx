@@ -31,7 +31,7 @@ describe("context usage", () => {
     try {
       t.control.report(ready("req-1", 0.3, "estimated"));
       await t.settle();
-      expect(segment(t)).toBe("ctx 30%");
+      expect(segment(t)).toBe("ctx ~30%");
       t.config.set(testConfig({ session: { contextEstimatedLabel: "about {percent}%" } }));
       expect(segment(t)).toBe("about 30%");
     } finally {

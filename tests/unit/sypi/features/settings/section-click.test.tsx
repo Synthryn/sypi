@@ -65,7 +65,7 @@ describe("a click on text in a tab's managed section", () => {
 });
 
 const mountHint = async () => {
-  const m = await mountSettings({}, [], { columns: 150, rows: 44 });
+  const m = await mountSettings({}, [], { columns: 150, rows: 70 });
   await m.open("labels.composerPlaceholder");
   return m;
 };
