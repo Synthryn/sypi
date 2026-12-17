@@ -284,7 +284,7 @@ export function Header({
               data-testid="header-commands"
               onPress={() => void actions.run("palette.open")}
               className={({ defaultClassName, isHovered }) =>
-                `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${cells ? "" : "ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${cells ? "" : "ring-1 ring-inset ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
                   isHovered ? "bg-selected" : "bg-mist"
                 }`
               }

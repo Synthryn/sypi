@@ -201,7 +201,7 @@ export function SessionSidebar({
       aria-label="Sessions"
       className="flex flex-col flex-1 min-h-0 w-full bg-surface text-ink"
     >
-      <div className="flex flex-col shrink-0 pl-col-1">
+      <div className="flex flex-col shrink-0 pl-col-1 pt-row-1">
         <Pressable
           variant="quiet"
           size="sm"
@@ -209,7 +209,7 @@ export function SessionSidebar({
           data-testid="sidebar-new-session"
           onPress={handleNewSession}
           className={({ defaultClassName, isHovered }) =>
-            `${defaultClassName ?? ""} flex flex-row items-start justify-center w-full rounded-button min-h-[2rem] ${cells ? "" : "ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+            `${defaultClassName ?? ""} flex flex-row items-start justify-center w-full rounded-button min-h-[2rem] ${cells ? "" : "ring-1 ring-inset ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
               isHovered ? "bg-selected" : cells ? "bg-mist" : ""
             }`
           }
@@ -222,7 +222,7 @@ export function SessionSidebar({
         </Pressable>
       </div>
 
-      <ListHeading>Sessions</ListHeading>
+      <ListHeading flush>Sessions</ListHeading>
 
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
         {/* The mockup centres a label in a highlight two rows tall; the grid has no half rows, so each
