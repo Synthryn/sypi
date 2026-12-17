@@ -35,7 +35,14 @@ export function StatusLinePreview({ ctx }: { readonly ctx: PanelContext }): Reac
  * Compact live preview for Appearance/Theme tabs: staged theme swatches & display name, active
  * density/accessibility chips, and a live miniature status bar reflecting staged choices.
  */
-export function ThemeStatusPreview({ ctx }: { readonly ctx: PanelContext }): ReactElement {
+export function ThemeStatusPreview({
+  ctx,
+  status,
+}: {
+  readonly ctx: PanelContext;
+  /** The interface's own status line, drawn under the chips. */
+  readonly status: ReactElement;
+}): ReactElement {
   const { config, theme } = useEnvironment();
   const rawTheme = ctx.page.get(THEME);
   const stagedThemeId = typeof rawTheme === "string" ? rawTheme : theme.id;
@@ -55,7 +62,7 @@ export function ThemeStatusPreview({ ctx }: { readonly ctx: PanelContext }): Rea
         {highContrast ? <Badge tone="info">High contrast</Badge> : null}
         {ascii ? <Badge tone="muted">ASCII</Badge> : null}
       </div>
-      <StatusLinePreview ctx={ctx} />
+      {status}
     </div>
   );
 }

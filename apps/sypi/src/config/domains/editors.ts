@@ -24,6 +24,11 @@ const TEXTS = {
     "Layout preview line",
     "Over the layout preview; {columns} and {rows} are the terminal's size.",
   ],
+  layoutFullOnly: [
+    "This panel layout is previewed in Full. Switch the interface to Full to see it.",
+    "Layout preview in other interfaces",
+    "Shown instead of the layout preview when the interface is not Full.",
+  ],
   layoutHeader: ["Header", "Header region", "The header in the layout preview."],
   layoutHeaderCompact: [
     "Header, one tight row",
