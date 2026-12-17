@@ -145,11 +145,7 @@ export function ZenLibraryView({
     at,
     fit,
   );
-  const total = state.sessions.filter(
-    (session) =>
-      library.inScope(session, state) &&
-      (state.view === "all" || session.archived === (state.view === "archived")),
-  ).length;
+  const total = state.sessions.filter((session) => library.inScope(session, state)).length;
   const summary = fill(ui.summary, {
     shown: list.length,
     total,
@@ -235,6 +231,7 @@ export function ZenLibraryView({
                 session.pinned ? ui.pinned : "",
                 session.archived ? ui.archived : "",
                 session.profileDeleted ? ui.profileDeletedMark : "",
+                session.recovery ?? "",
               ].filter((mark) => mark !== "");
               return (
                 <div

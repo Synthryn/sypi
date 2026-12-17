@@ -22,7 +22,6 @@ export const LibraryRow = memo(function LibraryRow({
   refocus,
   roomy,
   current,
-  messages: loaded,
 }: {
   readonly library: Library;
   readonly session: LibrarySession;
@@ -41,11 +40,9 @@ export const LibraryRow = memo(function LibraryRow({
   readonly roomy: boolean;
   /** The session is the one open now. */
   readonly current: boolean;
-  /** How many messages the session holds, when the client has loaded it. */
-  readonly messages: number | undefined;
 }): ReactElement {
   const { config } = useEnvironment();
-  const messages = loaded ?? session.messages;
+  const messages = session.messages;
   const ui = config.library;
   const ascii = config.appearance.ascii;
   const badges = [

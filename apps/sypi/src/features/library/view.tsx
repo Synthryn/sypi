@@ -55,7 +55,6 @@ export function LibraryView({
   const metrics = useMetrics();
   const state = useStore(library.state, (s) => s);
   const activeId = useStore(client, (s) => s.activeSessionId);
-  const loaded = useStore(client, (s) => s.entities.sessions);
   const list = library.visible(state);
   const renaming = state.renaming !== undefined;
   const saved = state.saved;
@@ -188,12 +187,8 @@ export function LibraryView({
   );
   const shown = list.slice(first, end);
   const viewName = { active: ui.active, archived: ui.archivedView, all: ui.all }[state.view];
-  // What the view holds before the search narrows it: archived sessions are not in "active".
-  const total = state.sessions.filter(
-    (session) =>
-      library.inScope(session, state) &&
-      (state.view === "all" || session.archived === (state.view === "archived")),
-  ).length;
+  // Every session in scope, archived ones too, as the mock counts them.
+  const total = state.sessions.filter((session) => library.inScope(session, state)).length;
   const summary = {
     shown: list.length,
     total,
@@ -316,7 +311,6 @@ export function LibraryView({
                     refocus={refocus}
                     roomy
                     current={session.id === activeId}
-                    messages={loaded[session.id]?.messageIds.length}
                   />
                 ))}
               </Card>

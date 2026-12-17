@@ -52,13 +52,13 @@ describe("library bulk selection", () => {
     const marked = m.rows().filter((row) => row.includes("☑"));
     expect(marked).toHaveLength(1);
     expect(marked[0]).toContain("Session 004");
-    expect(m.frame()).toContain("1 of 1");
+    expect(m.frame()).toContain("1 of 5");
     // Retrying changes only what is left: the four archived sessions are not touched again.
     library.refuse.clear();
     library.updates.length = 0;
     await m.keys(CTRL("d"));
     expect(library.updates.map((update) => update.id)).toEqual(["s004"]);
-    expect(m.frame()).toContain("0 of 0");
+    expect(m.frame()).toContain("0 of 5");
     expect(m.frame()).not.toContain("marked");
   });
 
