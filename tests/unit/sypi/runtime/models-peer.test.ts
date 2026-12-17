@@ -223,6 +223,41 @@ describe("listing models", () => {
   });
 });
 
+describe("listing models that time out", () => {
+  it("still lists the account's bound model, beside the failure", async () => {
+    const peer: ModelsPeer = {
+      providerAuth: (request: ProviderAuthRequest) =>
+        request.action === "models"
+          ? Promise.reject(new Error("Request timed out"))
+          : Promise.resolve({
+              providers: [],
+              accounts: [
+                {
+                  id: "cred-1",
+                  provider: "lm-studio",
+                  accountId: "default",
+                  model: "loaded-model",
+                  billing: "API billing" as const,
+                },
+              ],
+            }),
+      listProviderBindings: () => Promise.resolve([]),
+      loadDraft: () => Promise.resolve({ sections: { authReferences: { values: {} } } }),
+      selectProviderBinding: () => Promise.resolve({}),
+      saveDraft: () => Promise.resolve({ status: "saved" }),
+      selectedSession: () => undefined,
+      selectSessionModel: () => Promise.resolve({}),
+      saveSessionModelDefault: () => Promise.resolve({}),
+    };
+    const listing = await peerModels(peer, () => "profile-1").models();
+    if (!listing.ok) throw new Error(listing.reason);
+    expect(listing.models.map((model) => model.model)).toEqual(["loaded-model"]);
+    expect(listing.failures).toEqual([
+      expect.objectContaining({ credentialId: "cred-1", reason: "Request timed out" }),
+    ]);
+  });
+});
+
 function sessionPeer(own?: { credentialReference: string; modelReference: string }) {
   const calls: string[] = [];
   const peer: ModelsPeer = {

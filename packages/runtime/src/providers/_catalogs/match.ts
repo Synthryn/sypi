@@ -10,6 +10,9 @@ const normalizers: readonly ((id: string) => string)[] = [
       .replaceAll(".", "-"),
 ];
 
+/** The id as `findModel` last folds it: no `models/`, no date suffix, dots as dashes. */
+export const foldId = (id: string): string => normalizers[2]?.(id) ?? id;
+
 const indexes = new WeakMap<CatalogBucket, Map<string, string[]>[]>();
 function indexOf(bucket: CatalogBucket): Map<string, string[]>[] {
   let built = indexes.get(bucket);

@@ -68,6 +68,10 @@ export type ModelListing =
       /** Accounts that may use fewer models than their provider serves: why, and the model ids left out. */
       readonly narrowed?: readonly {
         readonly provider: string;
+        /** The account the limit belongs to. */
+        readonly credentialId: string;
+        /** How many models the account itself lists, not counting the model it is bound to. */
+        readonly listed: number;
         readonly notice: string;
         readonly models: readonly string[];
       }[];

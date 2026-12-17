@@ -11,7 +11,8 @@ import {
   type ModelCatalogs,
   type ModelSource,
 } from "../providers/_catalogs/index.ts";
-import { dialectReasoning, type ModelReasoning } from "../../../protocol/src/model-controls.ts";
+import type { ModelReasoning } from "../../../protocol/src/model-controls.ts";
+import { catalogued, listHostModels } from "./provider-model-catalogue.ts";
 import { ProviderProbeError, probeJson } from "../providers/_shared/probe.ts";
 import { ProxyConnectError, unreachedReason } from "../network-proxy.ts";
 import { anthropicUsageRequest, parseAnthropicUsage } from "../providers/anthropic/usage.ts";
@@ -33,7 +34,6 @@ import type {
 import type { ProviderCatalogueEntry } from "../../../protocol/src/provider-auth-contract.ts";
 import { HAND_WRITTEN_ENTRIES } from "./hand-written-providers.ts";
 import { listCatalogue, modelTarget } from "./provider-catalogue.ts";
-import { listChatProviderModels } from "../providers/_shared/chat-provider.ts";
 import { checkProviderKey, isKeyless } from "./provider-key-check.ts";
 import {
   applyNativeRoute,
@@ -487,6 +487,7 @@ export class ProviderAccounts {
   /** Largest context window each listed model reported, by model id. */
   private readonly windows = new Map<string, number>();
   private readonly imageModels = new Set<string>();
+  private readonly live = new Set<string>();
   /** What each listed model offers once merged and cut to its dialect, by provider and model id. */
   private readonly reasoning = new Map<string, ModelReasoning | null>();
   /** Where model lists beyond the provider's own come from; none by default. */
@@ -517,47 +518,52 @@ export class ProviderAccounts {
   readsImages(model: string): boolean {
     return this.imageModels.has(model);
   }
+  /** Whether the account's last listing came from the provider itself, not a declared fallback. */
+  listedByProvider(id: string): boolean {
+    return this.live.has(id);
+  }
   /** Models this account can select, with capabilities; `source` says whether the provider listed them. */
   async models(id: string, signal?: AbortSignal): Promise<ProviderModelInfo[]> {
     if (this.isDisabled(id)) return [];
     const { provider } = this.auth.store.get(id).binding;
     const target = modelTarget(provider);
-    const listed = await this.discoverModels(id, signal);
+    let listed: ProviderModelInfo[] | undefined;
+    try {
+      listed = await this.discoverModels(id, signal);
+    } catch (error) {
+      // A slow host still runs its bound model: what the catalogs know of it stays cached.
+      if (target !== undefined && error instanceof ProviderProbeError && error.kind === "timeout")
+        this.remember(provider, await catalogued(this, provider, target, undefined, signal));
+      throw error;
+    }
     const models =
       target === undefined
         ? (listed ?? [])
-        : (
-            await this.catalogs.resolve({
-              providerId: provider,
-              keys: target.catalogs,
-              listed,
-              defaultModel: target.defaultModel,
-              sources: this.modelSources,
-              offline: this.offline,
-              ...(signal === undefined ? {} : { signal }),
-            })
-          ).map((model) => ({
-            ...model,
-            reasoning: dialectReasoning(target.family, model.reasoning),
-          }));
+        : await catalogued(this, provider, target, listed, signal);
+    this.remember(provider, models);
+    return models;
+  }
+  private remember(provider: string, models: readonly ProviderModelInfo[]): void {
     for (const { id: model, contextWindow, vision, reasoning } of models) {
       this.reasoning.set(`${provider}\0${model}`, reasoning);
       if (contextWindow !== null) this.windows.set(model, contextWindow);
       if (vision === true) this.imageModels.add(model);
     }
-    return models;
   }
   private async discoverModels(
     id: string,
     signal?: AbortSignal,
   ): Promise<ProviderModelInfo[] | undefined> {
     const { provider } = this.auth.store.get(id).binding;
+    this.live.delete(id);
     if (provider === "anthropic") {
       try {
-        return requireModels(
+        const models = requireModels(
           (await this.probe(id, signal, (_, token) => anthropicModelsRequest(token))).json,
           parseAnthropicModels,
         );
+        this.live.add(id);
+        return models;
       } catch (error) {
         const kind = error instanceof ProviderProbeError ? error.kind : undefined;
         if (kind === undefined || ["auth", "cancelled", "rate-limit", "payment"].includes(kind))
@@ -565,8 +571,8 @@ export class ProviderAccounts {
         return undefined;
       }
     }
-    if (provider === "openai-codex")
-      return requireModels(
+    if (provider === "openai-codex") {
+      const models = requireModels(
         (
           await this.probe(id, signal, (record, token) =>
             codexModelsRequest(token, record.binding.accountId),
@@ -574,6 +580,9 @@ export class ProviderAccounts {
         ).json,
         parseCodexModels,
       );
+      this.live.add(id);
+      return models;
+    }
     if (provider === "openrouter")
       return this.routerListings.models(
         id,
@@ -596,27 +605,10 @@ export class ProviderAccounts {
         }),
       );
     }
-    const descriptor = chatProvider(provider) ?? nativeProvider(provider);
-    if (descriptor !== undefined) {
-      const record = await this.auth.credential(id);
-      const host = hostTransport(provider);
-      // A host whose address carries account settings lists from that address.
-      const listing =
-        host?.modelsUrl === undefined
-          ? descriptor
-          : {
-              ...descriptor,
-              modelsUrl: host.modelsUrl(
-                captureRouteSettings(host, splitRouteOptions(record.binding.optionsJson).route),
-              ),
-            };
-      return listChatProviderModels(
-        listing,
-        isKeyless(record.binding) ? "" : (bearerToken(record.secret) ?? ""),
-        this.fetcher,
-        signal,
-        chatProvider(provider)?.headers?.(record.binding.accountId),
-      ).then((models) => models && [...models]);
+    const host = await listHostModels(this.auth, this.fetcher, id, provider, signal);
+    if (host !== undefined) {
+      if (host.live) this.live.add(id);
+      return host.models;
     }
     throw new Error("Model listing is not available for this provider");
   }

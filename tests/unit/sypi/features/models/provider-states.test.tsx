@@ -37,7 +37,15 @@ function scenario() {
       models: [...CLAUDE, LOCAL],
       current: undefined,
       failures: up ? [] : [failure],
-      narrowed: [{ provider: "Anthropic", notice: "", models: ["claude-a", "claude-b"] }],
+      narrowed: [
+        {
+          provider: "Anthropic",
+          credentialId: "credential-anthropic",
+          listed: 2,
+          notice: "Showing the 2 models your account lists",
+          models: ["claude-a", "claude-b"],
+        },
+      ],
     });
   });
   const source: ModelsSource = { ...base, models };

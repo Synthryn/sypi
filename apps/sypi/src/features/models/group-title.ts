@@ -13,17 +13,39 @@ export function groupTitle(
   config: ModelsConfig,
   provider: string,
 ): string {
-  const limit = listing.narrowed?.find((own) => own.provider === entry.providerLabel);
-  if (limit !== undefined) {
-    const listed = listing.models.filter((own) => own.providerLabel === entry.providerLabel).length;
-    return fill(config.groupLimited, {
-      provider,
-      listed: String(listed),
-      total: String(listed + limit.models.length),
-    });
-  }
+  const limit = listing.narrowed?.find((own) => own.credentialId === entry.credentialId);
+  if (limit !== undefined) return limited(limit, config, provider);
   return entry.local === true ? fill(config.groupLocal, { provider }) : provider;
 }
+
+const limited = (
+  limit: NonNullable<Extract<ModelListing, { ok: true }>["narrowed"]>[number],
+  config: ModelsConfig,
+  provider: string,
+): string =>
+  fill(config.groupLimited, {
+    provider,
+    listed: String(limit.listed),
+    total: String(limit.listed + limit.models.length),
+  });
+
+/** Why an account lists fewer models than its provider serves, whether or not models are grouped by provider. */
+export const limitSource = (
+  listing: Extract<ModelListing, { ok: true }>,
+  config: ModelsConfig,
+): PaletteSource => ({
+  id: "limited",
+  rowPrefix: "model-limited",
+  title: "",
+  items: (listing.narrowed ?? []).map((limit) => ({
+    id: limit.credentialId,
+    label: limit.provider,
+    group: limited(limit, config, limit.provider),
+    icon: "warning" as const,
+    description: limit.notice,
+    isDisabled: true,
+  })),
+});
 
 /** A provider whose models could not be listed: its reason, and Retry to ask for them again. */
 export const failureSource = (

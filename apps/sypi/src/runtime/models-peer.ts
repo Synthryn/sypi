@@ -5,7 +5,13 @@ import type {
   ProviderAuthResult,
 } from "../../../../packages/protocol/src/provider-auth-contract.ts";
 import type { ControlResult } from "./control.ts";
-import type { ModelEntry, ModelsSource, ProviderEntry, SignedInAccount } from "./models.ts";
+import type {
+  ModelEntry,
+  ModelListing,
+  ModelsSource,
+  ProviderEntry,
+  SignedInAccount,
+} from "./models.ts";
 import {
   SUBSCRIPTIONS,
   boundModel,
@@ -176,21 +182,20 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         );
         const models: ModelEntry[] = [];
         const failures: { provider: string; reason: string; credentialId: string }[] = [];
-        const narrowed: { provider: string; notice: string; models: string[] }[] = [];
+        const narrowed: NonNullable<Extract<ModelListing, { ok: true }>["narrowed"]>[number][] = [];
         results.forEach((result, at) => {
           const account = listed.accounts[at];
           if (account === undefined) return;
           const provider = providerLabel(catalogue, account.provider, account.billing);
+          const own = { provider, credentialId: account.id };
           if (result.status === "rejected")
-            return void failures.push({
-              provider,
-              reason: reasonOf(result.reason),
-              credentialId: account.id,
-            });
-          const { models: listedModels = [], narrowed: limit } = result.value;
+            failures.push({ ...own, reason: reasonOf(result.reason) });
+          const value = result.status === "fulfilled" ? result.value : undefined;
+          const listedModels = value?.models ?? [];
+          const limit = value?.narrowed;
           for (const model of listedModels) models.push(entryOf(account, model, catalogue));
-          if (limit !== undefined) narrowed.push({ provider, ...limit });
-          // A host lists what it serves by default; the model this account is bound to may not be there.
+          if (limit !== undefined) narrowed.push({ ...own, listed: listedModels.length, ...limit });
+          // A host lists what it serves by default, or nothing when it timed out; the bound model stays selectable.
           if (!listedModels.some((model) => model.id === account.model))
             models.push(entryOf(account, boundModel(account.model), catalogue));
         });
