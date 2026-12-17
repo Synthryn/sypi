@@ -459,13 +459,13 @@ case "$2" in
   build|watch) exec /bin/sleep 3600 ;;
   lint) while [ ! -e "${LINT_RELEASE}" ]; do /bin/sleep 0.2; done; exit 0 ;;
 esac
-/bin/sleep 2.1
+/bin/sleep 0.4
 printf '2 passed, 1 failed\\nrefresh rejects expired token\\n'
 exit 1
 `;
 
 /**
- * A stand-in `npm` for the mockup's cards: `npm test -- auth` fails after 2.2s, as the mockup's card
+ * A stand-in `npm` for the mockup's cards: `npm test -- auth` fails after 2.2s (mostly clock skew, so load cannot move it), as the mockup's card
  * reads, and `npm run lint|build|watch` are a lint that ends when the live events land and a build and a watcher that
  * run on. Commands name it bare, so the runtime finds it on the PATH this puts first, and commands
  * inherit that PATH.
@@ -577,6 +577,7 @@ function refactorTurns(): readonly Turn[] {
             },
           },
           cost: COST,
+          toolMs: 1_730,
         },
         { ...edit("src/auth/middleware.ts", REFRESH_BEFORE, REFRESH_AFTER), toolMs: 2_260 },
         final(
@@ -711,6 +712,9 @@ async function runRefactor(
         if (command && command.approvalId !== answered) {
           answered = command.approvalId;
           await answerCommand(peer, command);
+          // The shim returns quickly; the rest of the card's 2.2s is read off the clock, as the file tools' are.
+          skewClock(pendingToolMs);
+          pendingToolMs = 0;
         }
         if (!file) await new Promise((wake) => setTimeout(wake, 5));
       }
