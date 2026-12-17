@@ -197,6 +197,7 @@ describe("settings page", () => {
     expect(m.read("global")).toBe("");
     expect(m.config.get().palette.sessions).toBe(true);
     await m.keys("{ArrowUp}");
+    await m.keys("{ArrowUp}");
     await m.keys("{ArrowRight}");
     await m.keys(CTRL_S);
     expect(m.frame()).toContain("Saved");

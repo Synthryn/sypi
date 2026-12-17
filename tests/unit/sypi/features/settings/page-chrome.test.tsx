@@ -44,7 +44,7 @@ describe("settings toolbar and search", () => {
     expect(m.view.queryByRole("button", { name: "Revert" })).not.toBeNull();
     expect(m.read("global")).toBe("");
 
-    await m.keys("{ArrowUp}{ArrowRight}");
+    await m.keys("{ArrowUp}{ArrowUp}{ArrowRight}");
     await m.view.user.press(m.view.getByRole("button", { name: "Save (2)" }));
     await m.settle();
 
