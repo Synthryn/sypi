@@ -1,7 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "react";
-import { hostname } from "node:os";
 import { useRenderContext } from "sytui";
-import { hostSegments, isRemote, useTerminalEnvironment } from "../environment/host.ts";
+import { useHostFacts } from "./host-facts.ts";
 import { Gap } from "./gap.tsx";
 import { useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
@@ -68,17 +67,9 @@ export function StatusLine({
   const owner = useRef(Symbol("statusline")).current;
   const { viewport } = useRenderContext();
   const { touch } = useMetrics();
-  const terminal = useTerminalEnvironment();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
   let minute = false;
-  const machine = hostname();
-  // Over SSH the label already names this machine; otherwise the segment starts with it.
-  const host = [
-    ...(isRemote(terminal)
-      ? []
-      : [config.statusline.localHost || (machine.split(".")[0] ?? machine)]),
-    ...hostSegments(terminal, machine, config.environment.sshLabel),
-  ];
+  const host = useHostFacts();
   const data: SegmentData = { app: appState, run, host, theme, config, now, readings };
   const sc = settings ?? config.statusline;
   useSecondTick(sc);

@@ -14,7 +14,8 @@ const own = (part: Part): { color?: string; backgroundColor?: string } => ({
 });
 
 const look = (part: Part): { className: string; style: { color?: string } } => ({
-  className: `truncate whitespace-pre ${part.tone === undefined ? "" : TEXT[part.tone]}`,
+  // A meter is a box, so its wrapper cannot be a text container.
+  className: `${part.meter === undefined ? "truncate " : ""}whitespace-pre ${part.tone === undefined ? "" : TEXT[part.tone]}`,
   style: own(part),
 });
 
@@ -27,7 +28,7 @@ function Body({ part }: { readonly part: Part }): ReactElement {
   if (part.meter === undefined) return <>{part.text}</>;
   const tone = contextGaugeTone(part.meter);
   return (
-    <span className="flex flex-row items-center">
+    <div className="flex flex-row items-center">
       <ProgressBar
         value={part.meter}
         size="sm"
@@ -38,7 +39,7 @@ function Body({ part }: { readonly part: Part }): ReactElement {
       <span
         className={`whitespace-pre ${tone === "muted" ? "text-ink" : TONE_TEXT[tone]}`}
       >{` ${part.text}`}</span>
-    </span>
+    </div>
   );
 }
 

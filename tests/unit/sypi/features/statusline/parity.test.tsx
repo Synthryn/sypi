@@ -111,3 +111,48 @@ describe("the default statusline matches the mock in every interface", () => {
     });
   }
 });
+
+describe("context and host read alike in every interface", () => {
+  for (const mode of ["full", "zen", "minimal"]) {
+    it(`${mode}: the context share (a meter in minimal) and this machine plus the remote host`, async () => {
+      mounted = await mountShell(
+        [
+          createStatusline({ sources }),
+          {
+            id: "context-stand-in",
+            install: ({ slots }) => {
+              slots.declare("statusline.segment.context", () => ({ text: "ctx 18%" }));
+              return () => {};
+            },
+          },
+        ],
+        {
+          ui: { mode },
+          statusline: {
+            left: "workspace",
+            center: "",
+            right: "context,host",
+            localHost: "mbp",
+            runtimeHost: "pve1",
+          },
+        },
+        { columns: 120, rows: 34 },
+      );
+      mounted.app.set((state) => ({
+        ...state,
+        runtime: { profile: "Default", workspace: `${homedir()}/work/app` },
+        context: { percent: 18, certainty: "provider" },
+      }));
+      const row = () =>
+        mounted?.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("18%")) ?? "";
+      await vi.waitFor(async () => {
+        await mounted?.settle();
+        expect(row()).toContain("mbp+pve1");
+      });
+      expect(row(), row()).toMatch(mode === "minimal" ? /[█▌▏▎▍▋▊▉].*\s18%/u : /ctx 18%/u);
+    });
+  }
+});

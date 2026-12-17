@@ -3,6 +3,7 @@ import { useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
+import { useHostFacts } from "./host-facts.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { UiMode } from "../../slots/registry.ts";
 import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
@@ -47,6 +48,7 @@ export function useStatusParts(
   );
   const appState = useStore(app, (state) => state);
   const run = useStore(client, latestRun);
+  const host = useHostFacts();
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol(`statusline.${mode}`)).current;
   const sc = config.statusline;
@@ -64,7 +66,7 @@ export function useStatusParts(
   const data: SegmentData = {
     app: appState,
     run,
-    host: [],
+    host,
     theme,
     config,
     now: Date.now(),
