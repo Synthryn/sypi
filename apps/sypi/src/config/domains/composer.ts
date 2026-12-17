@@ -169,6 +169,16 @@ export const composerCompletionRows = intSetting({
   ui: ui("Completion", "Popover rows"),
 });
 
+export const composerMinimalCompletionRows = intSetting({
+  id: "composer.minimalCompletionRows",
+  default: 9,
+  min: 1,
+  max: 20,
+  description:
+    "Most rows the Minimal slash menu shows at once; it scrolls around the chosen row and draws a scroll bar when there are more.",
+  ui: ui("Completion", "Minimal popover rows"),
+});
+
 export const composerCompletionMatch = choiceSetting({
   id: "composer.completionMatch",
   default: "fuzzy",

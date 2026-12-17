@@ -40,6 +40,20 @@ describe("minimal composer", () => {
     expect(item).toBeGreaterThan(prompt);
   });
 
+  it("shows composer.minimalCompletionRows slash rows, not the full popover's limit", async () => {
+    mounted = await mountShell(
+      [composerFeature],
+      { ui: { mode: "minimal" }, composer: { completionRows: 1, minimalCompletionRows: 3 } },
+      { columns: 100, rows: 30 },
+    );
+    await mounted.settle();
+    await mounted.view.user.keyboard("/");
+    await mounted.settle();
+    const lines = mounted.view.frame().split("\n");
+    const prompt = lines.findIndex((line) => line.includes("\u276f"));
+    expect(lines.slice(prompt + 1).filter((line) => /\w+\s{2,}\S/.test(line))).toHaveLength(3);
+  });
+
   it("draws the composer.marker setting, none included", async () => {
     mounted = await mountShell(
       [composerFeature],

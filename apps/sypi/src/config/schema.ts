@@ -152,6 +152,7 @@ export interface SypiConfig extends DomainConfig {
     readonly historySize: number;
     readonly keepClearedDraft: boolean;
     readonly completionRows: number;
+    readonly minimalCompletionRows: number;
     readonly completionMatch: "fuzzy" | "prefix";
     readonly slashPrefix: string;
     readonly slashEnabled: boolean;
@@ -234,7 +235,6 @@ export interface SypiConfig extends DomainConfig {
   };
 }
 
-/** The views' configuration, read from the applied settings; `home` places the default theme folder. */
 export const configFrom = (settings: Settings, home: string): SypiConfig =>
   configFromGetter((definition) => settings.get(definition), home);
 
@@ -307,6 +307,7 @@ export function configFromGetter(
       historySize: get(composer.composerHistorySize),
       keepClearedDraft: get(composer.composerKeepClearedDraft),
       completionRows: get(composer.composerCompletionRows),
+      minimalCompletionRows: get(composer.composerMinimalCompletionRows),
       completionMatch: get(composer.composerCompletionMatch),
       slashPrefix: get(composer.composerSlashPrefix),
       slashEnabled: get(composer.composerSlashEnabled),
@@ -394,7 +395,6 @@ export function configFromGetter(
   };
 }
 
-/** The configuration with every setting at its built-in default. */
 export function defaultConfig(home: string): SypiConfig {
   return configFrom(new Settings({ registry: SETTINGS, home }), home);
 }

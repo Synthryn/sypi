@@ -16,7 +16,7 @@ export const gitSegment: SegmentRender = ({ readings: { git }, config }) => {
   const ascii = config.appearance.ascii;
   const changes =
     gitDetail === "count"
-      ? mark(git.dirty, ascii ? "~" : "\u00b1")
+      ? mark(git.dirty, ascii ? "+" : "\u00b1")
       : gitDetail === "split"
         ? [...mark(git.staged, "+"), ...mark(git.unstaged, "~"), ...mark(git.untracked, "?")]
         : [];

@@ -40,7 +40,8 @@ export const popoverEmpty = (
 /** Candidates the popover shows at once: the setting (each row is one row tall, on a phone too). */
 export function useCompletionRows(): number {
   const { config } = useEnvironment();
-  return config.composer.completionRows;
+  const minimal = useUiMode() === "minimal";
+  return minimal ? config.composer.minimalCompletionRows : config.composer.completionRows;
 }
 
 /** The popover of `/`, `@` and `$` completions: `rows` of them from `first`, the `selected` one highlighted. */

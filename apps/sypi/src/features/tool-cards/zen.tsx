@@ -133,6 +133,9 @@ function ZenToolLine({
       ? `exit ${call.exitCode}`
       : "",
   ].filter((part) => part !== "");
+  // Minimal draws the argument in the muted tone and the time and chevron in the faint one.
+  const body = cli ? "text-subtle" : "text-ink";
+  const tail = cli ? "text-subtle-low" : "text-subtle";
   const chevron =
     lines === 0 ? "" : open ? asciiSafe(ascii, "\u25be", "v") : asciiSafe(ascii, "\u25b8", ">");
   return (
@@ -149,20 +152,20 @@ function ZenToolLine({
         <span className={`shrink-0 text-ink ${theme.typography.strong}`}>{header.heading}</span>
         {/* The argument gives way to a long command; the line count and exit code stay in view. */}
         <div className="flex flex-row flex-1 min-w-0">
-          <span className="shrink min-w-0 truncate whitespace-pre text-ink">{header.summary}</span>
+          <span className={`shrink min-w-0 truncate whitespace-pre ${body}`}>{header.summary}</span>
           {detail.length > 0 && (
-            <span className="shrink-0 whitespace-pre text-ink">
+            <span className={`shrink-0 whitespace-pre ${body}`}>
               {`${header.summary === "" ? "" : ` ${sep} `}${detail.join(` ${sep} `)}`}
             </span>
           )}
         </div>
-        {header.ranBy !== "" && <span className="shrink-0 text-subtle">{header.ranBy}</span>}
+        {header.ranBy !== "" && <span className={`shrink-0 ${tail}`}>{header.ranBy}</span>}
         {t.showElapsed && timing !== undefined && (
-          <span className="shrink-0 whitespace-pre text-subtle">
+          <span className={`shrink-0 whitespace-pre ${tail}`}>
             {`${sep} ${formatElapsed(timing.elapsedMs, config.intent)}`}
           </span>
         )}
-        {chevron !== "" && <span className="shrink-0 text-subtle">{` ${chevron}`}</span>}
+        {chevron !== "" && <span className={`shrink-0 ${tail}`}>{` ${chevron}`}</span>}
       </button>
       {(kind === "plugin" || header.packaged) && header.batch !== undefined && (
         <AgentStrip
