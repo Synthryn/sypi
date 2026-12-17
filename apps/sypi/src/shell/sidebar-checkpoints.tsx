@@ -82,6 +82,7 @@ export function CheckpointsGroup({
       title="Checkpoints"
       defaultOpen
       indent={1}
+      className="pt-row-1"
       testId="sidebar-checkpoints"
       badge={<Muted size="xs">{String(checkpoints.length)}</Muted>}
     >

@@ -145,7 +145,10 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const panelHome = useStore(app, (state) => state.panelHome === true);
   // The composer's width is its card's; the page padding either side of the card comes on top.
   const { page } = useMetrics();
-  const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows, show.left);
+  const staged =
+    stage === undefined
+      ? undefined
+      : stageLayout(stage, columns, rows, show.left || rows <= layout.condenseRows);
   // A hair rule between bar and conversation is a pixel line; cells would spend a whole row on it.
   const cells = useCellCorners();
   const place = placement(config.statusline, columns);

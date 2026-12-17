@@ -266,6 +266,7 @@ export function SessionSidebar({
           title="Notifications"
           defaultOpen
           indent={1}
+          className="pt-row-1"
           testId="sidebar-notifications"
           badge={notifications.enabled ? undefined : "off"}
         >
