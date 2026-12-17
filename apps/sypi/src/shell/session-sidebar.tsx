@@ -20,6 +20,7 @@ import {
   useMoreBelow,
   useShortcut,
 } from "../ui/index.ts";
+import { HalfRow } from "../ui/zen-box.tsx";
 import { CheckpointsGroup } from "./sidebar-checkpoints.tsx";
 import { getRecentLoader, useClientSlice, useShellClient } from "./shell-client.ts";
 
@@ -220,29 +221,39 @@ export function SessionSidebar({
       <ListHeading>Sessions</ListHeading>
 
       <div {...more.track} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(1)}`}>
-        {entries.map((entry) => {
+        {/* The mockup centres a label in a highlight two rows tall; the grid has no half rows, so each
+            highlight is its row with half a row at each end, drawn by the half blocks of the rows
+            between the sessions. Without half blocks (ASCII) the highlight is its row. */}
+        {entries.map((entry, index) => {
           const isSelected = entry.id === resolvedActiveId;
+          const above = index > 0 && entries[index - 1]?.id === resolvedActiveId;
           const age = formatRelativeAge(entry.updatedAt, referenceNow);
           return (
             <div key={entry.id} className="flex flex-col">
-              <div
-                className={`flex flex-row items-center min-w-0 min-h-[2rem] rounded-control ${isSelected ? "bg-selected" : ""}`}
-              >
-                <div className="flex-1 min-w-0">
-                  <ListItem
-                    inset
-                    className={px(1)}
-                    selected={isSelected}
-                    title={entry.title}
-                    testId={`sidebar-session-${entry.id}`}
-                    {...(age === "" ? {} : { end: <Muted size="xs">{age}</Muted> })}
-                    onPress={() => handleSelectSession(entry.id)}
-                  />
-                </div>
-              </div>
+              {!config.appearance.ascii && (
+                <HalfRow
+                  glyph={isSelected ? "\u2584" : above ? "\u2580" : " "}
+                  tone="text-selected"
+                />
+              )}
+              <ListItem
+                inset
+                className={`${px(1)} ${config.appearance.ascii ? "min-h-[2rem]" : "rounded-none"}`}
+                selected={isSelected}
+                title={entry.title}
+                testId={`sidebar-session-${entry.id}`}
+                {...(age === "" ? {} : { end: <Muted size="xs">{age}</Muted> })}
+                onPress={() => handleSelectSession(entry.id)}
+              />
             </div>
           );
         })}
+        {!config.appearance.ascii && (
+          <HalfRow
+            glyph={entries[entries.length - 1]?.id === resolvedActiveId ? "\u2580" : " "}
+            tone="text-selected"
+          />
+        )}
       </div>
       <MoreBelow below={more.below} scroller={more.scroller} />
 
