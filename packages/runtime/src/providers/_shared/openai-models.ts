@@ -14,7 +14,7 @@ function perMillion(value: unknown): number | null {
   return price === null || price < 0 ? null : Math.round(price * 1e6 * 1e4) / 1e4;
 }
 
-function pricingOf(value: unknown): ProviderModelInfo["pricing"] {
+export function pricingOf(value: unknown): ProviderModelInfo["pricing"] {
   const pricing = record(value);
   // Per-token strings (`prompt`/`completion`) versus per-million numbers (`input`/`output`).
   const perToken = perMillion(pricing?.["prompt"]);
@@ -58,9 +58,13 @@ export function parseOpenAiCompatibleModels(json: unknown): ProviderModelInfo[] 
     const parameters = Array.isArray(entry["supported_parameters"])
       ? entry["supported_parameters"]
       : undefined;
-    const toolFlag = [entry["supports_tools"], ...upstream.map((u) => u?.["supports_tools"])].find(
-      (flag) => typeof flag === "boolean",
-    );
+    const stated = record(entry["capabilities"]);
+    const efforts = stated?.["reasoning"];
+    const toolFlag = [
+      entry["supports_tools"],
+      stated?.["tools"],
+      ...upstream.map((u) => u?.["supports_tools"]),
+    ].find((flag) => typeof flag === "boolean");
     const name = entry["display_name"] ?? entry["name"];
     models.push({
       id,
@@ -80,8 +84,9 @@ export function parseOpenAiCompatibleModels(json: unknown): ProviderModelInfo[] 
       ),
       tools: parameters === undefined ? (toolFlag ?? null) : parameters.includes("tools"),
       vision: acceptsImages(entry),
-      reasoning:
-        parameters?.includes("reasoning") || parameters?.includes("reasoning_effort")
+      reasoning: Array.isArray(efforts)
+        ? { efforts: efforts.filter((effort) => typeof effort === "string"), thinking: [] }
+        : parameters?.includes("reasoning") || parameters?.includes("reasoning_effort")
           ? { efforts: [], thinking: [] }
           : null,
       pricing: pricingOf(entry["pricing"] ?? upstream[0]?.["pricing"]),

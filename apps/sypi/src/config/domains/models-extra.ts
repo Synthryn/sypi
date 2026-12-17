@@ -75,9 +75,9 @@ const EXTRA_TEXT = textTable(
       "Hint in the search field of the list the sign-in's starting model is chosen from.",
     ],
     reasoningBadge: [
-      "{icon} {levels}",
+      "reasoning",
       "Reasoning badge",
-      "Reasoning levels a model takes; {icon} is the reasoning icon and {levels} lists the levels.",
+      "Said of a model that takes reasoning levels; {icon} is the reasoning icon and {levels} lists the levels.",
     ],
     windowBadge: [
       "{tokens} window (chosen)",
@@ -95,9 +95,9 @@ const EXTRA_TEXT = textTable(
       "Said calmly beside a model whose chosen window is more than it supports; {reason} is the runtime's full explanation, left out by default as it is long.",
     ],
     tiersBadge: [
-      "tiers: {count}",
+      "",
       "Service tiers badge",
-      "Shown when a model takes service tiers; {count} is how many, {tiers} lists them each with its price against standard where known (long, so left out by default).",
+      "Shown when a model takes service tiers (left out by default); {count} is how many, {tiers} lists them each with its price against standard where known, for example tiers: {count}.",
     ],
     tierBadge: [
       "tier {tier}",
@@ -151,12 +151,12 @@ const EXTRA_TEXT = textTable(
       "Said of a window whose price the provider does not list.",
     ],
     thinkingBadge: [
-      "{icon}",
+      "reasoning",
       "Thinking badge",
       "Marks a model whose thinking can be switched; {icon} is the reasoning icon.",
     ],
     visionBadge: [
-      "{icon}",
+      "vision",
       "Vision badge",
       "Marks a model that reads images; {icon} is the vision icon.",
     ],

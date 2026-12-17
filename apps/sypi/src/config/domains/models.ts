@@ -1,4 +1,5 @@
 import { MODEL_ROLE_SETTINGS } from "./model-roles.ts";
+import { modelsDetailsWidth, modelsPickerRows, modelsPickerWidth } from "./models-layout.ts";
 import {
   list,
   MODELS_EXTRA_SETTINGS,
@@ -43,9 +44,9 @@ const MODELS_TEXT = textTable(
       "Context window; {tokens} is a number like 200k.",
     ],
     costBadge: [
-      "${input} / ${output} per 1M",
+      "{band}",
       "Cost badge",
-      "Price per million tokens; {input} and {output} are US dollars.",
+      "Price per million tokens; {band} is the price band, {input} and {output} are US dollars (for example ${input} / ${output} per 1M).",
     ],
     noCapabilities: [
       "capabilities not reported",
@@ -308,24 +309,6 @@ const modelsRecentCount = intSetting({
   description: "How many recently chosen models are listed under Recent; 0 hides the group.",
   ui: { tab: "Behaviour", group: "Models", label: "Recent models" },
 });
-const modelsPickerWidth = intSetting({
-  id: "models.pickerWidth",
-  default: 68,
-  min: 40,
-  max: 240,
-  description:
-    "Width of the model picker in cells; wide enough for a model's name and badges on one line.",
-  ui: { tab: "Appearance", group: "Models", label: "Picker width" },
-});
-const modelsDetailsWidth = intSetting({
-  id: "models.detailsWidth",
-  default: 56,
-  min: 12,
-  max: 120,
-  description: "Width of the details column of the model picker in cells; longer details are cut.",
-  ui: { tab: "Appearance", group: "Models", label: "Details width" },
-});
-
 export const MODELS_SETTINGS = [
   ...Object.values(MODELS_TEXT),
   modelsSetAsDefault,
@@ -339,6 +322,7 @@ export const MODELS_SETTINGS = [
   modelsFavourites,
   modelsRecentCount,
   modelsPickerWidth,
+  modelsPickerRows,
   modelsDetailsWidth,
   modelsSignInModels,
   modelsSignInRows,
@@ -366,6 +350,7 @@ export type ModelsConfig = TextValues<typeof MODELS_TEXT> &
     readonly signInRows: number;
     readonly loginDetailsWidth: number;
     readonly pickerWidth: number;
+    readonly pickerRows: number;
     readonly detailsWidth: number;
     /** Starting model per provider id. */
     readonly signInModels: Readonly<Record<string, string>>;
@@ -392,6 +377,7 @@ export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): M
     favourites: list(get(modelsFavourites)),
     recentCount: get(modelsRecentCount),
     pickerWidth: get(modelsPickerWidth),
+    pickerRows: get(modelsPickerRows),
     detailsWidth: get(modelsDetailsWidth),
     ...modelsSignInConfig(get),
     defaultAccount: get(modelsDefaultAccount),

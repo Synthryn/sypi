@@ -30,7 +30,6 @@ const open = async (current = OPUS.key, settings = {}, columns = 150) => {
 describe("service tiers in the model picker", () => {
   it("lists the tiers a model takes with their price, the chosen tier, and a calm refusal", async () => {
     const frame = (await open()).frame();
-    expect(frame).toContain("tiers: 3");
     expect(frame).toContain("tier fast");
     expect(frame).toContain("chosen tier not offered");
   });

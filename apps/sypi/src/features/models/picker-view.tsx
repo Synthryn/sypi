@@ -282,6 +282,7 @@ export function PickerView({
       emptyLabel={text.emptyLabel}
       maxResults={text.maxResults}
       width={text.pickerWidth}
+      bodyRows={text.pickerRows}
       detailsWidth={text.detailsWidth}
       sources={sources}
       hints={switching}

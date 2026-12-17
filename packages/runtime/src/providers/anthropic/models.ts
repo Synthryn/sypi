@@ -1,5 +1,6 @@
 import type { ModelReasoning } from "../../../../protocol/src/model-controls.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
+import { pricingOf } from "../_shared/openai-models.ts";
 import { finiteNumber, record } from "../_shared/limit-windows.ts";
 import { anthropicSubscription } from "./subscription.ts";
 
@@ -90,6 +91,7 @@ export function parseAnthropicModels(json: unknown): ProviderModelInfo[] | undef
         maxOutputTokens: finiteNumber(entry["max_tokens"]),
         vision: typeof vision === "boolean" ? vision : null,
         reasoning: reasoning(capabilities),
+        pricing: pricingOf(entry["pricing"]),
         ...(released === undefined ? {} : { releaseDate: released }),
         ...(entry["lifecycle"] === "deprecated" ? { deprecated: true as const } : {}),
       }),

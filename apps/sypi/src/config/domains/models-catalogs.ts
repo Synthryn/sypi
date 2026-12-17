@@ -47,6 +47,22 @@ const CATALOG_TEXT = textTable(
       "Effort row hint",
       "Words under the effort row's title in the model picker.",
     ],
+    toolsBadge: ["tools", "Tools badge", "Marks a model that can call tools."],
+    capabilitySeparator: [
+      ", ",
+      "Capability separator",
+      "Text between the vision, reasoning and tools badges, which are said together.",
+    ],
+    costBands: [
+      "$,$$,$$$",
+      "Price bands",
+      "Symbols for the cheap, middling and dear price bands; {band} in the Cost badge is one of them.",
+    ],
+    costLimits: [
+      "1,10",
+      "Price band limits",
+      "Input prices in US dollars per million tokens where the next band starts: below the first is the first band, from the last on is the last.",
+    ],
     catalogsOn: [
       "Public model catalogs are on.",
       "Catalogs on notice",

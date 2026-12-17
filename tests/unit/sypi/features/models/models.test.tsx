@@ -35,11 +35,8 @@ describe("model picker", () => {
       expect(frame).toContain(text);
     }
     expect(frame).toContain("128k context");
-    expect(frame).toContain("\u21af low/high");
-    expect(frame).toContain("\u25c9");
-    expect(frame).not.toContain("reasoning");
-    expect(frame).not.toContain("vision");
-    expect(frame).toContain("$0.1 / $0.4 per 1M");
+    expect(frame).toContain("vision, reasoning");
+    expect(frame).toContain("32k context \u00b7 $");
     expect(frame).toContain("capabilities not reported");
     // the model the session uses is marked, and the signed-out providers wait further down
     expect(frame).toMatch(/Groq Large[^\n]*current/u);
@@ -68,9 +65,9 @@ describe("model picker", () => {
 
   it("keeps the details in one column and cuts them at the configured width", async () => {
     const wide = await open(seededSource());
-    expect(wide.frame()).toContain("\u21af low/high");
+    expect(wide.frame()).toContain("vision, reasoning");
     const narrow = await open(seededSource(), { models: { detailsWidth: 12 } });
-    expect(narrow.frame()).not.toContain("\u21af low/high");
+    expect(narrow.frame()).not.toContain("vision, reasoning");
   });
 
   it("names the model in the status line once the runtime attaches after the first screen", async () => {

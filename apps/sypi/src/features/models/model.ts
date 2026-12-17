@@ -70,6 +70,30 @@ export function tokensText(tokens: number): string {
 export const usdText = (usd: number): string =>
   usd > 0 && usd < 0.001 ? "<0.001" : String(Number(usd.toFixed(usd < 1 ? 3 : 2)));
 
+/** The price band of an input price: the symbol of how many limits it has reached. */
+function priceBand(input: number, config: ModelsConfig): string {
+  const symbols = config.costBands.split(",").map((symbol) => symbol.trim());
+  const reached = config.costLimits.split(",").filter((limit) => input >= Number(limit)).length;
+  return symbols[Math.min(reached, symbols.length - 1)] ?? "";
+}
+
+/** The capabilities a model has, said together: vision, reasoning, tools. */
+function capabilitiesOf(entry: ModelEntry, config: ModelsConfig, icons: CapabilityIcons): string {
+  const reasons = entry.efforts.length > 0 || entry.thinking.length > 0;
+  return [
+    config.showVision && entry.vision === true ? fill(config.visionBadge, { icon: icons.eye }) : "",
+    config.showReasoning && reasons
+      ? fill(entry.efforts.length > 0 ? config.reasoningBadge : config.thinkingBadge, {
+          icon: icons.bolt,
+          levels: entry.efforts.join("/"),
+        })
+      : "",
+    entry.tools === true ? config.toolsBadge : "",
+  ]
+    .filter((part) => part !== "")
+    .join(config.capabilitySeparator);
+}
+
 /** What the picker says of one model, each part switched by its setting; empty parts are left out. */
 export function badgesOf(
   entry: ModelEntry,
@@ -93,14 +117,6 @@ export function badgesOf(
     config.showContext && entry.contextWindowRefused !== undefined
       ? fill(config.windowRefusedBadge, { reason: entry.contextWindowRefused })
       : "",
-    config.showReasoning && entry.efforts.length > 0
-      ? fill(config.reasoningBadge, { icon: icons.bolt, levels: entry.efforts.join("/") })
-      : "",
-    // A model with effort levels already shows the reasoning icon beside them.
-    config.showReasoning && entry.thinking.length > 0 && entry.efforts.length === 0
-      ? fill(config.thinkingBadge, { icon: icons.bolt })
-      : "",
-    config.showVision && entry.vision === true ? fill(config.visionBadge, { icon: icons.eye }) : "",
     config.showContext && chosen !== undefined
       ? fill(config.windowBadge, { tokens: tokensText(chosen) })
       : config.showContext && entry.contextWindow !== null
@@ -110,8 +126,13 @@ export function badgesOf(
       ? fill(config.fullWindowBadge, { usd: usdText(entry.fullWindowInputUsd) })
       : "",
     config.showCost && price !== null
-      ? fill(config.costBadge, { input: price.input, output: price.output })
+      ? fill(config.costBadge, {
+          band: priceBand(price.input, config),
+          input: price.input,
+          output: price.output,
+        })
       : "",
+    capabilitiesOf(entry, config, icons),
     config.showCost && entry.tiers !== undefined && entry.tiers.length > 0
       ? fill(config.tiersBadge, {
           count: String(entry.tiers.length),

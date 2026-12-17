@@ -26,11 +26,41 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
   throw new Error(`mockup state: timed out waiting for ${what}`);
 }
 
+/** What every mockup model can do: read images, reason and call tools. */
+const CAPABLE = { vision: true, tools: true, reasoning: ["low", "medium", "high"] };
+
 /** Lists the models the mockup's signed-in accounts offer; every other address is unreachable. */
 const accountFetcher: typeof fetch = async (input) => {
   const url = String(input instanceof Request ? input.url : input);
   if (url.startsWith("https://api.openai.com/v1/models"))
-    return Response.json({ data: [{ id: "gpt-5", context_window: 400_000 }] });
+    return Response.json({
+      data: [
+        {
+          id: "gpt-5",
+          context_window: 400_000,
+          pricing: { input: 1.25, output: 10 },
+          capabilities: CAPABLE,
+        },
+      ],
+    });
+  if (url.startsWith("https://api.anthropic.com/v1/models")) {
+    const on = { supported: true };
+    return Response.json({
+      data: [
+        {
+          id: "claude-opus-5",
+          display_name: "claude-opus-5",
+          max_input_tokens: 200_000,
+          created_at: "2026-03-18T00:00:00Z",
+          pricing: { input: 15, output: 75 },
+          capabilities: {
+            image_input: on,
+            thinking: { supported: true, types: { enabled: on } },
+          },
+        },
+      ],
+    });
+  }
   if (url.startsWith("https://generativelanguage.googleapis.com/"))
     return Response.json({
       models: [
@@ -39,6 +69,9 @@ const accountFetcher: typeof fetch = async (input) => {
           displayName: "gemini-3-pro",
           supportedGenerationMethods: ["generateContent"],
           inputTokenLimit: 1_000_000,
+          pricing: { input: 2, output: 12 },
+          thinking: true,
+          capabilities: { vision: true, tools: true },
         },
       ],
     });
@@ -125,6 +158,7 @@ export function createMockupState() {
         for (const [provider, model] of [
           ["responses", "gpt-5"],
           ["generate-content", "gemini-3-pro"],
+          ["messages", "claude-opus-5"],
           ["mistral", "devstral-medium-latest"],
         ] as const) {
           const signedIn = await peer.providerAuth?.({
@@ -136,7 +170,9 @@ export function createMockupState() {
           if (account !== undefined) keys.set(model, `${account.id}/${model}`);
         }
         // The picker's Recent section: the models chosen lately, kept in the client's settings as the picker keeps them.
-        const recent = ["gpt-5", "gemini-3-pro"].flatMap((model) => keys.get(model) ?? []);
+        const recent = ["gpt-5", "gemini-3-pro", "claude-opus-5"].flatMap(
+          (model) => keys.get(model) ?? [],
+        );
         if (home !== undefined && recent.length > 0) {
           const saved = new Settings({ registry: SETTINGS, home }).set(
             modelsRecent,

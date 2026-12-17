@@ -60,6 +60,7 @@ export function PaletteSheet({
   onKey,
   width,
   rows: airyRows,
+  bodyRows: bodyRowsCap,
   detailsWidth = 0,
   closeOnAction = true,
   spotlight,
@@ -94,6 +95,8 @@ export function PaletteSheet({
   readonly width: number;
   /** Set: an airy card of this many rows (`palette.rowsNarrow` on a narrow window), never fullscreen. */
   readonly rows?: number;
+  /** Most rows the body of a card on a window with room takes. */
+  readonly bodyRows?: number;
   /** Cells of a column for each entry's details on a window that is not narrow; 0 puts them under the name. */
   readonly detailsWidth?: number;
   readonly closeOnAction?: boolean;
@@ -137,7 +140,7 @@ export function PaletteSheet({
           viewportRows - Math.max(6, topRows + 5),
         ),
       )
-    : paletteBodyRows(viewportRows);
+    : Math.min(bodyRowsCap ?? Infinity, paletteBodyRows(viewportRows));
   const innerCols = Math.max(16, (fullscreen ? columns : Math.min(width, columns - 2)) - 4);
   // The details sit beside the name only where the name keeps room; a narrower card stacks them under it.
   const aside = detailsWidth > 0 && !narrow && innerCols >= detailsWidth + 24;
