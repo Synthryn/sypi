@@ -109,7 +109,7 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
   grantsTitle: ["Permissions title", "Permissions", "Heading of the permissions step."],
   grantsBody: [
     "Permissions text",
-    "Pick what the agent may do without asking. Change it any time in Profiles.",
+    "Choose what the agent may do without asking. You can change it any time.",
     "Body of the permissions step.",
   ],
   grantsHints: [
@@ -196,7 +196,7 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
   importTitle: ["Import title", "Bring your settings", "Heading of the import step."],
   importBody: [
     "Import text",
-    "Optional: pick what other tools left on this computer. You see what it would create before anything is written; MCP servers arrive disabled.",
+    "Optional. Pick what other tools left on this computer. You see what it would create before anything is written, and MCP servers arrive switched off.",
     "Body of the import step.",
   ],
   importEverything: [

@@ -12,7 +12,7 @@ const labels = labelSettings("onboarding", "Onboarding look", {
 
 export const onboardingCardWidth = intSetting({
   id: "onboarding.cardWidth",
-  default: 88,
+  default: 69,
   min: 30,
   max: 240,
   description: "Widest the onboarding card grows, in terminal columns.",

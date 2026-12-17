@@ -8,6 +8,7 @@ import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { configFrom } from "../../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
+import { useDrawn } from "../../../../../apps/sypi/src/shell/sidebars.tsx";
 import { mountFeature } from "../testing.tsx";
 import { paletteFeature } from "../../../../../apps/sypi/src/features/palette/index.tsx";
 import { defaultMeta } from "../../../../../apps/sypi/src/actions/defaults.ts";
@@ -175,7 +176,7 @@ export async function mountOnboarding(
       models: models ?? ({ providers: async () => ({ ok: false }) } as unknown as ModelsSource),
       auto: true,
     }),
-    ["transcript", "composer", "palette"],
+    ["takeover", "transcript", "composer", "palette"],
     {
       config,
       ...size,
@@ -183,8 +184,9 @@ export async function mountOnboarding(
         // The app registers every core action before features install; key basics reads their keys there.
         for (const meta of defaultMeta(config.get().keys))
           if (meta.id !== "theme.set") actions.register({ ...meta, run: () => undefined });
-        slots.declare("transcript", () => <span>TRANSCRIPT</span>);
-        slots.declare("composer", () => <span>COMPOSER</span>);
+        // The shell draws the takeover alone: nothing of the conversation shows under it.
+        slots.declare("transcript", () => (useDrawn("takeover") ? null : <span>TRANSCRIPT</span>));
+        slots.declare("composer", () => (useDrawn("takeover") ? null : <span>COMPOSER</span>));
       },
     },
   );

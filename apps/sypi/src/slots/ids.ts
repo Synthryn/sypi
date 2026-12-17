@@ -38,6 +38,7 @@ export const FIXED_SLOTS = [
   "session.pills",
   "plugin.views",
   "launch",
+  "takeover",
   "restore-default-layout",
 ] as const;
 

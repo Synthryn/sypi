@@ -14,11 +14,11 @@ describe("onboarding", () => {
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Bring your settings");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Sign in to a provider");
+    expect(m.frame()).toContain("Sign in to providers");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Permissions");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Quick-start bundles");
+    expect(m.frame()).toContain("Quick start");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Choose a theme");
     await m.keys("{ArrowDown}");
@@ -33,7 +33,7 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Ctrl+S");
     expect(m.frame()).not.toContain("Ctrl+,");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("You are set");
+    expect(m.frame()).toContain("You are all set");
     expect(m.written()).not.toContain("done = true");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("TRANSCRIPT");
@@ -43,10 +43,10 @@ describe("onboarding", () => {
 
     const restarted = await mountOnboarding(root);
     expect(restarted.frame()).toContain("TRANSCRIPT");
-    expect(restarted.frame()).not.toContain("Set up SyPi");
+    expect(restarted.frame()).not.toContain("Welcome to SyPi");
   });
 
-  it("skips a step without keeping its choice, and Escape skips everything", async () => {
+  it("skips a step without keeping its choice; Escape goes back, and on the welcome skips everything", async () => {
     const root = freshRoot();
     const m = await mountOnboarding(root);
     await m.keys("{ArrowRight}".repeat(6));
@@ -57,6 +57,12 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Key basics");
     await m.keys("{ArrowLeft}{ArrowDown}");
     expect(m.app.get().themeId).toBe("midnight");
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("Quick start");
+  });
+
+  it("Escape on the welcome skips setup and writes no choices", async () => {
+    const m = await mountOnboarding(freshRoot());
     await m.keys("{Escape}");
     expect(m.app.get().themeId).toBe("synthryn");
     expect(m.frame()).toContain("TRANSCRIPT");
@@ -96,12 +102,11 @@ describe("onboarding", () => {
   it("draws the steps and labels the settings name, and says when a button has no action", async () => {
     const m = await mountOnboarding(
       freshRoot(
-        '[onboarding]\nsteps = "welcome,provider"\nwelcomeTitle = "Hello there"\nnext = "Go on"\nfinish = "All done"\nproviderAction = "custom.nowhere"\n',
+        '[onboarding]\nsteps = "welcome,provider"\nwelcomeTitle = "Hello there"\nstart = "Go on"\nfinish = "All done"\nproviderAction = "custom.nowhere"\n',
       ),
     );
     expect(m.frame()).not.toMatch(/Step \d+ of \d+/u);
     expect(m.frame()).toContain("Hello there");
-    expect(m.frame()).toContain("Go on");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("All done");
     await m.keys("a");
@@ -115,14 +120,13 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("no network");
   });
 
-  it("on a keyboard Sign in names its key, the hint names Esc, and a opens the sign-in", async () => {
+  it("on a keyboard a opens the sign-in, and a phone names no keys", async () => {
     const m = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
       columns: 120,
       rows: 60,
     });
     await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-    expect(m.frame()).toContain("Sign in (a)");
-    expect(m.frame()).toContain("Esc skip all");
+    expect(m.frame()).toContain("Sign in to providers");
     await m.keys("a");
     expect(m.frame()).toContain("Search providers");
     const phone = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
@@ -130,31 +134,21 @@ describe("onboarding", () => {
       rows: 60,
     });
     await phone.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-    expect(phone.frame()).toContain("Sign in to a provider");
+    expect(phone.frame()).toContain("Sign in to providers");
     expect(phone.frame()).not.toContain("(a)");
     expect(phone.frame()).not.toContain("Esc");
   });
 
-  it("Enter on the provider step signs in first, shows the model picked there, then moves on", async () => {
+  it("Enter on the provider step always advances, signed in or not", async () => {
     const m = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
       columns: 120,
       rows: 60,
     });
     await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-    expect(m.frame()).toContain("Sign in to a provider");
-    await m.keys("{Enter}");
-    expect(m.frame()).toContain("Search providers");
-    expect(m.frame()).not.toContain("Not available yet");
-    await m.keys("Groq{Enter}");
-    await m.keys("sk-groq-2{Enter}");
-    await m.view.user.press(m.view.getByText(/Groq Small/u));
-    await m.settle();
-    await m.keys("{Escape}");
-    expect(m.frame()).toContain("Using Groq Small");
-    // Signed in, Enter is Next again; the model was chosen in the sign-in, so the next step is
-    // permissions, not a model step.
+    expect(m.frame()).toContain("Sign in to providers");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Permissions");
+    expect(m.frame()).not.toContain("Search providers");
   });
 
   it("confirms a finished sign-in on the provider step once the sheet is closed", async () => {
@@ -169,7 +163,7 @@ describe("onboarding", () => {
     await m.keys("sk-1");
     await m.keys("{Enter}");
     await m.keys("{Escape}");
-    expect(m.frame()).toContain("Sign in to a provider");
+    expect(m.frame()).toContain("Sign in to providers");
     expect(m.frame()).toContain("Signed in to Beta.");
   });
 
@@ -180,7 +174,7 @@ describe("onboarding", () => {
     await m.keys("Run onb");
     expect(m.frame()).toContain("Run onboarding");
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Set up SyPi");
+    expect(m.frame()).toContain("Welcome to SyPi");
     await m.keys("{Escape}");
     expect(m.frame()).toContain("TRANSCRIPT");
   });

@@ -1,10 +1,12 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Separator, useRenderContext, type DirectHandle } from "sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { builtinThemes } from "../../theme/themes/builtin.ts";
 import {
   Badge,
+  Card,
   EmptyState,
   Refocus,
   Reveal,
@@ -16,6 +18,7 @@ import {
   py,
   testIdKey,
 } from "../../ui/index.ts";
+import { FitScroll } from "./fit-scroll.tsx";
 import type { OnboardingPage, ThemeChoice } from "./page.ts";
 
 type SchemeFilter = "all" | "dark" | "light";
@@ -134,6 +137,61 @@ function ThemeRow({
   );
 }
 
+/** One theme as a card of the full layout: radio mark, name over its scheme, and the palette swatch. */
+function ThemeCard({
+  theme,
+  chosen,
+  swatch,
+  onPress,
+}: {
+  readonly theme: ThemeChoice;
+  readonly chosen: boolean;
+  readonly swatch: SwatchTriple;
+  readonly onPress: () => void;
+}): ReactElement {
+  const { config, theme: look } = useEnvironment();
+  const text = config.onboarding.text;
+  const refocus = useContext(Refocus);
+  const reveal = useContext(Reveal);
+  const node = useRef<DirectHandle>(null);
+  const dot = config.appearance.ascii ? "*" : "\u25cf";
+  useEffect(() => {
+    if (chosen && node.current !== null) reveal(node.current);
+  }, [chosen, reveal]);
+  return (
+    <div
+      ref={node}
+      data-testid={`onboarding-theme-${testIdKey(theme.id)}`}
+      className="flex-1 min-w-0"
+      onPointerDown={() => {
+        onPress();
+        refocus();
+      }}
+    >
+      <Card compact fill="bg-raised" outline={chosen ? "border-accent" : "border-hair"}>
+        <div className={`flex flex-row items-center ${gap(1)}`}>
+          <span className={`shrink-0 ${chosen ? "text-accent" : "text-subtle"}`}>
+            {chosen ? text["optionOn"] : text["optionOff"]}
+          </span>
+          <div className="flex flex-col flex-1 min-w-0">
+            <span className={`truncate text-ink ${look.typography.strong}`}>{theme.name}</span>
+            <span className={`truncate ${look.typography.footnote}`}>
+              {theme.scheme === "light"
+                ? (text["themeLightHeading"] ?? "Light")
+                : (text["themeDarkHeading"] ?? "Dark")}
+            </span>
+          </div>
+          <div className="flex flex-row shrink-0" aria-hidden>
+            <span style={{ color: swatch.canvas }}>{dot}</span>
+            <span style={{ color: swatch.accent }}>{dot}</span>
+            <span style={{ color: swatch.ink }}>{dot}</span>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 /**
  * The theme step: live miniature session preview above an All/Dark/Light segmented filter,
  * search field, and 2-column theme grid with palette swatches.
@@ -192,11 +250,12 @@ export function ThemeColumns({
     </div>
   );
 
-  const showTwoSchemeColumns = scheme === "all" && needle === "";
+  const cards = useUiMode() === "full";
+  const showTwoSchemeColumns = !cards && scheme === "all" && needle === "";
   const narrow = columns < 52;
 
   return (
-    <div className={`flex flex-col ${gapY(1)}`}>
+    <div className={`flex flex-col ${cards ? "flex-1 min-h-0" : ""} ${gapY(1)}`}>
       <ThemePreview />
       <div className={`flex ${narrow ? "flex-col" : "flex-row items-center"} ${gap(1)}`}>
         <Segmented
@@ -235,6 +294,24 @@ export function ThemeColumns({
           <Separator orientation="vertical" />
           {renderColumn(text["themeLightHeading"] ?? "Light", lightMatches)}
         </div>
+      ) : cards ? (
+        <FitScroll>
+          {Array.from({ length: Math.ceil(combined.length / (narrow ? 1 : 2)) }, (_, row) => (
+            <div key={row} className={`flex flex-row shrink-0 ${gap(1)}`}>
+              {combined
+                .slice(row * (narrow ? 1 : 2), (row + 1) * (narrow ? 1 : 2))
+                .map((choice) => (
+                  <ThemeCard
+                    key={choice.id}
+                    theme={choice}
+                    chosen={choice.id === current}
+                    swatch={swatchFor(choice.id)}
+                    onPress={() => page.selectTheme(choice.id)}
+                  />
+                ))}
+            </div>
+          ))}
+        </FitScroll>
       ) : (
         <div data-testid="onboarding-theme-columns" className="flex flex-row gap-1">
           {narrow ? (

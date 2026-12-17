@@ -72,7 +72,7 @@ describe("onboarding bundles step", () => {
     const m = await mount();
     await toBundles(m);
     const frame = m.frame();
-    expect(frame).toContain("Quick-start bundles");
+    expect(frame).toContain("Quick start");
     expect(frame).toContain("Minimal");
     expect(frame).toContain("Everyday software work");
     expect(frame).toContain("Developer");
@@ -126,7 +126,7 @@ describe("onboarding bundles step", () => {
     const frame = m.frame();
     expect(frame).toContain("Installed 1 of 2 plugins");
     expect(frame).toContain("beta: disk is full");
-    expect(frame).toContain("Quick-start bundles");
+    expect(frame).toContain("Quick start");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Choose a theme");
   });
@@ -152,7 +152,7 @@ describe("onboarding bundles step", () => {
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Review 2 plugins");
     await m.keys("{ArrowLeft}");
-    expect(m.frame()).toContain("Quick-start bundles");
+    expect(m.frame()).toContain("Quick start");
     expect(m.frame()).not.toContain("Review 2 plugins");
     await m.keys("s");
     expect(m.frame()).toContain("Choose a theme");

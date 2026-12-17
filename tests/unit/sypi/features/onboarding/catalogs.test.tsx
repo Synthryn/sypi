@@ -6,7 +6,7 @@ const ALL = "provider,models.dev,pi.dev,openrouter";
 
 /** The catalogs checkbox in the given state, or null when it is drawn in another. */
 const box = (m: Mounted, checked: boolean | "mixed") =>
-  m.view.queryByRole("checkbox", { name: "Public model catalogs", checked });
+  m.view.queryByRole("checkbox", { name: "Use public model catalogs", checked });
 
 /** Mounts the flow and walks to the provider step (welcome, starter and import come first). */
 async function atProvider(globalToml = "", columns = 120): Promise<Mounted> {
@@ -15,15 +15,14 @@ async function atProvider(globalToml = "", columns = 120): Promise<Mounted> {
     rows: 60,
   });
   await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
-  expect(m.frame()).toContain("Sign in to a provider");
+  expect(m.frame()).toContain("Sign in to providers");
   return m;
 }
 
 describe("onboarding public model catalogs", () => {
   it("starts off, m turns every catalog on, and m again leaves only the provider's list", async () => {
     const m = await atProvider();
-    expect(m.frame()).toContain("Public model catalogs (m)");
-    expect(m.frame()).toContain("m catalogs");
+    expect(m.frame()).toContain("Use public model catalogs");
     expect(box(m, false)).not.toBeNull();
     await m.keys("m");
     expect(m.settings.get(modelsSources)).toBe(ALL);
@@ -35,7 +34,7 @@ describe("onboarding public model catalogs", () => {
 
   it("with some catalogs on it says how many, and m turns on the rest", async () => {
     const m = await atProvider('[models]\nsources = "provider,pi.dev"\n');
-    expect(m.frame()).toContain("Public model catalogs (m)  On: 1 of 3");
+    expect(m.frame()).toContain("Use public model catalogs  On: 1 of 3");
     expect(box(m, true)).toBeNull();
     await m.keys("m");
     expect(m.settings.get(modelsSources)).toBe(ALL);
@@ -71,10 +70,10 @@ describe("onboarding public model catalogs", () => {
       .split(/\s+/u)
       .join(" ");
     expect(words).toContain(
-      "For more accurate model lists, turn on the public model catalogs (models.dev, pi.dev, OpenRouter). No keys are sent. Recommended: all 3.",
+      "Keeps model lists accurate (models.dev, pi.dev, OpenRouter). No keys are sent.",
     );
     expect(m.frame()).not.toContain("(m)");
-    await m.view.user.press(m.view.getByText(/Public model catalogs/u));
+    await m.view.user.press(m.view.getByText(/Use public model catalogs/u));
     await m.settle();
     expect(m.settings.get(modelsSources)).toBe(ALL);
   });

@@ -7,6 +7,7 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   Chip,
+  Kbd,
   MoreBelow,
   Refocus,
   Reveal,
@@ -17,7 +18,6 @@ import {
   useMoreBelow,
 } from "../../ui/index.ts";
 import { revealIn } from "../extensions/reveal.ts";
-import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { GrantsBody, ImportPreview } from "./bodies.tsx";
 import { BundlesStep } from "./bundles-step.tsx";
@@ -57,15 +57,16 @@ export function OnboardingView({
   readonly modelChosen?: string | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
+  const ascii = config.appearance.ascii;
   const text = config.onboarding.text;
   const { step, steps, notice, flow, firstRun, busy } = useStore(page.state, (s) => s);
   const intro = useIntro();
   const id = steps[step] ?? "";
   const last = step === steps.length - 1;
+  const first = step === 0;
   const field = useRef<DirectHandle>(null);
   const keyBox = useRef<DirectHandle>(null);
   const { below, scroller: body, track } = useMoreBelow();
-  const [hintRoom, setHintRoom] = useState(0);
   const root = useRef<DirectHandle>(null);
   const [keysHere, setKeysHere] = useState(false);
   const rootFocus = useFocusManagerRef(root);
@@ -76,7 +77,6 @@ export function OnboardingView({
   }, [step, body]);
 
   const action = id === "provider" ? text["providerAction"] : undefined;
-  const signInFirst = action !== undefined && signedIn === undefined;
 
   const move = (delta: number): void => {
     if (id === "theme") page.moveTheme(delta);
@@ -116,9 +116,9 @@ export function OnboardingView({
             : {}),
         }
       : {
-          Escape: () => page.skipAll(),
+          Escape: () => (first ? page.skipAll() : page.back()),
           ArrowRight: () => void page.next(),
-          Enter: () => void (signInFirst ? page.act(action) : page.next()),
+          Enter: () => void page.next(),
           ArrowLeft: () => page.back(),
           s: () => (last ? undefined : page.skipStep()),
           a: () => (action === undefined ? undefined : void page.act(action)),
@@ -152,29 +152,19 @@ export function OnboardingView({
   const contentColumns = Math.max(
     36,
     Math.min(
-      id === "bundles" ? 96 : Math.max(config.onboarding.cardWidth, 68),
+      id === "bundles" ? 106 : config.onboarding.cardWidth,
       wide ? columns - 26 : columns - 4,
     ),
   );
   const starters = page.starters();
-  const hints =
-    (id === "import" && flow.preview !== undefined ? text["importPreviewHints"] : undefined) ??
-    text[`${id}Hints`] ??
-    text["hints"] ??
-    "";
   const listRows =
     screenRows -
     CHROME_ROWS -
     (tight ? 0 : 2) -
     wrapRows(text[`${id}Body`] ?? "", contentColumns - 4).length;
   const importing = id === "import";
-  const hinted =
-    id === "starter" ||
-    id === "provider" ||
-    id === "theme" ||
-    id === "bundles" ||
-    id === "grants" ||
-    importing;
+  /** The steps whose list scrolls on its own under a fixed head. */
+  const fitted = !zen && (id === "provider" || id === "theme");
   const space = gapY(tight ? 0 : 1);
   const keyField = (
     <div
@@ -198,14 +188,17 @@ export function OnboardingView({
   const keys = cardKeys(rootFocus, keyBox, field, onKeyDown);
   const previewing = importing && flow.preview === undefined && flow.picked.length > 0;
   const deciding = importing && flow.preview !== undefined;
-  const backLabel = step > 0 && !deciding ? (text["back"] ?? "Back") : undefined;
-  const skipLabel =
-    deciding || last ? undefined : (text[phone || importing ? "skip" : "skipKeyed"] ?? "Skip");
+  const skipLabel = deciding || first || last ? undefined : (text["skip"] ?? "Skip");
   const nextLabel = deciding
     ? undefined
-    : ((previewing ? text["importPreview"] : last ? text["finish"] : text["next"]) ??
-      (last ? "Open SyPi" : "Continue"));
-  const footerSize = phone || screenRows < 24 ? "compact" : "regular";
+    : ((previewing
+        ? text["importPreview"]
+        : first
+          ? text["start"]
+          : last
+            ? text["finish"]
+            : text["next"]) ?? (last ? "Open SyPi" : "Continue"));
+  const footerSize = "regular";
 
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
@@ -232,14 +225,16 @@ export function OnboardingView({
                 {stepRailLabel(id, text)}
               </span>
               <div className="flex-1" />
-              <Btn
-                testId="onboarding-skip-all"
-                icon="close"
-                variant="quiet"
-                size="compact"
-                label={text["skipAll"] ?? "Skip all"}
-                onPress={() => page.skipAll()}
-              />
+              {!last && (
+                <Btn
+                  testId="onboarding-skip-all"
+                  variant="quiet"
+                  size="compact"
+                  label={text["skipAll"] ?? "Skip setup"}
+                  trailing={first && wide ? <Kbd keys="Esc" literal flat /> : undefined}
+                  onPress={() => page.skipAll()}
+                />
+              )}
             </div>
           )}
 
@@ -254,7 +249,7 @@ export function OnboardingView({
                   className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(phone ? 1 : 2)} ${py(tight ? 0 : 1)} ${space}`}
                 >
                   <div
-                    className={`mx-auto flex flex-col w-full ${id === "welcome" ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
+                    className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
                     style={{ maxWidth: `${contentColumns}ch` }}
                   >
                     {!wide && !zen && (
@@ -264,13 +259,15 @@ export function OnboardingView({
                       <div className="flex flex-col flex-1 min-h-0 justify-center">
                         <WelcomeArt
                           p={intro.p}
-                          markRows={Math.min(8, Math.max(3, Math.floor(screenRows / 6)))}
+                          markRows={3}
+                          artRows={screenRows >= 32 ? Math.min(14, screenRows - 24) : 0}
                           title={text["welcomeTitle"] ?? "Welcome"}
-                          body={text["welcomeBody"] ?? ""}
+                          lead={text["welcomeBody"] ?? ""}
+                          note={text["welcomeTime"] ?? ""}
                         />
                       </div>
                     ) : (
-                      <div className="flex flex-col items-center">
+                      <div className={`flex flex-col ${zen ? "items-center" : "items-start"}`}>
                         <div className={`flex flex-row items-center ${gap(1)}`}>
                           <span
                             className={`${theme.typography.title} ${theme.typography.strong} text-ink`}
@@ -286,7 +283,7 @@ export function OnboardingView({
                             />
                           )}
                         </div>
-                        <span className="text-subtle text-center break-words">
+                        <span className={`text-subtle break-words ${zen ? "text-center" : ""}`}>
                           {text[`${id}Body`] ?? ""}
                         </span>
                       </div>
@@ -297,14 +294,18 @@ export function OnboardingView({
                         page={page}
                         action={action}
                         phone={phone}
-                        primary={signInFirst}
+                        primary={false}
+                        button={zen}
                       />
                     )}
-                    {id === "provider" && signedIn !== undefined && (
-                      <span className="text-success text-center">{signedIn}</span>
+                    {id === "provider" && !zen && <div className="shrink-0 border-t border-hair" />}
+                    {id === "provider" && (
+                      <span className={signedIn === undefined ? "text-subtle" : "text-success"}>
+                        {signedIn ?? text["providerNone"] ?? ""}
+                      </span>
                     )}
                     {id === "provider" && modelChosen !== undefined && (
-                      <span className="text-subtle text-center">
+                      <span className="text-subtle">
                         {fill(text["modelChosenTitle"] ?? "", {
                           model: modelChosen,
                         })}
@@ -357,21 +358,16 @@ export function OnboardingView({
               data-testid="onboarding-footer"
               className={`flex flex-row shrink-0 items-center border-t border-hair bg-surface ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
             >
-              {backLabel !== undefined && (
-                <Btn
-                  testId="onboarding-back"
-                  variant="quiet"
-                  size={footerSize}
-                  label={backLabel}
-                  onPress={() => page.back()}
-                />
-              )}
-              <div
-                className="flex flex-row flex-1 min-w-0 justify-center"
-                onLayoutChange={({ contentRect }) => setHintRoom(contentRect.width)}
-              >
-                {hinted && !phone && hintRoom > 0 && <HintLine hints={hints} width={hintRoom} />}
-              </div>
+              <Btn
+                testId="onboarding-back"
+                variant="quiet"
+                size={footerSize}
+                lead={ascii ? "<" : "\u2039"}
+                label={text["back"] ?? "Back"}
+                disabled={first || deciding}
+                onPress={() => page.back()}
+              />
+              <div className="flex-1" />
               {skipLabel !== undefined && (
                 <Btn
                   testId="onboarding-skip"
@@ -384,10 +380,11 @@ export function OnboardingView({
               {nextLabel !== undefined && (
                 <Btn
                   testId="onboarding-next"
-                  variant={signInFirst ? "secondary" : "primary"}
+                  variant="primary"
                   size={footerSize}
                   label={nextLabel}
                   pending={busy}
+                  trailing={wide ? <Kbd keys="Enter" literal on flat /> : undefined}
                   onPress={() => void (previewing ? page.previewImport() : page.next())}
                 />
               )}

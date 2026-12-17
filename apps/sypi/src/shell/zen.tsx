@@ -34,6 +34,7 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
   // Only the footer fades: turns written into the scrollback keep the colours they were written in.
   const arrival = useArrival(app, "zen");
   const bannerDrawn = useDrawn("chat.banner");
+  const takenOver = useDrawn("takeover");
   const status = (
     <div
       ref={regionRef("statusline")}
@@ -52,6 +53,19 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
       <Slot id="composer" />
     </div>
   );
+  // A flow that owns the whole window (first-run setup) draws alone, with only the overlays above it.
+  if (takenOver)
+    return (
+      <div
+        className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
+        style={{ glyphProfile: config.appearance.ascii ? "ascii" : "unicode" }}
+      >
+        <Slot id="takeover" />
+        <Slot id="palette" />
+        <Slot id="toasts" />
+        <Slot id="approval.sheet" />
+      </div>
+    );
   return (
     <div
       {...shellKeys(actions, panelOpen && !covered)}

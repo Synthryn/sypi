@@ -24,8 +24,8 @@ export function stepRailLabel(id: string, text: Readonly<Record<string, string>>
 }
 
 /**
- * Wide-desktop left step rail (`>= 90` cols): numbered circles for current/upcoming steps,
- * completed checkmarks for finished steps, and clickable jump-back to completed steps.
+ * Wide-desktop left step rail (`>= 90` cols): a ringed number for the current step, an accent
+ * check for finished ones (clickable to jump back) and a plain number for the ones ahead.
  */
 export function StepRail({
   steps,
@@ -39,57 +39,50 @@ export function StepRail({
   const { config, theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const text = config.onboarding.text;
-  const doneGlyph = config.appearance.ascii ? "+" : theme.icons.success;
+  const ascii = config.appearance.ascii;
+  const doneGlyph = ascii ? "x" : theme.icons.success;
 
   return (
     <nav
       aria-label="Setup steps"
       data-testid="onboarding-step-rail"
-      className={`flex flex-col shrink-0 w-[22ch] border-r border-hair bg-surface overflow-y-auto ${px(1)} ${py(1)} ${gapY(0)}`}
+      className={`flex flex-col shrink-0 w-[27ch] border-r border-hair bg-surface overflow-y-auto ${px(1)} ${py(1)} ${gapY(0)}`}
     >
       {steps.map((stepId, index) => {
         const isCurrent = index === current;
         const isDone = index < current;
         const label = stepRailLabel(stepId, text);
-        const badge = isDone ? doneGlyph : `${index + 1}`;
-        const badgeClass = isCurrent
-          ? "text-accent font-semibold"
-          : isDone
-            ? "text-success"
-            : "text-subtle";
+        const badge = isDone ? (
+          <span className="bg-accent text-on-accent"> {doneGlyph} </span>
+        ) : isCurrent ? (
+          <span className="text-accent">{`(${index + 1})`}</span>
+        ) : (
+          <span className="text-subtle"> {index + 1} </span>
+        );
         const rowClass = isCurrent
-          ? "bg-selected text-ink font-semibold"
+          ? "bg-selected text-ink"
           : isDone
             ? "text-ink hover:bg-mist"
             : "text-subtle";
-
-        if (isDone) {
-          return (
-            <div
-              key={`${index}:${stepId}`}
-              role="button"
-              aria-label={`Go to step ${index + 1}: ${label}`}
-              data-testid={`onboarding-rail-${stepId}`}
-              onPointerDown={() => {
-                onSelect(index);
-                refocus();
-              }}
-              className={`flex flex-row items-center rounded-control ${px(1)} ${gap(1)} ${theme.typography.chrome} ${rowClass}`}
-            >
-              <span className={`w-[2ch] shrink-0 text-center ${badgeClass}`}>{badge}</span>
-              <span className="min-w-0 flex-1 truncate">{label}</span>
-            </div>
-          );
-        }
-
         return (
           <div
             key={`${index}:${stepId}`}
             data-testid={`onboarding-rail-${stepId}`}
             aria-current={isCurrent ? "step" : undefined}
-            className={`flex flex-row items-center rounded-control ${px(1)} ${gap(1)} ${theme.typography.chrome} ${rowClass}`}
+            {...(isDone
+              ? {
+                  role: "button",
+                  "aria-label": `Go to step ${index + 1}: ${label}`,
+                  onPointerDown: () => {
+                    onSelect(index);
+                    refocus();
+                  },
+                }
+              : {})}
+            style={{ height: "2rem" }}
+            className={`flex flex-row shrink-0 items-center rounded-control ${px(1)} ${gap(1)} ${theme.typography.chrome} ${rowClass}`}
           >
-            <span className={`w-[2ch] shrink-0 text-center ${badgeClass}`}>{badge}</span>
+            <div className="w-[3ch] shrink-0 flex flex-row justify-center">{badge}</div>
             <span className="min-w-0 flex-1 truncate">{label}</span>
           </div>
         );

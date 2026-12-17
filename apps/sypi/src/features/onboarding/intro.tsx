@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { useEnvironment as useTerminal } from "sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { mix } from "../../theme/color.ts";
+import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { curve, lerpCells, scaledMs, useTransition } from "../../ui/motion.ts";
+import { curve, scaledMs, useTransition } from "../../ui/motion.ts";
 
 /** The longest the welcome waits for the terminal to report what it draws. */
 const PROBE_GRACE_MS = 2500;
@@ -54,42 +55,56 @@ export function useIntro(): Intro {
 }
 
 /**
- * The welcome's mark, title, rule and words at progress `p` of the intro. Nothing changes size or
- * place while it plays: the mark is drawn once at its full size and only colours and the rule's
- * length move, so a frame never shifts the rows around it or redraws the picture.
+ * The welcome's mark, title, words and the mountain art at progress `p` of the intro. Nothing
+ * changes size or place while it plays: the mark is drawn once at its full size and only colours
+ * move, so a frame never shifts the rows around it or redraws the picture.
  */
 export function WelcomeArt({
   p,
   markRows,
+  artRows,
   title,
-  body,
+  lead,
+  note,
 }: {
   readonly p: number;
   /** Rows the mark takes. */
   readonly markRows: number;
+  /** Rows the artwork under the words may take; none when the screen is too short for it. */
+  readonly artRows: number;
   readonly title: string;
-  readonly body: string;
+  readonly lead: string;
+  readonly note: string;
 }) {
   const { theme } = useEnvironment();
-  const { ink, subtle, accent, raised } = theme.colors;
+  const { ink, subtle, raised } = theme.colors;
   const named = curve("out", span(p, 0, 0.5));
-  const ruled = curve("in-out", span(p, 0.15, 0.75));
   const said = curve("out", span(p, 0.4, 1));
-  // The rule grows out from the middle by whole cells on both sides, so it stays centred.
-  const half = Math.round(lerpCells(0, 12, ruled));
   return (
-    <div className="flex flex-col items-center">
+    <div className="flex flex-col items-center w-full">
       <GemMark rows={markRows} />
+      <div className="h-1" />
       <span
         className={`${theme.typography.title} ${theme.typography.strong}`}
         style={{ color: mix(ink, raised, named) }}
       >
         {title}
       </span>
-      <span style={{ color: accent }}>{"\u2501".repeat(half * 2) || " "}</span>
+      <div className="h-1" />
       <span className="text-center break-words" style={{ color: mix(subtle, raised, said) }}>
-        {body}
+        {lead}
       </span>
+      <span
+        className={`text-center break-words ${theme.typography.footnote}`}
+        style={{ color: mix(subtle, raised, said) }}
+      >
+        {note}
+      </span>
+      {artRows > 0 && (
+        <div className="flex flex-col w-full mt-1" style={{ height: `${artRows}rem` }}>
+          <Slot id="hero" props={{ opacity: said * 0.45 }} />
+        </div>
+      )}
     </div>
   );
 }

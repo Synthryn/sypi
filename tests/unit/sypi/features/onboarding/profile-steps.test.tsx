@@ -78,13 +78,9 @@ describe("onboarding starter and permissions", () => {
     await m.keys("{ArrowDown}");
     await forward(m, 1);
     await until(m, "Bring your settings");
-    expect(m.frame()).toContain(
-      "\u2191\u2193\u2190\u2192 browse  \u00b7  Space pick  \u00b7  Esc skip all",
-    );
+    expect(m.frame()).toContain("Skip setup");
     await forward(m, 2);
     await until(m, "Allow these (c)");
-    expect(m.frame()).toContain("\u2191\u2193 move  \u00b7  Space choose");
-    expect(m.frame()).toContain("Esc skip all");
     expect(m.frame()).toContain("Show details (d)");
     await m.keys("d");
     expect(m.frame()).toContain("Hide details (d)");
@@ -144,7 +140,7 @@ describe("onboarding starter and permissions", () => {
       m
         .frame()
         .split("\n")
-        .find((row) => row.includes("Next")) ?? "";
+        .find((row) => row.includes("Continue")) ?? "";
     expect(nextRow()).not.toContain("\u25DC");
     await forward(m, 1);
     expect(m.frame()).toContain("Choose a starter");
@@ -218,7 +214,7 @@ describe("onboarding starter and permissions", () => {
     );
   });
 
-  it("Tab goes round the card's buttons without leaving it, and Escape from a button skips setup", async () => {
+  it("Tab goes round the card's buttons without leaving it, and Escape from a button goes back", async () => {
     const m = await mountOnboarding(freshRoot());
     await forward(m, 1);
     await m.keys("{ArrowDown}");
@@ -232,20 +228,19 @@ describe("onboarding starter and permissions", () => {
     await forward(n, 3);
     // Tab order: Back, Skip, Next, then the close icon, first in the card; Shift+Tab from it wraps to Next.
     await n.keys("{Tab}{Tab}{Tab}{Tab}{Shift>}{Tab}{/Shift}{Enter}");
-    expect(n.frame()).toContain("Quick-start bundles");
+    expect(n.frame()).toContain("Quick start");
     await n.keys("{Tab}{Escape}");
-    expect(n.frame()).toContain("TRANSCRIPT");
-    expect(n.frame()).not.toContain("Quick-start bundles");
+    expect(n.frame()).not.toContain("Quick start");
+    expect(n.frame()).toContain("Permissions");
   });
 
-  it("Escape on the rows skips setup, and Shift+Tab from Allow these comes round to Back", async () => {
+  it("Escape on the rows goes back, and Shift+Tab from Allow these comes round to Back", async () => {
     const m = await mountOnboarding(freshRoot());
     await forward(m, 1);
     await m.keys("{ArrowDown}");
     await forward(m, 3);
     await m.keys("{ArrowDown}{Escape}");
-    expect(m.frame()).toContain("TRANSCRIPT");
-    expect(m.frame()).not.toContain("Permissions");
+    expect(m.frame()).toContain("Sign in to providers");
     const n = await mountOnboarding(freshRoot());
     await forward(n, 1);
     await n.keys("{ArrowDown}");
@@ -253,7 +248,7 @@ describe("onboarding starter and permissions", () => {
     // Up from the key field: Show details, Allow these, the close icon, Next, Skip, Back. The rows
     // are no stops; the arrows choose them.
     await n.keys(`${"{Shift>}{Tab}{/Shift}".repeat(6)}{Enter}`);
-    expect(n.frame()).toContain("Sign in to a provider");
+    expect(n.frame()).toContain("Sign in to providers");
     expect(n.frame()).not.toContain("TRANSCRIPT");
   });
 

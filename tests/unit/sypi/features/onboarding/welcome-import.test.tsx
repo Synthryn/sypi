@@ -51,7 +51,7 @@ describe("onboarding welcome", () => {
   it("nothing moves while the art plays: the title and words sit on the rows the finished welcome uses", async () => {
     const moving = (await playing()).frame();
     const still = (await mountOnboarding(freshRoot())).frame();
-    for (const text of ["Set up SyPi"]) {
+    for (const text of ["Welcome to SyPi"]) {
       expect(rowOf(still, text)).toBeGreaterThan(0);
       expect(rowOf(moving, text)).toBe(rowOf(still, text));
     }
@@ -79,7 +79,7 @@ describe("onboarding starter choice", () => {
     const again = await mountOnboarding(freshRoot("[onboarding]\ndone = true\n"));
     await again.actions.run("onboarding.run");
     await again.settle();
-    await again.view.user.press(again.view.getByText(/Next/u));
+    await again.view.user.press(again.view.getByText(/Get started/u));
     expect(again.frame()).toContain("Keep my current profile");
     expect(again.frame()).not.toContain("Import a profile");
   });
@@ -183,7 +183,7 @@ describe("onboarding import: a tree of what other tools left", () => {
     expect(m.frame()).not.toContain("This project");
     for (let i = 0; i < 20; i += 1) await m.keys("{ArrowDown}");
     expect(m.frame()).toContain("This project");
-    expect(m.frame()).toContain("Next");
+    expect(m.frame()).toContain("Continue");
   });
 
   it("previews a picked file, Escape cancels, then confirm makes an independent copy", async () => {
@@ -191,7 +191,6 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
-    expect(m.frame()).toContain("Enter confirm");
     await m.keys("{Escape}");
     expect(m.frame()).toContain("Import cancelled");
     expect(m.frame()).toContain("1 picked");
@@ -208,7 +207,7 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
-    for (const gone of ["Back", "Skip", "Next"]) expect(m.frame()).not.toContain(gone);
+    for (const gone of ["Continue"]) expect(m.frame()).not.toContain(gone);
     const stops: string[] = [];
     for (let i = 0; i < 4; i += 1) {
       await m.keys("{Tab}");
@@ -223,7 +222,7 @@ describe("onboarding import: a tree of what other tools left", () => {
               .trim(),
       );
     }
-    expect(stops).toEqual(["\u2715", "Confirm import", "Cancel import", "\u2715"]);
+    expect(stops).toEqual(["Skip setup", "Confirm import", "Cancel import", "Skip setup"]);
   });
 
   it("Tab goes round only the buttons, each one showing its ring, with or without picks", async () => {
@@ -238,13 +237,13 @@ describe("onboarding import: a tree of what other tools left", () => {
         // A focused button wears its caps; an unfocused one is bare text.
         stops.push(at === null ? "" : middle.slice(at.column, at.column + at.width).trim());
       }
-      const next = pick ? "Preview import" : "Next";
+      const next = pick ? "Preview import  Enter " : "Continue  Enter ";
       expect(stops).toEqual([
-        "\u2590 Back \u258c",
+        "\u2590 \u2039 Back \u258c",
         "\u2590 Skip \u258c",
         `\u2590 ${next} \u258c`,
-        "\u2590 \u2715 \u258c",
-        "\u2590 Back \u258c",
+        "\u2590 Skip setup \u258c",
+        "\u2590 \u2039 Back \u258c",
       ]);
     }
   });
@@ -331,7 +330,7 @@ describe("onboarding import: a tree of what other tools left", () => {
   it("with nothing picked Enter goes on, and the profile name an import makes is a setting", async () => {
     const m = await mount(50, '[onboarding]\nimportName = "From elsewhere"\n');
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Sign in to a provider");
+    expect(m.frame()).toContain("Sign in to providers");
     await m.keys("{ArrowLeft}");
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");
@@ -339,20 +338,6 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.keys("{Enter}");
     await until(m, "Imported into the profile “From elsewhere”.");
     expect(m.admin.transfer.imported[0]?.name).toBe("From elsewhere");
-  });
-
-  it("Preview import keeps every hint whole at 120 columns, in colour and under NO_COLOR", async () => {
-    const colour = await mount(40, "", 1, 120);
-    await colour.view.user.press(colour.view.getByText(/CLAUDE\.md/u));
-    expect(previewFooter(colour)).toContain(
-      "\u2191\u2193\u2190\u2192 browse  \u00b7  Space pick  \u00b7  Esc skip all",
-    );
-    await colour.view.unmount();
-    // NO_COLOR frames each button in brackets, so the row has less room: a whole hint drops, none is cut.
-    const plain = await mount(40, "", 1, 120, true);
-    await plain.view.user.press(plain.view.getByText(/CLAUDE\.md/u));
-    expect(previewFooter(plain)).toContain("Esc skip all");
-    expect(previewFooter(plain)).not.toContain("\u2026");
   });
 
   it("clicking a found file picks it and Next turns into Preview", async () => {

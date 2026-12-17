@@ -60,7 +60,7 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
     // Completed steps show checkmarks and jump back when clicked in the rail.
     await m.view.user.press(m.view.getByRole("button", { name: /Go to step 1: Welcome/u }));
     await m.settle();
-    expect(m.frame()).toContain("Set up SyPi");
+    expect(m.frame()).toContain("Welcome to SyPi");
   });
 
   it("shows Step X of 9, ProgressBar, and tappable footer buttons on a phone", async () => {
@@ -69,15 +69,15 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
       rows: 30,
     });
     expect(m.frame()).toContain("Step 1 of 9");
-    expect(m.view.getByRole("button", { name: /^Next$/u })).toBeTruthy();
-    expect(m.view.getByRole("button", { name: /^Skip$/u })).toBeTruthy();
+    expect(m.view.getByRole("button", { name: /Get started/u })).toBeTruthy();
+    expect(m.view.getByRole("button", { name: /Skip/u })).toBeTruthy();
 
-    await m.view.user.press(m.view.getByRole("button", { name: /^Next$/u }));
+    await m.view.user.press(m.view.getByRole("button", { name: /Get started/u }));
     await m.settle();
     expect(m.frame()).toContain("Step 2 of 9");
     expect(m.frame()).toContain("Choose a starter");
 
-    await m.view.user.press(m.view.getByRole("button", { name: /^Back$/u }));
+    await m.view.user.press(m.view.getByRole("button", { name: /Back$/u }));
     await m.settle();
     expect(m.frame()).toContain("Step 1 of 9");
   });
@@ -121,24 +121,24 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
       rows: 40,
     });
     await m.keys("{ArrowRight}".repeat(8));
-    expect(m.frame()).toContain("You are set");
+    expect(m.frame()).toContain("You are all set");
 
     // Reopen directly while on step 9: resets to step 1 (Welcome).
     await m.actions.run("onboarding.run");
     await m.settle();
-    expect(m.frame()).toContain("Set up SyPi");
-    expect(m.frame()).not.toContain("You are set");
+    expect(m.frame()).toContain("Welcome to SyPi");
+    expect(m.frame()).not.toContain("You are all set");
 
     // Finish step 9, then reopen /onboarding again: starts at step 1 (Welcome).
     await m.keys("{ArrowRight}".repeat(8));
-    expect(m.frame()).toContain("You are set");
+    expect(m.frame()).toContain("You are all set");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("TRANSCRIPT");
 
     await m.actions.run("onboarding.run");
     await m.settle();
-    expect(m.frame()).toContain("Set up SyPi");
-    expect(m.frame()).not.toContain("You are set");
+    expect(m.frame()).toContain("Welcome to SyPi");
+    expect(m.frame()).not.toContain("You are all set");
   });
 
   it("theme step renders live preview, All/Dark/Light filter, search, and AA GemMark contrast on Paper light theme", async () => {

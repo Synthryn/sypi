@@ -7,7 +7,6 @@ import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
-import { hideForPage } from "../page.ts";
 import { createOnboardingPage, type OnboardingPage, type ThemeChoice } from "./page.ts";
 import { OnboardingView } from "./view.tsx";
 
@@ -58,18 +57,14 @@ export function onboardingFeature(deps: {
       });
       let shown: (() => void) | undefined;
       const show = (slotsOf: SlotRegistry): (() => void) => {
-        const held = [
-          slotsOf.register({
-            slot: "transcript",
-            owner: OWNER,
-            op: { kind: "replace" },
-            priority: 1100,
-            render: () => createElement(Current, { page, app }),
-          }),
-          ...hideForPage(slotsOf, OWNER, 1100),
-        ];
+        const held = slotsOf.register({
+          slot: "takeover",
+          owner: OWNER,
+          op: { kind: "add" },
+          render: () => createElement(Current, { page, app }),
+        });
         return () => {
-          for (const result of held) if (result.ok) result.registration.dispose();
+          if (held.ok) held.registration.dispose();
         };
       };
       const sync = (): void => {

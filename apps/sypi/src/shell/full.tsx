@@ -127,6 +127,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const leftDrawn = useDrawn("sidebar.left");
   const rightDrawn = useDrawn("sidebar.right");
   const bannerDrawn = useDrawn("chat.banner");
+  const takenOver = useDrawn("takeover");
   // Settings brings its own category nav in place of the session sidebar.
   const settingsOpen = usePageOpen("settings");
   const leftVisible = show.left && !covered && !settingsOpen && (leftDrawn || hasClient);
@@ -159,6 +160,19 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       <Slot id="statusline" />
     </div>
   );
+  // A flow that owns the whole window (first-run setup) draws alone, with only the overlays above it.
+  if (takenOver)
+    return (
+      <div
+        className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
+        style={{ glyphProfile: config.appearance.ascii ? "ascii" : "unicode" }}
+      >
+        <Slot id="takeover" />
+        <Slot id="palette" />
+        <Slot id="toasts" />
+        <Slot id="approval.sheet" />
+      </div>
+    );
   return (
     <div
       {...shellKeys(actions, crowded && !covered)}

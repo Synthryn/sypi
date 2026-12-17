@@ -32,7 +32,7 @@ export const onboardingDone = boolSetting({
 const onboardingSteps = renamesWord(
   textSetting({
     id: "onboarding.steps",
-    default: "welcome,starter,import,provider,permissions,bundles,theme,keys,done",
+    default: "welcome,theme,provider,bundles,import,permissions,done",
     empty: true,
     pattern: IDS,
     expect: `a comma-separated list of steps: ${STEP_IDS.replaceAll("|", ", ")}`,
@@ -83,29 +83,33 @@ const text = (key: string, value: string, name: string, description: string) =>
     ui: ui("Onboarding text", name),
   });
 
-const onboardingWelcomeTitle = text(
-  "welcomeTitle",
-  "Welcome",
-  "Welcome title",
-  "Heading of the welcome step.",
-);
-const onboardingWelcomeBody = text(
-  "welcomeBody",
-  "Set up SyPi in a minute: bring over what you already use, connect a provider and pick a look. Skip any step; everything can be changed later in Settings.",
-  "Welcome text",
-  "Body of the welcome step.",
-);
+const [onboardingWelcomeTitle, onboardingWelcomeTime, onboardingWelcomeBody] = [
+  text("welcomeTitle", "Welcome to SyPi", "Welcome title", "Heading of the welcome step."),
+  text(
+    "welcomeTime",
+    "Setup takes about 5 minutes",
+    "Welcome note",
+    "The small line under the welcome text.",
+  ),
+  text("welcomeBody", "A fully customizable agent", "Welcome text", "Body of the welcome step."),
+];
 const onboardingProviderTitle = text(
   "providerTitle",
-  "Sign in to a provider",
+  "Sign in to providers",
   "Provider title",
   "Heading of the provider step.",
 );
 const onboardingProviderBody = text(
   "providerBody",
-  "Connect an account so the agent can answer.",
+  "Connect as many as you like. The agent needs at least one to answer.",
   "Provider text",
   "Body of the provider step.",
+);
+const onboardingProviderNone = text(
+  "providerNone",
+  "Nothing connected yet. You can skip this and sign in later.",
+  "Nothing connected",
+  "Line under the provider list until a sign-in has been made.",
 );
 const onboardingProviderAction = text(
   "providerAction",
@@ -133,19 +137,19 @@ const onboardingModelChosenTitle = text(
 );
 const onboardingCatalogsLabel = text(
   "catalogsLabel",
-  "Public model catalogs",
+  "Use public model catalogs",
   "Catalogs label",
   "Label of the provider step's switch that turns on the public model catalogs.",
 );
 const onboardingCatalogsLabelKeyed = text(
   "catalogsLabelKeyed",
-  "Public model catalogs (m)",
+  "Use public model catalogs",
   "Catalogs label with its key",
   "The catalogs switch on a keyboard, naming the key that flips it.",
 );
 const onboardingCatalogsBody = text(
   "catalogsBody",
-  "For more accurate model lists, turn on the public model catalogs (models.dev, pi.dev, OpenRouter). No keys are sent. Recommended: all 3.",
+  "Keeps model lists accurate (models.dev, pi.dev, OpenRouter). No keys are sent.",
   "Catalogs text",
   "Under the catalogs switch on the provider step.",
 );
@@ -163,7 +167,7 @@ const onboardingThemeTitle = text(
 );
 const onboardingThemeBody = text(
   "themeBody",
-  "Move through the themes; the whole app previews each one live.",
+  "Pick one and the whole app changes with it.",
   "Theme text",
   "Body of the theme step.",
 );
@@ -211,13 +215,13 @@ const onboardingNoKey = text(
 );
 const onboardingDoneTitle = text(
   "doneTitle",
-  "You are set",
+  "You are all set",
   "Done title",
   "Heading of the last step.",
 );
 const onboardingDoneBody = text(
   "doneBody",
-  "Run onboarding again any time from the command palette.",
+  "Send a message to start, or press Ctrl+K for every command. Settings has the rest.",
   "Done text",
   "Body of the last step.",
 );
@@ -228,7 +232,12 @@ const onboardingUnavailable = text(
   "Shown when a step's button has no action behind it.",
 );
 const onboardingBack = text("back", "Back", "Back button", "Goes to the previous step.");
-const onboardingNext = text("next", "Next", "Next button", "Keeps this step's choice and goes on.");
+const onboardingNext = text(
+  "next",
+  "Continue",
+  "Next button",
+  "Keeps this step's choice and goes on.",
+);
 const onboardingSkip = text(
   "skip",
   "Skip",
@@ -243,11 +252,17 @@ const onboardingSkipKeyed = text(
 );
 const onboardingSkipAll = text(
   "skipAll",
-  "Skip all",
+  "Skip setup",
   "Skip all button",
   "Leaves the flow and never shows it again.",
 );
-const onboardingFinish = text("finish", "Finish", "Finish button", "Ends the flow.");
+const onboardingStart = text(
+  "start",
+  "Get started",
+  "Start button",
+  "The button of the welcome step that begins the flow.",
+);
+const onboardingFinish = text("finish", "Open SyPi", "Finish button", "Ends the flow.");
 const onboardingRunTitle = text(
   "runTitle",
   "Run onboarding",
@@ -283,8 +298,10 @@ const onboardingMinimalHints = text(
 const TEXTS = [
   onboardingWelcomeTitle,
   onboardingWelcomeBody,
+  onboardingWelcomeTime,
   onboardingProviderTitle,
   onboardingProviderBody,
+  onboardingProviderNone,
   onboardingProviderAction,
   onboardingProviderButton,
   onboardingProviderButtonKeyed,
@@ -312,6 +329,7 @@ const TEXTS = [
   onboardingSkip,
   onboardingSkipKeyed,
   onboardingSkipAll,
+  onboardingStart,
   onboardingFinish,
   onboardingRunTitle,
   onboardingHints,

@@ -26,7 +26,7 @@ export function CatalogsRow({
   const partial = count > 0 && count < CATALOGS.length;
   const label = text[phone ? "catalogsLabel" : "catalogsLabelKeyed"] ?? "";
   return (
-    <div data-testid="onboarding-catalogs" className="flex flex-col items-center">
+    <div data-testid="onboarding-catalogs" className="flex flex-col items-start">
       <Checkbox
         aria-label={text["catalogsLabel"] ?? ""}
         isSelected={count === CATALOGS.length}
@@ -37,7 +37,7 @@ export function CatalogsRow({
           ? `${label}  ${fill(text["catalogsPartial"] ?? "", { count, total: CATALOGS.length })}`
           : label}
       </Checkbox>
-      <span className="text-subtle text-center break-words">{text["catalogsBody"] ?? ""}</span>
+      <span className="text-subtle break-words">{text["catalogsBody"] ?? ""}</span>
     </div>
   );
 }
