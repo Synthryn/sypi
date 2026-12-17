@@ -264,6 +264,8 @@ function checkedAuthorization(input: CommandAuthorizationSnapshot): CommandAutho
 }
 
 function sensitiveArgumentFlag(value: string): boolean {
+  // A bare word such as `npm test -- auth` is a positional, never a credential flag.
+  if (!/^[-/]/u.test(value)) return false;
   const name = value.replace(/^[-/]+/u, "").split("=", 1)[0] ?? "";
   const normalized = name.replaceAll("_", "-").toLowerCase();
   return (
