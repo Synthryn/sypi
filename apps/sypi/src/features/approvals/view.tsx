@@ -238,7 +238,7 @@ export function ApprovalDock({
       }
       answers={
         <FullAnswers
-          choices={choices.map(([choice]) => choice)}
+          choices={inlineChoices.map(([choice]) => choice)}
           chords={chords}
           narrow={narrow}
           size={tight}
