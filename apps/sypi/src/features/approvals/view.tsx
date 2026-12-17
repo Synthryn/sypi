@@ -63,7 +63,8 @@ export function ApprovalDock({
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
   const overSheet = useStore(modalsOpen, (count) => count > 0);
-  const minimal = useUiMode() === "minimal";
+  const mode = useUiMode();
+  const minimal = mode === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
@@ -104,8 +105,9 @@ export function ApprovalDock({
     detail === undefined || !settings.showArguments || change !== undefined
       ? []
       : maskForDisplay(detail.arguments, config).split("\n");
-  // Minimal reads a command as a shell line and its folder, like its transcript does.
-  const asCommand = minimal && detail?.tool === "command";
+  // Minimal and zen read a command as a shell line and its folder, like their transcripts do.
+  const asCommand = mode !== "full" && detail?.tool === "command";
+  const zenCommand = mode === "zen" && asCommand;
   const shown = lines.slice(0, settings.maxArgumentLines).map(asCommand ? shellLine : (l) => l);
   const hidden = lines.length - shown.length;
   const patch =
@@ -146,10 +148,18 @@ export function ApprovalDock({
   const clipped = cut && expandedId !== current.id;
   const chordLabel = (choice: ApprovalChoice): string => {
     const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
-    return settings.showKeys && !narrow && chord !== undefined
+    return settings.showKeys && !narrow && !zenCommand && chord !== undefined
       ? `${label[choice]} (${chord})`
       : label[choice];
   };
+  const keyHints = [
+    "\u2190\u2192 choose",
+    "\u23ce confirm",
+    ...choices.map(([choice]) => {
+      const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+      return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
+    }),
+  ].join(" \u00b7 ");
   const inlineChoices = wide
     ? choices
     : choices.filter(([choice]) => choice === "once" || choice === "deny");
@@ -187,6 +197,7 @@ export function ApprovalDock({
       <DockHeader
         icon="warning"
         tone="warning"
+        plain={zenCommand}
         title={asCommand ? settings.commandTitle : (detail?.tool ?? current.prompt)}
         middle={
           change !== undefined && !narrow ? (
@@ -214,6 +225,7 @@ export function ApprovalDock({
             <span className={`truncate shrink-0 text-subtle ${theme.typography.mono}`}>{file}</span>
           )
         : detail !== undefined &&
+          !asCommand &&
           !minimal && (
             <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
               {`${settings.scopeLabel}: ${detail.scope}`}
@@ -240,7 +252,10 @@ export function ApprovalDock({
             className={`flex flex-col overflow-y-auto ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
           >
             {shown.map((line, index) => (
-              <span key={index} className={`${theme.typography.mono} text-ink break-words`}>
+              <span
+                key={index}
+                className={`${theme.typography.mono} break-words ${asCommand && line.startsWith("in ") ? "text-subtle" : "text-ink"} ${minimal ? "pl-col-2" : ""}`}
+              >
                 {line}
               </span>
             ))}
@@ -314,7 +329,7 @@ export function ApprovalDock({
           />
         </>
       ) : minimal ? (
-        <span className="shrink-0 text-warning break-words">
+        <span className="shrink-0 text-warning break-words pl-col-2">
           {choices
             .map(([choice]) => {
               const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
@@ -323,25 +338,30 @@ export function ApprovalDock({
             .join(" \u00b7 ")}
         </span>
       ) : (
-        <DockActions>
+        <DockActions start={zenCommand}>
           {inlineChoices.map(([choice]) => (
             <Button
               key={choice}
               testId={`approval-${choice}`}
               label={chordLabel(choice)}
-              {...(choice === "once"
-                ? { icon: "success" as const }
-                : choice === "deny"
-                  ? { icon: "danger" as const }
-                  : {})}
+              {...(zenCommand
+                ? {}
+                : choice === "once"
+                  ? { icon: "success" as const }
+                  : choice === "deny"
+                    ? { icon: "danger" as const }
+                    : {})}
               variant={choice === "once" ? "primary" : choice === "deny" ? "cancel" : "secondary"}
               size={tight}
               iconOnly={false}
               onPress={() => void approvals.decide(current.id, choice)}
             />
           ))}
-          <MoreMenu items={more} approvals={approvals} size={tight} />
+          {!zenCommand && <MoreMenu items={more} approvals={approvals} size={tight} />}
         </DockActions>
+      )}
+      {zenCommand && settings.showKeys && (
+        <span className="shrink-0 text-subtle break-words">{keyHints}</span>
       )}
     </DockCard>
   );

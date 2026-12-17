@@ -35,7 +35,8 @@ export function DockCard({
   const { theme } = useEnvironment();
   const { page } = useMetrics();
   const roomy = useRoomy();
-  if (useUiMode() === "minimal") {
+  const mode = useUiMode();
+  if (mode === "minimal") {
     // Minimal's card is a plain raised band at the left edge, like its transcript cards.
     return (
       <div className="flex flex-col min-h-0 shrink w-full" style={{ maxHeight: `${maxRows}rem` }}>
@@ -50,6 +51,23 @@ export function DockCard({
           >
             {children}
           </Rounded>
+        </OnCardProvider>
+      </div>
+    );
+  }
+  if (mode === "zen") {
+    // Zen's card is a raised band under a warning bar, inside the transcript column.
+    return (
+      <div
+        className={`flex flex-col min-h-0 shrink w-full self-center ${px(page)} ${roomy ? "pb-row-1" : ""}`}
+        style={{ maxHeight: `${maxRows}rem`, maxWidth: `${layout.columnWidth}ch` }}
+      >
+        <OnCardProvider value>
+          <div
+            className={`flex flex-col min-h-0 shrink border-l-2 border-warning bg-raised pl-col-1 pr-col-1 ${theme.typography.body}`}
+          >
+            {children}
+          </div>
         </OnCardProvider>
       </div>
     );
@@ -83,17 +101,30 @@ export function DockHeader({
   tone,
   title,
   middle,
+  plain = false,
   children,
 }: {
   readonly icon: IconId;
   readonly tone: Tone;
   readonly title: string;
   readonly middle?: ReactNode;
+  /** Only the title, in the tone's colour: no icon cap (the zen interface). */
+  readonly plain?: boolean;
   readonly children?: ReactNode;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const { gap } = theme.spacing[config.density];
-  if (useUiMode() === "minimal") {
+  const minimal = useUiMode() === "minimal";
+  if (plain) {
+    return (
+      <div className={`flex flex-row items-center shrink-0 ${gap}`}>
+        <span className="min-w-0 truncate shrink font-bold text-warning">{title}</span>
+        {middle ?? <div className="flex-1" />}
+        {children}
+      </div>
+    );
+  }
+  if (minimal) {
     return (
       <div className={`flex flex-row items-center shrink-0 ${gap}`}>
         <span className={`shrink-0 font-bold ${tone === "info" ? "text-info" : "text-warning"}`}>
@@ -125,12 +156,19 @@ export function DockHeader({
 }
 
 /** The answers of a docked card: one trailing row of buttons, a row of air above it where the window or the touch size has room. */
-export function DockActions({ children }: { readonly children: ReactNode }): ReactElement {
+export function DockActions({
+  children,
+  start = false,
+}: {
+  readonly children: ReactNode;
+  /** Buttons stand at the left edge (the zen command card). */
+  readonly start?: boolean;
+}): ReactElement {
   const { touch } = useMetrics();
   const roomy = useRoomy();
   return (
     <div
-      className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-2 ${touch || roomy ? "pt-row-1" : ""}`}
+      className={`flex flex-row flex-wrap items-center ${start ? "justify-start" : "justify-end"} shrink-0 gap-2 ${touch || roomy ? "pt-row-1" : ""}`}
     >
       {children}
     </div>
