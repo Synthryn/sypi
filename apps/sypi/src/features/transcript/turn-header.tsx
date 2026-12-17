@@ -51,7 +51,7 @@ export function headerParts(
   const t = config.turns;
   const parts: string[] = [];
   const time =
-    t.timestamps !== "off" && !hideTime
+    t.timestamps !== "off" && !hideTime && meta.at !== undefined
       ? timeText(meta.at, now, t, config.chat.timestampFormat === "date-time")
       : undefined;
   if (role === "user") {

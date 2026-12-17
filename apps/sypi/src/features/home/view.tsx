@@ -27,8 +27,6 @@ import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.ts
 import { useActionLabel } from "../tour/label.ts";
 import { fillActions } from "../tour/model.ts";
 import { Button } from "../../ui/button.tsx";
-import { fill } from "../../text/template.ts";
-import { formatCost, formatTokens } from "../ledger/format.ts";
 import { Card, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
 import type { HomeData } from "./data.ts";
 
@@ -67,40 +65,6 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
   );
 }
 
-/**
- * The landing's one quiet line under the starting points: where the session runs (the branch is the status line's) and
- * today's usage once there is some. Wraps rather than clips; the dashboard's cards say
- * the same at length.
- */
-function InfoLine({ data, directory }: { readonly data: HomeData; readonly directory: string }) {
-  const { config, theme } = useEnvironment();
-  const ui = config.emptyState.home;
-  const { gap } = theme.spacing[config.density];
-  const { usage } = useStore(data.state, (s) => s);
-  const { columns } = useRenderContext().viewport;
-  // The status line under the page names the folder, unless a phone-sized window has no room for it: the landing does not say it twice.
-  const named =
-    columns >= config.responsive.narrowColumns &&
-    [...config.statusline.left, ...config.statusline.right].includes("workspace");
-  const used =
-    ui.show.usage && usage !== null && usage !== undefined
-      ? fill(ui.text.usageSummary, {
-          requests: String(usage.requests),
-          tokens: formatTokens(usage.tokens, config.stats),
-          cost: formatCost(usage.cost, config.stats),
-        })
-      : undefined;
-  return (
-    <div
-      data-testid="home-info"
-      className={`flex flex-row flex-wrap items-center justify-center ${gap}`}
-    >
-      {ui.show.workspace && !named && <span className="text-ink break-all">{directory}</span>}
-      {used !== undefined && <span className="text-subtle break-words">{used}</span>}
-    </div>
-  );
-}
-
 /** The projects card has its own place among the cards, not at the end with the plugin ones. */
 const PROJECTS_CARD = "home.card.projects";
 
@@ -122,9 +86,6 @@ function PluginCards(): ReactElement {
     </>
   );
 }
-
-/** The landing shows the latest few sessions at most: it is a start, not a list. */
-const LANDING_SESSIONS = 3;
 
 /** Rows the landing keeps free above and below its suggestions. */
 const LANDING_PAD_ROWS = 2;
@@ -153,10 +114,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const model = useStore(app, (s) => s.runtime?.model);
   const focusMode = useStore(app, (s) => s.focus === true);
   const prefs = useStore(app, (s) => s.sidebars);
-  // When the left Sessions sidebar is docked alongside the hero landing, keep the landing calm
-  // (centered mountain hero + centered composer + single hint line) instead of duplicating sessions.
   const sidebarDocked = regionsFor(config.layout, columns, windowRows, focusMode, prefs).left;
-  const calmLanding = landing && sidebarDocked;
   const root = useRef<DirectHandle>(null);
   const everything = useFocusManagerRef(root);
   const left = useRef<DirectHandle>(null);
@@ -181,7 +139,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const pinned = (state.sessions ?? []).filter((row) => row.pinned);
   const recent = (state.sessions ?? [])
     .filter((row) => !ui.show.pinned || !row.pinned)
-    .slice(0, landing ? Math.min(LANDING_SESSIONS, ui.sessionCount) : ui.sessionCount);
+    .slice(0, ui.sessionCount);
   const sessionCard = (heading: string, rows: typeof recent, error?: string) => (
     <SessionsCard
       heading={heading}
@@ -193,29 +151,25 @@ export function HomeView(props: HomeViewProps): ReactElement {
       open={open}
     />
   );
-  const failed = state.sessionsError !== undefined;
-  const shown = calmLanding
+  // The hero landing stays calm (hero, centered composer, one hint line): the sessions live in the
+  // sidebar or its drawer, so it never repeats them.
+  const shown = landing
     ? []
     : [
-        // The landing has no use for an empty list: the suggestions above are what to do.
-        ui.show.sessions &&
-          !(landing && state.sessions !== undefined && recent.length === 0 && !failed) && {
-            id: "sessions",
-            card: sessionCard(ui.text.sessionsTitle, recent, state.sessionsError),
-          },
-        !landing &&
-          ui.show.pinned &&
+        ui.show.sessions && {
+          id: "sessions",
+          card: sessionCard(ui.text.sessionsTitle, recent, state.sessionsError),
+        },
+        ui.show.pinned &&
           pinned.length > 0 && {
             id: "pinned",
             card: sessionCard(ui.text.pinnedTitle, pinned),
           },
-        !landing &&
-          config.projects.card && {
-            id: "projects",
-            card: <Slot id={PROJECTS_CARD} />,
-          },
-        !landing &&
-          ui.show.workspace &&
+        config.projects.card && {
+          id: "projects",
+          card: <Slot id={PROJECTS_CARD} />,
+        },
+        ui.show.workspace &&
           directory !== undefined && {
             id: "workspace",
             card: (
@@ -227,13 +181,11 @@ export function HomeView(props: HomeViewProps): ReactElement {
               />
             ),
           },
-        !landing &&
-          ui.show.usage && {
-            id: "usage",
-            card: <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
-          },
-        !landing &&
-          ui.show.tips &&
+        ui.show.usage && {
+          id: "usage",
+          card: <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
+        },
+        ui.show.tips &&
           !config.launch.quiet && {
             id: "tips",
             card: <TipCard data={data} actions={actions} />,
@@ -310,9 +262,6 @@ export function HomeView(props: HomeViewProps): ReactElement {
               {column(side(shown, true), left)}
               {column(side(shown, false), right)}
             </div>
-          )}
-          {landing && !calmLanding && !config.launch.quiet && directory !== undefined && (
-            <InfoLine data={data} directory={directory} />
           )}
           {!landing && ui.show.pluginCards && <PluginCards />}
           {!landing && <HintLine hints={fillActions(text.hints, label)} align="text-left" />}

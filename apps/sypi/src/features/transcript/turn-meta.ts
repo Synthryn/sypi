@@ -5,7 +5,8 @@ import { createStore, type Store } from "../../state/create-store.ts";
 
 /** What the client saw happen to one message: when, under which model, how long the reply took. */
 export interface TurnMeta {
-  readonly at: number;
+  /** Absent for a saved reply whose receipt has not (or never) told the time. */
+  readonly at?: number;
   /** The model in use when an assistant reply began. */
   readonly model?: string;
   /** Start of the turn this reply answers (the request's time), for the reply's duration. */
@@ -236,9 +237,21 @@ export function createTurnMeta(deps: {
     store.set((all) => {
       const next = { ...all };
       // What the client saw live stands over what the receipt says.
-      for (const [id, meta] of Object.entries(added)) next[id] ??= meta;
+      for (const [id, meta] of Object.entries(added))
+        if (next[id]?.at === undefined) next[id] = meta;
       return next;
     });
+  };
+
+  /** A saved reply keeps its header (the model) while its time is unknown; the model may arrive after the messages. */
+  const stampBare = (state: ClientState, ids: readonly string[]): void => {
+    const model = app.get().runtime?.model;
+    if (model === undefined) return;
+    const bare = ids.filter(
+      (id) => state.entities.messages[id]?.role === "assistant" && store.get()[id] === undefined,
+    );
+    if (bare.length > 0)
+      store.set((all) => ({ ...all, ...Object.fromEntries(bare.map((id) => [id, { model }])) }));
   };
 
   const sync = (): void => {
@@ -254,7 +267,7 @@ export function createTurnMeta(deps: {
       const running = current.runIds.some((id) => state.entities.runs[id]?.status === "running");
       const timed = store.get();
       const untimed = current.messageIds.some(
-        (id) => timed[id] === undefined && state.entities.messages[id]?.role !== "system",
+        (id) => timed[id]?.at === undefined && state.entities.messages[id]?.role !== "system",
       );
       if (!running && untimed) {
         hydrated.set(active, current.messageIds);
@@ -262,6 +275,7 @@ export function createTurnMeta(deps: {
       }
     }
     for (const session of Object.values(state.entities.sessions)) {
+      stampBare(state, session.messageIds);
       // Streaming text changes the store on every delta; only new messages or runs matter here.
       const last = unchanged.get(session.id);
       if (
@@ -305,6 +319,13 @@ export function createTurnMeta(deps: {
     }
   };
   sync();
-  const stop = client.subscribe(sync);
-  return { store, dispose: stop };
+  const stopClient = client.subscribe(sync);
+  const stopApp = app.subscribe(sync);
+  return {
+    store,
+    dispose: () => {
+      stopClient();
+      stopApp();
+    },
+  };
 }

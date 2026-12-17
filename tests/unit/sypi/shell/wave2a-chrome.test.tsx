@@ -90,7 +90,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     }
   });
 
-  it("left SessionSidebar renders New session, active session highlight, panels disclosure, and workspace footer", async () => {
+  it("left SessionSidebar renders New session, active session highlight, and panels disclosure", async () => {
     const ran: string[] = [];
     const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
@@ -117,9 +117,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(frame).toContain("Bug triage");
     expect(frame).toContain("Sidebar panels");
     expect(frame).toContain("LEFTBAR");
-    expect(frame).toContain("sypi");
-    expect(frame).toContain("/Users/dev/sypi");
-    expect(t.view.queryByRole("button", { name: "Workspace settings" })).not.toBeNull();
+    expect(t.view.queryByRole("button", { name: "Workspace settings" })).toBeNull();
 
     // Clicking New session dispatches session.new.
     await t.view.user.press(t.view.getByRole("button", { name: "New session" }));

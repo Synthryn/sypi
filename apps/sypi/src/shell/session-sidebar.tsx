@@ -4,18 +4,15 @@ import type { LibrarySession } from "../runtime/control.ts";
 import { Slot } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import {
   Disclosure,
   Icon,
-  IconButton,
   Kbd,
   ListHeading,
   ListItem,
   MoreBelow,
   Muted,
-  Text,
   formatChord,
   gap,
   px,
@@ -24,7 +21,6 @@ import {
   useMoreBelow,
   useShortcut,
 } from "../ui/index.ts";
-import { workspaceParts } from "./workspace-parts.ts";
 import { CheckpointsGroup } from "./sidebar-checkpoints.tsx";
 import { getRecentLoader, useClientSlice, useShellClient } from "./shell-client.ts";
 
@@ -82,7 +78,7 @@ function isUserSessionId(id: string): boolean {
 
 /**
  * Left sessions sidebar: New session button, scrollable session list with filled-row active
- * highlight, collapsible Panels section for `sidebar.left` contributors, and workspace footer.
+ * highlight, collapsible Panels section for `sidebar.left` contributors, and no project footer.
  */
 export function SessionSidebar({
   app,
@@ -98,7 +94,6 @@ export function SessionSidebar({
   const notifications = config.notifications;
   const newKey = useShortcut("session.new") ?? formatChord("ctrl+n");
   const client = useShellClient(app, explicitClient);
-  const runtime = useStore(app, (state) => state.runtime);
   const liveSessions = useClientSlice(client, (state) => state.entities.sessions, undefined);
   const activeId = useClientSlice(client, (state) => state.activeSessionId, undefined);
   const loadRecent = explicitLoad ?? getRecentLoader(app);
@@ -177,7 +172,6 @@ export function SessionSidebar({
     if (resolvedActiveId !== undefined) lastSeen.set(resolvedActiveId, Date.now());
   }, [resolvedActiveId, activeCursor]);
   const referenceNow = now ?? Date.now();
-  const ws = workspaceParts(runtime?.workspace);
 
   const handleNewSession = (): void => {
     if (actions.get("session.new") !== undefined) {
@@ -198,26 +192,6 @@ export function SessionSidebar({
     }
     onClose?.();
   };
-
-  const pathLine = (
-    <Muted truncate size="xs">
-      {ws.path}
-    </Muted>
-  );
-  const settingsButton = (
-    <IconButton
-      icon="sliders"
-      variant="quiet"
-      size="compact"
-      tabStop={false}
-      label="Workspace settings"
-      testId="sidebar-workspace-settings"
-      onPress={() => {
-        void actions.run("settings.open");
-        onClose?.();
-      }}
-    />
-  );
 
   return (
     <div
@@ -310,31 +284,6 @@ export function SessionSidebar({
               </div>
             ))}
         </Disclosure>
-      </div>
-
-      <div
-        data-testid="sidebar-workspace-footer"
-        className={`flex flex-col shrink-0 border-t border-hair ${px(1)} ${py(1)}`}
-      >
-        <div className={`flex flex-row ${cells ? "items-start" : "items-center"} ${gap(1)}`}>
-          <div className="flex flex-row justify-center shrink-0 min-w-[2ch] text-subtle">
-            <Icon name="workspace" className="text-subtle" />
-          </div>
-          <div className="flex flex-col flex-1 min-w-0">
-            <Text truncate weight="medium">
-              {ws.name}
-            </Text>
-            {/* Cell buttons are three rows tall, so the path sits beside them; pixel buttons are one row, so it runs under them. */}
-            {cells && ws.path !== "" && pathLine}
-          </div>
-          {settingsButton}
-        </div>
-        {!cells && ws.path !== "" && (
-          <div className={`flex flex-row ${gap(1)}`}>
-            <span className="shrink-0 min-w-[2ch]" />
-            <div className="flex-1 min-w-0">{pathLine}</div>
-          </div>
-        )}
       </div>
     </div>
   );
