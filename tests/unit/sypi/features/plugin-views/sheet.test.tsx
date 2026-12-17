@@ -53,8 +53,8 @@ async function start(settings: Record<string, Record<string, unknown>>) {
 }
 
 describe("a plugin panel the keyboard is in", () => {
-  it("fills the Minimal screen and Escape returns to the focused composer", async () => {
-    const { m, focusRuns } = await start({ ui: { mode: "minimal" } });
+  it("fills the Zen screen and Escape returns to the focused composer", async () => {
+    const { m, focusRuns } = await start({ ui: { mode: "zen" } });
     const frame = m.view.frame();
     expect(frame).not.toContain("TRANSCRIPT");
     expect(frame).not.toContain("COMPOSER");

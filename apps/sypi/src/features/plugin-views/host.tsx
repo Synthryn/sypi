@@ -24,8 +24,8 @@ export function ViewsHost({
 }): ReactElement {
   const focused = useStore(app, (s) => s.panelFocused === true);
   const open = useStore(app, (s) => s.panelOpen === true);
-  // Minimal has no room beside the conversation: a panel the keyboard is in takes the whole screen.
-  const sheet = useUiMode() === "minimal" && focused && open;
+  // Zen has no room beside the conversation: a panel the keyboard is in takes the whole screen.
+  const sheet = useUiMode() === "zen" && focused && open;
   const { actions } = useEnvironment();
   const wasSheet = useRef(false);
   useEffect(() => {

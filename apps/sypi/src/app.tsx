@@ -6,7 +6,8 @@ import type { SypiConfig } from "./config/schema.ts";
 import { createSlotRegistry, type SlotRegistry } from "./slots/registry.ts";
 import { SlotsProvider, UiModeProvider } from "./slots/slot.tsx";
 import { declareShellDefaults, Shell } from "./shell/full.tsx";
-import { MinimalShell } from "./shell/minimal.tsx";
+import { CliShell } from "./shell/cli.tsx";
+import { ZenShell } from "./shell/zen.tsx";
 import { withWindowFit } from "./shell/responsive.ts";
 import { useGraphics } from "./shell/graphics.tsx";
 import type { AppStore } from "./state/app-state.ts";
@@ -94,7 +95,13 @@ export function App({
               <KeyBinding key={binding.id} id={binding.id} actions={actions} />
             ))}
             <SuspendKey actions={actions} />
-            {config.ui.mode === "minimal" ? <MinimalShell app={store} /> : <Shell app={store} />}
+            {config.ui.mode === "zen" ? (
+              <ZenShell app={store} />
+            ) : config.ui.mode === "minimal" ? (
+              <CliShell app={store} />
+            ) : (
+              <Shell app={store} />
+            )}
           </EnvironmentProvider>
         </UiModeProvider>
       </SlotsProvider>

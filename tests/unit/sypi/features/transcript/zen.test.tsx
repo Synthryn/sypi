@@ -68,9 +68,9 @@ const tool = (messageId: string, id: string, input: string, output: string) =>
 const rowsOf = (frame: string) => frame.split("\n");
 const rowIndex = (frame: string, text: string) => rowsOf(frame).findIndex((r) => r.includes(text));
 
-describe("minimal transcript", () => {
+describe("zen transcript", () => {
   it("fills the user's words with a bubble: a padded cell each side, an empty row above and below", async () => {
-    const m = await open("minimal");
+    const m = await open("zen");
     m.emit(...user("u", "hello there"));
     await m.settle();
     const rows = rowsOf(m.view.frame());
@@ -81,7 +81,7 @@ describe("minimal transcript", () => {
   });
 
   it("draws an assistant reply as plain text without the role mark", async () => {
-    const m = await open("minimal");
+    const m = await open("zen");
     m.emit(...reply("a", "plain answer"));
     await m.settle();
     const frame = m.view.frame();
@@ -91,7 +91,7 @@ describe("minimal transcript", () => {
   });
 
   it("keeps a tool call to one line and opens its body with the expand press", async () => {
-    const m = await open("minimal");
+    const m = await open("zen");
     m.emit(...reply("a", "running it"), ...tool("a", "t1", '{"command":"echo hi"}', "OUTPUT-BODY"));
     await m.settle();
     const folded = m.view.frame();
@@ -107,7 +107,7 @@ describe("minimal transcript", () => {
   });
 
   it("puts one blank row between blocks and none between consecutive tool lines", async () => {
-    const m = await open("minimal");
+    const m = await open("zen");
     m.emit(
       ...user("u", "go"),
       ...reply("a", "first words"),
@@ -123,7 +123,7 @@ describe("minimal transcript", () => {
   });
 
   it("collapses thinking to a dim line the existing toggle opens", async () => {
-    const m = await open("minimal");
+    const m = await open("zen");
     m.emit(
       { sessionId: "s1", seq: ++seq, type: "message.started", messageId: "a", role: "assistant" },
       {
@@ -156,7 +156,7 @@ describe("minimal transcript", () => {
   });
 
   it("welcomes small and left-aligned: name and version, model and ~ workspace, no second hint row", async () => {
-    const m = await open("minimal", 80, 20);
+    const m = await open("zen", 80, 20);
     m.actions.register({
       id: "palette.open",
       title: "Palette",
@@ -181,7 +181,7 @@ describe("minimal transcript", () => {
   });
 
   it.each([
-    ["minimal", false],
+    ["zen", false],
     ["full", false],
   ] as const)(
     "on the landing, %s draws the hint row in the transcript: %s",
@@ -206,7 +206,7 @@ describe("minimal transcript", () => {
 
   it("keeps the model picker reachable from the welcome", async () => {
     const picked: string[] = [];
-    const m = await open("minimal", 80, 20);
+    const m = await open("zen", 80, 20);
     m.actions.register({ id: "model.pick", title: "Pick", run: () => void picked.push("x") });
     await m.view.user.press(m.view.getByRole("button", { name: "Choose a model" }));
     expect(picked).toEqual(["x"]);

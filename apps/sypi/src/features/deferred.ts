@@ -17,7 +17,7 @@ import { terminalStatusFeature } from "./terminal-status/index.ts";
 import { toastsFeature } from "./toasts/index.tsx";
 import { regionFocusFeature } from "../shell/region-focus.ts";
 import { sidebarsFeature } from "../shell/sidebars.tsx";
-import { zenFeature } from "../shell/zen.ts";
+import { focusFeature } from "../shell/focus.ts";
 
 /**
  * Built-in features that draw nothing on the first screen (panels, menus, the palette, toasts):
@@ -39,7 +39,7 @@ export const DEFERRED: readonly Feature[] = [
   lazyMultiplexers(),
   toastsFeature,
   notificationCenter,
-  zenFeature,
+  focusFeature,
   sidebarsFeature,
   regionFocusFeature,
   keyPresetsFeature,

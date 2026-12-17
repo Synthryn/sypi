@@ -1,8 +1,8 @@
 # Status line
 
 The status line is one row at the bottom of the screen made of _segments_. Each segment is its
-own slot, `statusline.segment.<id>`, and draws a short piece of text or nothing. The Minimal
-interface (`ui.mode = "minimal"`) keeps the conversation, the composer and this row.
+own slot, `statusline.segment.<id>`, and draws a short piece of text or nothing. The Zen
+interface (`ui.mode = "zen"`) keeps the conversation, the composer and this row.
 
 ## Segments
 
@@ -67,11 +67,11 @@ whole bar at once: the preset's left, centre and right segments, separator and c
 settings; `custom` uses yours. `statusline.pluginStatus` off hides every segment packages publish,
 and `statusline.transparent` draws the bar with no background of its own. `statusline.separator` (`  ·  `) is drawn between the segments of a group.
 
-The minimal interface (`ui.mode = "minimal"`) draws one plain text row from the same settings.
-`statusline.minimalSegments` (default `model,workspace,git,changes,context`) lists its segments;
+The zen interface (`ui.mode = "zen"`) draws one plain text row from the same settings.
+`statusline.zenSegments` (default `model,workspace,git,changes,context`) lists its segments;
 set it empty to follow `left`, `center` and `right` (the `narrow*` lists below `narrowBelow`) and
 the preset. `statusline.unlisted` places package segments there too, and a segment a package
-registered for Full only does not appear. `statusline.minimalSeparator` (default `·`) sits
+registered for Full only does not appear. `statusline.zenSeparator` (default `·`) sits
 between segments; empty follows `separatorStyle`. `segmentIcons`, `segmentTones` (explicit pairs
 only), `foreground` and `modelFormat` apply; `workspaceMax` applies when the row follows the Full
 lists. Chips, fills, background, density, side width and position do not apply. A narrow window

@@ -131,7 +131,7 @@ queue carry over):
   hyperlinks. With them off, `chat.showLinkUrl = "auto"` writes each link's address after it.
 - `environment.textSizing` (off): `#` headings in replies draw at twice the size with Kitty's text
   sizing (OSC 66) while `chat.headingStyle` is `sized`. Kitty only, outside tmux and Mosh.
-- `environment.resizeScrollback` (`preserve` or `rebuild`): in Minimal, what a width change does to
+- `environment.resizeScrollback` (`preserve` or `rebuild`): in Zen, what a width change does to
   the conversation already written above the footer. `preserve` leaves the terminal's reflow;
   `rebuild` clears the screen and its scrollback (earlier shell output too) and writes the last 500
   messages again at the new width.

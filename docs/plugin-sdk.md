@@ -522,23 +522,23 @@ publishes the view its page shows runs its program as for any panel.
 
 ### Interface modes
 
-The client has a Full interface (header, sidebars, splits) and an opt-in Minimal one (a single
+The client has a Full interface (header, sidebars, splits) and an opt-in Zen one (a single
 column: transcript, composer, one status line). An optional `ui.modes` lists where the package's UI
-is drawn: a non-empty, duplicate-free subset of `["full", "minimal"]`; it defaults to both, and any
+is drawn: a non-empty, duplicate-free subset of `["full", "minimal", "zen"]`; it defaults to both, and any
 other value refuses the manifest as `invalid-metadata`.
 
 Portable UI needs no author work: panels, running work, composer ghost text, status segments,
 menu items, rich renderers and pages that name a view are drawn by the host in both modes. In
-Minimal there are no sidebars, so docked panels sit in the dock above the composer and a package's
+Zen there are no sidebars, so docked panels sit in the dock above the composer and a package's
 page opens as a full-screen sheet.
 
 Imperative UI is drawn by the package itself, so it must have two variants or be Full only. A
 package with a client module, terminals or layouts must set `ui.modes`: `["full"]` when it has only
-the Full variant, or include `"minimal"` once its client module also ships a Minimal rendering
+the Full variant, or include `"zen"` once its client module also ships a Zen rendering
 (layouts have none, so they are Full only). The manifest contract check refuses a package that
-leaves `ui.modes` out, or claims `"minimal"` without that variant. A Full-only package's contributions
-register for Full only; in Minimal its slash command and palette entry stay listed and report that
-the package is unavailable in the Minimal interface. A package may also register different
+leaves `ui.modes` out, or claims `"zen"` without that variant. A Full-only package's contributions
+register for Full only; in Zen its slash command and palette entry stay listed and report that
+the package is unavailable in the Zen interface. A package may also register different
 contributions per mode. Turning the package on or off applies live in both modes.
 
 ### Panel node kinds
@@ -895,7 +895,7 @@ plugin process, not an OS sandbox.
 Selected tools remain subject to per-tool grants; nested effects require their
 own permissions and never inherit authority from a loop or tool invocation.
 Selection never grants credentials or replaces host consent, transport or effect
-receipts. Full and Minimal render selected portable layouts in the client.
+receipts. Full, Minimal and Zen render selected portable layouts in the client.
 
 A loop descriptor uses `kind:"loop"`, a label/handler and the exact contracts
 `turn.loop.input.v1` / `turn.loop.output.v1`. `LoopInput` contains normalized
@@ -980,7 +980,7 @@ layout selection does not authorize imports into Full startup.
 Host-rendered package provenance has its own line so side regions do not clip
 the package identity behind the plugin-content heading.
 
-### Selecting layouts in Full and Minimal
+### Selecting layouts in Full, Minimal and Zen
 
 In Profiles → Appearance, enter a **Plugin layout selection JSON**, Apply, then
 Save to publish the SyPi-owned `appearance.hostLayout` field. For example:

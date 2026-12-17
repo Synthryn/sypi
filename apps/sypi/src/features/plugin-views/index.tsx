@@ -115,7 +115,7 @@ export function pluginViewsFeature(deps: {
               slot: side === "home" ? "home.card.plugins" : `sidebar.${side}`,
               owner: "plugin-views",
               op: { kind: "add" },
-              // Layouts are sidebar modules: Minimal has no sidebars.
+              // Layouts are sidebar modules: Zen has no sidebars.
               mode: "full",
               render: () => createElement(Modules, { store: modules, side, toggle, client }),
             });
@@ -134,8 +134,8 @@ export function pluginViewsFeature(deps: {
           docked = undefined;
         }
         if (!want || docked !== undefined) return;
-        // Minimal has no sidebar: docked panels sit in the dock above the composer.
-        const slot = config.get().ui.mode === "minimal" ? "session.dock" : `sidebar.${ui.dockSide}`;
+        // Zen has no sidebar: docked panels sit in the dock above the composer.
+        const slot = config.get().ui.mode !== "full" ? "session.dock" : `sidebar.${ui.dockSide}`;
         const result = slots.register({
           slot,
           owner: "plugin-views",

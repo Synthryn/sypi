@@ -17,12 +17,12 @@ function fitHint(hint: string, room: number): string {
 }
 
 /**
- * The Minimal composer: no buttons, a filled prompt that starts with a `›` glyph and grows with
+ * The Zen composer: no buttons, a filled prompt that starts with a `›` glyph and grows with
  * the text, and the key hint on a quiet line under it.
  */
 const label = (text: string): string => ` ${text} `;
 
-export function MinimalFrame(props: FrameProps): ReactElement {
+export function ZenFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
   const hint = useHintText(true);
   const { columns } = useRenderContext().viewport;

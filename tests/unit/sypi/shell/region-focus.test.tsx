@@ -23,7 +23,7 @@ import {
 const catalog = buildCatalog(builtinThemes());
 
 /** The shell with a focusable button in the header and the transcript; the composer's focus is a recorded action. */
-async function mount(mode: "full" | "minimal" = "full") {
+async function mount(mode: "full" | "zen" = "full") {
   const base = testConfig();
   const config = { ...base, ui: { ...base.ui, mode } };
   const store = createAppStore({
@@ -68,8 +68,8 @@ async function mount(mode: "full" | "minimal" = "full") {
 }
 
 describe("F6 region focus", () => {
-  it("in Minimal F6 walks between the conversation and the composer", async () => {
-    const m = await mount("minimal");
+  it("in Zen F6 walks between the conversation and the composer", async () => {
+    const m = await mount("zen");
     try {
       expect(m.view.frame()).not.toContain("header-button");
       await m.actions.run(FOCUS_NEXT);

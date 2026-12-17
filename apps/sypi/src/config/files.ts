@@ -214,7 +214,7 @@ const REPLACED_SETTINGS: Readonly<
           ? { "edits.generatedNudge": "both", "edits.generatedBlock": "both" }
           : undefined,
   "layout.composition": (raw) =>
-    raw === "full" || raw === "minimal" ? { "ui.mode": raw } : undefined,
+    raw === "full" ? { "ui.mode": "full" } : raw === "minimal" ? { "ui.mode": "zen" } : undefined,
   "statusline.clock24h": (raw) =>
     raw === true ? { "turns.clock": "24h" } : raw === false ? { "turns.clock": "12h" } : undefined,
 };

@@ -978,12 +978,12 @@
       "scenarios": ["commands.args"]
     },
     {
-      "id": "commands.zen",
+      "id": "commands.focus",
       "area": "commands",
       "kind": "core",
-      "title": "/zen mode",
+      "title": "/focus mode",
       "source": "apps/sypi/src/actions",
-      "scenarios": ["commands.zen"]
+      "scenarios": ["commands.focus"]
     },
     {
       "id": "commands.inbox",
@@ -2059,52 +2059,52 @@
       ]
     },
     {
-      "id": "minimal.launch",
-      "area": "minimal",
+      "id": "zen.launch",
+      "area": "zen",
       "kind": "core",
-      "title": "Minimal interface (ui.mode=minimal): welcome, composer and one status row, no header or sidebars",
-      "source": "apps/sypi/src/shell/minimal.tsx",
-      "scenarios": ["minimal.launch"]
+      "title": "Zen interface (ui.mode=zen): welcome, composer and one status row, no header or sidebars",
+      "source": "apps/sypi/src/shell/zen.tsx",
+      "scenarios": ["zen.launch"]
     },
     {
-      "id": "minimal.statusline",
-      "area": "minimal",
+      "id": "zen.statusline",
+      "area": "zen",
       "kind": "core",
-      "title": "Minimal status row follows statusline.minimalSegments and minimalSeparator, narrow windows drop from the right",
+      "title": "Zen status row follows statusline.zenSegments and zenSeparator, narrow windows drop from the right",
       "source": "apps/sypi/src/features/statusline",
-      "scenarios": ["minimal.segments"]
+      "scenarios": ["zen.segments"]
     },
     {
-      "id": "minimal.transcript",
-      "area": "minimal",
+      "id": "zen.transcript",
+      "area": "zen",
       "kind": "core",
-      "title": "Minimal turns, a denied tool's refusal included, are written once into the scrollback, without message buttons",
+      "title": "Zen turns, a denied tool's refusal included, are written once into the scrollback, without message buttons",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": ["minimal.turn-once", "minimal.deny"]
+      "scenarios": ["zen.turn-once", "zen.deny"]
     },
     {
-      "id": "minimal.ui-toggle",
-      "area": "minimal",
+      "id": "zen.ui-toggle",
+      "area": "zen",
       "kind": "core",
-      "title": "/ui switches Full and Minimal and the choice persists across restart",
+      "title": "/ui switches Full and Zen and the choice persists across restart",
       "source": "apps/sypi/src/features/ui-mode",
-      "scenarios": ["minimal.ui-toggle"]
+      "scenarios": ["zen.ui-toggle"]
     },
     {
-      "id": "minimal.sheets",
-      "area": "minimal",
+      "id": "zen.sheets",
+      "area": "zen",
       "kind": "core",
-      "title": "Panes, views and the palette open as fullscreen sheets in Minimal and close back to the composer",
+      "title": "Panes, views and the palette open as fullscreen sheets in Zen and close back to the composer",
       "source": "apps/sypi/src/features/modal-sheet.tsx",
-      "scenarios": ["minimal.sheet-palette", "minimal.sheet-settings"]
+      "scenarios": ["zen.sheet-palette", "zen.sheet-settings"]
     },
     {
-      "id": "minimal.resize",
-      "area": "minimal",
+      "id": "zen.resize",
+      "area": "zen",
       "kind": "core",
-      "title": "Resizing in Minimal keeps a coherent footer, draft and sheet width",
-      "source": "apps/sypi/src/shell/minimal.tsx",
-      "scenarios": ["minimal.resize"]
+      "title": "Resizing in Zen keeps a coherent footer, draft and sheet width",
+      "source": "apps/sypi/src/shell/zen.tsx",
+      "scenarios": ["zen.resize"]
     }
   ]
 }

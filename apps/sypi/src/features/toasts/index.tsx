@@ -4,7 +4,7 @@ import { copyObservers } from "../tool-cards/copy.ts";
 import type { Feature } from "../feature.ts";
 import { createToastHub } from "./hub.ts";
 import { parseToast } from "./parse.ts";
-import { MinimalToasts } from "./minimal.tsx";
+import { ZenToasts } from "./zen.tsx";
 import { ToastStack } from "./view.tsx";
 import { watchJobs } from "./watch.ts";
 
@@ -21,7 +21,7 @@ export const toastsFeature: Feature = {
   install({ slots, client, app, config, actions }) {
     const { hub, dispose } = createToastHub(app, () => config.get().toasts);
     slots.declare("toasts", () => createElement(ToastStack, { hub }));
-    slots.declare("toasts", () => createElement(MinimalToasts, { queue: hub.queue }), "minimal");
+    slots.declare("toasts", () => createElement(ZenToasts, { queue: hub.queue }), "zen");
     const show: ActionSpec["run"] = (argument) => {
       const request = argument === undefined ? undefined : parseToast(argument);
       if (request === undefined) return { ok: false, reason: "name the text to show" };

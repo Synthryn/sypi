@@ -232,11 +232,11 @@ describe("the queue across sessions", () => {
   });
 });
 
-describe("the Minimal queue", () => {
+describe("the Zen queue", () => {
   it("leads each row with its place and state, and the buttons follow the text", async () => {
     const t = await mount(
       queueOf([queuedRow(0, "suspended", "work", "run the migration dry run again")], 1, ["work"]),
-      { settings: { ui: { mode: "minimal" } } },
+      { settings: { ui: { mode: "zen" } } },
     );
     const row = rowOf(t.view.frame(), "run the migration");
     expect(row).toMatch(

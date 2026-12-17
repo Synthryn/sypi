@@ -87,8 +87,8 @@ describe("empty transcript", () => {
     expect(t.view.frame()).not.toContain("{settings.open}");
   });
 
-  it("Minimal leaves out the sidebar hint, which only the Full interface answers", async () => {
-    const t = await open({ emptyState: { suggestions: FOUR }, ui: { mode: "minimal" } });
+  it("Zen leaves out the sidebar hint, which only the Full interface answers", async () => {
+    const t = await open({ emptyState: { suggestions: FOUR }, ui: { mode: "zen" } });
     const frame = t.view.frame();
     // The one hint row belongs to the composer placeholder, not the welcome.
     expect(frame).not.toContain("ctrl+s settings");

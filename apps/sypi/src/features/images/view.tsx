@@ -130,7 +130,7 @@ export function PlaceholderCard({
 }
 
 /**
- * A picture inline: drawn as pixels on a graphics terminal (Full and Minimal), within the size
+ * A picture inline: drawn as pixels on a graphics terminal (Full and Zen), within the size
  * settings and the width of what holds it; a placeholder card on every other route or when it
  * cannot be drawn.
  */

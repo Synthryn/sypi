@@ -45,7 +45,7 @@ const environmentResizeScrollback = choiceSetting({
   id: "environment.resizeScrollback",
   default: "preserve",
   options: ["preserve", "rebuild"] as const,
-  description: `Minimal mode, when the terminal width changes: preserve leaves the conversation above the footer as the terminal reflowed it; rebuild clears the screen and its scrollback (shell output from before SyPi too) and writes the last 500 messages again at the new width.${REMOUNT}`,
+  description: `Zen mode, when the terminal width changes: preserve leaves the conversation above the footer as the terminal reflowed it; rebuild clears the screen and its scrollback (shell output from before SyPi too) and writes the last 500 messages again at the new width.${REMOUNT}`,
   ui: ui("Scrollback on resize"),
 });
 const environmentFrameBudgetMs = intSetting({

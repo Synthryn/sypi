@@ -13,7 +13,7 @@ import {
   keySplitNarrower,
   keySplitWider,
   keyThemeNext,
-  keyZen,
+  keyFocus,
   KEY_ACTION_SETTINGS,
 } from "./domains/keys.ts";
 import { PANES_SETTINGS } from "./domains/panes.ts";
@@ -228,7 +228,7 @@ export const SETTINGS = createRegistry(
     keyLazygit,
     keyNvim,
     keyPaneFullscreen,
-    keyZen,
+    keyFocus,
     keySplit,
     keySplitWider,
     keySplitNarrower,

@@ -67,7 +67,7 @@ const checkpointRule = text(
   "checkpointRule",
   "Checkpoints",
   "Checkpoint rule label",
-  "The ruled heading of a checkpoint in the Minimal layout.",
+  "The ruled heading of a checkpoint in the Zen layout.",
 );
 const checkpointDetail = text(
   "checkpointDetail",

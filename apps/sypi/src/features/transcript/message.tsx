@@ -298,8 +298,8 @@ export const MessageItem = memo(function MessageItem({
   position,
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
-  const minimal = useUiMode() === "minimal";
-  const margin = minimal && config.minimalMessages.gutter === "none" ? 0 : config.transcript.gutter;
+  const zen = useUiMode() === "zen";
+  const margin = zen && config.zenMessages.gutter === "none" ? 0 : config.transcript.gutter;
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
@@ -309,7 +309,7 @@ export const MessageItem = memo(function MessageItem({
   const slot = role === "user" || role === "assistant" ? `message.${role}` : undefined;
   const { barShown, visible, props } = useBarState(
     config.messageActions,
-    slot !== undefined && group?.continues !== true && !live && !minimal,
+    slot !== undefined && group?.continues !== true && !live && !zen,
     target,
     client,
     group?.at(-1) ?? messageId,

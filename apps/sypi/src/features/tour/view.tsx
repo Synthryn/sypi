@@ -74,7 +74,7 @@ export function TourView({
   const label = useActionLabel(actions);
   const { columns, rows } = useRenderContext().viewport;
   const { open, step, steps } = useStore(tour.state, (s) => s);
-  const zen = useStore(app, (s) => s.zen === true);
+  const focus = useStore(app, (s) => s.focus === true);
   const registry = useSlots();
   const field = useRef<DirectHandle>(null);
   useEffect(() => field.current?.focus(), [step, open]);
@@ -92,7 +92,7 @@ export function TourView({
   const text = config.tour.text;
   const { layout } = config;
   const spot = SPOTS[id];
-  const shown = regionsFor(layout, columns, rows, zen);
+  const shown = regionsFor(layout, columns, rows, focus);
   // A sidebar is on screen when the size allows it and something draws in it.
   const hidden =
     spot.needs !== undefined &&

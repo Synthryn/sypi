@@ -48,10 +48,10 @@ describe("image tool results", () => {
     expect(cell.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
   });
 
-  it("renders inline images in Minimal+Kitty and pure ASCII placeholder borders in ASCII mode", async () => {
-    const minimalKitty = await open([tool], { ui: { mode: "minimal" } }, true);
-    expect(minimalKitty.view.screen.queryByText("image 1")).not.toBeNull();
-    expect(minimalKitty.view.screen.queryByRole("button", { name: "open" })).toBeNull();
+  it("renders inline images in Zen+Kitty and pure ASCII placeholder borders in ASCII mode", async () => {
+    const zenKitty = await open([tool], { ui: { mode: "zen" } }, true);
+    expect(zenKitty.view.screen.queryByText("image 1")).not.toBeNull();
+    expect(zenKitty.view.screen.queryByRole("button", { name: "open" })).toBeNull();
     await unmountCards();
 
     const asciiFallback = await open([tool], { appearance: { ascii: true } }, false);

@@ -16,9 +16,9 @@ const launchUi = (label: string) => ({
 const mode = choiceSetting({
   id: "ui.mode",
   default: "full",
-  options: ["full", "minimal"] as const,
+  options: ["full", "minimal", "zen"] as const,
   description:
-    "Full: the web-like interface with header, sidebars, panes and palette. Minimal: the conversation and a composer with one status line, nothing around them. Both have the same commands, keys and plugins.",
+    "Full: the windowed app with header, sidebars, panes and palette. Minimal: a classic CLI coding-agent look, a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: the conversation and a composer in a cell grid with one status line, nothing around them. All three have the same commands, keys and plugins.",
   ui: { tab: "Appearance", group: "Interface", label: "Interface" },
 });
 const buttonSize = choiceSetting({
@@ -91,14 +91,14 @@ const hintText = textSetting({
     "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",
   ui: { tab: "Composer", group: "Hint", label: "Hint text" },
 });
-const minimalHintText = textSetting({
-  id: "ui.minimalHintText",
+const zenHintText = textSetting({
+  id: "ui.zenHintText",
   default:
     "{send} send \u00b7 {newline} newline \u00b7 / commands \u00b7 @ files \u00b7 ctrl+k palette \u00b7 ctrl+, settings \u00b7 ctrl+alt+b panels",
   empty: true,
   description:
-    "The hint under the Minimal prompt, which has no Send button; {send} and {newline} become the keys bound to those actions. Empty shows none.",
-  ui: { tab: "Composer", group: "Hint", label: "Minimal hint text" },
+    "The hint under the Zen prompt, which has no Send button; {send} and {newline} become the keys bound to those actions. Empty shows none.",
+  ui: { tab: "Composer", group: "Hint", label: "Zen hint text" },
 });
 const pageHints = boolSetting({
   id: "ui.pageHints",
@@ -171,7 +171,7 @@ const fullOnlyToast = textSetting({
   id: "ui.fullOnlyToast",
   default: "{action} is part of the Full interface. /ui switches to it.",
   description:
-    "Toast for a key or command that only the Full interface has (zen mode, the sidebars), pressed in Minimal; {action} names it.",
+    "Toast for a key or command that only the Full interface has (focus mode, the sidebars), pressed in Zen; {action} names it.",
   ui: ui("Full-only notice"),
 });
 
@@ -202,7 +202,7 @@ export const UI_SETTINGS = [
   labels,
   hints,
   hintText,
-  minimalHintText,
+  zenHintText,
   pageHints,
   hintSeparator,
   attachLabel,
@@ -220,7 +220,7 @@ export const UI_SETTINGS = [
 export { launchPlayed, mode as uiMode };
 
 export interface UiConfig {
-  readonly mode: "full" | "minimal";
+  readonly mode: "full" | "minimal" | "zen";
   readonly buttonSize: "regular" | "compact";
   readonly iconSize: "compact" | "regular" | "large";
   readonly headerSize: "auto" | "regular" | "compact";
@@ -230,7 +230,7 @@ export interface UiConfig {
   readonly labels: "primary" | "all" | "none";
   readonly hints: boolean;
   readonly hintText: string;
-  readonly minimalHintText: string;
+  readonly zenHintText: string;
   readonly pageHints: boolean;
   readonly hintSeparator: string;
   readonly attachLabel: string;
@@ -261,7 +261,7 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
     labels: get(labels),
     hints: get(hints),
     hintText: get(hintText),
-    minimalHintText: get(minimalHintText),
+    zenHintText: get(zenHintText),
     pageHints: get(pageHints),
     hintSeparator: get(hintSeparator),
     attachLabel: get(attachLabel),

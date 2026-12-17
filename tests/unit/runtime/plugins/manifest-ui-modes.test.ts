@@ -49,7 +49,7 @@ async function disclose(ui: Record<string, unknown>) {
 }
 
 it("carries ui.modes to the disclosed manifest, and leaves it absent (both) by default", async () => {
-  for (const modes of [["full"], ["minimal"], ["full", "minimal"]]) {
+  for (const modes of [["full"], ["zen"], ["full", "zen"]]) {
     const result = await disclose({ modes });
     expect(result.status).toBe("disclosed");
     expect(result.status === "disclosed" ? result.manifests[0]?.ui.modes : undefined).toEqual(

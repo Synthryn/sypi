@@ -34,8 +34,8 @@ import {
 } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
 import { usePlaceholder } from "./hint.ts";
-import { MinimalFrame } from "./minimal.tsx";
-import { usePromptRows } from "./minimal-rows.ts";
+import { ZenFrame } from "./zen.tsx";
+import { usePromptRows } from "./zen-rows.ts";
 import { useRunning } from "./use-running.ts";
 import { walkPrompt } from "./recall.ts";
 import { fieldFocus, useFocusAction } from "./use-focus-action.ts";
@@ -64,14 +64,14 @@ export interface ComposerProps {
   readonly intake?: ImageIntake | undefined;
   /** Where pasted `.har` paths are attached; without it a pasted path is text. */
   readonly hars?: HarIntake | undefined;
-  /** The Minimal interface: a ruled prompt row with the key hint as its placeholder. */
-  readonly minimal?: boolean;
+  /** The Zen interface: a ruled prompt row with the key hint as its placeholder. */
+  readonly zen?: boolean;
 }
 
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
 export function Composer(props: ComposerProps): ReactElement {
-  const { context, memory, sources, intake, hars, minimal = false } = props;
-  const Frame = minimal ? MinimalFrame : ComposerFrame;
+  const { context, memory, sources, intake, hars, zen = false } = props;
+  const Frame = zen ? ZenFrame : ComposerFrame;
   const { theme, config: app, actions } = useEnvironment();
   const receive = useReceiveFiles();
   const config = app.composer;
@@ -88,7 +88,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const cursor = useRef(0);
   const input = useRef<DirectHandle>(null);
   useFocusAction(actions, input);
-  const rows = usePromptRows(minimal, config, visualRows(draft, width));
+  const rows = usePromptRows(zen, config, visualRows(draft, width));
 
   const catalog = buildCatalog(actions.list(), app.actions);
   const trigger = findTrigger(

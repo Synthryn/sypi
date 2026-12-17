@@ -15,7 +15,7 @@ export const todos: Feature = {
   install({ slots, client, app, config, actions }) {
     doneClock(client);
     slots.declare("todos", () => <TodoList client={client} placement="bottom" />);
-    slots.declare("todos", () => <TodoList client={client} placement="minimal" />, "minimal");
+    slots.declare("todos", () => <TodoList client={client} placement="zen" />, "zen");
     // `done/total` for the status line and the dock pills; nothing while there is no plan.
     const progress = (): string => {
       const items = selectPhases(client.get()).flatMap((phase) => phase.items);

@@ -9,15 +9,15 @@ import { formatElapsed, intentText, sameIntent, selectIntent } from "./model.ts"
 import { probes } from "../statusline/probes.ts";
 
 /**
- * One line above the composer: what the agent is doing now; nothing when idle. `minimal` drops the
+ * One line above the composer: what the agent is doing now; nothing when idle. `zen` drops the
  * extra indent and adds how long the run has been going.
  */
 export function IntentLine({
   client,
-  minimal = false,
+  zen = false,
 }: {
   readonly client: ClientStore;
-  readonly minimal?: boolean;
+  readonly zen?: boolean;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const { touch, page } = useMetrics();
@@ -32,7 +32,7 @@ export function IntentLine({
   // The runtime reports a tool's time in steps; between them the counter runs on this clock.
   const smooth = active && smoothElapsed && model.tool !== undefined;
   const step = waiting ? waitingTickMs : tickMs;
-  useTicker(smooth || (minimal && active), step);
+  useTicker(smooth || (zen && active), step);
   const [seen, setSeen] = useState({ elapsedMs: -1, at: 0 });
   // Re-stamped during render, so the counter restarts from the step in this very render.
   if (model !== undefined && seen.elapsedMs !== model.elapsedMs) {
@@ -42,13 +42,13 @@ export function IntentLine({
   const run = smooth ? Math.floor((Date.now() - seen.at) / step) * step : 0;
   const glyph = spinner.length === 0 ? "" : (spinner[frame % spinner.length] ?? "");
   const turn =
-    minimal && timing !== undefined && timing.end === null
+    zen && timing !== undefined && timing.end === null
       ? ` \u00b7 ${formatElapsed(Date.now() - timing.start, config.intent)}`
       : "";
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
   return (
     <div
-      className={`flex flex-row items-center ${minimal ? "" : px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
+      className={`flex flex-row items-center ${zen ? "" : px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
     >
       {glyph !== "" && <span className="shrink-0 text-accent">{glyph}</span>}
       <span className="flex-1 min-w-0 truncate whitespace-pre">

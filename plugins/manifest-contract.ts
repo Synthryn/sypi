@@ -90,7 +90,7 @@ export function checkManifest(manifest: Manifest, declarations?: readonly Declar
 /**
  * Portable UI (views, notifications, menus, status, pages that name a view) is drawn by the host in
  * both modes. A client module, terminal or layout is drawn by the package, so its manifest must say
- * where: `ui.modes` of `["full"]`, or including `"minimal"` once the client ships that variant.
+ * where: `ui.modes` of `["full"]`, or including `"zen"` once the client ships that variant.
  */
 function checkModes(manifest: Manifest): void {
   const { module, terminals } = manifest.clientSurfaces ?? {};
@@ -99,14 +99,14 @@ function checkModes(manifest: Manifest): void {
   if (module === undefined && (terminals ?? []).length === 0 && layouts.length === 0) return;
   expect(
     modes,
-    'draws its own UI (client module, terminal or layout): set ui.modes to ["full"], or add "minimal" with a Minimal variant',
+    'draws its own UI (client module, terminal or layout): set ui.modes to ["full"], or add "zen" with a Zen variant',
   ).toBeDefined();
-  if (!modes?.includes("minimal")) return;
-  expect(layouts.length, 'a layout has no Minimal variant: use ui.modes ["full"]').toBe(0);
+  if (!modes?.some((mode) => mode !== "full")) return;
+  expect(layouts.length, 'a layout has no Zen variant: use ui.modes ["full"]').toBe(0);
   if (module !== undefined)
     expect(
-      clientModules[module]?.minimal,
-      `client module "${module}" ships no Minimal variant: use ui.modes ["full"]`,
+      clientModules[module]?.zen,
+      `client module "${module}" ships no Zen variant: use ui.modes ["full"]`,
     ).toBe(true);
 }
 

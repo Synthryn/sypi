@@ -1,12 +1,12 @@
 import { useEnvironment } from "../../theme/context.tsx";
 import { useShortcut } from "../../ui/shortcut.ts";
 
-/** `ui.hintText` (`ui.minimalHintText` for the Minimal prompt) with the bound send and newline keys filled in. */
-export function useHintText(minimal = false): string {
-  const { hintText, minimalHintText } = useEnvironment().config.ui;
+/** `ui.hintText` (`ui.zenHintText` for the Zen prompt) with the bound send and newline keys filled in. */
+export function useHintText(zen = false): string {
+  const { hintText, zenHintText } = useEnvironment().config.ui;
   const sendKey = useShortcut("session.send");
   const newlineKey = useShortcut("composer.newline");
-  return (minimal ? minimalHintText : hintText)
+  return (zen ? zenHintText : hintText)
     .replaceAll("{send}", (sendKey ?? "Enter").toLowerCase())
     .replaceAll("{newline}", (newlineKey ?? "Shift+Enter").toLowerCase());
 }

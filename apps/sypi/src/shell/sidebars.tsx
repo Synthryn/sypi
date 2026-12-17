@@ -8,7 +8,7 @@ import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton, Sheet } from "../ui/index.ts";
 import { regionsFor } from "./regions.ts";
-import { answeredInMinimal } from "./full-only.ts";
+import { answeredInZen } from "./full-only.ts";
 import { RightRail } from "./right-rail.tsx";
 import { SessionSidebar } from "./session-sidebar.tsx";
 import { bindShellClient, getShellClient, useShellClient } from "./shell-client.ts";
@@ -48,9 +48,7 @@ export const sidebarsFeature: Feature = {
   install({ app, client, config, actions, slots }) {
     const unbindClient = bindShellClient(app, client);
     const flip = (side: Side) => (): void => {
-      if (
-        answeredInMinimal(app, config, side === "left" ? "The left sidebar" : "The right sidebar")
-      )
+      if (answeredInZen(app, config, side === "left" ? "The left sidebar" : "The right sidebar"))
         return;
       const { layout } = config.get();
       const min = side === "left" ? layout.leftSidebarMinColumns : layout.rightSidebarMinColumns;

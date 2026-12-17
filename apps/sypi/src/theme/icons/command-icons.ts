@@ -21,7 +21,7 @@ export const COMMAND_ICONS = {
   fullscreen: ["\u25a3", "\uf065", "#", "\u{1f533}"],
   agents: ["\u2726", "\uf0c0", "A", "\u{1f916}"],
   jobs: ["\u25b6", "\uf085", ">", "\u{1f3c3}"],
-  zen: ["\u262f", "\uf06c", "z", "\u{1f9d8}"],
+  focus: ["\u262f", "\uf06c", "z", "\u{1f9d8}"],
   split: ["\u25eb", "\uf0db", "|", "\u{1f4d0}"],
   model: ["\u25ce", "\uf2db", "m", "\u{1f9e0}"],
   signin: ["\u2192", "\uf090", ">", "\u{1f511}"],

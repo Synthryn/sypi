@@ -4,7 +4,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useCheckpoint } from "./checkpoint-card.tsx";
 
 /** After a reply that changed files: a ruled `Checkpoints` heading, the saved badge, the turn and the note, as plain rows. */
-export function MinimalCheckpoint({
+export function ZenCheckpoint({
   client,
   messageId,
   followers,

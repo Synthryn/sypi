@@ -6,8 +6,8 @@ import { fill } from "../../text/template.ts";
 import { shortPath } from "../projects/row.tsx";
 import type { HomeProps } from "./empty.tsx";
 
-/** The empty session in the minimal interface: name and version, model and workspace. The composer's placeholder carries the one key hint. */
-export function MinimalWelcome({ app, actions }: HomeProps): ReactElement {
+/** The empty session in the zen interface: name and version, model and workspace. The composer's placeholder carries the one key hint. */
+export function ZenWelcome({ app, actions }: HomeProps): ReactElement {
   const { config } = useEnvironment();
   const text = config.emptyState;
   const runtime = useStore(app, (s) => s.runtime);

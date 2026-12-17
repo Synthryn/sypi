@@ -19,7 +19,7 @@ export interface SidebarPrefs {
 }
 
 /**
- * Which regions the Full presentation shows at this terminal size. Zen mode takes the header and both
+ * Which regions the Full presentation shows at this terminal size. Focus mode takes the header and both
  * sidebars away whatever the size, and keeps the todo stack above the composer if it keeps one.
  * A sidebar is beside the conversation when the width allows it (unless hidden) and a drawer over
  * it when it was asked for without the room.
@@ -28,10 +28,10 @@ export function regionsFor(
   layout: SypiConfig["layout"],
   columns: number,
   rows: number,
-  zen = false,
+  focus = false,
   prefs: SidebarPrefs = {},
 ): Regions {
-  const full = !zen;
+  const full = !focus;
   const fitsLeft = columns >= layout.leftSidebarMinColumns;
   const fitsRight = columns >= layout.rightSidebarMinColumns;
   // Like the mockup, the right panel opens when asked for (the header panels button) and is closed otherwise.

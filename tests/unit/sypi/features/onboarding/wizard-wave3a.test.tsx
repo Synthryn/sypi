@@ -82,9 +82,9 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
     expect(m.frame()).toContain("Step 1 of 9");
   });
 
-  it("Minimal mode fills the screen, has a key-hint footer instead of buttons, and moves by key", async () => {
+  it("Zen mode fills the screen, has a key-hint footer instead of buttons, and moves by key", async () => {
     const m = await mountOnboarding(
-      freshRoot('[ui]\nmode = "minimal"\n'),
+      freshRoot('[ui]\nmode = "zen"\n'),
       undefined,
       undefined,
       undefined,

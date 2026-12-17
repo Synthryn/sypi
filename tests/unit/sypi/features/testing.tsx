@@ -38,7 +38,7 @@ export async function mountFeature(
     readonly graphics?: boolean;
     /** Use this store (kept in step with real settings by the test) instead of a fresh one. */
     readonly config?: Store<SypiConfig>;
-    /** Run as the Minimal app does: an inline footer that fits its content, under the terminal's scrollback. */
+    /** Run as the Zen app does: an inline footer that fits its content, under the terminal's scrollback. */
     readonly inline?: boolean;
     /** The terminal's style as it reports it (`noColor` for NO_COLOR); default full colour. */
     readonly style?: StyleEnvironment;

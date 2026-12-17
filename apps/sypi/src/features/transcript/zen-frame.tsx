@@ -8,11 +8,11 @@ import { TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 
 /**
- * A message in the minimal interface: an optional author line, the content, an optional time line.
+ * A message in the zen interface: an optional author line, the content, an optional time line.
  * The reader's words are the filled block (`bg-surface`); the reply is plain text. Settings that
- * would change Minimal's out-of-box look are read through the `transcript.minimal*` ones.
+ * would change Zen's out-of-box look are read through the `transcript.zen*` ones.
  */
-export function MinimalFrame({
+export function ZenFrame({
   role,
   turn,
   continued = false,
@@ -30,7 +30,7 @@ export function MinimalFrame({
   children: ReactNode;
 }): ReactElement {
   const { theme, config } = useEnvironment();
-  const m = config.minimalMessages;
+  const m = config.zenMessages;
   const t = config.transcript;
   const user = role === "user";
   const align = m.userAlign === "inherit" ? config.chat.userAlign : m.userAlign;

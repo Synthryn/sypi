@@ -7,7 +7,7 @@ import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { defaultMeta } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { panesActions } from "../../../../../apps/sypi/src/client-modules/panes/actions.ts";
 import { columnOf, mountShell } from "../../shell/testing.tsx";
-import { zenFeature } from "../../../../../apps/sypi/src/shell/zen.ts";
+import { focusFeature } from "../../../../../apps/sypi/src/shell/focus.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { FakeLibrary, FakeRecorded, fixture } from "../../features/library/harness.tsx";
 import { toastsFeature } from "../../../../../apps/sypi/src/features/toasts/index.tsx";
@@ -73,7 +73,7 @@ async function mount(
   size = { columns: 140, rows: 30 },
 ) {
   mounted = await mountShell(
-    [transcriptFeature, toastsFeature, zenFeature, splitFeature({ control })],
+    [transcriptFeature, toastsFeature, focusFeature, splitFeature({ control })],
     settings,
     size,
   );
@@ -253,7 +253,7 @@ describe("split view", () => {
     expect(t.view.frame()).toContain("other answer");
   });
 
-  it("closes from its own button and from the toggle, and yields to zen mode", async () => {
+  it("closes from its own button and from the toggle, and yields to focus mode", async () => {
     const t = await mount(idle());
     await t.actions.run("split.pick", "other");
     await t.settle();
@@ -281,14 +281,14 @@ describe("split view", () => {
     expect(columnOf(frame, "main answer")).toBeGreaterThan(columnOf(frame, "other answer"));
   });
 
-  it("yields to zen mode and comes back with it", async () => {
+  it("yields to focus mode and comes back with it", async () => {
     const t = await mount(idle());
     await t.actions.run("split.pick", "other");
     await t.settle();
-    await t.actions.run("zen.toggle");
+    await t.actions.run("focus.toggle");
     await t.settle();
     expect(t.view.frame()).not.toContain("other answer");
-    await t.actions.run("zen.toggle");
+    await t.actions.run("focus.toggle");
     await t.settle();
     expect(t.view.frame()).toContain("other answer");
   });
@@ -302,9 +302,9 @@ describe("split view", () => {
         ),
       );
     expect(chords({})["split.toggle"]).toEqual(["alt+s"]);
-    const custom = chords({ split: "alt+9", splitWider: "alt+0", zen: "alt+8" });
+    const custom = chords({ split: "alt+9", splitWider: "alt+0", focus: "alt+8" });
     expect(custom["split.toggle"]).toEqual(["alt+9"]);
     expect(custom["split.wider"]).toEqual(["alt+0"]);
-    expect(custom["zen.toggle"]).toEqual(["alt+8"]);
+    expect(custom["focus.toggle"]).toEqual(["alt+8"]);
   });
 });

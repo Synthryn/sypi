@@ -19,10 +19,10 @@ const homeShort = (path: string, home = homedir()): string =>
   path === home ? "~" : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 
 /**
- * Minimal's one status row: model and effort, folder, git branch and changes, context use, in quiet
+ * Zen's one status row: model and effort, folder, git branch and changes, context use, in quiet
  * text. Each segment is the one the Full bar draws; the row keeps as many from the left as fit.
  */
-export function MinimalStatusLine({
+export function ZenStatusLine({
   app,
   client,
 }: {
@@ -39,7 +39,7 @@ export function MinimalStatusLine({
   const appState = useStore(app, (state) => state);
   const run = useStore(client, latestRun);
   const readings = useStore(probes.readings, (all) => all);
-  const owner = useRef(Symbol("statusline.minimal")).current;
+  const owner = useRef(Symbol("statusline.zen")).current;
   const { columns } = useRenderContext().viewport;
   useEffect(() => {
     probes.show(owner, ["git"]);
@@ -55,8 +55,8 @@ export function MinimalStatusLine({
     readings,
   };
   const sc = config.statusline;
-  const { minimalSegments } = sc;
-  const follow = minimalSegments.length === 0;
+  const { zenSegments } = sc;
+  const follow = zenSegments.length === 0;
   const narrow =
     follow &&
     columns < sc.narrowBelow &&
@@ -64,7 +64,7 @@ export function MinimalStatusLine({
   const lists = narrow
     ? [sc.narrowLeft, sc.narrowCenter, sc.narrowRight]
     : [sc.left, sc.center, sc.right];
-  const named = follow ? lists.flat() : minimalSegments;
+  const named = follow ? lists.flat() : zenSegments;
   // Segments only a package adds: placed by `unlisted`, as Full does; a Full-only one resolves to nothing here.
   const extra = slots
     .contributedUnder("statusline.segment.")
@@ -78,8 +78,8 @@ export function MinimalStatusLine({
         : named;
   // The row's own mark is padded one more space each side, as the mock draws it.
   const separator =
-    sc.minimalSeparator !== ""
-      ? ` ${sc.minimalSeparator} `
+    sc.zenSeparator !== ""
+      ? ` ${sc.zenSeparator} `
       : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
   const parts = ids.flatMap((id) => {
     const icon = sc.segmentIcons[id];
@@ -99,7 +99,7 @@ export function MinimalStatusLine({
       return [text(follow ? shortenPath(path, sc.workspaceMax, sc.ellipsis) : path)];
     }
     return slots
-      .resolve(`statusline.segment.${id}`, "minimal")
+      .resolve(`statusline.segment.${id}`, "zen")
       .map((item) => (item.render as SegmentRender)(data))
       .flatMap((part) => {
         const value = typeof part === "object" && part !== null ? part.text : part;

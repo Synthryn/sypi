@@ -124,8 +124,8 @@ export function NarrowProgress({
   );
 }
 
-/** Minimal's header: the step's name and count, then a dot per step (done, here, to come). */
-export function MinimalHeader({
+/** Zen's header: the step's name and count, then a dot per step (done, here, to come). */
+export function ZenHeader({
   step,
   total,
   label,
@@ -152,8 +152,8 @@ export function MinimalHeader({
   );
 }
 
-/** Minimal's footer: the key hints on one line in place of buttons. */
-export function MinimalFooter({
+/** Zen's footer: the key hints on one line in place of buttons. */
+export function ZenFooter({
   hints,
   width,
 }: {

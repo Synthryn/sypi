@@ -168,20 +168,20 @@ describe("slot registry", () => {
 
   it("a mode's own default wins in that mode only; shared defaults serve both", () => {
     const registry = setup();
-    registry.declare("composer", text("minimal composer"), "minimal");
-    registry.declare("tool.card.", text("minimal card"), "minimal");
-    const drawn = (slot: string, mode: "full" | "minimal"): string => {
+    registry.declare("composer", text("zen composer"), "zen");
+    registry.declare("tool.card.", text("zen card"), "zen");
+    const drawn = (slot: string, mode: "full" | "zen"): string => {
       const draw = registry.resolve(slot, mode)[0]?.render as unknown as () => {
         props: { children: string };
       };
       return draw().props.children;
     };
     expect(drawn("composer", "full")).toBe("default composer");
-    expect(drawn("composer", "minimal")).toBe("minimal composer");
+    expect(drawn("composer", "zen")).toBe("zen composer");
     // The mode's family default wins there over a shared exact one.
-    expect(drawn("tool.card.read", "minimal")).toBe("minimal card");
+    expect(drawn("tool.card.read", "zen")).toBe("zen card");
     expect(drawn("tool.card.read", "full")).toBe("read card");
-    expect(drawn("sidebar.left", "minimal")).toBe("left default");
+    expect(drawn("sidebar.left", "zen")).toBe("left default");
   });
 
   it("a contribution for one mode leaves the other mode's slot alone", () => {
@@ -201,15 +201,15 @@ describe("slot registry", () => {
         owner: "pack",
         op: { kind: "replace" },
         render: text("min"),
-        mode: "minimal",
+        mode: "zen",
       }),
     );
     expect(names(registry, "composer")).toEqual(["pack:replace"]);
-    expect(registry.resolve("composer", "minimal").map((i) => i.owner)).toEqual(["pack"]);
+    expect(registry.resolve("composer", "zen").map((i) => i.owner)).toEqual(["pack"]);
     full.dispose();
     // Disposing one mode's contribution keeps the other.
     expect(names(registry, "composer")).toEqual(["default:default"]);
-    expect(registry.resolve("composer", "minimal").map((i) => i.owner)).toEqual(["pack"]);
+    expect(registry.resolve("composer", "zen").map((i) => i.owner)).toEqual(["pack"]);
   });
 
   it("ignores late callbacks and updates from removed or superseded contributors", () => {

@@ -30,7 +30,7 @@ export function ViewsSurface({
   readonly home: boolean;
   /** The keyboard is in the panels, which gives them the larger share of the window. */
   readonly focused: boolean;
-  /** Minimal: the panels fill the screen instead of sharing it with the conversation. */
+  /** Zen: the panels fill the screen instead of sharing it with the conversation. */
   readonly sheet: boolean;
   readonly onFocusChange: (focused: boolean) => void;
 }): ReactElement | null {

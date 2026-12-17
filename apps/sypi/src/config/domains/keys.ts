@@ -48,11 +48,11 @@ export const keyAgentsStop = key(
   "Stop subagent",
 );
 export const keyQuit = key("quit", "ctrl+q", "Quit the client.", "Quit");
-export const keyZen = key(
-  "zen",
+export const keyFocus = key(
+  "focus",
   "alt+z",
-  "Zen mode: hide the chrome and centre the conversation.",
-  "Zen mode",
+  "Focus mode: hide the chrome and centre the conversation.",
+  "Focus mode",
 );
 export const keySplit = key(
   "split",

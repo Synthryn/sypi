@@ -3,8 +3,8 @@ import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Candidate } from "./providers.ts";
 
-/** Minimal's completion list: plain rows straight above the composer, the chosen one in the accent, the name then its dim detail. */
-export function MinimalCompletionList({
+/** Zen's completion list: plain rows straight above the composer, the chosen one in the accent, the name then its dim detail. */
+export function ZenCompletionList({
   matches,
   first,
   selected,
@@ -50,7 +50,7 @@ export function MinimalCompletionList({
 }
 
 /** A `@` or `$` completion that matched nothing: one dim row. */
-export function MinimalCompletionEmpty({ text }: { readonly text: string }): ReactElement {
+export function ZenCompletionEmpty({ text }: { readonly text: string }): ReactElement {
   return (
     <span data-testid="completion-empty" className="px-1 text-subtle">
       {text}

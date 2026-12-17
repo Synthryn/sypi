@@ -33,7 +33,7 @@ export function diffStats(kind: ToolKind, parsed: Call, output: string): DiffSta
   return undefined;
 }
 
-/** What a tool call's header says, shared by the full card and the minimal line. */
+/** What a tool call's header says, shared by the full card and the zen line. */
 export interface CallHeader {
   readonly heading: string;
   /** The masked one-line summary of the arguments (or, for a failed package tool, of the reason). */

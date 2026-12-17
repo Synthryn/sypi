@@ -215,8 +215,8 @@ describe("Shell compositions", () => {
     }
   });
 
-  it("Minimal draws the conversation regions without header or sidebars", async () => {
-    const { view } = await mount({ ui: { mode: "minimal" } }, { columns: 160, rows: 36 });
+  it("Zen draws the conversation regions without header or sidebars", async () => {
+    const { view } = await mount({ ui: { mode: "zen" } }, { columns: 160, rows: 36 });
     try {
       const frame = view.frame();
       expect(frame).not.toContain("SyPi");
@@ -227,7 +227,7 @@ describe("Shell compositions", () => {
       );
       expect(order.every((line) => line >= 0)).toBe(true);
       expect(order).toEqual(order.toSorted((a, b) => a - b));
-      // One cell in from the left edge, as the conversation is everywhere in Minimal.
+      // One cell in from the left edge, as the conversation is everywhere in Zen.
       expect(columnOf(frame, "TRANSCRIPT")).toBe(1);
     } finally {
       await view.unmount();
@@ -236,21 +236,21 @@ describe("Shell compositions", () => {
 
   it("each presentation draws the default declared for it", async () => {
     const full = await mount();
-    const minimal = await mount({ ui: { mode: "minimal" } });
+    const zen = await mount({ ui: { mode: "zen" } });
     try {
-      for (const { slots } of [full, minimal]) {
+      for (const { slots } of [full, zen]) {
         slots.declare("statusline", label("FULL-BAR"), "full");
-        slots.declare("statusline", label("MINIMAL-BAR"), "minimal");
+        slots.declare("statusline", label("ZEN-BAR"), "zen");
       }
       await full.settle();
-      await minimal.settle();
+      await zen.settle();
       expect(full.view.frame()).toContain("FULL-BAR");
-      expect(full.view.frame()).not.toContain("MINIMAL-BAR");
-      expect(minimal.view.frame()).toContain("MINIMAL-BAR");
-      expect(minimal.view.frame()).not.toContain("FULL-BAR");
+      expect(full.view.frame()).not.toContain("ZEN-BAR");
+      expect(zen.view.frame()).toContain("ZEN-BAR");
+      expect(zen.view.frame()).not.toContain("FULL-BAR");
     } finally {
       await full.view.unmount();
-      await minimal.view.unmount();
+      await zen.view.unmount();
     }
   });
 

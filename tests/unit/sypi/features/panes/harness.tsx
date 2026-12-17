@@ -109,7 +109,7 @@ export async function mount(
     surfaces: PANES_SURFACES,
     id: "panes",
     actions: panesActions,
-    minimal: true,
+    zen: true,
   });
   installFeatures({ slots, client, app: store, config: configStore, actions }, [
     composerFeature,

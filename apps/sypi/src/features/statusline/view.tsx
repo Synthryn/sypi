@@ -197,7 +197,7 @@ export function StatusLine({
   const extra = slots
     .contributedUnder("statusline.segment.")
     .map((slot) => slot.slice("statusline.segment.".length))
-    .filter((id) => !lists.some((ids) => ids.includes(id)) && !sc.minimalSegments.includes(id));
+    .filter((id) => !lists.some((ids) => ids.includes(id)) && !sc.zenSegments.includes(id));
   const pressPad = touch ? TOUCH_PRESS_PAD : PRESS_PAD;
   const room = columns - 2 * pad - (chips ? 4 : 0);
 

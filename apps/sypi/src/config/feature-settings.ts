@@ -56,7 +56,7 @@ import { TOASTS_SETTINGS } from "./domains/toasts.ts";
 import { UPDATE_SETTINGS } from "./domains/update.ts";
 import { STUDIO_SETTINGS } from "./domains/studio.ts";
 import { TOUR_SETTINGS } from "./domains/tour.ts";
-import { ZEN_SETTINGS } from "./domains/zen.ts";
+import { FOCUS_SETTINGS } from "./domains/focus.ts";
 import { PRIVACY_SETTINGS } from "./domains/privacy.ts";
 import { STORAGE_SETTINGS } from "./domains/storage.ts";
 import { SPLIT_SETTINGS } from "./domains/split.ts";
@@ -163,7 +163,7 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...UPDATE_SETTINGS,
   ...STUDIO_SETTINGS,
   ...TOUR_SETTINGS,
-  ...ZEN_SETTINGS,
+  ...FOCUS_SETTINGS,
   ...SPLIT_SETTINGS,
   ...PRIVACY_SETTINGS,
   ...STORAGE_SETTINGS,

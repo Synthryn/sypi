@@ -1,7 +1,7 @@
-// Shared by minimal*.mjs: launch in the Minimal interface, and the screen facts its contracts read.
+// Shared by zen*.mjs: launch in the Zen interface, and the screen facts its contracts read.
 import { expect } from "../lib/expect.mjs";
 
-export const MINIMAL = ["--set", "ui.mode=minimal"];
+export const ZEN = ["--set", "ui.mode=zen"];
 export const REPLY = "Fake model reply.";
 /** What only the Full interface draws: the header buttons and the status-line segments' buttons. */
 export const FULL_CHROME = /^(button-|statusline-)/u;
@@ -11,12 +11,12 @@ export const rowsOf = (screen) => screen.text.map((row) => row.trimEnd());
 export const countRows = (screen, needle) =>
   rowsOf(screen).filter((row) => row.includes(needle)).length;
 
-/** Launches in Minimal (or Full without MINIMAL) and waits for the composer to take focus. */
-export async function ready(t, { minimal = true, args = [], ...opts } = {}) {
-  const app = t.launch({ ...opts, args: [...(minimal ? MINIMAL : []), ...args] });
+/** Launches in Zen (or Full without ZEN) and waits for the composer to take focus. */
+export async function ready(t, { zen = true, args = [], ...opts } = {}) {
+  const app = t.launch({ ...opts, args: [...(zen ? ZEN : []), ...args] });
   await app.waitFor("Message SyPi", { timeoutMs: 90000 });
   // Until the runtime has answered the welcome says "Choose a model" and the status row is blank; keys sent then can be lost.
-  if (minimal)
+  if (zen)
     await app.waitFor(
       (s) =>
         /Model: fake-model/u.test(s.text.join("\n")) && /fake-model/u.test(s.text.at(-1) ?? ""),
@@ -51,7 +51,7 @@ export async function atSize(app, cols, rows) {
 }
 
 /**
- * The one-row footer a Minimal screen ends with: the status row at the bottom, a rule above it, the
+ * The one-row footer a Zen screen ends with: the status row at the bottom, a rule above it, the
  * composer line above that. Returns the rows so a scenario reads the status text.
  */
 export function expectFooter(screen, { status } = {}) {

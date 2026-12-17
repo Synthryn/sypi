@@ -90,7 +90,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "jobs.close": "close",
   "jobs.cancel": "stop",
   "queue.continue": "jobs",
-  "zen.toggle": "zen",
+  "focus.toggle": "focus",
   "split.toggle": "split",
   "split.pick": "split",
   "split.wider": "split",

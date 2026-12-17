@@ -15,7 +15,7 @@ import { useContextTarget } from "../context-menu/target.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Body } from "./body.tsx";
-import { changeCounts, hasDiff, MinimalDiff } from "./minimal-diff.tsx";
+import { changeCounts, hasDiff, ZenDiff } from "./zen-diff.tsx";
 import { asciiSafe, useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
 import { cardKind, filePathOf, parseCall } from "./model.ts";
@@ -35,7 +35,7 @@ const STATUS_TONE = {
  * One line per call: status glyph, tool name, the main argument. The body stays folded until the
  * call is expanded (the same toggle as the full card); a failed call opens, as its reason matters.
  */
-function MinimalToolLine({
+function ZenToolLine({
   client,
   toolCallId,
 }: ToolCardProps & { readonly client: ClientStore }): ReactElement {
@@ -67,7 +67,7 @@ function MinimalToolLine({
   const kind = cardKind(call);
   const parsed = parseCall(call.name, call.input);
   const file = filePathOf(kind, parsed);
-  // A card that returned pictures starts open in Minimal too so Kitty graphics render inline.
+  // A card that returned pictures starts open in Zen too so Kitty graphics render inline.
   const pictured =
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
   const failed =
@@ -132,7 +132,7 @@ function MinimalToolLine({
           {waiting && kind === "edit" ? (
             <span className="pl-col-2 text-subtle">{config.approvals.waiting}</span>
           ) : kind === "edit" && hasDiff(parsed, call.output) ? (
-            <MinimalDiff call={parsed} path={file} output={call.output} />
+            <ZenDiff call={parsed} path={file} output={call.output} />
           ) : (
             <div className="flex flex-row gap-1">
               {/* The mock's gutter: one bar under the status glyph, on the first output line only. */}
@@ -162,11 +162,11 @@ function MinimalToolLine({
   );
 }
 
-/** Every `tool.card.*` slot of the minimal interface draws the one-line form, plugin tools included. */
-export function declareMinimalCards(slots: SlotRegistry, client: ClientStore): void {
+/** Every `tool.card.*` slot of the zen interface draws the one-line form, plugin tools included. */
+export function declareZenCards(slots: SlotRegistry, client: ClientStore): void {
   slots.declare(
     "tool.card.",
-    (props: ToolCardProps) => <MinimalToolLine client={client} toolCallId={props.toolCallId} />,
-    "minimal",
+    (props: ToolCardProps) => <ZenToolLine client={client} toolCallId={props.toolCallId} />,
+    "zen",
   );
 }

@@ -25,7 +25,7 @@ async function draw(app: AppStore, mode: UiMode, settings = {}) {
   return { frame: view.frame, settle: () => redraw(<Probe app={app} mode={mode} />) };
 }
 
-describe("switching between Full and Minimal", () => {
+describe("switching between Full and Zen", () => {
   it("shows the first presentation of a run whole, at once", async () => {
     const view = await draw(store(), "full");
     expect(view.frame()).toContain("whole");
@@ -34,7 +34,7 @@ describe("switching between Full and Minimal", () => {
   it("fades the presentation switched to in, and it is whole once the motion is over", async () => {
     const app = store();
     await draw(app, "full");
-    const view = await draw(app, "minimal");
+    const view = await draw(app, "zen");
     expect(view.frame()).toMatch(/faded 0\.\d\d/);
     await delay(400);
     await view.settle();
@@ -50,7 +50,7 @@ describe("switching between Full and Minimal", () => {
   it("shows the switch at once when motion is reduced", async () => {
     const app = store();
     await draw(app, "full");
-    const view = await draw(app, "minimal", { progress: { reduceMotion: true } });
+    const view = await draw(app, "zen", { progress: { reduceMotion: true } });
     expect(view.frame()).toContain("whole");
   });
 });

@@ -23,8 +23,8 @@ export function moduleFeature(
     readonly home?: string;
     /** The interfaces the package declares it is drawn in (`ui.modes`); default both. */
     readonly modes?: InstalledExtension["modes"];
-    /** The module has its own Minimal rendering (`ClientModuleLoader.minimal`). */
-    readonly minimal?: true;
+    /** The module has its own Zen rendering (`ClientModuleLoader.zen`). */
+    readonly zen?: true;
     /** The actions the package adds, as the host registers them before the module loads. */
     readonly actions?: ClientModuleLoader["actions"];
     /** What packages publish, for pages the host draws from a view. */
@@ -72,7 +72,7 @@ export function moduleFeature(
                     return typeof module === "function" ? module() : Promise.resolve(module);
                   },
                   ...(options.actions === undefined ? {} : { actions: options.actions }),
-                  ...(options.minimal === undefined ? {} : { minimal: true as const }),
+                  ...(options.zen === undefined ? {} : { zen: true as const }),
                 },
               },
         ...(options.views === undefined ? {} : { views: options.views }),

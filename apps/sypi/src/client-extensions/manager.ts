@@ -13,8 +13,8 @@ import { viewPage } from "./view-page.tsx";
 export interface ClientModuleLoader {
   /** Imports the module; called on first use, never at startup. */
   readonly load: () => Promise<ClientModule>;
-  /** The module also ships a Minimal rendering; without it the package is drawn in Full only. */
-  readonly minimal?: true;
+  /** The module also ships a Zen (and Minimal) rendering; without it the package is drawn in Full only. */
+  readonly zen?: true;
   /** The palette, keymap and slash entries the package adds, given the person's key settings. */
   readonly actions?: (keys: SypiConfig["keys"]) => readonly ActionMeta[];
 }
@@ -75,10 +75,10 @@ export function createClientExtensions(deps: {
     const { id } = extension;
     const owner = `plugin:${id}` as const;
     const mode = context.config.get().ui.mode;
-    // A package is drawn where it says it is (default both); a client module needs its own Minimal rendering to be.
+    // A package is drawn where it says it is (default both); a client module needs its own Zen rendering to be.
     const available =
-      (extension.modes ?? ["full", "minimal"]).includes(mode) &&
-      (mode === "full" || declared.module === undefined || loader?.minimal === true);
+      (extension.modes ?? ["full", "minimal", "zen"]).includes(mode) &&
+      (mode === "full" || declared.module === undefined || loader?.zen === true);
     const undo: (() => void)[] = [];
     let activation: Promise<void> | undefined;
     const entry: Running = {
@@ -112,7 +112,7 @@ export function createClientExtensions(deps: {
             owner,
             run: async () => ({
               ok: false,
-              reason: `${actions.title(meta)} is unavailable in the ${mode === "minimal" ? "Minimal" : "Full"} interface`,
+              reason: `${actions.title(meta)} is unavailable in the ${mode === "zen" ? "Zen" : mode === "minimal" ? "Minimal" : "Full"} interface`,
             }),
           }),
         );

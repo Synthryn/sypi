@@ -47,12 +47,12 @@ export const conversationOpacity = (opacity: number, graphics: boolean): number 
 /**
  * The landing's stage while the shell draws it: the conversation and its composer are the ones in
  * place (a page that replaces the transcript or takes the composer away, such as Settings, shows as
- * it always did), and neither zen mode nor a full-screen pane is in the way.
+ * it always did), and neither focus mode nor a full-screen pane is in the way.
  */
 export function useStaged(app: AppStore): Stage | undefined {
   const slots = useSlots();
   const stage = useStore(app, (state) =>
-    state.zen === true || state.paneFullscreen === true ? undefined : state.stage,
+    state.focus === true || state.paneFullscreen === true ? undefined : state.stage,
   );
   const intact = useSyncExternalStore(
     (listener) => slots.subscribe(listener),

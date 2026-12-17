@@ -34,13 +34,13 @@ describe("a cleared draft", () => {
 });
 
 describe("an interface switch", () => {
-  it("keeps the unsent draft and the sent history from Full to Minimal and back", async () => {
+  it("keeps the unsent draft and the sent history from Full to Zen and back", async () => {
     const { view, client, configStore, settle } = await mount();
     try {
       client.switchSession("a");
       await view.user.keyboard("sent before{Enter}");
       await view.user.keyboard("half typed");
-      for (const mode of ["minimal", "full"] as const) {
+      for (const mode of ["zen", "full"] as const) {
         configStore.set((c) => ({ ...c, ui: { ...c.ui, mode } }));
         await settle();
         expect(view.frame()).toContain("half typed");

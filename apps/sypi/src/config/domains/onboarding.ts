@@ -274,10 +274,10 @@ const onboardingThemeHints = text(
 );
 
 const onboardingMinimalHints = text(
-  "minimalHints",
+  "zenHints",
   "Enter next  \u2190 back  s skip step  Esc skip all",
-  "Minimal key hints",
-  "Footer line of the flow in the Minimal presentation, which has no buttons.",
+  "Zen key hints",
+  "Footer line of the flow in the Zen presentation, which has no buttons.",
 );
 
 const TEXTS = [

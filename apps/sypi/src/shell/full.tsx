@@ -97,7 +97,7 @@ function usePageOpen(owner?: string): boolean {
 }
 
 /**
- * The Full presentation draws everything the width allows. Zen mode takes the chrome away and
+ * The Full presentation draws everything the width allows. Focus mode takes the chrome away and
  * holds the conversation and composer to a readable width.
  */
 export function Shell({ app }: { readonly app: AppStore }): ReactElement {
@@ -109,17 +109,17 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     void actions.run("composer.focus");
     return true;
   });
-  const zen = useStore(app, (state) => state.zen === true);
+  const focus = useStore(app, (state) => state.focus === true);
   const prefs = useStore(app, (state) => state.sidebars);
   const hasClient = useShellClient(app) !== undefined;
   useWindowWidth(columns);
-  const show = regionsFor(layout, columns, rows, zen, prefs);
+  const show = regionsFor(layout, columns, rows, focus, prefs);
   const todos =
     show.dock &&
     !show.todosInSidebar &&
     // A drawer of the sidebar already lists them.
     !(show.drawer !== undefined && layout.todosInSidebar) &&
-    (!zen || config.zen.todos);
+    (!focus || config.focus.todos);
   // A full screen pane covers the conversation, which stays mounted (hidden) so its state survives.
   const covered = useStore(app, (state) => state.paneFullscreen === true);
   const beside = panesBeside(config, columns);
@@ -134,7 +134,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     reservedColumns:
       (leftVisible ? layout.leftSidebarWidth : 0) + (rightVisible ? layout.rightSidebarWidth : 0),
   };
-  const split = { ...panes, visible: !zen && !covered };
+  const split = { ...panes, visible: !focus && !covered };
   // The landing of an empty conversation: the composer sits above `below` rows instead of at the bottom.
   const stage = useStaged(app);
   // A panel open above the composer needs the rows the artwork and the suggestions under the composer would keep.
@@ -148,7 +148,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   // A narrow window gives a page the header's rows: the page's own title row has its close button.
   const paged = usePageOpen() && columns < config.responsive.narrowColumns;
   const arrival = useArrival(app, "full");
-  const bar = (!zen || config.zen.statusline) && (
+  const bar = (!focus || config.focus.statusline) && (
     <div
       ref={regionRef("statusline")}
       className={`flex flex-col shrink-0 ${cells ? "" : place === "bottom" ? "border-t border-hair" : place === "top" ? "border-b border-hair" : ""}`}
@@ -189,7 +189,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
         <div className={`flex flex-col flex-1 min-w-0 items-center ${covered ? "hidden" : ""}`}>
           <div
             className="flex flex-col flex-1 min-h-0 w-full"
-            style={zen ? { maxWidth: `${config.zen.width}ch` } : {}}
+            style={focus ? { maxWidth: `${config.focus.width}ch` } : {}}
           >
             {show.drawer !== undefined && <Drawer side={show.drawer} app={app} />}
             {bannerDrawn && show.drawer === undefined && (
@@ -235,7 +235,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 <Slot id="todos" />
               </Capped>
             )}
-            {show.dock && (!zen || config.zen.todos) && <Slot id="intent" />}
+            {show.dock && (!focus || config.focus.todos) && <Slot id="intent" />}
             <Slot id="stop" />
             <Slot id="session.pills" />
             <Slot id="session.dock" />

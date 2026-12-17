@@ -13,9 +13,9 @@ const open = async (settings: Record<string, Record<string, unknown>>) => {
   return t;
 };
 
-describe("panes in the minimal interface", () => {
+describe("panes in the zen interface", () => {
   it("covers the conversation and uses the whole width", async () => {
-    const t = await open({ ui: { mode: "minimal" } });
+    const t = await open({ ui: { mode: "zen" } });
     try {
       const frame = t.view.frame();
       expect(frame).not.toContain("TRANSCRIPT");
@@ -41,8 +41,8 @@ describe.each([
   ["pane.escape", "leaving the pane"],
   ["panes.fullscreen", "leaving full screen"],
 ])("%s (%s)", (action) => {
-  it("closes the pane in Minimal and shows the conversation", async () => {
-    const t = await open({ ui: { mode: "minimal" } });
+  it("closes the pane in Zen and shows the conversation", async () => {
+    const t = await open({ ui: { mode: "zen" } });
     try {
       await t.actions.run(action);
       await t.settle();

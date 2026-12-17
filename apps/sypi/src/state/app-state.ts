@@ -55,8 +55,8 @@ export interface AppState {
   readonly modelChosen?: string;
   /** A pane fills the conversation area; kept by the panes feature, read by the shell. */
   readonly paneFullscreen?: boolean;
-  /** Zen mode: no header, sidebars or status line, the conversation centred; kept by the zen feature, read by the shell. */
-  readonly zen?: boolean;
+  /** Focus mode: no header, sidebars or status line, the conversation centred; kept by the focus feature, read by the shell. */
+  readonly focus?: boolean;
   /**
    * Which sidebars the person asked for: absent follows the width, `false` hides one, `true`
    * shows it (as a drawer over the conversation where the width has no room beside it).

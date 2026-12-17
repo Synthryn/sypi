@@ -10,7 +10,7 @@ const withUi = (manifest: { ui: object }, ui: object): never =>
 describe("manifest contract for interface modes", () => {
   it("accepts a package drawn by the host without any modes, and one that names them", () => {
     expect(() => checkManifest(review as never)).not.toThrow();
-    expect(() => checkManifest(withUi(review, { modes: ["full", "minimal"] }))).not.toThrow();
+    expect(() => checkManifest(withUi(review, { modes: ["full", "zen"] }))).not.toThrow();
   });
 
   it("refuses a client module that names no modes", () => {
@@ -23,9 +23,9 @@ describe("manifest contract for interface modes", () => {
     expect(() => checkManifest(stats as never)).not.toThrow();
   });
 
-  it("refuses to claim Minimal for a client module that ships no Minimal variant", () => {
-    expect(() => checkManifest(withUi(stats, { modes: ["full", "minimal"] }))).toThrow(
-      /no Minimal variant/u,
+  it("refuses to claim Zen for a client module that ships no Zen variant", () => {
+    expect(() => checkManifest(withUi(stats, { modes: ["full", "zen"] }))).toThrow(
+      /no Zen variant/u,
     );
   });
 
@@ -44,12 +44,10 @@ describe("manifest contract for interface modes", () => {
         ui: { ...review.ui, layouts: [layout], ...(modes === undefined ? {} : { modes }) },
       }) as never;
 
-    it("cannot claim Minimal, which has no layout regions", () => {
-      expect(() => checkManifest(withLayout(["minimal"]))).toThrow(
-        /layout has no Minimal variant/u,
-      );
-      expect(() => checkManifest(withLayout(["full", "minimal"]))).toThrow(
-        /layout has no Minimal variant/u,
+    it("cannot claim Zen, which has no layout regions", () => {
+      expect(() => checkManifest(withLayout(["zen"]))).toThrow(/layout has no Zen variant/u);
+      expect(() => checkManifest(withLayout(["full", "zen"]))).toThrow(
+        /layout has no Zen variant/u,
       );
     });
 
@@ -59,14 +57,14 @@ describe("manifest contract for interface modes", () => {
     });
   });
 
-  describe("once the client module ships a Minimal variant", () => {
+  describe("once the client module ships a Zen variant", () => {
     const loader = clientModules["usage-stats"];
     afterEach(() => {
       (clientModules as Record<string, unknown>)["usage-stats"] = loader;
     });
-    it("accepts claiming Minimal", () => {
-      (clientModules as Record<string, unknown>)["usage-stats"] = { ...loader, minimal: true };
-      expect(() => checkManifest(withUi(stats, { modes: ["full", "minimal"] }))).not.toThrow();
+    it("accepts claiming Zen", () => {
+      (clientModules as Record<string, unknown>)["usage-stats"] = { ...loader, zen: true };
+      expect(() => checkManifest(withUi(stats, { modes: ["full", "zen"] }))).not.toThrow();
     });
   });
 });

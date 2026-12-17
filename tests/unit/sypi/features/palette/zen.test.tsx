@@ -11,7 +11,7 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-async function opened(mode: "full" | "minimal") {
+async function opened(mode: "full" | "zen") {
   const m = await mountFeature(paletteFeature, ["palette"], {
     settings: { ui: { mode } },
     columns: 140,
@@ -23,9 +23,9 @@ async function opened(mode: "full" | "minimal") {
   return m;
 }
 
-describe("command palette in the minimal interface", () => {
+describe("command palette in the zen interface", () => {
   it("fills the width and height with a bordered panel", async () => {
-    const m = await opened("minimal");
+    const m = await opened("zen");
     const rows = m.view.frame().split("\n");
     const title = rows.find((line) => line.includes("Command palette")) ?? "";
     expect(title.lastIndexOf("│")).toBeGreaterThan(130);

@@ -59,7 +59,7 @@ export function ScrollBox({
 }: {
   /** The keyboard is inside the panel: it earns the larger share of the window. */
   readonly focused: boolean;
-  /** Minimal: fill the screen instead of sharing it with the conversation. */
+  /** Zen: fill the screen instead of sharing it with the conversation. */
   readonly sheet?: boolean;
   /** The conversation is empty: the panel may use the room it would have. */
   readonly home?: boolean;

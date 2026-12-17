@@ -11,9 +11,9 @@ async function slash(ui: Record<string, unknown>) {
   return m;
 }
 
-describe("slash completion in the minimal interface", () => {
+describe("slash completion in the zen interface", () => {
   it("lists the matching commands inline above the composer, name then description", async () => {
-    const m = await slash({ mode: "minimal" });
+    const m = await slash({ mode: "zen" });
     try {
       const frame = m.view.frame();
       const list = rowOf(frame, "/model");
@@ -32,7 +32,7 @@ describe("slash completion in the minimal interface", () => {
   });
 
   it("Enter takes the highlighted row, as in Full", async () => {
-    const m = await slash({ mode: "minimal" });
+    const m = await slash({ mode: "zen" });
     try {
       await m.view.user.keyboard("{Enter}");
       await m.settle();

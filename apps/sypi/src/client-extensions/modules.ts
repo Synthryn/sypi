@@ -16,8 +16,8 @@ export const clientModules: ClientModuleLoaders = {
   "terminal-panes": {
     load: async () => (await import("../client-modules/panes/index.ts")).panesModule,
     actions: panesActions,
-    // Its terminals fill the screen in Minimal.
-    minimal: true,
+    // Its terminals fill the screen in Zen.
+    zen: true,
   },
 };
 

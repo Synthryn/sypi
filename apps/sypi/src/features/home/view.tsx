@@ -152,13 +152,13 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const state = useStore(data.state, (s) => s);
   const directory = useStore(app, (s) => s.runtime?.workspace);
   const model = useStore(app, (s) => s.runtime?.model);
-  const zen = useStore(app, (s) => s.zen === true);
+  const focusMode = useStore(app, (s) => s.focus === true);
   const prefs = useStore(app, (s) => s.sidebars);
   const leftDrawn = useDrawn("sidebar.left");
   // When the left Sessions sidebar is docked alongside the hero landing, keep the landing calm
   // (centered mountain hero + centered composer + single hint line) instead of duplicating sessions.
   const sidebarDocked =
-    leftDrawn && regionsFor(config.layout, columns, windowRows, zen, prefs).left;
+    leftDrawn && regionsFor(config.layout, columns, windowRows, focusMode, prefs).left;
   const calmLanding = landing && sidebarDocked;
   const root = useRef<DirectHandle>(null);
   const everything = useFocusManagerRef(root);

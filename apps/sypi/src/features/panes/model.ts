@@ -172,7 +172,7 @@ export function createPaneHost(deps: {
   const runs = new Map<string, number>();
   // The composer registers it while it is drawn; there is nothing to focus without it.
   const focusComposer = (): void => void actions.get(COMPOSER_FOCUS)?.run();
-  const minimal = (): boolean => config.get().ui.mode === "minimal";
+  const zen = (): boolean => config.get().ui.mode !== "full";
   const closeActive = (): void => {
     const { active } = store.get();
     if (active !== undefined) host.close(active);
@@ -204,9 +204,9 @@ export function createPaneHost(deps: {
       unavailable,
       exit: undefined,
     };
-    // Minimal has no sidebar to open beside: a pane always covers the conversation.
+    // Zen has no sidebar to open beside: a pane always covers the conversation.
     const { panes, ui } = config.get();
-    if (store.get().panes.length === 0) fullscreen(panes.fullscreen || ui.mode === "minimal");
+    if (store.get().panes.length === 0) fullscreen(panes.fullscreen || ui.mode !== "full");
     store.set((state) => ({
       panes: [...state.panes.filter((other) => other.id !== id), pane],
       active: id,
@@ -300,12 +300,12 @@ export function createPaneHost(deps: {
           pane.id === id && pane.run === run ? { ...pane, exit } : pane,
         ),
       }));
-      // The dead surface still holds keyboard focus; hand it back so shortcuts work. Minimal has
+      // The dead surface still holds keyboard focus; hand it back so shortcuts work. Zen has
       // no beside-the-conversation state to hand back to: the exit bar stays until the person closes it.
-      if (store.get().active === id && !minimal()) host.leave();
+      if (store.get().active === id && !zen()) host.leave();
     },
     leave() {
-      if (minimal()) {
+      if (zen()) {
         closeActive();
         setTimeout(() => focusComposer(), 50);
       } else if (app.get().paneFullscreen === true) {
@@ -316,8 +316,8 @@ export function createPaneHost(deps: {
     },
     toggleFullscreen() {
       if (store.get().panes.length === 0) return;
-      // Minimal has no split to dock into: leaving full screen is leaving the pane.
-      if (minimal()) closeActive();
+      // Zen has no split to dock into: leaving full screen is leaving the pane.
+      if (zen()) closeActive();
       else fullscreen(app.get().paneFullscreen !== true);
     },
   };

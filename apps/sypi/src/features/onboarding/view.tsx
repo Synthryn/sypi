@@ -29,7 +29,7 @@ import { KeyBasics } from "./keys-step.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, StarterCards } from "./parts.tsx";
 import { ProviderList } from "./provider-list.tsx";
-import { MinimalFooter, MinimalHeader, NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
+import { ZenFooter, ZenHeader, NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
 
 /** Minimum terminal columns for the wide desktop left step rail. */
@@ -40,7 +40,7 @@ const CHROME_ROWS = 9;
 
 /**
  * Full-page onboarding wizard: step rail on desktop (`>= 90` cols), `Step X of N` on phones,
- * and a footer of Back / Skip / Next buttons; Minimal is centred full-screen with a key-hint footer.
+ * and a footer of Back / Skip / Next buttons; Zen is centred full-screen with a key-hint footer.
  */
 export function OnboardingView({
   page,
@@ -145,8 +145,8 @@ export function OnboardingView({
   };
 
   const { rows: screenRows, columns } = useRenderContext().viewport;
-  const minimal = useUiMode() === "minimal";
-  const wide = columns >= RAIL_MIN_COLUMNS && !minimal;
+  const zen = useUiMode() === "zen";
+  const wide = columns >= RAIL_MIN_COLUMNS && !zen;
   const phone = columns < config.responsive.narrowColumns;
   const tight = screenRows < config.onboarding.bundleCompactBelow;
   const contentColumns = Math.max(
@@ -213,15 +213,15 @@ export function OnboardingView({
         ref={root}
         data-testid="onboarding-wizard"
         className={`flex flex-col flex-1 min-h-0 h-full w-full bg-canvas text-ink ${theme.typography.body}`}
-        style={minimal ? { height: `${screenRows}rem` } : undefined}
+        style={zen ? { height: `${screenRows}rem` } : undefined}
         {...keys}
       >
         <div
           className="mx-auto flex flex-col flex-1 min-h-0 w-full"
-          style={minimal ? { maxWidth: `${Math.min(columns - 2, 72)}ch` } : undefined}
+          style={zen ? { maxWidth: `${Math.min(columns - 2, 72)}ch` } : undefined}
         >
-          {minimal ? (
-            <MinimalHeader step={step} total={steps.length} label={stepRailLabel(id, text)} />
+          {zen ? (
+            <ZenHeader step={step} total={steps.length} label={stepRailLabel(id, text)} />
           ) : (
             <div
               data-testid="onboarding-header"
@@ -257,7 +257,7 @@ export function OnboardingView({
                     className={`mx-auto flex flex-col w-full ${id === "welcome" ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
                     style={{ maxWidth: `${contentColumns}ch` }}
                   >
-                    {!wide && !minimal && (
+                    {!wide && !zen && (
                       <NarrowProgress step={step} total={steps.length} stepId={id} />
                     )}
                     {id === "welcome" ? (
@@ -350,8 +350,8 @@ export function OnboardingView({
           </div>
 
           {keyField}
-          {minimal ? (
-            <MinimalFooter hints={text["minimalHints"] ?? ""} width={Math.min(columns - 2, 72)} />
+          {zen ? (
+            <ZenFooter hints={text["zenHints"] ?? ""} width={Math.min(columns - 2, 72)} />
           ) : (
             <div
               data-testid="onboarding-footer"

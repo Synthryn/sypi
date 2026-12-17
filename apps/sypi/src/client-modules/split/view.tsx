@@ -17,7 +17,7 @@ import { fill } from "../../text/template.ts";
 export interface SplitProps {
   /** Columns the sidebars take; the pane shares what is left. */
   readonly reservedColumns?: number;
-  /** False while zen mode or a full-screen pane is up. */
+  /** False while focus mode or a full-screen pane is up. */
   readonly visible?: boolean;
 }
 

@@ -1,4 +1,4 @@
-// Minimal interface (`ui.mode = "minimal"`): the launch screen, the one status row and its segments,
+// Zen interface (`ui.mode = "zen"`): the launch screen, the one status row and its segments,
 // a turn written once into the scrollback, and `/ui` switching and remembering the choice.
 import { expect } from "../lib/expect.mjs";
 import {
@@ -12,17 +12,17 @@ import {
   ready,
   rowsOf,
   slash,
-} from "./minimal-kit.js";
+} from "./zen-kit.js";
 import { approval, echoStep, send } from "./kit.js";
 
 const WS = /\/ws\b/u;
 
 export default [
   {
-    id: "minimal.launch",
-    area: "minimal",
+    id: "zen.launch",
+    area: "zen",
     title:
-      "--set ui.mode=minimal lands on the welcome, a composer and one status row, no header or sidebars",
+      "--set ui.mode=zen lands on the welcome, a composer and one status row, no header or sidebars",
     async run(t) {
       const app = await ready(t);
       await t.step("welcome names the product, model and workspace", async () => {
@@ -55,12 +55,12 @@ export default [
     },
   },
   {
-    id: "minimal.segments",
-    area: "minimal",
+    id: "zen.segments",
+    area: "zen",
     title:
-      "statusline.minimalSegments and minimalSeparator order the row, and a narrow window drops from the right",
+      "statusline.zenSegments and zenSeparator order the row, and a narrow window drops from the right",
     fixture: {
-      settings: '[statusline]\nminimalSegments = "workspace,model"\nminimalSeparator = " | "\n',
+      settings: '[statusline]\nzenSegments = "workspace,model"\nzenSeparator = " | "\n',
     },
     async run(t) {
       const app = await ready(t);
@@ -85,8 +85,8 @@ export default [
     },
   },
   {
-    id: "minimal.turn-once",
-    area: "minimal",
+    id: "zen.turn-once",
+    area: "zen",
     title:
       "A sent turn is written once into the transcript, with no message buttons, and again turns do not rewrite it",
     async run(t) {
@@ -132,8 +132,8 @@ export default [
     },
   },
   {
-    id: "minimal.deny",
-    area: "minimal",
+    id: "zen.deny",
+    area: "zen",
     title:
       "A denied command never runs, its refusal is written once into the transcript, and the composer works after",
     fixture: { scripts: { "run echo": { steps: [echoStep], final: "Echo finished." } } },
@@ -160,11 +160,11 @@ export default [
     },
   },
   {
-    id: "minimal.ui-toggle",
-    area: "minimal",
-    title: "/ui switches Full -> Minimal -> Full and each choice is still there after a restart",
+    id: "zen.ui-toggle",
+    area: "zen",
+    title: "/ui switches Full -> Zen -> Full and each choice is still there after a restart",
     async run(t) {
-      const full = await ready(t, { minimal: false });
+      const full = await ready(t, { zen: false });
       await t.step("Full has its header buttons", async () => {
         await full.expectStable(undefined, { ms: 500 });
         expect(
@@ -172,7 +172,7 @@ export default [
           "Full shows no header or status buttons",
         );
       });
-      await t.step("/ui turns it into Minimal in the same session", async () => {
+      await t.step("/ui turns it into Zen in the same session", async () => {
         await slash(full, "/ui");
         await full.waitFor(
           (s) =>
@@ -186,8 +186,8 @@ export default [
         await full.expectFocused("composer-input");
       });
       await full.quit();
-      const second = await ready(t, { minimal: false });
-      await t.step("a restart without flags is still Minimal", async () => {
+      const second = await ready(t, { zen: false });
+      await t.step("a restart without flags is still Zen", async () => {
         await second.waitId("transcript-model");
         await second.expectStable(undefined, { ms: 500 });
         expect(!idsOf(second).some((id) => FULL_CHROME.test(id)), "Full chrome after the restart");
@@ -201,12 +201,12 @@ export default [
         await second.expectFocused("composer-input");
       });
       await second.quit();
-      const third = await ready(t, { minimal: false });
+      const third = await ready(t, { zen: false });
       await t.step("and Full is what the next start shows", async () => {
         await third.expectStable(undefined, { ms: 500 });
         expect(
           idsOf(third).some((id) => FULL_CHROME.test(id)),
-          "Minimal after the restart",
+          "Zen after the restart",
         );
       });
     },

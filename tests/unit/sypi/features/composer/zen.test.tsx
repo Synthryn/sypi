@@ -14,7 +14,7 @@ afterEach(async () => {
 const start = async (columns: number, rows: number, composer: Record<string, unknown> = {}) => {
   mounted = await mountShell(
     [composerFeature],
-    { ui: { mode: "minimal" }, composer },
+    { ui: { mode: "zen" }, composer },
     { columns, rows },
   );
   await mounted.settle();
@@ -44,7 +44,7 @@ const body = (frame: string): string[] => {
 describe.each([
   [110, 34],
   [60, 40],
-])("minimal composer at %sx%s", (columns, rows) => {
+])("zen composer at %sx%s", (columns, rows) => {
   it("is one prompt row with the hint under it, a blank row between", async () => {
     const m = await start(columns, rows);
     const rowsBetween = body(m.view.frame());
@@ -76,7 +76,7 @@ describe.each([
   });
 });
 
-describe("minimal composer height follows the terminal", () => {
+describe("zen composer height follows the terminal", () => {
   const grown = async (rows: number, composer: Record<string, unknown> = {}) => {
     const m = await start(110, rows, composer);
     for (let n = 0; n < 30; n += 1) await m.view.user.keyboard(`${SHIFT_ENTER}x`);

@@ -44,9 +44,9 @@ async function open(mode: UiMode, ok: boolean, text = "BODY-TEXT") {
   return m;
 }
 
-describe("minimal tool line", () => {
+describe("zen tool line", () => {
   it("is one row of status, tool and argument with the body folded", async () => {
-    const m = await open("minimal", true);
+    const m = await open("zen", true);
     const rows = m.view
       .frame()
       .split("\n")
@@ -56,7 +56,7 @@ describe("minimal tool line", () => {
   });
 
   it("opens a failed call so its reason shows, and the press folds it", async () => {
-    const m = await open("minimal", false);
+    const m = await open("zen", false);
     expect(m.view.frame()).toContain("BODY-TEXT");
     await m.view.user.press(m.view.getByText(/bash/u));
     await m.settle();
@@ -64,7 +64,7 @@ describe("minimal tool line", () => {
   });
 
   it("draws the output gutter bar on the first output line only", async () => {
-    const m = await open("minimal", false, "FIRST\nSECOND");
+    const m = await open("zen", false, "FIRST\nSECOND");
     const rows = m.view.frame().split("\n");
     expect(rows.find((r) => r.includes("FIRST"))).toMatch(/\u2502\s+FIRST/u);
     expect(rows.find((r) => r.includes("SECOND"))).not.toContain("\u2502");

@@ -219,14 +219,14 @@ export default [
     },
   },
   {
-    id: "commands.zen",
+    id: "commands.focus",
     area: "commands",
-    title: "/zen hides the status line and header chrome; Alt+Z brings them back",
+    title: "/focus hides the status line and header chrome; Alt+Z brings them back",
     async run(t) {
       const app = await ready(t);
       await t.step("status line is shown", () => app.waitFor(/runtime/u));
-      await t.step("/zen hides the chrome but keeps the composer", async () => {
-        await slash(app, "/zen");
+      await t.step("/focus hides the chrome but keeps the composer", async () => {
+        await slash(app, "/focus");
         await app.waitGone(/✓ runtime/u);
         await app.waitFor("Message SyPi");
       });

@@ -233,7 +233,7 @@ export interface PluginManifestClientSurfaces {
 }
 
 /** The two presentations of the client a package's UI may be drawn in. */
-export const PLUGIN_UI_MODES = ["full", "minimal"] as const;
+export const PLUGIN_UI_MODES = ["full", "minimal", "zen"] as const;
 export type PluginUiMode = (typeof PLUGIN_UI_MODES)[number];
 
 export interface PluginManifest {

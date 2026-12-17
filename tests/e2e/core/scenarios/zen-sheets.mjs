@@ -1,6 +1,6 @@
-// Minimal interface: panes and views open as fullscreen sheets, and a resize keeps the frame coherent.
+// Zen interface: panes and views open as fullscreen sheets, and a resize keeps the frame coherent.
 import { expect } from "../lib/expect.mjs";
-import { atSize, expectFooter, footerShows, idsOf, ready, rowsOf, slash } from "./minimal-kit.js";
+import { atSize, expectFooter, footerShows, idsOf, ready, rowsOf, slash } from "./zen-kit.js";
 
 const boundsOf = (app, id) => app.inspectFrame()?.nodes.find((n) => n.testId === id)?.bounds;
 
@@ -30,8 +30,8 @@ async function expectConversation(app, sheetId) {
 
 export default [
   {
-    id: "minimal.sheet-palette",
-    area: "minimal",
+    id: "zen.sheet-palette",
+    area: "zen",
     title: "Ctrl+K opens the palette as a fullscreen sheet and Esc returns to the composer",
     async run(t) {
       const app = await ready(t);
@@ -56,8 +56,8 @@ export default [
     },
   },
   {
-    id: "minimal.sheet-settings",
-    area: "minimal",
+    id: "zen.sheet-settings",
+    area: "zen",
     title: "/settings opens a fullscreen sheet that a tap on Close dismisses back to the composer",
     async run(t) {
       const app = await ready(t);
@@ -86,8 +86,8 @@ export default [
     },
   },
   {
-    id: "minimal.resize",
-    area: "minimal",
+    id: "zen.resize",
+    area: "zen",
     title:
       "Resizing keeps the footer coherent, also with a sheet open, and typing still reaches the composer",
     async run(t) {

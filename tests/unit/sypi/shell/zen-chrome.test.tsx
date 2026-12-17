@@ -6,7 +6,7 @@ import { todos } from "../../../../apps/sypi/src/features/todos/index.tsx";
 import { mountShell } from "./testing.tsx";
 
 const features = [composerFeature, statusline, intent, todos];
-const MINIMAL = { ui: { mode: "minimal" } };
+const ZEN = { ui: { mode: "zen" } };
 
 let mounted: Awaited<ReturnType<typeof mountShell>> | undefined;
 afterEach(async () => {
@@ -49,9 +49,9 @@ const working = (m: NonNullable<typeof mounted>) => {
 describe.each([
   [110, 34],
   [60, 40],
-])("minimal bottom chrome at %sx%s", (columns, rows) => {
+])("zen bottom chrome at %sx%s", (columns, rows) => {
   it("stacks todos, the working row, the filled prompt, its hint line and one status row without buttons", async () => {
-    const m = await start(MINIMAL, columns, rows);
+    const m = await start(ZEN, columns, rows);
     working(m);
     await m.settle();
     const lines = m.view.frame().split("\n");
@@ -72,7 +72,7 @@ describe.each([
   });
 
   it("keeps the idle frame to the prompt, its hint and the status row", async () => {
-    const m = await start(MINIMAL, columns, rows);
+    const m = await start(ZEN, columns, rows);
     await m.settle();
     const lines = m.view.frame().split("\n");
     expect(lines.at(-1)).toContain("/work");

@@ -9,10 +9,10 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-/** The Minimal transcript (with its tool lines) as the app runs it: an inline footer under the terminal's scrollback. */
+/** The Zen transcript (with its tool lines) as the app runs it: an inline footer under the terminal's scrollback. */
 async function open() {
   const m = await mountFeature(transcriptFeature, ["transcript"], {
-    settings: { ui: { mode: "minimal" } },
+    settings: { ui: { mode: "zen" } },
     inline: true,
     columns: 60,
     rows: 30,
@@ -54,7 +54,7 @@ async function coverWithPage(m: Awaited<ReturnType<typeof open>>) {
   await m.settle();
 }
 
-describe("inline minimal transcript", () => {
+describe("inline zen transcript", () => {
   it("writes finished turns above the footer once and keeps the running reply live", async () => {
     const m = await open();
     m.emit(run("r1"), ...message("u1", "user", "first question"));

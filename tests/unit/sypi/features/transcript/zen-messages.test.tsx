@@ -52,16 +52,16 @@ const noClock = (frame: readonly string[]) => frame.join("\n").replace(/\d\d:\d\
 const widest = (frame: readonly string[]) =>
   Math.max(...frame.filter((r) => r.includes("word")).map((r) => r.trim().length));
 
-describe("minimal messages follow the message-look settings", () => {
+describe("zen messages follow the message-look settings", () => {
   it("keeps the out-of-box look when only the full view's settings are changed", async () => {
-    const base = await rows("minimal");
+    const base = await rows("zen");
     expect(indent(base, "hello there")).toBeLessThan(3);
     expect(indent(base, "plain answer")).toBe(2);
     expect(base.join("\n")).not.toMatch(CLOCK);
     expect(base.join("\n")).not.toContain("SyPi");
     expect(base.join("\n")).not.toContain("\u25c7");
-    // Shared look settings whose Full default would change Minimal stay out of it until it opts in.
-    const shared = await rows("minimal", {
+    // Shared look settings whose Full default would change Zen stay out of it until it opts in.
+    const shared = await rows("zen", {
       chat: { userAlign: "right", timestampWhen: "always" },
       transcript: { bubbleWidth: "1/2", gutter: 3, roleLabels: true },
     });
@@ -69,28 +69,28 @@ describe("minimal messages follow the message-look settings", () => {
   });
 
   it("puts the user block at the right edge, shrunk to its words", async () => {
-    const left = await rows("minimal", { transcript: { minimalUserAlign: "left" } });
-    const right = await rows("minimal", { transcript: { minimalUserAlign: "right" } });
+    const left = await rows("zen", { transcript: { zenUserAlign: "left" } });
+    const right = await rows("zen", { transcript: { zenUserAlign: "right" } });
     expect(indent(right, "hello there")).toBeGreaterThan(40);
     expect(indent(left, "hello there")).toBeLessThan(3);
     expect(indent(right, "plain answer")).toBe(2);
   });
 
   it("follows chat.userAlign when asked to inherit", async () => {
-    const inherit = { minimalUserAlign: "inherit" };
-    const right = await rows("minimal", { transcript: inherit, chat: { userAlign: "right" } });
-    const left = await rows("minimal", { transcript: inherit, chat: { userAlign: "left" } });
+    const inherit = { zenUserAlign: "inherit" };
+    const right = await rows("zen", { transcript: inherit, chat: { userAlign: "right" } });
+    const left = await rows("zen", { transcript: inherit, chat: { userAlign: "left" } });
     expect(indent(right, "hello there")).toBeGreaterThan(40);
     expect(indent(left, "hello there")).toBeLessThan(3);
   });
 
   it("caps a right-hand block at the bubble width when inheriting it", async () => {
     const long = "word ".repeat(30).trim();
-    const right = { minimalUserAlign: "right" };
-    const full = await rows("minimal", { transcript: right }, long);
+    const right = { zenUserAlign: "right" };
+    const full = await rows("zen", { transcript: right }, long);
     const half = await rows(
-      "minimal",
-      { transcript: { ...right, minimalBubbleWidth: "inherit", bubbleWidth: "1/2" } },
+      "zen",
+      { transcript: { ...right, zenBubbleWidth: "inherit", bubbleWidth: "1/2" } },
       long,
     );
     expect(widest(full)).toBeGreaterThan(40);
@@ -99,25 +99,25 @@ describe("minimal messages follow the message-look settings", () => {
 
   it("pads the user block and spaces messages by the shared settings", async () => {
     const gap = (frame: readonly string[]) => at(frame, "plain answer") - at(frame, "hello there");
-    const base = gap(await rows("minimal"));
-    expect(gap(await rows("minimal", { transcript: { bubblePaddingY: 0 } }))).toBe(base - 1);
-    expect(gap(await rows("minimal", { transcript: { bubblePaddingY: 2 } }))).toBe(base + 1);
-    expect(gap(await rows("minimal", { transcript: { spacing: 3 } }))).toBe(base + 2);
-    expect(gap(await rows("minimal", { transcript: { spacing: 0 } }))).toBe(base - 1);
+    const base = gap(await rows("zen"));
+    expect(gap(await rows("zen", { transcript: { bubblePaddingY: 0 } }))).toBe(base - 1);
+    expect(gap(await rows("zen", { transcript: { bubblePaddingY: 2 } }))).toBe(base + 1);
+    expect(gap(await rows("zen", { transcript: { spacing: 3 } }))).toBe(base + 2);
+    expect(gap(await rows("zen", { transcript: { spacing: 0 } }))).toBe(base - 1);
   });
 
   it("draws the author mark and name when the author line follows the full settings", async () => {
-    const line = { minimalRoleLine: "inherit" };
-    const shown = (await rows("minimal", { transcript: line })).join("\n");
+    const line = { zenRoleLine: "inherit" };
+    const shown = (await rows("zen", { transcript: line })).join("\n");
     expect(shown).toContain("You");
     expect(shown).toContain("\u25c7 SyPi");
-    const marksOnly = (await rows("minimal", { transcript: { ...line, roleLabels: false } })).join(
+    const marksOnly = (await rows("zen", { transcript: { ...line, roleLabels: false } })).join(
       "\n",
     );
     expect(marksOnly).toContain("\u25c7");
     expect(marksOnly).not.toContain("SyPi");
     const none = (
-      await rows("minimal", {
+      await rows("zen", {
         transcript: { ...line, roleLabels: false },
         chat: { avatar: "none" },
       })
@@ -127,35 +127,35 @@ describe("minimal messages follow the message-look settings", () => {
   });
 
   it("adds a time line under each message that obeys the turn and timestamp settings", async () => {
-    const on = { minimalTimestamps: "inherit" };
-    const shown = await rows("minimal", { transcript: on });
+    const on = { zenTimestamps: "inherit" };
+    const shown = await rows("zen", { transcript: on });
     expect(shown.filter((r) => CLOCK.test(r)).length).toBe(2);
     expect(shown.findIndex((r) => CLOCK.test(r))).toBeGreaterThan(at(shown, "hello there"));
-    const off = await rows("minimal", { transcript: on, turns: { timestamps: "off" } });
+    const off = await rows("zen", { transcript: on, turns: { timestamps: "off" } });
     expect(off.join("\n")).not.toMatch(CLOCK);
-    const hover = await rows("minimal", { transcript: on, chat: { timestampWhen: "hover" } });
+    const hover = await rows("zen", { transcript: on, chat: { timestampWhen: "hover" } });
     expect(hover.join("\n")).not.toMatch(CLOCK);
-    const dated = await rows("minimal", { transcript: on, chat: { timestampFormat: "date-time" } });
+    const dated = await rows("zen", { transcript: on, chat: { timestampFormat: "date-time" } });
     expect(dated.join("\n")).toMatch(/[A-Z][a-z]{2} \d+ \d{1,2}:\d\d\b/u);
   });
 
   it("keeps the edges clear by the shared gutter when asked to inherit it", async () => {
-    const some = await rows("minimal", { transcript: { minimalGutter: "inherit", gutter: 3 } });
+    const some = await rows("zen", { transcript: { zenGutter: "inherit", gutter: 3 } });
     expect(indent(some, "plain answer")).toBe(5);
-    const none = await rows("minimal", { transcript: { minimalGutter: "inherit", gutter: 0 } });
+    const none = await rows("zen", { transcript: { zenGutter: "inherit", gutter: 0 } });
     expect(indent(none, "plain answer")).toBe(2);
   });
 
-  it("leaves the full interface unchanged by the minimal-only settings", async () => {
+  it("leaves the full interface unchanged by the zen-only settings", async () => {
     const base = noClock(await rows("full"));
     const set = noClock(
       await rows("full", {
         transcript: {
-          minimalUserAlign: "left",
-          minimalBubbleWidth: "inherit",
-          minimalRoleLine: "inherit",
-          minimalTimestamps: "inherit",
-          minimalGutter: "inherit",
+          zenUserAlign: "left",
+          zenBubbleWidth: "inherit",
+          zenRoleLine: "inherit",
+          zenTimestamps: "inherit",
+          zenGutter: "inherit",
         },
       }),
     );

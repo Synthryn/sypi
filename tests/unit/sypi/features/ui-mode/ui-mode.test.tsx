@@ -16,7 +16,7 @@ import { freshRoot } from "../onboarding/harness.tsx";
 import { mountFeature } from "../testing.tsx";
 
 describe("interface mode", () => {
-  it("/ui switches between full and minimal and saves the choice for the next start", async () => {
+  it("/ui cycles full, minimal and zen, or takes the name, and saves the choice for the next start", async () => {
     const home = join(freshRoot(), "home");
     const settings = new Settings({ registry: SETTINGS, home });
     const config = createStore(configFrom(settings, home));
@@ -25,8 +25,10 @@ describe("interface mode", () => {
     expect(config.get().ui.mode).toBe("full");
     await m.actions.run(UI_MODE_TOGGLE);
     expect(config.get().ui.mode).toBe("minimal");
-    expect(settings.get(uiMode, "global")).toBe("minimal");
     await m.actions.run(UI_MODE_TOGGLE);
+    expect(config.get().ui.mode).toBe("zen");
+    expect(settings.get(uiMode, "global")).toBe("zen");
+    await m.actions.run(UI_MODE_TOGGLE, "full");
     expect(config.get().ui.mode).toBe("full");
     unbind();
     settings.close();
@@ -41,7 +43,7 @@ describe("interface mode", () => {
       "[labels]\ntitle = 'Kept'\n[layout]\ncomposition = \"minimal\"\n",
     );
     const settings = new Settings({ registry: SETTINGS, home });
-    expect(settings.get(uiMode)).toBe("minimal");
+    expect(settings.get(uiMode)).toBe("zen");
     expect(settings.get(labelTitle)).toBe("Kept");
     expect(settings.problems.map((p) => p.key)).toEqual(["layout.composition"]);
     settings.close();

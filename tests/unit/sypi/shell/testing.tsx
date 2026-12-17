@@ -55,7 +55,7 @@ export async function mountShell(
   const view = await render(element, { ...size, tailwind: { theme: tailwindThemeCss(first) } });
   /** Lets pending store and registry updates reach the frame. */
   const settle = () => view.rerender(element);
-  const change = <K extends "zen" | "split" | "toasts">(key: K, patch: Partial<SypiConfig[K]>) =>
+  const change = <K extends "focus" | "split" | "toasts">(key: K, patch: Partial<SypiConfig[K]>) =>
     configStore.set((current) => ({ ...current, [key]: { ...current[key], ...patch } }));
   return {
     view,

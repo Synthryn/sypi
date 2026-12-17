@@ -4,23 +4,30 @@ import type { Feature } from "../feature.ts";
 
 export const UI_MODE_TOGGLE = "ui.mode.toggle";
 
-/** `/ui`: switches between the Full and the Minimal interface and remembers the choice. */
+const MODES = ["full", "minimal", "zen"] as const;
+const NAMES = { full: "Full", minimal: "Minimal", zen: "Zen" } as const;
+
+/** `/ui [full|minimal|zen]`: picks the interface (no argument: the next one) and remembers the choice. */
 export function uiModeFeature(deps: { readonly settings: Settings }): Feature {
   return {
     id: "ui-mode",
     install({ actions, config }) {
       return actions.provide({
         id: UI_MODE_TOGGLE,
-        title: "Switch interface (full or minimal)",
+        title: "Switch interface (full, minimal or zen)",
         icon: "panels",
         slash: ["ui"],
-        run() {
-          const next = config.get().ui.mode === "minimal" ? "full" : "minimal";
+        run(argument) {
+          const current = config.get().ui.mode;
+          const named = MODES.find((mode) => mode === argument?.trim().toLowerCase());
+          if (argument?.trim() && named === undefined)
+            return { ok: false, reason: "Use /ui full, /ui minimal or /ui zen" };
+          const next = named ?? MODES[(MODES.indexOf(current) + 1) % MODES.length] ?? "full";
           if (!deps.settings.set(uiMode, next, "global").ok)
             deps.settings.set(uiMode, next, "live");
           return {
             ok: true,
-            message: next === "minimal" ? "Minimal interface" : "Full interface",
+            message: `${NAMES[next]} interface`,
           };
         },
       });

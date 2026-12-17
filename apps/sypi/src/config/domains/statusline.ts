@@ -87,17 +87,17 @@ const statuslineSeparator = text(
   "Drawn between segments of a group when Separator style is custom.",
   "Separator",
 );
-const statuslineMinimalSegments = ids(
-  "minimalSegments",
+const statuslineZenSegments = ids(
+  "zenSegments",
   "model,workspace,git,changes,context,notify",
-  "Segments of the one-row status line in the minimal interface, in order; the row drops from the right end when the window is narrow. Empty follows the Left, Centre and Right segments (left first) and the Narrow lists.",
-  "Minimal segments",
+  "Segments of the one-row status line in the zen interface, in order; the row drops from the right end when the window is narrow. Empty follows the Left, Centre and Right segments (left first) and the Narrow lists.",
+  "Zen segments",
 );
-const statuslineMinimalSeparator = text(
-  "minimalSeparator",
+const statuslineZenSeparator = text(
+  "zenSeparator",
   " \u00b7 ",
-  "Drawn between segments of the minimal interface's status row. Empty follows Separator style (and Separator when that is custom).",
-  "Minimal separator",
+  "Drawn between segments of the zen interface's status row. Empty follows Separator style (and Separator when that is custom).",
+  "Zen separator",
 );
 const statuslineChips = boolSetting({
   id: "statusline.chips",
@@ -173,8 +173,8 @@ export const STATUSLINE_SETTINGS = [
   statuslinePriority,
   statuslineUnlisted,
   statuslineSeparator,
-  statuslineMinimalSegments,
-  statuslineMinimalSeparator,
+  statuslineZenSegments,
+  statuslineZenSeparator,
   statuslineChips,
   statuslineTones,
   statuslineEllipsis,
@@ -197,8 +197,8 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   readonly pluginStatus: boolean;
   readonly transparent: boolean;
   readonly separator: string;
-  readonly minimalSegments: readonly string[];
-  readonly minimalSeparator: string;
+  readonly zenSegments: readonly string[];
+  readonly zenSeparator: string;
   readonly chips: boolean;
   readonly tones: boolean;
   readonly ellipsis: string;
@@ -233,8 +233,8 @@ export function statuslineConfig(
     priority: list(get(statuslinePriority)),
     unlisted: get(statuslineUnlisted),
     separator: get(statuslineSeparator),
-    minimalSegments: list(get(statuslineMinimalSegments)),
-    minimalSeparator: get(statuslineMinimalSeparator),
+    zenSegments: list(get(statuslineZenSegments)),
+    zenSeparator: get(statuslineZenSeparator),
     chips: get(statuslineChips),
     tones: get(statuslineTones),
     ellipsis: get(statuslineEllipsis),

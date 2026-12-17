@@ -20,7 +20,7 @@ const act = (label: string, run: () => void): ReactElement => (
 );
 
 /** The queue as flat rows above the composer: a bold title, one line per message, `[Verb]` links. */
-export function MinimalQueue({
+export function ZenQueue({
   view,
   control,
   open,

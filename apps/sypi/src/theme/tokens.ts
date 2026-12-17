@@ -196,7 +196,7 @@ export interface ComponentSpace {
   readonly fieldY: string;
   /** Height of a labelled text box: its bordered frame, not the one row of text inside. */
   readonly fieldHeight: string;
-  /** Cells kept for the actions at the end of a Minimal queue row, so they line up whatever the message length. */
+  /** Cells kept for the actions at the end of a Zen queue row, so they line up whatever the message length. */
   readonly queueActions: string;
 }
 

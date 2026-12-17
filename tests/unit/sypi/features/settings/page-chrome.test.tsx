@@ -74,7 +74,7 @@ describe("settings toolbar and search", () => {
 });
 
 describe("settings Escape flow", () => {
-  it.each(["full", "minimal"] as const)(
+  it.each(["full", "zen"] as const)(
     "closes at once when clean and asks before discarding staged changes in %s mode",
     async (mode) => {
       const m = await mountSettings({ global: `[ui]\nmode = "${mode}"\n` }, [], {

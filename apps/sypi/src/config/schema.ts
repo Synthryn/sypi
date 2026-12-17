@@ -4,7 +4,7 @@ import {
   keySplit,
   keySplitNarrower,
   keySplitWider,
-  keyZen,
+  keyFocus,
   keyActionChords,
   type KeyActionChords,
 } from "./domains/keys.ts";
@@ -122,7 +122,7 @@ export interface SypiConfig extends DomainConfig {
     readonly paneFullscreen: string;
     readonly agents: string;
     readonly agentsStop: string;
-    readonly zen: string;
+    readonly focus: string;
     readonly split: string;
     readonly splitWider: string;
     readonly splitNarrower: string;
@@ -281,7 +281,7 @@ export function configFromGetter(
       paneFullscreen: get(keyPaneFullscreen),
       agents: get(keyAgents),
       agentsStop: get(keyAgentsStop),
-      zen: get(keyZen),
+      focus: get(keyFocus),
       split: get(keySplit),
       splitWider: get(keySplitWider),
       splitNarrower: get(keySplitNarrower),

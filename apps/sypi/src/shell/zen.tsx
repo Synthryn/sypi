@@ -13,11 +13,11 @@ import { useDrawn } from "./sidebars.tsx";
 import { asciiSafe } from "../features/tool-cards/card.tsx";
 
 /**
- * The Minimal presentation: the conversation, the cards that stand in for the composer, the
+ * The Zen presentation: the conversation, the cards that stand in for the composer, the
  * composer and one status line, one cell in from each edge. No header, sidebars, split or art;
  * panes, the palette and sheets open over the whole screen.
  */
-export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement {
+export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
   const { theme, config, actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
   useRegionFocus(() => {
@@ -32,7 +32,7 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
   // A panel the keyboard is in fills the screen; asks and approvals still show, as they need an answer.
   const sheet = panelOpen && panelFocused && !covered;
   // Only the footer fades: turns written into the scrollback keep the colours they were written in.
-  const arrival = useArrival(app, "minimal");
+  const arrival = useArrival(app, "zen");
   const bannerDrawn = useDrawn("chat.banner");
   return (
     <div
@@ -44,7 +44,7 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
         <div className={sheet ? "hidden" : "flex flex-col flex-1 min-h-0 px-1"}>
           {/* A click target only: a focusable gear would take the launch focus from the conversation and the panel (Ctrl+, opens settings by key). */}
           <span
-            data-testid="minimal-settings"
+            data-testid="zen-settings"
             className="absolute top-0 right-1 text-subtle"
             onPointerUp={() => void actions.run("settings.open")}
           >

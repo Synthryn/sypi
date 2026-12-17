@@ -109,7 +109,7 @@ export function Suggestions({
 
 /** The transcript before the first message: the `home` surface (a home dashboard replaces its default). */
 export function EmptyState(props: HomeProps): ReactElement | null {
-  // On the landing the full shell draws it under the composer (`hero.below`); the minimal shell has no hero.
+  // On the landing the full shell draws it under the composer (`hero.below`); the zen shell has no hero.
   const staged = useStaged(props.app) !== undefined;
   const mode = useUiMode();
   return staged && mode === "full" ? null : <Slot id="home" props={props} />;

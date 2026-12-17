@@ -249,7 +249,7 @@ plugin effects or override phase/dependency/authority rules.
 offers user compaction consent. Its operation scope retains the originating
 admission and its related id identifies the compaction plan, not an approval.
 Notification destinations are private host configuration managed through the
-user-only Plugins → Network destinations editor (Full and Minimal). Packages
+user-only Plugins → Network destinations editor (Full, Minimal and Zen). Packages
 store destination id/revision references only; installation grants never replace
 destination-specific send consent.
 
@@ -340,9 +340,9 @@ installation. Other families without a manifest-bound check are refused.
 
 ## Interface modes
 
-A package's `ui.modes` (default `["full", "minimal"]`) says which client interface draws its UI.
+A package's `ui.modes` (default `["full", "minimal", "zen"]`) says which client interface draws its UI.
 Host-drawn portable UI appears in both. A package drawing its own UI (client module, terminals,
-layouts) must declare `ui.modes` as `["full"]` or ship a Minimal variant. Enabling or disabling a
+layouts) must declare `ui.modes` as `["full"]` or ship a Zen variant. Enabling or disabling a
 package takes effect live in whichever mode is mounted; switching modes remounts the client and
 re-registers each package's entries for the new mode.
 
@@ -372,7 +372,7 @@ key is read. Ownership metadata has separate storage headroom, so attribution
 preserves the full existing 65,536-byte document budget and mutation evidence.
 
 The workspace subscribes to profile-scoped portable contributions over its
-authenticated connection. Full and Minimal render panels, forms, choices and
+authenticated connection. Full, Minimal and Zen render panels, forms, choices and
 notifications in a bounded scroll area. Eligible plugin commands appear under
 `@commands` in Search. Invocation passes the snapshot's runtime-issued
 `configRevision`; stale configuration is refused without invoking the plugin.
@@ -450,7 +450,7 @@ its retained dispatcher lease and live consent. Its completed result is not
 rejected merely because the package was disabled while it ran; revocation still
 prevents completion through the dispatcher's final consent check.
 
-Full and Minimal list child roles and live states underneath the parent queue
+Full, Minimal and Zen list child roles and live states underneath the parent queue
 item, including completed parents with retained children. Handoff status distinguishes
 an available result from an explicitly accepted receipt. Recovered children show
 stopped or unknown outcomes rather than a running animation or automatic resumption.

@@ -10,12 +10,12 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-async function toasted(mode: "full" | "minimal") {
+async function toasted(mode: "full" | "zen") {
   const m = await mountFeature(toastsFeature, ["toasts", "dock"], {
     settings: { ui: { mode }, progress: { reduceMotion: true } },
     columns: 80,
     rows: 20,
-    inline: mode === "minimal",
+    inline: mode === "zen",
     before: ({ slots }) => {
       slots.declare("dock", () => createElement("span", null, "› Message SyPi"));
     },
@@ -26,9 +26,9 @@ async function toasted(mode: "full" | "minimal") {
   return m;
 }
 
-describe("toasts in the minimal interface", () => {
+describe("toasts in the zen interface", () => {
   it("is a box above the composer that leaves the composer row whole", async () => {
-    const m = await toasted("minimal");
+    const m = await toasted("zen");
     const rows = m.view.frame().split("\n");
     const at = rows.findIndex((line) => line.includes("Job finished: npm run lint"));
     const composer = rows.findIndex((line) => line.includes("› Message SyPi"));

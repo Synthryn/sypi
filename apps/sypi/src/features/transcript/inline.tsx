@@ -114,7 +114,7 @@ function finishedCount(
 }
 
 /**
- * The Minimal `transcript` slot: finished messages are written once into the terminal's own
+ * The Zen `transcript` slot: finished messages are written once into the terminal's own
  * scrollback; only the turn still in motion stays in the footer, its newest rows in view.
  */
 export function InlineTranscript({
