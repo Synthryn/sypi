@@ -50,7 +50,7 @@ describe("zen status line", () => {
     const row = lines.at(-1) ?? "";
     expect(row).toContain("fast-1");
     expect(row).toContain("~/work/app");
-    expect(row).toContain("\u2387 main \u00b12  \u00b7  ctx 42%");
+    expect(row).toContain("\u2387 main \u00b12 \u00b7 ctx 42%");
     expect(row.indexOf("fast-1")).toBeLessThan(row.indexOf("~/work/app"));
     expect(row.indexOf("~/work/app")).toBeLessThan(row.indexOf("main"));
     expect(row.trimEnd().endsWith("ctx 42%")).toBe(true);
@@ -118,12 +118,12 @@ describe("zen status line", () => {
     expect(first.at(-1)).not.toContain("sunny");
     add();
     await mounted?.settle();
-    expect(mounted?.view.frame().split("\n").at(-1)).toMatch(/ctx 42%  \u00b7  sunny/u);
+    expect(mounted?.view.frame().split("\n").at(-1)).toMatch(/ctx 42% \u00b7 sunny/u);
     await mounted?.stop();
     await start(110, 34, zen({ unlisted: "left" }));
     add();
     await mounted?.settle();
-    expect(mounted?.view.frame().split("\n").at(-1)).toMatch(/sunny  \u00b7  .*fast-1/u);
+    expect(mounted?.view.frame().split("\n").at(-1)).toMatch(/sunny \u00b7 .*fast-1/u);
     for (const hide of [{ unlisted: "hidden" }, { pluginStatus: false }]) {
       await mounted?.stop();
       await start(110, 34, zen(hide));

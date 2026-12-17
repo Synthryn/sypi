@@ -21,7 +21,8 @@ const STYLES: Readonly<Record<Exclude<SeparatorStyle, "custom">, readonly [strin
 
 /** The text between two segments: the style's, or `custom` for the Separator setting. */
 export function separatorOf(style: SeparatorStyle, custom: string, ascii: boolean): string {
-  if (style === "custom") return custom;
+  // The mockup draws the text between single spaces, however the setting pads it.
+  if (style === "custom") return custom.trim() === "" ? custom : ` ${custom.trim()} `;
   const [glyph, plain] = STYLES[style];
   return ascii ? plain : glyph;
 }
