@@ -186,7 +186,7 @@ export function Header({
             data-testid="header-model"
             onPress={() => void actions.run("model.pick")}
             className={({ defaultClassName, isHovered }) =>
-              `${defaultClassName ?? ""} flex flex-row items-center shrink min-w-0 rounded-button ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${defaultClassName ?? ""} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -209,7 +209,7 @@ export function Header({
             data-testid="header-settings"
             onPress={() => void actions.run("settings.open")}
             className={({ defaultClassName, isHovered }) =>
-              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -275,25 +275,29 @@ export function Header({
             onPress={() => void actions.run("palette.open")}
           />
         ) : (
-          <Pressable
-            variant="quiet"
-            size="sm"
-            excludeFromTabOrder
-            aria-label={menuLabel}
-            data-testid="header-commands"
-            onPress={() => void actions.run("palette.open")}
-            className={({ defaultClassName, isHovered }) =>
-              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${cells ? "" : "ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
-                isHovered ? "bg-selected" : "bg-mist"
-              }`
-            }
-          >
-            <IconSlot>
-              <Icon name="command" />
-            </IconSlot>
-            <span>Commands</span>
-            {columns >= 76 && <Kbd keys={commandsKey.toLowerCase()} literal flat />}
-          </Pressable>
+          <div className="flex flex-row shrink-0 pr-col-1">
+            <Pressable
+              variant="quiet"
+              size="sm"
+              excludeFromTabOrder
+              aria-label={menuLabel}
+              data-testid="header-commands"
+              onPress={() => void actions.run("palette.open")}
+              className={({ defaultClassName, isHovered }) =>
+                `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${cells ? "" : "ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                  isHovered ? "bg-selected" : "bg-mist"
+                }`
+              }
+            >
+              <IconSlot>
+                <Icon name="command" />
+              </IconSlot>
+              <div className="flex flex-row items-center">
+                <span>Commands</span>
+                {columns >= 76 && <Kbd keys={commandsKey.toLowerCase()} literal flat />}
+              </div>
+            </Pressable>
+          </div>
         ))}
       {config.header.showGear && !narrow && (
         <IconButton

@@ -8,6 +8,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import {
   Disclosure,
   Icon,
+  IconSlot,
   Kbd,
   ListHeading,
   ListItem,
@@ -199,7 +200,7 @@ export function SessionSidebar({
       aria-label="Sessions"
       className="flex flex-col flex-1 min-h-0 w-full bg-surface text-ink"
     >
-      <div className={`flex flex-col shrink-0 ${px(1)}`}>
+      <div className="flex flex-col shrink-0 pl-col-1">
         <Pressable
           variant="quiet"
           size="sm"
@@ -207,12 +208,14 @@ export function SessionSidebar({
           data-testid="sidebar-new-session"
           onPress={handleNewSession}
           className={({ defaultClassName, isHovered }) =>
-            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full rounded-button ${cells ? "min-h-[3rem] border border-hair" : "min-h-[2rem] ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
-              isHovered ? "bg-mist" : ""
+            `${defaultClassName ?? ""} flex flex-row items-start justify-center w-full rounded-button min-h-[2rem] ${cells ? "" : "ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+              isHovered ? "bg-selected" : cells ? "bg-mist" : ""
             }`
           }
         >
-          <Icon name="plus" />
+          <IconSlot>
+            <Icon name="plus" />
+          </IconSlot>
           <span className="shrink-0 whitespace-nowrap">New session</span>
           {!narrow && <Kbd keys={newKey.toLowerCase()} literal flat />}
         </Pressable>
@@ -220,7 +223,7 @@ export function SessionSidebar({
 
       <ListHeading flush>Sessions</ListHeading>
 
-      <div {...more.track} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(1)}`}>
+      <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
         {/* The mockup centres a label in a highlight two rows tall; the grid has no half rows, so each
             highlight is its row with half a row at each end, drawn by the half blocks of the rows
             between the sessions. Without half blocks (ASCII) the highlight is its row. */}
@@ -238,7 +241,7 @@ export function SessionSidebar({
               )}
               <ListItem
                 inset
-                className={`${px(1)} ${config.appearance.ascii ? "min-h-[2rem]" : "rounded-none"}`}
+                className={`pl-col-1 ${config.appearance.ascii ? "min-h-[2rem]" : "rounded-none"}`}
                 selected={isSelected}
                 title={entry.title}
                 testId={`sidebar-session-${entry.id}`}
@@ -259,7 +262,7 @@ export function SessionSidebar({
 
       <div
         data-testid="sidebar-left-panels"
-        className="flex flex-col shrink-0 max-h-[45%] border-t border-hair overflow-y-auto"
+        className="flex flex-col shrink-0 max-h-[45%] border-t border-hair overflow-y-auto pb-[5rem]"
       >
         <ListHeading>Panels</ListHeading>
         {hasPanels && (
