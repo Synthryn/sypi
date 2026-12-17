@@ -92,6 +92,12 @@ const checkpointNote = text(
   "Checkpoint note",
   "The line under the checkpoint card's heading.",
 );
+const checkpointCliNote = text(
+  "checkpointCliNote",
+  "\u2014 /rewind restores, /undo reverts",
+  "Checkpoint short note",
+  "After the badge and detail of a checkpoint in the minimal layout.",
+);
 const justNow = text("justNow", "just now", "Just now", "Relative time under a minute.");
 const minutesAgo = text("minutesAgo", "{n}m ago", "Minutes ago", "Relative time; {n} minutes.");
 const hoursAgo = text("hoursAgo", "{n}h ago", "Hours ago", "Relative time; {n} hours.");
@@ -125,6 +131,7 @@ export const TURNS_SETTINGS = [
   checkpointDetail,
   checkpointSaved,
   checkpointNote,
+  checkpointCliNote,
   justNow,
   minutesAgo,
   hoursAgo,
@@ -148,6 +155,7 @@ export interface TurnsConfig {
   readonly checkpointDetail: string;
   readonly checkpointSaved: string;
   readonly checkpointNote: string;
+  readonly checkpointCliNote: string;
   readonly justNow: string;
   readonly minutesAgo: string;
   readonly hoursAgo: string;
@@ -172,6 +180,7 @@ export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): Tu
     checkpointDetail: get(checkpointDetail),
     checkpointSaved: get(checkpointSaved),
     checkpointNote: get(checkpointNote),
+    checkpointCliNote: get(checkpointCliNote),
     justNow: get(justNow),
     minutesAgo: get(minutesAgo),
     hoursAgo: get(hoursAgo),

@@ -21,6 +21,7 @@ import { Block, ToolCalls } from "./blocks.tsx";
 import type { MessageProps, ThinkingProps } from "./message.tsx";
 import type { Store } from "../../state/create-store.ts";
 import { ZenFrame as Frame } from "./zen-frame.tsx";
+import { CliCheckpoint } from "./cli-checkpoint.tsx";
 import { CliFrame } from "./cli-frame.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 import { isStreaming } from "./streaming.ts";
@@ -101,6 +102,7 @@ export function zenAssistantMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
   ZenFrame: typeof Frame = Frame,
+  Checkpoint: typeof ZenCheckpoint = ZenCheckpoint,
 ): (props: MessageProps) => ReactElement {
   return function ZenAssistantMessage({ messageId, followers = [], continued = false }) {
     const ids = [messageId, ...followers];
@@ -133,7 +135,7 @@ export function zenAssistantMessage(
             )}
           </div>
         ))}
-        <ZenCheckpoint client={client} messageId={messageId} followers={followers} />
+        <Checkpoint client={client} messageId={messageId} followers={followers} />
       </ZenFrame>
     );
   };
@@ -187,5 +189,9 @@ export function declareZenMessages(
   slots.declare("message.assistant", zenAssistantMessage(client, metas), "zen");
   slots.declare("message.thinking", zenThinkingBlock(client), ["zen", "minimal"]);
   slots.declare("message.user", zenUserMessage(client, metas, CliFrame), "minimal");
-  slots.declare("message.assistant", zenAssistantMessage(client, metas, CliFrame), "minimal");
+  slots.declare(
+    "message.assistant",
+    zenAssistantMessage(client, metas, CliFrame, CliCheckpoint),
+    "minimal",
+  );
 }
