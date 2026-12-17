@@ -6,6 +6,7 @@ import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
 import { promptMarker } from "./marker.ts";
 import { Rounded } from "../../ui/rounded.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { px } from "../../ui/space.ts";
 
 const SEP = " \u00b7 ";
@@ -13,6 +14,8 @@ const SEP = " \u00b7 ";
 /** The hint's items kept from the left while the line fits `room` cells; none is cut mid-word unless the first alone is too long. */
 function fitHint(hint: string, room: number): string {
   const items = hint.split(SEP);
+  // The newline key is the first to go: it is the least needed of the routes.
+  if (items.join(SEP).length > room && items.length > 2) items.splice(1, 1);
   while (items.length > 1 && items.join(SEP).length > room) items.pop();
   return items.join(SEP).slice(0, Math.max(0, room));
 }
@@ -28,6 +31,7 @@ export function ZenFrame(props: FrameProps): ReactElement {
   const hint = useHintText(true);
   const marker = promptMarker(config.composer.marker, config.appearance.ascii);
   const { columns } = useRenderContext().viewport;
+  const layout = useTranscriptLayout();
   const attach = props.onAttach !== undefined && columns >= 60;
   const send = columns >= 40;
   const stop = props.running && send;
@@ -36,7 +40,7 @@ export function ZenFrame(props: FrameProps): ReactElement {
     (stop ? label(config.composer.stopLabel).length + 1 : 0) +
     (send ? label(props.running ? "Queue" : config.composer.sendLabel).length : 0);
   // One cell in from each edge (the shell's padding), one more before the hint.
-  const room = Math.max(0, columns - 3 - caps);
+  const room = Math.max(0, Math.min(columns, layout.columnWidth) - 3 - caps);
   return (
     <div className={`flex flex-col ${theme.typography.body}`}>
       {props.list}

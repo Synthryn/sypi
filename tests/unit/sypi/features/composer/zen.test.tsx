@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { composerFeature } from "../../../../../apps/sypi/src/features/composer/index.ts";
 import { mountShell } from "../../shell/testing.tsx";
 
-const HINT = "shift+enter newline";
+const HINT = "enter send";
 const SHIFT_ENTER = "\u001b[13;2u";
 
 let mounted: Awaited<ReturnType<typeof mountShell>> | undefined;
@@ -52,7 +52,7 @@ describe.each([
     expect(rowsBetween[0]?.trimStart().startsWith("\u276f Message")).toBe(true);
     expect(rowsBetween[0]).not.toContain(HINT);
     expect(m.view.frame()).not.toContain("Send ");
-    expect(m.view.frame()).toContain("enter send \u00b7 shift+enter newline");
+    expect(m.view.frame()).toContain("enter send \u00b7 / commands");
   });
 
   it("grows with the text up to the configured maximum", async () => {

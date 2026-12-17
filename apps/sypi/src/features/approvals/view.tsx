@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { Menu, MenuItem, MenuTrigger, Popover, useRenderContext } from "sytui";
+import { useRenderContext } from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -15,17 +15,26 @@ import {
 } from "./model.ts";
 import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
+import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { aboveSheets, modalsOpen } from "../../ui/modals-open.ts";
 import { AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
+import { MoreMenu, type MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
+/** A command's argument line as a shell line (`$ cmd`) or its folder (`in dir`). */
+const shellLine = (line: string): string =>
+  line.startsWith("command: ")
+    ? `$ ${line.slice(9)}`
+    : line.startsWith("directory: ")
+      ? `in ${line.slice(11)}`
+      : line;
+
 export function ApprovalDock({
   client,
   approvals,
@@ -40,7 +49,7 @@ export function ApprovalDock({
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
   const { columns } = useRenderContext().viewport;
-  const { touch, buttonRows } = useMetrics();
+  const { touch } = useMetrics();
   const roomy = useRoomy();
   // Card actions use the compact button size, in step with the cards above.
   const tight = "compact" as const;
@@ -54,6 +63,7 @@ export function ApprovalDock({
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
   const overSheet = useStore(modalsOpen, (count) => count > 0);
+  const minimal = useUiMode() === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
@@ -94,7 +104,9 @@ export function ApprovalDock({
     detail === undefined || !settings.showArguments || change !== undefined
       ? []
       : maskForDisplay(detail.arguments, config).split("\n");
-  const shown = lines.slice(0, settings.maxArgumentLines);
+  // Minimal reads a command as a shell line and its folder, like its transcript does.
+  const asCommand = minimal && detail?.tool === "command";
+  const shown = lines.slice(0, settings.maxArgumentLines).map(asCommand ? shellLine : (l) => l);
   const hidden = lines.length - shown.length;
   const patch =
     change === undefined
@@ -146,14 +158,7 @@ export function ApprovalDock({
     : choices.filter(([choice]) => choice !== "once" && choice !== "deny");
   // On wide viewports (`approvals.inlineColumns` or more) all 4 direct answers sit in DockActions; narrow screens fold
   // session/always into the secondary menu alongside by-change review and wide pattern grants.
-  const more: {
-    readonly id: string;
-    readonly text: string;
-    readonly note?: string;
-    /** Stands for `id` in the test id when that is volatile (a pattern's id differs per home). */
-    readonly testKey?: string;
-    readonly run: () => void;
-  }[] = [
+  const more: MoreItem[] = [
     ...menuChoices.map(([choice]) => ({
       id: choice,
       text: chordLabel(choice),
@@ -182,13 +187,13 @@ export function ApprovalDock({
       <DockHeader
         icon="warning"
         tone="warning"
-        title={detail?.tool ?? current.prompt}
+        title={asCommand ? settings.commandTitle : (detail?.tool ?? current.prompt)}
         middle={
           change !== undefined && !narrow ? (
             <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
               {named ? "" : file}
             </span>
-          ) : (
+          ) : asCommand ? undefined : (
             <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>
               {settings.title}
             </span>
@@ -208,7 +213,8 @@ export function ApprovalDock({
           !named && (
             <span className={`truncate shrink-0 text-subtle ${theme.typography.mono}`}>{file}</span>
           )
-        : detail !== undefined && (
+        : detail !== undefined &&
+          !minimal && (
             <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
               {`${settings.scopeLabel}: ${detail.scope}`}
             </span>
@@ -307,6 +313,15 @@ export function ApprovalDock({
             onLeave={leave}
           />
         </>
+      ) : minimal ? (
+        <span className="shrink-0 text-warning break-words">
+          {choices
+            .map(([choice]) => {
+              const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+              return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
+            })
+            .join(" \u00b7 ")}
+        </span>
       ) : (
         <DockActions>
           {inlineChoices.map(([choice]) => (
@@ -325,58 +340,7 @@ export function ApprovalDock({
               onPress={() => void approvals.decide(current.id, choice)}
             />
           ))}
-          {more.length > 0 && (
-            <MenuTrigger
-              onOpenChange={(open) => {
-                if (open) approvals.menuOpen.current = true;
-                else setTimeout(() => void (approvals.menuOpen.current = false), 0);
-              }}
-            >
-              <IconButton
-                icon="more"
-                variant="secondary"
-                size={tight}
-                testId="approval-more"
-                label={settings.moreLabel}
-                onPress={() => undefined}
-              />
-              <Popover
-                placement="top end"
-                className="flex flex-col rounded-card"
-                style={{ maxWidth: "100%" }}
-              >
-                <Rounded
-                  fill="bg-raised"
-                  radius="rounded-card"
-                  pad="px-1"
-                  cellPad=""
-                  frame="w-full"
-                  className="flex flex-col"
-                >
-                  <Menu
-                    aria-label={settings.moreLabel}
-                    className="flex flex-col"
-                    onAction={(key) => more.find((item) => item.id === key)?.run()}
-                  >
-                    {more.map((item) => (
-                      <MenuItem
-                        key={item.id}
-                        id={item.id}
-                        data-testid={`approval-more-${item.testKey ?? item.id}`}
-                        textValue={item.text}
-                        className={`flex flex-col px-2 rounded-row text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
-                      >
-                        <span>{item.text}</span>
-                        {item.note === undefined ? null : (
-                          <span className={theme.typography.footnote}>{item.note}</span>
-                        )}
-                      </MenuItem>
-                    ))}
-                  </Menu>
-                </Rounded>
-              </Popover>
-            </MenuTrigger>
-          )}
+          <MoreMenu items={more} approvals={approvals} size={tight} />
         </DockActions>
       )}
     </DockCard>

@@ -228,6 +228,16 @@ const ASK_TEXT = textTable(
       "Hints, free text",
       "Key hints of a free-text question: pairs of key, two spaces, meaning.",
     ],
+    cliChord: [
+      "alt+{n}",
+      "Minimal, answer key",
+      "Key shown before an option in the Minimal interface; {n} is the option's number.",
+    ],
+    cliSkip: [
+      "esc to skip",
+      "Minimal, skip hint",
+      "Line under the options of a question in the Minimal interface.",
+    ],
   },
 );
 

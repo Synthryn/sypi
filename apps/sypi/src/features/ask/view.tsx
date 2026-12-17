@@ -18,6 +18,8 @@ import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import { useNarrow } from "../../shell/responsive.ts";
 import { isDialog, cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
+import { CliAsk } from "./cli.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
@@ -174,6 +176,7 @@ function AskCard({
     onKeyDown(event);
   };
 
+  const minimal = useUiMode() === "minimal" && !text;
   const hints = text
     ? settings.hintsText
     : multiple
@@ -189,6 +192,19 @@ function AskCard({
     refocus();
   };
 
+  if (minimal)
+    return (
+      <CliAsk
+        ask={ask}
+        asks={asks}
+        keys={keys}
+        field={field}
+        typing={typing}
+        multiple={multiple}
+        onChoiceKey={onChoiceKey}
+        onFieldKey={onFieldKey}
+      />
+    );
   return (
     <DockCard maxRows={limit}>
       <DockHeader icon="info" tone="info" title={settings.title}>

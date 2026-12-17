@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { useRenderContext } from "sytui";
+import { useUiMode } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { useTranscriptLayout } from "./transcript-layout.ts";
 import type { IconId } from "../theme/tokens.ts";
@@ -34,6 +35,25 @@ export function DockCard({
   const { theme } = useEnvironment();
   const { page } = useMetrics();
   const roomy = useRoomy();
+  if (useUiMode() === "minimal") {
+    // Minimal's card is a plain raised band at the left edge, like its transcript cards.
+    return (
+      <div className="flex flex-col min-h-0 shrink w-full" style={{ maxHeight: `${maxRows}rem` }}>
+        <OnCardProvider value>
+          <Rounded
+            fill="bg-raised"
+            radius=""
+            frame="min-h-0 shrink"
+            pad=""
+            cellPad=""
+            className={`flex flex-col min-h-0 ${theme.typography.body}`}
+          >
+            {children}
+          </Rounded>
+        </OnCardProvider>
+      </div>
+    );
+  }
   return (
     <div
       className={`flex flex-col min-h-0 shrink w-full self-center ${px(page)} ${roomy ? "pb-row-1" : ""}`}
@@ -73,6 +93,18 @@ export function DockHeader({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const { gap } = theme.spacing[config.density];
+  if (useUiMode() === "minimal") {
+    return (
+      <div className={`flex flex-row items-center shrink-0 ${gap}`}>
+        <span className={`shrink-0 font-bold ${tone === "info" ? "text-info" : "text-warning"}`}>
+          ?
+        </span>
+        <span className="min-w-0 truncate shrink font-bold text-ink">{title}</span>
+        {middle ?? <div className="flex-1" />}
+        {children}
+      </div>
+    );
+  }
   return (
     <div className={`flex flex-row items-center shrink-0 ${gap}`}>
       <Capped

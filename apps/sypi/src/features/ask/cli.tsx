@@ -1,0 +1,94 @@
+import type { ReactElement, RefObject } from "react";
+import { TextArea, type DirectHandle } from "sytui";
+import type { AskEntity } from "../../state/entities.ts";
+import { fill } from "../../text/template.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
+import { useStore } from "../../state/store.ts";
+import type { Asks } from "./model.ts";
+
+interface KeyEvent {
+  readonly key: string;
+  readonly modifiers: readonly string[];
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
+/** The minimal question: a plain list in the transcript's column, one answer key before each option. */
+export function CliAsk({
+  ask,
+  asks,
+  keys,
+  field,
+  typing,
+  multiple,
+  onChoiceKey,
+  onFieldKey,
+}: {
+  readonly ask: AskEntity;
+  readonly asks: Asks;
+  readonly keys: RefObject<DirectHandle | null>;
+  readonly field: RefObject<DirectHandle | null>;
+  readonly typing: boolean;
+  readonly multiple: boolean;
+  readonly onChoiceKey: (event: KeyEvent) => void;
+  readonly onFieldKey: (event: KeyEvent) => void;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const settings = config.ask;
+  const ui = useStore(asks.ui, (state) => state);
+  const answer = (event: KeyEvent): void => {
+    const digit = /^[1-9]$/u.test(event.key) ? Number(event.key) - 1 : undefined;
+    if (digit === undefined || digit >= ask.options.length || event.modifiers.join() !== "alt")
+      return onChoiceKey(event);
+    event.preventDefault();
+    event.stopPropagation();
+    asks.pick(digit);
+    if (!multiple) void asks.submit();
+  };
+  return (
+    <div className="flex flex-col shrink-0 bg-raised">
+      <div className="flex flex-row gap-1 shrink-0">
+        <span className="text-info font-bold">?</span>
+        <span className="font-bold text-ink break-words">{ask.question}</span>
+      </div>
+      {ask.options.map((option, index) => (
+        <div key={option.label} className="flex flex-row gap-1 shrink-0">
+          <span className={"text-accent"}>{fill(settings.cliChord, { n: String(index + 1) })}</span>
+          <span className="text-ink break-words">
+            {settings.showDescriptions && option.description !== null
+              ? `${option.label} \u00b7 ${option.description}`
+              : option.label}
+          </span>
+        </div>
+      ))}
+      {typing && (
+        <FieldFrame
+          bordered
+          fill="bg-raised"
+          className="flex flex-col shrink-0"
+          style={{ height: "3rem" }}
+        >
+          <TextArea
+            data-testid="ask-answer"
+            ref={field}
+            className={`h-full w-full ${fieldInk(ui.text)}`}
+            placeholder={settings.otherPlaceholder}
+            value={ui.text}
+            onChange={(value) => asks.setText(value)}
+            onKeyDown={onFieldKey}
+          />
+        </FieldFrame>
+      )}
+      <span className="text-subtle">{settings.cliSkip}</span>
+      <div style={{ width: "1rem", height: "1rem" }}>
+        <TextArea
+          data-testid="ask-keys"
+          ref={keys}
+          className="h-full w-full text-ink caret-surface"
+          onKeyDown={answer}
+        />
+      </div>
+    </div>
+  );
+}
