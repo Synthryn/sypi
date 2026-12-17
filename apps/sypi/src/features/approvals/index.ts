@@ -17,12 +17,12 @@ export function approvalsFeature(deps: {
   const approvals = createApprovals(deps);
   const feature: Feature = {
     id: "approvals",
-    install: ({ slots, actions, config }) => {
+    install: ({ slots, actions, config, app }) => {
       slots.declare("approval", () =>
-        createElement(ApprovalDock, { client: deps.client, approvals }),
+        createElement(ApprovalDock, { client: deps.client, approvals, app }),
       );
       slots.declare("approval.sheet", () =>
-        createElement(ApprovalDock, { client: deps.client, approvals, floating: true }),
+        createElement(ApprovalDock, { client: deps.client, approvals, app, floating: true }),
       );
       const undo = (["once", "session", "always", "deny"] as const).map((choice) =>
         actions.provide({

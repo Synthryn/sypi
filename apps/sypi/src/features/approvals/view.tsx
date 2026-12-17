@@ -1,6 +1,8 @@
-import { homedir } from "node:os";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
+import type { AppStore } from "../../state/app-state.ts";
+import { shellLine } from "./shell-line.ts";
+import { useCardRoom } from "./card-room.ts";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -35,29 +37,15 @@ import { MoreMenu, type MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 
-/** The home folder as `~`, as a shell prompt writes it. */
-const tilde = (folder: string): string => {
-  const home = process.env["HOME"] ?? homedir();
-  return folder === home || folder.startsWith(`${home}/`)
-    ? `~${folder.slice(home.length)}`
-    : folder;
-};
-
-/** A command's argument line as a shell line (`$ cmd`) or its folder (`in dir`). */
-const shellLine = (line: string): string =>
-  line.startsWith("command: ")
-    ? `$ ${line.slice(9)}`
-    : line.startsWith("directory: ")
-      ? `in ${tilde(line.slice(11))}`
-      : line;
-
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
   client,
   approvals,
+  app,
   floating = false,
 }: {
   readonly client: ClientStore;
+  readonly app: AppStore;
   readonly approvals: Approvals;
   /** The copy that floats above an open sheet; the other one is the inline dock and steps aside while a sheet is open. */
   readonly floating?: boolean;
@@ -65,13 +53,15 @@ export function ApprovalDock({
   const { theme, config, actions } = useEnvironment();
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows } = useRenderContext().viewport;
   const { touch } = useMetrics();
   const roomy = useRoomy();
   // Card actions use the compact button size, in step with the cards above.
   const tight = "compact" as const;
+  // The card sits beside any docked sidebar, so the answers fit the width left to it, not the window's.
+  const room = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
-  const wide = !narrow && columns >= config.approvals.inlineColumns;
+  const wide = !narrow && room >= config.approvals.inlineColumns;
   // The approval whose long command is shown in full.
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   // The approval whose diff is shown in full.
@@ -159,7 +149,7 @@ export function ApprovalDock({
     ? []
     : (detail?.patterns ?? []).filter((pattern) => pattern.mode !== "exact");
   // The box wraps long lines; its rows are estimated from the width the window gives it.
-  const wrapWidth = Math.max(10, columns - 8);
+  const wrapWidth = Math.max(10, room - 8);
   const rowsNeeded = shown.reduce(
     (total, line) => total + Math.max(1, Math.ceil(line.length / wrapWidth)),
     0,
@@ -180,8 +170,9 @@ export function ApprovalDock({
       return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
     }),
   ].join(" \u00b7 ");
-  const rowNeed = choices.reduce((sum, [choice]) => sum + chordLabel(choice).length + 2, 6);
-  const fits = wide && (!fullCommand || columns >= rowNeed);
+  // Each answer takes its label and its key cap (4 cells of padding); the card keeps 7 of border, padding and page margin.
+  const rowNeed = choices.reduce((sum, [choice]) => sum + chordLabel(choice).length + 4, 7);
+  const fits = wide && (!fullCommand || room >= rowNeed);
   const inlineChoices = fits
     ? choices
     : choices.filter(([choice]) => choice === "once" || choice === "deny");

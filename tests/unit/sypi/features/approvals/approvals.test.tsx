@@ -149,8 +149,8 @@ describe("session grant", () => {
     }
   });
 
-  it("keeps all 4 direct buttons visible at wide width (>= 80 cols) with their keys shown", async () => {
-    const t = await mount({}, 16, 120);
+  it("keeps all 4 direct buttons visible at wide width (once the card is wide enough) with their keys shown", async () => {
+    const t = await mount({}, 16, 160);
     try {
       await t.ask("c1", COMMAND);
       for (const label of ["Allow once", "Allow for session", "Always allow", "Deny"]) {

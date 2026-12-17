@@ -157,7 +157,7 @@ export function Header({
               }
             }}
             className={({ isHovered }) =>
-              `flex flex-row items-center min-w-0 max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${
+              `flex flex-row items-center min-w-[5ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -166,8 +166,9 @@ export function Header({
           </Pressable>
         ))}
 
+      <div className="flex-1 min-w-0" />
       <div
-        className={`flex flex-row flex-1 min-w-0 items-center justify-end overflow-hidden ${gap(1)}`}
+        className={`flex flex-row shrink-0 max-w-[60%] items-center justify-end overflow-hidden ${gap(1)}`}
       >
         {headerItemsDrawn && !folded && (
           <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
