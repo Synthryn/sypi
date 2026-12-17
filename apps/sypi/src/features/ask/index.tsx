@@ -23,7 +23,9 @@ export function askFeature(deps: {
       let hidden: Registration | undefined;
       const sync = (): void => {
         const want =
-          config.get().ask.hideComposer && selectAskQueue(client.get()).current !== undefined;
+          config.get().ask.hideComposer &&
+          config.get().ui.mode !== "zen" &&
+          selectAskQueue(client.get()).current !== undefined;
         if (want && hidden === undefined) {
           const result = slots.register({
             slot: "composer",

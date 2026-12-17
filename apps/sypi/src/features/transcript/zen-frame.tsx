@@ -35,7 +35,7 @@ export function ZenFrame({
   const t = config.transcript;
   const user = role === "user";
   const layout = useTranscriptLayout();
-  const marker = promptMarker(config.composer.marker, config.appearance.ascii);
+  const marker = promptMarker(config.composer.marker, config.appearance.ascii, true);
   const right = user && layout.userAlign === "right";
   const side = right ? "justify-end" : "justify-start";
   const name = user ? t.userLabel : t.assistantLabel;

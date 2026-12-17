@@ -233,6 +233,11 @@ const ASK_TEXT = textTable(
       "Minimal, answer key",
       "Key shown before an option in the Minimal interface; {n} is the option's number.",
     ],
+    zenWaiting: [
+      "waiting for you",
+      "Zen, waiting note",
+      "Note after the question's heading in the Zen interface while it waits for an answer.",
+    ],
     cliSkip: [
       "esc to skip",
       "Minimal, skip hint",

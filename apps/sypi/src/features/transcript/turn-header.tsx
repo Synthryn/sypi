@@ -112,7 +112,7 @@ export function TurnHeader({
   const separator = squash(config.turns.separator);
   const line = [(lead || nameless) && role === "user" ? "" : facts.join(separator), time]
     .filter((part) => part !== undefined && part !== "")
-    .join(squash(config.turns.timeGap));
+    .join(collapse ? config.turns.timeGap.replace(/\s+/gu, " ") : separator);
   if (line === "") return null;
   return (
     <span className={lead ? `${theme.typography.chrome} text-subtle` : theme.typography.footnote}>

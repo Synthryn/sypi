@@ -6,7 +6,6 @@ import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
 import { promptMarker } from "./marker.ts";
 import { Rounded } from "../../ui/rounded.tsx";
-import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { px } from "../../ui/space.ts";
 
 const SEP = " \u00b7 ";
@@ -29,9 +28,8 @@ const label = (text: string): string => ` ${text} `;
 export function ZenFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
   const hint = useHintText(true);
-  const marker = promptMarker(config.composer.marker, config.appearance.ascii);
+  const marker = promptMarker(config.composer.marker, config.appearance.ascii, true);
   const { columns } = useRenderContext().viewport;
-  const layout = useTranscriptLayout();
   const attach = props.onAttach !== undefined && columns >= 60;
   const send = columns >= 40;
   const stop = props.running && send;
@@ -40,7 +38,7 @@ export function ZenFrame(props: FrameProps): ReactElement {
     (stop ? label(config.composer.stopLabel).length + 1 : 0) +
     (send ? label(props.running ? "Queue" : config.composer.sendLabel).length : 0);
   // One cell in from each edge (the shell's padding), one more before the hint.
-  const room = Math.max(0, Math.min(columns, layout.columnWidth) - 3 - caps);
+  const room = Math.max(0, columns - 3 - caps);
   return (
     <div className={`flex flex-col ${theme.typography.body}`}>
       {props.list}

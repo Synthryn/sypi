@@ -54,7 +54,7 @@ const timeGap = text(
   "timeGap",
   "  ",
   "Time gap",
-  "Between a turn header's facts and its time of day.",
+  "Between a turn header's facts and its time of day in Full; Zen and Minimal use the separator.",
 );
 const checkpointCard = boolSetting({
   id: "turns.checkpointCard",
