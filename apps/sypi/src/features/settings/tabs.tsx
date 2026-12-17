@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
 import type { DirectHandle } from "sytui";
+import { useUiMode } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -43,7 +44,9 @@ export function TopBar({
   const refocus = useContext(Refocus);
   return (
     <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame}`}>
-      <div className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}>
+      <div
+        className={`flex flex-row items-center ${gapOf(1)} ${useUiMode() === "minimal" ? "pl-col-2 pr-col-1" : px(padding)}`}
+      >
         {narrow && browsingSections && (
           <Button
             testId="settings-back"

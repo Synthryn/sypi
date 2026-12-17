@@ -3,6 +3,7 @@ import type { LibraryConfig } from "../../config/domains/library.ts";
 import type { LibrarySession } from "../../runtime/control.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 import { Button, Chip, IconButton, Kbd, Segmented, gap } from "../../ui/index.ts";
 import { SelectionButtons } from "./delete-view.tsx";
 import type { Library, LibraryState, LibraryView as LibraryViewFilter } from "./types.ts";
@@ -33,10 +34,29 @@ export function LibraryToolbar({
   const [syntax, setSyntax] = useState(false);
   const [more, setMore] = useState(false);
   const { theme } = useEnvironment();
+  // The minimal mock keeps Filter syntax at the row's end and drops More to a row of its own.
+  const minimal = useUiMode() === "minimal";
   const order = state.order === "recent" ? ui.recent : ui.byTitle;
+  const moreButton = (
+    <Button
+      testId="library-more"
+      size="compact"
+      variant="quiet"
+      tabStop={false}
+      icon="more"
+      iconOnly={false}
+      label={ui.moreLabel}
+      onPress={() => {
+        setMore((shown) => !shown);
+        refocus();
+      }}
+    />
+  );
   return (
     <>
-      <div className={`flex flex-row flex-wrap items-center ${gap(1)} ${pad}`}>
+      <div
+        className={`flex flex-row items-center ${minimal ? gap(0) : `flex-wrap ${gap(1)}`} ${pad}`}
+      >
         <Segmented
           testId="library-view"
           label="View"
@@ -58,12 +78,13 @@ export function LibraryToolbar({
           variant="quiet"
           tabStop={false}
           label={fill(ui.sortLabel, { order })}
-          trailing={<Kbd keys={ui.keySort} literal flat />}
+          trailing={minimal ? undefined : <Kbd keys={ui.keySort} literal flat />}
           onPress={() => {
             library.toggleOrder();
             refocus();
           }}
         />
+        {minimal && <Kbd keys={ui.keySort} literal flat />}
         <Chip
           icon="user"
           text={state.scope === "profile" ? ui.scopeProfile : ui.scopeAll}
@@ -84,20 +105,9 @@ export function LibraryToolbar({
             refocus();
           }}
         />
-        <Button
-          testId="library-more"
-          size="compact"
-          variant="quiet"
-          tabStop={false}
-          icon="more"
-          iconOnly={false}
-          label={ui.moreLabel}
-          onPress={() => {
-            setMore((shown) => !shown);
-            refocus();
-          }}
-        />
+        {!minimal && moreButton}
       </div>
+      {minimal && <div className={`flex flex-row ${pad}`}>{moreButton}</div>}
       {syntax && (
         <span className={`${pad} pt-row-1 ${theme.typography.footnote}`}>
           {ui.filterSyntaxHelp}

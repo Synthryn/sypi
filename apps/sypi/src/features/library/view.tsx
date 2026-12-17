@@ -18,6 +18,7 @@ import {
   px,
   useMetrics,
 } from "../../ui/index.ts";
+import { useUiMode } from "../../slots/slot.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
@@ -200,12 +201,15 @@ export function LibraryView({
   const isUnavailable = !state.filtering && state.status === "unavailable";
   const fresh = !isLoading && !isUnavailable && state.query.trim() === "" && total === 0;
   const pad = px(metrics.page);
+  const minimal = useUiMode() === "minimal";
   // The column is the mock's own width: its content fills it, padded only where the window is no wider.
   const inner = columns > ui.width && !(previewShown && !stacked) ? "" : pad;
 
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className={`flex flex-row items-center gap-2 pb-row-2 ${pad}`}>
+      <div
+        className={`flex flex-row items-center gap-2 pb-row-2 ${minimal ? "pl-col-2 pr-col-1" : pad}`}
+      >
         <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
           {ui.title}
         </span>
