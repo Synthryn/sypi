@@ -14,6 +14,7 @@ import {
   gapY,
   px,
   py,
+  useBarRule,
   useMoreBelow,
 } from "../../ui/index.ts";
 import { revealIn } from "../extensions/reveal.ts";
@@ -208,8 +209,7 @@ export function OnboardingView({
           : last
             ? text["finish"]
             : text["next"]) ?? (last ? "Open SyPi" : "Continue"));
-  const footerSize = "regular";
-
+  const [headerRule, footerRule] = [useBarRule("bottom"), useBarRule("top")];
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
@@ -228,7 +228,7 @@ export function OnboardingView({
           ) : (
             <div
               data-testid="onboarding-header"
-              className={`flex flex-row shrink-0 items-center border-b border-hair bg-surface ${px(2)} ${py(0)} ${gap(1)}`}
+              className={`flex flex-row shrink-0 items-center ${headerRule.frame} bg-surface ${px(2)} ${py(0)} ${gap(1)}`}
             >
               <GemMark rows={1} />
               <span className={`${theme.typography.strong} text-ink truncate`}>
@@ -245,6 +245,7 @@ export function OnboardingView({
                   onPress={() => page.skipAll()}
                 />
               )}
+              {headerRule.rule}
             </div>
           )}
           <div className="flex flex-row flex-1 min-h-0">
@@ -351,19 +352,18 @@ export function OnboardingView({
               )}
             </div>
           </div>
-
           {keyField}
           {zen ? (
             <ZenFooter hints={text[zenHints] ?? ""} width={zenWidth} />
           ) : (
             <div
               data-testid="onboarding-footer"
-              className={`flex flex-row shrink-0 items-center border-t border-hair bg-surface ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
+              className={`flex flex-row shrink-0 items-center ${footerRule.frame} bg-surface ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
             >
               <Btn
                 testId="onboarding-back"
                 variant="quiet"
-                size={footerSize}
+                size="regular"
                 lead={ascii ? "<" : "\u2039"}
                 label={text["back"] ?? "Back"}
                 disabled={first || deciding}
@@ -374,7 +374,7 @@ export function OnboardingView({
                 <Btn
                   testId="onboarding-skip"
                   variant="quiet"
-                  size={footerSize}
+                  size="regular"
                   label={skipLabel}
                   onPress={() => page.skipStep()}
                 />
@@ -383,13 +383,14 @@ export function OnboardingView({
                 <Btn
                   testId="onboarding-next"
                   variant="primary"
-                  size={footerSize}
+                  size="regular"
                   label={nextLabel}
                   pending={busy}
                   trailing={wide ? <Kbd keys="Enter" literal on flat /> : undefined}
                   onPress={() => void (previewing ? page.previewImport() : page.next())}
                 />
               )}
+              {footerRule.rule}
             </div>
           )}
         </div>

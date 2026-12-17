@@ -8,14 +8,25 @@ import { useCellCorners } from "./rounded.tsx";
  * status line) and strict ASCII keeps the bordered row. Until a probe reply proves pixels the engine
  * may still paint cells, where the overlay would be a whole row over the bar's text: keep the border. `frame` goes on the bar, `rule` is its last child.
  */
-export function useBarRule(): { readonly frame: string; readonly rule: ReactElement | null } {
+export function useBarRule(edge: "top" | "bottom" | "right" = "bottom"): {
+  readonly frame: string;
+  readonly rule: ReactElement | null;
+} {
+  const place = {
+    top: "inset-x-0 top-0 border-t",
+    bottom: "inset-x-0 bottom-0 border-b",
+    right: "inset-y-0 right-0 border-r",
+  }[edge];
   const proven = useGraphicsProven();
   const cells = useCellCorners();
   if (proven) {
     return {
       frame: "relative",
-      rule: <div aria-hidden="true" className="absolute inset-x-0 bottom-0 border-b border-hair" />,
+      rule: <div aria-hidden="true" className={`absolute ${place} border-hair`} />,
     };
   }
-  return { frame: cells ? "" : "border-b border-hair", rule: null };
+  return {
+    frame: cells && edge === "bottom" ? "" : `${place.split(" ").at(-1)} border-hair`,
+    rule: null,
+  };
 }

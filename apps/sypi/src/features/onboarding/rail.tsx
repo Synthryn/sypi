@@ -1,7 +1,7 @@
 import { parseHints } from "../key-hints.tsx";
 import { useContext, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { ProgressBar, Refocus, gap, gapY, px, py } from "../../ui/index.ts";
+import { ProgressBar, Refocus, gap, gapY, px, py, useBarRule } from "../../ui/index.ts";
 
 const SHORT_LABELS: Readonly<Record<string, string>> = {
   welcome: "Welcome",
@@ -38,24 +38,26 @@ export function StepRail({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const refocus = useContext(Refocus);
+  const rule = useBarRule("right");
   const text = config.onboarding.text;
   const ascii = config.appearance.ascii;
+  const circle = ascii ? "" : "rounded-full";
   const doneGlyph = ascii ? "x" : theme.icons.success;
 
   return (
     <nav
       aria-label="Setup steps"
       data-testid="onboarding-step-rail"
-      className={`flex flex-col shrink-0 w-[27ch] border-r border-hair bg-surface overflow-y-auto ${px(1)} ${py(1)} ${gapY(0)}`}
+      className={`flex flex-col shrink-0 w-[27ch] ${rule.frame} bg-surface overflow-y-auto ${px(1)} ${py(1)} ${gapY(0)}`}
     >
       {steps.map((stepId, index) => {
         const isCurrent = index === current;
         const isDone = index < current;
         const label = stepRailLabel(stepId, text);
         const badge = isDone ? (
-          <span className="bg-accent text-on-accent"> {doneGlyph} </span>
+          <span className={`bg-accent text-on-accent ${circle}`}> {doneGlyph} </span>
         ) : isCurrent ? (
-          <span className="text-accent">{`(${index + 1})`}</span>
+          <span className={`text-accent bg-accent/25 ${circle}`}>{`(${index + 1})`}</span>
         ) : (
           <span className="text-subtle"> {index + 1} </span>
         );
@@ -87,6 +89,7 @@ export function StepRail({
           </div>
         );
       })}
+      {rule.rule}
     </nav>
   );
 }
