@@ -231,9 +231,6 @@ export const MOCKUP_TITLES: readonly string[] = [
   REFACTOR,
 ];
 
-/** The two sessions the mockup keeps out of the active view. */
-const ARCHIVED: readonly string[] = ["Bump tokio to 1.40", "Explain build.rs"];
-
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -778,15 +775,6 @@ export async function seedMockupSessions(
         maxBytes: 1_000_000,
         apply: true,
       });
-      if (result.imported !== undefined && ARCHIVED.includes(session.title)) {
-        const metadata = await peer.getSessionMetadata?.(result.imported.sessionId);
-        if (metadata)
-          await peer.updateSessionMetadata?.(result.imported.sessionId, metadata.revision, {
-            title: metadata.title,
-            pinned: false,
-            archived: ARCHIVED.includes(session.title),
-          });
-      }
       if (result.imported !== undefined)
         seeded.set(session.title, {
           id: result.imported.sessionId,
