@@ -31,6 +31,15 @@ describe("slash completion in the zen interface", () => {
     }
   });
 
+  it("draws its edge rows as half blocks, never as escape text", async () => {
+    const m = await slash({ mode: "zen" });
+    try {
+      expect(m.view.frame()).not.toContain("\\");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
   it("Enter takes the highlighted row, as in Full", async () => {
     const m = await slash({ mode: "zen" });
     try {

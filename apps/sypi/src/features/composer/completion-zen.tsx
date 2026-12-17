@@ -22,7 +22,7 @@ export function ZenCompletionList({
   const ascii = config.appearance.ascii;
   return (
     <div className="flex flex-col bg-overlay">
-      {!ascii && <HalfRow glyph="\u2584" tone="text-overlay" />}
+      {!ascii && <HalfRow glyph="▄" tone="text-overlay" />}
       {matches.slice(first, first + rows).map((item, offset) => {
         const chosen = first + offset === selected;
         return (
@@ -54,7 +54,7 @@ export function ZenCompletionList({
           </Pressable>
         );
       })}
-      {!ascii && <HalfRow glyph="\u2580" tone="text-overlay" />}
+      {!ascii && <HalfRow glyph="▀" tone="text-overlay" />}
     </div>
   );
 }
