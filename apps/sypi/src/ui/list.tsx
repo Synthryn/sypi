@@ -213,6 +213,7 @@ export function SearchField({
 }): ReactElement {
   // Zen draws the field as the mock does: an accent search glyph and the typed text on the page, no box.
   const zen = useUiMode() === "zen";
+  const { theme } = useEnvironment();
   return (
     <Field
       aria-label={label}
@@ -238,7 +239,11 @@ export function SearchField({
               }
             : {})}
       >
-        <Icon name="search" className={zen ? "text-accent" : "text-subtle"} />
+        {zen ? (
+          <span className="shrink-0 text-accent">{theme.icons.search}</span>
+        ) : (
+          <Icon name="search" className="text-subtle" />
+        )}
         <Input
           data-testid={testId}
           className={({ defaultClassName }) =>

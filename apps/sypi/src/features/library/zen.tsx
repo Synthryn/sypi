@@ -5,7 +5,6 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fieldEdit } from "../../ui/index.ts";
 import { matchesChord } from "../composer/model.ts";
-import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
 import { windowOf } from "./order.ts";
@@ -20,7 +19,7 @@ interface KeyEvent {
 }
 
 /** Rows the page spends besides the list: title, rule, search, summary, caps, rule, hint and the shell's status line. */
-const CHROME_ROWS = 8;
+const CHROME_ROWS = 9;
 const cap = "shrink-0 whitespace-pre";
 
 /**
@@ -51,7 +50,7 @@ export function ZenLibraryView({
       ? ui.hintsRecorded
       : state.marked.size > 0
         ? fill(ui.hintsMarked, { count: state.marked.size })
-        : ui.hints);
+        : ui.hintsZen);
   const field = useRef<DirectHandle>(null);
   useEffect(() => field.current?.focus(), [renaming]);
   const refocus = useCallback(() => field.current?.focus(), []);
@@ -223,7 +222,7 @@ export function ZenLibraryView({
       {saved === undefined && (
         <span className="px-2 truncate shrink-0 whitespace-pre text-subtle">{summary}</span>
       )}
-      <div className="flex flex-col flex-1 min-h-0">
+      <div className="flex flex-col flex-1 min-h-0" style={{ minHeight: `${rows}rem` }}>
         {saved !== undefined ? (
           <SavedList view={saved} fit={fit} />
         ) : (
@@ -241,11 +240,10 @@ export function ZenLibraryView({
                 <div
                   key={session.id}
                   data-testid={`library-row-${first + offset}`}
-                  className={`flex flex-row gap-x-1 px-1 whitespace-pre ${chosen ? "bg-selected" : ""}`}
+                  className={`flex flex-row px-1 whitespace-pre ${chosen ? "bg-selected" : ""}`}
                   onClick={pick(() => library.select(session.id))}
                 >
-                  <span className="text-accent">{chosen ? "\u25b8" : " "}</span>
-                  <span className="text-subtle">{marked ? checks.checkOn : checks.checkOff}</span>
+                  <span className="text-subtle">{`${chosen ? "\u25b8" : " "} ${marked ? checks.checkOn : checks.checkOff} `}</span>
                   <span className="flex-1 min-w-0 truncate">{session.title ?? ui.untitled}</span>
                   <span className="shrink-0 text-subtle">
                     {marks.join(` ${config.ui.hintSeparator} `)}
@@ -282,7 +280,9 @@ export function ZenLibraryView({
       )}
       <div className="border-t border-hair shrink-0" />
       <div className="flex flex-col shrink-0 px-1">
-        <HintLine hints={footer} align="text-left" onNarrow />
+        <span className={`truncate whitespace-pre ${theme.typography.footnote}`}>
+          {footer.replaceAll("  ", ` ${config.ui.hintSeparator} `)}
+        </span>
       </div>
       {deleting !== undefined && <DeleteConfirm {...{ library, state, ui, refocus }} />}
     </div>
