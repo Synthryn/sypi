@@ -15,7 +15,11 @@ afterEach(async () => {
 
 /** The transcript (with the tool cards) drawn in the given interface. */
 async function open(mode: UiMode, columns = 60, rows = 30) {
-  const m = await mountFeature(transcriptFeature, ["stop"], { columns, rows });
+  const m = await mountFeature(transcriptFeature, ["stop"], {
+    columns,
+    rows,
+    settings: { chat: { toolsOpen: "collapsed" } },
+  });
   mounted = m;
   toolCards.install({
     slots: m.slots,

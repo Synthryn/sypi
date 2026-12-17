@@ -21,7 +21,7 @@ import { ToolBox } from "./tool-box.tsx";
 import { changeCounts, hasDiff, ZenDiff } from "./zen-diff.tsx";
 import { asciiSafe, useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
-import { cardKind, filePathOf, parseCall } from "./model.ts";
+import { cardKind, filePathOf, parseCall, startsFolded } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 
 const DEFAULT_SPINNER = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f";
@@ -35,9 +35,8 @@ const STATUS_TONE = {
 } as const;
 
 /**
- * Whether a call's body shows: a failed call opens, as its reason matters; so does one that returned
- * pictures (Kitty graphics render inline) and an edit (to its change, like the web mockup). A read
- * or a passing command stays a line.
+ * Whether a call's body shows, by the same Tool cards settings as the full card: a failed call or
+ * one that returned pictures opens regardless.
  */
 export function toolOpenState(
   call: ToolCallEntity,
@@ -52,9 +51,10 @@ export function toolOpenState(
   const failed =
     call.status === "failed" ||
     (kind === "bash" && call.exitCode !== undefined && call.exitCode !== 0);
-  const startOpen = failed || pictured || kind === "edit";
+  const bare = call.output.startsWith("Tool result \u00b7 ");
+  const startFolded = startsFolded(config, kind, { bare, pictured, failed });
   return {
-    open: config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled,
+    open: config.chat.toolActivity === "concise" && !failed ? false : startFolded === toggled,
     failed,
   };
 }

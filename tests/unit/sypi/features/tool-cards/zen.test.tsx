@@ -10,9 +10,14 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-async function open(mode: UiMode, ok: boolean, text = "BODY-TEXT") {
+async function open(
+  mode: UiMode,
+  ok: boolean,
+  text = "BODY-TEXT",
+  toolsOpen: "per-tool" | "collapsed" = "per-tool",
+) {
   const m = await mountFeature(toolCards, ["stop"], {
-    settings: { progress: { cardMotion: false } },
+    settings: { progress: { cardMotion: false }, chat: { toolsOpen } },
   });
   mounted = m;
   m.client.switchSession("s1");
@@ -46,13 +51,18 @@ async function open(mode: UiMode, ok: boolean, text = "BODY-TEXT") {
 
 describe("zen tool line", () => {
   it("is one row of status, tool and argument with the body folded", async () => {
-    const m = await open("zen", true);
+    const m = await open("zen", true, "BODY-TEXT", "collapsed");
     const rows = m.view
       .frame()
       .split("\n")
       .filter((r) => r.trim() !== "");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatch(/bash.*make all/u);
+  });
+
+  it("opens a passing command like the full card when Tool cards start open per tool", async () => {
+    const m = await open("zen", true);
+    expect(m.view.frame()).toContain("BODY-TEXT");
   });
 
   it("opens a failed call so its reason shows, and the press folds it", async () => {

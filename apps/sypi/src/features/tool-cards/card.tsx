@@ -23,7 +23,7 @@ import { useTicker } from "../ticker.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { callHeader } from "./header.ts";
-import { cardKind, exitCode, filePathOf, parseCall } from "./model.ts";
+import { cardKind, exitCode, filePathOf, parseCall, startsFolded } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
@@ -139,11 +139,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
   // The runtime sends only "Tool result · <outcome>" for a call whose output it did not keep: no preview to open.
   const bare = call.output.startsWith("Tool result \u00b7 ");
-  const startFolded =
-    config.chat.toolsOpen === "per-tool"
-      ? // A failed call starts open: the reason it failed is what the card is for.
-        (t.collapsed[kind] || (kind === "read" && bare)) && !pictured && !failed
-      : config.chat.toolsOpen === "collapsed";
+  const startFolded = startsFolded(config, kind, { bare, pictured, failed });
   // Concise keeps the header row only, except a failed call, whose reason is what the card is for.
   const open = config.chat.toolActivity === "concise" && !failed ? false : startFolded === toggled;
   const status =

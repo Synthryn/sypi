@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
+import { selectApprovalQueue } from "../features/approvals/model.ts";
 import { selectMessageIds } from "../state/selectors.ts";
 import { Slot, useSlots, useUiMode } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
@@ -33,6 +34,12 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
       (s) => (s.activeSessionId === undefined ? 0 : selectMessageIds(s, s.activeSessionId).length),
       0,
     ) === 0;
+  // A waiting approval follows the reply it asks about; the status line and prompt stay at the bottom.
+  const approving = useClientSlice(
+    client,
+    (s) => selectApprovalQueue(s).current !== undefined,
+    false,
+  );
   const covered = useStore(app, (state) => state.paneFullscreen === true);
   const panelOpen = useStore(app, (state) => state.panelOpen === true);
   const panelFocused = useStore(app, (state) => state.panelFocused === true);
@@ -73,7 +80,11 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
         </div>
         <div
           {...regionProps("transcript")}
-          className={sheet ? "hidden" : `flex flex-col min-h-0 ${empty && !paged ? "" : "flex-1"}`}
+          className={
+            sheet
+              ? "hidden"
+              : `flex flex-col min-h-0 ${(empty && !paged) || approving ? "" : "flex-1"}`
+          }
         >
           {/* Unmounted while a sheet or pane covers it, so it is laid out afresh when it returns. */}
           {!sheet && !covered && <Slot id="transcript" />}
@@ -116,6 +127,7 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
         >
           <Slot id="approval" />
         </div>
+        {approving && <div className="flex-1" />}
         <div
           ref={regionRef("statusline")}
           className={sheet || paged ? "hidden" : "flex flex-col shrink-0"}

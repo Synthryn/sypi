@@ -1,5 +1,6 @@
 import type { ToolKind } from "../../config/domains/tools.ts";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
+import type { SypiConfig } from "../../config/schema.ts";
 import { summarizeJson } from "../../text/summary.ts";
 import { currentAddressKinds } from "../addresses/kinds.ts";
 
@@ -346,4 +347,17 @@ export function prettyJson(text: string): { text: string; json: boolean } {
   } catch {
     return { text, json: false };
   }
+}
+
+/**
+ * Whether a card starts folded to its header line, per Tool cards "open" and the per-kind settings.
+ * A failed or pictured call stays open (and a read with no kept output has nothing to open).
+ */
+export function startsFolded(
+  config: SypiConfig,
+  kind: ToolKind,
+  { bare, pictured, failed }: { bare: boolean; pictured: boolean; failed: boolean },
+): boolean {
+  if (config.chat.toolsOpen !== "per-tool") return config.chat.toolsOpen === "collapsed";
+  return (config.tools.collapsed[kind] || (kind === "read" && bare)) && !pictured && !failed;
 }
