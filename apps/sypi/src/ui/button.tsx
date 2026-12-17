@@ -176,9 +176,13 @@ export function Button(props: ButtonProps): ReactElement {
   // On cells SyTUI draws a filled box square: the fill moves onto a box inside the button that draws
   // its corners (a border on a regular button, round caps on a compact one) in place of its padding.
   const cells = useCellCorners();
+  // A `text-*` class of the caller replaces the variant's own ink.
+  const ink = /(?:^|\s)text-[a-z-]+(?=\s|$)/u.test(className);
   const classes = (defaultClassName: string | undefined): string =>
     fill(
-      rounded(`${recolor(squeeze(defaultClassName ?? ""), variant)} ${FOCUS[variant]}`),
+      rounded(
+        `${recolor(squeeze(ink ? (defaultClassName ?? "").replace(/(?<=^|\s)text-\S+/gu, "") : (defaultClassName ?? "")), variant)} ${FOCUS[variant]}`,
+      ),
       sunk && variant === "secondary",
     );
   // SyTUI resolves `className` before `children` with the same state: the class pass records the

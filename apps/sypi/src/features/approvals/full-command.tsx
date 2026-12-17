@@ -1,0 +1,209 @@
+import type { ReactElement, ReactNode } from "react";
+import { useEnvironment } from "../../theme/context.tsx";
+import type { ApprovalChoice } from "../../runtime/control.ts";
+import type { ApprovalDetail } from "../../state/entities.ts";
+import { Button } from "../../ui/button.tsx";
+import { DockCard } from "../../ui/dock-card.tsx";
+import { Icon } from "../../ui/icon.tsx";
+import { Kbd } from "../../ui/kbd.tsx";
+import { gap, px, py } from "../../ui/space.ts";
+import { Chip } from "../../ui/surfaces.tsx";
+import { APPROVAL_ACTIONS, withCount, type Approvals } from "./model.ts";
+import { MoreMenu, type MoreItem } from "./more-menu.tsx";
+
+/**
+ * The Full interface's command approval, as the transcript's card: a title row with a status pill,
+ * the folder and command under a hairline, and the answers in a row under another.
+ */
+export function FullCommandCard({
+  title,
+  waiting,
+  maxRows,
+  scrollBox,
+  body,
+  answers,
+}: {
+  readonly title: string;
+  readonly waiting: string;
+  readonly maxRows: number;
+  readonly scrollBox: Approvals["scrollBox"];
+  readonly body: ReactNode;
+  readonly answers: ReactNode;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <DockCard maxRows={maxRows} flush>
+      <div className={`flex flex-row items-center shrink-0 ${gap(1)} ${px(2)} ${py(0)}`}>
+        <Icon name="shield" className="text-subtle" />
+        <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>
+          {title}
+        </span>
+        <div className="flex-1" />
+        <Chip text={waiting} tone="warning" />
+      </div>
+      <div
+        ref={scrollBox}
+        className={`flex flex-col min-h-0 shrink overflow-y-auto border-t border-hair ${px(2)} ${py(0)}`}
+      >
+        {body}
+      </div>
+      <div
+        className={`flex flex-row flex-wrap items-center shrink-0 border-t border-hair gap-2 ${px(2)} ${py(0)}`}
+      >
+        {answers}
+      </div>
+    </DockCard>
+  );
+}
+
+/** What the runtime says about a request: why it cannot be remembered, always asked, or folders it would create. */
+export function ApprovalNotes({
+  detail,
+}: {
+  readonly detail: ApprovalDetail | undefined;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const settings = config.approvals;
+  return (
+    <>
+      {detail?.unavailable !== undefined && (
+        <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
+          {detail.unavailable}
+        </span>
+      )}
+      {detail?.critical !== undefined && (
+        <span className="text-danger shrink-0">
+          {settings.criticalLabel.replace("{reason}", detail.critical)}
+        </span>
+      )}
+      {detail?.createsFolders !== undefined && (
+        <span className="text-warning shrink-0">
+          {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** What follows the arguments: lines left out, an answer in flight, a failed answer. */
+export function ApprovalStatus({
+  hidden,
+  sending,
+  failure,
+}: {
+  readonly hidden: number;
+  readonly sending: boolean;
+  readonly failure: string | undefined;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const settings = config.approvals;
+  return (
+    <>
+      {hidden > 0 && <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>}
+      {sending && <span className="text-subtle">{settings.sending}</span>}
+      {failure !== undefined && (
+        <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
+      )}
+    </>
+  );
+}
+
+/** The card's answers in one row, each with its key cap; Deny is quiet red text. */
+export function FullAnswers({
+  choices,
+  chords,
+  narrow,
+  size,
+  more,
+  approvals,
+  approvalId,
+}: {
+  readonly choices: readonly ApprovalChoice[];
+  readonly chords: ReadonlyMap<string, readonly string[]>;
+  readonly narrow: boolean;
+  readonly size: "compact";
+  readonly more: readonly MoreItem[];
+  readonly approvals: Approvals;
+  readonly approvalId: string;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const settings = config.approvals;
+  return (
+    <>
+      {choices.map((choice) => {
+        const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+        return (
+          <Button
+            key={choice}
+            testId={`approval-${choice}`}
+            label={settings[choice]}
+            trailing={
+              settings.showKeys && !narrow && chord !== undefined ? (
+                <Kbd keys={chord} on={choice === "once"} flat />
+              ) : undefined
+            }
+            variant={choice === "once" ? "primary" : choice === "deny" ? "quiet" : "secondary"}
+            {...(choice === "deny" ? { className: "text-danger" } : {})}
+            size={size}
+            iconOnly={false}
+            onPress={() => void approvals.decide(approvalId, choice)}
+          />
+        );
+      })}
+      <MoreMenu items={more} approvals={approvals} size={size} />
+    </>
+  );
+}
+
+/** The fold button under a long argument list: "Show all" while clipped, "Fold" once open. */
+export function DetailToggle({
+  open,
+  onPress,
+}: {
+  readonly open: boolean;
+  readonly onPress: () => void;
+}): ReactElement {
+  const { config } = useEnvironment();
+  return (
+    <div className="flex flex-row">
+      <Button
+        testId="approval-detail-toggle"
+        label={open ? config.approvals.collapse : config.approvals.expand}
+        variant="quiet"
+        size="compact"
+        iconOnly={false}
+        onPress={onPress}
+      />
+    </div>
+  );
+}
+
+/** The request's arguments, one line each; a command's folder line is dim. Clipped to the configured rows until opened. */
+export function ArgumentLines({
+  lines,
+  command,
+  clipped,
+  indent,
+}: {
+  readonly lines: readonly string[];
+  readonly command: boolean;
+  readonly clipped: boolean;
+  readonly indent: boolean;
+}): ReactElement | null {
+  const { config, theme } = useEnvironment();
+  if (lines.length === 0) return null;
+  return (
+    <div
+      className={`flex flex-col overflow-y-auto ${clipped ? `max-h-[${config.approvals.codeRows}rem]` : ""}`}
+    >
+      {lines.map((line, index) => (
+        <span
+          key={index}
+          className={`${theme.typography.mono} break-words ${command && line.startsWith("in ") ? "text-subtle" : "text-ink"} ${indent ? "pl-col-2" : ""}`}
+        >
+          {line}
+        </span>
+      ))}
+    </div>
+  );
+}

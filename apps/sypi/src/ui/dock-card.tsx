@@ -27,9 +27,12 @@ export function useRoomy(): boolean {
 export function DockCard({
   children,
   maxRows,
+  flush = false,
 }: {
   readonly children: ReactNode;
   readonly maxRows: number;
+  /** No padding inside the frame: the content draws its own rows edge to edge (the Full command card). */
+  readonly flush?: boolean;
 }): ReactElement {
   const layout = useTranscriptLayout();
   const { theme } = useEnvironment();
@@ -84,8 +87,8 @@ export function DockCard({
           radius={roomy ? "rounded-card" : ""}
           outline="border-hair"
           frame="min-h-0 shrink"
-          pad={`${px(1)} ${py(0)}`}
-          cellPad={px(1)}
+          pad={flush ? "" : `${px(1)} ${py(0)}`}
+          cellPad={flush ? "" : px(1)}
           className={`flex flex-col min-h-0 ${theme.typography.body}`}
         >
           {children}

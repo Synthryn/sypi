@@ -126,6 +126,12 @@ const approvalsCommandTitle = text(
   "Heading of a command's approval in the Minimal interface.",
   "Command title",
 );
+const approvalsFullCommandTitle = text(
+  "fullCommandTitle",
+  "Run command",
+  "Heading of a command's approval card in the Full interface.",
+  "Full command title",
+);
 const approvalsScopeLabel = consent(
   "scopeLabel",
   "Scope",
@@ -253,6 +259,7 @@ export const APPROVALS_SETTINGS = [
   approvalsRedactMask,
   approvalsTitle,
   approvalsCommandTitle,
+  approvalsFullCommandTitle,
   approvalsScopeLabel,
   approvalsOnce,
   approvalsSession,
@@ -295,6 +302,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly queue: string;
   readonly overflow: string;
   readonly commandTitle: string;
+  readonly fullCommandTitle: string;
   readonly expand: string;
   readonly collapse: string;
   readonly sending: string;
@@ -325,6 +333,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     redactMask: get(approvalsRedactMask),
     title: get(approvalsTitle),
     commandTitle: get(approvalsCommandTitle),
+    fullCommandTitle: get(approvalsFullCommandTitle),
     scopeLabel: get(approvalsScopeLabel),
     once: get(approvalsOnce),
     session: get(approvalsSession),

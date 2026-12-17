@@ -123,8 +123,8 @@ describe("session grant", () => {
     const t = await mount({ approvals: { showKeys: false } });
     try {
       await t.ask("c1", COMMAND);
-      expect(t.view.frame()).toContain("command: npm test");
-      expect(t.view.frame()).toContain("directory: /work/project");
+      expect(t.view.frame()).toContain("$ npm test");
+      expect(t.view.frame()).toContain("in /work/project");
       expect(t.view.frame()).toContain("Allow for session");
       await t.view.user.press(t.view.getByRole("button", { name: /Allow for session/u }));
       await t.actions.run("approval.allowSession");
@@ -156,10 +156,10 @@ describe("session grant", () => {
       for (const label of ["Allow once", "Allow for session", "Always allow", "Deny"]) {
         expect(t.view.frame()).toContain(label);
       }
-      expect(t.view.frame()).toContain("(alt+o)");
-      expect(t.view.frame()).toContain("(alt+y)");
-      expect(t.view.frame()).toContain("(ctrl+g)");
-      expect(t.view.frame()).toContain("(ctrl+x)");
+      expect(t.view.frame()).toContain("Alt+O");
+      expect(t.view.frame()).toContain("Alt+Y");
+      expect(t.view.frame()).toContain("Ctrl+G");
+      expect(t.view.frame()).toContain("Ctrl+X");
     } finally {
       await t.view.unmount();
     }

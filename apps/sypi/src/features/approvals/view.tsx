@@ -16,6 +16,14 @@ import {
 import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button } from "../../ui/button.tsx";
+import {
+  ApprovalNotes,
+  ArgumentLines,
+  DetailToggle,
+  ApprovalStatus,
+  FullAnswers,
+  FullCommandCard,
+} from "./full-command.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -106,9 +114,12 @@ export function ApprovalDock({
       ? []
       : maskForDisplay(detail.arguments, config).split("\n");
   // Minimal and zen read a command as a shell line and its folder, like their transcripts do.
-  const asCommand = mode !== "full" && detail?.tool === "command";
+  const asCommand = detail?.tool === "command";
+  const fullCommand = mode === "full" && asCommand;
   const zenCommand = mode === "zen" && asCommand;
   const shown = lines.slice(0, settings.maxArgumentLines).map(asCommand ? shellLine : (l) => l);
+  // The Full card names the folder first, then the command, as the transcript's card does.
+  if (fullCommand) shown.sort((a, b) => Number(b.startsWith("in ")) - Number(a.startsWith("in ")));
   const hidden = lines.length - shown.length;
   const patch =
     change === undefined
@@ -191,8 +202,44 @@ export function ApprovalDock({
       run: () => void approvals.decide(current.id, "always", pattern.id),
     })),
   ];
+  const status = <ApprovalStatus hidden={hidden} sending={sending} failure={failure} />;
+  const argLines = (
+    <ArgumentLines lines={shown} command={asCommand} clipped={clipped} indent={minimal} />
+  );
   // The panel scrolls inside its height limit; the answers stay below the scrolling part, in reach.
-  const panel = (
+  const panel = fullCommand ? (
+    <FullCommandCard
+      title={settings.fullCommandTitle}
+      waiting={settings.waiting}
+      maxRows={config.layout.dockMaxRows}
+      scrollBox={approvals.scrollBox}
+      body={
+        <>
+          {queued > 0 && <span className="text-subtle">{withCount(settings.queue, queued)}</span>}
+          <ApprovalNotes detail={detail} />
+          {argLines}
+          {cut && (
+            <DetailToggle
+              open={!clipped}
+              onPress={() => setExpandedId(clipped ? current.id : undefined)}
+            />
+          )}
+          {status}
+        </>
+      }
+      answers={
+        <FullAnswers
+          choices={choices.map(([choice]) => choice)}
+          chords={chords}
+          narrow={narrow}
+          size={tight}
+          more={more}
+          approvals={approvals}
+          approvalId={current.id}
+        />
+      }
+    />
+  ) : (
     <DockCard maxRows={config.layout.dockMaxRows}>
       <DockHeader
         icon="warning"
@@ -231,36 +278,9 @@ export function ApprovalDock({
               {`${settings.scopeLabel}: ${detail.scope}`}
             </span>
           )}
-      {detail?.unavailable !== undefined && (
-        <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
-          {detail.unavailable}
-        </span>
-      )}
-      {detail?.critical !== undefined && (
-        <span className="text-danger shrink-0">
-          {settings.criticalLabel.replace("{reason}", detail.critical)}
-        </span>
-      )}
-      {detail?.createsFolders !== undefined && (
-        <span className="text-warning shrink-0">
-          {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
-        </span>
-      )}
+      <ApprovalNotes detail={detail} />
       <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
-        {shown.length > 0 && (
-          <div
-            className={`flex flex-col overflow-y-auto ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
-          >
-            {shown.map((line, index) => (
-              <span
-                key={index}
-                className={`${theme.typography.mono} break-words ${asCommand && line.startsWith("in ") ? "text-subtle" : "text-ink"} ${minimal ? "pl-col-2" : ""}`}
-              >
-                {line}
-              </span>
-            ))}
-          </div>
-        )}
+        {argLines}
         {reviewing && plan !== undefined ? (
           <ReviewList hunks={plan.hunks} masked={plan.masked} approvals={approvals} />
         ) : (
@@ -288,22 +308,12 @@ export function ApprovalDock({
           )
         )}
         {cut && (
-          <div className="flex flex-row">
-            <Button
-              testId="approval-detail-toggle"
-              label={clipped ? settings.expand : settings.collapse}
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              onPress={() => setExpandedId(clipped ? current.id : undefined)}
-            />
-          </div>
+          <DetailToggle
+            open={!clipped}
+            onPress={() => setExpandedId(clipped ? current.id : undefined)}
+          />
         )}
-        {hidden > 0 && <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>}
-        {sending && <span className="text-subtle">{settings.sending}</span>}
-        {failure !== undefined && (
-          <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
-        )}
+        {status}
       </div>
       {detail?.runsTool === true && (
         <span
