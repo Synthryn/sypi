@@ -2,10 +2,12 @@ import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
 import { useStatusParts } from "./parts.ts";
 import { StatusRow } from "./row.tsx";
+import { PADDING } from "./view-parts.tsx";
 
-/** The minimal status row: the shared statusline settings, full width, one cell in from each edge. */
+/** The minimal status row: the shared statusline settings, full width, the density's padding in from each edge. */
 export function CliStatusLine({
   app,
   client,
@@ -14,6 +16,7 @@ export function CliStatusLine({
   readonly client: ClientStore;
 }): ReactElement {
   const { columns } = useRenderContext().viewport;
-  const parts = useStatusParts(app, client, columns - 2, "minimal");
-  return <StatusRow parts={parts} className="px-col-1" />;
+  const [pad, padClass] = PADDING[useEnvironment().config.statusline.density];
+  const parts = useStatusParts(app, client, columns - 2 * pad, "minimal");
+  return <StatusRow parts={parts} className={padClass} />;
 }

@@ -11,14 +11,17 @@ import { asciiSafe } from "./card.tsx";
 export function ToolBox({
   box,
   ascii,
+  indent = false,
   children,
 }: {
   readonly box: ToolsConfig["box"];
   readonly ascii: boolean;
+  /** A bare body stands at the text column, under the title (the minimal interface's tint). */
+  readonly indent?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
   const body = <div className="flex flex-col flex-1 min-w-0">{children}</div>;
-  if (box === "none") return body;
+  if (box === "none") return indent ? <div className="flex flex-row pl-col-2">{body}</div> : body;
   if (box === "bar") {
     return <div className="flex flex-row border-l-2 border-accent pl-col-1">{body}</div>;
   }

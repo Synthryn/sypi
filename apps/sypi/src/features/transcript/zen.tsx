@@ -26,6 +26,7 @@ import { CliFrame } from "./cli-frame.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 import { isStreaming } from "./streaming.ts";
 import { PackageRequestLine, packageRequest } from "./package-request.tsx";
+import { useOpenCalls } from "../tool-cards/zen.tsx";
 import { ToolCall } from "./tool-call.tsx";
 
 /**
@@ -103,12 +104,18 @@ export function zenAssistantMessage(
   metas: Store<TurnMetas>,
   ZenFrame: typeof Frame = Frame,
   Checkpoint: typeof ZenCheckpoint = ZenCheckpoint,
+  /** The minimal interface: prose stands at the text column (marks sit in the gutter) and an open tool line has a blank row on each side. */
+  cli = false,
 ): (props: MessageProps) => ReactElement {
   return function ZenAssistantMessage({ messageId, followers = [], continued = false }) {
     const ids = [messageId, ...followers];
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     const streaming = useStore(client, (s) => isStreaming(s, ids.at(-1) ?? messageId));
     const items = useItems(client, ids);
+    const opened = useOpenCalls(
+      client,
+      items.map((item) => (item.kind === "tool" ? item.id : "")),
+    );
     const waiting = useStore(client, (s) => selectMessageWaiting(s, messageId));
     const turn = { metas, id: messageId, live: streaming, waiting };
     if (failed) {
@@ -125,13 +132,20 @@ export function zenAssistantMessage(
           <div
             key={`${item.kind}-${item.id}`}
             className={
-              at === 0 || (item.kind === "tool" && items[at - 1]?.kind === "tool") ? "" : "pt-4"
+              at === 0 ||
+              (item.kind === "tool" &&
+                items[at - 1]?.kind === "tool" &&
+                !(cli && (opened[at] === true || opened[at - 1] === true)))
+                ? ""
+                : "pt-4"
             }
           >
             {item.kind === "tool" ? (
               <ToolCall client={client} id={item.id} />
             ) : (
-              <Block client={client} blockId={item.id} streaming={streaming} />
+              <div className={cli ? "pl-col-2" : ""}>
+                <Block client={client} blockId={item.id} streaming={streaming} />
+              </div>
             )}
           </div>
         ))}
@@ -191,7 +205,7 @@ export function declareZenMessages(
   slots.declare("message.user", zenUserMessage(client, metas, CliFrame), "minimal");
   slots.declare(
     "message.assistant",
-    zenAssistantMessage(client, metas, CliFrame, CliCheckpoint),
+    zenAssistantMessage(client, metas, CliFrame, CliCheckpoint, true),
     "minimal",
   );
 }

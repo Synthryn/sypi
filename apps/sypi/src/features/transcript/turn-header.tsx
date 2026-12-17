@@ -81,6 +81,7 @@ export function TurnHeader({
   hideTime = false,
   collapse = false,
   nameless = false,
+  timeAfterSeparator = false,
 }: {
   readonly metas: Store<TurnMetas>;
   readonly id: string;
@@ -96,6 +97,8 @@ export function TurnHeader({
   readonly collapse?: boolean;
   /** A user's own name is left out: it is drawn elsewhere. */
   readonly nameless?: boolean;
+  /** The time follows the facts after the separator, not the time gap (the minimal header). */
+  readonly timeAfterSeparator?: boolean;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const narrow = useNarrow();
@@ -112,7 +115,7 @@ export function TurnHeader({
   const separator = squash(config.turns.separator);
   const line = [(lead || nameless) && role === "user" ? "" : facts.join(separator), time]
     .filter((part) => part !== undefined && part !== "")
-    .join(collapse ? config.turns.timeGap.replace(/\s+/gu, " ") : separator);
+    .join(timeAfterSeparator || !collapse ? separator : squash(config.turns.timeGap));
   if (line === "") return null;
   return (
     <span className={lead ? `${theme.typography.chrome} text-subtle` : theme.typography.footnote}>

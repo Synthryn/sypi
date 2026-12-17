@@ -1,5 +1,7 @@
 import type { ReactElement } from "react";
+import type { SypiConfig } from "../../config/schema.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
+import type { ToolCallEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import {
   selectMessage,
@@ -31,6 +33,48 @@ const STATUS_TONE = {
   unknown: "text-warning",
   failed: "text-danger",
 } as const;
+
+/**
+ * Whether a call's body shows: a failed call opens, as its reason matters; so does one that returned
+ * pictures (Kitty graphics render inline) and an edit (to its change, like the web mockup). A read
+ * or a passing command stays a line.
+ */
+export function toolOpenState(
+  call: ToolCallEntity,
+  toggled: boolean,
+  config: SypiConfig,
+): { readonly open: boolean; readonly failed: boolean } {
+  const kind = cardKind(call);
+  const parsed = parseCall(call.name, call.input);
+  const pictured =
+    config.images.startOpen &&
+    hasPicture(config.images, kind === "read", filePathOf(kind, parsed), call.output);
+  const failed =
+    call.status === "failed" ||
+    (kind === "bash" && call.exitCode !== undefined && call.exitCode !== 0);
+  const startOpen = failed || pictured || kind === "edit";
+  return {
+    open: config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled,
+    failed,
+  };
+}
+
+/** Which of the calls are open, in order, for the gaps between a reply's tool lines. */
+export function useOpenCalls(client: ClientStore, ids: readonly string[]): readonly boolean[] {
+  const { config } = useEnvironment();
+  const key = useStore(client, (s) =>
+    ids
+      .map((id) => {
+        const call = selectToolCall(s, id);
+        const sessionId = selectMessage(s, call?.messageId ?? "")?.sessionId ?? s.activeSessionId;
+        if (call === undefined || sessionId === undefined) return "0";
+        const toggled = id in selectSessionUi(s, sessionId).expanded;
+        return toolOpenState(call, toggled, config).open ? "1" : "0";
+      })
+      .join(""),
+  );
+  return [...key].map((c) => c === "1");
+}
 
 /**
  * One line per call: status glyph, tool name, the main argument. The body stays folded until the
@@ -69,15 +113,7 @@ function ZenToolLine({
   const kind = cardKind(call);
   const parsed = parseCall(call.name, call.input);
   const file = filePathOf(kind, parsed);
-  // A card that returned pictures starts open in Zen too so Kitty graphics render inline.
-  const pictured =
-    config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
-  const failed =
-    call.status === "failed" ||
-    (kind === "bash" && call.exitCode !== undefined && call.exitCode !== 0);
-  // An edit opens to its change, like the web mockup; a read or a passing command stays a line.
-  const startOpen = failed || pictured || kind === "edit";
-  const open = config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled;
+  const { open, failed } = toolOpenState(call, toggled, config);
   const glyph =
     call.status === "running"
       ? asciiSafe(ascii, spinner, "*")
@@ -143,7 +179,7 @@ function ZenToolLine({
           ) : kind === "edit" && hasDiff(parsed, call.output) ? (
             <ZenDiff call={parsed} path={file} output={call.output} />
           ) : (
-            <ToolBox box={t.box} ascii={ascii}>
+            <ToolBox box={cli && t.box === "tint" ? "none" : t.box} ascii={ascii} indent={cli}>
               <Body
                 client={client}
                 sessionId={sessionId}

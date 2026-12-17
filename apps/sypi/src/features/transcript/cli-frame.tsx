@@ -36,7 +36,7 @@ export const CliFrame: typeof ZenFrame = ({ role, turn, continued = false, child
     return (
       <div className="flex flex-col w-full">
         {t.roleLabels && t.userLabel !== "" && (
-          <span className={`${theme.typography.chrome} text-subtle`}>{t.userLabel}</span>
+          <span className={`${theme.typography.chrome} text-subtle pl-col-2`}>{t.userLabel}</span>
         )}
         <div className="flex flex-row w-full bg-raised border-l border-accent py-row-1">
           <div className="flex flex-row flex-1 min-w-0 gap-1 px-col-1">
@@ -60,6 +60,7 @@ export const CliFrame: typeof ZenFrame = ({ role, turn, continued = false, child
             waiting={turn.waiting === true}
             lead={false}
             hideTime={config.chat.timestampWhen === "hover"}
+            timeAfterSeparator
           />
         </div>
       )}
