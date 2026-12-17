@@ -180,7 +180,8 @@ export function createRuntimeAdapter(
           // A call shown as unknown (its outcome was not yet written when a snapshot was cut) may still get its result.
           const open =
             call?.status === "running" ||
-            (call?.status === "unknown" && entry.status !== "unknown");
+            (call?.status === "unknown" && entry.status !== "unknown") ||
+            (call !== undefined && entry.tool !== undefined && entry.tool !== call.name);
           const shownOutput = call?.output ?? "";
           const delta = appended(shownOutput, entry.content);
           if (delta !== "") emit({ type: "toolcall.output", toolCallId: messageId, text: delta });

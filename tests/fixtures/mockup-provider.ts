@@ -507,6 +507,45 @@ function refactorTurns(): readonly Turn[] {
   ];
 }
 
+type CommandApproval = NonNullable<
+  Awaited<ReturnType<RemoteProfilePeer["getCommandState"]>>["pendingApproval"]
+>;
+
+/**
+ * Answers a command approval. `standing` names the scope of a standing grant, as the dialog's
+ * "always" choice gives; without it the command is allowed once. Only a standing grant lets the
+ * transcript read a command's original back later, so its card shows the command and its output.
+ */
+async function answerCommand(
+  peer: RemoteProfilePeer,
+  command: CommandApproval,
+  standing?: "workspace" | "all-workspaces",
+): Promise<void> {
+  const target = {
+    approvalId: command.approvalId,
+    callId: command.callId,
+    execution: command.execution,
+    binding: command.bindings.decision,
+  };
+  if (standing === undefined) return peer.decideCommandApproval(target, "allow-once");
+  const displayed = await peer.getCommandApprovalOffers(target);
+  // A command with redacted or truncated arguments cannot be granted for good.
+  if (displayed.persistentUnavailableReason !== null)
+    return peer.decideCommandApproval(target, "allow-once");
+  const offer = displayed.offers.find(
+    (item) =>
+      item.scope.kind === standing &&
+      item.selector.family === "command" &&
+      item.selector.mode === "exact",
+  );
+  if (!offer) throw new Error(`the command offered no ${standing} standing grant`);
+  await peer.decideCommandApproval(
+    target,
+    standing === "workspace" ? "always-workspace" : "always-all",
+    { displayed, offerId: offer.id, highRiskConfirmed: offer.highRisk },
+  );
+}
+
 /** Resolves when the runtime reports the submission's turn finished. */
 function terminal(connection: {
   onFrame(listener: (frame: Uint8Array) => void): () => void;
@@ -573,6 +612,7 @@ async function runRefactor(
           selectionRevision: snapshot.runtime.selectionRevision,
         }),
       );
+      let answered = "";
       const run = { settled: false };
       void done.then(() => (run.settled = true));
       while (!run.settled) {
@@ -584,17 +624,11 @@ async function runRefactor(
           pendingToolMs = 0;
         }
         const command = (await peer.getCommandState()).pendingApproval;
-        if (command)
-          await peer.decideCommandApproval(
-            {
-              approvalId: command.approvalId,
-              callId: command.callId,
-              execution: command.execution,
-              binding: command.bindings.decision,
-            },
-            "allow-once",
-          );
-        if (!file && !command) await new Promise((wake) => setTimeout(wake, 5));
+        if (command && command.approvalId !== answered) {
+          answered = command.approvalId;
+          await answerCommand(peer, command, "workspace");
+        }
+        if (!file) await new Promise((wake) => setTimeout(wake, 5));
       }
       await sent;
     }
@@ -742,25 +776,7 @@ async function connectMockupMcp(peer: RemoteProfilePeer): Promise<void> {
   for (let waited = 0; waited < 10_000; waited += 20) {
     const command = (await peer.getCommandState()).pendingApproval;
     if (command) {
-      const target = {
-        approvalId: command.approvalId,
-        callId: command.callId,
-        execution: command.execution,
-        binding: command.bindings.decision,
-      };
-      const displayed = await peer.getCommandApprovalOffers(target);
-      const offer = displayed.offers.find(
-        (item) =>
-          item.scope.kind === "all-workspaces" &&
-          item.selector.family === "command" &&
-          item.selector.mode === "exact",
-      );
-      if (!offer) throw new Error("the MCP launch offered no standing grant");
-      await peer.decideCommandApproval(target, "always-all", {
-        displayed,
-        offerId: offer.id,
-        highRiskConfirmed: offer.highRisk,
-      });
+      await answerCommand(peer, command, "all-workspaces");
       break;
     }
     await new Promise((wake) => setTimeout(wake, 20));
