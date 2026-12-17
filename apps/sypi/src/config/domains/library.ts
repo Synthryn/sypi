@@ -1,6 +1,7 @@
 import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { LIBRARY_DELETE_TEXT } from "./library-delete.ts";
+import { LIBRARY_TOOLBAR_TEXT } from "./library-toolbar.ts";
 
 const UI = { tab: "Interface", group: "Session library" } as const;
 
@@ -123,8 +124,8 @@ const LIBRARY_TEXT = textTable("library", UI, {
     "Preview empty",
     "Shown in the preview when the selected session has no stored messages.",
   ],
-  marked: ["[x]", "Marked mark", "Shown before a session marked for a change to several."],
-  unmarked: ["[ ]", "Unmarked mark", "Shown before an unmarked session while others are marked."],
+  marked: ["☑", "Marked mark", "Checkbox before a session marked for a change to several."],
+  unmarked: ["☐", "Unmarked mark", "Checkbox before a session that is not marked."],
   hintsMarked: [
     "{count} marked  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r name  ctrl+b mark  alt+shift+a clear  Esc close",
     "Hints while marking",
@@ -326,6 +327,7 @@ const libraryConfirmDelete = boolSetting({
 export const LIBRARY_SETTINGS = [
   ...Object.values(LIBRARY_TEXT),
   ...Object.values(LIBRARY_DELETE_TEXT),
+  ...Object.values(LIBRARY_TOOLBAR_TEXT),
   libraryOrder,
   libraryView,
   libraryScope,
@@ -342,7 +344,8 @@ export const LIBRARY_SETTINGS = [
 ] as const;
 
 export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> &
-  TextValues<typeof LIBRARY_DELETE_TEXT> & {
+  TextValues<typeof LIBRARY_DELETE_TEXT> &
+  TextValues<typeof LIBRARY_TOOLBAR_TEXT> & {
     readonly order: (typeof LIBRARY_ORDERS)[number];
     readonly view: (typeof LIBRARY_VIEWS)[number];
     readonly scope: (typeof LIBRARY_SCOPES)[number];
@@ -362,6 +365,7 @@ export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): 
   return {
     ...textValues(LIBRARY_TEXT, get),
     ...textValues(LIBRARY_DELETE_TEXT, get),
+    ...textValues(LIBRARY_TOOLBAR_TEXT, get),
     order: get(libraryOrder),
     view: get(libraryView),
     scope: get(libraryScope),

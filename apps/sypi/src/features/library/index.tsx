@@ -21,13 +21,10 @@ export const LIBRARY_OPEN = "session.switch";
 /** The declared action behind `/new` and its key. */
 export const SESSION_NEW = "session.new";
 /** Zen lists the sessions plainly; Full and Minimal share the full page. */
-function ModeView(props: ComponentProps<typeof ZenLibraryView>): ReactElement {
-  const { library, onPack } = props;
-  return useUiMode() === "zen" ? (
-    <ZenLibraryView {...props} />
-  ) : (
-    <LibraryView library={library} onPack={onPack} />
-  );
+function ModeView(
+  props: ComponentProps<typeof ZenLibraryView> & ComponentProps<typeof LibraryView>,
+): ReactElement {
+  return useUiMode() === "zen" ? <ZenLibraryView {...props} /> : <LibraryView {...props} />;
 }
 
 /** The declared action behind `/rename`. */
@@ -116,10 +113,8 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
           <ModeView
             library={library}
             onPack={packSelected}
-            onNew={() => {
-              library.close();
-              void actions.run(SESSION_NEW);
-            }}
+            client={client}
+            onNew={() => void Promise.resolve(actions.run(SESSION_NEW)).then(() => library.close())}
           />
         ),
         () => library.close(),

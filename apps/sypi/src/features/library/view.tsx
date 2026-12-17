@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
+import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
-  Chip,
+  Button,
+  Card,
   EmptyState,
   ErrorState,
-  IconButton,
+  Kbd,
   Loading,
   Notice,
-  Segmented,
   Skeleton,
   fieldEdit,
   gap,
@@ -20,13 +21,14 @@ import {
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
-import { DeleteConfirm, SelectionButtons } from "./delete-view.tsx";
+import { DeleteConfirm } from "./delete-view.tsx";
 import { windowOf } from "./order.ts";
 import { SessionPreviewPane } from "./preview-view.tsx";
 import { LibraryRow } from "./row-view.tsx";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import { Summary } from "./summary.tsx";
-import type { Library, LibraryView as LibraryViewFilter } from "./types.ts";
+import { LibraryToolbar } from "./toolbar-view.tsx";
+import type { Library } from "./types.ts";
 
 interface KeyEvent {
   readonly key: string;
@@ -39,15 +41,21 @@ interface KeyEvent {
 export function LibraryView({
   library,
   onPack,
+  onNew,
+  client,
 }: {
   readonly library: Library;
   readonly onPack: () => Promise<void>;
+  readonly onNew: () => void;
+  readonly client: ClientStore;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const metrics = useMetrics();
   const state = useStore(library.state, (s) => s);
+  const activeId = useStore(client, (s) => s.activeSessionId);
+  const loaded = useStore(client, (s) => s.entities.sessions);
   const list = library.visible(state);
   const renaming = state.renaming !== undefined;
   const saved = state.saved;
@@ -199,7 +207,7 @@ export function LibraryView({
 
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className={`flex flex-row items-center gap-2 ${pad}`}>
+      <div className={`flex flex-row items-center gap-2 py-row-1 ${pad}`}>
         <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
           {ui.title}
         </span>
@@ -208,26 +216,12 @@ export function LibraryView({
         )}
         {renaming && <span className="text-accent">{ui.renaming}</span>}
         <div className="flex-1" />
-        {saved === undefined && (
-          <IconButton
-            testId="library-preview-toggle"
-            icon="panels"
-            variant="quiet"
-            tabStop={false}
-            label={ui.previewLabel}
-            onPress={() => {
-              library.togglePreview(previewShown);
-              refocus();
-            }}
-          />
-        )}
-        {saved === undefined && <SelectionButtons {...{ library, state, ui, list, refocus }} />}
-        <IconButton
+        <Button
           testId="library-close"
-          icon="close"
-          variant="quiet"
+          size="compact"
           tabStop={false}
           label={ui.close}
+          trailing={<Kbd keys="esc" literal flat />}
           onPress={() => library.close()}
         />
       </div>
@@ -235,56 +229,46 @@ export function LibraryView({
         className="flex flex-col flex-1 min-h-0 self-center"
         style={{ width: `${previewShown && !stacked ? columns : Math.min(ui.width, columns)}ch` }}
       >
-        <div className={`flex flex-row ${pad}`}>
-          <PageField
-            testId="library-search"
-            fieldRef={field}
-            fieldKey={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
-            icon={renaming ? "prompt" : "search"}
-            placeholder={
-              renaming || saved?.kind === "admissions"
-                ? ""
-                : saved?.kind === "messages"
-                  ? ui.searchPlaceholder
-                  : ui.placeholder
-            }
-            value={
-              renaming ? (state.renaming ?? "") : saved === undefined ? state.query : saved.query
-            }
-            onChange={(value) =>
-              renaming
-                ? library.setRenameText(value)
-                : saved?.kind === "admissions"
-                  ? undefined
-                  : library.setQuery(value)
-            }
-            onKeyDown={onKeyDown}
-          />
-        </div>
-        {saved === undefined && (
-          <div className={`flex flex-row flex-wrap items-center ${gap(1)} ${pad}`}>
-            <Segmented
-              testId="library-view"
-              label="View"
-              value={state.view}
-              segments={[
-                { id: "active", label: ui.active },
-                { id: "archived", label: ui.archivedView },
-                { id: "all", label: ui.all },
-              ]}
-              onChange={(id) => {
-                library.setView(id as LibraryViewFilter);
-                refocus();
-              }}
-            />
-            <Chip
-              text={summary.scope}
-              onPress={() => {
-                library.toggleScope();
-                refocus();
-              }}
+        <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
+          <div className="flex-1 min-w-0">
+            <PageField
+              testId="library-search"
+              fieldRef={field}
+              fieldKey={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
+              icon={renaming ? "prompt" : "search"}
+              placeholder={
+                renaming || saved?.kind === "admissions"
+                  ? ""
+                  : saved?.kind === "messages"
+                    ? ui.searchPlaceholder
+                    : ui.placeholder
+              }
+              value={
+                renaming ? (state.renaming ?? "") : saved === undefined ? state.query : saved.query
+              }
+              onChange={(value) =>
+                renaming
+                  ? library.setRenameText(value)
+                  : saved?.kind === "admissions"
+                    ? undefined
+                    : library.setQuery(value)
+              }
+              onKeyDown={onKeyDown}
             />
           </div>
+          {saved === undefined && (
+            <Button
+              testId="library-new"
+              variant="primary"
+              icon="plus"
+              tabStop={false}
+              label={ui.newLabel}
+              onPress={onNew}
+            />
+          )}
+        </div>
+        {saved === undefined && (
+          <LibraryToolbar {...{ library, state, ui, refocus, pad, list, previewShown }} />
         )}
         {saved === undefined && (
           <Summary
@@ -317,20 +301,24 @@ export function LibraryView({
               {shown.length === 0 && !isLoading && !isUnavailable && !fresh && (
                 <EmptyState icon="search" title={ui.noMatches} />
               )}
-              {shown.map((session, offset) => (
-                <LibraryRow
-                  position={first + offset}
-                  key={session.id}
-                  library={library}
-                  session={session}
-                  selected={session.id === state.selected}
-                  marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
-                  link={nested ? state.forks.get(session.id) : undefined}
-                  depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
-                  refocus={refocus}
-                  roomy={rowHeight > 1}
-                />
-              ))}
+              <Card flush bordered fill="bg-canvas" className="flex flex-col w-full">
+                {shown.map((session, offset) => (
+                  <LibraryRow
+                    position={first + offset}
+                    key={session.id}
+                    library={library}
+                    session={session}
+                    selected={session.id === state.selected}
+                    marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
+                    link={nested ? state.forks.get(session.id) : undefined}
+                    depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
+                    refocus={refocus}
+                    roomy
+                    current={session.id === activeId}
+                    messages={loaded[session.id]?.messageIds.length}
+                  />
+                ))}
+              </Card>
             </div>
             {previewShown && (
               <SessionPreviewPane

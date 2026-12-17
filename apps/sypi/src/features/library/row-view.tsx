@@ -2,12 +2,12 @@ import { memo, type ReactElement } from "react";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Badge, ListRow } from "../../ui/index.ts";
+import { fill } from "../../text/template.ts";
+import { Badge, Icon, ListRow } from "../../ui/index.ts";
+import { formatRelativeAge } from "../../shell/session-sidebar.tsx";
 import { linkLine } from "../fork/model.ts";
 import type { Library } from "./types.ts";
 
-/** Cells of a session id the row shows: enough to tell sessions apart, short enough to leave the title room. */
-const ID_CELLS = 8;
 const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
 /** Memoized: a step of the selection redraws the two rows it touches, not the whole window. */
@@ -21,6 +21,8 @@ export const LibraryRow = memo(function LibraryRow({
   depth,
   refocus,
   roomy,
+  current,
+  messages,
 }: {
   readonly library: Library;
   readonly session: LibrarySession;
@@ -37,11 +39,16 @@ export const LibraryRow = memo(function LibraryRow({
   readonly refocus: () => void;
   /** The row is tall enough to carry where a fork came from under its title. */
   readonly roomy: boolean;
+  /** The session is the one open now. */
+  readonly current: boolean;
+  /** How many messages the session holds, when the client has loaded it. */
+  readonly messages: number | undefined;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const ui = config.library;
   const ascii = config.appearance.ascii;
   const marks = [
+    current ? ui.currentLabel : "",
     session.pinned ? ui.pinned : "",
     session.archived ? ui.archived : "",
     session.profileDeleted ? ui.profileDeletedMark : "",
@@ -52,13 +59,31 @@ export const LibraryRow = memo(function LibraryRow({
     ascii && !ASCII_ONLY.test(config.fork.treeBranch) ? "+- " : config.fork.treeBranch;
   const indent = indentUnit.repeat(Math.max(0, depth - 1));
   const forked = link === undefined ? "" : linkLine(link, config);
+  const meta = [
+    messages === undefined ? "" : fill(ui.messagesMeta, { count: messages }),
+    formatRelativeAge(session.updatedAt, Date.now()),
+    forked,
+  ]
+    .filter((part) => part !== "")
+    .join(ui.metaSeparator);
   return (
     <ListRow
       testId={`library-row-${position}`}
       selected={selected}
-      icon="session"
-      title={`${marked === undefined ? "" : `${marked ? ui.marked : ui.unmarked} `}${indent}${depth > 0 ? branchGlyph : ""}${session.title ?? ui.untitled}`}
-      {...(forked !== "" && roomy ? { subtitle: forked } : {})}
+      dense
+      leading={
+        <span>
+          {marked === true
+            ? ascii
+              ? ui.markedAscii
+              : ui.marked
+            : ascii
+              ? ui.unmarkedAscii
+              : ui.unmarked}
+        </span>
+      }
+      title={`${indent}${depth > 0 ? branchGlyph : ""}${session.title ?? ui.untitled}`}
+      {...(meta !== "" && roomy ? { subtitle: meta } : {})}
       accessory={
         <div className="flex flex-row items-center gap-1">
           {marks.map((mark) => (
@@ -66,9 +91,7 @@ export const LibraryRow = memo(function LibraryRow({
               {mark}
             </Badge>
           ))}
-          <span className={`truncate ${theme.typography.footnote}`}>
-            {forked !== "" && !roomy ? forked : session.id.slice(0, ID_CELLS)}
-          </span>
+          <Icon name="more" />
         </div>
       }
       onPress={() => {

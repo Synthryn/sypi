@@ -18,9 +18,9 @@ describe("library bulk selection", () => {
     await m.keys(CTRL("b"));
     await m.keys("{ArrowDown}");
     await m.keys(CTRL("b"));
-    expect(m.rows()[0]).toContain("[x]");
-    expect(m.rows()[1]).toContain("[x]");
-    expect(m.rows()[2]).toContain("[ ]");
+    expect(m.rows()[0]).toContain("☑");
+    expect(m.rows()[1]).toContain("☑");
+    expect(m.rows()[2]).toContain("☐");
     expect(m.frame()).toMatch(/2\s+marked/u);
     await m.keys(CTRL("t"));
     expect(library.updates).toEqual([
@@ -49,7 +49,7 @@ describe("library bulk selection", () => {
     ]);
     expect(m.frame()).toContain("4 updated, 1 failed");
     expect(m.frame()).toContain("Session 004: the session changed elsewhere");
-    const marked = m.rows().filter((row) => row.includes("[x]"));
+    const marked = m.rows().filter((row) => row.includes("☑"));
     expect(marked).toHaveLength(1);
     expect(marked[0]).toContain("Session 004");
     expect(m.frame()).toContain("1 of 1");

@@ -45,9 +45,9 @@ describe("library delete", () => {
     expect(m.frame()).toContain("3 deleted, 1 failed");
     expect(m.frame()).toContain("Session 003: it is being used");
     // The refused session is still listed.
-    const listed = m.rows().filter((row) => /s00\d/u.test(row));
+    const listed = m.rows().filter((row) => /[☑☐] +Session 003/u.test(row));
     expect(listed).toHaveLength(1);
-    expect(listed[0]).toContain("s003");
+    expect(listed[0]).toContain("Session 003");
   });
 
   it("delete all keeps pinned sessions and the open session, and always asks", async () => {
@@ -71,6 +71,8 @@ describe("library delete", () => {
     const library = new FakeLibrary(fixture(5));
     const m = await mountLibrary(library, { library: { keyDeleteAll: "alt+z" } });
     await m.open();
+    await m.view.user.press(m.view.getByRole("button", { name: /^More/u }));
+    await m.settle();
     expect(m.frame()).toContain("Delete all (alt+z)");
     await m.keys(ALT("z"));
     expect(m.frame()).toContain("Delete the 5 listed sessions?");
@@ -117,6 +119,7 @@ describe("library pin button", () => {
     const library = new FakeLibrary(fixture(3));
     const m = await mountLibrary(library);
     await m.open();
+    await m.view.user.press(m.view.getByRole("button", { name: /^More/u }));
     await m.view.user.press(m.view.getByRole("button", { name: /^Pin/u }));
     await m.settle();
     expect(library.updates).toEqual([{ id: "s003", change: { pinned: true } }]);
