@@ -36,7 +36,7 @@ export function ZenQueue({
   return (
     // The conversation's column, its text edge: the queue reads as part of it, not of the composer.
     <div
-      className={`flex flex-col w-full self-center pb-row-1 ${config.ui.mode === "zen" ? (ZEN_GUTTER_CLASS[layout.gutter] ?? "") : "px-col-2"}`}
+      className={`flex flex-col w-full self-center ${config.ui.mode === "zen" ? (ZEN_GUTTER_CLASS[layout.gutter] ?? "") : "pb-row-1 px-col-2"}`}
       style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
       <div className="flex flex-row gap-2">

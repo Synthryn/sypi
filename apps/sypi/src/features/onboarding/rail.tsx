@@ -156,7 +156,7 @@ export function ZenFooter({
   readonly hints: string;
   readonly width: number;
 }): ReactElement {
-  const sep = useEnvironment().config.ui.hintSeparator;
+  const sep = ` ${useEnvironment().config.ui.hintSeparator.trim()} `;
   let used = 1;
   const shown = parseHints(hints).filter(([key, meaning]) => {
     const cells = key.length + 1 + meaning.length + (used > 1 ? sep.length : 0);

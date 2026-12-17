@@ -220,7 +220,7 @@ export function OnboardingView({
       >
         <div
           className="mx-auto flex flex-col flex-1 min-h-0 w-full"
-          style={zen ? { maxWidth: `${zenWidth}ch`, padding: "1rem 0" } : undefined}
+          style={zen ? { maxWidth: `${zenWidth}ch`, padding: "1rem 0 0" } : undefined}
         >
           {zen ? (
             <ZenHeader step={step} total={steps.length} label={stepRailLabel(id, text)} />

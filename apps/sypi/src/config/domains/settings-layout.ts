@@ -72,6 +72,7 @@ export const SETTINGS_TABS: readonly SettingsTabSpec[] = [
       "Small screens",
       "Split view",
       "Focus mode",
+      "Minimal layout",
     ],
   },
   {
@@ -271,6 +272,8 @@ export const SETTINGS_TABS: readonly SettingsTabSpec[] = [
       "Onboarding profile steps",
       "Onboarding look",
       "Onboarding text",
+      "Onboarding in Zen",
+      "Onboarding in Minimal",
       "Roles",
     ],
   },
