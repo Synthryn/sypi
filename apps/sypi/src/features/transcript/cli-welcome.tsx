@@ -6,13 +6,12 @@ import { version } from "../../cli/version.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useActionLabel } from "../tour/label.ts";
-import { fillActions } from "../tour/model.ts";
+import { fillActions, tipIndex } from "../tour/model.ts";
 import type { HomeProps } from "./empty.tsx";
 
 const TIP_WIDTH = 76;
-/** Rows the window keeps free for what sits under the artwork: the tip and notices, or the setup questions. */
-const ART_RESERVE = 12;
-const ART_RESERVE_SETUP = 24;
+/** Rows the window keeps free for what sits under the artwork: the version, tip, notices, status line, prompt and the setup questions. */
+const ART_RESERVE = 24;
 
 /**
  * The empty session in the minimal interface: the hero artwork the other interfaces draw, the version, a centred tip, then a prompt to choose a model while none is set. The same `hero.tint`, tips and empty-state texts the other interfaces read.
@@ -29,16 +28,13 @@ export function CliWelcome({
   const { columns, rows } = useRenderContext().viewport;
   const label = useActionLabel(actions);
   const runtime = useStore(app, (s) => s.runtime);
-  const tips = config.tour.tips;
-  const [tip] = useState(() => tips[Math.floor(Date.now() / 60_000) % Math.max(1, tips.length)]);
+  const { tips, tipsEnabled, tipMode, text: tourText } = config.tour;
+  const [seed] = useState(Math.random);
+  const tip = tipsEnabled ? tips[tipIndex(tipMode, tips.length, Date.now(), seed)] : undefined;
+  const tipLabel = tourText["tipLabel"] ?? "";
   const text = config.emptyState;
-  const artRows = Math.max(
-    0,
-    Math.min(
-      config.hero.maxRows + 1,
-      rows - (notices === undefined ? ART_RESERVE : ART_RESERVE_SETUP),
-    ),
-  );
+  const artRows = Math.max(0, Math.min(config.hero.maxRows, rows - ART_RESERVE));
+  const art = config.hero.art !== "none" && artRows >= config.hero.minRows;
   const model = runtime?.model;
   const tipRows =
     tip === undefined ? [] : wrapRows(fillActions(tip, label), Math.min(columns - 4, TIP_WIDTH));
@@ -47,15 +43,25 @@ export function CliWelcome({
   return (
     <div className="flex flex-col w-full">
       <div className="flex flex-col items-center w-full">
-        <div className="flex flex-col w-full" style={{ height: `${artRows}rem` }}>
-          <Slot id="hero" props={{ opacity: 1, cells: true }} />
-        </div>
-        <span className="text-subtle">v{version()}</span>
+        {art ? (
+          <>
+            <div className="flex flex-col w-full" style={{ height: `${artRows}rem` }}>
+              <Slot id="hero" props={{ opacity: 1, cells: true }} />
+            </div>
+            <span className="text-subtle">v{version()}</span>
+          </>
+        ) : (
+          <span className="font-bold text-accent">
+            {config.transcript.assistantLabel} v{version()}
+          </span>
+        )}
         {tipRows.length > 0 && (
           <div className="flex flex-col items-center w-full pt-row-1 pb-row-1 italic text-subtle">
             {tipRows.map((row, index) => (
               <div key={index} className="flex flex-row justify-center gap-1">
-                {index === 0 && <span className="font-bold text-accent">Tip:</span>}
+                {index === 0 && tipLabel !== "" && (
+                  <span className="font-bold text-accent">{tipLabel}:</span>
+                )}
                 <span>{row}</span>
               </div>
             ))}
