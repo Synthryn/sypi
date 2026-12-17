@@ -10,6 +10,7 @@ import { useMetrics } from "./metrics.ts";
 import { px, py } from "./space.ts";
 import { Capped, Rounded } from "./rounded.tsx";
 import { TONE, type Tone } from "./surfaces.tsx";
+import { HalfRow } from "./zen-box.tsx";
 
 /** Rows beyond the compact breakpoint a window needs before a docked card pads itself. */
 const ROOMY_EXTRA_ROWS = 8;
@@ -35,7 +36,7 @@ export function DockCard({
   readonly flush?: boolean;
 }): ReactElement {
   const layout = useTranscriptLayout();
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   const { page } = useMetrics();
   const roomy = useRoomy();
   const mode = useUiMode();
@@ -66,11 +67,14 @@ export function DockCard({
         style={{ maxHeight: `${maxRows}rem`, maxWidth: `${layout.columnWidth}ch` }}
       >
         <OnCardProvider value>
+          {/* Half a row of the fill above and below, as the mockup's soft box has; ASCII has no half blocks. */}
+          {!config.appearance.ascii && <HalfRow glyph="▄" />}
           <div
             className={`flex flex-col min-h-0 shrink border-l-2 border-warning bg-raised pl-col-1 pr-col-1 ${theme.typography.body}`}
           >
             {children}
           </div>
+          {!config.appearance.ascii && <HalfRow glyph="▀" />}
         </OnCardProvider>
       </div>
     );

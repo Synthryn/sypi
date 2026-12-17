@@ -57,7 +57,7 @@ export function IntentLine({
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
   return (
     <div
-      className={`flex flex-row items-center ${zen ? "w-full self-center px-col-2" : px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
+      className={`flex flex-row items-center ${zen ? `w-full self-center ${quiet ? "pt-row-1 pl-col-4 pr-col-2" : "px-col-2"}` : px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
       style={zen ? { maxWidth: `${layout.columnWidth}ch` } : undefined}
     >
       {glyph !== "" && <span className="shrink-0 text-accent">{glyph}</span>}
