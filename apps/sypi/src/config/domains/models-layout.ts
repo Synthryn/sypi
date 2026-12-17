@@ -27,7 +27,7 @@ export const modelsPickerWidth = pickerSize(
 export const modelsPickerRows = pickerSize(
   "pickerRows",
   "Picker rows",
-  22,
+  25,
   8,
   60,
   "Rows of the model picker's body, as far as the window allows; the list scrolls inside it.",

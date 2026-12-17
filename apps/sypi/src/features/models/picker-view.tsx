@@ -328,6 +328,7 @@ export function PickerView({
       width={text.pickerWidth}
       bodyRows={text.pickerRows}
       detailsWidth={text.detailsWidth}
+      icons={false}
       sources={sources}
       hints={switching}
       {...(footer === undefined ? {} : { footer })}

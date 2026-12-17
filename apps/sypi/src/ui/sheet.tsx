@@ -12,7 +12,7 @@ import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
 import { ListScroller } from "./reveal-on-select.ts";
 import { useMetrics } from "./metrics.ts";
-import { Rounded, useCellCorners } from "./rounded.tsx";
+import { Rounded } from "./rounded.tsx";
 import { gap, px, type Cols } from "./space.ts";
 
 /**
@@ -84,11 +84,10 @@ export function SheetFrame({
       if (!fullscreen && (held.rows !== rows || height > held.height)) setHeld({ rows, height });
     },
   };
-  // The border takes one cell of each padding: a column at the sides, the title's row above, a row below.
-  const bordered = useCellCorners() && !fullscreen;
   const zen = zenHint !== undefined;
-  const side = px(zen ? 1 : bordered ? (Math.max(0, metrics.page - 1) as Cols) : metrics.page);
-  const below = bordered || quiet || zen ? "" : "pb-row-1";
+  // A card's border is a cell on both routes (the mock's 16px padding includes it); only a full-screen sheet has none.
+  const side = px(zen ? 1 : fullscreen ? metrics.page : (Math.max(0, metrics.page - 1) as Cols));
+  const below = !fullscreen || quiet || zen ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
       <ListScroller.Provider value={more.scroller}>
@@ -132,7 +131,7 @@ export function SheetFrame({
           )}
           {/* After the content in focus order, so a modal opens with its own controls focused. */}
           <div
-            className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${bordered || quiet ? "" : zen ? "border-b border-hair" : "pt-1"}`}
+            className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${!fullscreen || quiet ? "" : zen ? "border-b border-hair" : "pt-1"}`}
           >
             <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
               <span
@@ -157,6 +156,7 @@ export function SheetFrame({
                 label={config.responsive.closeLabel}
                 testId={closeTestId}
                 tabStop={false}
+                {...(fullscreen ? {} : { size: "compact" as const })}
                 onPress={onClose}
               />
             )}

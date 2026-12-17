@@ -47,9 +47,9 @@ export function CheatsheetView(props: {
   return zen ? <ZenCheatsheetView {...props} /> : <FullCheatsheetView {...props} />;
 }
 
-/** Rows of the sheet at most, and the rows its title, search gap and padding take off the body. */
+/** Rows of the sheet at most, and the rows its title and border take off the body. */
 const SHEET_ROWS = 31;
-const FRAME_ROWS = 7;
+const FRAME_ROWS = 3;
 
 function FullCheatsheetView({
   actions,
@@ -82,7 +82,7 @@ function FullCheatsheetView({
       height={height}
     >
       <div
-        className="flex flex-col gap-1 h-full"
+        className="flex flex-col h-full"
         onKeyDown={(event) => {
           if (scrollKey(body.current, event.key)) event.preventDefault();
           else if (event.key === "Enter") event.preventDefault();

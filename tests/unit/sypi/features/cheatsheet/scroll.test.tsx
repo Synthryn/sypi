@@ -67,7 +67,7 @@ describe("shortcut sheet scrolling from the search box", () => {
 
   it("goes on from where the wheel left the list, not from the last key", async () => {
     const m = await openSheet();
-    await m.view.user.keyboard("{PageDown}".repeat(3));
+    await m.view.user.keyboard("{PageDown}".repeat(2));
     await m.settle();
     expect(m.view.frame()).toContain("Action 2");
     await m.view.user.scroll(m.view.getByText("Action 20"), -20);

@@ -52,7 +52,7 @@ const pickerWidth = size(
 const pickerRows = size(
   "pickerRows",
   "Model picker rows",
-  22,
+  25,
   8,
   60,
   "Rows of the model picker's body in the minimal layout, as far as the window allows.",

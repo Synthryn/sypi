@@ -120,7 +120,7 @@ describe("shortcut sheet", () => {
   it("is a fixed height in a tall window and fits a short one", async () => {
     const tall = await mount({}, { columns: 160, rows: 45 });
     await tall.open();
-    expect(rowsOf(tall.view.frame())).toBe(26);
+    expect(rowsOf(tall.view.frame())).toBe(29);
     const short = await mount({}, { columns: 80, rows: 24 });
     await short.open();
     expect(rowsOf(short.view.frame())).toBeLessThanOrEqual(24 - 5);
