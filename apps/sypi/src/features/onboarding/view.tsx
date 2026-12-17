@@ -6,7 +6,6 @@ import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
-  Chip,
   Kbd,
   MoreBelow,
   Refocus,
@@ -24,7 +23,10 @@ import { BundlesStep } from "./bundles-step.tsx";
 import { cardKeys, type KeyEvent } from "./card-keys.ts";
 import { CatalogsRow } from "./catalogs-row.tsx";
 import { ImportTree } from "./import-step.tsx";
-import { useIntro, WelcomeArt } from "./intro.tsx";
+import { useIntro } from "./intro.tsx";
+import { StepHead, WelcomeSlot } from "./step-head.tsx";
+import { ZenBody } from "./zen-body.tsx";
+import { ZenKeys, ZEN_COLS, type ZenKey } from "./zen-parts.tsx";
 import { KeyBasics } from "./keys-step.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, StarterCards } from "./parts.tsx";
@@ -68,6 +70,7 @@ export function OnboardingView({
   const keyBox = useRef<DirectHandle>(null);
   const { below, scroller: body, track } = useMoreBelow();
   const root = useRef<DirectHandle>(null);
+  const zenKey = useRef<ZenKey | undefined>(undefined);
   const [keysHere, setKeysHere] = useState(false);
   const rootFocus = useFocusManagerRef(root);
 
@@ -91,6 +94,11 @@ export function OnboardingView({
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
     if (id === "welcome") intro.end();
+    if (zenKey.current?.(event) === true) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const importing = id === "import";
     const listing = importing && flow.preview === undefined;
     const run: Record<string, (() => void) | undefined> = importing
@@ -211,7 +219,7 @@ export function OnboardingView({
       >
         <div
           className="mx-auto flex flex-col flex-1 min-h-0 w-full"
-          style={zen ? { maxWidth: `${Math.min(columns - 2, 72)}ch` } : undefined}
+          style={zen ? { maxWidth: `${Math.min(columns - 2, ZEN_COLS)}ch` } : undefined}
         >
           {zen ? (
             <ZenHeader step={step} total={steps.length} label={stepRailLabel(id, text)} />
@@ -252,92 +260,83 @@ export function OnboardingView({
                     className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
                     style={{ maxWidth: `${contentColumns}ch` }}
                   >
-                    {!wide && !zen && (
-                      <NarrowProgress step={step} total={steps.length} stepId={id} />
-                    )}
-                    {id === "welcome" ? (
-                      <div className="flex flex-col flex-1 min-h-0 justify-center">
-                        <WelcomeArt
-                          p={intro.p}
-                          markRows={3}
-                          artRows={screenRows >= 32 ? Math.min(14, screenRows - 24) : 0}
-                          title={text["welcomeTitle"] ?? "Welcome"}
-                          lead={text["welcomeBody"] ?? ""}
-                          note={text["welcomeTime"] ?? ""}
+                    {zen && id !== "welcome" ? (
+                      <ZenKeys.Provider value={zenKey}>
+                        <ZenBody
+                          page={page}
+                          id={id}
+                          flow={flow}
+                          current={current}
+                          action={action}
+                          signedIn={signedIn}
+                          modelChosen={modelChosen}
                         />
-                      </div>
+                      </ZenKeys.Provider>
                     ) : (
-                      <div className={`flex flex-col ${zen ? "items-center" : "items-start"}`}>
-                        <div className={`flex flex-row items-center ${gap(1)}`}>
-                          <span
-                            className={`${theme.typography.title} ${theme.typography.strong} text-ink`}
-                          >
-                            {text[`${id}Title`] ?? id}
-                          </span>
-                          {importing && flow.picked.length > 0 && (
-                            <Chip
-                              tone="accent"
-                              text={fill(text["importPickedChip"] ?? "", {
-                                count: flow.picked.length,
-                              })}
-                            />
-                          )}
-                        </div>
-                        <span className={`text-subtle break-words ${zen ? "text-center" : ""}`}>
-                          {text[`${id}Body`] ?? ""}
-                        </span>
-                      </div>
-                    )}
+                      <>
+                        {!wide && <NarrowProgress step={step} total={steps.length} stepId={id} />}
+                        {id === "welcome" ? (
+                          <WelcomeSlot p={intro.p} screenRows={screenRows} />
+                        ) : (
+                          <StepHead
+                            id={id}
+                            badge={importing && flow.picked.length > 0 ? flow.picked.length : 0}
+                          />
+                        )}
 
-                    {action !== undefined && (
-                      <ProviderList
-                        page={page}
-                        action={action}
-                        phone={phone}
-                        primary={false}
-                        button={zen}
-                      />
+                        {action !== undefined && (
+                          <ProviderList
+                            page={page}
+                            action={action}
+                            phone={phone}
+                            primary={false}
+                            button={false}
+                          />
+                        )}
+                        {id === "provider" && !zen && (
+                          <div className="shrink-0 border-t border-hair" />
+                        )}
+                        {id === "provider" && (
+                          <span className={signedIn === undefined ? "text-subtle" : "text-success"}>
+                            {signedIn ?? text["providerNone"] ?? ""}
+                          </span>
+                        )}
+                        {id === "provider" && modelChosen !== undefined && (
+                          <span className="text-subtle">
+                            {fill(text["modelChosenTitle"] ?? "", {
+                              model: modelChosen,
+                            })}
+                          </span>
+                        )}
+                        {id === "provider" && <CatalogsRow page={page} phone={phone} />}
+                        {id === "theme" && <ThemeColumns page={page} current={current} />}
+                        {(id === "keys" || id === "done") && (
+                          <KeyBasics page={page} columns={contentColumns} tight={tight} />
+                        )}
+                        {id === "starter" && (
+                          <StarterCards
+                            starters={starters}
+                            choice={flow.choice}
+                            firstRun={firstRun}
+                            tight={tight}
+                            listRows={listRows}
+                            contentColumns={contentColumns}
+                            onChoose={(at) => page.chooseStarter(at)}
+                          />
+                        )}
+                        {id === "bundles" && (
+                          <BundlesStep
+                            page={page}
+                            available={contentColumns}
+                            compact={tight}
+                            focus={keysHere}
+                          />
+                        )}
+                        {id === "grants" && <GrantsBody page={page} flow={flow} />}
+                        {importing && <ImportTree page={page} flow={flow} />}
+                        {importing && <ImportPreview page={page} flow={flow} />}
+                      </>
                     )}
-                    {id === "provider" && !zen && <div className="shrink-0 border-t border-hair" />}
-                    {id === "provider" && (
-                      <span className={signedIn === undefined ? "text-subtle" : "text-success"}>
-                        {signedIn ?? text["providerNone"] ?? ""}
-                      </span>
-                    )}
-                    {id === "provider" && modelChosen !== undefined && (
-                      <span className="text-subtle">
-                        {fill(text["modelChosenTitle"] ?? "", {
-                          model: modelChosen,
-                        })}
-                      </span>
-                    )}
-                    {id === "provider" && <CatalogsRow page={page} phone={phone} />}
-                    {id === "theme" && <ThemeColumns page={page} current={current} />}
-                    {(id === "keys" || id === "done") && (
-                      <KeyBasics page={page} columns={contentColumns} tight={tight} />
-                    )}
-                    {id === "starter" && (
-                      <StarterCards
-                        starters={starters}
-                        choice={flow.choice}
-                        firstRun={firstRun}
-                        tight={tight}
-                        listRows={listRows}
-                        contentColumns={contentColumns}
-                        onChoose={(at) => page.chooseStarter(at)}
-                      />
-                    )}
-                    {id === "bundles" && (
-                      <BundlesStep
-                        page={page}
-                        available={contentColumns}
-                        compact={tight}
-                        focus={keysHere}
-                      />
-                    )}
-                    {id === "grants" && <GrantsBody page={page} flow={flow} />}
-                    {importing && <ImportTree page={page} flow={flow} />}
-                    {importing && <ImportPreview page={page} flow={flow} />}
                   </div>
                 </div>
               </Reveal.Provider>
@@ -352,7 +351,7 @@ export function OnboardingView({
 
           {keyField}
           {zen ? (
-            <ZenFooter hints={text["zenHints"] ?? ""} width={Math.min(columns - 2, 72)} />
+            <ZenFooter hints={text["zenHints"] ?? ""} width={Math.min(columns - 2, ZEN_COLS)} />
           ) : (
             <div
               data-testid="onboarding-footer"

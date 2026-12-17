@@ -41,6 +41,97 @@ const cli = labelSettings("onboarding", "Onboarding in Minimal", {
   ],
 });
 
+const zen = labelSettings("onboarding", "Onboarding in Zen", {
+  zenSearch: ["Search label", "Search:", "The word before the search field of a Zen step."],
+  zenSearchSlash: [
+    "Search key",
+    "/",
+    "What the search field shows until the key that opens it is pressed.",
+  ],
+  zenSchemes: [
+    "Theme filters",
+    "all,dark,light",
+    "The filter words above the theme list, in order.",
+  ],
+  zenThemeSearch: ["Theme search hint", "theme name", "Placeholder of the theme search."],
+  zenProviderSearch: ["Provider search hint", "provider", "Placeholder of the provider search."],
+  zenNoMatch: ["No match line", 'Nothing matches "{query}".', "Shown when a search finds nothing."],
+  zenConnected: ["Connected count", "{count} connected", "Line above the provider list."],
+  zenPreviewRead: ["Preview read line", "read", "The tool word of the theme preview's first line."],
+  zenPreviewWrite: [
+    "Preview write line",
+    "write",
+    "The tool word of the theme preview's last line.",
+  ],
+  zenPreviewText: [
+    "Preview sentence",
+    "The charge call has no retry. I will add one.",
+    "The agent line of the theme preview.",
+  ],
+  zenCaps: [
+    "Abilities heading",
+    "What they may do",
+    "Heading over what the chosen plugins may do.",
+  ],
+  zenCapsNone: [
+    "No abilities line",
+    "Nothing beyond reading files.",
+    "Shown when the chosen plugins ask for nothing.",
+  ],
+  zenCare: ["Care note", "(needs care)", "Follows an ability that needs care."],
+  zenNoPlugins: [
+    "No plugins line",
+    "No plugins. Add some yourself later.",
+    "Shown when no bundle is chosen.",
+  ],
+  zenImportCount: [
+    "Import count",
+    "{count} will be created on finish. MCP servers arrive disabled.",
+    "Under the import list.",
+  ],
+  zenImportNone: [
+    "Import nothing",
+    "Nothing selected. You can import later from Settings.",
+    "Under the import list.",
+  ],
+  zenSumTheme: ["Summary theme", "Theme", "Label of the theme in the closing summary."],
+  zenSumCatalogs: [
+    "Summary catalogs",
+    "Model catalogs",
+    "Label of the catalogs in the closing summary.",
+  ],
+  zenSumPlugins: ["Summary plugins", "Plugins", "Label of the plugins in the closing summary."],
+  zenSumImport: ["Summary import", "Import", "Label of the import in the closing summary."],
+  zenSumPermissions: [
+    "Summary permissions",
+    "Permissions",
+    "Label of the permissions in the closing summary.",
+  ],
+  zenSumProviders: [
+    "Summary providers",
+    "Providers",
+    "Label of the providers in the closing summary.",
+  ],
+  zenNoProviders: [
+    "No providers word",
+    "None connected",
+    "Providers value when none is connected.",
+  ],
+  zenCatalogsOn: ["Catalogs on word", "Public catalogs on", "Catalogs value when they are on."],
+  zenKeysJoin: [
+    "Key list separator",
+    "  \u00b7  ",
+    "Between the keys listed under the closing summary.",
+  ],
+  zenGrantFree: ["Free label", "Without asking", "Label over what runs without a question."],
+  zenGrantAsks: ["Asks label", "Asks first", "Label over what asks every time."],
+  zenGrantNever: ["Never label", "Never", "Label over what never runs."],
+  zenOn: ["On word", "On", "Value of a switch that is on."],
+  zenOff: ["Off word", "Off", "Value of a switch that is off."],
+  zenDefaults: ["Defaults word", "Defaults", "Plugins value when no bundle is chosen."],
+  zenNothing: ["Nothing word", "Nothing", "Summary value of an empty choice."],
+});
+
 export const onboardingCardWidth = intSetting({
   id: "onboarding.cardWidth",
   default: 69,
@@ -82,6 +173,7 @@ export const onboardingFoundRows = intSetting({
 export const ONBOARDING_UI_SETTINGS = [
   ...labels.list,
   ...cli.list,
+  ...zen.list,
   onboardingCardWidth,
   onboardingCardRows,
   onboardingIntroMs,
@@ -91,5 +183,6 @@ export const ONBOARDING_UI_SETTINGS = [
 export const onboardingUiText = (get: <T>(definition: SettingDefinition<T>) => T) => ({
   ...labels.read(get),
   ...cli.read(get),
+  ...zen.read(get),
   ...bundleText(get),
 });

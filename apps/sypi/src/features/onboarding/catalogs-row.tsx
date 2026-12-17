@@ -6,7 +6,7 @@ import { RECOMMENDED_MODEL_SOURCES } from "../../../../../packages/runtime/src/p
 import type { OnboardingPage } from "./page.ts";
 
 /** The public catalogs; the provider's own list is always on and not one of them. */
-const CATALOGS = RECOMMENDED_MODEL_SOURCES.filter((source) => source !== "provider");
+export const CATALOGS = RECOMMENDED_MODEL_SOURCES.filter((source) => source !== "provider");
 
 /**
  * The provider step's optional switch for the public model catalogs, under Sign in. It flips every
