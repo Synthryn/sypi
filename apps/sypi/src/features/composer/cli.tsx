@@ -1,8 +1,9 @@
 import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";
-import { useHintText } from "./hint.ts";
+import { useCliHint } from "./hint.ts";
 import { promptMarker } from "./marker.ts";
 
 /**
@@ -11,7 +12,8 @@ import { promptMarker } from "./marker.ts";
  */
 export function CliFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
-  const hint = useHintText(true);
+  const hint = useCliHint(props.running);
+  const { columns } = useRenderContext().viewport;
   const marker = promptMarker(config.composer.marker, config.appearance.ascii);
   return (
     <div className={`flex flex-col ${theme.typography.body}`}>
@@ -35,9 +37,9 @@ export function CliFrame(props: FrameProps): ReactElement {
       <div className="flex flex-row items-start gap-1">
         {marker !== "" && <span className="shrink-0 font-bold text-accent">{marker}</span>}
         <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
-        {config.ui.hints && hint !== "" && (
+        {config.ui.hints && hint !== "" && props.ready !== true && columns >= 60 && (
           <span className={`shrink truncate whitespace-pre text-subtle ${theme.typography.chrome}`}>
-            {hint.split(" \u00b7 ")[0]}
+            {`${hint} `}
           </span>
         )}
       </div>

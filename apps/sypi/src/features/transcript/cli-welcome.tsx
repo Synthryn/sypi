@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from "react";
+import { wrapRows } from "../page-shell.tsx";
 import { useRenderContext } from "sytui";
 import { version } from "../../cli/version.ts";
 import { useStore } from "../../state/store.ts";
@@ -44,6 +45,10 @@ export function CliWelcome({
   const ascii = config.appearance.ascii;
   const tones = TONES[config.hero.tint];
   const model = runtime?.model;
+  const tipRows =
+    tip === undefined ? [] : wrapRows(fillActions(tip, label), Math.min(columns - 4, TIP_WIDTH));
+  const connected = useStore(app, (s) => s.mcpConnected) ?? [];
+  const lines = notices ?? connected.map((name) => `Connected to MCP server: ${name}.`);
   return (
     <div className="flex flex-col w-full">
       <div className="flex flex-col items-center w-full">
@@ -59,19 +64,20 @@ export function CliWelcome({
           <span className="font-bold text-accent">SyPi</span>
         )}
         <span className="text-subtle">v{version()}</span>
-        {tip !== undefined && (
-          <div
-            className="flex flex-row flex-wrap justify-center gap-1 pt-row-1 pb-row-1 px-col-2 text-center italic text-subtle"
-            style={{ width: `${Math.min(columns - 4, TIP_WIDTH)}ch` }}
-          >
-            <span className="font-bold text-accent">Tip:</span>
-            <span>{fillActions(tip, label)}</span>
+        {tipRows.length > 0 && (
+          <div className="flex flex-col items-center w-full pt-row-1 pb-row-1 italic text-subtle">
+            {tipRows.map((row, index) => (
+              <div key={index} className="flex flex-row justify-center gap-1">
+                {index === 0 && <span className="font-bold text-accent">Tip:</span>}
+                <span>{row}</span>
+              </div>
+            ))}
           </div>
         )}
       </div>
-      {notices !== undefined && (
+      {lines.length > 0 && (
         <div className="flex flex-col w-full pb-row-1">
-          {notices.map((line) => (
+          {lines.map((line) => (
             <span key={line} className="px-col-2 text-subtle break-words">
               {line}
             </span>

@@ -11,6 +11,7 @@ import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
 import { useReceiveFiles } from "../images/receive.ts";
 import { CHEATSHEET_OPEN, opensCheatsheet } from "../cheatsheet/trigger.ts";
+import { useUiMode } from "../../slots/slot.tsx";
 import { MESSAGE_EDIT_CANCEL } from "../prompt-history/ids.ts";
 import {
   diffEdit,
@@ -93,6 +94,7 @@ export function Composer(props: ComposerProps): ReactElement {
   useFocusAction(actions, input);
   const rows = usePromptRows(zen, config, visualRows(draft, width));
 
+  const mode = useUiMode();
   const catalog = buildCatalog(actions.list(), app.actions);
   const trigger = findTrigger(
     draft,
@@ -197,6 +199,9 @@ export function Composer(props: ComposerProps): ReactElement {
     if (doubleEscape(event, draft === "" && !running && !open)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
     if (shortcut !== undefined) return void [consume(), shortcut && actions.run(shortcut)];
+    // The Minimal prompt hints "⇧⇥ effort".
+    if (mode === "minimal" && event.key === "Tab" && matchesChord(event, "shift+tab"))
+      return void [consume(), actions.run("model.effort")];
     const cut = matchesChord(event, "alt+d") ? cutWord(draft, cursor.current) : undefined;
     if (cut !== undefined) return void [consume(), setDraft(cut)];
     if (empty && plain && event.key === "Escape") return void [consume(), setDismissedFor(draft)];

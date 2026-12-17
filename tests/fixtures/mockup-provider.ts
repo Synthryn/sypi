@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lineHash } from "../../packages/runtime/src/tools/edit-formats/hashline.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { setCommandEnvironmentPass } from "../../packages/runtime/src/sessions/command-policy.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
@@ -132,7 +133,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
       throw new Error("fixture request did not use its selected credential");
     if (!String(input instanceof Request ? input.url : input).endsWith("/chat/completions"))
       return Response.json({ data: [] });
-    const body = JSON.parse(String(init?.body)) as {
+    const body = JSON.parse(init?.body as string) as {
       stream?: boolean;
       tools?: { function: { name: string } }[];
       messages?: { role: string; content?: unknown }[];
@@ -186,8 +187,8 @@ const said = (text: string): PackedRecord => ({
   opaqueJson: null,
 });
 
-const single = (prompt: string, answer: string): readonly PackedSubmission[] => [
-  { records: [user(prompt), said(answer)] },
+const single = (prompt: string, reply: string): readonly PackedSubmission[] => [
+  { records: [user(prompt), said(reply)] },
 ];
 
 /** Oldest first, so the newest import is the one the sidebar lists first; the refactor session is run after them. */
@@ -572,9 +573,9 @@ async function runRefactor(
           selectionRevision: snapshot.runtime.selectionRevision,
         }),
       );
-      let settled = false;
-      void done.then(() => (settled = true));
-      while (!settled) {
+      const run = { settled: false };
+      void done.then(() => (run.settled = true));
+      while (!run.settled) {
         const file = (await peer.openWorkspace()).pendingApproval;
         if (file) {
           await peer.decideApproval(file, "allow-once");
@@ -714,11 +715,57 @@ export async function finishMockupRefactor(
       1,
       row.identity.sessionId,
     );
+    await connectMockupMcp(peer);
     // The app opens on a fresh session, as a person's does: it lists first, and the refactor is one pick away.
     await peer.createSession((await peer.openWorkspace()).runtime.profile.id);
   } finally {
     await connection.close();
   }
+}
+
+/** The mockup's one MCP server, configured as a person would and connected, so the app announces it. */
+async function connectMockupMcp(peer: RemoteProfilePeer): Promise<void> {
+  const profileId = (await peer.openWorkspace()).runtime.profile.id;
+  const current = await peer.getMcpSettings(profileId);
+  await peer.setMcpSettings(profileId, "profile", current.revision, {
+    id: "forgejo",
+    name: "forgejo",
+    enabled: true,
+    transport: {
+      kind: "stdio",
+      command: process.execPath,
+      argv: [fileURLToPath(new URL("./mcp-revisions.mjs", import.meta.url)), "2025-11-25"],
+    },
+  });
+  // Its launch asks once, and the answer is a standing grant, so the next launch connects unasked.
+  const connecting = peer.connectMcpServer(profileId, "forgejo");
+  for (let waited = 0; waited < 10_000; waited += 20) {
+    const command = (await peer.getCommandState()).pendingApproval;
+    if (command) {
+      const target = {
+        approvalId: command.approvalId,
+        callId: command.callId,
+        execution: command.execution,
+        binding: command.bindings.decision,
+      };
+      const displayed = await peer.getCommandApprovalOffers(target);
+      const offer = displayed.offers.find(
+        (item) =>
+          item.scope.kind === "all-workspaces" &&
+          item.selector.family === "command" &&
+          item.selector.mode === "exact",
+      );
+      if (!offer) throw new Error("the MCP launch offered no standing grant");
+      await peer.decideCommandApproval(target, "always-all", {
+        displayed,
+        offerId: offer.id,
+        highRiskConfirmed: offer.highRisk,
+      });
+      break;
+    }
+    await new Promise((wake) => setTimeout(wake, 20));
+  }
+  await connecting;
 }
 
 /** How long after the runtime reopens the live events land: the window has attached by then. */

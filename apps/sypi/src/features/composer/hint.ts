@@ -11,6 +11,12 @@ export function useHintText(zen = false): string {
     .replaceAll("{newline}", (newlineKey ?? "Shift+Enter").toLowerCase());
 }
 
+/** The Minimal prompt's hint: the idle one, or the running one while a turn is in progress. */
+export function useCliHint(running: boolean): string {
+  const { cliHintText, cliBusyHintText } = useEnvironment().config.ui;
+  return running ? cliBusyHintText : cliHintText;
+}
+
 /** The empty field's text: the ghost completion, else the placeholder, with the key hint when `withHint`. */
 export function usePlaceholder(ghost: string, withHint: boolean): string {
   const { config } = useEnvironment();

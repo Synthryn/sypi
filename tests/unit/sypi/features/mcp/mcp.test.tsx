@@ -75,6 +75,11 @@ const next = async (m: Mounted, times = 1) => {
 };
 
 describe("MCP settings", () => {
+  it("connects enabled servers on launch and publishes them for the minimal home notice", async () => {
+    const m = await mount();
+    expect(m.app.get().mcpConnected).toEqual(["Docs"]);
+  });
+
   it("opens with the Add button focused, not Close: Enter starts the form and the id field takes the typing", async () => {
     const m = await mount();
     await m.view.user.keyboard("{Enter}");
@@ -117,7 +122,9 @@ describe("MCP settings", () => {
   });
 
   it("a card shows its state and turns on or off; Show details opens its tools and edits, and closes again", async () => {
-    const m = await mount(inMemoryMcp([{ ...DOCS, tools: ["search"] }]));
+    const m = await mount(
+      inMemoryMcp([{ ...DOCS, tools: ["search"] }], () => Promise.resolve({ tools: ["search"] })),
+    );
     const button = (name: RegExp) => m.view.queryByRole("button", { name });
     expect(button(/^Disable$/u)).not.toBeNull();
     for (const hidden of [/^Edit$/u, /^Remove$/u, /Test connection/u])

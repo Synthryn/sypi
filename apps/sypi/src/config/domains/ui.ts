@@ -100,6 +100,21 @@ const zenHintText = textSetting({
     "The hint under the Zen prompt, which has no Send button; {send} and {newline} become the keys bound to those actions. Empty shows none.",
   ui: { tab: "Composer", group: "Hint", label: "Zen hint text" },
 });
+const cliHintText = textSetting({
+  id: "ui.cliHintText",
+  default: "\u21e7\u21e5 effort",
+  empty: true,
+  description: "The hint at the right of the Minimal prompt while it is empty. Empty shows none.",
+  ui: { tab: "Composer", group: "Hint", label: "Minimal hint text" },
+});
+const cliBusyHintText = textSetting({
+  id: "ui.cliBusyHintText",
+  default: "esc to interrupt",
+  empty: true,
+  description:
+    "The hint at the right of the Minimal prompt while a turn is running. Empty shows none.",
+  ui: { tab: "Composer", group: "Hint", label: "Minimal hint while running" },
+});
 const pageHints = boolSetting({
   id: "ui.pageHints",
   default: true,
@@ -203,6 +218,8 @@ export const UI_SETTINGS = [
   hints,
   hintText,
   zenHintText,
+  cliHintText,
+  cliBusyHintText,
   pageHints,
   hintSeparator,
   attachLabel,
@@ -231,6 +248,8 @@ export interface UiConfig {
   readonly hints: boolean;
   readonly hintText: string;
   readonly zenHintText: string;
+  readonly cliHintText: string;
+  readonly cliBusyHintText: string;
   readonly pageHints: boolean;
   readonly hintSeparator: string;
   readonly attachLabel: string;
@@ -262,6 +281,8 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
     hints: get(hints),
     hintText: get(hintText),
     zenHintText: get(zenHintText),
+    cliHintText: get(cliHintText),
+    cliBusyHintText: get(cliBusyHintText),
     pageHints: get(pageHints),
     hintSeparator: get(hintSeparator),
     attachLabel: get(attachLabel),

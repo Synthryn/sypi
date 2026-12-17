@@ -27,7 +27,7 @@ export function mcpFeature(deps: {
 }): Feature {
   return {
     id: "mcp",
-    install({ slots, actions, config, client }) {
+    install({ slots, actions, config, client, app }) {
       const mcp = createMcp(deps.source, () => config.get().mcp);
       const context =
         deps.context === undefined
@@ -87,14 +87,27 @@ export function mcpFeature(deps: {
       let known = mcp.state.get().servers;
       const stop = mcp.state.subscribe(() => {
         const { servers } = mcp.state.get();
+        const connected = servers.filter((s) => s.status === "connected").map((s) => s.name);
+        app.set((state) =>
+          state.mcpConnected?.join("\0") === connected.join("\0")
+            ? state
+            : { ...state, mcpConnected: connected },
+        );
         if (servers === known) return;
         known = servers;
         void prompts?.reload();
       });
+      // Enabled servers connect on launch, which is what the minimal home announces.
+      const connectAll = async (refresh: boolean): Promise<void> => {
+        if (refresh) await mcp.refresh();
+        for (const server of mcp.state.get().servers)
+          if (server.enabled && server.status !== "connected") await mcp.test(server.id);
+      };
+      void connectAll(true);
       // A list the starting runtime could not give is read again from the one now attached.
       const stopAttach =
         deps.onAttach?.(() => {
-          if (mcp.state.get().status === "failed") void mcp.refresh();
+          void connectAll(mcp.state.get().status === "failed");
         }) ?? (() => undefined);
       return () => {
         stopAttach();
