@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Candidate } from "./providers.ts";
+import { HalfRow } from "./zen.tsx";
 
 /** Zen's completion list: plain rows straight above the composer, the chosen one in the accent, the name then its dim detail. */
 export function ZenCompletionList({
@@ -17,9 +18,11 @@ export function ZenCompletionList({
   readonly rows: number;
   readonly onPick: (index: number) => void;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
+  const ascii = config.appearance.ascii;
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col bg-overlay">
+      {!ascii && <HalfRow glyph="\u2584" tone="text-overlay" />}
       {matches.slice(first, first + rows).map((item, offset) => {
         const chosen = first + offset === selected;
         return (
@@ -32,19 +35,26 @@ export function ZenCompletionList({
             excludeFromTabOrder
             onPress={() => onPick(first + offset)}
             className={({ defaultClassName }) =>
-              `${defaultClassName} flex flex-row items-center gap-2 px-1 w-full ${
-                chosen ? `text-accent ${theme.typography.strong}` : "text-ink"
+              `${defaultClassName} flex flex-row items-center px-1 w-full text-ink ${
+                chosen ? "bg-selected" : ""
               }`
             }
           >
-            <span>{chosen ? "\u276f" : " "}</span>
-            <span className="shrink-0">{item.label}</span>
-            <span className="flex-1 min-w-0 text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
-              {item.detail}
+            <span
+              className={`whitespace-pre ${chosen ? `text-accent ${theme.typography.strong}` : ""}`}
+            >
+              {chosen ? " \u276f " : "   "}
+            </span>
+            <span className="shrink-0 whitespace-pre">
+              {[item.label, ...item.aliases].join(" ")}
+            </span>
+            <span className="flex-1 min-w-0 text-right whitespace-pre text-subtle overflow-hidden text-ellipsis">
+              {`${item.detail} `}
             </span>
           </Pressable>
         );
       })}
+      {!ascii && <HalfRow glyph="\u2580" tone="text-overlay" />}
     </div>
   );
 }

@@ -5,8 +5,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
 import { promptMarker } from "./marker.ts";
-import { Rounded } from "../../ui/rounded.tsx";
-import { px } from "../../ui/space.ts";
 import { asciiSafe } from "../tool-cards/card.tsx";
 
 /**
@@ -34,6 +32,21 @@ function fitHint(hint: string, room: number, SEP: string): string {
  * The Zen composer: no buttons, a filled prompt that starts with a `❯` glyph (`composer.marker`) and grows with
  * the text, and the key hint on a quiet line under it.
  */
+/** A row of half blocks in the raised fill's colour, clipped to the width: half a row of the band. */
+export function HalfRow({
+  glyph,
+  tone = "text-raised",
+}: {
+  readonly glyph: string;
+  readonly tone?: string;
+}): ReactElement {
+  return (
+    <div className={`relative h-1 shrink-0 overflow-hidden ${tone}`}>
+      <div className="absolute inset-0 whitespace-pre">{glyph.repeat(400)}</div>
+    </div>
+  );
+}
+
 const label = (text: string): string => ` ${text} `;
 
 export function ZenFrame(props: FrameProps): ReactElement {
@@ -79,21 +92,16 @@ export function ZenFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments" />
       <Slot id="composer.attachments.har" />
       <Slot id="composer.attachments.annotate" />
-      {/* The mockup's band: half a row of fill above and below the prompt, half a row of canvas around
-          it. The grid has no half rows: two rows of band, the prompt on the lower, and a blank row under. */}
-      <div className={`flex flex-col ${ascii ? "" : "pb-row-1"}`}>
-        <Rounded
-          fill="bg-raised"
-          radius=""
-          pad={px(2)}
-          cellPad={px(1)}
-          className={`flex flex-col justify-end ${ascii ? "" : "min-h-[2rem]"}`}
-        >
-          <div className="flex flex-row items-start gap-1">
-            {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
-            <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
-          </div>
-        </Rounded>
+      {/* The mockup's band: half a row of fill above and below the prompt. The grid has no half rows, so
+          half blocks in the fill's colour draw them: a row of lower halves, the prompt row, a row of
+          upper halves. ASCII has no half blocks: the prompt row alone. */}
+      <div className="flex flex-col">
+        {!ascii && <HalfRow glyph="▄" />}
+        <div className="flex flex-row items-start gap-1 bg-raised px-col-2">
+          {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
+          <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
+        </div>
+        {!ascii && <HalfRow glyph="▀" />}
       </div>
       <div className={`flex flex-row items-center pl-col-1 ${theme.typography.chrome}`}>
         <span className="flex-1 min-w-0 truncate whitespace-pre text-subtle">

@@ -32,13 +32,10 @@ const body = (frame: string): string[] => {
   const hint = lines.findIndex((line, at) => at > first && line.includes(HINT));
   expect(first).toBeGreaterThanOrEqual(0);
   expect(hint).toBeGreaterThan(first);
-  const rows = lines
+  return lines
     .slice(first, hint)
     .filter((line) => !edge(line))
     .map(inner);
-  // The band is followed by one blank row (the mockup's gap) before the hint.
-  expect(rows.at(-1)?.trim()).toBe("");
-  return rows.slice(0, -1);
 };
 
 describe.each([
