@@ -259,8 +259,10 @@ export function ZenSettingsView({
                     }}
                   >
                     <span className="text-accent">{chosen ? "\u25b8" : " "}</span>
-                    <span className="flex-1 min-w-0 truncate">{line.label}</span>
-                    <span className="shrink-0 text-subtle">{line.hint}</span>
+                    <span className="shrink-0 max-w-1/2 truncate">{line.label}</span>
+                    <span className="flex-1 min-w-0 truncate text-right text-subtle">
+                      {line.hint}
+                    </span>
                   </div>
                 </div>
               );
