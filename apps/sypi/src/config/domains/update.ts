@@ -30,6 +30,7 @@ const updateLastCheck = intSetting({
   min: 0,
   max: Number.MAX_SAFE_INTEGER,
   scopes: ["global", "live"],
+  internal: true,
   description:
     "When the last version check ran, in milliseconds since 1970. SyPi keeps it to check at most once a day.",
   ui: ui("Last check (kept by SyPi)"),
@@ -47,6 +48,7 @@ const startupLastVersion = textSetting({
   default: "",
   empty: true,
   scopes: ["global", "live"],
+  internal: true,
   description: "The version that last started, kept by SyPi to notice an update.",
   ui: ui("Last started version (kept by SyPi)"),
 });

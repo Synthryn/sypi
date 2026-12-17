@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useRenderContext, VirtualFeed, type DirectHandle, type VirtualFeedHandle } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
@@ -51,11 +51,6 @@ export function ZenSettingsView({
   const shownPanel = panels.all.find((p) => p.id === state.panel);
   const sep = config.ui.hintSeparator;
 
-  const counts = useMemo(() => {
-    const total: Record<string, number> = {};
-    for (const d of page.definitions) total[d.ui.tab] = (total[d.ui.tab] ?? 0) + 1;
-    return total;
-  }, [page.definitions]);
   const hintOf = (d: SettingDefinition): string => {
     const value = shownValue(page.settings.effective(d), state.pending[d.id]);
     const text =
@@ -74,7 +69,7 @@ export function ZenSettingsView({
             key: tab,
             ...(i === 0 ? { head: group.category } : {}),
             label: tab.replace(/^plugin:/u, ""),
-            hint: String(counts[tab] ?? 0),
+            hint: String(page.count(tab)),
             run: () => {
               page.selectTab(tab);
               setInSection(true);
@@ -252,7 +247,7 @@ export function ZenSettingsView({
               return (
                 <div className="flex flex-col" data-testid={`settings-zen-${line.key}`}>
                   {line.head === undefined ? null : (
-                    <span className="px-1 font-bold text-ink">{line.head}</span>
+                    <span className="px-1 font-bold text-subtle">{line.head}</span>
                   )}
                   <div
                     className={`flex flex-row gap-x-1 px-1 ${chosen ? "bg-selected" : ""}`}

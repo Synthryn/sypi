@@ -153,7 +153,9 @@ export function ListItem({
         {body}
       </Capped>
     ) : (
-      <div className={`flex flex-row items-center w-full min-w-0 ${pad} ${py(0)}`}>{body}</div>
+      <div className={`flex flex-row items-center self-stretch w-full min-w-0 ${pad} ${py(0)}`}>
+        {body}
+      </div>
     );
 
   if (!interactive) {

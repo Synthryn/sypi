@@ -52,6 +52,8 @@ export interface SettingDefinition<T = unknown> {
   readonly max?: number;
   /** The row is listed only where this holds; a search still finds it. */
   readonly applies?: Applies;
+  /** SyPi's own bookkeeping, kept in the file but never listed on the Settings page. */
+  readonly internal?: boolean;
   /** Enter opens a toggle-and-reorder list or a per-provider table instead of a text editor. */
   readonly editor?: ListEditor;
   /** Validates an untrusted value; the error names what is wrong without the key. */
@@ -66,6 +68,7 @@ interface Common<T> {
   readonly scopes?: readonly Scope[];
   readonly hot?: boolean;
   readonly chord?: boolean;
+  readonly internal?: boolean;
 }
 
 /** Builds one definition; `checkDefinition` (run over the whole registry by its test) vets the id and default, which startup does not pay for. */
@@ -90,6 +93,7 @@ function define<T>(
     sensitive: false,
     hot: spec.hot ?? true,
     ...(spec.chord === true ? { chord: true } : {}),
+    ...(spec.internal === true ? { internal: true } : {}),
     ...extra,
     parse,
   };

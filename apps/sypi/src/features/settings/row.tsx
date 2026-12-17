@@ -13,6 +13,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
 import { Switch } from "../../ui/fields.tsx";
+import { Icon } from "../../ui/icon.tsx";
 import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
@@ -111,11 +112,11 @@ function ValueChip({
         {text}
       </Capped>
     ) : (
-      <Hairline frame="w-[20ch] shrink-0">
+      <Hairline frame="w-[22ch] shrink-0">
         <Rounded
           fill="bg-canvas text-ink"
           radius="rounded-field"
-          style={{ height: `${FIELD_ROWS.graphics}rem` }}
+          style={{ height: `${FIELD_ROWS.value}rem` }}
           pad={px(1)}
           cellPad={px(1)}
           frame="w-full"
@@ -127,6 +128,46 @@ function ValueChip({
         </Rounded>
       </Hairline>
     );
+  // A choice is a select box: its value and a chevron on the overlay fill, hairline-bordered like a number.
+  if (definition.type === "enum") {
+    const box = (
+      <div className="flex flex-row flex-1 items-center justify-between min-w-0">
+        <span className="truncate min-w-0">{text}</span>
+        <Icon name="chevronDown" className="text-subtle" />
+      </div>
+    );
+    const testId = `settings-value-${definition.id}`;
+    return cells ? (
+      <Capped
+        fill="bg-overlay text-ink"
+        radius="rounded-control"
+        pad={px(1)}
+        capPad={px(1)}
+        frame="w-[18ch] shrink-0"
+        className="flex flex-col min-w-0"
+        data-testid={testId}
+        onClick={press}
+      >
+        {box}
+      </Capped>
+    ) : (
+      <Hairline frame="w-[18ch] shrink-0">
+        <Rounded
+          fill="bg-overlay text-ink"
+          radius="rounded-control"
+          style={{ height: `${FIELD_ROWS.value}rem` }}
+          pad={px(1)}
+          cellPad={px(1)}
+          frame="w-full"
+          className={`flex flex-col justify-center min-w-0 ${theme.typography.chrome}`}
+          data-testid={testId}
+          onClick={press}
+        >
+          {box}
+        </Rounded>
+      </Hairline>
+    );
+  }
   return (
     <Capped
       fill={selected ? "bg-accent text-on-accent" : "bg-overlay text-ink"}

@@ -44,6 +44,8 @@ export interface SettingsPage {
   readonly tabs: readonly string[];
   /** The listed settings under the current query and tab. */
   visible(state?: PageState): SettingDefinition[];
+  /** How many settings a page lists (those that apply here), whatever the query. */
+  count(tab: string): number;
   selectedDefinition(state?: PageState): SettingDefinition | undefined;
   /** The error of the open edit's text, `undefined` when it is valid or nothing is edited. */
   editError(state?: PageState): string | undefined;
@@ -114,14 +116,14 @@ export function createSettingsPage(
     readonly name?: (definition: SettingDefinition, value: unknown) => string | undefined;
   },
 ): SettingsPage {
-  const definitions = registry.definitions;
+  const definitions = registry.definitions.filter((d) => d.internal !== true);
   const tabs = tabsOf(definitions);
   const state = createStore<PageState>({ ...INITIAL, tab: tabs[0] ?? "" });
   settings.observe(() => state.set((s) => ({ ...s, revision: s.revision + 1 })));
 
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
-  const visible = (s = state.get()): SettingDefinition[] =>
-    visibleSettings(definitions, s.query, s.tab, {
+  const listed = (s: PageState, query: string, tab: string): SettingDefinition[] =>
+    visibleSettings(definitions, query, tab, {
       platform: process.platform,
       graphics: s.graphics,
       get: (id) => {
@@ -129,6 +131,7 @@ export function createSettingsPage(
         return definition === undefined ? undefined : current(definition);
       },
     });
+  const visible = (s = state.get()): SettingDefinition[] => listed(s, s.query, s.tab);
   const selectedDefinition = (s = state.get()): SettingDefinition | undefined =>
     s.selected === undefined ? undefined : registry.get(s.selected);
   const firstVisible = (s: PageState): string | undefined => visible(s)[0]?.id;
@@ -183,6 +186,7 @@ export function createSettingsPage(
     settings,
     tabs,
     visible,
+    count: (tab) => listed(state.get(), "", tab).length,
     selectedDefinition,
     editError,
     setGraphics: (graphics) => {
