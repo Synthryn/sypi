@@ -25,7 +25,7 @@ export function CliCompletionList({
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
   const shown = matches.slice(first, first + rows);
-  const wide = Math.min(24, Math.max(0, ...shown.map((item) => bare(item.label).length)) + 1);
+  const wide = Math.min(16, Math.max(0, ...shown.map((item) => bare(item.label).length)) + 1);
   return (
     <div className="flex flex-col">
       {shown.map((item, offset) => {

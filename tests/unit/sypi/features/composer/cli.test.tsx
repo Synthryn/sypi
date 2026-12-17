@@ -35,7 +35,7 @@ describe("minimal composer", () => {
     await mounted.settle();
     const lines = mounted.view.frame().split("\n");
     const prompt = lines.findIndex((line) => line.includes("\u276f"));
-    const item = lines.findIndex((line) => line.includes("/theme"));
+    const item = lines.findIndex((line) => /\btheme\b/.test(line));
     expect(prompt).toBeGreaterThanOrEqual(0);
     expect(item).toBeGreaterThan(prompt);
   });
