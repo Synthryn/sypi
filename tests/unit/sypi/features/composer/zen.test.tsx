@@ -28,7 +28,7 @@ const edge = (line: string): boolean => /^\s*[\u2580\u2584]+\s*$/u.test(line);
 /** The prompt box's rows from its `❯` row to the hint line under it, edges and side blocks removed. */
 const body = (frame: string): string[] => {
   const lines = frame.split("\n");
-  const first = lines.findIndex((line) => inner(line).trimStart().startsWith("\u276f"));
+  const first = lines.findIndex((line) => inner(line).trimStart().startsWith("\u203a"));
   const hint = lines.findIndex((line, at) => at > first && line.includes(HINT));
   expect(first).toBeGreaterThanOrEqual(0);
   expect(hint).toBeGreaterThan(first);
@@ -49,7 +49,7 @@ describe.each([
     const m = await start(columns, rows);
     const rowsBetween = body(m.view.frame());
     expect(rowsBetween).toHaveLength(1);
-    expect(rowsBetween[0]?.trimStart().startsWith("\u276f Message")).toBe(true);
+    expect(rowsBetween[0]?.trimStart().startsWith("\u203a Message")).toBe(true);
     expect(rowsBetween[0]).not.toContain(HINT);
     expect(m.view.frame()).not.toContain("Send ");
     expect(m.view.frame()).toContain("enter send \u00b7 / commands");
@@ -59,7 +59,7 @@ describe.each([
     const m = await start(columns, rows, { maxRows: 4 });
     await m.view.user.keyboard(`one${SHIFT_ENTER}two${SHIFT_ENTER}three`);
     await m.settle();
-    expect(body(m.view.frame()).map((line) => line.trim())).toEqual(["\u276f one", "two", "three"]);
+    expect(body(m.view.frame()).map((line) => line.trim())).toEqual(["\u203a one", "two", "three"]);
     for (let n = 0; n < 8; n += 1) await m.view.user.keyboard(`${SHIFT_ENTER}more`);
     await m.settle();
     expect(body(m.view.frame())).toHaveLength(4);
@@ -70,7 +70,7 @@ describe.each([
     await m.view.user.keyboard("/the");
     await m.settle();
     const lines = m.view.frame().split("\n");
-    const prompt = lines.findLastIndex((line) => inner(line).trimStart().startsWith("\u276f /the"));
+    const prompt = lines.findLastIndex((line) => inner(line).trimStart().startsWith("\u203a /the"));
     expect(prompt).toBeGreaterThan(0);
     expect(lines.slice(0, prompt).join("\n")).toContain("/theme");
   });
@@ -102,5 +102,5 @@ it("keeps Full's card unchanged", async () => {
   await mounted.settle();
   const frame = mounted.view.frame();
   expect(frame).toContain("Send");
-  expect(frame).not.toContain("\u276f");
+  expect(frame).not.toContain("\u203a");
 });
