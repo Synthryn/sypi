@@ -30,6 +30,8 @@ export interface ModelEntry {
   /** ISO date (`YYYY-MM-DD`) the model was released, when a source said. */
   readonly releaseDate?: string;
   readonly deprecated?: true;
+  /** The provider runs on this machine and takes no key (Ollama, LM Studio). */
+  readonly local?: true;
   /** The provider did not list it: it is only the provider's default model. */
   readonly unlisted?: true;
   /** The windows the model offers, smallest (standard) first, with prices and notes. */
@@ -57,7 +59,12 @@ export type ModelListing =
       /** The `key` of the model the session uses; absent when none is selected. */
       readonly current: string | undefined;
       /** Accounts whose models could not be listed, with the runtime's reason. */
-      readonly failures: readonly { readonly provider: string; readonly reason: string }[];
+      readonly failures: readonly {
+        readonly provider: string;
+        readonly reason: string;
+        /** The account whose list failed, for asking again. */
+        readonly credentialId: string;
+      }[];
       /** Accounts that may use fewer models than their provider serves: why, and the model ids left out. */
       readonly narrowed?: readonly {
         readonly provider: string;
@@ -184,7 +191,8 @@ export type KeyResult = ControlResult & {
 export interface ModelsSource {
   /** The id of the model the session uses, without listing any provider; `undefined` when none is selected. */
   current(): Promise<string | undefined>;
-  models(): Promise<ModelListing>;
+  /** The models of every signed-in account, or of the one account `credentialId` when it is given. */
+  models(credentialId?: string): Promise<ModelListing>;
   /**
    * Switch the session to `entry` (with `controls` where the model takes them); the next message
    * uses it. With `asDefault` the choice is also saved to the profile, so new sessions start on it.

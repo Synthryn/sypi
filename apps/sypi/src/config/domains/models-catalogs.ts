@@ -108,7 +108,12 @@ export const modelsCatalogHintDismissed = boolSetting({
 /** The short provider names the picker shows in place of the catalogue's long ones. */
 export const modelsProviderNames = objectSetting<Readonly<Record<string, string>>>({
   id: "models.providerNames",
-  default: { responses: "OpenAI", "generate-content": "Google", messages: "Anthropic" },
+  default: {
+    responses: "OpenAI",
+    "generate-content": "Google",
+    messages: "Anthropic",
+    ollama: "Ollama",
+  },
   description:
     "Provider id to the short name the model picker shows for it (responses: OpenAI). A provider not listed shows its full name.",
   ui: { tab: "Models", group: "Providers", label: "Provider names" },

@@ -122,7 +122,8 @@ export async function listChatProviderModels(
       !(error instanceof ProviderProbeError) ||
       error.kind === "auth" ||
       error.kind === "forbidden" ||
-      error.kind === "cancelled"
+      error.kind === "cancelled" ||
+      error.kind === "timeout"
     )
       throw error;
     return descriptor.declared;

@@ -58,6 +58,9 @@ export const entryOf = (
   ...(model.releaseDate === undefined ? {} : { releaseDate: model.releaseDate }),
   ...(model.deprecated === true ? { deprecated: true as const } : {}),
   ...(model.unlisted === true ? { unlisted: true as const } : {}),
+  ...(catalogue.find((entry) => entry.id === account.provider)?.auth === "keyless"
+    ? { local: true as const }
+    : {}),
   ...(model.contextWindowOptions === undefined
     ? {}
     : { contextWindowOptions: model.contextWindowOptions }),

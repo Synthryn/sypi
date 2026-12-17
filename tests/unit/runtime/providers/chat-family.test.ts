@@ -230,6 +230,9 @@ function answerFor(descriptor: ChatProviderDescriptor): Response {
 }
 const serviceOf = (descriptor: ChatProviderDescriptor) => optionsOf(descriptor).service ?? "openai";
 
+const timedOut: typeof fetch = () =>
+  Promise.reject(new DOMException("The operation timed out", "TimeoutError"));
+
 describe("chat provider registry", () => {
   it("lists every provider of the batch once, each labelled offline-tested", () => {
     expect(CHAT_PROVIDERS.map((provider) => provider.id)).toEqual(EXPECTED_IDS);
@@ -484,6 +487,12 @@ describe("model listings", () => {
     const { fetcher } = recorder(() => new Response("{}", { status: 401 }));
     await expect(listChatProviderModels(descriptor, "k", fetcher)).rejects.toBeInstanceOf(
       ProviderProbeError,
+    );
+  });
+
+  it("says a listing timed out instead of hiding it behind the default model", async () => {
+    await expect(listChatProviderModels(byId("groq"), "k", timedOut)).rejects.toThrow(
+      "Request timed out",
     );
   });
 

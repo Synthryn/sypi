@@ -8,7 +8,7 @@ import type { TierControl } from "../../config/domains/model-tuning.ts";
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { IconId } from "../../theme/tokens.ts";
 import { fill } from "../../text/template.ts";
-import { notes } from "./notes.ts";
+import { failureSource, groupTitle } from "./group-title.ts";
 import { presetItems, presetKeepItems } from "./preset-rows.ts";
 
 /** The glyphs of the active icon pack that stand for what a model can do. */
@@ -277,11 +277,15 @@ export function pickerSources(input: {
       rowPrefix: "model-row",
       title: config.groupModels,
       items: models.map((entry) =>
-        item(entry, config.groupByProvider ? providerName(entry, config) : undefined),
+        item(
+          entry,
+          config.groupByProvider
+            ? groupTitle(entry, listing, config, providerName(entry, config))
+            : undefined,
+        ),
       ),
     },
-    notes("unavailable", config.groupUnavailable, "warning", listing.failures),
-    notes("narrowed", config.groupNarrowed, "info", listing.narrowed ?? []),
+    failureSource(listing.failures, config),
     {
       id: "signin",
       rowPrefix: "provider-row",

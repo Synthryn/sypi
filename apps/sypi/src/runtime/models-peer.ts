@@ -158,9 +158,15 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         return undefined; // the status line simply shows no model until the runtime can be asked
       }
     },
-    async models() {
+    async models(credentialId) {
       try {
-        const listed = await auth({ action: "list" });
+        const everything = await auth({ action: "list" });
+        const listed = {
+          ...everything,
+          accounts: everything.accounts.filter(
+            (account) => credentialId === undefined || account.id === credentialId,
+          ),
+        };
         const catalogue = listed.catalogue ?? [];
         const results = await Promise.allSettled(
           listed.accounts.map(async (account) => ({
@@ -169,14 +175,18 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           })),
         );
         const models: ModelEntry[] = [];
-        const failures: { provider: string; reason: string }[] = [];
+        const failures: { provider: string; reason: string; credentialId: string }[] = [];
         const narrowed: { provider: string; notice: string; models: string[] }[] = [];
         results.forEach((result, at) => {
           const account = listed.accounts[at];
           if (account === undefined) return;
           const provider = providerLabel(catalogue, account.provider, account.billing);
           if (result.status === "rejected")
-            return void failures.push({ provider, reason: reasonOf(result.reason) });
+            return void failures.push({
+              provider,
+              reason: reasonOf(result.reason),
+              credentialId: account.id,
+            });
           const { models: listedModels = [], narrowed: limit } = result.value;
           for (const model of listedModels) models.push(entryOf(account, model, catalogue));
           if (limit !== undefined) narrowed.push({ provider, ...limit });

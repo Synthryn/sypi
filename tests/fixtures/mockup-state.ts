@@ -4,6 +4,7 @@ import {
   modelPresets,
   type ModelPreset,
 } from "../../apps/sypi/src/config/domains/model-presets.ts";
+import { modelsSources } from "../../apps/sypi/src/config/domains/models-catalogs.ts";
 import { modelsRecent } from "../../apps/sypi/src/config/domains/models-extra.ts";
 import { Settings } from "../../apps/sypi/src/config/settings.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
@@ -107,10 +108,29 @@ const accountFetcher: typeof fetch = async (input) => {
         capabilities: { vision: true, tools: true },
       })),
     });
+  // The public catalog knows two more Anthropic models than the plan lists, so the plan is limited.
+  if (url.startsWith("https://models.dev/"))
+    return Response.json({
+      anthropic: {
+        models: Object.fromEntries(
+          [
+            "claude-sonnet-5",
+            "claude-opus-5",
+            "claude-haiku-4",
+            "claude-3-7-sonnet",
+            "claude-fable-5",
+            "claude-opus-4-1",
+          ].map((id) => [
+            id,
+            { name: id, limit: { context: 200_000, output: 64_000 }, tool_call: true },
+          ]),
+        ),
+      },
+    });
   // Mistral accepts the key but lists no models, so only its default shows.
   if (url.startsWith("https://api.mistral.ai/")) return Response.json({ data: [] });
   if (url.startsWith("https://api.x.ai/")) {
-    if (signedIn) return new Response("forbidden", { status: 403 });
+    if (signedIn) throw new DOMException("The operation timed out", "TimeoutError");
     return Response.json({ data: [{ id: "grok-4" }] });
   }
   if (url.startsWith("http://127.0.0.1:11434/"))
@@ -280,6 +300,7 @@ export function createMockupState() {
               "global",
             ),
             settings.set(modelsRecent, recent.join(","), "global"),
+            settings.set(modelsSources, "provider,models.dev", "global"),
             settings.set(modelPresets, presets, "global"),
           ])
             if (!saved.ok) throw new Error(`mockup state: ${saved.message}`);

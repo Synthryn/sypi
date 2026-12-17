@@ -353,7 +353,8 @@ export function PickerView({
         } else if (source.id === "signin") {
           picker.close();
           signIn(item.id);
-        } else if (source.id !== "unavailable") void picker.choose(item.id);
+        } else if (source.id === "unavailable") void picker.retry(item.id);
+        else void picker.choose(item.id);
       }}
     />
   );

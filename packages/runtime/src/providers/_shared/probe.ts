@@ -6,6 +6,7 @@ type ProbeFailureKind =
   | "server"
   | "rejected"
   | "network"
+  | "timeout"
   | "cancelled"
   | "malformed";
 
@@ -16,7 +17,11 @@ export class ProviderProbeError extends Error {
   /** Provider-stated wait before retrying (`retry-after`), when the failure is rate-limit. */
   readonly retryAfterMs: number | undefined;
   constructor(kind: ProbeFailureKind, status?: number, waitMs?: number) {
-    super(`Provider request failed: ${kind}${status === undefined ? "" : ` (${status})`}`);
+    super(
+      kind === "timeout"
+        ? "Request timed out"
+        : `Provider request failed: ${kind}${status === undefined ? "" : ` (${status})`}`,
+    );
     this.kind = kind;
     this.status = status;
     this.retryAfterMs = waitMs;
@@ -71,8 +76,11 @@ export async function probeJson(
       headers: options.headers,
       signal,
     });
-  } catch {
-    throw new ProviderProbeError(options.signal?.aborted ? "cancelled" : "network");
+  } catch (error) {
+    const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+    throw new ProviderProbeError(
+      options.signal?.aborted ? "cancelled" : timedOut ? "timeout" : "network",
+    );
   }
   if (!response.ok) {
     void response.body?.cancel().catch(() => undefined);

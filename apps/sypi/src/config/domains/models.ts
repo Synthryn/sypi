@@ -63,15 +63,21 @@ const MODELS_TEXT = textTable(
     groupRecent: ["Recent", "Recent group", "Group of models chosen lately."],
     groupModels: ["Models", "Models group", "Group title when models are not grouped by provider."],
     groupSignIn: ["Not signed in", "Sign-in group", "Group of providers that need a sign-in."],
-    groupUnavailable: [
-      "Could not list",
-      "Unavailable group",
-      "Group of accounts whose models could not be listed.",
+    groupFailed: [
+      "{provider} \u00b7 could not list",
+      "Could-not-list group",
+      "Group of an account whose models could not be listed; {provider}.",
     ],
-    groupNarrowed: [
-      "Limited by account",
+    retryLabel: ["Retry", "Retry label", "Asks again for the models of an account that failed."],
+    groupLocal: [
+      "{provider} \u00b7 local",
+      "Local provider group",
+      "Group title of a provider that runs on this machine; {provider}.",
+    ],
+    groupLimited: [
+      "{provider} \u00b7 limited by account (your plan lists {listed} of {total})",
       "Account-limited group",
-      "Group of accounts that may use fewer models than their provider serves, with why.",
+      "Group title of a provider whose account lists fewer models than it serves; {provider}, {listed}, {total}.",
     ],
     signInItem: [
       "Sign in to {provider}",

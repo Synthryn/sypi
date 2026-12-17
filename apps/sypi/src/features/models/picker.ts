@@ -20,6 +20,8 @@ import type {
 import { createStore, type Store } from "../../state/create-store.ts";
 import { startingControls } from "../effort/model.ts";
 import { isFavourite, levelOf, takesReasoning, visibleModels } from "./model.ts";
+import { relisted } from "./relist.ts";
+import { roleMarks } from "./role-marks.ts";
 import { tuningActions, type TuningDeps } from "./picker-tuning.ts";
 import { fill } from "../../text/template.ts";
 
@@ -69,6 +71,8 @@ export interface Picker {
    * cannot be read. With a `role` the choice binds that role instead of switching the session.
    */
   open(role?: ModelRole, query?: string): Promise<ActionResult>;
+  /** Asks again for the models of the account `credentialId` whose listing failed, and shows the answer. */
+  retry(credentialId: string): Promise<void>;
   close(): void;
   /** Opens the reasoning levels of the model in use (`/effort`); refuses, with the reason, when it takes none. */
   openLevels(): Promise<ActionResult>;
@@ -216,20 +220,7 @@ export function createPicker(
           ? providers.providers.flatMap((p) => p.accounts.map((a) => [a.credentialId, a.accountId]))
           : [],
       );
-      // Roles bound to a model show on it: the binding keeps the runtime's references, so only
-      // the models of that name are asked for theirs.
-      const marks: Record<string, ModelRole[]> = {};
-      await Promise.all(
-        Object.entries(deps.roles()).flatMap(([name, binding]) =>
-          listing.models
-            .filter((model) => model.name === binding.label)
-            .map(async (model) => {
-              const refs = await deps.source.refs(model);
-              if (refs.ok && refs.credential === binding.credential && refs.model === binding.model)
-                (marks[model.key] ??= []).push(name as ModelRole);
-            }),
-        ),
-      );
+      const marks = await roleMarks(deps.roles(), listing.models, deps.source);
       state.set({
         ...CLOSED,
         role,
@@ -242,6 +233,13 @@ export function createPicker(
         recent: recents(),
       });
       return { ok: true };
+    },
+    async retry(credentialId) {
+      const again = await deps.source.models(credentialId);
+      const { listing, stage } = state.get();
+      if (stage !== "models" || listing === undefined) return;
+      if (!again.ok) return failed(again.reason);
+      patch({ listing: relisted(listing, credentialId, again) });
     },
     close: () => state.set({ ...CLOSED, recent: recents() }),
     async openLevels() {

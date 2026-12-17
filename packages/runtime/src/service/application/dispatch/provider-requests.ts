@@ -1,8 +1,10 @@
 import { agentProvider, isBrowserLogin, isDeviceLogin } from "../../../providers/registry.ts";
 import { AgentUserError } from "../../../providers/antigravity/agent.ts";
+import { ProviderProbeError } from "../../../providers/_shared/probe.ts";
 import { LoginFailure } from "../../../providers/_shared/login-failure.ts";
 import { BinaryApprovalError, BinaryMissingError } from "../../../providers/antigravity/binary.ts";
 import { apiKeyProviders, providerCatalogue } from "../../provider-accounts.ts";
+import { catalogLimit } from "../../catalog-limit.ts";
 import { modelSummary } from "../../provider-model-summary.ts";
 import { parseProviderAuthRequest } from "../../../../../protocol/src/provider-auth-contract.ts";
 import { tierProviderOf } from "../../../../../protocol/src/model-controls.ts";
@@ -143,13 +145,16 @@ export async function handleProviderRequest(
         } else if (request.action === "models") {
           const { provider } = accounts.auth.store.get(request.credentialId).binding;
           const tierProvider = tierProviderOf(provider);
-          models = (await accounts.models(request.credentialId)).map((model) =>
+          const listed = await accounts.models(request.credentialId);
+          models = listed.map((model) =>
             modelSummary(model, ctx.requestTuning?.contextWindows, {
               provider: tierProvider,
               tuning: ctx.requestTuning,
             }),
           );
-          narrowed = narrowingOf(request.credentialId);
+          narrowed =
+            narrowingOf(request.credentialId) ??
+            (await catalogLimit(accounts, request.credentialId, listed));
         } else if (request.action === "use-model") {
           selected = accounts.useModel(request.credentialId, request.model);
           updateAccountBindings();
@@ -172,11 +177,12 @@ export async function handleProviderRequest(
           customFile: accounts.customFile.status(),
         });
       } catch (error) {
-        // The agent's install and sign-in say what went wrong in our own words; the rest stays withheld.
+        // The agent's install and sign-in, and a probe that only names its failure kind, say what went wrong; the rest stays withheld.
         if (
           error instanceof BinaryMissingError ||
           error instanceof AgentUserError ||
-          error instanceof LoginFailure
+          error instanceof LoginFailure ||
+          error instanceof ProviderProbeError
         )
           return rpcError(call, -32602, error.message);
         return rpcError(
