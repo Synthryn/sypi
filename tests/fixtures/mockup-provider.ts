@@ -513,8 +513,8 @@ type CommandApproval = NonNullable<
 
 /**
  * Answers a command approval. `standing` names the scope of a standing grant, as the dialog's
- * "always" choice gives; without it the command is allowed once. Only a standing grant lets the
- * transcript read a command's original back later, so its card shows the command and its output.
+ * "always" choice gives; without it the command is allowed once. A standing grant moves the
+ * authority epoch, which retires the one-off claims that were taken before it: grant first, then run.
  */
 async function answerCommand(
   peer: RemoteProfilePeer,
@@ -626,7 +626,7 @@ async function runRefactor(
         const command = (await peer.getCommandState()).pendingApproval;
         if (command && command.approvalId !== answered) {
           answered = command.approvalId;
-          await answerCommand(peer, command, "workspace");
+          await answerCommand(peer, command);
         }
         if (!file) await new Promise((wake) => setTimeout(wake, 5));
       }
@@ -741,6 +741,9 @@ export async function finishMockupRefactor(
     );
     const row = page?.sessions.find((session) => session.metadata.title === REFACTOR);
     if (!row) throw new Error(`mockup fixture: the ${REFACTOR} session is not seeded`);
+    // Its standing grant moves the authority epoch, which would retire the claims of the turns run
+    // after it: connect first, so the refactor's cards keep their saved output.
+    await connectMockupMcp(peer);
     await runRefactor(
       runtime,
       peer,
@@ -749,7 +752,6 @@ export async function finishMockupRefactor(
       1,
       row.identity.sessionId,
     );
-    await connectMockupMcp(peer);
     // The app opens on a fresh session, as a person's does: it lists first, and the refactor is one pick away.
     await peer.createSession((await peer.openWorkspace()).runtime.profile.id);
   } finally {

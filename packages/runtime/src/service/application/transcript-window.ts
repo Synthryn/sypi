@@ -155,7 +155,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       if (classifyUsageRequest(effect.effectId)) continue;
       let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
       let call: RetainedCall | undefined;
-      // A failed or unknown call keeps an original only when a plugin tool recorded why.
+      // A failed or unknown call keeps an original only when a plugin tool recorded why, or when it is a command.
       if (
         effect.outcome === "completed" ||
         effect.outcome === "failed" ||
@@ -188,7 +188,13 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
           )
             content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
           call = retainedCall(folder.commands, shared);
-          if (effect.outcome !== "completed" && call?.reason === undefined) call = undefined;
+          // A command that exited non-zero is a failed effect, but its exit code and output are its result.
+          if (
+            effect.outcome !== "completed" &&
+            call?.reason === undefined &&
+            call?.tool !== "command"
+          )
+            call = undefined;
           if (call?.output !== undefined) content = call.output;
         }
       }
