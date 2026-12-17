@@ -180,14 +180,14 @@ export function ApprovalDock({
       return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
     }),
   ].join(" \u00b7 ");
-  const inlineChoices = wide
+  const rowNeed = choices.reduce((sum, [choice]) => sum + chordLabel(choice).length + 2, 6);
+  const fits = wide && (!fullCommand || columns >= rowNeed);
+  const inlineChoices = fits
     ? choices
     : choices.filter(([choice]) => choice === "once" || choice === "deny");
-  const menuChoices = wide
+  const menuChoices = fits
     ? []
     : choices.filter(([choice]) => choice !== "once" && choice !== "deny");
-  // On wide viewports (`approvals.inlineColumns` or more) all 4 direct answers sit in DockActions; narrow screens fold
-  // session/always into the secondary menu alongside by-change review and wide pattern grants.
   const more: MoreItem[] = [
     ...menuChoices.map(([choice]) => ({
       id: choice,
