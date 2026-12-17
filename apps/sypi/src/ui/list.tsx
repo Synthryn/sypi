@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
 } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
+import { useUiMode } from "../slots/slot.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
@@ -210,6 +211,8 @@ export function SearchField({
   readonly quiet?: boolean;
   readonly testId?: string;
 }): ReactElement {
+  // Zen draws the field as the mock does: an accent search glyph and the typed text on the page, no box.
+  const zen = useUiMode() === "zen";
   return (
     <Field
       aria-label={label}
@@ -226,18 +229,20 @@ export function SearchField({
       className="flex flex-col w-full"
     >
       <Group
-        {...(quiet
-          ? {
-              className:
-                "flex flex-row items-center gap-1 px-2 h-[3rem] bg-canvas rounded-field ring-1 ring-inset ring-border focus-within:ring-focus",
-            }
-          : {})}
+        {...(zen
+          ? { className: "flex flex-row items-center gap-1 px-1" }
+          : quiet
+            ? {
+                className:
+                  "flex flex-row items-center gap-1 px-2 h-[3rem] bg-canvas rounded-field ring-1 ring-inset ring-border focus-within:ring-focus",
+              }
+            : {})}
       >
-        <Icon name="search" className="text-subtle" />
+        <Icon name="search" className={zen ? "text-accent" : "text-subtle"} />
         <Input
           data-testid={testId}
           className={({ defaultClassName }) =>
-            `${quiet ? "flex-1 min-w-[8ch] px-2 py-0 text-foreground" : (defaultClassName ?? "")} ${fieldInk(value)}`
+            `${zen ? "flex-1 min-w-[8ch] bg-canvas" : quiet ? "flex-1 min-w-[8ch] px-2 py-0 text-foreground" : (defaultClassName ?? "")} ${fieldInk(value)}`
           }
           {...(placeholder === undefined ? {} : { placeholder })}
         />
