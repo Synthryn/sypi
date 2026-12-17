@@ -121,6 +121,7 @@ function Frame({
         waiting={turn.waiting === true}
         lead={lead}
         hideTime={hideTime}
+        collapse
       />
     );
   const heading = t.roleLabels && !continued && (

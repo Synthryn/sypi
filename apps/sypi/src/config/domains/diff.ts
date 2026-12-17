@@ -58,7 +58,7 @@ const diffSplitLabel = textSetting({
 
 const diffCopyLabel = textSetting({
   id: "diff.copyLabel",
-  default: "copy diff",
+  default: "",
   description:
     "Button under an edit's diff that copies the whole patch to the clipboard; empty leaves the button out.",
   empty: true,

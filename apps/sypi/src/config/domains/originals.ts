@@ -147,7 +147,7 @@ const windowBytes = intSetting({
 });
 const showOnCards = boolSetting({
   id: "originals.showOnCards",
-  default: true,
+  default: false,
   description: "Offer a button on a tool card whose output has a stored original.",
   ui: { ...UI, label: "Button on cards" },
 });

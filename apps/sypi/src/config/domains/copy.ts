@@ -12,7 +12,7 @@ const TOOLBAR = { tab: "Interface", group: "Code block toolbar" } as const;
 
 const COPY_TEXT = textTable("copy", UI, {
   hunk: [
-    "copy hunk {n}",
+    "",
     "Copy hunk button",
     "Button under an edit's diff that copies the new text of one hunk, without markers; {n} counts from 1. Empty leaves the buttons out.",
   ],

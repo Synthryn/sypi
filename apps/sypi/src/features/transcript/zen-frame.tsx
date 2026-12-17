@@ -40,50 +40,54 @@ export function ZenFrame({
   const side = right ? "justify-end" : "justify-start";
   const name = user ? t.userLabel : t.assistantLabel;
   const glyph = avatarGlyph(config.chat, theme.icons, role, name === "" ? role : name);
-  const author = m.roleLine === "inherit" && !continued && (glyph !== "" || t.roleLabels);
-  // A right-hand block shrinks to its content, never past the cap; on the left it fills the row up to it.
+  const authored = m.roleLine === "inherit" && !continued;
+  const timed = m.timestamps === "inherit" && !continued;
+  const label = authored && user && t.roleLabels ? name : "";
+  const mark = authored && !user ? glyph : "";
+  // The block always spans the cap, like the mock.
   const cap = BUBBLE_WIDTH[layout.bubbleWidth];
-  const width = right ? cap : `w-full ${cap}`;
+  const width = `w-full ${cap}`;
   const block = user
-    ? `flex flex-col min-w-0 ${width} bg-raised px-col-1 ${PADDING_Y[t.bubblePaddingY] ?? ""}`
+    ? `flex flex-col min-w-0 bg-raised px-col-1 ${PADDING_Y[t.bubblePaddingY] ?? ""}`
     : "flex flex-col min-w-0 w-full px-col-2";
+  const header = timed && (
+    <TurnHeader
+      metas={turn.metas}
+      id={turn.id}
+      role={role}
+      live={turn.live}
+      waiting={turn.waiting === true}
+      lead={false}
+      nameless
+      hideTime={config.chat.timestampWhen === "hover"}
+    />
+  );
   return (
     <div className="flex flex-col">
-      {author && (
-        <div className={`flex flex-row gap-1 ${side}`}>
-          {glyph !== "" && <span className={user ? "text-ink" : "text-accent"}>{glyph}</span>}
-          {t.roleLabels && (
-            <span className={`${theme.typography.chrome} ${theme.typography.strong} text-subtle`}>
-              {name}
-            </span>
-          )}
+      {!user && (mark !== "" || header) && (
+        <div className="flex flex-row gap-1 px-col-2">
+          {mark !== "" && <span className="text-accent">{mark}</span>}
+          {header}
         </div>
       )}
       <div className={`flex flex-row ${side}`}>
-        <div className={block}>
-          {user ? (
-            <div className="flex flex-row gap-1">
-              {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
-              <div className="flex flex-col flex-1 min-w-0">{children}</div>
-            </div>
-          ) : (
-            children
+        <div className={user ? `flex flex-col min-w-0 ${width}` : "flex flex-col min-w-0 w-full"}>
+          {label !== "" && (
+            <span className={`${theme.typography.chrome} text-subtle`}>{label}</span>
           )}
+          <div className={block}>
+            {user ? (
+              <div className="flex flex-row gap-1">
+                {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
+                <div className="flex flex-col flex-1 min-w-0">{children}</div>
+                {header}
+              </div>
+            ) : (
+              children
+            )}
+          </div>
         </div>
       </div>
-      {m.timestamps === "inherit" && !continued && (
-        <div className={`flex flex-row ${side}`}>
-          <TurnHeader
-            metas={turn.metas}
-            id={turn.id}
-            role={role}
-            live={turn.live}
-            waiting={turn.waiting === true}
-            lead={false}
-            hideTime={config.chat.timestampWhen === "hover"}
-          />
-        </div>
-      )}
     </div>
   );
 }

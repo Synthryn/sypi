@@ -88,6 +88,6 @@ describe("original button on a tool card", () => {
 
   it("draws no button on the card by default", async () => {
     const m = await mountCard({ settings: { originals: {} } });
-    expect(m.view.frame()).toContain("Show original");
+    expect(m.view.frame()).not.toContain("Show original");
   });
 });

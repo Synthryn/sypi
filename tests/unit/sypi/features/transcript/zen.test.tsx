@@ -80,13 +80,13 @@ describe("zen transcript", () => {
     expect(m.view.frame()).not.toMatch(/[╭┌│]/u);
   });
 
-  it("draws an assistant reply as plain text without the role mark", async () => {
+  it("draws an assistant reply as plain text under its mark line", async () => {
     const m = await open("zen");
     m.emit(...reply("a", "plain answer"));
     await m.settle();
     const frame = m.view.frame();
     expect(frame).toContain("plain answer");
-    expect(frame).not.toContain("\u25c7");
+    expect(frame).toContain("\u25c7");
     expect((rowsOf(frame)[rowIndex(frame, "plain answer")] ?? "").search(/\S/u)).toBe(4);
   });
 

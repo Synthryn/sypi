@@ -54,18 +54,17 @@ const widest = (frame: readonly string[]) =>
 describe("zen messages follow the message-look settings", () => {
   it("draws the shared out-of-box look: your block at the right, the reply at the gutter", async () => {
     const base = await rows("zen");
-    expect(indent(base, "hello there")).toBeGreaterThan(40);
+    expect(indent(base, "hello there")).toBeGreaterThan(8);
     expect(indent(base, "plain answer")).toBe(4);
-    expect(base.join("\n")).not.toMatch(CLOCK);
-    expect(base.join("\n")).not.toContain("SyPi");
-    expect(base.join("\n")).not.toContain("\u25c7");
+    expect(base.join("\n")).toMatch(CLOCK);
+    expect(base.join("\n")).toContain("\u25c7");
   });
 
   it("follows chat.userAlign, with auto meaning right here", async () => {
     const left = await rows("zen", { chat: { userAlign: "left" } });
     expect(indent(left, "hello there")).toBeLessThan(8);
     const right = await rows("zen", { chat: { userAlign: "right" } });
-    expect(indent(right, "hello there")).toBeGreaterThan(40);
+    expect(indent(right, "hello there")).toBeGreaterThan(8);
   });
 
   it("caps a right-hand block at the bubble width", async () => {
@@ -89,12 +88,12 @@ describe("zen messages follow the message-look settings", () => {
     const line = { zenRoleLine: "inherit" };
     const shown = (await rows("zen", { transcript: line })).join("\n");
     expect(shown).toContain("You");
-    expect(shown).toContain("\u25c7 SyPi");
+    expect(shown).toContain("\u25c7");
     const marksOnly = (await rows("zen", { transcript: { ...line, roleLabels: false } })).join(
       "\n",
     );
     expect(marksOnly).toContain("\u25c7");
-    expect(marksOnly).not.toContain("SyPi");
+    expect(marksOnly).not.toMatch(/^\s*You\s*$/mu);
     const none = (
       await rows("zen", {
         transcript: { ...line, roleLabels: false },
@@ -105,11 +104,10 @@ describe("zen messages follow the message-look settings", () => {
     expect(none).not.toContain("You");
   });
 
-  it("adds a time line under each message that obeys the turn and timestamp settings", async () => {
+  it("draws each message's time as the turn and timestamp settings say", async () => {
     const on = { zenTimestamps: "inherit" };
     const shown = await rows("zen", { transcript: on });
     expect(shown.filter((r) => CLOCK.test(r)).length).toBe(2);
-    expect(shown.findIndex((r) => CLOCK.test(r))).toBeGreaterThan(at(shown, "hello there"));
     const off = await rows("zen", { transcript: on, turns: { timestamps: "off" } });
     expect(off.join("\n")).not.toMatch(CLOCK);
     const hover = await rows("zen", { transcript: on, chat: { timestampWhen: "hover" } });

@@ -79,6 +79,8 @@ export function TurnHeader({
   waiting = false,
   lead = true,
   hideTime = false,
+  collapse = false,
+  nameless = false,
 }: {
   readonly metas: Store<TurnMetas>;
   readonly id: string;
@@ -90,6 +92,10 @@ export function TurnHeader({
   readonly lead?: boolean;
   /** The time is left out (`chat.timestampWhen` hover, pointer away). */
   readonly hideTime?: boolean;
+  /** Runs of spaces in the separators draw as one (the full interface sets text in proportional type). */
+  readonly collapse?: boolean;
+  /** A user's own name is left out: it is drawn elsewhere. */
+  readonly nameless?: boolean;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const narrow = useNarrow();
@@ -102,13 +108,15 @@ export function TurnHeader({
   if (meta === undefined) return null;
   const { facts, time } = headerParts(meta, role, config, Date.now(), ticking, narrow, hideTime);
   // Beside a role name (`lead`) the user's own name is already drawn.
-  const line = [lead && role === "user" ? "" : facts.join(config.turns.separator), time]
+  const squash = (text: string): string => (collapse ? text.replace(/\s+/gu, " ") : text);
+  const separator = squash(config.turns.separator);
+  const line = [(lead || nameless) && role === "user" ? "" : facts.join(separator), time]
     .filter((part) => part !== undefined && part !== "")
-    .join(config.turns.timeGap);
+    .join(squash(config.turns.timeGap));
   if (line === "") return null;
   return (
     <span className={lead ? `${theme.typography.chrome} text-subtle` : theme.typography.footnote}>
-      {lead ? config.turns.separator.replace(/^\s+/u, "") : ""}
+      {lead ? separator.replace(/^\s+/u, "") : ""}
       {line}
     </span>
   );
