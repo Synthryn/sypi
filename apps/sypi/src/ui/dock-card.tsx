@@ -175,7 +175,7 @@ export function DockActions({
   const roomy = useRoomy();
   return (
     <div
-      className={`flex flex-row flex-wrap items-center ${start ? "justify-start" : "justify-end"} shrink-0 gap-2 ${touch || roomy ? "pt-row-1" : ""}`}
+      className={`flex flex-row flex-wrap items-center ${start ? "justify-start" : "justify-end"} shrink-0 ${start ? "gap-2" : "gap-col-1"} ${touch || roomy ? "pt-row-1" : ""}`}
     >
       {children}
     </div>

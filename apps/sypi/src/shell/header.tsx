@@ -68,6 +68,8 @@ export function Header({
   const { columns, rows } = useRenderContext().viewport;
   const metrics = useMetrics();
   const cells = useCellCorners();
+  // A touch-width window spends no gap cells between the buttons, so Commands and its key keep the right edge (each button pads itself).
+  const headGap = metrics.touch ? gap(0) : gap(1);
   const narrow = columns < config.responsive.narrowColumns;
   const show = regionsFor(config.layout, columns, rows, false, prefs);
   const leftDrawn = useDrawn("sidebar.left");
@@ -118,7 +120,7 @@ export function Header({
   return (
     <div
       data-testid="app-header"
-      className={`flex flex-row items-center shrink-0 ${gap(1)} ${HEADER_PAD[metrics.page]}`}
+      className={`flex flex-row items-center shrink-0 ${headGap} ${HEADER_PAD[metrics.page]}`}
       style={{ minHeight: `${metrics.headerRows}rem` }}
     >
       {showSessionsButton && (
@@ -168,7 +170,7 @@ export function Header({
 
       <div className="flex-1 min-w-0" />
       <div
-        className={`flex flex-row shrink-0 max-w-[60%] items-center justify-end overflow-hidden ${gap(1)}`}
+        className={`flex flex-row shrink-0 max-w-[60%] items-center justify-end overflow-hidden ${headGap}`}
       >
         {headerItemsDrawn && !folded && (
           <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
