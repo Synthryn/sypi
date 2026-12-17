@@ -34,7 +34,7 @@ afterEach(async () => {
 export const CTRL_S = "{Control>}s{/Control}";
 /** The editor tests move the profile and model segments, so the file starts with a bar that has both. */
 export const SEED =
-  '[statusline]\nleft = "runtime,profile,workspace,model"\nright = "mode,plan,subscription,context,agents,jobs,notifications,run,theme,host,privacy,git,clock,cost,versions"\n';
+  '[statusline]\nleft = "runtime,profile,workspace,model"\nright = "mode,plan,subscription,context,agents,jobs,notifications,run,theme,host,privacy,git,clock,cost,versions"\nseparator = " · "\n';
 export const ALT = (key: string): string => `{Alt>}${key}{/Alt}`;
 export const ALT_SHIFT = (key: string): string => `{Alt>}{Shift>}${key}{/Shift}{/Alt}`;
 

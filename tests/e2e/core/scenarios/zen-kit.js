@@ -1,7 +1,15 @@
 // Shared by zen*.mjs: launch in the Zen interface, and the screen facts its contracts read.
 import { expect } from "../lib/expect.mjs";
 
-export const ZEN = ["--set", "ui.mode=zen"];
+export const ZEN = [
+  "--set",
+  "ui.mode=zen",
+  // The row these scenarios read: model then folder (the shared Left and Right segments).
+  "--set",
+  "statusline.left=model,workspace",
+  "--set",
+  "statusline.right=",
+];
 export const REPLY = "Fake model reply.";
 /** What only the Full interface draws: the header buttons and the status-line segments' buttons. */
 export const FULL_CHROME = /^(button-|statusline-)/u;

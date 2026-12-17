@@ -67,16 +67,16 @@ whole bar at once: the preset's left, centre and right segments, separator and c
 settings; `custom` uses yours. `statusline.pluginStatus` off hides every segment packages publish,
 and `statusline.transparent` draws the bar with no background of its own. `statusline.separator` (`  ·  `) is drawn between the segments of a group.
 
-The zen interface (`ui.mode = "zen"`) draws one plain text row from the same settings.
-`statusline.zenSegments` (default `model,workspace,git,changes,context`) lists its segments;
-set it empty to follow `left`, `center` and `right` (the `narrow*` lists below `narrowBelow`) and
-the preset. `statusline.unlisted` places package segments there too, and a segment a package
-registered for Full only does not appear. `statusline.zenSeparator` (default `·`) sits
-between segments; empty follows `separatorStyle`. `segmentIcons`, `segmentTones` (explicit pairs
-only), `foreground` and `modelFormat` apply; `workspaceMax` applies when the row follows the Full
-lists. Chips, fills, background, density, side width and position do not apply. A narrow window
-drops segments from the right end of the row (so, when following Full, right first, then centre,
-then left); `priority` is not used.
+The zen and minimal interfaces draw one row from the same settings, so one setting changes all
+three: the preset, `left`, `center`, `right` (the `narrow*` lists below `narrowBelow`),
+`unlisted`, `pluginStatus`, `priority`, `separator` and `separatorStyle`, `segmentIcons`,
+`segmentTones`, `tones`, `chips`, `transparent`, `foreground`, `gap` and `workspaceMax`. A segment a
+package registered for Full only does not appear there. Fills, background, density, side width
+and position are Full's.
+
+`statusline.gap` is `blank` or `rule`: a solid thin line across the space between the left and
+right groups. The `omp` preset reproduces Oh My Pi's bar (profile, model, folder, git, context
+and cost joined by thin chevrons, with the rule across the gap).
 
 When the terminal is too narrow, the segment last in `statusline.priority` is dropped first
 (default order, most to least important: `runtime, mode, plan, subscription, run, host, agents, jobs,

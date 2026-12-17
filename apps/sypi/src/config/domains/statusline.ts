@@ -38,8 +38,16 @@ const statuslinePreset = choiceSetting({
   id: "statusline.preset",
   default: "custom",
   options: ["custom", ...PRESETS.map((preset) => preset.id)],
-  description: `A whole bar in one choice: ${PRESETS.map((preset) => preset.id).join(", ")} replace the left, centre and right segments, the separator and chips with that preset's; custom uses your own settings below.`,
+  description: `A whole bar in one choice: ${PRESETS.map((preset) => (preset.blurb === undefined ? preset.id : `${preset.id} (${preset.blurb})`)).join(", ")} replace the left, centre and right segments, the separator and chips with that preset's; custom uses your own settings below.`,
   ui: { tab: "Appearance", group: "Status line", label: "Preset" },
+});
+const statuslineGap = choiceSetting({
+  id: "statusline.gap",
+  default: "blank",
+  options: ["blank", "rule"] as const,
+  description:
+    "What fills the space between the left and the right segments: blank, or a thin line across it as Oh My Pi draws its bar. The omp preset always draws the line.",
+  ui: { tab: "Appearance", group: "Status line", label: "Gap between groups" },
 });
 const statuslinePluginStatus = boolSetting({
   id: "statusline.pluginStatus",
@@ -63,13 +71,13 @@ const statuslineLeft = ids(
 );
 const statuslineRight = ids(
   "right",
-  "mode,plan,subscription,context,agents,jobs,notifications,run,theme,host,privacy,git,model,clock,cost,profile,version,versions",
+  "mode,plan,subscription,context,agents,jobs,notifications,run,theme,host",
   "Segments in the right group, in order. A segment left out of both groups is hidden.",
   "Right segments",
 );
 const statuslinePriority = ids(
   "priority",
-  "runtime,privacy,mode,plan,subscription,run,host,agents,jobs,notifications,git,context,model,clock,cost,profile,workspace,theme,version,versions,load,battery",
+  "runtime,privacy,mode,plan,subscription,run,host,agents,jobs,notifications,git,context,model,clock,cost,profile,workspace,theme,versions,load,battery",
   "Segments from most to least important; on a narrow terminal the last ones drop first. The private and offline notice ranks high so it stays on a phone, and the host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine.",
   "Truncation priority",
 );
@@ -83,21 +91,9 @@ const statuslineUnlisted = choiceSetting({
 });
 const statuslineSeparator = text(
   "separator",
-  " \u00b7 ",
+  "  \u00b7  ",
   "Drawn between segments of a group when Separator style is custom.",
   "Separator",
-);
-const statuslineZenSegments = ids(
-  "zenSegments",
-  "model,workspace,git,changes,context,notify",
-  "Segments of the one-row status line in the zen interface, in order; the row drops from the right end when the window is narrow. Empty follows the Left, Centre and Right segments (left first) and the Narrow lists.",
-  "Zen segments",
-);
-const statuslineZenSeparator = text(
-  "zenSeparator",
-  " \u00b7 ",
-  "Drawn between segments of the zen interface's status row. Empty follows Separator style (and Separator when that is custom).",
-  "Zen separator",
 );
 const statuslineChips = boolSetting({
   id: "statusline.chips",
@@ -173,8 +169,7 @@ export const STATUSLINE_SETTINGS = [
   statuslinePriority,
   statuslineUnlisted,
   statuslineSeparator,
-  statuslineZenSegments,
-  statuslineZenSeparator,
+  statuslineGap,
   statuslineChips,
   statuslineTones,
   statuslineEllipsis,
@@ -197,8 +192,8 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   readonly pluginStatus: boolean;
   readonly transparent: boolean;
   readonly separator: string;
-  readonly zenSegments: readonly string[];
-  readonly zenSeparator: string;
+  /** `rule` draws a line across the gap between the left and right groups. */
+  readonly gap: "blank" | "rule";
   readonly chips: boolean;
   readonly tones: boolean;
   readonly ellipsis: string;
@@ -223,9 +218,10 @@ const list = (value: string): readonly string[] =>
 export function statuslineConfig(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): StatuslineConfig {
-  const preset = PRESETS.find((entry) => entry.id === get(statuslinePreset))?.values;
+  const preset = PRESETS.find((entry) => entry.id === get(statuslinePreset));
+  const style = statuslineStyleConfig(get);
   return {
-    ...statuslineStyleConfig(get),
+    ...style,
     pluginStatus: get(statuslinePluginStatus),
     transparent: get(statuslineTransparent),
     left: list(get(statuslineLeft)),
@@ -233,8 +229,6 @@ export function statuslineConfig(
     priority: list(get(statuslinePriority)),
     unlisted: get(statuslineUnlisted),
     separator: get(statuslineSeparator),
-    zenSegments: list(get(statuslineZenSegments)),
-    zenSeparator: get(statuslineZenSeparator),
     chips: get(statuslineChips),
     tones: get(statuslineTones),
     ellipsis: get(statuslineEllipsis),
@@ -251,11 +245,16 @@ export function statuslineConfig(
     ...(preset === undefined
       ? {}
       : {
-          left: list(preset.left),
-          center: list(preset.center),
-          right: list(preset.right),
-          separator: preset.separator,
-          chips: preset.chips,
+          left: list(preset.values.left),
+          center: list(preset.values.center),
+          right: list(preset.values.right),
+          separator: preset.values.separator,
+          chips: preset.values.chips,
+          density: preset.values.density,
+          separatorStyle: preset.style ?? "custom",
+          segmentIcons: { ...preset.icons, ...style.segmentIcons },
+          segmentTones: { ...preset.tones, ...style.segmentTones },
         }),
+    gap: preset?.rule === true || get(statuslineGap) === "rule" ? "rule" : "blank",
   };
 }

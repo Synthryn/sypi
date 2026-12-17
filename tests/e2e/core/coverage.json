@@ -2070,7 +2070,7 @@
       "id": "zen.statusline",
       "area": "zen",
       "kind": "core",
-      "title": "Zen status row follows statusline.zenSegments and zenSeparator, narrow windows drop from the right",
+      "title": "Zen status row follows the shared statusline lists and separator, narrow windows drop by priority",
       "source": "apps/sypi/src/features/statusline",
       "scenarios": ["zen.segments"]
     },

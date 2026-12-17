@@ -71,12 +71,12 @@ describe("status line", () => {
     expect(row()).toContain("\u00b7");
   });
 
-  it("ends the right group with the profile by default, and drops it when the setting leaves it out", async () => {
+  it("keeps the profile out of the bar by default, and adds it when the setting lists it", async () => {
     const { view, config, settle } = await mount();
-    expect(view.frame()).toContain("Default");
-    config.set(configWith({ statusline: { right: "model,clock" } }));
-    await settle();
     expect(view.frame()).not.toContain("Default");
+    config.set(configWith({ statusline: { right: "model,profile" } }));
+    await settle();
+    expect(view.frame()).toContain("Default");
   });
 
   it("a segment left out of the settings is hidden, and applying settings redraws live", async () => {

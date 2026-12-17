@@ -1,0 +1,140 @@
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { homedir } from "node:os";
+import { useSlots } from "../../slots/slot.tsx";
+import type { AppStore } from "../../state/app-state.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import type { UiMode } from "../../slots/registry.ts";
+import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
+import { separatorOf } from "./placement.ts";
+import { probes } from "./probes.ts";
+import { latestRun, shortenPath, type SegmentData, type SegmentRender } from "./segments.ts";
+
+/** One segment as a one-row bar draws it: its text and the tone or `#rrggbb` it asks for. */
+export type Part = Pick<Placed, "id" | "text" | "tone" | "color">;
+
+/** The segments that fit a row, by region, and what joins them: what every one-row statusline draws. */
+export interface StatusParts {
+  readonly left: readonly Part[];
+  readonly center: readonly Part[];
+  readonly right: readonly Part[];
+  readonly separator: string;
+  /** `rule`: a line is drawn across the gap between the left group and the rest. */
+  readonly gap: "blank" | "rule";
+}
+
+/** `/Users/me/work` as `~/work`. */
+const homeShort = (path: string, home = homedir()): string =>
+  path === home ? "~" : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+
+/**
+ * The statusline settings resolved into the segments a one-row bar shows: the left, centre and
+ * right lists (the narrow lists below `narrowBelow`), packages' own segments placed by `unlisted`,
+ * icons and tones applied, and the lowest-priority segment dropped until the three groups fit
+ * `room` cells. The zen band and the minimal CLI row both draw this, so a setting changes both.
+ * `mode` is the interface asking, which segments may render differently for.
+ */
+export function useStatusParts(
+  app: AppStore,
+  client: ClientStore,
+  room: number,
+  mode: UiMode,
+): StatusParts {
+  const { theme, config } = useEnvironment();
+  const slots = useSlots();
+  // Segments such as the change totals are republished as they change.
+  useSyncExternalStore(
+    (listener) => slots.subscribe(listener),
+    () => slots.generation("statusline"),
+  );
+  const appState = useStore(app, (state) => state);
+  const run = useStore(client, latestRun);
+  const readings = useStore(probes.readings, (all) => all);
+  const owner = useRef(Symbol(`statusline.${mode}`)).current;
+  useEffect(() => {
+    probes.show(owner, ["git"]);
+    return () => probes.show(owner, []);
+  }, [owner]);
+  const data: SegmentData = {
+    app: appState,
+    run,
+    host: [],
+    theme,
+    config,
+    now: Date.now(),
+    readings,
+  };
+  const sc = config.statusline;
+  const narrow =
+    room < sc.narrowBelow &&
+    sc.narrowLeft.length + sc.narrowCenter.length + sc.narrowRight.length > 0;
+  const lists = narrow
+    ? [sc.narrowLeft, sc.narrowCenter, sc.narrowRight]
+    : [sc.left, sc.center, sc.right];
+  // Segments only a package adds: placed by `unlisted`, as Full does; a Full-only one resolves to nothing here.
+  const named = lists.flat();
+  const extra = sc.pluginStatus
+    ? slots
+        .contributedUnder("statusline.segment.")
+        .map((slot) => slot.slice("statusline.segment.".length))
+        .filter((id) => !named.includes(id))
+    : [];
+  const [left = [], center = [], right = []] = lists;
+  const placed =
+    sc.unlisted === "left"
+      ? [[...extra, ...left], center, right]
+      : sc.unlisted === "right"
+        ? [left, center, [...right, ...extra]]
+        : [left, center, right];
+  // A chip is its text between a cell of padding each side, with a cell between chips.
+  const separator = sc.chips
+    ? "   "
+    : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
+  const build = (ids: readonly string[]): Part[] =>
+    ids.flatMap((id) => {
+      const icon = sc.segmentIcons[id];
+      const own = sc.segmentTones[id];
+      const text = (value: string): Part => ({
+        id,
+        text: `${icon === undefined ? "" : `${icon} `}${value}`,
+        ...(own === undefined
+          ? {}
+          : own.startsWith("#")
+            ? { color: own }
+            : { tone: own as SegmentTone }),
+      });
+      if (id === "workspace") {
+        if (appState.runtime === undefined) return [];
+        return [
+          text(shortenPath(homeShort(appState.runtime.workspace), sc.workspaceMax, sc.ellipsis)),
+        ];
+      }
+      return slots
+        .resolve(`statusline.segment.${id}`, mode)
+        .map((item) => (item.render as SegmentRender)(data))
+        .flatMap((part) => {
+          const value = typeof part === "object" && part !== null ? part.text : part;
+          if (typeof value !== "string" || value === "") return [];
+          // A tone the segment itself reports (a dirty branch, notifications on) unless the config picked one.
+          const made = text(value);
+          return [
+            own === undefined &&
+            sc.tones &&
+            typeof part === "object" &&
+            part !== null &&
+            part.tone !== undefined
+              ? { ...made, tone: part.tone }
+              : made,
+          ];
+        });
+    });
+  const [fl = [], fc = [], fr = []] = fitSegments(
+    placed.map(build),
+    sc.priority,
+    separator,
+    Math.max(1, room - (sc.chips ? 4 : 0)),
+    true,
+  );
+  return { left: fl, center: fc, right: fr, separator, gap: sc.gap };
+}

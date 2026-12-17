@@ -3,6 +3,7 @@ import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "reac
 import { hostname } from "node:os";
 import { useRenderContext } from "sytui";
 import { hostSegments, isRemote, useTerminalEnvironment } from "../environment/host.ts";
+import { Gap } from "./gap.tsx";
 import { useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -194,10 +195,12 @@ export function StatusLine({
     ? [sc.narrowLeft, sc.narrowCenter, sc.narrowRight]
     : [sc.left, sc.center, sc.right];
   const [left = [], center = [], right = []] = lists;
-  const extra = slots
-    .contributedUnder("statusline.segment.")
-    .map((slot) => slot.slice("statusline.segment.".length))
-    .filter((id) => !lists.some((ids) => ids.includes(id)) && !sc.zenSegments.includes(id));
+  const extra = sc.pluginStatus
+    ? slots
+        .contributedUnder("statusline.segment.")
+        .map((slot) => slot.slice("statusline.segment.".length))
+        .filter((id) => !lists.some((ids) => ids.includes(id)))
+    : [];
   const pressPad = touch ? TOUCH_PRESS_PAD : PRESS_PAD;
   const room = columns - 2 * pad - (chips ? 4 : 0);
 
@@ -357,11 +360,11 @@ export function StatusLine({
       ) : (
         <>
           {draw(fitLeft)}
-          <div className="flex-1" />
+          <Gap gap={sc.gap} />
           {fitCenter.length > 0 && (
             <>
               {draw(fitCenter)}
-              <div className="flex-1" />
+              <Gap gap={sc.gap} />
             </>
           )}
           {draw(fitRight)}

@@ -58,12 +58,18 @@ export default [
     id: "zen.segments",
     area: "zen",
     title:
-      "statusline.zenSegments and zenSeparator order the row, and a narrow window drops from the right",
-    fixture: {
-      settings: '[statusline]\nzenSegments = "workspace,model"\nzenSeparator = " | "\n',
-    },
+      "statusline.left and separator order the zen row, and a narrow window drops the lowest priority segment",
     async run(t) {
-      const app = await ready(t);
+      const app = await ready(t, {
+        args: [
+          "--set",
+          "statusline.left=workspace,model",
+          "--set",
+          "statusline.priority=workspace,model",
+          "--set",
+          "statusline.separator= | ",
+        ],
+      });
       const [cols, rows] = [app.size.cols, app.size.rows];
       await t.step("listed order and separator", async () => {
         await footerShows(app, /\/ws \| fake-model$/u);
