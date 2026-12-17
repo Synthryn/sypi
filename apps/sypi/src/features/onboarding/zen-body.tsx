@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Flow } from "./flow.ts";
 import type { OnboardingPage } from "./page.ts";
+import { ZenIntro } from "./zen-intro.tsx";
 import { ZenPara } from "./zen-parts.tsx";
 import { ZenBundles, ZenDone, ZenGrants, ZenImport } from "./zen-rest.tsx";
 import { ZenProvider, ZenTheme } from "./zen-steps.tsx";
@@ -28,6 +29,7 @@ export function ZenBody({
   readonly modelChosen: string | undefined;
 }): ReactElement {
   const text = useEnvironment().config.onboarding.text;
+  if (id === "welcome") return <ZenIntro />;
   return (
     <>
       <ZenPara bold center={!LEFT.includes(id)}>

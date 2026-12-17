@@ -259,10 +259,10 @@ export function OnboardingView({
                   style={zen ? { paddingTop: "1rem" } : undefined}
                 >
                   <div
-                    className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${zen && id !== "welcome" ? "" : space}`}
+                    className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${zen ? "" : space}`}
                     style={{ maxWidth: `${contentColumns}ch` }}
                   >
-                    {zen && id !== "welcome" ? (
+                    {zen ? (
                       <ZenKeys.Provider value={zenKey}>
                         <ZenBody
                           page={page}
