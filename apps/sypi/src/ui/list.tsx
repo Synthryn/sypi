@@ -313,7 +313,7 @@ export function Segmented({
   readonly label: string;
   /** On a card (surface tone): the control sinks to the canvas colour like a field, so it reads as one control. */
   readonly sunk?: boolean;
-  /** A toolbar tab strip: a text row plus a hairline of padding, not a full button's height. */
+  /** A toolbar tab strip: a text row whose fill hugs the label (a cell inset on pixels, a cap on cells), not a full button's height. */
   readonly compact?: boolean;
   /** `<area>-<thing>`: the segments are `<testId>-<segment id>`; defaults to `segment-<label>`. */
   readonly testId?: string;
@@ -321,11 +321,13 @@ export function Segmented({
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
   const rows = lines(segments, columns - 2 * metrics.page, compact ? 0 : metrics.minColumns);
-  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${px(compact ? 1 : 2)} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
-  // A one-row segment takes round caps on cells; a three-row one keeps its square fill (a cap is one cell tall).
-  const capped = useCappedRow(segmentClass, px(compact ? 1 : 2));
-  const one = metrics.buttonRows === 1;
   const cells = useCellCorners();
+  // A compact label sits flush, on cells the cap is its inset; a pixel fill takes a cell each side like the mock's.
+  const inset = px(compact ? (cells ? 0 : 1) : 2);
+  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${inset} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
+  // A one-row segment takes round caps on cells; a three-row one keeps its square fill (a cap is one cell tall).
+  const capped = useCappedRow(segmentClass, inset);
+  const one = metrics.buttonRows === 1;
   const track = sunk ? "bg-canvas" : "bg-surface";
   return (
     <div className={`flex flex-col ${gapY(0)}`}>
@@ -340,7 +342,7 @@ export function Segmented({
               const next = [...keys][0];
               if (next !== undefined) onChange(next);
             }}
-            className={`flex flex-row shrink-0 self-start ${one && cells ? "" : `${track} rounded-control`}`}
+            className={`flex flex-row shrink-0 self-start ${one && cells ? "" : `${track} rounded-control ${compact ? gap(1) : ""}`}`}
           >
             {line.map((segment) => (
               <ToggleButton

@@ -16,8 +16,10 @@ import {
   fieldEdit,
   gap,
   px,
+  useBarRule,
   useMetrics,
 } from "../../ui/index.ts";
+import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
@@ -200,28 +202,40 @@ export function LibraryView({
   const isUnavailable = !state.filtering && state.status === "unavailable";
   const fresh = !isLoading && !isUnavailable && state.query.trim() === "" && total === 0;
   const pad = px(metrics.page);
+  const { frame, rule } = useBarRule();
+  // A pixel rule overlays the header's last row: the page header is then its own padded row, otherwise the rule row is the border.
+  const headPad = useGraphicsProven()
+    ? "pt-row-1 pb-row-1 mb-row-1"
+    : frame === ""
+      ? "pb-row-2"
+      : "pb-row-1";
   // The column is the mock's own width: its content fills it, padded only where the window is no wider.
   const inner = columns > ui.width && !(previewShown && !stacked) ? "" : pad;
 
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className={`flex flex-row items-center gap-2 pb-row-2 pl-col-2`}>
-        <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
-          {ui.title}
-        </span>
-        {saved !== undefined && (
-          <span className={`${theme.typography.headline} text-ink`}>{library.savedHeading()}</span>
-        )}
-        {renaming && <span className="text-accent">{ui.renaming}</span>}
-        <div className="flex-1" />
-        <Button
-          testId="library-close"
-          size="compact"
-          tabStop={false}
-          label={ui.close}
-          trailing={<Kbd keys="esc" literal flat className="-ml-col-1" />}
-          onPress={() => library.close()}
-        />
+      <div className={`flex flex-col shrink-0 ${frame} ${headPad}`}>
+        <div className="flex flex-row items-center gap-2 pl-col-2">
+          <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
+            {ui.title}
+          </span>
+          {saved !== undefined && (
+            <span className={`${theme.typography.headline} text-ink`}>
+              {library.savedHeading()}
+            </span>
+          )}
+          {renaming && <span className="text-accent">{ui.renaming}</span>}
+          <div className="flex-1" />
+          <Button
+            testId="library-close"
+            size="compact"
+            tabStop={false}
+            label={ui.close}
+            trailing={<Kbd keys="esc" literal flat className="-ml-col-1" />}
+            onPress={() => library.close()}
+          />
+        </div>
+        {rule}
       </div>
       <div
         className="flex flex-col flex-1 min-h-0 self-center"

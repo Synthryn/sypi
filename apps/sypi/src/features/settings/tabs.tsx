@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
 import type { DirectHandle } from "sytui";
+import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -36,12 +37,13 @@ export function TopBar({
   const { config, theme } = useEnvironment();
   const cells = useCellCorners();
   const { frame, rule } = useBarRule();
+  const headPad = useGraphicsProven() ? "pt-row-1 pb-row-1" : "";
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
   const canReset = useStore(page.state, () => page.canReset());
   const refocus = useContext(Refocus);
   return (
-    <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame}`}>
+    <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame} ${headPad}`}>
       <div className={`flex flex-row items-center ${gapOf(1)} pl-col-2`}>
         {narrow && browsingSections && (
           <Button
