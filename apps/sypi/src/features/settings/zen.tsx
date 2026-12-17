@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { useRenderContext, VirtualFeed, type DirectHandle, type VirtualFeedHandle } from "sytui";
+import { VirtualFeed, type DirectHandle, type VirtualFeedHandle } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -8,7 +8,7 @@ import { Refocus } from "../../ui/index.ts";
 import { DiscardNotice } from "./tabs.tsx";
 import { PageField } from "../page-field.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
-import { categorizeTabs, shownText, shownValue, slug, tabDescription } from "./model.ts";
+import { categorizeTabs, shownText, shownValue, slug } from "./model.ts";
 import type { Panels } from "./panels/index.tsx";
 import type { SettingDefinition } from "../../config/registry.ts";
 import type { SettingsPage } from "./state.ts";
@@ -38,7 +38,6 @@ export function ZenSettingsView({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.settingsUi;
-  const { rows } = useRenderContext().viewport;
   const state = useStore(page.state, (s) => s);
   const [inSection, setInSection] = useState(state.touched);
   const [at, setAt] = useState(state.touched ? -1 : 0);
@@ -170,14 +169,18 @@ export function ZenSettingsView({
         ]
       : ["\u2191\u2193 select", "\u23ce open"]),
     "type to search",
-    "esc back",
+    ...(inSection && !searching ? [] : ["esc back"]),
   ].join(` ${sep} `);
-  const note =
-    current?.definition === undefined
+  const picked = current?.definition;
+  const note = picked === undefined ? "" : ui.descriptions ? picked.description : picked.id;
+  const staged = picked === undefined ? undefined : state.pending[picked.id];
+  const provenance =
+    picked === undefined
       ? ""
-      : ui.descriptions
-        ? current.definition.description
-        : current.definition.id;
+      : [
+          ...(ui.defaults ? [`${ui.defaultLabel} ${shownText(picked, picked.default)}`] : []),
+          ...(staged === undefined ? [] : [`${ui.setIn} ${staged.scope}`]),
+        ].join(` ${sep} `);
   const dirty = Object.keys(state.pending).length;
   const title = inSection && !searching ? state.tab : "";
   const placeholder = state.capturing
@@ -192,7 +195,10 @@ export function ZenSettingsView({
         className={`flex flex-col flex-1 h-full min-h-0 bg-canvas text-ink ${theme.typography.body}`}
       >
         <div className="flex flex-row shrink-0 px-1">
-          <span className="flex-1 min-w-0 text-accent">{`Settings${title === "" ? "" : `  ${title}`}`}</span>
+          <div className="flex flex-row flex-1 min-w-0">
+            <span className="text-accent">Settings</span>
+            {title === "" ? null : <span className="font-bold text-ink">{`  ${title}`}</span>}
+          </div>
           {dirty > 0 && (
             <button className="shrink-0 pr-1 text-accent" onClick={() => page.save()}>
               {`${ui.save} (${dirty})`}
@@ -205,7 +211,6 @@ export function ZenSettingsView({
         <div className="border-b border-hair shrink-0" />
         {inSection && !searching && (
           <div className="flex flex-col shrink-0 px-1">
-            <span className={theme.typography.footnote}>{tabDescription(state.tab)}</span>
             <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
           </div>
         )}
@@ -229,10 +234,7 @@ export function ZenSettingsView({
             <DiscardNotice page={page} />
           </div>
         )}
-        <div
-          className="flex flex-col flex-1 min-w-0 min-h-0"
-          style={{ minHeight: `${Math.max(4, rows - 7)}rem` }}
-        >
+        <div className="flex flex-col flex-1 min-w-0 min-h-0">
           <VirtualFeed
             key={`${sections}:${state.tab}:${state.query}`}
             ref={feed}
@@ -267,6 +269,11 @@ export function ZenSettingsView({
         </div>
         {note === "" ? null : (
           <span className={`px-1 truncate shrink-0 ${theme.typography.footnote}`}>{note}</span>
+        )}
+        {provenance === "" ? null : (
+          <span className={`px-1 truncate shrink-0 ${theme.typography.footnote}`}>
+            {provenance}
+          </span>
         )}
         {state.notice === undefined ? null : (
           <span className={`px-1 truncate shrink-0 ${theme.typography.footnote}`}>

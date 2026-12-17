@@ -1,13 +1,14 @@
 import type { ReactElement, ReactNode } from "react";
 import type { UiMode } from "../../../slots/registry.ts";
 import { Header } from "../../../shell/header.tsx";
-import { Card, Disclosure } from "../../../ui/index.ts";
 import { ComposerFrame } from "../../composer/frame.tsx";
+import { CardFrame } from "./preview-frame.tsx";
 import { LayoutMap } from "./layout-preview.tsx";
 import { MINIMAL_KIT } from "./preview-cli.tsx";
 import { ZEN_KIT } from "./preview-zen.tsx";
 import { Conversation, Field } from "./preview-sample.tsx";
-import { StatusLinePreview, ToolCardPreview } from "./visual-previews.tsx";
+import { StagedStatusLine, ToolCardPreview } from "./visual-previews.tsx";
+import { StatusLine } from "../../statusline/view.tsx";
 import type { PanelContext } from "./types.ts";
 
 export type PreviewDraw = (ctx: PanelContext) => ReactElement;
@@ -33,7 +34,7 @@ export interface PreviewKit {
 }
 
 const FULL_KIT: PreviewKit = {
-  status: (ctx) => <StatusLinePreview ctx={ctx} />,
+  status: (ctx) => <StagedStatusLine ctx={ctx} bar={StatusLine} />,
   composer: (ctx) => (
     <ComposerFrame
       app={ctx.app}
@@ -53,26 +54,7 @@ const FULL_KIT: PreviewKit = {
       <LayoutMap />
     </>
   ),
-  frame: ({ part, title, narrow, children }) =>
-    narrow ? (
-      <Disclosure testId={`settings-preview-${part}`} title={title} defaultOpen={false}>
-        {children}
-      </Disclosure>
-    ) : part === "theme" ? (
-      <Card data-testid={`settings-preview-${part}`} compact bordered fill="bg-surface">
-        {children}
-      </Card>
-    ) : (
-      <Card
-        data-testid={`settings-preview-${part}`}
-        compact
-        bordered
-        fill="bg-surface"
-        title={title}
-      >
-        {children}
-      </Card>
-    ),
+  frame: CardFrame,
 };
 
 const KITS: Record<UiMode, PreviewKit> = { full: FULL_KIT, zen: ZEN_KIT, minimal: MINIMAL_KIT };

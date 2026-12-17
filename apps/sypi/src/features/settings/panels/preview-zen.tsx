@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { ZenFrame } from "../../composer/zen.tsx";
 import { ZenStatusLine } from "../../statusline/zen.tsx";
+import { StagedStatusLine } from "./visual-previews.tsx";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { Divider } from "../../../ui/card.tsx";
 import { Conversation, Field } from "./preview-sample.tsx";
@@ -20,9 +21,10 @@ function Ruled({
   const rule = config.appearance.ascii ? "-" : "\u2500";
   return (
     <div data-testid={`settings-preview-${part}`} className="flex flex-col">
-      <span
-        className={`${theme.typography.chrome} overflow-hidden whitespace-nowrap text-subtle`}
-      >{`${rule} ${title} ${rule.repeat(240)}`}</span>
+      <div className={`${theme.typography.chrome} flex flex-row overflow-hidden whitespace-nowrap`}>
+        <span className="shrink-0 text-subtle">{`${rule} ${title} `}</span>
+        <span className="text-hair">{rule.repeat(240)}</span>
+      </div>
       {children}
       <Divider />
     </div>
@@ -40,7 +42,7 @@ function FullOnly(): ReactElement {
 
 /** The Zen interface's preview pieces: its one-row status line, filled prompt and one-line tool calls. */
 export const ZEN_KIT: PreviewKit = {
-  status: (ctx) => <ZenStatusLine app={ctx.app} client={ctx.client} />,
+  status: (ctx) => <StagedStatusLine ctx={ctx} bar={ZenStatusLine} />,
   composer: (ctx) => (
     <ZenFrame
       list={null}

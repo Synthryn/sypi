@@ -36,8 +36,10 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
   const arrival = useArrival(app, "zen");
   const bannerDrawn = useDrawn("chat.banner");
   const takenOver = useDrawn("takeover");
+  const composerDrawn = useDrawn("composer");
+  // A page that hides the composer (Settings, Sessions...) keeps the window to itself.
   // The empty conversation fills the window with the artwork and a centred composer; a turn brings the footer back to its content's height.
-  const landing = useZenLanding(app) && !sheet && !covered;
+  const landing = useZenLanding(app) && composerDrawn && !sheet && !covered;
   const status = (
     <div
       ref={regionRef("statusline")}

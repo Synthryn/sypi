@@ -1,10 +1,10 @@
-import type { ReactElement } from "react";
+import { useState, type ComponentType, type ReactElement } from "react";
+import type { DirectLayoutEvent } from "sytui";
 import type { SettingDefinition } from "../../../config/registry.ts";
-import { statuslineConfig } from "../../../config/domains/statusline.ts";
+import { statuslineConfig, type StatuslineConfig } from "../../../config/domains/statusline.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import type { Theme } from "../../../theme/tokens.ts";
 import { Badge, ToolCardFrame, gap } from "../../../ui/index.ts";
-import { StatusLine } from "../../statusline/view.tsx";
 import { ASCII, CONTRAST, DENSITY, THEME } from "./preview.ts";
 import type { PanelContext } from "./types.ts";
 
@@ -22,13 +22,40 @@ function ThemeSwatches({ theme }: { readonly theme: Theme }): ReactElement {
   );
 }
 
-/** Live miniature status bar reading staged `statusline.*` settings from the page. */
-export function StatusLinePreview({ ctx }: { readonly ctx: PanelContext }): ReactElement {
+/**
+ * A live miniature status bar reading staged `statusline.*` settings from the page, drawn by the
+ * interface's own bar and fitted to the room the preview has, not the window's width.
+ */
+export function StagedStatusLine({
+  ctx,
+  bar: Bar,
+}: {
+  readonly ctx: PanelContext;
+  readonly bar: ComponentType<{
+    readonly app: PanelContext["app"];
+    readonly client: PanelContext["client"];
+    readonly settings: StatuslineConfig;
+    readonly width?: number;
+  }>;
+}): ReactElement {
   const settings = statuslineConfig(
     <T,>(definition: SettingDefinition<T>): T =>
       (ctx.page.get(definition.id) ?? definition.default) as T,
   );
-  return <StatusLine app={ctx.app} client={ctx.client} settings={settings} />;
+  const [room, setRoom] = useState<number>();
+  return (
+    <div
+      className="flex flex-col"
+      onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
+    >
+      <Bar
+        app={ctx.app}
+        client={ctx.client}
+        settings={settings}
+        {...(room === undefined ? {} : { width: room })}
+      />
+    </div>
+  );
 }
 
 /**

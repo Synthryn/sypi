@@ -81,10 +81,10 @@ export function LivePreview({
   const { columns } = useRenderContext().viewport;
   const narrow = columns < Math.max(config.responsive.narrowColumns, 64);
   const title = `${config.editors.preview} · ${mode[0]?.toUpperCase() ?? ""}${mode.slice(1)}`;
-  return kit.frame({
-    part,
-    title,
-    narrow,
-    children: <Staged ctx={ctx}>{PARTS[part](ctx, kit)}</Staged>,
-  });
+  const Frame = kit.frame;
+  return (
+    <Frame part={part} title={title} narrow={narrow}>
+      <Staged ctx={ctx}>{PARTS[part](ctx, kit)}</Staged>
+    </Frame>
+  );
 }

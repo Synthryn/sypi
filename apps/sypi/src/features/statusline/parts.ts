@@ -4,6 +4,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useHostFacts } from "./host-facts.ts";
+import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { UiMode } from "../../slots/registry.ts";
 import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
@@ -38,6 +39,8 @@ export function useStatusParts(
   client: ClientStore,
   room: number,
   mode: UiMode,
+  /** The settings to draw when they are not the config's: the editor previews staged values. */
+  settings?: StatuslineConfig,
 ): StatusParts {
   const { theme, config } = useEnvironment();
   const slots = useSlots();
@@ -51,7 +54,7 @@ export function useStatusParts(
   const host = useHostFacts();
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol(`statusline.${mode}`)).current;
-  const sc = config.statusline;
+  const sc = settings ?? config.statusline;
   useSecondTick(sc);
   // Without this a clock, or a load, battery or cost reading, never moves on a one-row bar.
   const listed = [sc.left, sc.center, sc.right, sc.narrowLeft, sc.narrowCenter, sc.narrowRight]
