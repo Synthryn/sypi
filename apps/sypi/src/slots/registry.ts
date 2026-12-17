@@ -65,7 +65,7 @@ export interface SlotRegistry {
    * prefix. Without `mode` it serves both presentations; a default declared for one mode wins
    * there over any shared one, exact or prefix.
    */
-  declare(slot: string, render: SlotRender, mode?: UiMode): void;
+  declare(slot: string, render: SlotRender, mode?: UiMode | readonly UiMode[]): void;
   register(spec: ContributionSpec): RegisterResult;
   removeOwner(owner: string): number;
   /** Drop every contribution: all surfaces draw their defaults again. */
@@ -164,7 +164,8 @@ export function createSlotRegistry(): SlotRegistry {
 
   return {
     declare(slot, render, mode) {
-      defaults.set(defaultKey(slot, mode), render);
+      for (const each of Array.isArray(mode) ? mode : [mode])
+        defaults.set(defaultKey(slot, each), render);
       bump();
     },
     register(spec) {

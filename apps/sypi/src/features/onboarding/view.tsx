@@ -145,7 +145,7 @@ export function OnboardingView({
   };
 
   const { rows: screenRows, columns } = useRenderContext().viewport;
-  const zen = useUiMode() === "zen";
+  const zen = useUiMode() !== "full";
   const wide = columns >= RAIL_MIN_COLUMNS && !zen;
   const phone = columns < config.responsive.narrowColumns;
   const tight = screenRows < config.onboarding.bundleCompactBelow;

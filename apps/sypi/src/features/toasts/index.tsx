@@ -21,7 +21,10 @@ export const toastsFeature: Feature = {
   install({ slots, client, app, config, actions }) {
     const { hub, dispose } = createToastHub(app, () => config.get().toasts);
     slots.declare("toasts", () => createElement(ToastStack, { hub }));
-    slots.declare("toasts", () => createElement(ZenToasts, { queue: hub.queue }), "zen");
+    slots.declare("toasts", () => createElement(ZenToasts, { queue: hub.queue }), [
+      "zen",
+      "minimal",
+    ]);
     const show: ActionSpec["run"] = (argument) => {
       const request = argument === undefined ? undefined : parseToast(argument);
       if (request === undefined) return { ok: false, reason: "name the text to show" };

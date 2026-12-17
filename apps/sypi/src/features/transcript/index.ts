@@ -10,6 +10,7 @@ import { WelcomeCard, type HomeProps } from "./empty.tsx";
 import { InlineTranscript } from "./inline.tsx";
 import { declareZenMessages } from "./zen.tsx";
 import { ZenWelcome } from "./zen-welcome.tsx";
+import { CliWelcome } from "./cli-welcome.tsx";
 import { assistantMessage, userMessage } from "./message.tsx";
 import { thinkingBlock } from "./thinking.tsx";
 import { createHistoryPaging } from "./paging.ts";
@@ -79,7 +80,13 @@ export function createTranscriptFeature(
         "zen",
       );
       slots.declare("home", (props: HomeProps) => createElement(WelcomeCard, props));
+      slots.declare(
+        "transcript",
+        () => createElement(InlineTranscript, { client, app, actions, wide: true }),
+        "minimal",
+      );
       slots.declare("home", (props: HomeProps) => createElement(ZenWelcome, props), "zen");
+      slots.declare("home", (props: HomeProps) => createElement(CliWelcome, props), "minimal");
       declareMessages(slots, client, turns.store);
       /** The scroll steps, sized by the live key settings so a change applies without a restart. */
       const scrollActions = () => {

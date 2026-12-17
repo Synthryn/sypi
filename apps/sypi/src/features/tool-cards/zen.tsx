@@ -39,7 +39,8 @@ const STATUS_TONE = {
 function ZenToolLine({
   client,
   toolCallId,
-}: ToolCardProps & { readonly client: ClientStore }): ReactElement {
+  cli = false,
+}: ToolCardProps & { readonly client: ClientStore; readonly cli?: boolean }): ReactElement {
   const { theme, config } = useEnvironment();
   const t = config.tools;
   const call = useStore(client, (s) => selectToolCall(s, toolCallId));
@@ -78,7 +79,11 @@ function ZenToolLine({
   const startOpen = failed || pictured || kind === "edit";
   const open = config.chat.toolActivity === "concise" && !failed ? false : startOpen !== toggled;
   const glyph =
-    call.status === "running" ? asciiSafe(ascii, spinner, "*") : asciiSafe(ascii, "\u25cf", "*");
+    call.status === "running"
+      ? asciiSafe(ascii, spinner, "*")
+      : cli
+        ? asciiSafe(ascii, failed ? "\u2717" : "\u2713", failed ? "x" : "v")
+        : asciiSafe(ascii, "\u25cf", "*");
   const header = callHeader(call, kind, parsed, names, config);
   const sep = asciiSafe(ascii, "\u00b7", "-");
   const lines = call.output.trim() === "" ? 0 : call.output.trimEnd().split("\n").length;
@@ -95,7 +100,10 @@ function ZenToolLine({
   const chevron =
     lines === 0 ? "" : open ? asciiSafe(ascii, "\u25be", "v") : asciiSafe(ascii, "\u25b8", ">");
   return (
-    <div {...target} className="flex flex-col w-full">
+    <div
+      {...target}
+      className={`flex flex-col w-full ${cli && open && lines > 0 ? "bg-raised" : ""}`}
+    >
       <button
         data-testid={`tool-card-${toolCallId}`}
         className="flex flex-row flex-nowrap gap-1 w-full"
@@ -165,5 +173,11 @@ export function declareZenCards(slots: SlotRegistry, client: ClientStore): void 
     "tool.card.",
     (props: ToolCardProps) => <ZenToolLine client={client} toolCallId={props.toolCallId} />,
     "zen",
+  );
+  // Minimal draws the same line as a check mark, its opened body on a raised band.
+  slots.declare(
+    "tool.card.",
+    (props: ToolCardProps) => <ZenToolLine client={client} toolCallId={props.toolCallId} cli />,
+    "minimal",
   );
 }

@@ -23,7 +23,7 @@ import {
 const catalog = buildCatalog(builtinThemes());
 
 /** The shell with a focusable button in the header and the transcript; the composer's focus is a recorded action. */
-async function mount(mode: "full" | "zen" = "full") {
+async function mount(mode: "full" | "minimal" | "zen" = "full") {
   const base = testConfig();
   const config = { ...base, ui: { ...base.ui, mode } };
   const store = createAppStore({

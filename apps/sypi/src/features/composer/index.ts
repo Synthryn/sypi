@@ -75,6 +75,11 @@ export const createComposerFeature = (
       () => createElement(Composer, { context, memory, sources, intake, hars, zen: true }),
       "zen",
     );
+    context.slots.declare(
+      "composer",
+      () => createElement(Composer, { context, memory, sources, intake, hars, cli: true }),
+      "minimal",
+    );
     return () => {
       for (const step of undo.toReversed()) step();
     };

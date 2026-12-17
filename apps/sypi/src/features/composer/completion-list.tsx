@@ -4,6 +4,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { ActionCatalog } from "../../actions/catalog.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { useUiMode } from "../../slots/slot.tsx";
+import { CliCompletionList } from "./completion-cli.tsx";
 import { ZenCompletionEmpty, ZenCompletionList } from "./completion-zen.tsx";
 import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
 
@@ -96,16 +97,14 @@ type ListProps = Parameters<typeof FullCompletionList>[0];
 
 /** The completion rows: the popover card in Full, plain rows above the composer in Zen. */
 export function CompletionList(props: ListProps): ReactElement {
-  return useUiMode() === "zen" ? (
-    <ZenCompletionList {...props} />
-  ) : (
-    <FullCompletionList {...props} />
-  );
+  const mode = useUiMode();
+  if (mode === "minimal") return <CliCompletionList {...props} />;
+  return mode === "zen" ? <ZenCompletionList {...props} /> : <FullCompletionList {...props} />;
 }
 
 /** The popover of a `@` or `$` completion that matched nothing: one quiet row. */
 export function CompletionEmpty({ text }: { readonly text: string }): ReactElement {
-  return useUiMode() === "zen" ? (
+  return useUiMode() !== "full" ? (
     <ZenCompletionEmpty text={text} />
   ) : (
     <FullCompletionEmpty text={text} />

@@ -6,7 +6,7 @@ export const intent: Feature = {
   id: "intent",
   install({ slots, client }) {
     slots.declare("intent", () => <IntentLine client={client} />);
-    slots.declare("intent", () => <IntentLine client={client} zen />, "zen");
+    slots.declare("intent", () => <IntentLine client={client} zen />, ["zen", "minimal"]);
     return () => undefined;
   },
 };

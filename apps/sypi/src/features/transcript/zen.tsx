@@ -20,7 +20,8 @@ import { ZenCheckpoint } from "./zen-checkpoint.tsx";
 import { Block, ToolCalls } from "./blocks.tsx";
 import type { MessageProps, ThinkingProps } from "./message.tsx";
 import type { Store } from "../../state/create-store.ts";
-import { ZenFrame } from "./zen-frame.tsx";
+import { ZenFrame as Frame } from "./zen-frame.tsx";
+import { CliFrame } from "./cli-frame.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 import { isStreaming } from "./streaming.ts";
 import { PackageRequestLine, packageRequest } from "./package-request.tsx";
@@ -34,6 +35,7 @@ import { ToolCall } from "./tool-call.tsx";
 export function zenUserMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
+  ZenFrame: typeof Frame = Frame,
 ): (props: MessageProps) => ReactElement {
   return function ZenUserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
@@ -98,6 +100,7 @@ function useItems(client: ClientStore, ids: readonly string[]): readonly Item[] 
 export function zenAssistantMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
+  ZenFrame: typeof Frame = Frame,
 ): (props: MessageProps) => ReactElement {
   return function ZenAssistantMessage({ messageId, followers = [], continued = false }) {
     const ids = [messageId, ...followers];
@@ -182,5 +185,7 @@ export function declareZenMessages(
 ): void {
   slots.declare("message.user", zenUserMessage(client, metas), "zen");
   slots.declare("message.assistant", zenAssistantMessage(client, metas), "zen");
-  slots.declare("message.thinking", zenThinkingBlock(client), "zen");
+  slots.declare("message.thinking", zenThinkingBlock(client), ["zen", "minimal"]);
+  slots.declare("message.user", zenUserMessage(client, metas, CliFrame), "minimal");
+  slots.declare("message.assistant", zenAssistantMessage(client, metas, CliFrame), "minimal");
 }

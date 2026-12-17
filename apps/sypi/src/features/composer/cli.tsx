@@ -1,0 +1,49 @@
+import type { ReactElement } from "react";
+import { Slot } from "../../slots/slot.tsx";
+import { useEnvironment } from "../../theme/context.tsx";
+import { asciiSafe } from "../tool-cards/card.tsx";
+import type { FrameProps } from "./frame.tsx";
+import { useHintText } from "./hint.ts";
+
+/**
+ * The minimal composer, as a CLI prompt: a `❯` and the field on one row (growing with the text),
+ * the key hint at its right edge, and the completion list under it. No buttons or band.
+ */
+export function CliFrame(props: FrameProps): ReactElement {
+  const { theme, config } = useEnvironment();
+  const hint = useHintText(true);
+  return (
+    <div className={`flex flex-col ${theme.typography.body}`}>
+      <Slot id="composer.banner" />
+      {props.pastes.length > 0 && (
+        <div className="flex flex-row flex-wrap gap-1 text-accent">
+          {props.pastes.map((paste) => (
+            <button
+              key={paste.token}
+              data-testid={`composer-paste-${paste.token}`}
+              onClick={paste.expand}
+            >
+              {paste.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <Slot id="composer.attachments" />
+      <Slot id="composer.attachments.har" />
+      <Slot id="composer.attachments.annotate" />
+      <div className="flex flex-row items-start gap-1">
+        <span className="shrink-0 font-bold text-accent">
+          {asciiSafe(config.appearance.ascii, "\u276f", ">")}
+        </span>
+        <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
+        {config.ui.hints && hint !== "" && (
+          <span className={`shrink truncate whitespace-pre text-subtle ${theme.typography.chrome}`}>
+            {hint.split(" \u00b7 ")[0]}
+          </span>
+        )}
+      </div>
+      {props.list}
+      {props.notice !== undefined && <span className="text-danger text-sm">{props.notice}</span>}
+    </div>
+  );
+}

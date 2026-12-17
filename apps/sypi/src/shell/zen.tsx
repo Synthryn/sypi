@@ -17,7 +17,14 @@ import { asciiSafe } from "../features/tool-cards/card.tsx";
  * composer and one status line, one cell in from each edge. No header, sidebars, split or art;
  * panes, the palette and sheets open over the whole screen.
  */
-export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
+export function ZenShell({
+  app,
+  statusAbove = false,
+}: {
+  readonly app: AppStore;
+  /** The minimal interface: the status line sits above the prompt, as a CLI draws it. */
+  readonly statusAbove?: boolean;
+}): ReactElement {
   const { theme, config, actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
   useRegionFocus(() => {
@@ -34,6 +41,24 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
   // Only the footer fades: turns written into the scrollback keep the colours they were written in.
   const arrival = useArrival(app, "zen");
   const bannerDrawn = useDrawn("chat.banner");
+  const status = (
+    <div
+      ref={regionRef("statusline")}
+      className={sheet ? "hidden" : "flex flex-col shrink-0"}
+      style={arrival}
+    >
+      <Slot id="statusline" />
+    </div>
+  );
+  const composer = (
+    <div
+      {...regionProps("composer")}
+      className={sheet ? "hidden" : "flex flex-col px-1"}
+      style={arrival}
+    >
+      <Slot id="composer" />
+    </div>
+  );
   return (
     <div
       {...shellKeys(actions, panelOpen && !covered)}
@@ -97,20 +122,8 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
         >
           <Slot id="approval" />
         </div>
-        <div
-          {...regionProps("composer")}
-          className={sheet ? "hidden" : "flex flex-col px-1"}
-          style={arrival}
-        >
-          <Slot id="composer" />
-        </div>
-        <div
-          ref={regionRef("statusline")}
-          className={sheet ? "hidden" : "flex flex-col shrink-0"}
-          style={arrival}
-        >
-          <Slot id="statusline" />
-        </div>
+        {statusAbove ? status : composer}
+        {statusAbove ? composer : status}
       </div>
       <Slot id="panes" props={{ reservedColumns: 0 }} />
       <Slot id="palette" />

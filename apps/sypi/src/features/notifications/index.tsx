@@ -55,7 +55,7 @@ export function createNotificationsFeature(
         render: () => createElement(TerminalBridge, { link }),
       });
       // The zen status row's `notify on`; Full has no such segment.
-      slots.declare("statusline.segment.notify", notifySegment, "zen");
+      slots.declare("statusline.segment.notify", notifySegment, ["zen", "minimal"]);
       const stop = watchEvents({
         client,
         app,

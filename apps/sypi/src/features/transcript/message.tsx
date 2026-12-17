@@ -300,7 +300,7 @@ export const MessageItem = memo(function MessageItem({
   position,
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
-  const zen = useUiMode() === "zen";
+  const zen = useUiMode() !== "full";
   const margin = useTranscriptLayout().gutter;
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);

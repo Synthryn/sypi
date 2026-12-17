@@ -166,7 +166,7 @@ export function PaletteSheet({
   const narrow = useNarrow();
   const { rows: viewportRows, columns } = useRenderContext().viewport;
   const narrowWindow = useFullscreen();
-  const zen = useUiMode() === "zen";
+  const zen = useUiMode() !== "full";
   const airy = airyRows !== undefined && !zen;
   const fullscreen = narrowWindow && !airy;
   // The field shows no ellipsis of its own: a placeholder wider than the box is cut here.
