@@ -15,7 +15,7 @@ import { changeEach } from "./bulk.ts";
 import { parseFilter, remoteKey } from "./filter.ts";
 import type { SavedItem } from "./recorded.ts";
 import { createSaved } from "./saved.ts";
-import { arrange, loadForks, type Arranged } from "./order.ts";
+import { arrange, latestBut, loadForks, type Arranged } from "./order.ts";
 import { fill } from "../../text/template.ts";
 import { createDeletion } from "./delete.ts";
 import { holdOpen } from "./hold.ts";
@@ -267,6 +267,8 @@ export function createLibrary(deps: {
         try {
           const listed = await control.list();
           patch({ status: "ready", sessions: listed, forks: await loadForks(deps.forks) });
+          if (state.get().selected === undefined)
+            patch({ selected: latestBut(visible(), deps.active?.())?.id });
           reselect();
           // Named afterwards so the list shows at once; the names land when they are cut.
           const titled = await titleUntitled(control, listed, config);

@@ -7,6 +7,10 @@ import { sessionTitleKey } from "../../../../../packages/protocol/src/session-ca
 const recent = (a: LibrarySession, b: LibrarySession): number =>
   b.sequence.length - a.sequence.length || b.sequence.localeCompare(a.sequence);
 
+/** The most recent of `sessions` but the open one: where a first open of the library lands, not on a pinned older one. */
+export const latestBut = (sessions: readonly LibrarySession[], open: string | undefined) =>
+  sessions.filter((session) => session.id !== open).toSorted(recent)[0];
+
 function sortSessions(
   sessions: readonly LibrarySession[],
   order: LibraryConfig["order"],
