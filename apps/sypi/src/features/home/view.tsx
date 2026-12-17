@@ -15,7 +15,6 @@ import {
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { regionsFor } from "../../shell/regions.ts";
-import { useDrawn } from "../../shell/sidebars.tsx";
 import { Slot, useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -154,11 +153,9 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const model = useStore(app, (s) => s.runtime?.model);
   const focusMode = useStore(app, (s) => s.focus === true);
   const prefs = useStore(app, (s) => s.sidebars);
-  const leftDrawn = useDrawn("sidebar.left");
   // When the left Sessions sidebar is docked alongside the hero landing, keep the landing calm
   // (centered mountain hero + centered composer + single hint line) instead of duplicating sessions.
-  const sidebarDocked =
-    leftDrawn && regionsFor(config.layout, columns, windowRows, focusMode, prefs).left;
+  const sidebarDocked = regionsFor(config.layout, columns, windowRows, focusMode, prefs).left;
   const calmLanding = landing && sidebarDocked;
   const root = useRef<DirectHandle>(null);
   const everything = useFocusManagerRef(root);
@@ -244,7 +241,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
       ].flatMap((entry, at) => (entry === false ? [] : [{ ...entry, at }]));
   // Under the centred composer the dashboard is as wide as the composer and sits in a window of
   // its own: it needs no heading, and it stacks by the width it has.
-  const width = landing ? Math.min(ui.width, config.hero.composerWidth) : ui.width;
+  const width = landing ? Math.min(ui.width, config.hero.composerWidth + 2 * page) : ui.width;
   // What sits above the suggestions on the landing: the card's own padding and the model button.
   const above = 1 + (model === undefined ? 3 : 0);
   const stacked = Math.min(columns, width) < ui.stackBelow;
@@ -265,13 +262,13 @@ export function HomeView(props: HomeViewProps): ReactElement {
           // Straight under the composer and outside the scroller: the cards and suggestions give way before this line does.
           <div
             className="flex flex-col shrink-0 pt-row-1"
-            style={{ width: `${config.hero.composerWidth}ch`, maxWidth: "100%" }}
+            style={{ width: `${config.hero.composerWidth + 2 * page}ch`, maxWidth: "100%" }}
           >
             <HintLine
               hints={fillActions(text.hints, label)}
               width={Math.min(
                 columns - (sidebarDocked ? config.layout.leftSidebarWidth : 0) - 4,
-                config.hero.composerWidth,
+                config.hero.composerWidth + 2 * page,
               )}
               capitalize
             />

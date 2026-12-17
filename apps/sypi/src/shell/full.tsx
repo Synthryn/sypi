@@ -18,6 +18,7 @@ import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { placement } from "../features/statusline/placement.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { useCellCorners } from "../ui/rounded.tsx";
+import { useMetrics } from "../ui/metrics.ts";
 import { py } from "../ui/space.ts";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
@@ -141,7 +142,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const crowded = useStore(app, (state) => state.panelOpen === true);
   const panelFocused = useStore(app, (state) => state.panelFocused === true);
   const panelHome = useStore(app, (state) => state.panelHome === true);
-  const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
+  // The composer's width is its card's; the page padding either side of the card comes on top.
+  const { page } = useMetrics();
+  const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows, show.left);
   // A hair rule between bar and conversation is a pixel line; cells would spend a whole row on it.
   const cells = useCellCorners();
   const place = placement(config.statusline, columns);
@@ -243,7 +246,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               className={`flex flex-col shrink min-h-0 w-full ${staged === undefined ? "" : "self-center"}`}
               {...(staged === undefined
                 ? {}
-                : { style: { maxWidth: `${staged.composerWidth}ch` } })}
+                : { style: { maxWidth: `${staged.composerWidth + 2 * page}ch` } })}
             >
               <Capped
                 min={1}
@@ -277,7 +280,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               className={`flex flex-col ${staged === undefined ? "" : "self-center w-full"}`}
               {...(staged === undefined
                 ? {}
-                : { style: { maxWidth: `${staged.composerWidth}ch` } })}
+                : { style: { maxWidth: `${staged.composerWidth + 2 * page}ch` } })}
             >
               <Slot id="composer" />
             </div>

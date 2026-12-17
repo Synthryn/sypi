@@ -8,6 +8,12 @@ const OUT = 0.6;
 /** Share of the motion before the conversation starts to fade in. */
 const IN = 0.35;
 
+/**
+ * Rows under the composer when a docked Sessions sidebar already lists the sessions: the landing is
+ * art, composer and one hint line, with no dashboard to give room to.
+ */
+const CALM_BELOW_ROWS = 3;
+
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
 export interface StageLayout {
@@ -25,10 +31,15 @@ export interface StageLayout {
  * the composer closes and the composer widens to the window as it glides down, the artwork is gone
  * by the time the move is two thirds through and the conversation arrives over the rest of it.
  */
-export function stageLayout(stage: Stage, columns: number, rows: number): StageLayout {
+export function stageLayout(
+  stage: Stage,
+  columns: number,
+  rows: number,
+  calm = false,
+): StageLayout {
   const p = clamp(stage.progress);
   return {
-    belowRows: Math.round((1 - p) * rows * (stage.belowShare / 100)),
+    belowRows: Math.round((1 - p) * (calm ? CALM_BELOW_ROWS : rows * (stage.belowShare / 100))),
     composerWidth: Math.round(stage.composerWidth + (columns - stage.composerWidth) * p),
     artOpacity: clamp(1 - p / OUT),
     conversationOpacity: clamp((p - IN) / (1 - IN)),
