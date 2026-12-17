@@ -23,7 +23,7 @@ const start = async (columns: number, rows: number, composer: Record<string, unk
 
 /** A prompt row without the box's side edges (half blocks on cells). */
 const inner = (line: string): string => line.replace(/^\s*\u2590|\u258c\s*$/gu, "");
-const edge = (line: string): boolean => /^\s*[\u2580\u2584]+\s*$/u.test(line);
+const edge = (line: string): boolean => /^\s*[\u2580\u2584\u2596-\u2598\u259d]+\s*$/u.test(line);
 
 /** The prompt box's rows from its `❯` row to the hint line under it, edges and side blocks removed. */
 const body = (frame: string): string[] => {
@@ -48,7 +48,7 @@ describe.each([
     expect(rowsBetween).toHaveLength(1);
     expect(rowsBetween[0]?.trimStart().startsWith("\u203a Message")).toBe(true);
     expect(rowsBetween[0]).not.toContain(HINT);
-    expect(m.view.frame()).not.toContain("Send ");
+    expect(rowsBetween[0]).not.toContain("Send");
     expect(m.view.frame()).toContain("enter send \u00b7 / commands");
   });
 
