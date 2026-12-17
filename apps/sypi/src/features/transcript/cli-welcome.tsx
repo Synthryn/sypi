@@ -48,7 +48,7 @@ export function CliWelcome({
     <div className="flex flex-col w-full">
       <div className="flex flex-col items-center w-full">
         <div className="flex flex-col w-full" style={{ height: `${artRows}rem` }}>
-          <Slot id="hero" props={{ opacity: 1 }} />
+          <Slot id="hero" props={{ opacity: 1, cells: true }} />
         </div>
         <span className="text-subtle">v{version()}</span>
         {tipRows.length > 0 && (
