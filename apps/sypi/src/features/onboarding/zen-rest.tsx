@@ -39,7 +39,7 @@ export function ZenBundles({ page }: { readonly page: OnboardingPage }): ReactEl
   const items: ZenItem[] = state.bundles.map((bundle) => ({
     key: bundle.id,
     label: bundle.title,
-    sub: plural(bundle.plugins.length, "plugin"),
+    sub: bundle.id === "own" ? bundle.description : plural(bundle.plugins.length, "plugin"),
     on: state.chosen.includes(bundle.id),
   }));
   return (

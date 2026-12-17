@@ -209,10 +209,10 @@ export function ZenLine({
   readonly children: ReactNode;
 }): ReactElement {
   return (
-    <span className="whitespace-pre">
-      {" ".repeat(indent)}
+    <div className="flex flex-row whitespace-pre">
+      <span className="whitespace-pre">{" ".repeat(indent)}</span>
       {children}
-    </span>
+    </div>
   );
 }
 

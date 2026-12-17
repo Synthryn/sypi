@@ -274,7 +274,9 @@ export function OnboardingView({
                       </ZenKeys.Provider>
                     ) : (
                       <>
-                        {!wide && <NarrowProgress step={step} total={steps.length} stepId={id} />}
+                        {!wide && !zen && (
+                          <NarrowProgress step={step} total={steps.length} stepId={id} />
+                        )}
                         {id === "welcome" ? (
                           <WelcomeSlot p={intro.p} screenRows={screenRows} />
                         ) : (

@@ -80,12 +80,16 @@ export function ZenTheme({
     <>
       <ZenLine>
         <span className="text-subtle">{`${mark}${text["zenPreviewRead"] ?? ""} `}</span>
-        src/checkout.ts<span className="text-subtle-low">{"  48 lines"}</span>
+        <span>src/checkout.ts</span>
+        <span className="text-subtle-low">{"  48 lines"}</span>
       </ZenLine>
-      <ZenLine>{text["zenPreviewText"]}</ZenLine>
+      <ZenLine>
+        <span>{text["zenPreviewText"]}</span>
+      </ZenLine>
       <ZenLine>
         <span className="text-subtle">{`${mark}${text["zenPreviewWrite"] ?? ""} `}</span>
-        src/checkout.ts<span className="text-success">{"  +3"}</span>
+        <span>src/checkout.ts</span>
+        <span className="text-success">{"  +3"}</span>
         <span className="text-danger">{" -1"}</span>
       </ZenLine>
       <ZenLine>
@@ -95,10 +99,12 @@ export function ZenTheme({
           </span>
         ))}
       </ZenLine>
-      <span className="whitespace-pre text-subtle">
-        {`   ${schemes.map((name, index) => (index === scheme ? `[${name}]` : ` ${name} `)).join(" ")}`}
+      <div className="flex flex-row">
+        <span className="whitespace-pre text-subtle">
+          {`   ${schemes.map((name, index) => (index === scheme ? `[${name}]` : ` ${name} `)).join(" ")}`}
+        </span>
         {search.view}
-      </span>
+      </div>
       <span> </span>
       {items.length > 0 ? (
         <ZenChoices items={items} at={at} onPress={pickAt} />
@@ -191,10 +197,14 @@ export function ZenProvider({
     <>
       <ZenPara as="muted">{text["providerBody"] ?? ""}</ZenPara>
       <span> </span>
-      <span className={`whitespace-pre ${signedIn === undefined ? "text-subtle" : "text-success"}`}>
-        {`   ${note}`}
+      <div className="flex flex-row">
+        <span
+          className={`whitespace-pre ${signedIn === undefined ? "text-subtle" : "text-success"}`}
+        >
+          {`   ${note}`}
+        </span>
         {search.view}
-      </span>
+      </div>
       {modelChosen !== undefined && (
         <ZenPara as="muted">{fill(text["modelChosenTitle"] ?? "", { model: modelChosen })}</ZenPara>
       )}
