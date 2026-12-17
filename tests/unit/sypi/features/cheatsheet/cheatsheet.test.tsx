@@ -84,6 +84,14 @@ async function mount(
   return { ...m, opened, open };
 }
 
+/** Rows from the sheet's title to its bottom edge. */
+const rowsOf = (frame: string) => {
+  const lines = frame.split("\n");
+  const first = lines.findIndex((line) => line.includes("Hotkeys"));
+  const last = lines.findLastIndex((line) => line.includes("\u2570"));
+  return last - first;
+};
+
 describe("shortcut sheet", () => {
   it("lists each keyed action under its area, name at the left and keys at the right", async () => {
     const m = await mount();
@@ -109,14 +117,13 @@ describe("shortcut sheet", () => {
     expect(m.view.frame()).not.toContain("Ctrl+N");
   });
 
-  it("keeps the footer button's own padding inside a short window", async () => {
-    const m = await mount({}, { columns: 80, rows: 24 });
-    await m.open();
-    const lines = m.view.frame().split("\n");
-    const at = lines.findIndex((line) => line.includes("Rebind keys"));
-    // The button is three rows with its label on the middle one; a row of the sheet's padding follows it.
-    expect(at).toBeGreaterThan(0);
-    expect(at).toBeLessThanOrEqual(24 - 3);
+  it("is a fixed height in a tall window and fits a short one", async () => {
+    const tall = await mount({}, { columns: 160, rows: 45 });
+    await tall.open();
+    expect(rowsOf(tall.view.frame())).toBe(26);
+    const short = await mount({}, { columns: 80, rows: 24 });
+    await short.open();
+    expect(rowsOf(short.view.frame())).toBeLessThanOrEqual(24 - 5);
   });
 
   it("narrows to what the search matches, by name, key or slash name", async () => {
@@ -143,15 +150,6 @@ describe("shortcut sheet", () => {
     await m.view.user.keyboard("new{Escape}");
     await m.settle();
     expect(m.view.frame()).not.toContain("Hotkeys");
-  });
-
-  it("opens Settings on the Keys tab from its rebind button", async () => {
-    const m = await mount();
-    await m.open();
-    await m.view.user.press(m.view.getByRole("button", { name: "Rebind keys in Settings" }));
-    await m.settle();
-    expect(m.opened).toEqual(["keys.quit"]);
-    expect(m.view.frame()).not.toContain("Rebind keys in Settings");
   });
 });
 

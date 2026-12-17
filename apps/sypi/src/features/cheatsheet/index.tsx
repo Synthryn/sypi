@@ -1,6 +1,5 @@
 import type { ReactElement } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
-import { keyQuit } from "../../config/domains/keys.ts";
 import { useStore } from "../../state/store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
@@ -9,7 +8,6 @@ import { CheatsheetView } from "./view.tsx";
 
 export { CHEATSHEET_OPEN };
 
-const SETTINGS_OPEN = "settings.open";
 const OWNER = "cheatsheet";
 
 function Sheet({
@@ -21,17 +19,7 @@ function Sheet({
 }): ReactElement | null {
   const isOpen = useStore(open, (value) => value);
   if (!isOpen) return null;
-  return (
-    <CheatsheetView
-      actions={actions}
-      onClose={() => open.set(false)}
-      onRebind={() => {
-        open.set(false);
-        // Settings opens on the Keys tab, where a chord setting lives.
-        void actions.run(SETTINGS_OPEN, keyQuit.id);
-      }}
-    />
-  );
+  return <CheatsheetView actions={actions} onClose={() => open.set(false)} />;
 }
 
 /**

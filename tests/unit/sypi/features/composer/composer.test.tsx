@@ -18,7 +18,7 @@ const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
 
 const popoverRows = (frame: string): number =>
-  frame.split("\n").filter((l) => /^\s*│\s+\S{1,2}\s+\/\w+/u.test(l)).length;
+  frame.split("\n").filter((l) => /^\s*│\s+(?:\S{1,2}\s+)?\/\w+/u.test(l)).length;
 
 const numbered = (count: number): string =>
   Array.from({ length: count }, (_, i) => `row${i + 1}`).join(SHIFT_ENTER);
@@ -301,10 +301,10 @@ describe("composer slash completion", () => {
       await view.user.keyboard("/pr");
       const frame = view.frame();
       expect(frame).toContain("/profile");
-      expect(frame.indexOf("Pick a request")).toBeLessThan(frame.indexOf("Choose profile"));
+      expect(frame.indexOf("Pick a request")).toBeLessThan(frame.indexOf("Switch profile"));
       await view.user.keyboard("{Enter}");
       expect(view.frame()).toContain("Help is not available yet");
-      expect(view.frame()).not.toContain("Choose profile is not available");
+      expect(view.frame()).not.toContain("Switch profile is not available");
     } finally {
       await view.unmount();
     }

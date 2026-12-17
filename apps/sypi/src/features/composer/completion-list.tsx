@@ -80,12 +80,14 @@ function FullCompletionList({
             }`
           }
         >
-          <span className="w-[2ch] shrink-0 text-center text-accent">{glyphOf(item.icon)}</span>
+          {item.replacement.startsWith(config.composer.slashPrefix) ? null : (
+            <span className="w-[2ch] shrink-0 text-center text-accent">{glyphOf(item.icon)}</span>
+          )}
           <span className="font-bold">{item.label}</span>
           {item.aliases.length > 0 ? (
             <span className="text-subtle">{item.aliases.join(" ")}</span>
           ) : null}
-          <span className="flex-1 text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
+          <span className="flex-1 text-right text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
             {item.detail}
           </span>
         </Pressable>

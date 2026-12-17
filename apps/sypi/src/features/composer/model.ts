@@ -4,6 +4,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { pressed } from "../settings/panels/chords.ts";
+import { slashDescription, slashPosition } from "./slash-menu.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
@@ -210,7 +211,7 @@ export function matchRank(
   return 100 + span;
 }
 
-/** Slash commands matching the typed `/query`, best first, otherwise in registry order. */
+/** Slash commands matching the typed `/query`, best first, otherwise in the slash menu's order. */
 export function completions(
   actions: readonly (Pick<ActionMeta, "id" | "title" | "slash"> & {
     readonly icon?: string | undefined;
@@ -234,11 +235,11 @@ export function completions(
         actionId: action.id,
         name: matched,
         aliases: names.filter((name) => name !== matched),
-        title: action.title,
+        title: slashDescription(names) ?? action.title,
         icon: action.icon,
       },
       rank: best.rank,
-      order,
+      order: slashPosition(names) * actions.length + order,
     });
   });
   return ranked.toSorted((a, b) => a.rank - b.rank || a.order - b.order).map((r) => r.item);

@@ -2,6 +2,7 @@ import { buildCatalog, type ActionOverrides, type ResolvedAction } from "../../a
 import type { ActionSpec } from "../../actions/registry.ts";
 import type { CheatsheetConfig } from "../../config/domains/cheatsheet.ts";
 import { rank } from "../palette/scopes.ts";
+import { tableArea, tablePosition } from "./order.ts";
 
 export const AREAS = ["global", "composer", "transcript", "approvals", "panes", "plugins"] as const;
 export type AreaId = (typeof AREAS)[number];
@@ -70,7 +71,7 @@ export function sections(
       !action.hidden && (action.palette || action.keys.length > 0 || action.slash.length > 0),
   );
   const entries = resolved.map((action) => ({
-    area: areaOf(action),
+    area: (action.owner === "core" ? tableArea(action.title) : undefined) ?? areaOf(action),
     entry: {
       id: action.id,
       title: action.title,
@@ -83,7 +84,10 @@ export function sections(
     },
   }));
   return AREAS.flatMap((area) => {
-    const own = entries.filter((e) => e.area === area).map((e) => e.entry);
+    const own = entries
+      .filter((e) => e.area === area)
+      .map((e) => e.entry)
+      .toSorted((a, b) => tablePosition(a.title) - tablePosition(b.title));
     const kept = rank(
       own.map((entry) => ({
         ...entry,

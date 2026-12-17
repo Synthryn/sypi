@@ -34,11 +34,6 @@ const TEXT = textTable(
     title: ["Hotkeys", "Title", "Heading of the shortcut sheet."],
     placeholder: ["Search keys", "Placeholder", "Hint in the sheet's search field."],
     emptyLabel: ["No matching shortcuts", "Empty text", "Shown when the search finds nothing."],
-    rebindLabel: [
-      "Rebind keys in Settings",
-      "Rebind link",
-      "Button that opens Settings on the Keys tab.",
-    ],
     unbound: [
       "(unbound)",
       "Unbound label",
@@ -48,7 +43,7 @@ const TEXT = textTable(
     global: ["Global", "Global heading", "Heading of the area of app-wide actions."],
     composer: ["Composer", "Composer heading", "Heading of the area of prompt-box actions."],
     transcript: [
-      "Transcript",
+      "Conversation",
       "Transcript heading",
       "Heading of the area of conversation actions.",
     ],

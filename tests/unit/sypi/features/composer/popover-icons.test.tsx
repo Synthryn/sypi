@@ -8,7 +8,7 @@ import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin
 import { mount } from "./harness.tsx";
 import { slashCandidates } from "../../../../../apps/sypi/src/features/composer/providers.ts";
 
-it("a slash row leads with its command's icon, then the name and the other names", async () => {
+it("a slash row has no icon: the name and the other names, then the description at the right", async () => {
   const { view } = await mount();
   try {
     await view.user.keyboard("/exi");
@@ -16,7 +16,7 @@ it("a slash row leads with its command's icon, then the name and the other names
       .frame()
       .split("\n")
       .find((line) => line.includes("/exit"));
-    expect(row).toMatch(/\u25c1\s+\/exit\s+\/quit \/q/u);
+    expect(row).toMatch(/│\s+\/exit\s+\/quit \/q\s+Quit SyPi\s+│/u);
   } finally {
     await view.unmount();
   }
