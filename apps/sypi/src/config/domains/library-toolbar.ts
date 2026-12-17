@@ -20,6 +20,14 @@ export const LIBRARY_TOOLBAR_TEXT = textTable("library", UI, {
     "Messages count",
     "First part of a row's second line; {count} is how many messages the session holds.",
   ],
+  statePending: ["In progress", "Pending state", "A row's state while its last turn is running."],
+  stateUnknown: [
+    "Needs attention",
+    "Outcome-unknown state",
+    "A row's state when its last turn's outcome is not known.",
+  ],
+  stateCompleted: ["Completed", "Completed state", "A row's state when its last turn finished."],
+  stateTerminal: ["Ended", "Terminal state", "A row's state when the session ended."],
   metaSeparator: [" · ", "Row meta separator", "Between the parts of a row's second line."],
   newLabel: [
     "New",

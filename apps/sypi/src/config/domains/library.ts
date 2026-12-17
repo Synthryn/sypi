@@ -277,7 +277,7 @@ const libraryPreview = boolSetting({
 });
 const libraryWidth = intSetting({
   id: "library.width",
-  default: 76,
+  default: 100,
   min: 40,
   max: 240,
   description: "Width, in columns, of the session library's column.",

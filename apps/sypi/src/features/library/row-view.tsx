@@ -59,45 +59,54 @@ export const LibraryRow = memo(function LibraryRow({
     ascii && !ASCII_ONLY.test(config.fork.treeBranch) ? "+- " : config.fork.treeBranch;
   const indent = indentUnit.repeat(Math.max(0, depth - 1));
   const forked = link === undefined ? "" : linkLine(link, config);
+  const states = {
+    pending: ui.statePending,
+    "outcome-unknown": ui.stateUnknown,
+    completed: ui.stateCompleted,
+    terminal: ui.stateTerminal,
+  };
   const meta = [
     messages === undefined ? "" : fill(ui.messagesMeta, { count: messages }),
     formatRelativeAge(session.updatedAt, Date.now()),
+    session.recovery === undefined ? "" : states[session.recovery],
     forked,
   ]
     .filter((part) => part !== "")
     .join(ui.metaSeparator);
   return (
-    <ListRow
-      testId={`library-row-${position}`}
-      selected={selected}
-      dense
-      leading={
-        <span>
-          {marked === true
-            ? ascii
-              ? ui.markedAscii
-              : ui.marked
-            : ascii
-              ? ui.unmarkedAscii
-              : ui.unmarked}
-        </span>
-      }
-      title={`${indent}${depth > 0 ? branchGlyph : ""}${session.title ?? ui.untitled}`}
-      {...(meta !== "" && roomy ? { subtitle: meta } : {})}
-      accessory={
-        <div className="flex flex-row items-center gap-1">
-          {marks.map((mark) => (
-            <Badge key={mark} tone="warning">
-              {mark}
-            </Badge>
-          ))}
-          <Icon name="more" />
-        </div>
-      }
-      onPress={() => {
-        library.select(session.id);
-        refocus();
-      }}
-    />
+    <div className={position === 0 ? "" : "pt-row-1"}>
+      <ListRow
+        testId={`library-row-${position}`}
+        selected={selected}
+        leading={
+          <span>
+            {marked === true
+              ? ascii
+                ? ui.markedAscii
+                : ui.marked
+              : ascii
+                ? ui.unmarkedAscii
+                : ui.unmarked}
+          </span>
+        }
+        dense
+        title={`${indent}${depth > 0 ? branchGlyph : ""}${session.title ?? ui.untitled}`}
+        {...(meta !== "" && roomy ? { subtitle: meta } : {})}
+        accessory={
+          <div className="flex flex-row items-center gap-1">
+            {marks.map((mark) => (
+              <Badge key={mark} tone="warning">
+                {mark}
+              </Badge>
+            ))}
+            <Icon name="more" />
+          </div>
+        }
+        onPress={() => {
+          library.select(session.id);
+          refocus();
+        }}
+      />
+    </div>
   );
 });

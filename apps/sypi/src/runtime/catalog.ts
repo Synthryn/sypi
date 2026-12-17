@@ -57,6 +57,7 @@ const sessionOf = (
     : {}),
   sequence: row.admissionSequence,
   revision: row.metadata.revision,
+  recovery: row.recovery,
   ...(row.startedAt === null ? {} : { updatedAt: row.startedAt }),
 });
 

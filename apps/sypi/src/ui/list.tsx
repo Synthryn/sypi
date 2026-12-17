@@ -310,10 +310,10 @@ export function Segmented({
 }): ReactElement {
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
-  const rows = lines(segments, columns - 2 * metrics.page, metrics.minColumns);
-  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
+  const rows = lines(segments, columns - 2 * metrics.page, compact ? 0 : metrics.minColumns);
+  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${px(compact ? 1 : 2)} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
   // A one-row segment takes round caps on cells; a three-row one keeps its square fill (a cap is one cell tall).
-  const capped = useCappedRow(segmentClass, px(2));
+  const capped = useCappedRow(segmentClass, px(compact ? 1 : 2));
   const one = metrics.buttonRows === 1;
   const cells = useCellCorners();
   const track = sunk ? "bg-canvas" : "bg-surface";

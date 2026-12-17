@@ -71,7 +71,8 @@ export function LibraryView({
   // What is left of the screen for the list: the shell keeps its header and status line, the page
   // its title row, the search field, the view/scope toolbar, the summary and one footer line.
   const titleRows = metrics.buttonRows;
-  const rowHeight = metrics.buttonRows;
+  // A row is its title and meta line under one cell of air.
+  const rowHeight = 3;
   const toolbarRows = saved === undefined ? metrics.buttonRows : 0;
   const rows =
     screenRows - metrics.headerRows - 1 - titleRows - metrics.buttonRows - toolbarRows - 2 - 1;

@@ -359,10 +359,10 @@ export interface LibrarySession {
   readonly profileDeleted?: true;
   /** Admission order as a decimal string; a larger number is more recent. */
   readonly sequence: string;
-  /** Metadata revision the runtime checks an update against. */
-  readonly revision: string;
-  /** When the session last changed (epoch ms), if the runtime knows; the sidebar shows its age. */
+  readonly revision: string; // the metadata revision an update is checked against
+  /** When it last changed (epoch ms), if known; and where its last turn stands. */
   readonly updatedAt?: number;
+  readonly recovery?: RecoveryName;
 }
 
 export interface LibraryChange {
