@@ -213,12 +213,18 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             <div className="flex flex-row items-center shrink-0">
               <Button
                 icon="send"
-                variant="secondary"
+                variant={props.ready === true ? "primary" : "secondary"}
                 size="compact"
                 iconOnly={false}
                 label={composer.sendLabel}
                 testId="composer-send"
-                trailing={showKeyCap ? <Kbd flat>{enterGlyph}</Kbd> : undefined}
+                trailing={
+                  showKeyCap ? (
+                    <Kbd flat on={props.ready === true}>
+                      {enterGlyph}
+                    </Kbd>
+                  ) : undefined
+                }
                 onPress={props.onSend}
               />
             </div>
