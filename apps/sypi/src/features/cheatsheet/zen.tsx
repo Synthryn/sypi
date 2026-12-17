@@ -30,7 +30,7 @@ export function ZenCheatsheetView({
       title={sheet.title}
       onClose={onClose}
       width={config.cheatsheet.width}
-      hint="type to filter · esc close"
+      hint="type to filter   esc close"
       scrollRef={body}
       onKeyDown={(event) => {
         if (scrollKey(body.current, event.key)) event.preventDefault();

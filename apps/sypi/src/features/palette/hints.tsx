@@ -26,13 +26,22 @@ export function PaletteHints({
   hints,
   scopes,
   quiet = false,
+  zen = false,
 }: {
   hints: string;
   scopes: readonly string[];
   /** The spotlight palette's footer: right under the list, its rule full width. */
   quiet?: boolean;
+  /** Zen's hint line: the scope words as plain text on the page, no rule above. */
+  zen?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
+  if (zen)
+    return (
+      <div className={theme.typography.footnote}>
+        {hints.replace("{scopes}", scopes.join(", "))}
+      </div>
+    );
   return (
     <div
       className={`${quiet ? "-mt-1 px-col-2" : "-mb-row-1 px-col-3"} -mx-col-3 flex flex-row flex-wrap items-center gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}

@@ -17,10 +17,10 @@ const palettePlaceholder = textSetting({
 });
 const paletteMaxResults = intSetting({
   id: "palette.maxResults",
-  default: 50,
+  default: 15,
   min: 1,
   max: 500,
-  description: "Most results the palette lists at once.",
+  description: "Results the palette lists before a Load more row; each press adds as many.",
   ui: ui("Most results"),
 });
 const paletteSessions = boolSetting({

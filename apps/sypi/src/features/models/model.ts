@@ -208,6 +208,7 @@ export function pickerSources(input: {
       id: entry.key,
       testKey: `${entry.provider}/${entry.model}`,
       icon: "gem",
+      current: entry.key === listing.current,
       label,
       ...(group === undefined ? {} : { group }),
       description: (badges.length > 0 ? badges : [config.noCapabilities]).join(

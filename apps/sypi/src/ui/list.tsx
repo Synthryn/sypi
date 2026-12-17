@@ -241,7 +241,7 @@ export function SearchField({
     >
       <Group
         {...(zen
-          ? { className: "flex flex-row items-center gap-1 px-1" }
+          ? { className: "flex flex-row items-center gap-1" }
           : quiet
             ? {
                 className:

@@ -42,7 +42,7 @@ const visible = (m: { view: { frame: () => string } }): string[] =>
 
 describe("command palette lists", () => {
   async function many() {
-    const m = await mount();
+    const m = await mount({ palette: { maxResults: 50 } });
     for (let at = 0; at < 40; at += 1) {
       m.actions.register({
         id: `test.item${String(at)}`,

@@ -11,6 +11,7 @@ export function presetItems(presets: ModelPresetsConfig, query: string): readonl
   const items: PaletteItem[] = Object.entries(presets.presets).map(([name, preset]) => ({
     id: `${PRESET_ROW.use}${name}`,
     icon: "mode",
+    current: false,
     label: name,
     description: preset.effort === "" ? preset.label : `${preset.label} \u00b7 ${preset.effort}`,
     keywords: `${preset.model} ${preset.label}`,

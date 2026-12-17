@@ -73,6 +73,7 @@ export function PaletteSheet({
   readonly sources: readonly PaletteSource[];
   /** Entries a page shows; a new query starts again from one page. */
   readonly maxResults?: number;
+  /** Entries per page; Load more adds one page at a time up to `maxResults`. */
   readonly emptyLabel: string;
   readonly hints?: string;
   /** The key hints under the list of Zen's full-screen sheet. */
@@ -120,7 +121,9 @@ export function PaletteSheet({
   const [query, setQuery] = useState(initialQuery);
   const [pages, setPages] = useState({ query, count: 1 });
   const shownPages = pages.query === query ? pages.count : 1;
-  const { groups, left } = grouped(sources, query, maxResults * shownPages);
+  const found = grouped(sources, query, maxResults * shownPages);
+  const { groups } = found;
+  const left = found.left;
   const loadMore = fill(config.responsive.loadMoreLabel, { count: left });
   const results = groups.flatMap((group) => group.results);
   const scopeWordsList = scopeChips?.map((chip) => chip.label) ?? [];
@@ -158,9 +161,12 @@ export function PaletteSheet({
     (headerBar === undefined ? 0 : headerBarRows + 1) +
     (scopeRows > 0 ? scopeRows + 1 : 0) +
     (footerRows > 0 ? footerRows + 1 : 0);
-  const listRows = fullscreen
-    ? Math.max(4, viewportRows - 6 - chromeRows)
-    : Math.max(4, bodyRows - chromeRows);
+  // Zen: the title, its rule, the field, the hint line, the footer rule and the footer take six rows.
+  const listRows = zen
+    ? Math.max(4, viewportRows - 6 - (headerBar === undefined ? 0 : headerBarRows) - footerRows)
+    : fullscreen
+      ? Math.max(4, viewportRows - 6 - chromeRows)
+      : Math.max(4, bodyRows - chromeRows);
   const run = (result: Result | undefined): void => {
     if (result === undefined || result.item.isDisabled === true) return;
     onAction(result.item, result.source);
@@ -185,6 +191,41 @@ export function PaletteSheet({
   }, [submits]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
   const tall = airy ? "min-h-[2rem]" : metrics.touch ? "py-row-1" : "";
+  // Zen's row as the mock draws it: the caret on the chosen row, the name, the shortcut at the end.
+  const zenRow = ({ key, testId, item }: Result): ReactElement => (
+    <ListBoxItem
+      key={key}
+      id={key}
+      textValue={item.label}
+      aria-label={item.label}
+      data-testid={testId}
+      onHoverStart={() => typeAhead.release()}
+      {...(item.isDisabled === true ? { isDisabled: true } : {})}
+      className="flex flex-row whitespace-pre text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle"
+    >
+      {({ isFocusVisible }) => (
+        <>
+          <span className="w-[2ch] shrink-0 text-accent">
+            {isFocusVisible ? theme.icons.tool : ""}
+          </span>
+          {item.current === undefined ? null : (
+            <span className="w-[2ch] shrink-0 text-accent">
+              {item.current ? theme.icons.provider : ""}
+            </span>
+          )}
+          <div className="flex flex-1 min-w-0 flex-row gap-col-2 truncate">
+            <span className={item.current === true ? "text-accent" : ""}>{item.label}</span>
+            {item.description === undefined ? null : (
+              <span className="text-subtle">{item.description}</span>
+            )}
+          </div>
+          {item.shortcut === undefined ? null : (
+            <span className="shrink-0 text-subtle">{item.shortcut}</span>
+          )}
+        </>
+      )}
+    </ListBoxItem>
+  );
   const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
       key={key}
@@ -243,7 +284,7 @@ export function PaletteSheet({
       {...(fullscreen ? {} : { height: bodyRows })}
     >
       <div
-        className="flex flex-col gap-1"
+        className={`flex flex-col ${zen ? "" : "gap-1"}`}
         onKeyDown={(event) => {
           if (onKey?.(event) === true) {
             event.preventDefault();
@@ -270,7 +311,7 @@ export function PaletteSheet({
             aria-label={title}
             data-testid="palette-list"
             shouldFocusOnHover
-            className="flex flex-col overflow-y-auto"
+            className={`flex flex-col overflow-y-auto ${zen ? "mt-[-1rem]" : ""}`}
             style={
               fullscreen
                 ? { maxHeight: `${listRows}rem` }
@@ -292,15 +333,15 @@ export function PaletteSheet({
           >
             {groups.map((group) =>
               group.title === "" ? (
-                group.results.map(row)
+                group.results.map(zen ? zenRow : row)
               ) : (
                 <ListBoxSection key={group.title} id={group.title}>
                   <Header
-                    className={`px-2 ${spotlight === undefined ? "pt-row-1" : ""} ${theme.typography.footnote}`}
+                    className={`${zen ? "" : "px-2"} ${spotlight === undefined && !zen ? "pt-row-1" : ""} ${theme.typography.footnote}`}
                   >
                     {group.title}
                   </Header>
-                  {group.results.map(row)}
+                  {group.results.map(zen ? zenRow : row)}
                 </ListBoxSection>
               ),
             )}
@@ -322,7 +363,7 @@ export function PaletteSheet({
             )}
           </ListBox>
         </Autocomplete>
-        {scopeChips !== undefined && scopeChips.length > 0 && spotlight === undefined ? (
+        {scopeChips !== undefined && scopeChips.length > 0 && spotlight === undefined && !zen ? (
           <FilterChips
             ariaLabel="Filter by scope"
             testId="palette-scopes"
@@ -338,7 +379,12 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <PaletteHints hints={hints} scopes={scopeWordsList} quiet={spotlight !== undefined} />
+          <PaletteHints
+            hints={hints}
+            scopes={scopeWordsList}
+            quiet={spotlight !== undefined}
+            zen={zen}
+          />
         )}
         {footer}
       </div>

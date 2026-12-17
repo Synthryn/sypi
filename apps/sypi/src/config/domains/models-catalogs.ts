@@ -47,6 +47,16 @@ const CATALOG_TEXT = textTable(
       "Effort row hint",
       "Words under the effort row's title in the model picker.",
     ],
+    effortRowLabel: [
+      "Effort",
+      "Effort row name",
+      "Name of the effort row under the effort title in Zen's model picker; its value shows at the end, between arrows.",
+    ],
+    effortValue: [
+      "\u2039 {value} \u203a",
+      "Effort row value",
+      "The value at the end of the effort row in Zen's model picker; {value} is the effort.",
+    ],
     toolsBadge: ["tools", "Tools badge", "Marks a model that can call tools."],
     capabilitySeparator: [
       ", ",

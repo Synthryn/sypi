@@ -7,7 +7,7 @@ import { Button } from "../../ui/button.tsx";
 import { EffortRow } from "./effort-row.tsx";
 import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { paletteBodyRows } from "../palette/results.ts";
+import { paletteBodyRows, type PaletteSource } from "../palette/results.ts";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
 import { catalogHintShown, defaultOnlyProviders } from "./catalog-hint.ts";
@@ -36,7 +36,9 @@ export function PickerView({
   readonly said: (result: ActionResult) => void;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
-  const minimal = useUiMode() === "minimal";
+  const mode = useUiMode();
+  const minimal = mode === "minimal";
+  const zen = mode === "zen";
   const { models, minimalOverlays } = config;
   const text = useMemo(
     () =>
@@ -80,6 +82,23 @@ export function PickerView({
       listing === undefined
         ? []
         : [
+            // Zen lists the effort as the mock does: the first row, its value between arrows at the end.
+            ...(zen && state.role === undefined
+              ? [
+                  {
+                    id: "effort",
+                    rowPrefix: "model-effort",
+                    title: text.effortLabel,
+                    items: [
+                      {
+                        id: "effort",
+                        label: text.effortRowLabel,
+                        shortcut: fill(text.effortValue, { value: text.effortDefault }),
+                      },
+                    ],
+                  } satisfies PaletteSource,
+                ]
+              : []),
             ...windows,
             ...pickerSources({
               listing,
@@ -110,6 +129,7 @@ export function PickerView({
       roles,
       unbound,
       state.role,
+      zen,
       theme.icons,
       presets,
       control,
@@ -120,11 +140,11 @@ export function PickerView({
   );
   const catalogs = catalogHintShown(text);
   const onlyDefault = listing === undefined ? [] : defaultOnlyProviders(listing.models);
-  const effort = state.role === undefined;
+  const effort = state.role === undefined && !zen;
   const effortValue = text.effortDefault;
   const footer =
     effort || catalogs || onlyDefault.length > 0 ? (
-      <div className="flex flex-col gap-1" data-testid="models-footer">
+      <div className={`flex flex-col ${zen ? "" : "gap-1"}`} data-testid="models-footer">
         {effort && (
           <EffortRow
             title={text.effortLabel}
@@ -137,7 +157,10 @@ export function PickerView({
           />
         )}
         {/* The explanation of a provider with one unlisted model outlives the dismissal of the catalog hint. */}
-        <div className="flex flex-col gap-1 px-2 pt-1" data-testid="models-catalog-hint">
+        <div
+          className={`flex flex-col ${zen ? "pt-row-1" : "gap-1 px-2 pt-1"}`}
+          data-testid="models-catalog-hint"
+        >
           {onlyDefault.length > 0 && (
             <span
               className={`text-subtle break-words ${theme.typography.footnote}`}
@@ -154,7 +177,13 @@ export function PickerView({
               >
                 {text.catalogHint}
               </span>
-              <KeyHints hints={text.catalogHintKeys} inset={8} />
+              {zen ? (
+                <span className={`text-subtle ${theme.typography.footnote}`}>
+                  {text.catalogHintKeys}
+                </span>
+              ) : (
+                <KeyHints hints={text.catalogHintKeys} inset={8} />
+              )}
             </>
           )}
         </div>
@@ -303,7 +332,10 @@ export function PickerView({
       footerRows={footerRows}
       onKey={onKey}
       onAction={(item, source) => {
-        if (source.id === "roles") void picker.open(item.id as ModelRole);
+        if (source.id === "effort") {
+          const saved = picker.cycleEffort(text.effortDefault);
+          if (!saved.ok) said(saved);
+        } else if (source.id === "roles") void picker.open(item.id as ModelRole);
         else if (source.id === "modeltier" && current !== undefined)
           void picker.cycleModelTier(current, modelTierValue);
         else if (source.id === "modelwindow" && current !== undefined)

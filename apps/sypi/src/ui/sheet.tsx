@@ -111,7 +111,7 @@ export function SheetFrame({
           </div>
           {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
             Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
-          {fullscreen && more.below !== false && (
+          {fullscreen && !zen && more.below !== false && (
             <div className="order-2 flex flex-col shrink-0">
               <MoreBelow below={more.below} scroller={more.scroller} />
             </div>
