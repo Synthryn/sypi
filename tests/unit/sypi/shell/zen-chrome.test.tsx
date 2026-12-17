@@ -75,7 +75,7 @@ describe.each([
     const m = await start(ZEN, columns, rows);
     await m.settle();
     const lines = m.view.frame().split("\n");
-    expect(lines.at(-1)).toContain("/work");
+    expect(lines.at(-1)).toContain("runtime");
     expect(lines.filter((line) => /^\s?─+\s?$/u.test(line))).toHaveLength(0);
   });
 });
