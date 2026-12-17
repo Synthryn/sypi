@@ -128,9 +128,10 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const rightDrawn = useDrawn("sidebar.right");
   const bannerDrawn = useDrawn("chat.banner");
   const takenOver = useDrawn("takeover");
-  // Settings brings its own category nav in place of the session sidebar.
-  const settingsOpen = usePageOpen("settings");
-  const leftVisible = show.left && !covered && !settingsOpen && (leftDrawn || hasClient);
+  // Settings brings its own category nav, and the session library its own list, in place of the session sidebar.
+  const ownNav = usePageOpen("settings");
+  const libraryOpen = usePageOpen("library");
+  const leftVisible = show.left && !covered && !ownNav && !libraryOpen && (leftDrawn || hasClient);
   const rightVisible = show.right && !covered && (rightDrawn || prefs?.right === true);
   const panes = {
     reservedColumns:

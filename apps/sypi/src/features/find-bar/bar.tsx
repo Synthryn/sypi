@@ -5,11 +5,11 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
-import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
+import { Rounded } from "../../ui/rounded.tsx";
 import { matchesChord } from "../composer/model.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
 import { fill } from "../../text/template.ts";
-import { fieldInk } from "../../ui/text-box.tsx";
+import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 /** The text beside the field: where the current match sits, or why there is none. */
 export function countText(
@@ -44,7 +44,10 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
     field.current?.focus();
   };
   const input = (
-    <div className="flex flex-row items-center flex-1 min-w-0 gap-1">
+    <FieldFrame
+      fill="bg-raised"
+      className="flex flex-row items-center flex-1 min-w-0 gap-1 h-field-height"
+    >
       <Icon name="search" className="text-subtle" />
       <Input
         ref={field}
@@ -84,7 +87,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
           }
         }}
       />
-    </div>
+    </FieldFrame>
   );
   const toggle = (label: string, on: boolean, which: Toggle): ReactElement => (
     <Button
@@ -149,17 +152,10 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
     );
   }
   return (
-    <Capped
-      fill="bg-raised"
-      radius="rounded-control"
-      pad="px-2"
-      capPad={LESS_ONE_CELL["px-2"] ?? "px-0"}
-      frame="mx-2"
-      className={`flex flex-row items-center gap-2 ${body}`}
-    >
+    <div className={`flex flex-row items-center gap-2 px-2 shrink-0 ${body}`}>
       {input}
       {options}
       {closer}
-    </Capped>
+    </div>
   );
 }
