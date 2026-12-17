@@ -3,6 +3,7 @@ import { TextArea, type DirectHandle } from "sytui";
 import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
 import { parseHints } from "../key-hints.tsx";
 import type { Asks } from "./model.ts";
@@ -54,8 +55,13 @@ export function ZenAsk({
         ? settings.radioOn
         : settings.radioOff;
   const cursor = `${theme.icons.user} `;
+  const layout = useTranscriptLayout();
   return (
-    <div className={`flex flex-col shrink-0 ${theme.typography.body}`}>
+    // The conversation's column: the question reads as part of it, its mark at the column's edge.
+    <div
+      className={`flex flex-col shrink-0 w-full self-center ${theme.typography.body}`}
+      style={{ maxWidth: `${layout.columnWidth}ch` }}
+    >
       <div className="flex flex-row whitespace-pre">
         <span className="text-info">?</span>
         <span className="text-subtle">{` ${settings.title} `}</span>
@@ -77,10 +83,10 @@ export function ZenAsk({
             <span className={chosen ? "text-accent" : "text-subtle"}>{mark(chosen)}</span>
             <span>{` ${index + 1}. ${option.label}`}</span>
             {ask.recommended.includes(option.label) && (
-              <span className="text-success">{`  ${settings.recommended}`}</span>
+              <span className="text-success whitespace-pre">{`  ${settings.recommended}`}</span>
             )}
             {settings.showDescriptions && option.description !== null && (
-              <span className="text-subtle truncate">{`  ${option.description}`}</span>
+              <span className="text-subtle truncate whitespace-pre">{`  ${option.description}`}</span>
             )}
           </div>
         );

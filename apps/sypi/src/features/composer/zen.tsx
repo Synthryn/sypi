@@ -7,6 +7,7 @@ import { useHintText } from "./hint.ts";
 import { promptMarker } from "./marker.ts";
 import { Rounded } from "../../ui/rounded.tsx";
 import { px } from "../../ui/space.ts";
+import { asciiSafe } from "../tool-cards/card.tsx";
 
 const SEP = " \u00b7 ";
 
@@ -28,7 +29,10 @@ const label = (text: string): string => ` ${text} `;
 export function ZenFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
   const hint = useHintText(true);
-  const marker = promptMarker(config.composer.marker, config.appearance.ascii, true);
+  // A running turn queues what you type: the prompt shows an ellipsis, like the mockup.
+  const marker = props.running
+    ? asciiSafe(config.appearance.ascii, theme.icons.more, "...")
+    : promptMarker(config.composer.marker, config.appearance.ascii, true);
   const { columns } = useRenderContext().viewport;
   const attach = props.onAttach !== undefined && columns >= 60;
   const send = columns >= 40;

@@ -49,7 +49,7 @@ export function ZenFrame({
   const width = `w-full ${cap}`;
   const block = user
     ? `flex flex-col min-w-0 bg-raised px-col-1 ${PADDING_Y[t.bubblePaddingY] ?? ""}`
-    : "flex flex-col min-w-0 w-full px-col-2";
+    : "flex flex-col min-w-0 w-full";
   const header = timed && (
     <TurnHeader
       metas={turn.metas}
@@ -65,7 +65,7 @@ export function ZenFrame({
   return (
     <div className="flex flex-col">
       {!user && (mark !== "" || header) && (
-        <div className="flex flex-row gap-1 px-col-2">
+        <div className="flex flex-row gap-1">
           {mark !== "" && <span className="text-accent">{mark}</span>}
           {header}
         </div>

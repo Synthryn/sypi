@@ -120,7 +120,7 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
         >
           <Slot id="plugin.views" />
         </div>
-        <div className={`px-1 ${cappedClass(config.ask.minRows, config.ask.maxRows, false, true)}`}>
+        <div className={`px-1 ${cappedClass(1, config.ask.maxRows, false, true)}`}>
           <Slot id="ask" />
         </div>
         <div

@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap, px, type Cols } from "../../ui/space.ts";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { useTicker } from "../ticker.ts";
 import { formatElapsed, intentText, sameIntent, selectIntent } from "./model.ts";
 import { probes } from "../statusline/probes.ts";
@@ -21,6 +22,7 @@ export function IntentLine({
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const { touch, page } = useMetrics();
+  const layout = useTranscriptLayout();
   const model = useStore(client, selectIntent, sameIntent);
   const timing = useStore(probes.readings, (all) => all.timing);
   const { spinner, spinnerMs } = config.intent;
@@ -48,7 +50,8 @@ export function IntentLine({
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
   return (
     <div
-      className={`flex flex-row items-center ${zen ? "" : px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
+      className={`flex flex-row items-center ${zen ? "w-full self-center px-col-2" : px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
+      style={zen ? { maxWidth: `${layout.columnWidth}ch` } : undefined}
     >
       {glyph !== "" && <span className="shrink-0 text-accent">{glyph}</span>}
       <span className="flex-1 min-w-0 truncate whitespace-pre">

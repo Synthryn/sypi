@@ -119,7 +119,9 @@ export function Composer(props: ComposerProps): ReactElement {
   };
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
-  const placeholder = usePlaceholder(ghost.text, false);
+  const idle = usePlaceholder(ghost.text, false);
+  const placeholder =
+    zen && running && ghost.text === "" ? app.labels.composerQueuePlaceholder : idle;
   const accept = (index = selected): void => {
     const choice = matches[index];
     if (choice === undefined || trigger === undefined) return;
