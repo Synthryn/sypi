@@ -109,7 +109,7 @@ export function cropRuns(lines: readonly (readonly Run[])[], from: number, count
     const kept: Run[] = [];
     let at = 0;
     for (const { text, color } of runs) {
-      const cells = [...text];
+      const cells = Array.from(text);
       const part = cells.slice(Math.max(0, from - at), Math.max(0, from + count - at)).join("");
       if (part !== "") kept.push({ text: part, color });
       at += cells.length;

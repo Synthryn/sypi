@@ -9,13 +9,11 @@ import { Rounded } from "../../ui/rounded.tsx";
 import { px } from "../../ui/space.ts";
 import { asciiSafe } from "../tool-cards/card.tsx";
 
-const SEP = " \u00b7 ";
-
 /**
  * The hint's items kept while the line fits `room` cells: the newline key goes first, then the files
  * route and the later key routes, down to the send and commands routes alone, like the mockup.
  */
-function fitHint(hint: string, room: number): string {
+function fitHint(hint: string, room: number, SEP: string): string {
   const items = hint.split(SEP);
   const [send = "", , commands = "", files = "", ...routes] = items;
   const tiers =
@@ -56,7 +54,8 @@ export function ZenFrame(props: FrameProps): ReactElement {
     (stop ? label(config.composer.stopLabel).length + 1 : 0) +
     (send ? label(props.running ? "Queue" : config.composer.sendLabel).length : 0);
   // One cell in from each edge (the shell's padding), one more before the hint.
-  const room = Math.max(0, columns - 3 - caps);
+  const ascii = config.appearance.ascii;
+  const room = Math.max(0, columns - 3 - caps - (ascii && send ? 2 : 0));
   return (
     <div
       className={`flex flex-col ${theme.typography.body}`}
@@ -82,13 +81,13 @@ export function ZenFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments.annotate" />
       {/* The mockup's band: half a row of fill above and below the prompt, half a row of canvas around
           it. The grid has no half rows: two rows of band, the prompt on the lower, and a blank row under. */}
-      <div className="flex flex-col pb-row-1">
+      <div className={`flex flex-col ${ascii ? "" : "pb-row-1"}`}>
         <Rounded
           fill="bg-raised"
           radius=""
           pad={px(2)}
           cellPad={px(1)}
-          className="flex flex-col justify-end min-h-[2rem]"
+          className={`flex flex-col justify-end ${ascii ? "" : "min-h-[2rem]"}`}
         >
           <div className="flex flex-row items-start gap-1">
             {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
@@ -98,7 +97,9 @@ export function ZenFrame(props: FrameProps): ReactElement {
       </div>
       <div className={`flex flex-row items-center pl-col-1 ${theme.typography.chrome}`}>
         <span className="flex-1 min-w-0 truncate whitespace-pre text-subtle">
-          {config.ui.hints && hint !== "" ? fitHint(hint, room) : ""}
+          {config.ui.hints && hint !== ""
+            ? fitHint(hint, room, asciiSafe(config.appearance.ascii, " \u00b7 ", " | "))
+            : ""}
         </span>
         {attach && (
           <button className="shrink-0 whitespace-pre text-subtle" onClick={props.onAttach}>
@@ -119,7 +120,9 @@ export function ZenFrame(props: FrameProps): ReactElement {
             className={`shrink-0 whitespace-pre bg-raised ${props.ready === false ? "text-subtle-dim" : "text-subtle"}`}
             onClick={props.onSend}
           >
-            {label(props.running ? "Queue" : config.composer.sendLabel)}
+            {ascii
+              ? `[${label(props.running ? "Queue" : config.composer.sendLabel)}]`
+              : label(props.running ? "Queue" : config.composer.sendLabel)}
           </button>
         )}
       </div>
