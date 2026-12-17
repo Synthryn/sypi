@@ -16,7 +16,6 @@ import {
   formatChord,
   gap,
   px,
-  py,
   useCellCorners,
   useMoreBelow,
   useShortcut,
@@ -199,7 +198,7 @@ export function SessionSidebar({
       aria-label="Sessions"
       className="flex flex-col flex-1 min-h-0 w-full bg-surface text-ink"
     >
-      <div className={`flex flex-col shrink-0 ${px(1)} ${py(1)}`}>
+      <div className={`flex flex-col shrink-0 ${px(1)}`}>
         <Pressable
           variant="quiet"
           size="sm"
@@ -207,7 +206,7 @@ export function SessionSidebar({
           data-testid="sidebar-new-session"
           onPress={handleNewSession}
           className={({ defaultClassName, isHovered }) =>
-            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full min-h-[2rem] rounded-button ${cells ? "border border-hair" : "ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full min-h-[3rem] rounded-button ${cells ? "border border-hair" : "ring-1 ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
               isHovered ? "bg-mist" : ""
             }`
           }
@@ -232,6 +231,7 @@ export function SessionSidebar({
                 <div className="flex-1 min-w-0">
                   <ListItem
                     inset
+                    className={px(1)}
                     selected={isSelected}
                     title={entry.title}
                     testId={`sidebar-session-${entry.id}`}

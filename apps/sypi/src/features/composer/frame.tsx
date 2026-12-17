@@ -127,14 +127,16 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         <div className="flex flex-col min-w-0 justify-center">{props.field}</div>
         <div className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
           {attach !== undefined && (
-            <IconButton
-              icon="attach"
-              variant="quiet"
-              size="compact"
-              label={ui.attachLabel}
-              testId="composer-plus"
-              onPress={attach}
-            />
+            <div className="-ml-col-1 flex flex-row items-center">
+              <IconButton
+                icon="attach"
+                variant="quiet"
+                size="compact"
+                label={ui.attachLabel}
+                testId="composer-plus"
+                onPress={attach}
+              />
+            </div>
           )}
           <Slot id="composer.items" />
           {vimActive && (
