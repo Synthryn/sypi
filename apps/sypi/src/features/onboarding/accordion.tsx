@@ -3,7 +3,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Card, Icon, Refocus, gap, gapY, px } from "../../ui/index.ts";
 
 /** The height of a closed row in cells: name over its line. */
-export const ROW_HEIGHT = "2rem";
+export const ROW_HEIGHT = "3rem";
 
 /** One row of a list that opens: chevron, name over a quiet line, an optional badge, the body under a rule when open. */
 export function Accordion({
