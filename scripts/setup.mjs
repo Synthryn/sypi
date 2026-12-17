@@ -28,9 +28,9 @@ import { preparePluginDependencies } from "./plugin-deps.mjs";
 // manifest that lists every archive hash.
 export const PINS = [
   {
-    // sytui-0.0.0.tgz sha256 40a6bb9671526e9aeb51518ba2ad91b6137dca7b3cb8152c761f2daf196558f3 (darwin-arm64 local)
+    // sytui-0.0.0.tgz sha256 41fe2966e6d0cd7cc2c491b0a52bb63ead7025ea884f19f8d2ab549aacbf1beb
     revision: "ce78c5533b73e82660aa3e6fd5d3171581bd3564",
-    manifestSha256: "32151400c7314a52c706b1d7c71f4bb281a1c7e977f1ad746a2ff5b5dfde0348",
+    manifestSha256: "786f0159c942c7d761e9dae01e2b97e7261a44483543e73d6e195c276268607d",
     packages: new Set(["sytui"]),
   },
 ];
