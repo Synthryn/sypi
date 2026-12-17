@@ -104,7 +104,7 @@ export function CliOnboarding({
   const picks: readonly Option[] =
     step === "provider"
       ? providers.map((p) => ({
-          id: `${p.id}-${p.method ?? ""}`,
+          id: `${p.id}-${p.method ?? ""}-${p.label}`,
           label: p.label,
           sub: methodLabel(p, config.models),
         }))
