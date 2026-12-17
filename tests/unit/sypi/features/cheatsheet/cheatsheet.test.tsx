@@ -88,7 +88,7 @@ async function mount(
 const rowsOf = (frame: string) => {
   const lines = frame.split("\n");
   const first = lines.findIndex((line) => line.includes("Hotkeys"));
-  const last = lines.findLastIndex((line) => line.includes("\u2570"));
+  const last = lines.findLastIndex((line) => line.includes("\u2580"));
   return last - first;
 };
 
@@ -120,7 +120,7 @@ describe("shortcut sheet", () => {
   it("is a fixed height in a tall window and fits a short one", async () => {
     const tall = await mount({}, { columns: 160, rows: 45 });
     await tall.open();
-    expect(rowsOf(tall.view.frame())).toBe(26);
+    expect(rowsOf(tall.view.frame())).toBe(28);
     const short = await mount({}, { columns: 80, rows: 24 });
     await short.open();
     expect(rowsOf(short.view.frame())).toBeLessThanOrEqual(24 - 5);
@@ -163,12 +163,19 @@ describe("shortcut sheet content", () => {
   const content = (query: string) =>
     sections(specs, config.actions, { sheet: config.cheatsheet, slashPrefix: "/" }, query);
 
-  it("leaves out an action with no key, slash name or palette entry and empty areas", () => {
+  it("lists the keyed actions, and the unbound ones only when the setting asks", () => {
     const [global, ...rest] = content("");
     expect(rest).toEqual([]);
-    expect(global?.entries.map((e) => e.title)).toEqual(["Alpha", "Beta"]);
+    expect(global?.entries.map((e) => e.title)).toEqual(["Alpha"]);
     expect(global?.entries[0]?.keys).toEqual(["Ctrl+Shift+P"]);
-    expect(global?.entries[1]?.slash).toEqual(["/beta"]);
+    const [all] = sections(
+      specs,
+      config.actions,
+      { sheet: { ...config.cheatsheet, listUnbound: true }, slashPrefix: "/" },
+      "",
+    );
+    expect(all?.entries.map((e) => e.title)).toEqual(["Alpha", "Beta"]);
+    expect(all?.entries[1]?.slash).toEqual(["/beta"]);
   });
 
   it("lists at most the configured number of chords per action", () => {

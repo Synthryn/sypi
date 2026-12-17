@@ -285,6 +285,7 @@ function Palette({
       title={config.palette.title}
       placeholder={config.palette.placeholder}
       maxResults={config.palette.maxResults}
+      totalLimit={config.palette.totalLimit}
       emptyLabel={config.palette.emptyLabel}
       hints={config.palette.hints}
       scopeChips={scopeChips}

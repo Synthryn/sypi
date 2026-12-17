@@ -37,6 +37,8 @@ export function grouped(
   sources: readonly PaletteSource[],
   query: string,
   max: number,
+  /** Most results all pages together list; what lies beyond is not counted as left. */
+  limit = Infinity,
 ): {
   readonly groups: readonly { readonly title: string; readonly results: readonly Result[] }[];
   readonly left: number;
@@ -49,7 +51,7 @@ export function grouped(
     const found =
       typeof source.items === "function" ? source.items(query) : rank(source.items, query);
     for (const [index, item] of found.entries()) {
-      if (count >= max) {
+      if (count >= max || count >= limit) {
         left += found.length - index;
         break;
       }
@@ -66,5 +68,8 @@ export function grouped(
       count += 1;
     }
   }
-  return { groups: [...byTitle].map(([title, results]) => ({ title, results })), left };
+  return {
+    groups: [...byTitle].map(([title, results]) => ({ title, results })),
+    left: Math.max(0, Math.min(count + left, limit) - count),
+  };
 }

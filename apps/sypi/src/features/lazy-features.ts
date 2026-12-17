@@ -56,7 +56,7 @@ export const lazyOriginals = (deps: { readonly control: RuntimeControl }): Featu
 export const lazyHandoff = (deps: { readonly control: RuntimeControl }): Feature =>
   lazyFeature({
     id: "handoff",
-    actions: [{ id: SESSION_HANDOFF, title: "Hand off to a new session", slash: ["handoff"] }],
+    actions: [{ id: SESSION_HANDOFF, title: "Hand off to a fresh session", slash: ["handoff"] }],
     build: () => handoffFeature(deps),
   });
 

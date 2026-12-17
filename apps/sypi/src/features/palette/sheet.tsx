@@ -50,6 +50,7 @@ export function PaletteSheet({
   placeholder,
   sources,
   maxResults = 100,
+  totalLimit,
   emptyLabel,
   hints = "",
   hint,
@@ -74,6 +75,8 @@ export function PaletteSheet({
   readonly sources: readonly PaletteSource[];
   /** Entries a page shows; a new query starts again from one page. */
   readonly maxResults?: number;
+  /** Most results all pages list together; Load more counts only up to it. */
+  readonly totalLimit?: number;
   /** Entries per page; Load more adds one page at a time up to `maxResults`. */
   readonly emptyLabel: string;
   readonly hints?: string;
@@ -122,7 +125,7 @@ export function PaletteSheet({
   const [query, setQuery] = useState(initialQuery);
   const [pages, setPages] = useState({ query, count: 1 });
   const shownPages = pages.query === query ? pages.count : 1;
-  const found = grouped(sources, query, maxResults * shownPages);
+  const found = grouped(sources, query, maxResults * shownPages, totalLimit);
   const { groups } = found;
   const left = found.left;
   const loadMore = fill(config.responsive.loadMoreLabel, { count: left });

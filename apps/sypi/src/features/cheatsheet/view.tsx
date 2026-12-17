@@ -11,14 +11,14 @@ import { sections, type Entry, type Section } from "./model.ts";
 
 /** One shortcut: its name at the left, its keys at the right. */
 function Row({ entry, last }: { readonly entry: Entry; readonly last: boolean }): ReactElement {
-  const { theme } = useEnvironment();
+  const { config, theme } = useEnvironment();
   return (
     <div
       className={`flex flex-row items-center gap-2 py-0 ${px(1)} ${last ? "" : "border-b border-hair"}`}
     >
       <span className="flex-1 min-w-0 text-ink break-words">{entry.title}</span>
       <span className={`shrink-0 text-right ${theme.typography.footnote}`}>
-        {entry.keys.join(" / ")}
+        {entry.keys.length === 0 ? config.cheatsheet.unbound : entry.keys.join(" / ")}
       </span>
     </div>
   );
@@ -64,16 +64,12 @@ function FullCheatsheetView({
   const body = useRef<DirectHandle>(null);
   const sheet = config.cheatsheet;
   const width = Math.min(sheet.width, cells - 2);
-  // The sheet lists keys only; commands without one live in the palette.
   const list = sections(
     actions.list(),
     config.actions,
     { sheet, slashPrefix: config.composer.slashPrefix },
     query,
-  ).flatMap((section) => {
-    const entries = section.entries.filter((entry) => entry.keys.length > 0);
-    return entries.length === 0 ? [] : [{ ...section, entries }];
-  });
+  );
   // The sheet is a fixed size: the window less a margin, at most `SHEET_ROWS` tall.
   const height = Math.min(rows - 5, SHEET_ROWS) - FRAME_ROWS;
   return (

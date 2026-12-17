@@ -23,6 +23,14 @@ const paletteMaxResults = intSetting({
   description: "Results the palette lists before a Load more row; each press adds as many.",
   ui: ui("Most results"),
 });
+const paletteTotalLimit = intSetting({
+  id: "palette.totalLimit",
+  default: 50,
+  min: 1,
+  max: 5000,
+  description: "Results the palette lists in all, over every Load more press.",
+  ui: ui("Most results in all"),
+});
 const paletteSessions = boolSetting({
   id: "palette.sessions",
   default: true,
@@ -228,6 +236,7 @@ export const PALETTE_SETTINGS = [
   paletteTitle,
   palettePlaceholder,
   paletteMaxResults,
+  paletteTotalLimit,
   paletteSessions,
   paletteSettings,
   paletteCommandsTitle,
@@ -243,6 +252,7 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly title: string;
   readonly placeholder: string;
   readonly maxResults: number;
+  readonly totalLimit: number;
   readonly width: number;
   readonly top: number;
   readonly rows: number;
@@ -280,6 +290,7 @@ export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     title: get(paletteTitle),
     placeholder: get(palettePlaceholder),
     maxResults: get(paletteMaxResults),
+    totalLimit: get(paletteTotalLimit),
     width: get(paletteWidth),
     top: get(paletteTop),
     rows: get(paletteRows),

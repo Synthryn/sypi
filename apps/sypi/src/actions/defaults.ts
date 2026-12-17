@@ -209,7 +209,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "model.cycleBack", title: "Previous model", keys: ["alt+shift+m"] },
     { id: "model.effort", title: "Reasoning effort", slash: ["effort", "think"] },
     { id: "app.redraw", title: "Redraw screen", keys: ["ctrl+l"] },
-    { id: APP_SUSPEND, title: "Suspend to shell", keys: bound(keys.suspend) },
+    { id: APP_SUSPEND, title: "Suspend", keys: bound(keys.suspend) },
     { id: "message.retryLast", title: "Retry last request", keys: ["alt+r"] },
     { id: "model.effortCycle", title: "Next reasoning effort" },
     { id: "model.role.pick", title: "Choose model for a role", palette: false },

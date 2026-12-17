@@ -56,8 +56,8 @@ export function chordLabel(chord: string): string {
 }
 
 /**
- * The shortcut sheet's content from the live actions: every action with a key or a slash name,
- * and every palette action, under its area, filtered by `query`. Empty areas are left out.
+ * The shortcut sheet's content from the live actions: every action with a key, and the
+ * commands the table names (all of them with `listUnbound`), under its area, filtered by `query`. Empty areas are left out.
  */
 export function sections(
   actions: readonly ActionSpec[],
@@ -68,7 +68,11 @@ export function sections(
   const { sheet, slashPrefix } = config;
   const resolved = buildCatalog(actions, overrides).actions.filter(
     (action) =>
-      !action.hidden && (action.palette || action.keys.length > 0 || action.slash.length > 0),
+      !action.hidden &&
+      (action.keys.length > 0 ||
+        // A command without a key is listed when the sheet's table names it, or the setting lists them all.
+        ((sheet.listUnbound || (action.owner === "core" && tableArea(action.id) !== undefined)) &&
+          (action.palette || action.slash.length > 0))),
   );
   const entries = resolved.map((action) => ({
     area: (action.owner === "core" ? tableArea(action.id) : undefined) ?? areaOf(action),
@@ -77,7 +81,9 @@ export function sections(
       title: action.title,
       keys: [
         ...action.keys.slice(0, sheet.maxKeys).map(chordLabel),
-        ...(action.id === CHEATSHEET_OPEN && sheet.questionMark ? ["?"] : []),
+        ...(action.id === CHEATSHEET_OPEN && sheet.questionMark && sheet.listQuestionMark
+          ? ["?"]
+          : []),
       ],
       slash: action.slash.map((name) => `${slashPrefix}${name}`),
       icon: action.icon,

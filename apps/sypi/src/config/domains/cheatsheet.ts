@@ -27,6 +27,20 @@ const maxKeys = intSetting({
   ui: ui("Chords per action"),
 });
 
+const listUnbound = boolSetting({
+  id: "cheatsheet.listUnbound",
+  default: false,
+  description:
+    "List every command without a key in the shortcut sheet, not only those its table names.",
+  ui: ui("List unbound commands"),
+});
+const listQuestionMark = boolSetting({
+  id: "cheatsheet.listQuestionMark",
+  default: false,
+  description: "Name ? beside F1 in the sheet when ? opens it.",
+  ui: ui("Show ? beside F1"),
+});
+
 const TEXT = textTable(
   "cheatsheet",
   { group: "Hotkeys" },
@@ -67,10 +81,19 @@ const TEXT = textTable(
   },
 );
 
-export const CHEATSHEET_SETTINGS = [...Object.values(TEXT), questionMark, width, maxKeys] as const;
+export const CHEATSHEET_SETTINGS = [
+  ...Object.values(TEXT),
+  questionMark,
+  listQuestionMark,
+  listUnbound,
+  width,
+  maxKeys,
+] as const;
 
 export type CheatsheetConfig = TextValues<typeof TEXT> & {
   readonly questionMark: boolean;
+  readonly listQuestionMark: boolean;
+  readonly listUnbound: boolean;
   readonly width: number;
   readonly maxKeys: number;
 };
@@ -81,6 +104,8 @@ export function cheatsheetConfig(
   return {
     ...textValues(TEXT, get),
     questionMark: get(questionMark),
+    listQuestionMark: get(listQuestionMark),
+    listUnbound: get(listUnbound),
     width: get(width),
     maxKeys: get(maxKeys),
   };

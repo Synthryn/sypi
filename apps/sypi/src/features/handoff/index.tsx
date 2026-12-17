@@ -157,7 +157,7 @@ export function handoffFeature(deps: { readonly control: RuntimeControl }): Feat
       });
       const undo = actions.provide({
         id: SESSION_HANDOFF,
-        title: "Hand off to a new session",
+        title: "Hand off to a fresh session",
         slash: ["handoff"],
         run: (argument) => begin(argument?.trim() ?? ""),
       });
