@@ -105,7 +105,6 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
           <div className={cappedClass(1, config.layout.todoMaxRows, true, false)}>
             <Slot id="todos" />
           </div>
-          <Slot id="intent" />
           <Slot id="stop" />
           <Slot id="session.pills" />
           <Slot id="session.dock" />
@@ -139,6 +138,7 @@ export function ZenShell({ app }: { readonly app: AppStore }): ReactElement {
         >
           <Slot id="approval" />
         </div>
+        <Slot id="intent" />
         {landing ? <ZenLanding>{composer}</ZenLanding> : composer}
         {status}
       </div>

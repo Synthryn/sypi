@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap, px, type Cols } from "../../ui/space.ts";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
@@ -21,6 +22,7 @@ export function IntentLine({
   readonly zen?: boolean;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
+  const mode = useUiMode();
   const { touch, page } = useMetrics();
   const layout = useTranscriptLayout();
   const model = useStore(client, selectIntent, sameIntent);
@@ -42,9 +44,14 @@ export function IntentLine({
   }
   if (!config.intent.enabled || model === undefined) return null;
   const run = smooth ? Math.floor((Date.now() - seen.at) / step) * step : 0;
-  const glyph = spinner.length === 0 ? "" : (spinner[frame % spinner.length] ?? "");
+  // Paused on the person, the full row only says the run is alive; the approval card says what for.
+  // Zen reads the pause as a plain line under the card; the minimal screen leaves it to the card.
+  if (zen && waiting && mode === "minimal") return null;
+  const plain = waiting;
+  const quiet = zen && waiting;
+  const glyph = spinner.length === 0 || quiet ? "" : (spinner[frame % spinner.length] ?? "");
   const turn =
-    zen && timing !== undefined && timing.end === null
+    zen && !waiting && timing !== undefined && timing.end === null
       ? ` \u00b7 ${formatElapsed(Date.now() - timing.start, config.intent)}`
       : "";
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
@@ -55,10 +62,14 @@ export function IntentLine({
     >
       {glyph !== "" && <span className="shrink-0 text-accent">{glyph}</span>}
       <span className="flex-1 min-w-0 truncate whitespace-pre">
-        {intentText({ ...model, elapsedMs: model.elapsedMs + run }, config.intent)}
+        {quiet
+          ? config.approvals.waiting
+          : plain
+            ? config.intent.working
+            : intentText({ ...model, elapsedMs: model.elapsedMs + run }, config.intent)}
         {turn}
       </span>
-      {!touch && (
+      {!touch && !plain && (
         <span className={`shrink-0 ${theme.typography.footnote}`}>{config.runControl.stop}</span>
       )}
     </div>

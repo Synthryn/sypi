@@ -104,6 +104,12 @@ const approvalsSmoothScroll = boolSetting({
   description: "Glide the panel to where its scroll keys point instead of jumping there.",
   ui: { tab: "Appearance", group: "Approvals", label: "Smooth scrolling" },
 });
+const approvalsWidePatterns = boolSetting({
+  id: "approvals.widePatterns",
+  default: false,
+  description: "Offer wide pattern grants (any arguments, positions) from the command card's menu.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Wide pattern grants" },
+});
 const approvalsShowKeys = boolSetting({
   id: "approvals.showKeys",
   default: true,
@@ -256,6 +262,7 @@ export const APPROVALS_SETTINGS = [
   approvalsInlineColumns,
   approvalsSmoothScroll,
   approvalsShowKeys,
+  approvalsWidePatterns,
   approvalsRedactMask,
   approvalsTitle,
   approvalsCommandTitle,
@@ -292,6 +299,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly inlineColumns: number;
   readonly smoothScroll: boolean;
   readonly showKeys: boolean;
+  readonly widePatterns: boolean;
   readonly redactMask: string;
   readonly title: string;
   readonly scopeLabel: string;
@@ -330,6 +338,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     inlineColumns: get(approvalsInlineColumns),
     smoothScroll: get(approvalsSmoothScroll),
     showKeys: get(approvalsShowKeys),
+    widePatterns: get(approvalsWidePatterns),
     redactMask: get(approvalsRedactMask),
     title: get(approvalsTitle),
     commandTitle: get(approvalsCommandTitle),

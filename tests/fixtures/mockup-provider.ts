@@ -138,7 +138,7 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
       tools?: { function: { name: string } }[];
       messages?: { role: string; content?: unknown }[];
     };
-    const step = steps.shift() ?? { text: "Done.", cost: 0 };
+    const step = steps.shift() ?? upgradeStep(body.messages ?? []) ?? { text: "Done.", cost: 0 };
     if (step.delayMs) skewClock(step.delayMs);
     pendingToolMs = step.call ? (step.toolMs ?? 0) : 0;
     return answer(step, body.stream === true);
@@ -368,10 +368,76 @@ const jobSteps = (): Step[] => [
   job("call_watch", "watch", "Watch"),
 ];
 
+/** The prompt the mockup's permission screen is typed with, and the model's two scripted answers to it. */
+const UPGRADE = "upgrade dependencies";
+const OUTDATED_CALL = "call_outdated";
+const upgrade = (id: string, argv: string[], text?: string): Step => ({
+  ...(text === undefined ? {} : { text }),
+  call: {
+    id,
+    name: "command",
+    args: {
+      executable: "npm",
+      argv,
+      cwd: ".",
+      why: "Upgrade dependencies",
+      background: false,
+      interactive: false,
+      timeoutSeconds: 30,
+      nonInteractive: true,
+    },
+  },
+  cost: COST,
+  tokens: 3100,
+  delayMs: 36_000,
+});
+const SAFE =
+  "Safe to take now (patch/minor within the range): `zod`, `undici` 6.x, `vitest` 1.x and `@types/node` 20.x. **Do not** take `express` 5 or `undici` 7 in the same change: Express 5 changes how rejected promises in handlers are routed, which touches our error middleware.";
+
+/** Answers a person's typed `upgrade dependencies`: look at what is outdated, then ask to update the safe ones. */
+function upgradeStep(messages: readonly { role: string; content?: unknown }[]): Step | undefined {
+  const lastUser = messages.findLastIndex((message) => message.role === "user");
+  const prompt = messages[lastUser]?.content;
+  if (typeof prompt !== "string" || prompt.trim() !== UPGRADE) return undefined;
+  const results = messages.slice(lastUser).filter((message) => message.role === "tool").length;
+  if (results === 0) return upgrade(OUTDATED_CALL, ["outdated"]);
+  if (results === 1)
+    return upgrade("call_update", ["update", "zod", "undici", "vitest", "@types/node"], SAFE);
+  return undefined;
+}
+
+/**
+ * The person's side of the first call: `npm outdated` only reads, so it is allowed once as it asks
+ * and the card the mockup shows is the update's. Left running for the life of the runtime.
+ */
+export async function allowOutdated(runtime: {
+  readonly socketPath: string;
+  readonly credentialPaths: { readonly user: string };
+}): Promise<void> {
+  const connection = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  const peer = createRemoteProfilePeer(connection);
+  let answered = "";
+  for (;;) {
+    const command = (await peer.getCommandState()).pendingApproval;
+    if (command && command.callId === OUTDATED_CALL && command.approvalId !== answered) {
+      answered = command.approvalId;
+      await answerCommand(peer, command);
+    }
+    await new Promise((wake) => setTimeout(wake, 50));
+  }
+}
+
 /** Where the workspace's `npm` shim lives: outside the workspace, put on the runtime's PATH by `installMockupShim`. */
 const SHIM_DIRECTORY = join(tmpdir(), "sypi-mockup-bin");
 const LINT_RELEASE = join(SHIM_DIRECTORY, "lint-release");
 const NPM = `#!/bin/sh
+case "$1" in
+  outdated) /bin/sleep 0.6; printf 'Package        Current  Wanted  Latest\\nexpress        4.19.2   4.21.1  5.0.1\\nzod            3.22.4   3.23.8  3.23.8\\nundici         6.6.2    6.19.8  7.0.0\\nvitest         1.5.0    1.6.0   2.1.4\\n@types/node    20.11.0  20.16.0 22.7.5\\n'; exit 0 ;;
+  update) /bin/sleep 6; exit 0 ;;
+esac
 case "$2" in
   build|watch) exec /bin/sleep 3600 ;;
   lint) while [ ! -e "${LINT_RELEASE}" ]; do /bin/sleep 0.2; done; exit 0 ;;
@@ -754,6 +820,9 @@ export async function finishMockupRefactor(
     );
     // The app opens on a fresh session, as a person's does: it lists first, and the refactor is one pick away.
     await peer.createSession((await peer.openWorkspace()).runtime.profile.id);
+    void allowOutdated(runtime).catch((error: unknown) =>
+      process.stderr.write(`mockup upgrade turn failed: ${String(error)}\n`),
+    );
   } finally {
     await connection.close();
   }

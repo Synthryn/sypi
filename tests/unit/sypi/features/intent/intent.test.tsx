@@ -190,7 +190,7 @@ describe("intent line", () => {
     expect(view.frame()).toContain("bash 0.0s");
   });
 
-  it("holds the counter still between slow ticks while a tool waits for approval", async () => {
+  it("reads plainly as working while a tool waits for approval", async () => {
     const { view, emit, settle } = await mount({ progress: { tickMs: 50, waitingTickMs: 10_000 } });
     emit(
       { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
@@ -200,10 +200,11 @@ describe("intent line", () => {
     await settle();
     await new Promise((done) => setTimeout(done, 300));
     await settle();
-    expect(view.frame()).toContain("bash 0.0s");
+    expect(view.frame()).toContain("working");
+    expect(view.frame()).not.toContain("bash 0.0s");
   });
 
-  it("holds the counter still between slow ticks while the model waits on a question", async () => {
+  it("reads plainly as working while the model waits on a question", async () => {
     const { view, emit, settle } = await mount({ progress: { tickMs: 50, waitingTickMs: 10_000 } });
     emit(
       { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
@@ -224,6 +225,7 @@ describe("intent line", () => {
     await settle();
     await new Promise((done) => setTimeout(done, 300));
     await settle();
-    expect(view.frame()).toContain("ask 0.0s");
+    expect(view.frame()).toContain("working");
+    expect(view.frame()).not.toContain("ask 0.0s");
   });
 });

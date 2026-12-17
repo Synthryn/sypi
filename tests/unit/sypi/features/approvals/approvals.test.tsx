@@ -231,7 +231,7 @@ describe("pattern grants", () => {
   };
 
   it("shows each wide pattern with its exact scope and answers with that pattern", async () => {
-    const t = await mount({ approvals: { showKeys: false } });
+    const t = await mount({ approvals: { showKeys: false, widePatterns: true } });
     try {
       await t.ask("c1", PATTERNS);
       await openMore(t);
@@ -260,7 +260,7 @@ describe("pattern grants", () => {
       patterns: PATTERNS.patterns ?? [],
     };
     const t = await mount({
-      approvals: { maxArgumentLines: 30, codeRows: 40 },
+      approvals: { maxArgumentLines: 30, widePatterns: true, codeRows: 40 },
       layout: { dockMaxRows: 14 },
     });
     try {
@@ -276,7 +276,9 @@ describe("pattern grants", () => {
   });
 
   it("offers nothing beyond the exact grant when the runtime offered no pattern, and the labels are settings", async () => {
-    const t = await mount({ approvals: { showKeys: false, alwaysProgram: "Trust program" } });
+    const t = await mount({
+      approvals: { showKeys: false, widePatterns: true, alwaysProgram: "Trust program" },
+    });
     try {
       await t.ask("c1", COMMAND);
       expect(t.view.queryByRole("button", { name: "More answers" })).toBeNull();

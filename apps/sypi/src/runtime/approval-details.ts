@@ -31,7 +31,8 @@ export function describeCommandApproval(
 ): ApprovalDetail {
   const { executable, argv, cwd } = approval.action;
   const args = Array.isArray(argv) ? argv.map(String) : [];
-  const line = [executable, ...args].map(String).join(" ");
+  // The program by name: its resolved folder is not what the person is deciding on.
+  const line = [String(executable).split("/").at(-1), ...args].join(" ");
   // The runtime asks a person about a critical command whatever the mode or a remembered grant says.
   const critical = criticalCommandReason(commandPieces(String(executable), args));
   const base = {

@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
@@ -34,15 +35,23 @@ import { MoreMenu, type MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 
-/** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
+/** The home folder as `~`, as a shell prompt writes it. */
+const tilde = (folder: string): string => {
+  const home = process.env["HOME"] ?? homedir();
+  return folder === home || folder.startsWith(`${home}/`)
+    ? `~${folder.slice(home.length)}`
+    : folder;
+};
+
 /** A command's argument line as a shell line (`$ cmd`) or its folder (`in dir`). */
 const shellLine = (line: string): string =>
   line.startsWith("command: ")
     ? `$ ${line.slice(9)}`
     : line.startsWith("directory: ")
-      ? `in ${line.slice(11)}`
+      ? `in ${tilde(line.slice(11))}`
       : line;
 
+/** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
   client,
   approvals,
@@ -233,7 +242,9 @@ export function ApprovalDock({
           chords={chords}
           narrow={narrow}
           size={tight}
-          more={more}
+          more={
+            settings.widePatterns ? more : more.filter((item) => !item.id.startsWith("pattern:"))
+          }
           approvals={approvals}
           approvalId={current.id}
         />

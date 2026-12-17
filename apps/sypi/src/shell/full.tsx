@@ -256,7 +256,6 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 <Slot id="todos" />
               </Capped>
             )}
-            {show.dock && (!focus || config.focus.todos) && <Slot id="intent" />}
             <Slot id="stop" />
             <Slot id="session.pills" />
             <Slot id="session.dock" />
@@ -293,6 +292,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             >
               <Slot id="approval" />
             </Capped>
+            {show.dock && (!focus || config.focus.todos) && <Slot id="intent" />}
             <div
               {...regionProps("composer")}
               className={`flex flex-col ${staged === undefined ? "" : "self-center w-full"}`}
