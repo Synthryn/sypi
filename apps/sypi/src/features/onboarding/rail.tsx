@@ -1,4 +1,4 @@
-import { HintLine } from "../hint-line.tsx";
+import { parseHints } from "../key-hints.tsx";
 import { useContext, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ProgressBar, Refocus, gap, gapY, px, py } from "../../ui/index.ts";
@@ -145,7 +145,7 @@ export function ZenHeader({
   );
 }
 
-/** Zen's footer: the key hints on one line in place of buttons. */
+/** Zen's footer: accent keys with muted meanings on one line, the ones that do not fit dropped from the end. */
 export function ZenFooter({
   hints,
   width,
@@ -153,9 +153,24 @@ export function ZenFooter({
   readonly hints: string;
   readonly width: number;
 }): ReactElement {
+  const sep = useEnvironment().config.ui.hintSeparator;
+  let used = 1;
+  const shown = parseHints(hints).filter(([key, meaning]) => {
+    const cells = key.length + 1 + meaning.length + (used > 1 ? sep.length : 0);
+    if (used + cells > width) return false;
+    used += cells;
+    return true;
+  });
   return (
-    <div data-testid="onboarding-footer" className="flex flex-row shrink-0 border-t border-hair">
-      <HintLine hints={hints} align="text-left" width={width} onNarrow />
+    <div data-testid="onboarding-footer" className="flex flex-row shrink-0 whitespace-pre">
+      <span> </span>
+      {shown.map(([key, meaning], at) => (
+        <div key={key} className="flex flex-row whitespace-pre">
+          {at > 0 && <span className="text-subtle">{sep}</span>}
+          <span className="text-accent">{key}</span>
+          <span className="text-muted">{` ${meaning}`}</span>
+        </div>
+      ))}
     </div>
   );
 }

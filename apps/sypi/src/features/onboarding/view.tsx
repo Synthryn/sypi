@@ -66,6 +66,7 @@ export function OnboardingView({
   const id = steps[step] ?? "";
   const last = step === steps.length - 1;
   const first = step === 0;
+  const zenHints = first ? "zenHintsFirst" : last ? "zenHintsLast" : "zenHints";
   const field = useRef<DirectHandle>(null);
   const keyBox = useRef<DirectHandle>(null);
   const { below, scroller: body, track } = useMoreBelow();
@@ -129,6 +130,7 @@ export function OnboardingView({
           Enter: () => void page.next(),
           ArrowLeft: () => page.back(),
           s: () => (last ? undefined : page.skipStep()),
+          ...(zen && !first && !last ? { Tab: () => page.skipStep() } : {}),
           a: () => (action === undefined ? undefined : void page.act(action)),
           m: () => (id === "provider" ? page.toggleCatalogs() : undefined),
           c: () => (id === "grants" ? void page.confirmStarter() : undefined),
@@ -151,8 +153,8 @@ export function OnboardingView({
     event.stopPropagation();
     handler();
   };
-
   const { rows: screenRows, columns } = useRenderContext().viewport;
+  const zenWidth = Math.min(columns - 2, ZEN_COLS);
   const zen = useUiMode() !== "full";
   const wide = columns >= RAIL_MIN_COLUMNS && !zen;
   const phone = columns < config.responsive.narrowColumns;
@@ -219,7 +221,7 @@ export function OnboardingView({
       >
         <div
           className="mx-auto flex flex-col flex-1 min-h-0 w-full"
-          style={zen ? { maxWidth: `${Math.min(columns - 2, ZEN_COLS)}ch` } : undefined}
+          style={zen ? { maxWidth: `${zenWidth}ch`, padding: "1rem 0" } : undefined}
         >
           {zen ? (
             <ZenHeader step={step} total={steps.length} label={stepRailLabel(id, text)} />
@@ -245,7 +247,6 @@ export function OnboardingView({
               )}
             </div>
           )}
-
           <div className="flex flex-row flex-1 min-h-0">
             {wide && (
               <StepRail steps={steps} current={step} onSelect={(index) => page.goTo(index)} />
@@ -254,10 +255,11 @@ export function OnboardingView({
               <Reveal.Provider value={(target) => revealIn(body.current, target)}>
                 <div
                   {...track}
-                  className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(phone ? 1 : 2)} ${py(tight ? 0 : 1)} ${space}`}
+                  className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${zen ? "" : `${px(phone ? 1 : 2)} ${py(tight ? 0 : 1)} ${space}`}`}
+                  style={zen ? { paddingTop: "1rem" } : undefined}
                 >
                   <div
-                    className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
+                    className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${zen && id !== "welcome" ? "" : space}`}
                     style={{ maxWidth: `${contentColumns}ch` }}
                   >
                     {zen && id !== "welcome" ? (
@@ -285,7 +287,6 @@ export function OnboardingView({
                             badge={importing && flow.picked.length > 0 ? flow.picked.length : 0}
                           />
                         )}
-
                         {action !== undefined && (
                           <ProviderList
                             page={page}
@@ -353,7 +354,7 @@ export function OnboardingView({
 
           {keyField}
           {zen ? (
-            <ZenFooter hints={text["zenHints"] ?? ""} width={Math.min(columns - 2, ZEN_COLS)} />
+            <ZenFooter hints={text[zenHints] ?? ""} width={zenWidth} />
           ) : (
             <div
               data-testid="onboarding-footer"

@@ -90,10 +90,10 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
       undefined,
       { columns: 45, rows: 30 },
     );
-    expect(m.frame()).toContain("Enter next");
+    expect(m.frame()).toContain("start");
     expect(m.view.queryByRole("button", { name: /^Next$/u })).toBeNull();
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("Choose a starter");
+    expect(m.frame()).toContain("next");
   });
 
   it("provider step lists the runtime's providers", async () => {

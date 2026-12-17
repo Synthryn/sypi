@@ -288,13 +288,6 @@ const onboardingThemeHints = text(
   "Hint line of the theme step, whose arrows also cross between the dark and light columns.",
 );
 
-const onboardingMinimalHints = text(
-  "zenHints",
-  "Enter next  \u2190 back  s skip step  Esc skip all",
-  "Zen key hints",
-  "Footer line of the flow in the Zen presentation, which has no buttons.",
-);
-
 const TEXTS = [
   onboardingWelcomeTitle,
   onboardingWelcomeBody,
@@ -333,7 +326,6 @@ const TEXTS = [
   onboardingFinish,
   onboardingRunTitle,
   onboardingHints,
-  onboardingMinimalHints,
 ] as const;
 
 export const ONBOARDING_SETTINGS = [

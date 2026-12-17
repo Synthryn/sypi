@@ -48,6 +48,21 @@ const zen = labelSettings("onboarding", "Onboarding in Zen", {
     "/",
     "What the search field shows until the key that opens it is pressed.",
   ],
+  zenHintsFirst: [
+    "First step key hints",
+    "\u23ce start  esc skip",
+    "Footer line of the first Zen step: keys, then what they do, split by two spaces.",
+  ],
+  zenHints: [
+    "Step key hints",
+    "\u23ce next  esc back  tab skip step  \u2191\u2193 move  space pick",
+    "Footer line of the middle Zen steps.",
+  ],
+  zenHintsLast: [
+    "Last step key hints",
+    "\u23ce open SyPi  esc back",
+    "Footer line of the last Zen step.",
+  ],
   zenSchemes: [
     "Theme filters",
     "all,dark,light",
