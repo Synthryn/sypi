@@ -40,6 +40,15 @@ const narrowColumns = intSetting({
     "Below this width, pages stack their rows (names above their details) and drop hints for keys a phone keyboard lacks.",
   ui: ui("Stack rows below width"),
 });
+const touchColumns = intSetting({
+  id: "responsive.touchColumns",
+  default: 80,
+  min: 0,
+  max: 400,
+  description:
+    "At this width in columns or fewer the composer's controls are two rows tall, a finger's reach.",
+  ui: ui("Touch width"),
+});
 const composerHintColumns = intSetting({
   id: "responsive.composerHintColumns",
   default: 76,
@@ -111,6 +120,7 @@ export const RESPONSIVE_SETTINGS: readonly SettingDefinition[] = [
   compactBelowColumns,
   compactBelowRows,
   narrowColumns,
+  touchColumns,
   composerHintColumns,
   composerKeyColumns,
   menuButton,
@@ -127,6 +137,7 @@ export interface ResponsiveConfig {
   readonly compactBelowColumns: number;
   readonly compactBelowRows: number;
   readonly narrowColumns: number;
+  readonly touchColumns: number;
   readonly composerHintColumns: number;
   readonly composerKeyColumns: number;
   readonly menuButton: "narrow" | "always" | "never";
@@ -146,6 +157,7 @@ export function responsiveConfig(
     compactBelowColumns: get(compactBelowColumns),
     compactBelowRows: get(compactBelowRows),
     narrowColumns: get(narrowColumns),
+    touchColumns: get(touchColumns),
     composerHintColumns: get(composerHintColumns),
     composerKeyColumns: get(composerKeyColumns),
     menuButton: get(menuButton),

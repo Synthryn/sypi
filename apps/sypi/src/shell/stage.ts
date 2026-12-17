@@ -12,7 +12,7 @@ const IN = 0.35;
  * Rows under the composer when a docked Sessions sidebar already lists the sessions: the landing is
  * art, composer and one hint line, with no dashboard to give room to.
  */
-const CALM_BELOW_ROWS = 3;
+const CALM_BELOW_ROWS = 2;
 
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 

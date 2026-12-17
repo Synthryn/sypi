@@ -37,7 +37,7 @@ export function CatalogsRow({
           ? `${label}  ${fill(text["catalogsPartial"] ?? "", { count, total: CATALOGS.length })}`
           : label}
       </Checkbox>
-      <span className="text-subtle break-words">{text["catalogsBody"] ?? ""}</span>
+      <span className="text-subtle break-words pl-col-3">{text["catalogsBody"] ?? ""}</span>
     </div>
   );
 }

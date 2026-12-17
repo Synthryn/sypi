@@ -125,7 +125,11 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         <Slot id="composer.attachments.har" />
         <Slot id="composer.attachments.annotate" />
         <div className="flex flex-col min-w-0 justify-center">{props.field}</div>
-        <div className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
+        <div
+          className={`flex flex-row items-center min-w-0 ${gap(1)}`}
+          // A touch-width window gives its controls two rows, a finger's reach.
+          {...(columns <= responsive.touchColumns ? { style: { minHeight: "2rem" } } : {})}
+        >
           {attach !== undefined && (
             <div className="-ml-col-1 flex flex-row items-center">
               <IconButton
