@@ -31,14 +31,17 @@ export async function catalogued(
   }));
 }
 
-/** What a chat or native host lists for an account; `live` is false when it fell back to its declared models. */
+/**
+ * What a chat or native host lists for an account; `live` is false when it fell back to its declared
+ * models. `models` is undefined when it declares none either; `undefined` as a whole means no descriptor.
+ */
 export async function listHostModels(
   auth: ProviderAccounts["auth"],
   fetcher: typeof fetch,
   id: string,
   provider: string,
   signal: AbortSignal | undefined,
-): Promise<{ models: ProviderModelInfo[]; live: boolean } | undefined> {
+): Promise<{ models: ProviderModelInfo[] | undefined; live: boolean } | undefined> {
   const descriptor = chatProvider(provider) ?? nativeProvider(provider);
   if (descriptor === undefined) return undefined;
   const record = await auth.credential(id);
@@ -60,5 +63,8 @@ export async function listHostModels(
     signal,
     chatProvider(provider)?.headers?.(record.binding.accountId),
   );
-  return models && { models: [...models], live: models !== listing.declared };
+  return {
+    models: models && [...models],
+    live: models !== undefined && models !== listing.declared,
+  };
 }

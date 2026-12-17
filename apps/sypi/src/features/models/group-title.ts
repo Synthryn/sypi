@@ -37,14 +37,17 @@ export const limitSource = (
   id: "limited",
   rowPrefix: "model-limited",
   title: "",
-  items: (listing.narrowed ?? []).map((limit) => ({
-    id: limit.credentialId,
-    label: limit.provider,
-    group: limited(limit, config, limit.provider),
-    icon: "warning" as const,
-    description: limit.notice,
-    isDisabled: true,
-  })),
+  items: (listing.narrowed ?? []).map((limit) => {
+    const name = config.providerNames[limit.providerId] ?? limit.provider;
+    return {
+      id: limit.credentialId,
+      label: name,
+      group: limited(limit, config, name),
+      icon: "warning" as const,
+      description: limit.notice,
+      isDisabled: true,
+    };
+  }),
 });
 
 /** A provider whose models could not be listed: its reason, and Retry to ask for them again. */

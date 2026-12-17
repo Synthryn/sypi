@@ -40,6 +40,7 @@ function scenario() {
       narrowed: [
         {
           provider: "Anthropic",
+          providerId: "anthropic",
           credentialId: "credential-anthropic",
           listed: 2,
           notice: "Showing the 2 models your account lists",
@@ -96,5 +97,21 @@ describe("provider states in the model picker", () => {
     expect(asked.at(-1)).toBe("credential-xai");
     expect(m.frame()).toContain("Grok Four");
     expect(m.frame()).not.toContain("could not list");
+  });
+});
+
+describe("provider short names", () => {
+  it("heads the limit notice with the same short name as its provider's models", async () => {
+    const s = scenario();
+    const m = await mountModels(
+      s.source,
+      { models: { providerNames: { anthropic: "Claude" } } },
+      { columns: 120, rows: 40 },
+    );
+    await m.actions.run("model.pick");
+    await m.settle();
+    const frame = m.frame();
+    expect(frame).toContain("Claude · limited by account (your plan lists 2 of 4)");
+    expect(frame).not.toContain("Anthropic · limited");
   });
 });

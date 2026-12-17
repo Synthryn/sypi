@@ -194,7 +194,13 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           const listedModels = value?.models ?? [];
           const limit = value?.narrowed;
           for (const model of listedModels) models.push(entryOf(account, model, catalogue));
-          if (limit !== undefined) narrowed.push({ ...own, listed: listedModels.length, ...limit });
+          if (limit !== undefined)
+            narrowed.push({
+              ...own,
+              providerId: account.provider,
+              listed: listedModels.length,
+              ...limit,
+            });
           // A host lists what it serves by default, or nothing when it timed out; the bound model stays selectable.
           if (!listedModels.some((model) => model.id === account.model))
             models.push(entryOf(account, boundModel(account.model), catalogue));
