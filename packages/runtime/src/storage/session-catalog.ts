@@ -306,6 +306,20 @@ const startedAtOf = (iso: string): number | null => {
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? null : ms;
 };
+/** User and assistant message counts for one page of sessions; tool records are not messages. */
+function pageMessageCounts(
+  database: DatabaseSync,
+  scope: JournalSessionDiscoveryScope,
+  sessionIds: readonly unknown[],
+): ReadonlyMap<unknown, unknown> {
+  if (sessionIds.length === 0) return new Map();
+  const counted = database
+    .prepare(`SELECT session_id, count(*) AS messages FROM conversation_records_v1
+    WHERE runtime_id = ? AND history_id = ? AND session_id IN (${sessionIds.map(() => "?").join(", ")})
+      AND kind IN ('user-message', 'assistant-message') GROUP BY session_id`)
+    .all(scope.runtimeId, scope.historyId, ...(sessionIds as string[]));
+  return new Map(counted.map((row) => [row["session_id"], row["messages"]]));
+}
 export function querySessionCatalog(
   database: DatabaseSync,
   scope: JournalSessionDiscoveryScope,
@@ -362,15 +376,12 @@ export function querySessionCatalog(
       coalesce(catalogue.revision, '0') AS metadata_revision,
       (SELECT home.created_at FROM session_home_v2 AS home
         WHERE home.runtime_id = ? AND home.history_id = ? AND home.session_id = metadata.session_id) AS started_at,
-      (SELECT count(*) FROM conversation_records_v1 AS record
-        WHERE record.runtime_id = ? AND record.history_id = ? AND record.session_id = metadata.session_id
-          AND record.kind IN ('user-message', 'assistant-message')) AS messages,
       (SELECT json_extract(home.state_json, '$.cwd') FROM session_home_v2 AS home
         WHERE home.runtime_id = ? AND home.history_id = ? AND home.session_id = metadata.session_id) AS cwd
     FROM metadata LEFT JOIN session_catalogue_v1 AS catalogue
       ON catalogue.runtime_id = ? AND catalogue.history_id = ? AND catalogue.session_id = metadata.session_id
   ) SELECT session_id, submission_id, admission_sequence, profile_id, recovery,
-    title, pinned, archived, metadata_revision, started_at, messages FROM catalogued
+    title, pinned, archived, metadata_revision, started_at FROM catalogued
     WHERE (? IS NULL OR cwd = ? OR cwd IS NULL) AND instr(title_key, ?) > 0 AND (? IS NULL OR profile_id COLLATE BINARY = ? COLLATE BINARY)
       AND (? IS NULL OR recovery = ?) AND (? = 'all' OR archived = ?)
       AND (? = 0 OR pinned = 1)
@@ -378,8 +389,6 @@ export function querySessionCatalog(
     ORDER BY pinned DESC, ${order}, session_id COLLATE BINARY ASC LIMIT ${SESSION_CATALOG_PAGE_SIZE + 1}`)
     .all(
       ...cohort.args,
-      scope.runtimeId,
-      scope.historyId,
       scope.runtimeId,
       scope.historyId,
       scope.runtimeId,
@@ -401,6 +410,11 @@ export function querySessionCatalog(
       Number(after?.pinned ?? false),
       ...afterArgs,
     );
+  const messages = pageMessageCounts(
+    database,
+    scope,
+    rows.map((row) => row["session_id"]),
+  );
   return {
     sequenceCut: cohort.sequenceCut,
     revision,
@@ -422,7 +436,7 @@ export function querySessionCatalog(
           revision: row["metadata_revision"],
         },
         startedAt: typeof row["started_at"] === "string" ? startedAtOf(row["started_at"]) : null,
-        messages: row["messages"],
+        messages: messages.get(row["session_id"]) ?? 0,
       }),
     ),
   };
