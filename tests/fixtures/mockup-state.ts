@@ -1,5 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { SETTINGS } from "../../apps/sypi/src/config/definitions.ts";
+import {
+  modelPresets,
+  type ModelPreset,
+} from "../../apps/sypi/src/config/domains/model-presets.ts";
 import { modelsRecent } from "../../apps/sypi/src/config/domains/models-extra.ts";
 import { Settings } from "../../apps/sypi/src/config/settings.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
@@ -26,8 +30,46 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
   throw new Error(`mockup state: timed out waiting for ${what}`);
 }
 
-/** What every mockup model can do: read images, reason and call tools. */
-const CAPABLE = { vision: true, tools: true, reasoning: ["low", "medium", "high"] };
+const REASONING = ["low", "medium", "high"];
+
+const anthropicModel = (
+  id: string,
+  released: string,
+  price: [number, number],
+  options: { tools?: boolean; thinking?: boolean; deprecated?: boolean } = {},
+) => ({
+  id,
+  display_name: id,
+  max_input_tokens: 200_000,
+  created_at: `${released}T00:00:00Z`,
+  pricing: { input: price[0], output: price[1] },
+  ...(options.deprecated ? { lifecycle: "deprecated" } : {}),
+  capabilities: {
+    image_input: { supported: true },
+    ...(options.thinking === false
+      ? {}
+      : { thinking: { supported: true, types: { enabled: { supported: true } } } }),
+  },
+});
+
+const openaiModel = (
+  id: string,
+  context: number,
+  price: [number, number],
+  capabilities: { vision: boolean; reasoning: boolean },
+) => ({
+  id,
+  context_window: context,
+  pricing: { input: price[0], output: price[1] },
+  capabilities: {
+    vision: capabilities.vision,
+    tools: true,
+    ...(capabilities.reasoning ? { reasoning: REASONING } : {}),
+  },
+});
+
+/** Set once the accounts are signed in: xAI took its key, but then its model list is refused. */
+let signedIn = false;
 
 /** Lists the models the mockup's signed-in accounts offer; every other address is unreachable. */
 const accountFetcher: typeof fetch = async (input) => {
@@ -35,50 +77,86 @@ const accountFetcher: typeof fetch = async (input) => {
   if (url.startsWith("https://api.openai.com/v1/models"))
     return Response.json({
       data: [
-        {
-          id: "gpt-5",
-          context_window: 400_000,
-          pricing: { input: 1.25, output: 10 },
-          capabilities: CAPABLE,
-        },
+        openaiModel("gpt-5", 400_000, [1.25, 10], { vision: true, reasoning: true }),
+        openaiModel("gpt-5-mini", 400_000, [0.25, 2], { vision: true, reasoning: true }),
+        openaiModel("o4", 200_000, [10, 40], { vision: false, reasoning: true }),
+        openaiModel("gpt-4o", 128_000, [2.5, 10], { vision: true, reasoning: false }),
       ],
     });
-  if (url.startsWith("https://api.anthropic.com/v1/models")) {
-    const on = { supported: true };
+  if (url.startsWith("https://api.anthropic.com/v1/models"))
     return Response.json({
       data: [
-        {
-          id: "claude-opus-5",
-          display_name: "claude-opus-5",
-          max_input_tokens: 200_000,
-          created_at: "2026-03-18T00:00:00Z",
-          pricing: { input: 15, output: 75 },
-          capabilities: {
-            image_input: on,
-            thinking: { supported: true, types: { enabled: on } },
-          },
-        },
+        anthropicModel("claude-sonnet-5", "2026-02-10", [3, 15]),
+        anthropicModel("claude-opus-5", "2026-03-18", [15, 75]),
+        anthropicModel("claude-haiku-4", "2025-10-08", [0.8, 4], { thinking: false }),
+        anthropicModel("claude-3-7-sonnet", "2025-02-24", [3, 15], { deprecated: true }),
       ],
     });
-  }
   if (url.startsWith("https://generativelanguage.googleapis.com/"))
     return Response.json({
       models: [
+        { id: "gemini-3-pro", price: { input: 2, output: 12 } },
+        { id: "gemini-3-flash", price: { input: 0.3, output: 2.5 } },
+      ].map(({ id, price }) => ({
+        name: `models/${id}`,
+        displayName: id,
+        supportedGenerationMethods: ["generateContent"],
+        inputTokenLimit: 1_000_000,
+        pricing: price,
+        thinking: true,
+        capabilities: { vision: true, tools: true },
+      })),
+    });
+  // Mistral accepts the key but lists no models, so only its default shows.
+  if (url.startsWith("https://api.mistral.ai/")) return Response.json({ data: [] });
+  if (url.startsWith("https://api.x.ai/")) {
+    if (signedIn) return new Response("forbidden", { status: 403 });
+    return Response.json({ data: [{ id: "grok-4" }] });
+  }
+  if (url.startsWith("http://127.0.0.1:11434/"))
+    return Response.json({
+      data: [
+        { id: "qwen3-coder:30b", context_window: 32_000, capabilities: { tools: true } },
         {
-          name: "models/gemini-3-pro",
-          displayName: "gemini-3-pro",
-          supportedGenerationMethods: ["generateContent"],
-          inputTokenLimit: 1_000_000,
-          pricing: { input: 2, output: 12 },
-          thinking: true,
+          id: "llama4:scout",
+          context_window: 128_000,
           capabilities: { vision: true, tools: true },
         },
       ],
     });
-  // Mistral accepts the key but lists no models, so only its default shows.
-  if (url.startsWith("https://api.mistral.ai/")) return Response.json({ data: [] });
   return new Response("not found", { status: 404 });
 };
+
+/** The accounts the picker lists, in its order: provider and the model the account starts on. */
+/** Which account lists a model: each model is kept under it, as the picker keeps them. */
+const providerOf = (model: string): string =>
+  model.startsWith("claude")
+    ? "messages"
+    : model.startsWith("gemini")
+      ? "generate-content"
+      : model.includes(":")
+        ? "ollama"
+        : "responses";
+
+const ACCOUNTS = [
+  ["messages", "claude-sonnet-5"],
+  ["responses", "gpt-5"],
+  ["generate-content", "gemini-3-pro"],
+  ["mistral", "devstral-medium-latest"],
+  ["xai", "grok-4"],
+  ["ollama", "qwen3-coder:30b"],
+] as const;
+
+/** Models chosen lately, latest first (the picker's Recent section). */
+const RECENT = ["gpt-5", "gemini-3-pro", "claude-opus-5"];
+
+/** The presets the picker lists: name, model and the reasoning effort it applies. */
+const PRESETS = {
+  fast: ["claude-haiku-4", "low"],
+  deep: ["claude-opus-5", "high"],
+  review: ["gpt-5", "medium"],
+  local: ["qwen3-coder:30b", ""],
+} as const;
 
 /**
  * What the mockup shows beyond its sessions, reached through the runtime's own paths. `gate` wraps
@@ -154,32 +232,50 @@ export function createMockupState() {
         if (profileId === undefined) throw new Error("mockup state: no profile");
         await peer.updateDraftName(profileId, "default");
         await peer.saveDraft(profileId);
-        const keys = new Map<string, string>();
-        for (const [provider, model] of [
-          ["responses", "gpt-5"],
-          ["generate-content", "gemini-3-pro"],
-          ["messages", "claude-opus-5"],
-          ["mistral", "devstral-medium-latest"],
-        ] as const) {
-          const signedIn = await peer.providerAuth?.({
-            action: "api-key",
-            account: { provider, accountId: provider, model, optionsJson: "" },
-            apiKey: `fixture-${provider}-key`,
-          });
-          const account = signedIn?.accounts.find((own) => own.provider === provider);
-          if (account !== undefined) keys.set(model, `${account.id}/${model}`);
+        const accountOf = new Map<string, string>();
+        for (const [provider, model] of ACCOUNTS) {
+          const result = await peer
+            .providerAuth?.({
+              action: "api-key",
+              account: { provider, accountId: provider, model, optionsJson: "" },
+              apiKey: provider === "ollama" ? "" : `fixture-${provider}-key`,
+            })
+            .catch((error: unknown) => {
+              throw new Error(`mockup state: ${provider} sign-in failed: ${String(error)}`);
+            });
+          const account = result?.accounts.find((own) => own.provider === provider);
+          if (account !== undefined) accountOf.set(model, account.id);
         }
-        // The picker's Recent section: the models chosen lately, kept in the client's settings as the picker keeps them.
-        const recent = ["gpt-5", "gemini-3-pro", "claude-opus-5"].flatMap(
-          (model) => keys.get(model) ?? [],
-        );
-        if (home !== undefined && recent.length > 0) {
-          const saved = new Settings({ registry: SETTINGS, home }).set(
-            modelsRecent,
-            recent.join(","),
-            "global",
-          );
-          if (!saved.ok) throw new Error(`mockup state: ${saved.message}`);
+        signedIn = true;
+        const keyOf = (model: string): string | undefined => {
+          const account = ACCOUNTS.map(
+            ([provider, own]) => [provider, accountOf.get(own)] as const,
+          ).find(([provider]) => provider === providerOf(model))?.[1];
+          return account === undefined ? undefined : `${account}/${model}`;
+        };
+        if (home !== undefined) {
+          const settings = new Settings({ registry: SETTINGS, home });
+          const recent = RECENT.flatMap((model) => keyOf(model) ?? []);
+          const presets: Record<string, ModelPreset> = {};
+          for (const [name, [model, effort]] of Object.entries(PRESETS)) {
+            const account = keyOf(model)?.split("/")[0];
+            const used =
+              account === undefined
+                ? undefined
+                : await peer.providerAuth?.({ action: "use-model", credentialId: account, model });
+            if (used?.selected !== undefined)
+              presets[name] = {
+                credential: used.selected.credentialReference,
+                model: used.selected.modelReference,
+                label: model,
+                effort,
+              };
+          }
+          for (const saved of [
+            settings.set(modelsRecent, recent.join(","), "global"),
+            settings.set(modelPresets, presets, "global"),
+          ])
+            if (!saved.ok) throw new Error(`mockup state: ${saved.message}`);
         }
         holding = true;
         await submit(BUSY_PROMPT);

@@ -61,7 +61,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       undefined,
     );
     const titles = page.sessions.map((row) => row.metadata.title);
-    expect(titles.slice(0, MOCKUP_TITLES.length)).toEqual(MOCKUP_TITLES.toReversed());
+    // The pinned release notes lead, as in the mockup; the rest follow by recency.
+    const recent = MOCKUP_TITLES.toReversed().filter((title) => title !== "Draft release notes");
+    expect(titles.slice(0, MOCKUP_TITLES.length)).toEqual(["Draft release notes", ...recent]);
     const refactor = page.sessions.find(
       (row) => row.metadata.title === "Refactor auth middleware",
     ) as (typeof page.sessions)[number];

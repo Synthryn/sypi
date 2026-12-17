@@ -225,6 +225,13 @@ export const MOCKUP_SESSIONS: readonly {
   },
 ];
 
+/** The mockup pins its release notes and archives two sessions, so its list reads "6 of 8". */
+const SESSION_FLAGS: Readonly<Record<string, { pinned?: boolean; archived?: boolean }>> = {
+  "Draft release notes": { pinned: true },
+  "Bump tokio to 1.40": { archived: true },
+  "Explain build.rs": { archived: true },
+};
+
 /** Every session's title, oldest first. */
 export const MOCKUP_TITLES: readonly string[] = [
   ...MOCKUP_SESSIONS.map((session) => session.title),
@@ -775,11 +782,20 @@ export async function seedMockupSessions(
         maxBytes: 1_000_000,
         apply: true,
       });
-      if (result.imported !== undefined)
+      if (result.imported !== undefined) {
+        const flags = SESSION_FLAGS[session.title];
+        const metadata = flags && (await peer.getSessionMetadata?.(result.imported.sessionId));
+        if (metadata)
+          await peer.updateSessionMetadata?.(result.imported.sessionId, metadata.revision, {
+            title: metadata.title,
+            pinned: flags.pinned ?? metadata.pinned,
+            archived: flags.archived ?? metadata.archived,
+          });
         seeded.set(session.title, {
           id: result.imported.sessionId,
           messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
         });
+      }
     }
     const turns = refactorTurns().slice(0, 1);
     seeded.set(
