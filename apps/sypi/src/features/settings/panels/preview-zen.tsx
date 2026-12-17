@@ -23,7 +23,9 @@ function Ruled({
     <div data-testid={`settings-preview-${part}`} className="flex flex-col">
       <div className={`${theme.typography.chrome} flex flex-row overflow-hidden whitespace-nowrap`}>
         <span className="shrink-0 text-subtle">{`${rule} ${title} `}</span>
-        <span className="text-hair">{rule.repeat(240)}</span>
+        <div aria-hidden="true" className="flex flex-row flex-1 min-w-0 text-subtle">
+          <span className="overflow-hidden whitespace-nowrap">{rule.repeat(240)}</span>
+        </div>
       </div>
       {children}
       <Divider />
