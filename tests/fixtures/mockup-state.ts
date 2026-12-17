@@ -271,7 +271,14 @@ export function createMockupState() {
                 effort,
               };
           }
+          const order = SETTINGS.get("models.providerOrder");
+          if (order === undefined) throw new Error("mockup state: no provider order setting");
           for (const saved of [
+            settings.set(
+              order,
+              "messages,responses,generate-content,mistral,xai,ollama,Anthropic,OpenAI,Google,Mistral,xAI,Ollama",
+              "global",
+            ),
             settings.set(modelsRecent, recent.join(","), "global"),
             settings.set(modelPresets, presets, "global"),
           ])
