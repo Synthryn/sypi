@@ -19,7 +19,7 @@ describe("minimal composer", () => {
     const frame = mounted.view.frame();
     const row = frame.split("\n").find((line) => line.includes("Message"));
     expect(row?.trimStart().startsWith("\u276f")).toBe(true);
-    expect(row).toContain("enter send");
+    expect(row).toContain("⇧⇥ effort");
     expect(frame).not.toContain("Send ");
     expect(frame).not.toContain("Attach");
   });
