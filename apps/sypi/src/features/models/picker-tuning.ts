@@ -1,5 +1,5 @@
 import type { ActionResult } from "../../actions/registry.ts";
-import type { TierControl } from "../../config/domains/model-tuning.ts";
+import { effortDefault, type TierControl } from "../../config/domains/model-tuning.ts";
 import type { ModelEntry } from "../../runtime/models.ts";
 import {
   RECOMMENDED_MODEL_SOURCES,
@@ -7,6 +7,9 @@ import {
 } from "../../../../../packages/runtime/src/providers/_catalogs/types.ts";
 import { nextModelTier } from "./model.ts";
 import { windowToSave } from "./window.ts";
+
+/** The efforts a model can start with, in the order the row moves through them. */
+const EFFORT_CHOICES: readonly string[] = effortDefault.options ?? [];
 
 /** What the picker saves of a model's request tuning. */
 export interface TuningDeps {
@@ -20,6 +23,8 @@ export interface TuningDeps {
   readonly setSources: (sources: readonly ModelSource[]) => ActionResult;
   /** Keeps the catalog hint hidden (`models.catalogHintDismissed`); the reason it could not be saved otherwise. */
   readonly dismissCatalogHint: () => ActionResult;
+  /** Sets `effort.default`, the effort a model starts with; the reason it could not be saved otherwise. */
+  readonly setEffortDefault: (value: string) => ActionResult;
 }
 
 /** The picker's tier and window controls: each saves, then asks the runtime for the list again. */
@@ -59,6 +64,11 @@ export function tuningActions(
       const saved = deps.dismissCatalogHint();
       if (saved.ok) after.rerender();
       return saved;
+    },
+    /** Moves the effort models start with to the one after `current`. */
+    cycleEffort: (current: string): ActionResult => {
+      const next = EFFORT_CHOICES[(EFFORT_CHOICES.indexOf(current) + 1) % EFFORT_CHOICES.length];
+      return deps.setEffortDefault(next ?? "auto");
     },
     /** Chooses the window of `tokens` for `entry`; the standard window clears the choice. */
     chooseContextWindow: (entry: ModelEntry, tokens: number): Promise<void> =>

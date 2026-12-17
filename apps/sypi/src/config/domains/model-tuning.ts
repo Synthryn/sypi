@@ -18,7 +18,7 @@ import {
 export const EFFORT_LEVELS = ["low", "medium", "high", "max"] as const;
 export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
-const effortDefault = choiceSetting({
+export const effortDefault = choiceSetting({
   id: "effort.default",
   default: "auto",
   options: ["auto", "default", ...EFFORT_LEVELS],

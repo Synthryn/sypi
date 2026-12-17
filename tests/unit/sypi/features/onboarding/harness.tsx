@@ -202,6 +202,7 @@ export async function mountOnboarding(
       setContextWindow: () => ({ ok: true }),
       setSources: () => ({ ok: true }),
       dismissCatalogHint: () => ({ ok: true }),
+      setEffortDefault: () => ({ ok: true }),
     }).install(mounted);
   const themed: string[] = [];
   mounted.actions.register({

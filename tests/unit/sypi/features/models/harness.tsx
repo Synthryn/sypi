@@ -167,6 +167,7 @@ export async function mountModels(
   const modelTierWrites: [string, string | undefined][] = [];
   const windowWrites: [string, number | undefined][] = [];
   const sourceWrites: (readonly string[])[] = [];
+  const effortWrites: string[] = [];
   // The catalog hint takes list rows; the tests of other pickers read the list, so it starts hidden.
   const values: Values = {
     statusline: { left: "model", right: "" },
@@ -212,6 +213,11 @@ export async function mountModels(
         applied("models", "sources", sources.join(","));
         return { ok: true };
       },
+      setEffortDefault: (value) => {
+        effortWrites.push(value);
+        applied("effort", "default", value);
+        return { ok: true };
+      },
       dismissCatalogHint: () => {
         applied("models", "catalogHintDismissed", true);
         return { ok: true };
@@ -232,7 +238,7 @@ export async function mountModels(
     {
       settings: values,
       // The picker keeps a margin and scrolls inside the window: room for the whole list.
-      rows: 32,
+      rows: 50,
       ...size,
     },
   );
@@ -259,5 +265,6 @@ export async function mountModels(
     modelTierWrites,
     windowWrites,
     sourceWrites,
+    effortWrites,
   };
 }

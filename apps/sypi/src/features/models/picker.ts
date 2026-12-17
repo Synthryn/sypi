@@ -101,6 +101,7 @@ export interface Picker {
   turnOnCatalogs(): Promise<ActionResult>;
   /** Hides the catalog hint for good. */
   dismissCatalogHint(): ActionResult;
+  cycleEffort(current: string): ActionResult;
   /** Chooses the window of `tokens` for `entry` (the standard one clears the choice) and refreshes the list. */
   chooseContextWindow(entry: ModelEntry, tokens: number): Promise<void>;
 }

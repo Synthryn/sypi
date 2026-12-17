@@ -21,7 +21,7 @@ const open = async (current = OPUS.key, settings = {}, columns = 150) => {
     providers: [provider("anthropic", "Anthropic", "api-key", [account("anthropic", OPUS.model)])],
     current,
   });
-  const m = await mountModels(source, settings, { columns, rows: 40 });
+  const m = await mountModels(source, settings, { columns, rows: 50 });
   await m.actions.run("model.pick");
   await m.settle();
   return m;

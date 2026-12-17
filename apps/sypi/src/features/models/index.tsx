@@ -56,6 +56,8 @@ export function modelsFeature(deps: {
   readonly setSources: (sources: readonly ModelSource[]) => ActionResult;
   /** Keeps the catalog hint hidden; the reason it could not be saved otherwise. */
   readonly dismissCatalogHint: () => ActionResult;
+  /** Sets `effort.default`; the reason it could not be saved otherwise. */
+  readonly setEffortDefault: (value: string) => ActionResult;
   /** Resolves once the runtime holds the settings saved so far. */
   readonly settled?: () => Promise<void>;
 }): Feature {
@@ -99,6 +101,7 @@ export function modelsFeature(deps: {
         setContextWindow: deps.setContextWindow,
         setSources: deps.setSources,
         dismissCatalogHint: deps.dismissCatalogHint,
+        setEffortDefault: deps.setEffortDefault,
         ...(deps.settled === undefined ? {} : { settled: deps.settled }),
       });
       const surface = slots.register({

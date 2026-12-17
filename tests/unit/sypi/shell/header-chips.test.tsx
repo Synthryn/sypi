@@ -39,6 +39,7 @@ async function mountChips() {
       setContextWindow: () => done,
       setSources: () => done,
       dismissCatalogHint: () => done,
+      setEffortDefault: () => done,
     }),
   ]);
   m.app.set((state) => ({

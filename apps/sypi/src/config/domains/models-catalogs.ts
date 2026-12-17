@@ -1,4 +1,11 @@
-import { boolSetting, textSetting, withEditor, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  objectSetting,
+  textSetting,
+  withEditor,
+  type SettingDefinition,
+} from "../registry.ts";
+import { isRecord } from "../files.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import {
   DEFAULT_MODEL_SOURCES,
@@ -29,6 +36,16 @@ const CATALOG_TEXT = textTable(
       "{providers} does not list its models, so only its default is shown.",
       "Default-only explanation",
       "Shown in the model picker, even after the catalog hint is hidden, when a provider has no live model list and shows one model; {providers} names them.",
+    ],
+    effortLabel: [
+      "Reasoning effort",
+      "Effort row title",
+      "Title of the picker row that sets the effort a model starts with.",
+    ],
+    effortHint: [
+      "Applies to models that reason",
+      "Effort row hint",
+      "Words under the effort row's title in the model picker.",
     ],
     catalogsOn: [
       "Public model catalogs are on.",
@@ -62,10 +79,29 @@ export const modelsCatalogHintDismissed = boolSetting({
   ui: { tab: "Models", group: "Providers", label: "Catalog hint dismissed" },
 });
 
+/** The short provider names the picker shows in place of the catalogue's long ones. */
+export const modelsProviderNames = objectSetting<Readonly<Record<string, string>>>({
+  id: "models.providerNames",
+  default: { responses: "OpenAI", "generate-content": "Google", messages: "Anthropic" },
+  description:
+    "Provider id to the short name the model picker shows for it (responses: OpenAI). A provider not listed shows its full name.",
+  ui: { tab: "Models", group: "Providers", label: "Provider names" },
+  parse(value) {
+    if (!isRecord(value)) return { error: "must be a table of provider id to name" };
+    const names: Record<string, string> = {};
+    for (const [id, name] of Object.entries(value)) {
+      if (typeof name !== "string" || name.trim() === "") return { error: `${id} must be a name` };
+      names[id] = name;
+    }
+    return { value: names };
+  },
+});
+
 export const MODELS_CATALOG_SETTINGS: readonly SettingDefinition[] = [
   ...Object.values(CATALOG_TEXT),
   modelsSources,
   modelsCatalogHintDismissed,
+  modelsProviderNames,
 ] as readonly SettingDefinition[];
 
 /** The written sources with `provider` forced first and repeats dropped. */
@@ -83,6 +119,7 @@ export type ModelsCatalogConfig = TextValues<typeof CATALOG_TEXT> & {
   /** Model sources in cascade order; `provider` is always first. */
   readonly sources: readonly ModelSource[];
   readonly catalogHintDismissed: boolean;
+  readonly providerNames: Readonly<Record<string, string>>;
 };
 
 export const modelsCatalogConfig = (
@@ -91,4 +128,5 @@ export const modelsCatalogConfig = (
   ...textValues(CATALOG_TEXT, get),
   sources: modelSources(get(modelsSources)),
   catalogHintDismissed: get(modelsCatalogHintDismissed),
+  providerNames: get(modelsProviderNames),
 });

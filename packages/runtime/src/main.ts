@@ -567,7 +567,10 @@ async function main(): Promise<void> {
               ...(home !== undefined && isAbsolute(home) ? { home } : {}),
               workspace: parsed.workspaceDirectory,
             });
-            await mockupState.seed(runtime);
+            await mockupState.seed(
+              runtime,
+              home !== undefined && isAbsolute(home) ? home : undefined,
+            );
           },
           reopen: async (runtime) => {
             await mockupState.reopen(runtime);

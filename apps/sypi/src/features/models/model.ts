@@ -140,18 +140,9 @@ export const signInId = (provider: ProviderEntry): string => `${provider.id}:${p
 export const takesReasoning = (entry: ModelEntry): boolean =>
   entry.efforts.length > 0 || entry.thinking.length > 0;
 
-/** Distinct providers present in the visible model list, in display order. */
-export const availableProviders = (
-  listing: Extract<ModelListing, { ok: true }>,
-  config: ModelsConfig,
-): readonly { readonly id: string; readonly label: string }[] => [
-  ...new Map(
-    visibleModels(listing, config).map((entry) => [
-      entry.provider,
-      { id: entry.provider, label: entry.providerLabel },
-    ]),
-  ).values(),
-];
+/** The provider as the picker names it: the short name `models.providerNames` gives, else its own label. */
+export const providerName = (entry: ModelEntry, config: ModelsConfig): string =>
+  config.providerNames[entry.provider] ?? entry.providerLabel;
 
 /**
  * The picker's entries in display order: favourites, recent, every model (grouped by provider or
@@ -170,15 +161,13 @@ export function pickerSources(input: {
   readonly icons: CapabilityIcons;
   /** The saved presets and their words. */
   readonly presets: ModelPresetsConfig;
-  /** Optional provider id to narrow the list to one provider's models. */
-  readonly providerFilter?: string;
   /** The tier control of the model in use and its value, when that model's provider has one. */
   readonly tier?: { readonly control: TierControl; readonly value: string };
   /** The model in use when it takes tiers, and the tier chosen for it in `models.modelTiers`. */
   readonly modelTier?: { readonly entry: ModelEntry; readonly value: string | undefined };
 }): PaletteSource[] {
   const { listing, signedOut, recent, config, marks, roles, unbound, icons, presets, tier } = input;
-  const { modelTier, providerFilter } = input;
+  const { modelTier } = input;
   const favourite = (entry: ModelEntry): boolean => isFavourite(entry, config);
   const item = (entry: ModelEntry, group?: string): PaletteItem => {
     const badges = badgesOf(
@@ -191,10 +180,9 @@ export function pickerSources(input: {
       },
       icons,
     );
+    // Favourites and Recent sit outside the provider groups, so each row names its provider.
     const label =
-      config.groupByProvider || group !== undefined
-        ? entry.name
-        : `${entry.providerLabel}: ${entry.name}`;
+      group !== undefined ? entry.name : `${providerName(entry, config)}: ${entry.name}`;
     return {
       id: entry.key,
       testKey: `${entry.provider}/${entry.model}`,
@@ -207,14 +195,9 @@ export function pickerSources(input: {
       keywords: `${entry.model} ${entry.provider} ${entry.providerLabel}`,
     };
   };
-  const allVisible = visibleModels(listing, config);
-  const models =
-    providerFilter === undefined
-      ? allVisible
-      : allVisible.filter((entry) => entry.provider === providerFilter);
+  const models = visibleModels(listing, config);
   const byKey = new Map(models.map((entry) => [entry.key, entry]));
   const recents = recent.slice(0, config.recentCount).flatMap((key) => byKey.get(key) ?? []);
-  const scoped = providerFilter !== undefined;
   const sources: PaletteSource[] = [
     ...(tier === undefined
       ? []
@@ -272,7 +255,7 @@ export function pickerSources(input: {
       rowPrefix: "model-row",
       title: config.groupModels,
       items: models.map((entry) =>
-        item(entry, config.groupByProvider ? entry.providerLabel : undefined),
+        item(entry, config.groupByProvider ? providerName(entry, config) : undefined),
       ),
     },
     notes("unavailable", config.groupUnavailable, "warning", listing.failures),
@@ -316,7 +299,6 @@ export function pickerSources(input: {
     },
   ];
   return sources.flatMap((source) => {
-    if (scoped && !["favourites", "recent", "models"].includes(source.id)) return [];
     const { items } = source;
     if (source.id === "presets" || source.id === "presetkeep") return [source];
     if (!Array.isArray(items) || items.length === 0) return [];
@@ -375,7 +357,7 @@ export function destinationName(
   config: ModelsConfig,
 ): string {
   return fill(config.destinationName, {
-    provider: entry.providerLabel,
+    provider: providerName(entry, config),
     account: accounts[entry.credentialId] ?? entry.credentialId,
     model: entry.name,
   });

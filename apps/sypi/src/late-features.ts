@@ -72,7 +72,7 @@ import { themeStudioFeature } from "./features/themes/index.tsx";
 import { vimToggleFeature } from "./features/key-presets/vim-toggle.ts";
 import { uiModeFeature } from "./features/ui-mode/index.ts";
 import { modelPresets } from "./config/domains/model-presets.ts";
-import { contextWindows, modelTiers } from "./config/domains/model-tuning.ts";
+import { contextWindows, effortDefault, modelTiers } from "./config/domains/model-tuning.ts";
 import { draftEditorFeature } from "./features/draft-editor/index.tsx";
 import { keyTogglesFeature } from "./features/key-toggles/index.ts";
 import { lazyTour } from "./features/tour/lazy.ts";
@@ -288,6 +288,13 @@ export function lateFeatures(deps: {
           : { ok: false, reason: saved.message };
       },
       ...(deps.settled === undefined ? {} : { settled: deps.settled }),
+      setEffortDefault: (value) => {
+        const scope = settings.profile === undefined ? "global" : "profile";
+        const saved = settings.set(effortDefault, value as "auto", scope);
+        return saved.ok || settings.set(effortDefault, value as "auto", "live").ok
+          ? { ok: true }
+          : { ok: false, reason: saved.message };
+      },
       saveRecent: (keys) => {
         const scope = settings.profile === undefined ? "global" : "profile";
         if (!settings.set(modelsRecent, keys.join(","), scope).ok)

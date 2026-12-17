@@ -1,4 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { SETTINGS } from "../../apps/sypi/src/config/definitions.ts";
+import { modelsRecent } from "../../apps/sypi/src/config/domains/models-extra.ts";
+import { Settings } from "../../apps/sypi/src/config/settings.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
@@ -111,23 +114,37 @@ export function createMockupState() {
     commandPolicy: { grants: [] },
 
     /** Names the profile `default`, then queues a message behind a run that is stopped, so it stays queued. */
-    async seed(runtime: Runtime): Promise<void> {
+    async seed(runtime: Runtime, home?: string): Promise<void> {
       const { connection, peer, rpc, submit } = await open(runtime);
       try {
         const profileId = peer.listProfiles()[0]?.id;
         if (profileId === undefined) throw new Error("mockup state: no profile");
         await peer.updateDraftName(profileId, "default");
         await peer.saveDraft(profileId);
+        const keys = new Map<string, string>();
         for (const [provider, model] of [
           ["responses", "gpt-5"],
           ["generate-content", "gemini-3-pro"],
           ["mistral", "devstral-medium-latest"],
-        ] as const)
-          await peer.providerAuth?.({
+        ] as const) {
+          const signedIn = await peer.providerAuth?.({
             action: "api-key",
             account: { provider, accountId: provider, model, optionsJson: "" },
             apiKey: `fixture-${provider}-key`,
           });
+          const account = signedIn?.accounts.find((own) => own.provider === provider);
+          if (account !== undefined) keys.set(model, `${account.id}/${model}`);
+        }
+        // The picker's Recent section: the models chosen lately, kept in the client's settings as the picker keeps them.
+        const recent = ["gpt-5", "gemini-3-pro"].flatMap((model) => keys.get(model) ?? []);
+        if (home !== undefined && recent.length > 0) {
+          const saved = new Settings({ registry: SETTINGS, home }).set(
+            modelsRecent,
+            recent.join(","),
+            "global",
+          );
+          if (!saved.ok) throw new Error(`mockup state: ${saved.message}`);
+        }
         holding = true;
         await submit(BUSY_PROMPT);
         await held;
