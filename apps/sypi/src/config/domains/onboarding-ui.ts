@@ -10,6 +10,37 @@ const labels = labelSettings("onboarding", "Onboarding look", {
   optionOff: ["Other option marker", "\u25CB", "Marker of an option that is not chosen."],
 });
 
+const cli = labelSettings("onboarding", "Onboarding in Minimal", {
+  cliProvider: [
+    "Provider question",
+    "Which provider do you use?",
+    "The question above the provider list.",
+  ],
+  cliModel: [
+    "Model question",
+    "Which model should answer by default?",
+    "The question above the model list.",
+  ],
+  cliDone: ["Done line", "You are all set. Press enter to start.", "The closing line of the flow."],
+  cliHints: [
+    "Key hints",
+    "\u2191\u2193 to choose \u00b7 enter to select \u00b7 esc to skip setup",
+    "The hint on the prompt row of the provider and model steps.",
+  ],
+  cliStartHint: ["Start hint", "enter to start", "The hint on the prompt row of the last step."],
+  cliStart: ["Start row", "Start", "The last step's only choice."],
+  cliStartNote: [
+    "Start note",
+    "Send a message to begin",
+    "The note beside the last step's choice.",
+  ],
+  cliContext: [
+    "Model note",
+    "{context} context",
+    "The note beside a model; {context} is its window.",
+  ],
+});
+
 export const onboardingCardWidth = intSetting({
   id: "onboarding.cardWidth",
   default: 69,
@@ -50,6 +81,7 @@ export const onboardingFoundRows = intSetting({
 
 export const ONBOARDING_UI_SETTINGS = [
   ...labels.list,
+  ...cli.list,
   onboardingCardWidth,
   onboardingCardRows,
   onboardingIntroMs,
@@ -58,5 +90,6 @@ export const ONBOARDING_UI_SETTINGS = [
 ] as const;
 export const onboardingUiText = (get: <T>(definition: SettingDefinition<T>) => T) => ({
   ...labels.read(get),
+  ...cli.read(get),
   ...bundleText(get),
 });

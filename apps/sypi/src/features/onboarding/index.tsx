@@ -8,15 +8,27 @@ import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import { createOnboardingPage, type OnboardingPage, type ThemeChoice } from "./page.ts";
+import { useUiMode } from "../../slots/slot.tsx";
+import { CliOnboarding } from "./cli.tsx";
 import { OnboardingView } from "./view.tsx";
 
 export const ONBOARDING_RUN = "onboarding.run";
 const OWNER = "onboarding";
 
-function Current({ page, app }: { readonly page: OnboardingPage; readonly app: AppStore }) {
+function Current({
+  page,
+  app,
+  models,
+}: {
+  readonly page: OnboardingPage;
+  readonly app: AppStore;
+  readonly models: ModelsSource;
+}) {
+  const mode = useUiMode();
   const current = useStore(app, (s) => s.themeId);
   const signedIn = useStore(app, (s) => s.signedIn);
   const modelChosen = useStore(app, (s) => s.modelChosen);
+  if (mode === "minimal") return createElement(CliOnboarding, { page, app, models });
   return createElement(OnboardingView, {
     page,
     current,
@@ -61,7 +73,7 @@ export function onboardingFeature(deps: {
           slot: "takeover",
           owner: OWNER,
           op: { kind: "add" },
-          render: () => createElement(Current, { page, app }),
+          render: () => createElement(Current, { page, app, models: deps.models }),
         });
         return () => {
           if (held.ok) held.registration.dispose();

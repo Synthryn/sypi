@@ -26,7 +26,14 @@ const TIP_WIDTH = 76;
  * The empty session in the minimal interface: the block-letter logo (a name line under 60
  * columns), the version, a centred tip, then a prompt to choose a model while none is set. The same `hero.tint`, tips and empty-state texts the other interfaces read.
  */
-export function CliWelcome({ app, actions }: HomeProps): ReactElement {
+export function CliWelcome({
+  app,
+  actions,
+  notices,
+}: Omit<HomeProps, "client"> & {
+  /** System lines under the tip (first-run setup); given, they stand in for the choose-model prompt. */
+  readonly notices?: readonly string[];
+}): ReactElement {
   const { config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const label = useActionLabel(actions);
@@ -62,7 +69,16 @@ export function CliWelcome({ app, actions }: HomeProps): ReactElement {
           </div>
         )}
       </div>
-      {model === undefined && (
+      {notices !== undefined && (
+        <div className="flex flex-col w-full pb-row-1">
+          {notices.map((line) => (
+            <span key={line} className="px-col-2 text-subtle break-words">
+              {line}
+            </span>
+          ))}
+        </div>
+      )}
+      {notices === undefined && model === undefined && (
         <span
           data-testid="transcript-choose-model"
           className="py-row-1 px-col-2 truncate whitespace-pre text-subtle"

@@ -8,6 +8,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { regionRef } from "../features/tour/regions.ts";
 import { cappedClass, panelRows } from "./shell-classes.ts";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
+import { useDrawn } from "./sidebars.tsx";
 import { shellKeys } from "./shell-keys.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 
@@ -38,6 +39,20 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
   const panelHome = useStore(app, (state) => state.panelHome === true);
   // A panel the keyboard is in fills the screen; asks and approvals still show, as they need an answer.
   const sheet = panelOpen && panelFocused && !covered;
+  const takenOver = useDrawn("takeover");
+  // A flow that owns the whole window (first-run setup) draws alone, with only the overlays above it.
+  if (takenOver)
+    return (
+      <div
+        className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
+        style={{ glyphProfile: config.appearance.ascii ? "ascii" : "unicode" }}
+      >
+        <Slot id="takeover" />
+        <Slot id="palette" />
+        <Slot id="toasts" />
+        <Slot id="approval.sheet" />
+      </div>
+    );
   return (
     <div
       {...shellKeys(actions, panelOpen && !covered)}
