@@ -268,20 +268,16 @@ export function ZenSettingsView({
           />
         </div>
         {note === "" ? null : (
-          <span className={`px-1 truncate shrink-0 ${theme.typography.footnote}`}>{note}</span>
+          <span className={`truncate shrink-0 ${theme.typography.footnote}`}>{note}</span>
         )}
         {provenance === "" ? null : (
-          <span className={`px-1 truncate shrink-0 ${theme.typography.footnote}`}>
-            {provenance}
-          </span>
+          <span className={`truncate shrink-0 ${theme.typography.footnote}`}>{provenance}</span>
         )}
         {state.notice === undefined ? null : (
-          <span className={`px-1 truncate shrink-0 ${theme.typography.footnote}`}>
-            {state.notice}
-          </span>
+          <span className={`truncate shrink-0 ${theme.typography.footnote}`}>{state.notice}</span>
         )}
         <div className="border-t border-hair shrink-0" />
-        <span className={`px-1 truncate shrink-0 ${theme.typography.footnote}`}>{hint}</span>
+        <span className={`truncate shrink-0 ${theme.typography.footnote}`}>{hint}</span>
       </div>
     </Refocus.Provider>
   );
