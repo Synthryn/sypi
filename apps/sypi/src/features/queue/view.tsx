@@ -117,36 +117,39 @@ export function QueuePanel({
               <span className="text-ink flex-1 min-w-0 truncate">
                 {rowLine(settings, row, index, view.paused)}
               </span>
-              {row.state === "suspended" && (
-                <Button
-                  testId={`queue-resume-${index}`}
-                  label={buttonLabel(settings.resumeLabel, index, view.rows.length)}
-                  variant="quiet"
-                  size="compact"
-                  iconOnly={false}
-                  onPress={() => void control.resume(row.id)}
-                />
-              )}
-              {row.state === "queued" && (
-                <Button
-                  testId={`queue-edit-${index}`}
-                  label={buttonLabel(settings.editLabel, index, view.rows.length)}
-                  variant="quiet"
-                  size="compact"
-                  iconOnly={false}
-                  onPress={() => void control.edit(row)}
-                />
-              )}
-              {row.state !== "running" && (
-                <Button
-                  testId={`queue-remove-${index}`}
-                  label={buttonLabel(settings.removeLabel, index, view.rows.length)}
-                  variant="quiet"
-                  size="compact"
-                  iconOnly={false}
-                  onPress={() => void control.remove(row.id)}
-                />
-              )}
+              {/* The row buttons sit together (the mockup's half-cell gap); the row's own gap parts them from the text. */}
+              <div className="flex flex-row shrink-0 items-center gap-0">
+                {row.state === "suspended" && (
+                  <Button
+                    testId={`queue-resume-${index}`}
+                    label={buttonLabel(settings.resumeLabel, index, view.rows.length)}
+                    variant="quiet"
+                    size="compact"
+                    iconOnly={false}
+                    onPress={() => void control.resume(row.id)}
+                  />
+                )}
+                {row.state === "queued" && (
+                  <Button
+                    testId={`queue-edit-${index}`}
+                    label={buttonLabel(settings.editLabel, index, view.rows.length)}
+                    variant="quiet"
+                    size="compact"
+                    iconOnly={false}
+                    onPress={() => void control.edit(row)}
+                  />
+                )}
+                {row.state !== "running" && (
+                  <Button
+                    testId={`queue-remove-${index}`}
+                    label={buttonLabel(settings.removeLabel, index, view.rows.length)}
+                    variant="quiet"
+                    size="compact"
+                    iconOnly={false}
+                    onPress={() => void control.remove(row.id)}
+                  />
+                )}
+              </div>
             </div>
           ))}
         {ui.failure !== undefined && (
