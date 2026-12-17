@@ -17,22 +17,6 @@ const width = intSetting({
   description: "Width of the shortcut sheet, in cells; it never exceeds the window.",
   ui: ui("Width"),
 });
-const twoColumnsFrom = intSetting({
-  id: "cheatsheet.twoColumnsFrom",
-  default: 90,
-  min: 20,
-  max: 240,
-  description: "Sheet width, in cells, from which the areas sit in two columns; narrower is one.",
-  ui: ui("Two columns from"),
-});
-const stackBelow = intSetting({
-  id: "cheatsheet.stackBelow",
-  default: 44,
-  min: 20,
-  max: 240,
-  description: "Column width, in cells, below which an entry's keys drop under its name.",
-  ui: ui("Stack keys below"),
-});
 
 const maxKeys = intSetting({
   id: "cheatsheet.maxKeys",
@@ -88,20 +72,11 @@ const TEXT = textTable(
   },
 );
 
-export const CHEATSHEET_SETTINGS = [
-  ...Object.values(TEXT),
-  questionMark,
-  width,
-  twoColumnsFrom,
-  stackBelow,
-  maxKeys,
-] as const;
+export const CHEATSHEET_SETTINGS = [...Object.values(TEXT), questionMark, width, maxKeys] as const;
 
 export type CheatsheetConfig = TextValues<typeof TEXT> & {
   readonly questionMark: boolean;
   readonly width: number;
-  readonly twoColumnsFrom: number;
-  readonly stackBelow: number;
   readonly maxKeys: number;
 };
 
@@ -112,8 +87,6 @@ export function cheatsheetConfig(
     ...textValues(TEXT, get),
     questionMark: get(questionMark),
     width: get(width),
-    twoColumnsFrom: get(twoColumnsFrom),
-    stackBelow: get(stackBelow),
     maxKeys: get(maxKeys),
   };
 }

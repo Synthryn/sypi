@@ -95,18 +95,3 @@ export function sections(
     return kept.length === 0 ? [] : [{ area, title: sheet[area], entries: kept }];
   });
 }
-
-/** Splits sections into two columns of about equal height, keeping each area whole. */
-export function columns(
-  list: readonly Section[],
-): readonly [readonly Section[], readonly Section[]] {
-  const total = list.reduce((sum, section) => sum + section.entries.length + 1, 0);
-  const first: Section[] = [];
-  let used = 0;
-  for (const section of list) {
-    if (used >= total / 2) break;
-    first.push(section);
-    used += section.entries.length + 1;
-  }
-  return [first, list.slice(first.length)];
-}

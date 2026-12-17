@@ -5,11 +5,7 @@ import {
   cheatsheetFeature,
   CHEATSHEET_OPEN,
 } from "../../../../../apps/sypi/src/features/cheatsheet/index.tsx";
-import {
-  chordLabel,
-  columns,
-  sections,
-} from "../../../../../apps/sypi/src/features/cheatsheet/model.ts";
+import { chordLabel, sections } from "../../../../../apps/sypi/src/features/cheatsheet/model.ts";
 import { opensCheatsheet } from "../../../../../apps/sypi/src/features/cheatsheet/trigger.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 
@@ -88,32 +84,17 @@ async function mount(
   return { ...m, opened, open };
 }
 
-const rowOf = (frame: string, text: string): number =>
-  frame.split("\n").findIndex((line) => line.includes(text));
-
 describe("shortcut sheet", () => {
-  it("lists each action under its area with its keys and slash names", async () => {
+  it("lists each keyed action under its area, name at the left and keys at the right", async () => {
     const m = await mount();
     await m.open();
     const frame = m.view.frame();
-    for (const text of [
-      "Hotkeys",
-      "Global",
-      "Composer",
-      "Transcript",
-      "Approvals",
-      "Plugins",
-      "New session",
-      "Ctrl+N",
-      "/new",
-      "Shift+Enter",
-      "Ctrl+E",
-      "Plugin go",
-      "/go",
-    ]) {
+    for (const text of ["Hotkeys", "Global", "New session", "Ctrl+N", "Shift+Enter", "Ctrl+E"]) {
       expect(frame).toContain(text);
     }
-    // Its own key and `?` are listed beside the sheet itself.
+    // Slash-only commands belong to the palette, not to this sheet.
+    expect(frame).not.toContain("/new");
+    expect(frame).not.toContain("Plugin go");
     expect(frame).toContain("F1");
   });
 
@@ -150,26 +131,10 @@ describe("shortcut sheet", () => {
     expect(m.view.frame()).toContain("No matching shortcuts");
   });
 
-  it("puts areas side by side when wide and in one column when narrow", async () => {
-    const wide = await mount({ cheatsheet: { width: 120 } });
-    await wide.open();
-    const frame = wide.view.frame();
-    expect(rowOf(frame, "Global")).toBe(rowOf(frame, "Transcript"));
-    await wide.view.unmount();
-    const narrow = await mount({}, { columns: 70 });
-    unmount = () => narrow.view.unmount();
-    await narrow.open();
-    const small = narrow.view.frame();
-    expect(rowOf(small, "Global")).toBeGreaterThanOrEqual(0);
-    expect(rowOf(small, "Global")).not.toBe(rowOf(small, "Transcript"));
-  });
-
-  it("follows the settings: heading, two-column threshold", async () => {
-    const m = await mount({ cheatsheet: { title: "All keys", twoColumnsFrom: 200 } });
+  it("follows the settings: heading", async () => {
+    const m = await mount({ cheatsheet: { title: "All keys" } });
     await m.open();
-    const frame = m.view.frame();
-    expect(frame).toContain("All keys");
-    expect(rowOf(frame, "Global")).not.toBe(rowOf(frame, "Transcript"));
+    expect(m.view.frame()).toContain("All keys");
   });
 
   it("closes on Escape from the search field", async () => {
@@ -188,18 +153,6 @@ describe("shortcut sheet", () => {
     expect(m.opened).toEqual(["keys.quit"]);
     expect(m.view.frame()).not.toContain("Rebind keys in Settings");
   });
-});
-
-const area = (title: string, count: number) => ({
-  area: "global" as const,
-  title,
-  entries: Array.from({ length: count }, (_, i) => ({
-    id: `${title}${i}`,
-    title: "x",
-    keys: [],
-    slash: [],
-    icon: undefined,
-  })),
 });
 
 describe("shortcut sheet content", () => {
@@ -235,12 +188,9 @@ describe("shortcut sheet content", () => {
     expect(keysAt(3)).toEqual(["Ctrl+A", "Ctrl+B", "Ctrl+C"]);
   });
 
-  it("formats chords and balances two columns", () => {
+  it("formats chords", () => {
     expect(chordLabel("alt+pagedown")).toBe("Alt+PgDn");
     expect(chordLabel("f6")).toBe("F6");
-    const [left, right] = columns([area("A", 5), area("B", 1), area("C", 1), area("D", 3)]);
-    expect(left.map((s) => s.title)).toEqual(["A", "B"]);
-    expect(right.map((s) => s.title)).toEqual(["C", "D"]);
   });
 });
 

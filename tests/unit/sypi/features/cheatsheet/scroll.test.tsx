@@ -20,7 +20,12 @@ async function openSheet() {
     before: ({ actions }) => {
       actions.register({ id: CHEATSHEET_OPEN, title: "Hotkeys", keys: ["f1"], run: () => {} });
       for (let n = 10; n < 40; n++)
-        actions.register({ id: `demo.a${n}`, title: `Action ${n}`, run: () => {} });
+        actions.register({
+          id: `demo.a${n}`,
+          title: `Action ${n}`,
+          keys: [`ctrl+${n}`],
+          run: () => {},
+        });
     },
   });
   unmount = () => m.view.unmount();
@@ -35,43 +40,42 @@ describe("shortcut sheet scrolling from the search box", () => {
     expect(m.view.frame()).toContain("Action 10");
     expect(m.view.frame()).not.toContain("Action 39");
     // The sheet's group heading, its own row, then the first action.
-    await m.view.user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    await m.view.user.keyboard("{ArrowDown}".repeat(6));
     await m.settle();
     expect(m.view.frame()).not.toContain("Action 10");
     expect(m.view.frame()).toContain("Action 11");
-    await m.view.user.keyboard("{PageDown}{PageDown}{PageDown}{PageDown}");
+    await m.view.user.keyboard("{PageDown}".repeat(12));
     await m.settle();
     expect(m.view.frame()).toContain("Action 39");
-    await m.view.user.keyboard("{PageUp}{PageUp}{PageUp}{PageUp}{PageUp}");
+    await m.view.user.keyboard("{PageUp}".repeat(14));
     await m.settle();
     expect(m.view.frame()).toContain("Action 10");
   });
 
   it("comes back at once from keys pressed past the end", async () => {
     const m = await openSheet();
-    await m.view.user.keyboard("{PageDown}{PageDown}{PageDown}{PageDown}{PageDown}{PageDown}");
+    await m.view.user.keyboard("{PageDown}".repeat(14));
     await m.settle();
     await m.view.user.keyboard("{PageDown}{PageDown}");
     await m.settle();
     expect(m.view.frame()).toContain("Action 39");
     await m.view.user.keyboard("{PageUp}");
     await m.settle();
-    expect(m.view.frame()).toContain("Action 26");
+    expect(m.view.frame()).toContain("Action 33");
     expect(m.view.frame()).not.toContain("Action 39");
   });
 
   it("goes on from where the wheel left the list, not from the last key", async () => {
     const m = await openSheet();
-    await m.view.user.keyboard("{PageDown}{PageDown}{PageDown}");
+    await m.view.user.keyboard("{PageDown}".repeat(6));
     await m.settle();
-    expect(m.view.frame()).toContain("Action 30");
-    await m.view.user.scroll(m.view.getByText(/Action 30/u), -20);
+    expect(m.view.frame()).toContain("Action 2");
+    await m.view.user.scroll(m.view.getByText(/Action 2\d/u), -20);
     await m.settle();
     expect(m.view.frame()).toContain("Action 10");
     await m.view.user.keyboard("{ArrowDown}");
     await m.settle();
-    expect(m.view.frame()).toContain("Action 15");
-    expect(m.view.frame()).not.toContain("Action 30");
+    expect(m.view.frame()).not.toContain("Action 2");
   });
 
   it("still types into the search box after scrolling", async () => {
