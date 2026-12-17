@@ -95,6 +95,8 @@ export interface Library {
   back(): void;
   /** What the saved view is called. */
   savedHeading(): string;
+  /** How many messages a stored session holds, read on demand. */
+  count(id: string): Promise<number | undefined>;
   /** How many listed ancestors the session has: its indent. */
   depthOf(id: string): number;
 }

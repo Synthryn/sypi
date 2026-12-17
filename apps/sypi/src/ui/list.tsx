@@ -42,6 +42,7 @@ export function ListRow({
   icon,
   leading,
   accessory,
+  marks,
   shortcut,
   selected = false,
   dense = false,
@@ -58,6 +59,8 @@ export function ListRow({
   /** Drawn in the icon column instead of `icon`, for a glyph the person's settings chose. */
   readonly leading?: ReactNode;
   readonly accessory?: ReactNode;
+  /** Small marks drawn beside the title (a pin, a `current` badge). */
+  readonly marks?: ReactNode;
   readonly shortcut?: string;
   readonly selected?: boolean;
   /** One row tall where the window allows (a long list in a sidebar); touch windows keep the full target. */
@@ -87,7 +90,14 @@ export function ListRow({
         {leading ?? (icon === undefined ? null : <Icon name={icon} />)}
       </IconSlot>
       <div className="flex flex-col flex-1 min-w-0">
-        <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
+        {marks === undefined ? (
+          <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
+        ) : (
+          <div className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
+            <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
+            {marks}
+          </div>
+        )}
         {subtitle === undefined ? null : (
           <span className={`truncate ${theme.typography.footnote}`}>{subtitle}</span>
         )}

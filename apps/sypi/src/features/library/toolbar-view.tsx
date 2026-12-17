@@ -90,6 +90,7 @@ export function LibraryToolbar({
           variant="quiet"
           tabStop={false}
           icon="more"
+          iconOnly={false}
           label={ui.moreLabel}
           onPress={() => {
             setMore((shown) => !shown);

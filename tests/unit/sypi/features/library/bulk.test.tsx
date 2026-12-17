@@ -27,9 +27,9 @@ describe("library bulk selection", () => {
       { id: "s005", change: { pinned: true } },
       { id: "s004", change: { pinned: true } },
     ]);
-    expect(m.rows()[0]).toContain("pinned");
-    expect(m.rows()[1]).toContain("pinned");
-    expect(m.rows()[2]).not.toContain("pinned");
+    expect(m.rows()[0]).toContain("⚑");
+    expect(m.rows()[1]).toContain("⚑");
+    expect(m.rows()[2]).not.toContain("⚑");
     expect(m.frame()).not.toContain("marked");
   });
 

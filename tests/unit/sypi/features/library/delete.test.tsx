@@ -123,7 +123,7 @@ describe("library pin button", () => {
     await m.view.user.press(m.view.getByRole("button", { name: /^Pin/u }));
     await m.settle();
     expect(library.updates).toEqual([{ id: "s003", change: { pinned: true } }]);
-    expect(m.rows()[0]).toContain("pinned");
+    expect(m.rows()[0]).toContain("⚑");
     await m.view.user.press(m.view.getByRole("button", { name: /^Unpin/u }));
     await m.settle();
     expect(library.updates.at(-1)).toEqual({ id: "s003", change: { pinned: false } });

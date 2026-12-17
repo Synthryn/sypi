@@ -6,6 +6,7 @@ import { fill } from "../../text/template.ts";
 import { Badge, Icon, ListRow } from "../../ui/index.ts";
 import { formatRelativeAge } from "../../shell/session-sidebar.tsx";
 import { linkLine } from "../fork/model.ts";
+import { useMessageCount } from "./counts.ts";
 import type { Library } from "./types.ts";
 
 const ASCII_ONLY = /^[\x20-\x7e]*$/u;
@@ -22,7 +23,7 @@ export const LibraryRow = memo(function LibraryRow({
   refocus,
   roomy,
   current,
-  messages,
+  messages: loaded,
 }: {
   readonly library: Library;
   readonly session: LibrarySession;
@@ -45,14 +46,22 @@ export const LibraryRow = memo(function LibraryRow({
   readonly messages: number | undefined;
 }): ReactElement {
   const { config } = useEnvironment();
+  const messages = useMessageCount(library, session.id, loaded);
   const ui = config.library;
   const ascii = config.appearance.ascii;
-  const marks = [
-    current ? ui.currentLabel : "",
-    session.pinned ? ui.pinned : "",
-    session.archived ? ui.archived : "",
-    session.profileDeleted ? ui.profileDeletedMark : "",
-  ].filter((mark) => mark !== "");
+  const badges = [
+    current && ui.currentLabel !== "" ? (
+      <Badge key="current" tone="accent">
+        {ui.currentLabel}
+      </Badge>
+    ) : null,
+    session.archived && ui.archived !== "" ? <Badge key="archived">{ui.archived}</Badge> : null,
+    session.profileDeleted && ui.profileDeletedMark !== "" ? (
+      <Badge key="deleted" tone="warning">
+        {ui.profileDeletedMark}
+      </Badge>
+    ) : null,
+  ];
   const indentUnit =
     ascii && !ASCII_ONLY.test(config.fork.treeIndent) ? "  " : config.fork.treeIndent;
   const branchGlyph =
@@ -92,16 +101,13 @@ export const LibraryRow = memo(function LibraryRow({
         dense
         title={`${indent}${depth > 0 ? branchGlyph : ""}${session.title ?? ui.untitled}`}
         {...(meta !== "" && roomy ? { subtitle: meta } : {})}
-        accessory={
-          <div className="flex flex-row items-center gap-1">
-            {marks.map((mark) => (
-              <Badge key={mark} tone="warning">
-                {mark}
-              </Badge>
-            ))}
-            <Icon name="more" />
-          </div>
+        marks={
+          <>
+            {session.pinned && ui.pinned !== "" ? <Icon name="pin" /> : null}
+            {badges}
+          </>
         }
+        accessory={<Icon name="more" />}
         onPress={() => {
           library.select(session.id);
           refocus();

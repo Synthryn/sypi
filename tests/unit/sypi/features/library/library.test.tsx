@@ -54,7 +54,7 @@ describe("session library", () => {
     await m.keys(CTRL("t"));
     expect(library.updates).toEqual([{ id: "s298", change: { pinned: true } }]);
     expect(m.rows()[0]).toContain("Session 298");
-    expect(m.rows()[0]).toContain("pinned");
+    expect(m.rows()[0]).toContain("⚑");
     expect(m.rows()[1]).toContain("Session 300");
   });
 
@@ -89,7 +89,7 @@ describe("session library", () => {
     await m.open();
     expect(m.frame()).toContain("Chats");
     expect(m.frame()).toContain("by title");
-    expect(m.rows()[0]).toContain("PIN");
+    expect(m.rows()[0]).toContain("⚑");
     expect(m.rows()[1]).toContain("Session 002");
   });
 
