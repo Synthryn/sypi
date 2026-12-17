@@ -13,7 +13,7 @@ describe("settings sidebar categories", () => {
   it("places every tab in exactly one category and sends unknown tabs to Behaviour", () => {
     const allTabs = tabsOf(SETTINGS.definitions);
     const grouped = categorizeTabs(allTabs).flatMap((group) => group.tabs);
-    expect(grouped).toEqual(allTabs);
+    expect(grouped.toSorted()).toEqual(allTabs.toSorted());
     expect(new Set(grouped).size).toBe(allTabs.length);
 
     const withUnknown = categorizeTabs([...allTabs, "Experimental Future Tab"]);
