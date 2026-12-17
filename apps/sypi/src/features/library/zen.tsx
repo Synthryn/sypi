@@ -281,7 +281,7 @@ export function ZenLibraryView({
       <div className="border-t border-hair shrink-0" />
       <div className="flex flex-col shrink-0 px-1">
         <span className={`truncate whitespace-pre ${theme.typography.footnote}`}>
-          {footer.replaceAll("  ", ` ${config.ui.hintSeparator} `)}
+          {footer.replaceAll("  ", config.ui.hintSeparator)}
         </span>
       </div>
       {deleting !== undefined && <DeleteConfirm {...{ library, state, ui, refocus }} />}
