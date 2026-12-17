@@ -4,6 +4,7 @@ import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";
 import { useHintText } from "./hint.ts";
+import { promptMarker } from "./marker.ts";
 import { Rounded } from "../../ui/rounded.tsx";
 import { px } from "../../ui/space.ts";
 
@@ -17,7 +18,11 @@ function fitHint(hint: string, room: number): string {
 }
 
 /**
+<<<<<<< HEAD:apps/sypi/src/features/composer/zen.tsx
  * The Zen composer: no buttons, a filled prompt that starts with a `›` glyph and grows with
+=======
+ * The Zen composer: no buttons, a filled prompt that starts with a `❯` glyph (`composer.marker`) and grows with
+>>>>>>> b3c13c5ed (feat(settings): sync setting keys and defaults with the mockup):apps/sypi/src/features/composer/minimal.tsx
  * the text, and the key hint on a quiet line under it.
  */
 const label = (text: string): string => ` ${text} `;
@@ -25,6 +30,7 @@ const label = (text: string): string => ` ${text} `;
 export function ZenFrame(props: FrameProps): ReactElement {
   const { theme, config } = useEnvironment();
   const hint = useHintText(true);
+  const marker = promptMarker(config.composer.marker, config.appearance.ascii);
   const { columns } = useRenderContext().viewport;
   const attach = props.onAttach !== undefined && columns >= 60;
   const send = columns >= 40;
@@ -66,7 +72,7 @@ export function ZenFrame(props: FrameProps): ReactElement {
           className="flex flex-col justify-end min-h-[2rem]"
         >
           <div className="flex flex-row items-start gap-1">
-            <span className="shrink-0 text-accent">{"\u203a"}</span>
+            {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
             <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
           </div>
         </Rounded>

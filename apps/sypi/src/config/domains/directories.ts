@@ -4,7 +4,7 @@ import type { SettingDefinition } from "../registry.ts";
 const UI = { tab: "Behaviour", group: "Added directories" } as const;
 
 const DIRECTORIES_TEXT = textTable("directories", UI, {
-  title: ["Folders in this session", "Sheet title", "Heading of the `/dirs` sheet."],
+  title: ["Directories", "Sheet title", "Heading of the `/dirs` sheet."],
   workspace: [
     "Workspace",
     "Workspace label",

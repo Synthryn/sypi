@@ -288,7 +288,7 @@ const modelsMaxResults = intSetting({
   min: 5,
   max: 500,
   description: "Most models the picker lists at once.",
-  ui: { tab: "Appearance", group: "Models", label: "Most models listed" },
+  ui: { tab: "Appearance", group: "Models", label: "Most results" },
 });
 const modelsProviderOrder = textSetting({
   id: "models.providerOrder",

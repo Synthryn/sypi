@@ -1,3 +1,4 @@
+import { toolsBox } from "./tools-box.ts";
 import { toolsRanBy } from "./tools-agent.ts";
 import {
   boolSetting,
@@ -6,7 +7,6 @@ import {
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
-
 /** The card families; every tool name maps to one of them. */
 export const TOOL_KINDS = [
   "read",
@@ -285,6 +285,7 @@ export const TOOLS_SETTINGS = [
   ...Object.values(collapsed),
   ...Object.values(titles),
   ...Object.values(icons),
+  toolsBox,
   toolsBodyRows,
   toolsPreviewRows,
   toolsDiffMode,
@@ -322,6 +323,7 @@ export interface ToolsConfig {
   readonly collapsed: Readonly<Record<ToolKind, boolean>>;
   readonly titles: Readonly<Record<ToolKind, string>>;
   readonly icons: Readonly<Record<ToolKind, string>>;
+  readonly box: "tint" | "rounded" | "square" | "bar" | "none";
   readonly bodyRows: number;
   readonly previewRows: number;
   readonly diffMode: "unified" | "split";
@@ -363,6 +365,7 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     titles: read(titles),
     icons: read(icons),
     bodyRows: get(toolsBodyRows),
+    box: get(toolsBox),
     previewRows: get(toolsPreviewRows),
     diffMode: get(toolsDiffMode),
     diffContext: get(toolsDiffContext),

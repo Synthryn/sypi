@@ -14,6 +14,15 @@ export const composerBorder = choiceSetting({
   ui: ui("Look", "Border"),
 });
 
+export const composerMarker = choiceSetting({
+  id: "composer.marker",
+  default: "chevron",
+  options: ["chevron", "elbow", "none"] as const,
+  description:
+    "The mark in front of what you type: chevron (\u276f, or > in ASCII mode), elbow (\u2514, as Oh My Pi draws it) or none. Used in Minimal and Zen.",
+  ui: ui("Look", "Prompt marker"),
+});
+
 export const composerAutoFocus = boolSetting({
   id: "composer.autoFocus",
   default: true,

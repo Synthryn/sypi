@@ -19,6 +19,7 @@ import { FIELD_ROWS, Hairline } from "./hairline.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
 import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
+import { HintLine } from "../hint-line.tsx";
 import { fill } from "../../text/template.ts";
 import { EditField, SettingCard, SettingDetail } from "./row.tsx";
 import { DiscardNotice, Sidebar, TabStepper, TopBar } from "./tabs.tsx";
@@ -305,6 +306,11 @@ export function SettingsView({
                 <SettingDetail page={page} definition={selected} />
               </div>
             )}
+          {!narrow && ui.hints !== "" && (
+            <div className={`flex flex-row ${pad}`}>
+              <HintLine hints={ui.hints} align="text-left" />
+            </div>
+          )}
           {state.confirmDiscard && (
             <div className={`flex flex-col ${pad}`}>
               <DiscardNotice page={page} />

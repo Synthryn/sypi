@@ -30,12 +30,18 @@ const flag = (key: string, value: boolean, name: string, description: string) =>
 const settingsUiTitle = label("title", "Settings", "Title", "Heading of the Settings page.");
 const settingsUiPlaceholder = label(
   "placeholder",
-  "Search {count} settings",
+  "Search settings",
   "Search hint",
-  "Hint in the Settings search field; {count} is how many settings there are.",
+  "Hint in the Settings search field.",
 );
 const settingsUiSave = label("save", "Save", "Save button", "Writes the staged changes.");
 const settingsUiRevert = label("revert", "Revert", "Revert button", "Drops every staged change.");
+const settingsUiReset = label(
+  "reset",
+  "Reset",
+  "Reset button",
+  "Stages the selected setting back to its default.",
+);
 const settingsUiClose = label("close", "Close", "Close button", "Leaves the Settings page.");
 const settingsUiDefault = label(
   "defaultLabel",
@@ -118,6 +124,13 @@ const settingsUiDefaults = flag(
   "Show defaults",
   "Show each setting's built-in default.",
 );
+const settingsUiHints = label(
+  "hints",
+  "Up/Down choose  PgUp/PgDn scroll  Tab next tab  Enter edit  Left/Right adjust",
+  "Hints",
+  "Key hints under the list; empty hides them.",
+  true,
+);
 const settingsUiKeySave = chord("keySave", "ctrl+s", "Save key", "Writes staged changes.");
 const settingsUiKeyReset = chord(
   "keyReset",
@@ -143,6 +156,7 @@ export const SETTINGS_UI_SETTINGS = [
   settingsUiPlaceholder,
   settingsUiSave,
   settingsUiRevert,
+  settingsUiReset,
   settingsUiClose,
   settingsUiDefault,
   settingsUiSetIn,
@@ -157,6 +171,7 @@ export const SETTINGS_UI_SETTINGS = [
   settingsUiWidth,
   settingsUiDescriptions,
   settingsUiDefaults,
+  settingsUiHints,
   settingsUiKeySave,
   settingsUiKeyReset,
   settingsUiKeyRevert,
@@ -168,6 +183,8 @@ export interface SettingsUiConfig {
   readonly placeholder: string;
   readonly save: string;
   readonly revert: string;
+  readonly reset: string;
+  readonly hints: string;
   readonly close: string;
   readonly defaultLabel: string;
   readonly setIn: string;
@@ -196,6 +213,8 @@ export function settingsUiConfig(
     placeholder: get(settingsUiPlaceholder),
     save: get(settingsUiSave),
     revert: get(settingsUiRevert),
+    reset: get(settingsUiReset),
+    hints: get(settingsUiHints),
     close: get(settingsUiClose),
     defaultLabel: get(settingsUiDefault),
     setIn: get(settingsUiSetIn),

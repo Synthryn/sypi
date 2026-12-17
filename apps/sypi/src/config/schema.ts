@@ -74,7 +74,6 @@ import { composerInputConfig, type ComposerInputConfig } from "./domains/compose
 import { allSkillRoots } from "./domains/skills.ts";
 import type { ToolAccess } from "../runtime/launch-args.ts";
 import type { Density } from "../theme/tokens.ts";
-
 /** What views read: the applied value of each setting, grouped by domain. */
 export interface SypiConfig extends DomainConfig {
   readonly theme: {
@@ -171,25 +170,25 @@ export interface SypiConfig extends DomainConfig {
     readonly skillRoots: string;
     readonly shellPrefix: string;
     readonly shellEnabled: boolean;
-    /** Whether a shell command's output goes to the model with the next prompt. */
     readonly shellAddToContext: boolean;
     readonly sendLabel: string;
     readonly stopLabel: string;
     readonly border: "none" | "line" | "accent";
+    readonly marker: "chevron" | "elbow" | "none";
     readonly doubleEscape: "none" | "rewind" | "tree";
     readonly doubleEscapeMs: number;
   } & ComposerInputConfig;
   readonly transcript: {
     readonly style: "chat" | "flat" | "compact";
     /** Widest chat bubble as a share of the transcript width. */
-    readonly bubbleWidth: "1/2" | "2/3" | "3/4" | "4/5" | "full";
+    readonly bubbleWidth: "auto" | "1/2" | "2/3" | "3/4" | "4/5" | "full";
     /** Empty rows between messages. */
     readonly spacing: number;
     readonly bubblePaddingY: number;
     /** Empty columns at each side of the transcript. */
-    readonly gutter: number;
+    readonly gutter: string;
     /** Widest the conversation grows, in columns. */
-    readonly columnWidth: number;
+    readonly columnWidth: string;
     readonly roleLabels: boolean;
     /** One bubble for an assistant turn's consecutive messages. */
     readonly groupReplies: boolean;
@@ -329,6 +328,7 @@ export function configFromGetter(
       sendLabel: get(composer.composerSendLabel),
       stopLabel: get(composer.composerStopLabel),
       border: get(composer.composerBorder),
+      marker: get(composer.composerMarker),
       doubleEscape: get(composer.composerDoubleEscape),
       doubleEscapeMs: get(composer.composerDoubleEscapeMs),
       ...composerInputConfig(get),

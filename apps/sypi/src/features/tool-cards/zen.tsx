@@ -15,6 +15,7 @@ import { useContextTarget } from "../context-menu/target.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Body } from "./body.tsx";
+import { ToolBox } from "./tool-box.tsx";
 import { changeCounts, hasDiff, ZenDiff } from "./zen-diff.tsx";
 import { asciiSafe, useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
@@ -134,22 +135,18 @@ function ZenToolLine({
           ) : kind === "edit" && hasDiff(parsed, call.output) ? (
             <ZenDiff call={parsed} path={file} output={call.output} />
           ) : (
-            <div className="flex flex-row gap-1">
-              {/* The mock's gutter: one bar under the status glyph, on the first output line only. */}
-              <span className="shrink-0 text-subtle">{asciiSafe(ascii, "\u2502", "|")}</span>
-              <div className="flex flex-col flex-1 min-w-0">
-                <Body
-                  client={client}
-                  sessionId={sessionId}
-                  cardId={toolCallId}
-                  kind={kind}
-                  call={parsed}
-                  output={waiting ? config.approvals.waiting : call.output}
-                  exitCode={call.exitCode}
-                  failed={header.failedPackage}
-                />
-              </div>
-            </div>
+            <ToolBox box={t.box} ascii={ascii}>
+              <Body
+                client={client}
+                sessionId={sessionId}
+                cardId={toolCallId}
+                kind={kind}
+                call={parsed}
+                output={waiting ? config.approvals.waiting : call.output}
+                exitCode={call.exitCode}
+                failed={header.failedPackage}
+              />
+            </ToolBox>
           )}
           {!waiting && call.original !== undefined && (
             <div className="self-start">

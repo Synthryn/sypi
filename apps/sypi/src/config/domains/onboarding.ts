@@ -32,7 +32,7 @@ export const onboardingDone = boolSetting({
 const onboardingSteps = renamesWord(
   textSetting({
     id: "onboarding.steps",
-    default: "welcome,theme,provider,bundles,import,permissions,done",
+    default: "welcome,starter,import,provider,permissions,bundles,theme,keys,done",
     empty: true,
     pattern: IDS,
     expect: `a comma-separated list of steps: ${STEP_IDS.replaceAll("|", ", ")}`,
@@ -85,7 +85,7 @@ const text = (key: string, value: string, name: string, description: string) =>
 
 const onboardingWelcomeTitle = text(
   "welcomeTitle",
-  "Welcome to SyPi",
+  "Welcome",
   "Welcome title",
   "Heading of the welcome step.",
 );
@@ -97,13 +97,13 @@ const onboardingWelcomeBody = text(
 );
 const onboardingProviderTitle = text(
   "providerTitle",
-  "Sign in to providers",
+  "Sign in to a provider",
   "Provider title",
   "Heading of the provider step.",
 );
 const onboardingProviderBody = text(
   "providerBody",
-  "Connect as many as you like. The agent needs at least one to answer.",
+  "Connect an account so the agent can answer.",
   "Provider text",
   "Body of the provider step.",
 );
@@ -211,13 +211,13 @@ const onboardingNoKey = text(
 );
 const onboardingDoneTitle = text(
   "doneTitle",
-  "You are all set",
+  "You are set",
   "Done title",
   "Heading of the last step.",
 );
 const onboardingDoneBody = text(
   "doneBody",
-  "Send a message to start, or press Ctrl+K for every command. Settings has the rest.",
+  "Run onboarding again any time from the command palette.",
   "Done text",
   "Body of the last step.",
 );

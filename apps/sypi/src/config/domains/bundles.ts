@@ -22,10 +22,10 @@ const icons = {
 
 const labels = labelSettings("onboarding", "Plugin bundles", {
   ...icons,
-  bundlesTitle: ["Bundles title", "Quick start", "Heading of the bundles step."],
+  bundlesTitle: ["Bundles title", "Quick-start bundles", "Heading of the bundles step."],
   bundlesBody: [
     "Bundles text",
-    "Pick a starting set of plugins. You review every plugin before anything installs; add or remove any later.",
+    "Tap the kinds of work you do. You review every plugin before anything installs.",
     "Body of the bundles step.",
   ],
   bundlesLoading: ["Bundles loading text", "Loading bundles", "Shown while the bundles are read."],

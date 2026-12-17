@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import {
   buttonLabel,
   rowLine,
@@ -30,12 +31,13 @@ export function ZenQueue({
   readonly open: boolean;
 }): ReactElement {
   const { config } = useEnvironment();
+  const layout = useTranscriptLayout();
   const settings = config.queue;
   return (
     // The conversation's column, its text edge: the queue reads as part of it, not of the composer.
     <div
       className="flex flex-col w-full self-center px-col-2 pb-row-1"
-      style={{ maxWidth: `${config.transcript.columnWidth}ch` }}
+      style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
       <div className="flex flex-row gap-2">
         <span className="font-bold text-ink">{titleLine(settings, view)}</span>

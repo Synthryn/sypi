@@ -39,6 +39,7 @@ export function TopBar({
   const { frame, rule } = useBarRule();
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
+  const canReset = useStore(page.state, () => page.canReset());
   const refocus = useContext(Refocus);
   return (
     <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame}`}>
@@ -65,6 +66,19 @@ export function TopBar({
           {ui.title}
         </span>
         <div className={`flex flex-row items-center shrink-0 ${gapOf(1)}`}>
+          {canReset && (
+            <Button
+              testId="settings-reset"
+              size="compact"
+              variant="quiet"
+              tabStop={false}
+              label={ui.reset}
+              onPress={() => {
+                page.resetSelected();
+                refocus();
+              }}
+            />
+          )}
           {dirtyCount > 0 && (
             <Button
               testId="settings-revert"

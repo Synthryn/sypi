@@ -6,6 +6,7 @@ import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { hasPicture } from "../images/results.tsx";
 import { WrittenRows } from "../images/view.tsx";
@@ -129,7 +130,8 @@ export function InlineTranscript({
   const terminal = useApp();
   const sessionId = useStore(client, (s) => s.activeSessionId);
   const { config } = useEnvironment();
-  const { groupReplies: merge, groupChunk, columnWidth } = config.transcript;
+  const { groupReplies: merge, groupChunk } = config.transcript;
+  const { columnWidth } = useTranscriptLayout();
   const images = config.images;
   const [grouper] = useState(createGrouper);
   const groups = useStore(client, (s) =>

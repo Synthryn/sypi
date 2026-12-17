@@ -85,7 +85,7 @@ const hints = boolSetting({
 });
 const hintText = textSetting({
   id: "ui.hintText",
-  default: "{newline} newline",
+  default: "{send} to send \u00b7 {newline} for a new line",
   empty: true,
   description:
     "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",
@@ -109,7 +109,7 @@ const pageHints = boolSetting({
 });
 const hintSeparator = textSetting({
   id: "ui.hintSeparator",
-  default: "  ",
+  default: "  \u00b7  ",
   description: "What stands between the keys of a page's hint line.",
   ui: ui("Hint separator"),
 });

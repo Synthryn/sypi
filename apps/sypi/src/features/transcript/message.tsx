@@ -4,6 +4,7 @@ import { Slot, useUiMode } from "../../slots/slot.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage, selectMessageWaiting } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { useTicker } from "../ticker.ts";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { joinBlocks } from "./failure.ts";
@@ -84,6 +85,7 @@ function Frame({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const t = config.transcript;
+  const layout = useTranscriptLayout();
   const { padCard, gap } = theme.spacing[config.density];
   const { reduceMotion, livePulse, pulseMs } = config.progress;
   const live = turn?.live === true && turn.waiting !== true && livePulse !== "off" && !reduceMotion;
@@ -166,11 +168,11 @@ function Frame({
     ) : null;
   // Assistant prose sits unboxed on canvas; user turns sit in a tinted bubble and failed turns take danger-soft.
   const pad = `${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
-  const widthClass = user ? BUBBLE_WIDTH[t.bubbleWidth] : "flex-1 min-w-0 max-w-full";
+  const widthClass = user ? BUBBLE_WIDTH[layout.bubbleWidth] : "flex-1 min-w-0 max-w-full";
   const bubble = unboxed
     ? "flex flex-col flex-1 min-w-0 w-full"
     : `flex flex-col ${wide && user ? "flex-1 min-w-0 " : ""}${widthClass} rounded-card ${pad} ${failed ? "bg-danger-soft" : "bg-surface"}`;
-  const side = user && config.chat.userAlign === "right" ? "justify-end" : "justify-start";
+  const side = user && layout.userAlign === "right" ? "justify-end" : "justify-start";
   const hasFooter =
     (user && note !== false) ||
     actions !== undefined ||
@@ -299,7 +301,7 @@ export const MessageItem = memo(function MessageItem({
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
   const zen = useUiMode() === "zen";
-  const margin = zen && config.zenMessages.gutter === "none" ? 0 : config.transcript.gutter;
+  const margin = useTranscriptLayout().gutter;
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);

@@ -4,9 +4,10 @@ const ui = (group: string, label: string) => ({ tab: "Chat", group, label });
 
 const userAlign = choiceSetting({
   id: "chat.userAlign",
-  default: "right",
-  options: ["right", "left"] as const,
-  description: "Which side your own messages sit on in the bubble style.",
+  default: "auto",
+  options: ["auto", "right", "left"] as const,
+  description:
+    "Which side your own messages sit on in the bubble style. auto: left in Minimal (as Oh My Pi), right in Full and Zen.",
   ui: ui("Messages", "Your messages"),
 });
 const avatar = choiceSetting({
@@ -126,7 +127,7 @@ export const CHAT_SETTINGS: readonly SettingDefinition[] = [
 ];
 
 export interface ChatConfig {
-  readonly userAlign: "right" | "left";
+  readonly userAlign: "auto" | "right" | "left";
   readonly avatar: "gem" | "initial" | "none";
   readonly timestampWhen: "always" | "hover";
   readonly timestampFormat: "time" | "date-time";

@@ -13,9 +13,10 @@ export const transcriptStyle = choiceSetting({
 
 export const transcriptBubbleWidth = choiceSetting({
   id: "transcript.bubbleWidth",
-  default: "4/5",
-  options: ["1/2", "2/3", "3/4", "4/5", "full"] as const,
-  description: "Widest a chat bubble grows, as a share of the transcript width.",
+  default: "auto",
+  options: ["auto", "1/2", "2/3", "3/4", "4/5", "full"] as const,
+  description:
+    "Widest a chat bubble grows, as a share of the transcript width. auto: full width in Minimal, 4/5 in Full and Zen.",
   ui: ui("Bubble width"),
 });
 
@@ -37,23 +38,23 @@ export const transcriptBubblePaddingY = intSetting({
   ui: ui("Bubble padding (rows)"),
 });
 
-export const transcriptColumnWidth = intSetting({
+export const transcriptColumnWidth = textSetting({
   id: "transcript.columnWidth",
-  default: 100,
-  min: 40,
-  max: 400,
+  default: "auto",
+  pattern: /^(auto|(4\d|[5-9]\d|[1-3]\d\d|400))$/u,
+  expect: "auto or a number from 40 to 400",
   description:
-    "Widest the conversation grows, in columns; a wider window centres it, with equal margins at both sides.",
+    "Widest the conversation grows, in columns; a wider window centres it, with equal margins at both sides. auto: Minimal fills the window, Full and Zen use 100; or type a number from 40 to 400 for all three.",
   ui: ui("Content width (columns)"),
 });
 
-export const transcriptGutter = intSetting({
+export const transcriptGutter = textSetting({
   id: "transcript.gutter",
-  default: 2,
-  min: 0,
-  max: 3,
+  default: "auto",
+  pattern: /^(auto|[0-3])$/u,
+  expect: "auto or a number from 0 to 3",
   description:
-    "Empty columns at each side of the transcript, so no bubble touches the window edge.",
+    "Empty columns at each side of the transcript, so no bubble touches the window edge. auto: 0 in Minimal, 2 in Full and Zen; or type a number from 0 to 3 for all three.",
   ui: ui("Side margin (columns)"),
 });
 

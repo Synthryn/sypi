@@ -93,7 +93,8 @@ export function RightRail({
   // Core tabs are always present; active extra panel contributors add their own tab dynamically.
   const tabItems: TabItem[] = CORE_TABS.map((tab) => {
     const count = countByTab[tab.id] ?? 0;
-    return count > 0 ? { id: tab.id, label: tab.label, count } : { id: tab.id, label: tab.label };
+    const label = tab.id === "jobs" ? config.jobs.title : tab.label;
+    return count > 0 ? { id: tab.id, label, count } : { id: tab.id, label };
   });
 
   const extraAdded = new Set<string>();

@@ -85,7 +85,7 @@ const jobsShowTail = boolSetting({
 });
 const jobsTailLines = intSetting({
   id: "jobs.tailLines",
-  default: 1,
+  default: 2,
   min: 1,
   max: 10,
   description: "Lines of output the preview under each job shows.",
@@ -192,6 +192,7 @@ const jobsSegmentFormat = text(
   "Segment format",
   "Jobs segment; {label}, {running} (jobs still running) and {total} (jobs listed) are replaced.",
 );
+const jobsTitle = text("title", "Jobs", "Title", "Heading of the tray.");
 const jobsViewTitle = text("viewTitle", "Job", "Viewer title", "Heading of an open job.");
 const jobsCancelLabel = text(
   "cancelLabel",
@@ -270,6 +271,7 @@ export const JOBS_SETTINGS = [
   jobsViewMaxRows,
   jobsSegmentLabel,
   jobsSegmentFormat,
+  jobsTitle,
   jobsViewTitle,
   jobsCancelLabel,
   jobsCloseLabel,
@@ -294,6 +296,7 @@ export interface JobsConfig {
   readonly viewMaxRows: number;
   readonly segmentLabel: string;
   readonly segmentFormat: string;
+  readonly title: string;
   readonly viewTitle: string;
   readonly cancelLabel: string;
   readonly closeLabel: string;
@@ -321,6 +324,7 @@ export function jobsConfig(get: <T>(definition: SettingDefinition<T>) => T): Job
     viewMaxRows: get(jobsViewMaxRows),
     segmentLabel: get(jobsSegmentLabel),
     segmentFormat: get(jobsSegmentFormat),
+    title: get(jobsTitle),
     viewTitle: get(jobsViewTitle),
     cancelLabel: get(jobsCancelLabel),
     closeLabel: get(jobsCloseLabel),

@@ -38,7 +38,7 @@ const sessionContextLabel = text(
 );
 const sessionContextEstimatedLabel = text(
   "contextEstimatedLabel",
-  "ctx {percent}%",
+  "ctx ~{percent}%",
   "Status line text when the runtime estimated the context usage; {percent} is the share in use.",
   "Estimated context usage label",
 );

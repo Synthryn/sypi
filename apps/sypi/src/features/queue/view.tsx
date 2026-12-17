@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { ZenQueue } from "./zen.tsx";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { Badge } from "../../ui/badge.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useGraphics } from "../../shell/graphics.tsx";
@@ -36,6 +37,7 @@ export function QueuePanel({
   readonly control: QueueControl;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
+  const layout = useTranscriptLayout();
   const { page } = useMetrics();
   const graphics = useGraphics();
   const { columns } = useRenderContext().viewport;
@@ -51,7 +53,7 @@ export function QueuePanel({
     // The conversation's column, the same edges as the cards and the composer.
     <div
       className={`flex flex-col shrink-0 w-full self-center pb-row-1 ${px(page)}`}
-      style={{ maxWidth: `${config.transcript.columnWidth}ch` }}
+      style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
       <Rounded
         fill="bg-canvas"

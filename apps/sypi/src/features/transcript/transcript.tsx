@@ -6,6 +6,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { durationMs } from "../../ui/motion.ts";
 import { EmptyState } from "./empty.tsx";
 import { createGrouper, type Group } from "./groups.ts";
@@ -43,6 +44,7 @@ function Feed({
   paging: HistoryPaging | undefined;
 }): ReactElement {
   const { theme, config } = useEnvironment();
+  const layout = useTranscriptLayout();
   const handle = useRef<VirtualFeedHandle>(null);
   const ids = groups.map((group) => group[0] ?? "");
   const idsRef = useRef(ids);
@@ -126,7 +128,7 @@ function Feed({
   return (
     <div
       className="relative flex flex-1 flex-col min-h-0 w-full self-center"
-      style={{ maxWidth: `${config.transcript.columnWidth}ch` }}
+      style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
       <VirtualFeed
         ref={handle}

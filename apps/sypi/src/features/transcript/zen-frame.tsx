@@ -1,9 +1,10 @@
 import type { ReactElement, ReactNode } from "react";
 import type { Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { BUBBLE_WIDTH, PADDING_Y } from "./bubble-style.ts";
 import { avatarGlyph } from "./chat-look.ts";
-import { asciiSafe } from "../tool-cards/card.tsx";
+import { promptMarker } from "../composer/marker.ts";
 import { TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 
@@ -33,15 +34,16 @@ export function ZenFrame({
   const m = config.zenMessages;
   const t = config.transcript;
   const user = role === "user";
-  const align = m.userAlign === "inherit" ? config.chat.userAlign : m.userAlign;
-  const right = user && align === "right";
+  const layout = useTranscriptLayout();
+  const marker = promptMarker(config.composer.marker, config.appearance.ascii);
+  const right = user && layout.userAlign === "right";
   const side = right ? "justify-end" : "justify-start";
   const name = user ? t.userLabel : t.assistantLabel;
   const glyph = avatarGlyph(config.chat, theme.icons, role, name === "" ? role : name);
   const author = m.roleLine === "inherit" && !continued && (glyph !== "" || t.roleLabels);
-  // A right-hand block shrinks to its content, never past the cap; on the left it fills the row.
-  const cap = m.bubbleWidth === "inherit" ? BUBBLE_WIDTH[t.bubbleWidth] : "max-w-full";
-  const width = right || m.bubbleWidth === "inherit" ? cap : "w-full";
+  // A right-hand block shrinks to its content, never past the cap; on the left it fills the row up to it.
+  const cap = BUBBLE_WIDTH[layout.bubbleWidth];
+  const width = right ? cap : `w-full ${cap}`;
   const block = user
     ? `flex flex-col min-w-0 ${width} bg-raised px-col-1 ${PADDING_Y[t.bubblePaddingY] ?? ""}`
     : "flex flex-col min-w-0 w-full px-col-2";
@@ -61,9 +63,7 @@ export function ZenFrame({
         <div className={block}>
           {user ? (
             <div className="flex flex-row gap-1">
-              <span className="shrink-0 text-accent">
-                {asciiSafe(config.appearance.ascii, "\u203a", ">")}
-              </span>
+              {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
               <div className="flex flex-col flex-1 min-w-0">{children}</div>
             </div>
           ) : (

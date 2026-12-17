@@ -4,6 +4,7 @@ import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { Badge } from "../../ui/badge.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { ContextGauge } from "../../ui/chat.tsx";
@@ -55,6 +56,7 @@ const OUTLINE = {
  */
 export function ComposerFrame(props: FrameProps): ReactElement {
   const { config, actions } = useEnvironment();
+  const layout = useTranscriptLayout();
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
   const [boxWidth, setBoxWidth] = useState(columns);
@@ -82,7 +84,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   return (
     <div
       className={`flex flex-col w-full self-center ${px(metrics.page)} ${narrow ? "" : py(0)}`}
-      style={{ maxWidth: `${config.transcript.columnWidth}ch` }}
+      style={{ maxWidth: `${layout.columnWidth}ch` }}
       onLayoutChange={(event: DirectLayoutEvent) => {
         const w = event.contentRect.width;
         if (w > 0 && w !== boxWidth) setBoxWidth(w);
