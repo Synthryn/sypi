@@ -102,3 +102,18 @@ export function toBraille(picture: Indexed, options: BrailleOptions): Run[][] {
   }
   return lines;
 }
+
+/** The `count` cells of each row from cell `from`, runs cut at the edges (the picture cropped, not scaled). */
+export function cropRuns(lines: readonly (readonly Run[])[], from: number, count: number): Run[][] {
+  return lines.map((runs) => {
+    const kept: Run[] = [];
+    let at = 0;
+    for (const { text, color } of runs) {
+      const cells = [...text];
+      const part = cells.slice(Math.max(0, from - at), Math.max(0, from + count - at)).join("");
+      if (part !== "") kept.push({ text: part, color });
+      at += cells.length;
+    }
+    return kept;
+  });
+}

@@ -6,6 +6,8 @@ import { decodeIndexed, type Indexed } from "./png.ts";
 export interface Mountain {
   readonly drawing: Indexed;
   readonly dots: Indexed;
+  /** The summit as the cells it is drawn in. */
+  readonly cells: Cell[][];
 }
 
 let loaded: Promise<Mountain> | undefined;
@@ -13,10 +15,14 @@ let loaded: Promise<Mountain> | undefined;
 /** Reads the built-in artwork on first use, so a start that never shows the landing never pays for it. */
 export function loadMountain(): Promise<Mountain> {
   loaded ??= Promise.all([import("./mountain-data.ts"), import("./summit-data.ts")]).then(
-    ([drawing, summit]) => ({
-      drawing: decodeIndexed(Buffer.from(drawing.MOUNTAIN_PNG, "base64")),
-      dots: dotsOf(parseAnsi(summit.SUMMIT_ANSI)),
-    }),
+    ([drawing, summit]) => {
+      const cells = parseAnsi(summit.SUMMIT_ANSI);
+      return {
+        drawing: decodeIndexed(Buffer.from(drawing.MOUNTAIN_PNG, "base64")),
+        dots: dotsOf(cells),
+        cells,
+      };
+    },
   );
   return loaded;
 }

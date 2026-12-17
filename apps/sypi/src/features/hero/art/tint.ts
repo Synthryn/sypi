@@ -9,9 +9,11 @@ export type Tint = "theme" | "original" | "mono";
 
 /** Entry `at` of `palette`: its role and lightness (0 dark, 1 white). */
 export function classify(palette: Uint8Array, at: number): { role: Role; light: number } {
-  const r = palette[at * 4] ?? 0;
-  const g = palette[at * 4 + 1] ?? 0;
-  const b = palette[at * 4 + 2] ?? 0;
+  return classifyRgb(palette[at * 4] ?? 0, palette[at * 4 + 1] ?? 0, palette[at * 4 + 2] ?? 0);
+}
+
+/** The role and lightness of one colour. */
+export function classifyRgb(r: number, g: number, b: number): { role: Role; light: number } {
   const high = Math.max(r, g, b);
   const saturation = high === 0 ? 0 : (high - Math.min(r, g, b)) / high;
   const light = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
@@ -70,4 +72,11 @@ export function recolour(
     palette[at * 4 + 3] = Math.round((picture.palette[at * 4 + 3] ?? 255) * shown);
   }
   return { ...picture, palette };
+}
+
+/** The colour one text-art cell of colour `hex` shows under `tint`: its own role, the paper body included. */
+export function tintedHex(hex: string, tint: Tint, theme: Theme): string {
+  const { r, g, b } = parseHex(hex);
+  const { role, light } = classifyRgb(r, g, b);
+  return tinted([r, g, b], role, light, tint, theme);
 }

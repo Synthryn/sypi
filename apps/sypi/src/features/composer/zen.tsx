@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -11,13 +11,25 @@ import { asciiSafe } from "../tool-cards/card.tsx";
 
 const SEP = " \u00b7 ";
 
-/** The hint's items kept from the left while the line fits `room` cells; none is cut mid-word unless the first alone is too long. */
+/**
+ * The hint's items kept while the line fits `room` cells: the newline key goes first, then the files
+ * route and the later key routes, down to the send and commands routes alone, like the mockup.
+ */
 function fitHint(hint: string, room: number): string {
   const items = hint.split(SEP);
-  // The newline key is the first to go: it is the least needed of the routes.
-  if (items.join(SEP).length > room && items.length > 2) items.splice(1, 1);
-  while (items.length > 1 && items.join(SEP).length > room) items.pop();
-  return items.join(SEP).slice(0, Math.max(0, room));
+  const [send = "", , commands = "", files = "", ...routes] = items;
+  const tiers =
+    items.length < 5
+      ? items.map((_, at) => items.slice(0, items.length - at))
+      : [
+          items,
+          [send, commands, files, ...routes],
+          [send, commands, ...routes.slice(0, 2)],
+          [send, commands, ...routes.slice(0, 1)],
+          [send, commands],
+        ];
+  const fits = tiers.map((tier) => tier.join(SEP)).find((line) => line.length <= room);
+  return (fits ?? (tiers.at(-1) ?? []).join(SEP)).slice(0, Math.max(0, room));
 }
 
 /**
@@ -33,7 +45,9 @@ export function ZenFrame(props: FrameProps): ReactElement {
   const marker = props.running
     ? asciiSafe(config.appearance.ascii, theme.icons.more, "...")
     : promptMarker(config.composer.marker, config.appearance.ascii, true);
-  const { columns } = useRenderContext().viewport;
+  // The room it is given plus the shell's two padding cells: the landing narrows it below the window.
+  const [width, setWidth] = useState<number | undefined>(undefined);
+  const columns = Math.min(useRenderContext().viewport.columns, (width ?? Infinity) + 2);
   const attach = props.onAttach !== undefined && columns >= 60;
   const send = columns >= 40;
   const stop = props.running && send;
@@ -44,7 +58,10 @@ export function ZenFrame(props: FrameProps): ReactElement {
   // One cell in from each edge (the shell's padding), one more before the hint.
   const room = Math.max(0, columns - 3 - caps);
   return (
-    <div className={`flex flex-col ${theme.typography.body}`}>
+    <div
+      className={`flex flex-col ${theme.typography.body}`}
+      onLayoutChange={(event) => setWidth(event.contentRect.width)}
+    >
       {props.list}
       <Slot id="composer.banner" />
       {props.pastes.length > 0 && (

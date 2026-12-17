@@ -16,11 +16,11 @@ export function heroFeature(deps: Pick<StageDeps, "now" | "frame"> = {}): Featur
   return {
     id: "hero",
     install({ slots, client, app, actions, config }) {
-      slots.declare("hero", (props: { opacity: number }) =>
+      slots.declare("hero", (props: { opacity: number; cells?: boolean }) =>
         createElement(
           Suspense,
           { fallback: null },
-          createElement(HeroArt, { opacity: props.opacity }),
+          createElement(HeroArt, { opacity: props.opacity, cells: props.cells === true }),
         ),
       );
       slots.declare("hero.below", () =>

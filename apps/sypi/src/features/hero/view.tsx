@@ -5,11 +5,11 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { fitBox } from "../images/view.tsx";
 import { toRuns } from "./art/ansi.ts";
-import { toAscii } from "./art/ascii.ts";
-import { toBraille, type Run } from "./art/braille.ts";
+import { asciiRuns, toAscii } from "./art/ascii.ts";
+import { cropRuns, toBraille, type Run } from "./art/braille.ts";
 import { loadMountain, loadUserArt, type Mountain, type UserArt } from "./art/load.ts";
 import { encodeIndexed } from "./art/png.ts";
-import { recolour } from "./art/tint.ts";
+import { recolour, tintedHex } from "./art/tint.ts";
 
 /** Pixel size of the built-in drawing, and of its braille twin in dots. */
 const DRAWING = { width: 840, height: 315 } as const;
@@ -71,7 +71,14 @@ function Lines({
  * terminal, braille cells elsewhere (or as asked), recoloured for the theme; left out when the room
  * is too short. The size is measured while the landing rests and kept while it moves.
  */
-export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement | null {
+export function HeroArt({
+  opacity,
+  cells = false,
+}: {
+  readonly opacity: number;
+  /** `auto` draws braille cells even on a graphics terminal, as the Zen landing does. */
+  readonly cells?: boolean;
+}): ReactElement | null {
   const { config, theme, graphics } = useEnvironment();
   const { hero } = config;
   const [room, setRoom] = useState<{ columns: number; rows: number } | undefined>(undefined);
@@ -97,7 +104,11 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
   // Unproven graphics paint on cells, which would print the picture's name: cells until a probe answers.
   // ASCII mode always renders the ASCII density summit rather than pixels.
   const pixels =
-    !ascii && hero.render !== "cells" && graphics && (proven || hero.render === "image");
+    !ascii &&
+    hero.render !== "cells" &&
+    !(cells && hero.render === "auto") &&
+    graphics &&
+    (proven || hero.render === "image");
   const columns = Math.min(hero.maxColumns, room?.columns ?? 0);
   const rows = Math.min(hero.maxRows, (room?.rows ?? 0) - 1);
   // The picture fades by its palette: a handful of steps, each encoded once.
@@ -114,6 +125,24 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
   const cellArt = useMemo(() => {
     if (pixels || mountain === undefined || user !== undefined || rows < hero.minRows)
       return undefined;
+    // The landing of Zen keeps the artwork's own cells and crops what does not fit: the sky above, the edges either side.
+    if (cells) {
+      const cropped = mountain.cells.slice(Math.max(0, mountain.cells.length - rows));
+      const wide = Math.max(...cropped.map((row) => row.length));
+      const runs = cropRuns(
+        toRuns(
+          cropped.map((row) =>
+            row.map(({ char, color }) => ({
+              char,
+              color: color === undefined ? undefined : tintedHex(color, hero.tint, theme),
+            })),
+          ),
+        ),
+        Math.max(0, Math.floor((wide - columns) / 2)),
+        columns,
+      );
+      return ascii ? asciiRuns(runs) : runs;
+    }
     // A dot is square when a cell is twice as tall as wide: columns x 2 dots by rows x 4 dots.
     const scale = Math.min(
       1,
@@ -133,7 +162,19 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
       threshold: hero.detail / 100,
     };
     return ascii ? toAscii(mountain.dots, opts) : toBraille(mountain.dots, opts);
-  }, [pixels, ascii, mountain, user, columns, rows, hero.minRows, hero.tint, hero.detail, theme]);
+  }, [
+    pixels,
+    ascii,
+    cells,
+    mountain,
+    user,
+    columns,
+    rows,
+    hero.minRows,
+    hero.tint,
+    hero.detail,
+    theme,
+  ]);
   // While the landing rests the room is followed both ways; while it moves the artwork only gives way.
   const measure = (event: DirectLayoutEvent): void => {
     const { width, height } = event.contentRect;
