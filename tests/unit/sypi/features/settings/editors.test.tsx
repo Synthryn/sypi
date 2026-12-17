@@ -99,8 +99,9 @@ describe("status line editor", () => {
       const lines = m.frame().split("\n");
       const heading = lines.findIndex((line) => line.includes("Preview"));
       const preview = lines[heading + 1] ?? "";
-      // a segment is whole or dropped, never cut with an ellipsis
-      expect(preview).not.toContain("…");
+      // a segment is whole or dropped, never cut: the bar ends in a lone ` …` marker when some
+      // listed segment did not fit, and that marker is the only ellipsis
+      expect(preview.replace(/ …\s*$/u, "")).not.toContain("…");
       expect(preview.trimEnd().length).toBeLessThanOrEqual(columns);
     },
   );
