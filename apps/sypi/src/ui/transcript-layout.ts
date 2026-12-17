@@ -38,3 +38,11 @@ export function useTranscriptLayout(): TranscriptLayout {
   const { config } = useEnvironment();
   return transcriptLayout(useUiMode() === "minimal", config.transcript, config.chat.userAlign);
 }
+
+/** Zen's text edge sits two cells inside the gutter (its bubbles reach back to the gutter). */
+export const ZEN_GUTTER_CLASS = [
+  "pl-col-2 pr-0",
+  "ml-col-1 pl-col-2 pr-col-1",
+  "ml-col-2 pl-col-2 pr-col-2",
+  "ml-col-3 pl-col-2 pr-col-3",
+] as const;

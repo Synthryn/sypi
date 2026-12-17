@@ -37,7 +37,7 @@ export function ZenDiff({
     .split("\n")
     .filter((line) => !/^(@@|\+\+\+ |--- )/u.test(line) && line !== "");
   return (
-    <div className="flex flex-col -mx-col-2">
+    <div className="flex flex-col -ml-col-2">
       {rows.map((line, index) => {
         const mark = line[0] === "+" || line[0] === "-" ? line[0] : " ";
         const [tone, ground] = ROW[mark];

@@ -55,7 +55,7 @@ describe("zen messages follow the message-look settings", () => {
   it("draws the shared out-of-box look: your block at the right, the reply at the gutter", async () => {
     const base = await rows("zen");
     expect(indent(base, "hello there")).toBeGreaterThan(8);
-    expect(indent(base, "plain answer")).toBe(2);
+    expect(indent(base, "plain answer")).toBe(4);
     expect(base.join("\n")).toMatch(CLOCK);
     expect(base.join("\n")).toContain("\u25c7");
   });
@@ -118,8 +118,8 @@ describe("zen messages follow the message-look settings", () => {
 
   it("keeps the edges clear by the shared gutter", async () => {
     const some = await rows("zen", { transcript: { gutter: "3" } });
-    expect(indent(some, "plain answer")).toBe(3);
+    expect(indent(some, "plain answer")).toBe(5);
     const none = await rows("zen", { transcript: { gutter: "0" } });
-    expect(indent(none, "plain answer")).toBe(0);
+    expect(indent(none, "plain answer")).toBe(2);
   });
 });

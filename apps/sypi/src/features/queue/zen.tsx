@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
+import { ZEN_GUTTER_CLASS, useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import {
   buttonLabel,
   rowLine,
@@ -36,7 +36,7 @@ export function ZenQueue({
   return (
     // The conversation's column, its text edge: the queue reads as part of it, not of the composer.
     <div
-      className="flex flex-col w-full self-center px-col-2 pb-row-1"
+      className={`flex flex-col w-full self-center pb-row-1 ${config.ui.mode === "zen" ? (ZEN_GUTTER_CLASS[layout.gutter] ?? "") : "px-col-2"}`}
       style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
       <div className="flex flex-row gap-2">

@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Candidate } from "./providers.ts";
-import { HalfRow } from "./zen.tsx";
+import { HalfRow } from "../../ui/zen-box.tsx";
 
 /** Zen's completion list: plain rows straight above the composer, the chosen one in the accent, the name then its dim detail. */
 export function ZenCompletionList({

@@ -1,9 +1,10 @@
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode } from "react";
 import type { Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { BUBBLE_WIDTH, PADDING_Y } from "./bubble-style.ts";
 import { avatarGlyph } from "./chat-look.ts";
+import { ZenBox } from "../../ui/zen-box.tsx";
 import { promptMarker } from "../composer/marker.ts";
 import { TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
@@ -44,11 +45,11 @@ export function ZenFrame({
   const timed = m.timestamps === "inherit" && !continued;
   const label = authored && user && t.roleLabels ? name : "";
   const mark = authored && !user ? glyph : "";
-  // The block always spans the cap, like the mock.
+  // The box spans the cap less a cell, like the mock.
   const cap = BUBBLE_WIDTH[layout.bubbleWidth];
   const width = `w-full ${cap}`;
   const block = user
-    ? `flex flex-col min-w-0 bg-raised px-col-1 ${PADDING_Y[t.bubblePaddingY] ?? ""}`
+    ? `flex flex-col ${PADDING_Y[t.bubblePaddingY] ?? ""}`
     : "flex flex-col min-w-0 w-full";
   const header = timed && (
     <TurnHeader
@@ -70,22 +71,23 @@ export function ZenFrame({
           {header}
         </div>
       )}
-      <div className={`flex flex-row ${side}`}>
+      {/* The mockup sizes the box from the column's edge, two cells outside the text. */}
+      <div className={`flex flex-row ${side} ${user ? "-ml-col-2" : ""}`}>
         <div className={user ? `flex flex-col min-w-0 ${width}` : "flex flex-col min-w-0 w-full"}>
           {label !== "" && (
             <span className={`${theme.typography.chrome} text-subtle`}>{label}</span>
           )}
-          <div className={block}>
-            {user ? (
+          {user ? (
+            <ZenBox ascii={config.appearance.ascii} className={block}>
               <div className="flex flex-row gap-1">
                 {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
                 <div className="flex flex-col flex-1 min-w-0">{children}</div>
                 {header}
               </div>
-            ) : (
-              children
-            )}
-          </div>
+            </ZenBox>
+          ) : (
+            <div className={block}>{children}</div>
+          )}
         </div>
       </div>
     </div>
