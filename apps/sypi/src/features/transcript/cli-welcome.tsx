@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from "react";
+import { Slot } from "../../slots/slot.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { useRenderContext } from "sytui";
 import { version } from "../../cli/version.ts";
@@ -8,24 +9,13 @@ import { useActionLabel } from "../tour/label.ts";
 import { fillActions } from "../tour/model.ts";
 import type { HomeProps } from "./empty.tsx";
 
-const GLYPH: Record<string, readonly string[]> = {
-  S: ["████", "█   ", "████", "   █", "████"],
-  y: ["█  █", "█  █", " ███", "   █", "███ "],
-  P: ["████", "█  █", "████", "█   ", "█   "],
-  i: [" █ ", "   ", " █ ", " █ ", " █ "],
-};
-const TONES = {
-  theme: ["text-accent", "text-accent", "text-info", "text-info", "text-info"],
-  original: ["text-warning", "text-warning", "text-accent", "text-accent", "text-info"],
-  mono: ["text-ink", "text-ink", "text-ink", "text-ink", "text-ink"],
-} as const;
-const WORD = ["S", "y", "P", "i"];
-const LOGO_MIN_COLUMNS = 60;
 const TIP_WIDTH = 76;
+/** Rows the window keeps free for what sits under the artwork: the tip and notices, or the setup questions. */
+const ART_RESERVE = 12;
+const ART_RESERVE_SETUP = 24;
 
 /**
- * The empty session in the minimal interface: the block-letter logo (a name line under 60
- * columns), the version, a centred tip, then a prompt to choose a model while none is set. The same `hero.tint`, tips and empty-state texts the other interfaces read.
+ * The empty session in the minimal interface: the hero artwork the other interfaces draw, the version, a centred tip, then a prompt to choose a model while none is set. The same `hero.tint`, tips and empty-state texts the other interfaces read.
  */
 export function CliWelcome({
   app,
@@ -36,14 +26,19 @@ export function CliWelcome({
   readonly notices?: readonly string[];
 }): ReactElement {
   const { config } = useEnvironment();
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows } = useRenderContext().viewport;
   const label = useActionLabel(actions);
   const runtime = useStore(app, (s) => s.runtime);
   const tips = config.tour.tips;
   const [tip] = useState(() => tips[Math.floor(Date.now() / 60_000) % Math.max(1, tips.length)]);
   const text = config.emptyState;
-  const ascii = config.appearance.ascii;
-  const tones = TONES[config.hero.tint];
+  const artRows = Math.max(
+    0,
+    Math.min(
+      config.hero.maxRows + 1,
+      rows - (notices === undefined ? ART_RESERVE : ART_RESERVE_SETUP),
+    ),
+  );
   const model = runtime?.model;
   const tipRows =
     tip === undefined ? [] : wrapRows(fillActions(tip, label), Math.min(columns - 4, TIP_WIDTH));
@@ -52,17 +47,9 @@ export function CliWelcome({
   return (
     <div className="flex flex-col w-full">
       <div className="flex flex-col items-center w-full">
-        {columns >= LOGO_MIN_COLUMNS ? (
-          tones.map((tone, row) => (
-            <span key={row} className={`whitespace-pre font-bold ${tone}`}>
-              {WORD.map((c) => GLYPH[c]?.[row] ?? "")
-                .join("  ")
-                .replaceAll("█", ascii ? "#" : "█")}
-            </span>
-          ))
-        ) : (
-          <span className="font-bold text-accent">SyPi</span>
-        )}
+        <div className="flex flex-col w-full" style={{ height: `${artRows}rem` }}>
+          <Slot id="hero" props={{ opacity: 1 }} />
+        </div>
         <span className="text-subtle">v{version()}</span>
         {tipRows.length > 0 && (
           <div className="flex flex-col items-center w-full pt-row-1 pb-row-1 italic text-subtle">

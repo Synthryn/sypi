@@ -18,6 +18,7 @@ import { testIdKey } from "../../ui/test-id.ts";
 import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
 import type { PaletteItem, PaletteSource } from "./results.ts";
 import { PaletteSheet } from "./sheet.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 import {
   createRecents,
   fileStorage,
@@ -263,6 +264,8 @@ function Palette({
   readonly profile: () => string;
 }): ReactElement | null {
   const { config } = useEnvironment();
+  const minimal = useUiMode() === "minimal";
+  const size = config.minimalOverlays;
   const isOpen = useStore(open, (value) => value);
   if (!isOpen) return null;
   const policy = { keep: config.palette.recentsKept, halfLifeDays: config.palette.recentsHalfLife };
@@ -278,9 +281,9 @@ function Palette({
       emptyLabel={config.palette.emptyLabel}
       hints={config.palette.hints}
       scopeChips={scopeChips}
-      width={config.palette.width}
-      rows={config.palette.rows}
-      spotlight={{ top: config.palette.top }}
+      width={minimal ? size.paletteWidth : config.palette.width}
+      rows={minimal ? size.paletteRows : config.palette.rows}
+      spotlight={{ top: minimal ? size.paletteTop : config.palette.top }}
       onClose={() => open.set(false)}
       sources={paletteSources(
         config,

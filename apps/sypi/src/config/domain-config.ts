@@ -87,6 +87,7 @@ import { environmentConfig, type EnvironmentConfig } from "./domains/environment
 import { notificationsConfig, type NotificationsConfig } from "./domains/notifications.ts";
 import { cheatsheetConfig, type CheatsheetConfig } from "./domains/cheatsheet.ts";
 import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
+import { minimalOverlaysConfig, type MinimalOverlaysConfig } from "./domains/minimal-overlays.ts";
 import { diagramsConfig, type DiagramsConfig } from "./domains/diagrams.ts";
 import { imagesConfig, type ImagesConfig } from "./domains/images.ts";
 import { panesConfig, type PanesConfig } from "./domains/panes.ts";
@@ -164,6 +165,7 @@ export interface DomainConfig {
   readonly har: HarConfig;
   readonly annotate: AnnotateConfig;
   readonly palette: PaletteConfig;
+  readonly minimalOverlays: MinimalOverlaysConfig;
   readonly cheatsheet: CheatsheetConfig;
   readonly panes: PanesConfig;
   readonly images: ImagesConfig;
@@ -291,6 +293,7 @@ export function domainConfigFrom(
     har: harConfig(get),
     annotate: annotateConfig(get),
     palette: paletteConfig(get),
+    minimalOverlays: minimalOverlaysConfig(get),
     cheatsheet: cheatsheetConfig(get),
     panes: panesConfig(get),
     images: imagesConfig(get),

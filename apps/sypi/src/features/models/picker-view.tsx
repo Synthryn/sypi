@@ -1,6 +1,7 @@
 import { useMemo, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
+import { useUiMode } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { EffortRow } from "./effort-row.tsx";
@@ -35,7 +36,19 @@ export function PickerView({
   readonly said: (result: ActionResult) => void;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
-  const text = config.models;
+  const minimal = useUiMode() === "minimal";
+  const { models, minimalOverlays } = config;
+  const text = useMemo(
+    () =>
+      minimal
+        ? {
+            ...models,
+            pickerWidth: minimalOverlays.pickerWidth,
+            pickerRows: minimalOverlays.pickerRows,
+          }
+        : models,
+    [minimal, models, minimalOverlays],
+  );
   const state = useStore(picker.state, (s) => s);
   const { listing, pending, signedOut, recent, marks } = state;
   const { roles, unbound } = config.modelRoles;

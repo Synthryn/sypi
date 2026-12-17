@@ -46,16 +46,16 @@ export function CliCompletionList({
             excludeFromTabOrder
             onPress={() => onPick(top + offset)}
             className={({ defaultClassName }) =>
-              `${defaultClassName} flex flex-row items-center gap-1 w-full ${
+              `${defaultClassName} flex flex-row items-center w-full px-0 ${
                 chosen ? "bg-selected text-ink" : "text-ink"
               }`
             }
           >
-            <span className="shrink-0 text-accent">{chosen ? bar : " "}</span>
+            <span className="shrink-0 whitespace-pre text-accent">{chosen ? ` ${bar}` : "  "}</span>
             <span
-              className={`w-[1ch] shrink-0 text-center ${chosen ? "text-accent" : "text-subtle"}`}
+              className={`w-[2ch] shrink-0 whitespace-pre ${chosen ? "text-accent" : "text-subtle"}`}
             >
-              {glyphOf(item.icon)}
+              {`${glyphOf(item.icon)} `}
             </span>
             <span
               className={`shrink-0 whitespace-pre ${chosen ? theme.typography.strong : ""}`}
@@ -63,8 +63,8 @@ export function CliCompletionList({
             >
               {bare(item.label)}
             </span>
-            <span className="flex-1 min-w-0 text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
-              {item.detail}
+            <span className="flex-1 min-w-0 text-subtle overflow-hidden whitespace-pre text-ellipsis">
+              {` ${item.detail}`}
             </span>
             {more ? (
               <span className={`shrink-0 ${offset === thumb ? "bg-accent" : "bg-subtle"}`}> </span>

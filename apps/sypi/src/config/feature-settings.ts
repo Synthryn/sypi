@@ -50,6 +50,7 @@ import { PLUGIN_BUNDLES_SETTINGS } from "./domains/plugin-bundles.ts";
 import { SKILLS_SETTINGS } from "./domains/skills.ts";
 import { COMPOSER_INPUT_SETTINGS } from "./domains/composer-input.ts";
 import { MODELS_SETTINGS } from "./domains/models.ts";
+import { MINIMAL_OVERLAY_SETTINGS } from "./domains/minimal-overlays.ts";
 import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOASTS_SETTINGS } from "./domains/toasts.ts";
@@ -97,6 +98,7 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...SKILLS_SETTINGS,
   ...COMPOSER_INPUT_SETTINGS,
   ...MODELS_SETTINGS,
+  ...MINIMAL_OVERLAY_SETTINGS,
   ...SEARCH_SETTINGS,
   ...SETTINGS_UI_SETTINGS,
   ...APPROVALS_SETTINGS,
