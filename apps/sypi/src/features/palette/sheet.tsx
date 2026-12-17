@@ -28,6 +28,7 @@ import {
 } from "./results.ts";
 import { splitScopeQuery, toggleScopeQuery } from "./scopes.ts";
 import { hintRows, PaletteHints } from "./hints.tsx";
+import { LoadMoreBody } from "./load-more-body.tsx";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
@@ -51,7 +52,7 @@ export function PaletteSheet({
   maxResults = 100,
   emptyLabel,
   hints = "",
-  hint = "type to filter · ↑↓ select · ⏎ run · esc close",
+  hint,
   scopeChips,
   headerBar,
   headerBarRows = 0,
@@ -277,7 +278,7 @@ export function PaletteSheet({
       onClose={onClose}
       width={width}
       fit={airy}
-      hint={hint}
+      hint={hint ?? config.palette.sheetHint}
       {...(spotlight === undefined
         ? {}
         : { spotlight: { top: Math.round((viewportRows * spotlight.top) / 100) } })}
@@ -313,7 +314,7 @@ export function PaletteSheet({
             shouldFocusOnHover
             className={`flex flex-col overflow-y-auto ${zen ? "mt-[-1rem]" : ""}`}
             style={
-              fullscreen
+              fullscreen && !zen
                 ? { maxHeight: `${listRows}rem` }
                 : { height: `${listRows}rem`, maxHeight: `${listRows}rem` }
             }
@@ -353,12 +354,15 @@ export function PaletteSheet({
                 aria-label={loadMore}
                 data-testid="palette-load-more"
                 onHoverStart={() => typeAhead.release()}
-                className={`flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`}
+                className={
+                  zen
+                    ? "flex flex-row whitespace-pre text-ink data-[focus-visible]:bg-selected"
+                    : `flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`
+                }
               >
-                <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
-                  <Icon name="more" />
-                </div>
-                <span className="flex-1 min-w-0 truncate">{loadMore}</span>
+                {({ isFocusVisible }) => (
+                  <LoadMoreBody zen={zen} focused={isFocusVisible} label={loadMore} left={left} />
+                )}
               </ListBoxItem>
             )}
           </ListBox>

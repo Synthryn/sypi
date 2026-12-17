@@ -34,6 +34,11 @@ const MODELS_TEXT = textTable(
       "Picker search hint",
       "Hint in the model picker's search field.",
     ],
+    pickerHint: [
+      "type to search · ↑↓ select · ⏎ use · esc close",
+      "Zen key hints",
+      "Key hints under the model picker in zen mode.",
+    ],
     emptyLabel: ["No model matches.", "No-match text", "Shown when the search finds nothing."],
     loadingLabel: ["Loading models...", "Loading text", "Shown while the models are listed."],
     currentBadge: ["current", "Current badge", "Marks the model the session uses."],

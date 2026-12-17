@@ -44,7 +44,7 @@ export function ZenCheatsheetView({
         }}
         onScroll={() => scrolled(body.current)}
       >
-        <div className="pl-2">
+        <div className="pl-3">
           <SearchField
             label={sheet.title}
             placeholder={sheet.placeholder}

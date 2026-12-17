@@ -158,7 +158,7 @@ export function PickerView({
         )}
         {/* The explanation of a provider with one unlisted model outlives the dismissal of the catalog hint. */}
         <div
-          className={`flex flex-col ${zen ? "pt-row-1" : "gap-1 px-2 pt-1"}`}
+          className={`flex flex-col ${zen ? "pt-row-1 max-w-[76ch]" : "gap-1 px-2 pt-1"}`}
           data-testid="models-catalog-hint"
         >
           {onlyDefault.length > 0 && (
@@ -191,17 +191,19 @@ export function PickerView({
     ) : undefined;
   const { columns, rows } = useRenderContext().viewport;
   const bodyRows = paletteBodyRows(rows);
-  const across = Math.max(10, Math.min(text.pickerWidth, columns - 2) - 9);
+  const across = zen ? 76 : Math.max(10, Math.min(text.pickerWidth, columns - 2) - 9);
   const lines = (words: string): number => Math.ceil(words.length / across);
+  // The note lines, plus the blank row before them; the box's own padding and the catalog keys line are not in zen.
+  const pad = zen ? 0 : 1;
   const footerRows =
     footer === undefined
       ? 0
       : 1 +
         (effort ? 5 : 0) +
         (onlyDefault.length > 0
-          ? lines(fill(text.defaultOnlyHint, { providers: onlyDefault.join(", ") })) + 1
+          ? lines(fill(text.defaultOnlyHint, { providers: onlyDefault.join(", ") })) + pad
           : 0) +
-        (catalogs ? lines(text.catalogHint) + 2 : 0);
+        (catalogs ? lines(text.catalogHint) + 1 + pad : 0);
   const onKey = (event: {
     readonly key: string;
     readonly modifiers: readonly string[];
@@ -320,7 +322,7 @@ export function PickerView({
           : fill(config.modelRoles.pickerTitle, { role: ROLE_LABEL[state.role] })
       }
       placeholder={text.pickerPlaceholder}
-      hint="type to search · ↑↓ select · ⏎ use · esc close"
+      hint={text.pickerHint}
       emptyLabel={text.emptyLabel}
       maxResults={text.maxResults}
       width={text.pickerWidth}

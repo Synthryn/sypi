@@ -66,6 +66,7 @@ const appearanceAsciiMap = objectSetting<Record<string, string>>({
     "\u25d0": "o",
     "\u25d1": "o",
     "\u2191": "^",
+    "\u23ce": "enter",
     "\u2630": "=",
     "\u25e7": "|",
     "\u2699": "*",

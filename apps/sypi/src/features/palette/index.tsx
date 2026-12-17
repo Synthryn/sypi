@@ -1,4 +1,5 @@
 import { matchesChord } from "../composer/model.ts";
+import { slashPosition } from "../composer/slash-menu.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
 import { join } from "node:path";
 import type { ReactElement } from "react";
@@ -98,12 +99,12 @@ export function paletteSources(
       : [];
     return remembered;
   };
-  /** A source that answers for itself: nothing unless its scope is asked (or none and `open`). */
+  /** A source that answers for itself: nothing unless its scope is asked (or none and `open`; "typed" waits for text). */
   const source = (
     id: ScopeId,
     title: string,
     items: (text: string) => readonly PaletteItem[],
-    open = true,
+    open: boolean | "typed" = true,
   ): PaletteSource => ({
     id,
     title,
@@ -111,7 +112,8 @@ export function paletteSources(
     ...(id === "commands" ? {} : { rowPrefix: `palette-${id}` }),
     items: (query) => {
       const { scope, text } = parseQuery(query, config);
-      if (scope !== id && !(scope === undefined && open)) return [];
+      if (scope !== id && !(scope === undefined && open && (open === true || text !== "")))
+        return [];
       const list = clamp(items(text));
       if (scope !== undefined || text !== "") return list;
       // Entries listed under Recent are not repeated in their own group.
@@ -123,7 +125,7 @@ export function paletteSources(
     id: ScopeId,
     title: string,
     items: (text: string) => readonly PaletteItem[],
-    open = true,
+    open: boolean | "typed" = true,
   ): PaletteSource => {
     lists.set(id, items);
     return source(id, title, items, open);
@@ -182,8 +184,12 @@ export function paletteSources(
         return at < 0 ? lead.length : at;
       };
       const usable = ranked.filter((item) => !("isDisabled" in item));
+      // With nothing typed, the featured actions lead and the rest follow in the slash menu's order.
+      const names = new Map(actions.list().map((action) => [action.id, action.slash] as const));
+      const at = (item: { readonly id: string }): number =>
+        place(item) * 1000 + slashPosition(names.get(item.id));
       return [
-        ...(lead.length === 0 ? usable : usable.toSorted((a, b) => place(a) - place(b))),
+        ...(text === "" ? usable.toSorted((a, b) => at(a) - at(b)) : usable),
         ...ranked.filter((item) => "isDisabled" in item),
       ];
     }),
@@ -205,7 +211,9 @@ export function paletteSources(
     );
   }
   if (palette.settings) {
-    sources.push(register("settings", palette.settingsTitle, (text) => rank(SETTING_ITEMS, text)));
+    sources.push(
+      register("settings", palette.settingsTitle, (text) => rank(SETTING_ITEMS, text), "typed"),
+    );
   }
   if (palette.profiles && deps.profiles !== undefined) {
     const names = deps.profiles;
