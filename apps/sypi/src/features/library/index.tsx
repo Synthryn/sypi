@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactElement } from "react";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { ControlResult, LibrarySession, RuntimeControl } from "../../runtime/control.ts";
+import { listingOpen } from "./open-session.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { recordedEvents } from "../../runtime/recorded.ts";
 import { postNotice } from "../../state/notice.ts";
@@ -89,9 +90,26 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
     id: "library",
     install({ slots, actions, client, config }) {
       const { control } = deps;
+      const openSession = (): LibrarySession | undefined => {
+        const { activeSessionId: id, entities } = client.get();
+        const open = id === undefined ? undefined : entities.sessions[id];
+        if (open === undefined) return undefined;
+        return {
+          id: open.id,
+          title: open.title.trim() === "" ? config.get().library.newTitle : open.title,
+          pinned: false,
+          archived: false,
+          profileId: null,
+          sequence: String(Number.MAX_SAFE_INTEGER),
+          revision: "0",
+          updatedAt: Date.now(),
+          recovery: "pending",
+          messages: open.messageIds.length,
+        };
+      };
       const words = (): SwitchingConfig => config.get().switching;
       const library = createLibrary({
-        control: () => control.library,
+        control: () => listingOpen(control.library, openSession),
         forks: () => control.fork?.links() ?? Promise.resolve([]),
         nest: () => config.get().fork.nest,
         active: () => client.get().activeSessionId,

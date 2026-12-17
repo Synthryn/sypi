@@ -200,10 +200,12 @@ export function LibraryView({
   const isUnavailable = !state.filtering && state.status === "unavailable";
   const fresh = !isLoading && !isUnavailable && state.query.trim() === "" && total === 0;
   const pad = px(metrics.page);
+  // The column is the mock's own width: its content fills it, padded only where the window is no wider.
+  const inner = columns > ui.width && !(previewShown && !stacked) ? "" : pad;
 
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className={`flex flex-row items-center gap-2 py-row-1 ${pad}`}>
+      <div className={`flex flex-row items-center gap-2 pb-row-2 ${pad}`}>
         <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
           {ui.title}
         </span>
@@ -225,7 +227,7 @@ export function LibraryView({
         className="flex flex-col flex-1 min-h-0 self-center"
         style={{ width: `${previewShown && !stacked ? columns : Math.min(ui.width, columns)}ch` }}
       >
-        <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
+        <div className={`flex flex-row items-center ${gap(2)} ${inner}`}>
           <div className="flex-1 min-w-0">
             <PageField
               testId="library-search"
@@ -264,18 +266,18 @@ export function LibraryView({
           )}
         </div>
         {saved === undefined && (
-          <LibraryToolbar {...{ library, state, ui, refocus, pad, list, previewShown }} />
+          <LibraryToolbar {...{ library, state, ui, refocus, pad: inner, list, previewShown }} />
         )}
         {saved === undefined && (
           <Summary
             template={ui.summary}
             values={summary}
-            className={`${pad} pt-row-1 ${theme.typography.footnote}`}
+            className={`${inner} pt-row-1 ${theme.typography.footnote}`}
             onScope={() => (library.toggleScope(), refocus())}
           />
         )}
         {saved === undefined ? (
-          <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${pad}`}>
+          <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${inner}`}>
             <div className="flex flex-col flex-1 min-w-0 min-h-0">
               {shown.length === 0 && isLoading && (
                 <div className="flex flex-col px-2">

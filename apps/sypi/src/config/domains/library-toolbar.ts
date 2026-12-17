@@ -15,6 +15,11 @@ export const LIBRARY_TOOLBAR_TEXT = textTable("library", UI, {
     "The unmarked checkbox when the terminal is limited to ASCII.",
   ],
   currentLabel: ["current", "Current badge", "Badge on the session that is open now."],
+  newTitle: [
+    "New session",
+    "New session title",
+    "Name of the open session in the list while it has no title and no saved turns.",
+  ],
   messagesMeta: [
     "{count} messages",
     "Messages count",

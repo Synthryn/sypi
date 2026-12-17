@@ -35,7 +35,7 @@ export function TopBar({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const cells = useCellCorners();
-  const { page: padding, headerRows } = useMetrics();
+  const { page: padding } = useMetrics();
   const { frame, rule } = useBarRule();
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
@@ -43,10 +43,7 @@ export function TopBar({
   const refocus = useContext(Refocus);
   return (
     <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame}`}>
-      <div
-        className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}
-        style={{ minHeight: `${headerRows}rem` }}
-      >
+      <div className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}>
         {narrow && browsingSections && (
           <Button
             testId="settings-back"
@@ -170,7 +167,7 @@ export function TabStepper({
 }
 
 /** The section list's width in columns: its longest name and the item padding, so no name is cut short. */
-const NAV_COLUMNS = 27;
+const NAV_COLUMNS = 26;
 const NAV_ROW_ROWS = 2;
 
 /** Categorized sidebar of all Settings tabs with tinted selected row and optional search hit counts. */

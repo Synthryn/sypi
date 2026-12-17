@@ -265,7 +265,7 @@ export const SettingRow = memo(function SettingRow({
       <div className="flex flex-row items-center gap-x-2">
         <div className="flex flex-col flex-1 min-w-0">
           <div className="flex flex-row items-center gap-x-2">
-            <span className="text-accent">{marked ? theme.icons.prompt : " "}</span>
+            {marked && <span className="text-accent">{theme.icons.prompt}</span>}
             <span className="flex-1 min-w-0 break-words text-ink">{definition.ui.label}</span>
             {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
             {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
@@ -280,7 +280,7 @@ export const SettingRow = memo(function SettingRow({
               {!definition.hot && <Chip tone="warning" text={ui.restart} />}
             </div>
           )}
-          <span className={`pl-col-2 ${theme.typography.footnote}`}>
+          <span className={theme.typography.footnote}>
             {ui.descriptions ? definition.description : definition.id}
           </span>
         </div>
