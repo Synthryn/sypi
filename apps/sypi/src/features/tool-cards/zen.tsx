@@ -73,7 +73,7 @@ export function useOpenCalls(client: ClientStore, ids: readonly string[]): reado
       })
       .join(""),
   );
-  return [...key].map((c) => c === "1");
+  return Array.from(key, (c) => c === "1");
 }
 
 /**
