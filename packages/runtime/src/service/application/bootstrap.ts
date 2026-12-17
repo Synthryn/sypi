@@ -110,7 +110,11 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   const quitSettings = openQuitSettings(stateDirectory, workspaceDirectory);
   ctx.quitSettings = quitSettings;
   const bootstrapProviders = [...providers];
-  const accounts = new ProviderAccounts(stateDirectory, workspaceDirectory);
+  const accounts = new ProviderAccounts(
+    stateDirectory,
+    workspaceDirectory,
+    ctx.options.accountFetcher,
+  );
   ctx.accounts = accounts;
   ctx.usage = new UsagePoller({
     ids: () => accounts.auth.store.records().map((r) => r.id),

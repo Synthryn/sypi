@@ -156,6 +156,8 @@ export interface PrivateRuntimeApplicationOptions {
   readonly lastUserDetachGraceMs?: number;
   readonly provider?: PrivateRuntimeProvider;
   readonly additionalProviders?: readonly PrivateRuntimeProvider[];
+  /** Answers the provider accounts' own requests (key checks, model lists); the scripted fixtures only. */
+  readonly accountFetcher?: typeof fetch;
   readonly grants?: ManagedFileUserPolicy["grants"];
   /** Trusted, process-local Skill selection supplied by the headless CLI only. */
   readonly selectedSkillIds?: readonly string[];

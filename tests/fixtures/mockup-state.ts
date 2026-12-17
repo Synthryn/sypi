@@ -23,6 +23,27 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
   throw new Error(`mockup state: timed out waiting for ${what}`);
 }
 
+/** Lists the models the mockup's signed-in accounts offer; every other address is unreachable. */
+const accountFetcher: typeof fetch = async (input) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (url.startsWith("https://api.openai.com/v1/models"))
+    return Response.json({ data: [{ id: "gpt-5", context_window: 400_000 }] });
+  if (url.startsWith("https://generativelanguage.googleapis.com/"))
+    return Response.json({
+      models: [
+        {
+          name: "models/gemini-3-pro",
+          displayName: "gemini-3-pro",
+          supportedGenerationMethods: ["generateContent"],
+          inputTokenLimit: 1_000_000,
+        },
+      ],
+    });
+  // Mistral accepts the key but lists no models, so only its default shows.
+  if (url.startsWith("https://api.mistral.ai/")) return Response.json({ data: [] });
+  return new Response("not found", { status: 404 });
+};
+
 /**
  * What the mockup shows beyond its sessions, reached through the runtime's own paths. `gate` wraps
  * the scripted model so a run can be held (to queue behind it); `seed` queues a message behind a
@@ -85,6 +106,7 @@ export function createMockupState() {
 
   return {
     gate,
+    accountFetcher,
     /** Offers the model the command tool (no standing grants: each command still asks). */
     commandPolicy: { grants: [] },
 
@@ -96,6 +118,16 @@ export function createMockupState() {
         if (profileId === undefined) throw new Error("mockup state: no profile");
         await peer.updateDraftName(profileId, "default");
         await peer.saveDraft(profileId);
+        for (const [provider, model] of [
+          ["responses", "gpt-5"],
+          ["generate-content", "gemini-3-pro"],
+          ["mistral", "devstral-medium-latest"],
+        ] as const)
+          await peer.providerAuth?.({
+            action: "api-key",
+            account: { provider, accountId: provider, model, optionsJson: "" },
+            apiKey: `fixture-${provider}-key`,
+          });
         holding = true;
         await submit(BUSY_PROMPT);
         await held;

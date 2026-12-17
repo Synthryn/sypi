@@ -599,6 +599,7 @@ async function main(): Promise<void> {
       ? {}
       : { lastUserDetachGraceMs: parsed.lastUserDetachGraceMs }),
     ...(provider === undefined ? {} : { provider }),
+    ...(mockupState === undefined ? {} : { accountFetcher: mockupState.accountFetcher }),
     ...(parsed.fixtureProvider || parsed.additionalProviders === undefined
       ? {}
       : { additionalProviders: parsed.additionalProviders }),
