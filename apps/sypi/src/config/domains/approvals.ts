@@ -107,8 +107,9 @@ const approvalsSmoothScroll = boolSetting({
 const approvalsWidePatterns = boolSetting({
   id: "approvals.widePatterns",
   default: false,
-  description: "Offer wide pattern grants (any arguments, positions) from the command card's menu.",
-  ui: { tab: "Appearance", group: "Approvals", label: "Wide pattern grants" },
+  description:
+    "Offer wide pattern permissions (any arguments, positions) from the command card's menu.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Wide pattern permissions" },
 });
 const approvalsShowKeys = boolSetting({
   id: "approvals.showKeys",
