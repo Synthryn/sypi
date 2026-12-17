@@ -23,7 +23,7 @@ function fitHint(hint: string, room: number, SEP: string): string {
           items,
           [send, commands, files, ...routes],
           [send, commands, ...routes.slice(0, 2)],
-          [send, commands, ...routes.slice(0, 1)],
+          [send, commands, ...routes.slice(0, 1).map((route) => route.split(" ")[0] ?? route)],
           [send, commands],
         ];
   const fits = tiers.map((tier) => tier.join(SEP)).find((line) => line.length <= room);
@@ -52,10 +52,10 @@ export function ZenFrame(props: FrameProps): ReactElement {
   const caps =
     (attach ? label(config.ui.attachLabel).length : 0) +
     (stop ? label(config.composer.stopLabel).length + 1 : 0) +
-    (send ? label(props.running ? "Queue" : config.composer.sendLabel).length : 0);
-  // One cell in from each edge (the shell's padding), one more before the hint.
+    (send ? label(props.running ? "Queue" : config.composer.sendLabel).length + 3 : 0);
+  // The mockup's composer is four cells inside the window; its hint keeps two cells of that for its edges.
   const ascii = config.appearance.ascii;
-  const room = Math.max(0, columns - 3 - caps - (ascii && send ? 2 : 0));
+  const room = Math.max(0, columns - 6 - caps - (ascii && send ? 2 : 0));
   return (
     <div
       className={`flex flex-col ${theme.typography.body}`}

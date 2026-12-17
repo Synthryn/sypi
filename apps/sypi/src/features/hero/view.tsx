@@ -110,7 +110,8 @@ export function HeroArt({
     graphics &&
     (proven || hero.render === "image");
   const columns = Math.min(hero.maxColumns, room?.columns ?? 0);
-  const rows = Math.min(hero.maxRows, (room?.rows ?? 0) - 1);
+  // Pixels keep a row back for the picture's own size; the Zen cells fill the room.
+  const rows = Math.min(hero.maxRows, (room?.rows ?? 0) - (cells ? 0 : 1));
   // The picture fades by its palette: a handful of steps, each encoded once.
   const step = Math.round(opacity * FADE_STEPS);
   const png = useMemo(() => {
