@@ -61,7 +61,7 @@ export function ZenQueue({
                   {rowLine(settings, row, index, view.paused)}
                 </span>
               </div>
-              <div className="flex flex-row gap-col-2 pl-col-2 w-queue-actions shrink-0">
+              <div className="flex flex-row justify-end gap-col-2 pl-col-2 w-queue-actions shrink-0">
                 {row.state === "suspended" &&
                   act(label(settings.resumeLabel), () => void control.resume(row.id))}
                 {row.state === "queued" &&
