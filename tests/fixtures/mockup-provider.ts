@@ -765,7 +765,7 @@ async function runRefactor(
       else writeFileSync(path, content);
   }
   const metadata = await peer.getSessionMetadata?.(identity.sessionId);
-  if (metadata && sessionId === undefined)
+  if (metadata && metadata.title !== title)
     await peer.updateSessionMetadata?.(identity.sessionId, metadata.revision, {
       title,
       pinned: metadata.pinned,
@@ -790,6 +790,7 @@ async function runStopped(
   title: string,
   prompt: string,
   reply: string,
+  existing?: string,
 ): Promise<string> {
   const file = join(workspace, "ci.yml");
   const existed = existsSync(file);
@@ -804,8 +805,11 @@ async function runStopped(
     // The stop is of this connection's open session.
     const own = createRemoteProfilePeer(connection);
     await own.openWorkspace();
-    sessionId = (await own.createSession(opened.runtime.profile.id)).runtime.projection.identity
-      .sessionId;
+    sessionId = (
+      existing === undefined
+        ? await own.createSession(opened.runtime.profile.id)
+        : await own.openSession(existing)
+    ).runtime.projection.identity.sessionId;
     let rpcSerial = 0;
     const rpc = async (method: string, params: ControlObject = {}) => {
       const reply0 = parseRpcEnvelope(
@@ -893,18 +897,40 @@ export async function seedMockupSessions(
         (record) => (JSON.parse(record.contentJson) as { text: string }).text,
       );
       let id: string | undefined;
-      // The runtime stamps a run with its own clock: wound back, the session last moved `age` ago.
       const age = ages[session.title] ?? 0;
-      skew -= age;
+      const workspace = options.workspace ?? directory;
+      // The journal's worker stamps a session's home with its own clock, which `skewClock` cannot
+      // reach: a run starts in a session imported (empty) at its age, whose stamp then stays.
+      const importPack = async (
+        submissions: readonly PackedSubmission[],
+      ): Promise<string | undefined> => {
+        const { bytes } = buildPack({
+          sourceSessionId: `mockup-${index}`,
+          title: session.title,
+          profileName: "mockup",
+          submissions: submissions.map((one) => ({ ...one, cards: new Map() })),
+          redactor: new Redactor(),
+          workspace: directory,
+          privateRoots: [],
+          secretFiles: [],
+          includeFiles: false,
+          maxBytes: 1_000_000,
+          now: new Date(now.getTime() - age),
+        });
+        const path = join(directory, `${index}.pack`);
+        writeFileSync(path, bytes);
+        return (await peer.unpackSession({ path, maxBytes: 1_000_000, apply: true })).imported
+          ?.sessionId;
+      };
       if (session.run === "answered")
         id = (
           await runRefactor(
             runtime,
             peer,
-            options.workspace ?? directory,
+            workspace,
             [{ prompt: prompt ?? "", steps: [final(reply ?? "", 0.01)] }],
             100 + index,
-            undefined,
+            await importPack([]),
             session.title,
           )
         ).id;
@@ -912,31 +938,13 @@ export async function seedMockupSessions(
         id = await runStopped(
           runtime,
           peer,
-          options.workspace ?? directory,
+          workspace,
           session.title,
           prompt ?? "",
           reply ?? "",
+          await importPack([]),
         );
-      else {
-        const { bytes } = buildPack({
-          sourceSessionId: `mockup-${index}`,
-          title: session.title,
-          profileName: "mockup",
-          submissions: session.turns.map((one) => ({ ...one, cards: new Map() })),
-          redactor: new Redactor(),
-          workspace: directory,
-          privateRoots: [],
-          secretFiles: [],
-          includeFiles: false,
-          maxBytes: 1_000_000,
-          now: new Date(now.getTime() - (ages[session.title] ?? 0)),
-        });
-        const path = join(directory, `${index}.pack`);
-        writeFileSync(path, bytes);
-        id = (await peer.unpackSession({ path, maxBytes: 1_000_000, apply: true })).imported
-          ?.sessionId;
-      }
-      skew += age;
+      else id = await importPack(session.turns);
       if (id === undefined) continue;
       const flags = SESSION_FLAGS[session.title];
       const metadata = flags && (await peer.getSessionMetadata?.(id));

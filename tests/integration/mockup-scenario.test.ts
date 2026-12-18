@@ -45,8 +45,8 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     },
   });
   const home = join(root, "home");
-  // Midnight keeps every import older than the refactor run, which is stamped by the real clock.
-  const now = new Date("2026-12-16T00:00:00");
+  // The refactor run is stamped by the real clock, so the ages are read from it.
+  const now = new Date();
   await seedMockupSessions(app, { home, workspace: workspaceDirectory, now });
   await finishMockupRefactor(app, workspaceDirectory);
   const client = await connectPrivateLocalService({
@@ -75,6 +75,14 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       "Audit CI cache keys": ["outcome-unknown", 2],
       "Plan the storage migration": ["completed", 2],
     });
+    // The runtime's own stamps carry the mockup's ages too, which is what the sidebar lists by:
+    // Refactor now, Fix flaky 2h, then Draft, Audit and Plan (run sessions included) in that order.
+    const stamped = (title: string): number =>
+      page.sessions.find((row) => row.metadata.title === title)?.startedAt ?? 0;
+    for (const [title, age] of Object.entries(mockupAges(now)))
+      expect(Math.abs(now.getTime() - age - stamped(title))).toBeLessThan(300_000);
+    const byRecency = MOCKUP_TITLES.toSorted((x, y) => stamped(y) - stamped(x));
+    expect(byRecency).toEqual(MOCKUP_TITLES.toReversed());
     const refactor = page.sessions.find(
       (row) => row.metadata.title === "Refactor auth middleware",
     ) as (typeof page.sessions)[number];
@@ -132,9 +140,6 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     };
     expect(ageOf("Fix flaky retry test")).toBe(2);
     expect(ageOf("Draft release notes")).toBe(24);
-    // 2026-12-16 is a Wednesday: Tuesday is held at two days so it stays older than Yesterday.
-    expect(ageOf("Bump tokio to 1.40")).toBe(48);
-    expect(ageOf("Explain build.rs")).toBe(72);
     expect(mockupAges(now)["Plan the storage migration"]).toBeGreaterThan(7 * 24 * 3_600_000);
   } finally {
     await client.close();
