@@ -75,12 +75,15 @@ export function HeroArt({
   opacity,
   cells = false,
   fit = false,
+  top = false,
 }: {
   readonly opacity: number;
   /** `auto` draws braille cells even on a graphics terminal, as the Zen landing does. */
   readonly cells?: boolean;
   /** With `cells`, scales the whole artwork into the room instead of cropping it to the room. */
   readonly fit?: boolean;
+  /** Sits the artwork at the top of its room instead of the bottom. */
+  readonly top?: boolean;
 }): ReactElement | null {
   const { config, theme, graphics } = useEnvironment();
   const { hero } = config;
@@ -195,7 +198,7 @@ export function HeroArt({
   };
   const frame = (child: ReactElement | null): ReactElement => (
     <div
-      className="flex flex-col flex-1 w-full items-center justify-end pointer-events-none"
+      className={`flex flex-col flex-1 w-full items-center pointer-events-none ${top ? "justify-start" : "justify-end"}`}
       onLayoutChange={measure}
     >
       {child}

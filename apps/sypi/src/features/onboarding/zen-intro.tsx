@@ -49,7 +49,7 @@ export function ZenIntro(): ReactElement {
             className="flex flex-col shrink-0 self-center"
             style={{ height: `${room}rem`, width: `${columns}ch` }}
           >
-            <Slot id="hero" props={{ opacity: 1, cells: true, fit: true }} />
+            <Slot id="hero" props={{ opacity: 1, cells: true, fit: true, top: true }} />
           </div>
         </>
       )}

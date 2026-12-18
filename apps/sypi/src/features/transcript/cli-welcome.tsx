@@ -46,7 +46,7 @@ export function CliWelcome({
         {art ? (
           <>
             <div className="flex flex-col w-full" style={{ height: `${artRows}rem` }}>
-              <Slot id="hero" props={{ opacity: 1, cells: true }} />
+              <Slot id="hero" props={{ opacity: 1, cells: true, fit: true }} />
             </div>
             <span className="text-subtle">v{version()}</span>
           </>
