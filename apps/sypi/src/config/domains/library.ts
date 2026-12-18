@@ -283,6 +283,14 @@ const libraryWidth = intSetting({
   description: "Width, in columns, of the session library's column.",
   ui: { ...UI, label: "Library width" },
 });
+const libraryMinimalWidth = intSetting({
+  id: "library.minimalWidth",
+  default: 75,
+  min: 40,
+  max: 240,
+  description: "Width, in columns, of the session library's column in the minimal layout.",
+  ui: { ...UI, label: "Library width (minimal)" },
+});
 const libraryPreviewWidth = intSetting({
   id: "library.previewWidth",
   default: 100,
@@ -335,6 +343,7 @@ export const LIBRARY_SETTINGS = [
   libraryAutoTitleLength,
   libraryTitleRefreshAfterPrompts,
   libraryWidth,
+  libraryMinimalWidth,
   libraryPreview,
   libraryPreviewWidth,
   libraryPreviewMessages,
@@ -353,6 +362,7 @@ export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> &
     readonly autoTitleLength: number;
     readonly titleRefreshAfterPrompts: number;
     readonly width: number;
+    readonly minimalWidth: number;
     readonly preview: boolean;
     readonly previewWidth: number;
     readonly previewMessages: number;
@@ -373,6 +383,7 @@ export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     autoTitleLength: get(libraryAutoTitleLength),
     titleRefreshAfterPrompts: get(libraryTitleRefreshAfterPrompts),
     width: get(libraryWidth),
+    minimalWidth: get(libraryMinimalWidth),
     preview: get(libraryPreview),
     previewWidth: get(libraryPreviewWidth),
     previewMessages: get(libraryPreviewMessages),

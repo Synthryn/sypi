@@ -29,6 +29,7 @@ import { SessionPreviewPane } from "./preview-view.tsx";
 import { LibraryRow } from "./row-view.tsx";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import { Summary } from "./summary.tsx";
+import { useUiMode } from "../../slots/slot.tsx";
 import { LibraryToolbar } from "./toolbar-view.tsx";
 import type { Library } from "./types.ts";
 
@@ -72,7 +73,8 @@ export function LibraryView({
   // What is left of the screen for the list: the shell keeps its header and status line, the page
   // its title row, the search field, the view/scope toolbar, the summary and one footer line.
   const titleRows = metrics.buttonRows;
-  // A row is its title and meta line under one cell of air.
+  // A row is its title and meta line under one cell of air; the minimal mock splits rows by a hairline.
+  const minimal = useUiMode() === "minimal";
   const rowHeight = 3;
   const toolbarRows = saved === undefined ? metrics.buttonRows : 0;
   const rows =
@@ -210,7 +212,8 @@ export function LibraryView({
       ? "pb-row-2"
       : "pb-row-1";
   // The column is the mock's own width: its content fills it, padded only where the window is no wider.
-  const inner = columns > ui.width && !(previewShown && !stacked) ? "" : pad;
+  const width = minimal ? ui.minimalWidth : ui.width;
+  const inner = columns > width && !(previewShown && !stacked) ? "" : pad;
 
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
@@ -239,7 +242,7 @@ export function LibraryView({
       </div>
       <div
         className="flex flex-col flex-1 min-h-0 self-center"
-        style={{ width: `${previewShown && !stacked ? columns : Math.min(ui.width, columns)}ch` }}
+        style={{ width: `${previewShown && !stacked ? columns : Math.min(width, columns)}ch` }}
       >
         <div className={`flex flex-row items-center ${gap(2)} ${inner}`}>
           <div className="flex-1 min-w-0">
@@ -326,6 +329,7 @@ export function LibraryView({
                     depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
                     refocus={refocus}
                     roomy
+                    hairline={minimal}
                     current={session.id === activeId}
                   />
                 ))}

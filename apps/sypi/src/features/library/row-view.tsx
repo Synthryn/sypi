@@ -21,6 +21,7 @@ export const LibraryRow = memo(function LibraryRow({
   depth,
   refocus,
   roomy,
+  hairline,
   current,
 }: {
   readonly library: Library;
@@ -38,6 +39,8 @@ export const LibraryRow = memo(function LibraryRow({
   readonly refocus: () => void;
   /** The row is tall enough to carry where a fork came from under its title. */
   readonly roomy: boolean;
+  /** A hairline splits the rows instead of a blank row. */
+  readonly hairline: boolean;
   /** The session is the one open now. */
   readonly current: boolean;
 }): ReactElement {
@@ -79,7 +82,7 @@ export const LibraryRow = memo(function LibraryRow({
     .filter((part) => part !== "")
     .join(ui.metaSeparator);
   return (
-    <div className={position === 0 ? "" : "pt-row-1"}>
+    <div className={position === 0 ? "" : hairline ? "border-t border-hair" : "pt-row-1"}>
       <ListRow
         testId={`library-row-${position}`}
         selected={selected}
