@@ -71,6 +71,8 @@ export function Header({
   // A touch-width window spends no gap cells between the buttons, so Commands and its key keep the right edge (each button pads itself).
   const headGap = metrics.touch ? gap(0) : gap(1);
   const narrow = columns < config.responsive.narrowColumns;
+  // The gear sits at the very edge (the mockup floats it over the header's right padding) and Commands keeps its distance from it.
+  const gearAtEdge = config.header.showGear && !narrow;
   const show = regionsFor(config.layout, columns, rows, false, prefs);
   const leftDrawn = useDrawn("sidebar.left");
   const headerItemsDrawn = useDrawn("header.items");
@@ -120,7 +122,7 @@ export function Header({
   return (
     <div
       data-testid="app-header"
-      className={`flex flex-row items-center shrink-0 ${headGap} ${HEADER_PAD[metrics.page]}`}
+      className={`flex flex-row items-center shrink-0 ${headGap} ${gearAtEdge ? HEADER_PAD[metrics.page].replace(/pr-\d+/, "pr-0") : HEADER_PAD[metrics.page]}`}
       style={{ minHeight: `${metrics.headerRows}rem` }}
     >
       {showSessionsButton && (
@@ -275,7 +277,7 @@ export function Header({
             onPress={() => void actions.run("palette.open")}
           />
         ) : (
-          <div className="flex flex-row shrink-0 pr-col-1">
+          <div className={`flex flex-row shrink-0 ${gearAtEdge ? "pr-col-3" : "pr-col-1"}`}>
             <Pressable
               variant="quiet"
               size="sm"
@@ -299,7 +301,7 @@ export function Header({
             </Pressable>
           </div>
         ))}
-      {config.header.showGear && !narrow && (
+      {gearAtEdge && (
         <IconButton
           icon="settings"
           variant="quiet"
