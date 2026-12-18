@@ -18,8 +18,6 @@ const GEM_ART = [
 const GEM_COLUMNS = 14;
 /** Rows the welcome keeps for the header, gem, words, footer and gaps; the artwork takes the rest. */
 const RESERVED_ROWS = 24;
-/** Columns the artwork keeps clear of the step's width, in all. */
-const ART_MARGIN = 8;
 /** The fewest rows of artwork worth drawing. */
 const MIN_ART_ROWS = 8;
 
@@ -49,9 +47,9 @@ export function ZenIntro(): ReactElement {
           {blank}
           <div
             className="flex flex-col shrink-0 self-center"
-            style={{ height: `${room}rem`, width: `${columns - ART_MARGIN}ch` }}
+            style={{ height: `${room}rem`, width: `${columns}ch` }}
           >
-            <Slot id="hero" props={{ opacity: 1, cells: true }} />
+            <Slot id="hero" props={{ opacity: 1, cells: true, fit: true }} />
           </div>
         </>
       )}

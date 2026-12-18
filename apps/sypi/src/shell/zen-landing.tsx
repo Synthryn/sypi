@@ -29,12 +29,12 @@ export function ZenLanding({ children }: { readonly children: ReactNode }): Reac
   return (
     <div className="flex flex-col flex-1 min-h-0 items-center justify-center">
       {art && (
-        // The artwork's rows, then the blank row the drawing ends on and the gap under it; three cells in from each edge.
+        // The artwork's rows, then the blank row the drawing ends on and the gap under it; three cells in from each edge; the art is scaled to fit, never cropped.
         <div
           className={`flex flex-col w-full shrink-0 pb-row-2 ${px(3)}`}
           style={{ height: `${wanted + 1}rem` }}
         >
-          <Slot id="hero" props={{ opacity: 1, cells: true }} />
+          <Slot id="hero" props={{ opacity: 1, cells: true, fit: true }} />
         </div>
       )}
       <div

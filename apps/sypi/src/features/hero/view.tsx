@@ -74,10 +74,13 @@ function Lines({
 export function HeroArt({
   opacity,
   cells = false,
+  fit = false,
 }: {
   readonly opacity: number;
   /** `auto` draws braille cells even on a graphics terminal, as the Zen landing does. */
   readonly cells?: boolean;
+  /** With `cells`, scales the whole artwork into the room instead of cropping it to the room. */
+  readonly fit?: boolean;
 }): ReactElement | null {
   const { config, theme, graphics } = useEnvironment();
   const { hero } = config;
@@ -126,7 +129,7 @@ export function HeroArt({
     if (pixels || mountain === undefined || user !== undefined || rows < hero.minRows)
       return undefined;
     // The landing of Zen keeps the artwork's own cells and crops what does not fit: the sky above, the edges either side.
-    if (cells) {
+    if (cells && !fit) {
       const cropped = mountain.cells.slice(Math.max(0, mountain.cells.length - rows));
       const wide = Math.max(...cropped.map((row) => row.length));
       const runs = cropRuns(
@@ -166,6 +169,7 @@ export function HeroArt({
     pixels,
     ascii,
     cells,
+    fit,
     mountain,
     user,
     columns,
