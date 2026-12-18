@@ -99,9 +99,9 @@ export function ZenFrame(props: FrameProps): ReactElement {
         )}
         {stop && (
           <ZenCap
-            fill="bg-danger/20"
+            fill="bg-danger-soft"
             ink="text-danger"
-            edge="text-danger/20"
+            edge="text-danger-soft"
             ascii={ascii}
             label={config.composer.stopLabel}
             onPress={props.onStop}

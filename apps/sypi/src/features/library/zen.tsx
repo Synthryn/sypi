@@ -271,9 +271,9 @@ export function ZenLibraryView({
           />
           <ZenCap
             testId="library-delete"
-            fill="bg-danger/20"
+            fill="bg-danger-soft"
             ink="text-danger"
-            edge="text-danger/20"
+            edge="text-danger-soft"
             ascii={ascii}
             label={ui.capDelete}
             onPress={pick(() => void library.requestDelete())}

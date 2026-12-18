@@ -47,7 +47,9 @@ export function FullCommandCard({
       >
         {body}
       </div>
-      <div className={`flex flex-row items-center shrink-0 border-t border-hair ${px(2)} ${py(0)}`}>
+      <div
+        className={`flex flex-row items-center shrink-0 border-t border-hair ${gap(1)} pl-col-2 pr-col-1 ${py(0)}`}
+      >
         {answers}
       </div>
     </DockCard>
