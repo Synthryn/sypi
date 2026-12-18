@@ -34,7 +34,7 @@ export function LibraryToolbar({
   const [syntax, setSyntax] = useState(false);
   const [more, setMore] = useState(false);
   const { theme } = useEnvironment();
-  // The minimal mock keeps Filter syntax at the row's end and drops More to a row of its own.
+  // Minimal monospace cells cannot fit the mock's single row: More and Filter syntax take a row of their own.
   const minimal = useUiMode() === "minimal";
   const order = state.order === "recent" ? ui.recent : ui.byTitle;
   const moreButton = (
@@ -48,6 +48,19 @@ export function LibraryToolbar({
       label={ui.moreLabel}
       onPress={() => {
         setMore((shown) => !shown);
+        refocus();
+      }}
+    />
+  );
+  const filterButton = (
+    <Button
+      testId="library-filter-syntax"
+      size="compact"
+      variant="quiet"
+      tabStop={false}
+      label={ui.filterSyntax}
+      onPress={() => {
+        setSyntax((shown) => !shown);
         refocus();
       }}
     />
@@ -85,29 +98,31 @@ export function LibraryToolbar({
           }}
         />
         {minimal && <Kbd keys={ui.keySort} literal flat />}
-        <Chip
-          icon="user"
-          text={state.scope === "profile" ? ui.scopeProfile : ui.scopeAll}
-          onPress={() => {
-            library.toggleScope();
-            refocus();
-          }}
-        />
-        <div className="flex-1" />
-        <Button
-          testId="library-filter-syntax"
-          size="compact"
-          variant="quiet"
-          tabStop={false}
-          label={ui.filterSyntax}
-          onPress={() => {
-            setSyntax((shown) => !shown);
-            refocus();
-          }}
-        />
-        {!minimal && moreButton}
+        <div className="flex shrink-0">
+          <Chip
+            icon="user"
+            text={state.scope === "profile" ? ui.scopeProfile : ui.scopeAll}
+            onPress={() => {
+              library.toggleScope();
+              refocus();
+            }}
+          />
+        </div>
+        {!minimal && (
+          <>
+            <div className="flex-1" />
+            {filterButton}
+            {moreButton}
+          </>
+        )}
       </div>
-      {minimal && <div className={`flex flex-row ${pad}`}>{moreButton}</div>}
+      {minimal && (
+        <div className={`flex flex-row items-center ${pad}`}>
+          {moreButton}
+          <div className="flex-1" />
+          {filterButton}
+        </div>
+      )}
       {syntax && (
         <span className={`${pad} pt-row-1 ${theme.typography.footnote}`}>
           {ui.filterSyntaxHelp}

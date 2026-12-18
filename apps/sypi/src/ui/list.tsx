@@ -46,6 +46,7 @@ export function ListRow({
   shortcut,
   selected = false,
   dense = false,
+  tight = false,
   card = false,
   tabStop = true,
   disabled = false,
@@ -65,6 +66,8 @@ export function ListRow({
   readonly selected?: boolean;
   /** One row tall where the window allows (a long list in a sidebar); touch windows keep the full target. */
   readonly dense?: boolean;
+  /** One cell of side padding and gap in place of two: the minimal list sits its content closer to the edge. */
+  readonly tight?: boolean;
   /** A card of its own (raised, card radius) rather than a row on a list's ground: a recent session on the home. */
   readonly card?: boolean;
   /** Whether Tab stops here; false for rows a list steers with the arrow keys. */
@@ -85,7 +88,7 @@ export function ListRow({
   let fillNow = "";
   const self = useRevealSelf(selected);
   const content = (
-    <div className={`flex flex-row items-center w-full min-w-0 ${gap(2)}`}>
+    <div className={`flex flex-row items-center w-full min-w-0 ${gap(tight ? 1 : 2)}`}>
       <IconSlot top={subtitle !== undefined}>
         {leading ?? (icon === undefined ? null : <Icon name={icon} />)}
       </IconSlot>
@@ -128,7 +131,7 @@ export function ListRow({
         );
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
         const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full items-center`;
-        if (!cells) return `${own} ${px(2)} ${card ? `rounded-card ${py(1)}` : ""}`;
+        if (!cells) return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""}`;
         const tokens = own.split(/\s+/u);
         fillNow = fillOf(tokens, state);
         return tokens.filter((token) => !ROW_FILL.test(token)).join(" ");
@@ -140,8 +143,8 @@ export function ListRow({
               <Capped
                 fill={fillNow}
                 radius=""
-                pad={px(2)}
-                capPad={LESS_ONE_CELL[px(2)] ?? px(2)}
+                pad={px(tight ? 1 : 2)}
+                capPad={LESS_ONE_CELL[px(tight ? 1 : 2)] ?? px(tight ? 1 : 2)}
                 frame="flex-1"
                 className="flex flex-row items-center"
               >
@@ -324,7 +327,7 @@ export function Segmented({
   const cells = useCellCorners();
   // A compact label sits flush, on cells the cap is its inset; a pixel fill takes a cell each side like the mock's.
   const inset = px(compact ? (cells ? 0 : 1) : 2);
-  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${inset} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
+  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${inset} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink ${compact ? "data-[selected]:bg-selected" : "data-[selected]:bg-accent data-[selected]:text-on-accent"} data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
   // A one-row segment takes round caps on cells; a three-row one keeps its square fill (a cap is one cell tall).
   const capped = useCappedRow(segmentClass, inset);
   const one = metrics.buttonRows === 1;
@@ -342,7 +345,7 @@ export function Segmented({
               const next = [...keys][0];
               if (next !== undefined) onChange(next);
             }}
-            className={`flex flex-row shrink-0 self-start ${one && cells ? "" : `${track} rounded-control ${compact ? gap(1) : ""}`}`}
+            className={`flex flex-row shrink-0 self-start ${one && cells ? "" : `${track} rounded-control ${compact ? `${gap(1)} ring-1 ring-inset ring-border` : ""}`}`}
           >
             {line.map((segment) => (
               <ToggleButton

@@ -28,7 +28,6 @@ import { windowOf } from "./order.ts";
 import { SessionPreviewPane } from "./preview-view.tsx";
 import { LibraryRow } from "./row-view.tsx";
 import { SavedList, previewRows } from "./saved-view.tsx";
-import { Summary } from "./summary.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { LibraryToolbar } from "./toolbar-view.tsx";
 import type { Library } from "./types.ts";
@@ -218,7 +217,7 @@ export function LibraryView({
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
       <div className={`flex flex-col shrink-0 ${frame} ${headPad}`}>
-        <div className="flex flex-row items-center gap-2 pl-col-2">
+        <div className="flex flex-row items-center gap-2 pl-col-2 pr-col-1">
           <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
             {ui.title}
           </span>
@@ -251,6 +250,8 @@ export function LibraryView({
               fieldRef={field}
               fieldKey={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
               icon={renaming ? "prompt" : "search"}
+              outline="border-focus"
+              fill="bg-canvas"
               placeholder={
                 renaming || saved?.kind === "admissions"
                   ? ""
@@ -286,12 +287,9 @@ export function LibraryView({
           <LibraryToolbar {...{ library, state, ui, refocus, pad: inner, list, previewShown }} />
         )}
         {saved === undefined && (
-          <Summary
-            template={ui.summary}
-            values={summary}
-            className={`${inner} pt-row-1 ${theme.typography.footnote}`}
-            onScope={() => (library.toggleScope(), refocus())}
-          />
+          <span className={`truncate ${inner} pt-row-1 ${theme.typography.footnote}`}>
+            {fill(ui.summary, summary)}
+          </span>
         )}
         {saved === undefined ? (
           <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${inner}`}>

@@ -44,7 +44,7 @@ export function TopBar({
   const refocus = useContext(Refocus);
   return (
     <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame} ${headPad}`}>
-      <div className={`flex flex-row items-center ${gapOf(1)} pl-col-2`}>
+      <div className={`flex flex-row items-center ${gapOf(1)} pl-col-2 pr-col-1`}>
         {narrow && browsingSections && (
           <Button
             testId="settings-back"

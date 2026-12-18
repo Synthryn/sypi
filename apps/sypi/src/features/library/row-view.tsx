@@ -98,6 +98,7 @@ export const LibraryRow = memo(function LibraryRow({
           </span>
         }
         dense
+        tight={hairline}
         title={`${indent}${depth > 0 ? branchGlyph : ""}${session.title ?? ui.untitled}`}
         {...(meta !== "" && roomy ? { subtitle: meta } : {})}
         marks={
