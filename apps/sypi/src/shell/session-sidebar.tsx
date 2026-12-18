@@ -222,7 +222,7 @@ export function SessionSidebar({
         </Pressable>
       </div>
 
-      <ListHeading flush>Sessions</ListHeading>
+      <ListHeading>Sessions</ListHeading>
 
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
         {/* The mockup centres a label in a highlight two rows tall; the grid has no half rows, so each
