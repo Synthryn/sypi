@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { useUiMode } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { px } from "../../ui/space.ts";
@@ -19,6 +20,7 @@ export function EffortRow({
 }): ReactElement {
   const { theme } = useEnvironment();
   const cells = useCellCorners();
+  const full = useUiMode() === "full";
   const box = (
     <div className="flex flex-row flex-1 items-center justify-between min-w-0">
       <span className="truncate min-w-0">{value}</span>
@@ -26,7 +28,10 @@ export function EffortRow({
     </div>
   );
   return (
-    <div className="flex flex-row items-center justify-between px-2" data-testid="models-effort">
+    <div
+      className={`flex flex-row items-center justify-between ${full ? "px-0" : "px-2"}`}
+      data-testid="models-effort"
+    >
       <div className="flex flex-col">
         <span className="text-ink">{title}</span>
         <span className={`text-subtle ${theme.typography.footnote}`}>{hint}</span>

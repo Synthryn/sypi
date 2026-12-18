@@ -66,6 +66,7 @@ export function PaletteSheet({
   bodyRows: bodyRowsCap,
   detailsWidth = 0,
   icons = true,
+  spaced = false,
   closeOnAction = true,
   spotlight,
   initialQuery = "",
@@ -108,6 +109,8 @@ export function PaletteSheet({
   readonly detailsWidth?: number;
   /** False: rows show no icon column, whatever their entries carry. */
   readonly icons?: boolean;
+  /** Full mock's model list: a spare row under each entry with details, and the highlight reaching one cell past the field. */
+  readonly spaced?: boolean;
   readonly closeOnAction?: boolean;
   /** Set: the quiet palette look: near the top (`top` percent of the window), plain rows, an outlined field and the scope words as one hint line. */
   readonly spotlight?: { readonly top: number };
@@ -212,7 +215,7 @@ export function PaletteSheet({
       // The pointer chose a row: Enter runs that one, not the first result type-ahead would run.
       onHoverStart={() => typeAhead.release()}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
-      className={`flex flex-row ${aside || (airy && item.description === undefined) ? "items-center" : "items-start"} gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
+      className={`flex flex-row ${aside || (airy && item.description === undefined) ? "items-center" : "items-start"} gap-2 ${spaced ? `pl-3 pr-2 ${item.description === undefined ? "" : "pb-row-1"}` : "px-2"} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >
       {spotlight === undefined && icons ? (
         <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
@@ -287,7 +290,7 @@ export function PaletteSheet({
             aria-label={title}
             data-testid="palette-list"
             shouldFocusOnHover
-            className={`flex flex-col overflow-y-auto ${zen || tight ? "mt-[-1rem]" : ""}`}
+            className={`flex flex-col overflow-y-auto ${zen || tight ? "mt-[-1rem]" : ""} ${spaced ? "-ml-1" : ""}`}
             style={
               fullscreen && !zen
                 ? { maxHeight: `${listRows}rem` }
@@ -313,7 +316,7 @@ export function PaletteSheet({
               ) : (
                 <ListBoxSection key={group.title} id={group.title}>
                   <Header
-                    className={`${zen ? "" : "px-2"} ${spotlight === undefined && !zen ? "pt-row-1" : ""} ${theme.typography.footnote}`}
+                    className={`${zen ? "" : spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined && !zen ? "pt-row-1" : ""} ${theme.typography.footnote}`}
                   >
                     {group.title}
                   </Header>

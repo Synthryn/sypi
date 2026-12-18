@@ -158,7 +158,7 @@ export function PickerView({
         )}
         {/* The explanation of a provider with one unlisted model outlives the dismissal of the catalog hint. */}
         <div
-          className={`flex flex-col ${zen ? "pt-row-1 max-w-[76ch]" : "gap-1 px-2 pt-1"}`}
+          className={`flex flex-col ${zen ? "pt-row-1 max-w-[76ch]" : mode === "full" ? "gap-1 pt-1" : "gap-1 px-2 pt-1"}`}
           data-testid="models-catalog-hint"
         >
           {onlyDefault.length > 0 && (
@@ -329,6 +329,7 @@ export function PickerView({
       bodyRows={text.pickerRows}
       detailsWidth={text.detailsWidth}
       icons={false}
+      spaced={mode === "full"}
       sources={sources}
       hints={switching}
       {...(footer === undefined ? {} : { footer })}
