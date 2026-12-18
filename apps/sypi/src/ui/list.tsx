@@ -47,6 +47,7 @@ export function ListRow({
   selected = false,
   dense = false,
   tight = false,
+  centred = false,
   card = false,
   tabStop = true,
   disabled = false,
@@ -68,6 +69,8 @@ export function ListRow({
   readonly dense?: boolean;
   /** One cell of side padding and gap in place of two: the minimal list sits its content closer to the edge. */
   readonly tight?: boolean;
+  /** The leading mark sits mid-height on a two-line row, not on its first line (a checkbox). */
+  readonly centred?: boolean;
   /** A card of its own (raised, card radius) rather than a row on a list's ground: a recent session on the home. */
   readonly card?: boolean;
   /** Whether Tab stops here; false for rows a list steers with the arrow keys. */
@@ -89,7 +92,7 @@ export function ListRow({
   const self = useRevealSelf(selected);
   const content = (
     <div className={`flex flex-row items-center w-full min-w-0 ${gap(tight ? 1 : 2)}`}>
-      <IconSlot top={subtitle !== undefined}>
+      <IconSlot top={subtitle !== undefined && !centred}>
         {leading ?? (icon === undefined ? null : <Icon name={icon} />)}
       </IconSlot>
       <div className="flex flex-col flex-1 min-w-0">

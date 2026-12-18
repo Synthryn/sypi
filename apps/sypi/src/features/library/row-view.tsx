@@ -1,14 +1,42 @@
 import { memo, type ReactElement } from "react";
+import { Canvas, type CanvasShape } from "sytui";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
+import { useGraphics } from "../../shell/graphics.tsx";
 import { Badge, Icon, ListRow } from "../../ui/index.ts";
 import { formatRelativeAge } from "../../shell/session-sidebar.tsx";
 import { linkLine } from "../fork/model.ts";
 import type { Library } from "./types.ts";
 
 const ASCII_ONLY = /^[\x20-\x7e]*$/u;
+
+/** A rounded square 14 canvas pixels wide in the 16-pixel (two columns, one row) canvas, as the mock's row box. */
+const BOX = "M4 1 L12 1 Q15 1 15 4 L15 12 Q15 15 12 15 L4 15 Q1 15 1 12 L1 4 Q1 1 4 1 Z";
+const TICK = "M4.5 8.2 L7 10.7 L11.5 5.5";
+
+/**
+ * Pixels where the terminal draws them (a full-size box, three dots, both mid-row like the mock's); the
+ * pack's glyph on cells and in strict ASCII.
+ */
+function Pixels({
+  alt,
+  shapes,
+  glyph,
+}: {
+  readonly alt: string;
+  readonly shapes: readonly CanvasShape[];
+  readonly glyph: string;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const graphics = useGraphics() && !config.appearance.ascii;
+  return graphics ? (
+    <Canvas alt={alt} width={2} height={1} shapes={shapes} cellFallback={<span>{glyph}</span>} />
+  ) : (
+    <span>{glyph}</span>
+  );
+}
 
 /** Memoized: a step of the selection redraws the two rows it touches, not the whole window. */
 export const LibraryRow = memo(function LibraryRow({
@@ -44,7 +72,7 @@ export const LibraryRow = memo(function LibraryRow({
   /** The session is the one open now. */
   readonly current: boolean;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const messages = session.messages;
   const ui = config.library;
   const ascii = config.appearance.ascii;
@@ -82,21 +110,39 @@ export const LibraryRow = memo(function LibraryRow({
     .filter((part) => part !== "")
     .join(ui.metaSeparator);
   return (
-    <div className={position === 0 ? "" : hairline ? "border-t border-hair" : "pt-row-1"}>
+    <div className={position === 0 ? "" : "border-t border-hair"}>
       <ListRow
         testId={`library-row-${position}`}
         selected={selected}
         leading={
-          <span>
-            {marked === true
-              ? ascii
-                ? ui.markedAscii
-                : ui.marked
-              : ascii
-                ? ui.unmarkedAscii
-                : ui.unmarked}
-          </span>
+          <Pixels
+            alt={marked === true ? ui.marked : ui.unmarked}
+            glyph={
+              marked === true
+                ? ascii
+                  ? ui.markedAscii
+                  : ui.marked
+                : ascii
+                  ? ui.unmarkedAscii
+                  : ui.unmarked
+            }
+            shapes={
+              marked === true
+                ? [
+                    { path: BOX, fill: theme.colors.accent },
+                    {
+                      path: TICK,
+                      stroke: theme.colors.onAccent,
+                      strokeWidth: 1.6,
+                      cap: "round",
+                      join: "round",
+                    },
+                  ]
+                : [{ path: BOX, stroke: theme.colors.subtle, strokeWidth: 1.3 }]
+            }
+          />
         }
+        centred
         dense
         tight={hairline}
         title={`${indent}${depth > 0 ? branchGlyph : ""}${session.title ?? ui.untitled}`}
@@ -107,7 +153,18 @@ export const LibraryRow = memo(function LibraryRow({
             {badges}
           </>
         }
-        accessory={<Icon name="more" />}
+        accessory={
+          <Pixels
+            alt="more"
+            glyph={theme.icons.more}
+            shapes={[3.5, 8, 12.5].map((x) => ({
+              path: `M${x - 0.1} 8 L${x + 0.1} 8`,
+              stroke: theme.colors.subtle,
+              strokeWidth: 2,
+              cap: "round",
+            }))}
+          />
+        }
         onPress={() => {
           library.select(session.id);
           refocus();
