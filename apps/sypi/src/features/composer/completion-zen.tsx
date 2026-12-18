@@ -2,7 +2,10 @@ import type { ReactElement } from "react";
 import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Candidate } from "./providers.ts";
-import { HalfRow } from "../../ui/zen-box.tsx";
+import { ZenBox } from "../../ui/zen-box.tsx";
+
+/** Rows Zen's list shows at once: one more than the other layouts, as the mockup's. */
+export const ZEN_COMPLETION_ROWS = 7;
 
 /** Zen's completion list: plain rows straight above the composer, the chosen one in the accent, the name then its dim detail. */
 export function ZenCompletionList({
@@ -21,43 +24,39 @@ export function ZenCompletionList({
   const { theme, config } = useEnvironment();
   const ascii = config.appearance.ascii;
   return (
-    <div className="flex flex-col bg-overlay">
-      {!ascii && <HalfRow glyph="▄" tone="text-overlay" />}
-      <div className="flex flex-col px-1">
-        {matches.slice(first, first + rows).map((item, offset) => {
-          const chosen = first + offset === selected;
-          return (
-            <Pressable
-              key={item.key}
-              aria-label={item.label}
-              data-testid={`completion-item-${item.key}`}
-              variant="quiet"
-              size="sm"
-              excludeFromTabOrder
-              onPress={() => onPick(first + offset)}
-              className={({ defaultClassName }) =>
-                `${defaultClassName} flex flex-row items-center w-full text-ink ${
-                  chosen ? "bg-selected" : ""
-                }`
-              }
+    <ZenBox ascii={ascii} fill="overlay" className="flex flex-col">
+      {matches.slice(first, first + rows).map((item, offset) => {
+        const chosen = first + offset === selected;
+        return (
+          <Pressable
+            key={item.key}
+            aria-label={item.label}
+            data-testid={`completion-item-${item.key}`}
+            variant="quiet"
+            size="sm"
+            excludeFromTabOrder
+            onPress={() => onPick(first + offset)}
+            className={({ defaultClassName }) =>
+              `${defaultClassName} flex flex-row items-center w-full px-0 text-ink ${
+                chosen ? "bg-selected" : ""
+              }`
+            }
+          >
+            <span
+              className={`whitespace-pre ${chosen ? `text-accent ${theme.typography.strong}` : ""}`}
             >
-              <span
-                className={`whitespace-pre ${chosen ? `text-accent ${theme.typography.strong}` : ""}`}
-              >
-                {chosen ? " \u25b8 " : "   "}
-              </span>
-              <span className="shrink-0 whitespace-pre">
-                {[item.label, ...item.aliases].join(" ")}
-              </span>
-              <span className="flex-1 min-w-0 text-right whitespace-pre text-subtle overflow-hidden text-ellipsis">
-                {`${item.detail} `}
-              </span>
-            </Pressable>
-          );
-        })}
-      </div>
-      {!ascii && <HalfRow glyph="▀" tone="text-overlay" />}
-    </div>
+              {chosen ? "\u25b8 " : "  "}
+            </span>
+            <span className="shrink-0 whitespace-pre">
+              {[item.label, ...item.aliases].join(" ")}
+            </span>
+            <span className="flex-1 min-w-0 text-right whitespace-pre text-subtle overflow-hidden text-ellipsis">
+              {item.detail}
+            </span>
+          </Pressable>
+        );
+      })}
+    </ZenBox>
   );
 }
 

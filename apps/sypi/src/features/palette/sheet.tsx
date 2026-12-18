@@ -215,7 +215,7 @@ export function PaletteSheet({
       // The pointer chose a row: Enter runs that one, not the first result type-ahead would run.
       onHoverStart={() => typeAhead.release()}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
-      className={`flex flex-row ${aside || (airy && item.description === undefined) ? "items-center" : "items-start"} gap-2 ${spaced ? `pl-3 pr-2 ${item.description === undefined ? "" : "pb-row-1"}` : "px-2"} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
+      className={`flex flex-row ${aside || (airy && (spaced || !tight) && item.description === undefined) ? "items-center" : "items-start"} gap-2 ${spaced ? `pl-3 pr-2 ${item.description === undefined ? "" : "pb-row-1"}` : "px-2"} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >
       {spotlight === undefined && icons ? (
         <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">

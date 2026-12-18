@@ -5,7 +5,7 @@ import type { ActionCatalog } from "../../actions/catalog.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { CliCompletionList } from "./completion-cli.tsx";
-import { ZenCompletionEmpty, ZenCompletionList } from "./completion-zen.tsx";
+import { ZEN_COMPLETION_ROWS, ZenCompletionEmpty, ZenCompletionList } from "./completion-zen.tsx";
 import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
 
 /** The rows of the popover for `trigger`: commands at once, files and skills once loaded. */
@@ -40,8 +40,9 @@ export const popoverEmpty = (
 /** Candidates the popover shows at once: the setting (each row is one row tall, on a phone too). */
 export function useCompletionRows(): number {
   const { config } = useEnvironment();
-  const minimal = useUiMode() === "minimal";
-  return minimal ? config.composer.minimalCompletionRows : config.composer.completionRows;
+  const mode = useUiMode();
+  if (mode === "minimal") return config.composer.minimalCompletionRows;
+  return mode === "zen" ? ZEN_COMPLETION_ROWS : config.composer.completionRows;
 }
 
 /** The popover of `/`, `@` and `$` completions: `rows` of them from `first`, the `selected` one highlighted. */
