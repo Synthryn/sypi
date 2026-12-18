@@ -251,7 +251,7 @@ export function ZenSettingsView({
                     <span className="font-bold text-subtle">{line.head}</span>
                   )}
                   <div
-                    className={`flex flex-row gap-x-1 ${chosen ? "bg-selected" : ""}`}
+                    className={`flex flex-row gap-x-1 -mx-col-1 px-col-1 ${chosen ? "bg-selected" : ""}`}
                     onClick={() => {
                       setAt(lines.indexOf(line));
                       line.run();

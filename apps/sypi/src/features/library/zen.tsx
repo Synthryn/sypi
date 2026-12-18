@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
+import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -30,7 +31,9 @@ export function ZenLibraryView({
   library,
   onPack,
   onNew,
+  client,
 }: {
+  readonly client: ClientStore;
   readonly library: Library;
   readonly onPack: () => Promise<void>;
   readonly onNew: () => void;
@@ -39,6 +42,7 @@ export function ZenLibraryView({
   const ui = config.library;
   const { rows: screenRows } = useRenderContext().viewport;
   const state = useStore(library.state, (s) => s);
+  const activeId = useStore(client, (s) => s.activeSessionId);
   const list = library.visible(state);
   const renaming = state.renaming !== undefined;
   const saved = state.saved;
@@ -231,6 +235,7 @@ export function ZenLibraryView({
             {list.slice(first, end).map((session, offset) => {
               const chosen = session.id === state.selected;
               const marked = state.marked.has(session.id);
+              const current = session.id === activeId;
               const marks = [
                 session.pinned ? ui.pinned : "",
                 session.archived ? ui.archived : "",
@@ -241,13 +246,13 @@ export function ZenLibraryView({
                 <div
                   key={session.id}
                   data-testid={`library-row-${first + offset}`}
-                  className={`flex flex-row whitespace-pre ${chosen ? "bg-selected" : ""}`}
+                  className={`flex flex-row whitespace-pre -mx-col-1 px-col-1 ${chosen ? "bg-selected" : ""} ${current ? "text-accent" : ""}`}
                   onClick={pick(() => library.select(session.id))}
                 >
                   <span className="text-accent">{chosen ? "\u25b8" : " "}</span>
                   <span className="text-subtle">{` ${marked ? checks.checkOn : checks.checkOff} `}</span>
                   <span className="flex-1 min-w-0 truncate">{session.title ?? ui.untitled}</span>
-                  <span className="shrink-0 text-subtle">{marks.join(sep)}</span>
+                  <span className="shrink-0 text-subtle">{`${current ? `${theme.icons.provider} ` : ""}${marks.join(sep)}`}</span>
                 </div>
               );
             })}
