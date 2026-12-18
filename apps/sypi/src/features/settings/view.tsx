@@ -39,7 +39,9 @@ type Item =
       readonly first: boolean;
       readonly last: boolean;
     };
+/** Rows per slice on cells; graphics cannot round a card split across slices, so it keeps a group whole up to this many. */
 const SLICE = 3;
+const SLICE_GRAPHICS = 12;
 /** A bordered one-line field: a border row, the line, a border row. */
 
 /** The full-screen Settings page: top toolbar, categorized sidebar, search, previews, explicit Save. */
@@ -95,6 +97,8 @@ export function SettingsView({
   const searching = state.query.trim() !== "" && state.panel === undefined;
   // A section page reads best at a measure; the editor panels use the whole width.
   const capped = !narrow && Active === undefined;
+  // The hints sit under the page, not the whole window: the section list (26 columns and its divider) and the gutter are not theirs.
+  const hintColumns = columns - 30 - 4;
   const showSectionList = narrow && browsingSections && !searching && shownPanel === undefined;
 
   useEffect(() => {
@@ -131,15 +135,16 @@ export function SettingsView({
   const pad = px(useMetrics().page);
   // A page beside the section list starts two cells past its divider.
   const gutter = "pl-col-2 pr-2";
+  const slice = cells ? SLICE : SLICE_GRAPHICS;
   const items: Item[] = [
     ...(state.query === "" ? [{ section: true } as const] : []),
     ...groups.flatMap((group) =>
       Array.from(
-        { length: Math.ceil(group.length / SLICE) },
+        { length: Math.ceil(group.length / slice) },
         (_, at): Item => ({
-          rows: group.slice(at * SLICE, (at + 1) * SLICE),
+          rows: group.slice(at * slice, (at + 1) * slice),
           first: at === 0,
-          last: (at + 1) * SLICE >= group.length,
+          last: (at + 1) * slice >= group.length,
         }),
       ),
     ),
@@ -280,41 +285,49 @@ export function SettingsView({
                 <Divider vertical />
               </>
             )}
-            <div
-              className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)} ${narrow ? "" : "pt-row-1"}`}
-              style={
-                capped
-                  ? { maxWidth: `${ui.contentColumns - (config.ui.mode === "minimal" ? 4 : 0)}ch` }
-                  : undefined
-              }
-            >
-              <div className={`flex flex-row ${narrow || Active !== undefined ? pad : gutter}`}>
-                {searchField}
+            <div className="flex flex-col flex-1 min-w-0 min-h-0">
+              <div
+                className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)} ${narrow ? "" : "pt-row-1"}`}
+                style={
+                  capped
+                    ? {
+                        maxWidth: `${ui.contentColumns - (config.ui.mode === "minimal" ? 4 : 0)}ch`,
+                      }
+                    : undefined
+                }
+              >
+                <div className={`flex flex-row ${narrow || Active !== undefined ? pad : gutter}`}>
+                  {searchField}
+                </div>
+                {searching && (
+                  <span className={`${narrow ? pad : gutter} ${theme.typography.footnote}`}>
+                    {`${list.length} / ${page.definitions.length}`}
+                  </span>
+                )}
+                {narrow && !searching && shownPanel === undefined && !showSectionList && (
+                  <TabStepper page={page} onBrowseSections={() => setBrowsingSections(true)} />
+                )}
+                {content}
               </div>
-              {searching && (
-                <span className={`${narrow ? pad : gutter} ${theme.typography.footnote}`}>
-                  {`${list.length} / ${page.definitions.length}`}
-                </span>
+              {!narrow &&
+                shownPanel === undefined &&
+                selected !== undefined &&
+                (state.touched || state.query !== "") && (
+                  <div className={`flex flex-row ${Active === undefined ? gutter : pad}`}>
+                    <SettingDetail page={page} definition={selected} />
+                  </div>
+                )}
+              {!narrow && ui.hints !== "" && (
+                <div className={`flex flex-row ${Active === undefined ? gutter : pad}`}>
+                  <HintLine
+                    hints={ui.hints}
+                    align="text-left"
+                    {...(capped ? { width: hintColumns } : {})}
+                  />
+                </div>
               )}
-              {narrow && !searching && shownPanel === undefined && !showSectionList && (
-                <TabStepper page={page} onBrowseSections={() => setBrowsingSections(true)} />
-              )}
-              {content}
             </div>
           </div>
-          {!narrow &&
-            shownPanel === undefined &&
-            selected !== undefined &&
-            (state.touched || state.query !== "") && (
-              <div className={`flex flex-row ${pad}`}>
-                <SettingDetail page={page} definition={selected} />
-              </div>
-            )}
-          {!narrow && ui.hints !== "" && (
-            <div className={`flex flex-row ${pad}`}>
-              <HintLine hints={ui.hints} align="text-left" />
-            </div>
-          )}
           {state.confirmDiscard && (
             <div className={`flex flex-col ${pad}`}>
               <DiscardNotice page={page} />

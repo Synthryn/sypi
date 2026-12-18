@@ -1,7 +1,10 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { Disclosure } from "../../../ui/index.ts";
-import { Rounded } from "../../../ui/rounded.tsx";
+import { Rounded, useCellCorners } from "../../../ui/rounded.tsx";
+
+/** With graphics the card's border takes a cell each side and a row on top: the title strip reaches back over them to sit flush. */
+const STRIP_ACROSS_BORDER = "-mx-[1ch] -mt-[1rem] px-[2ch] rounded-t-card";
 
 /** The box Full and Minimal draw a preview in: a bordered card under its title, or a closed disclosure when narrow. */
 export function CardFrame({
@@ -16,6 +19,7 @@ export function CardFrame({
   readonly children: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const cells = useCellCorners();
   return narrow ? (
     <Disclosure testId={`settings-preview-${part}`} title={title} defaultOpen={false}>
       {children}
@@ -30,7 +34,11 @@ export function CardFrame({
       outline="border-hair"
     >
       {part === "theme" ? null : (
-        <div className={`bg-surface px-1 text-subtle ${theme.typography.footnote}`}>{title}</div>
+        <div
+          className={`bg-surface text-subtle ${theme.typography.footnote} ${cells ? "px-1" : STRIP_ACROSS_BORDER}`}
+        >
+          {title}
+        </div>
       )}
       {children}
     </Rounded>

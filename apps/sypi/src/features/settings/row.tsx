@@ -254,7 +254,7 @@ export const SettingRow = memo(function SettingRow({
       }}
     >
       <div className="flex flex-row items-center gap-x-2">
-        <div className="flex flex-col flex-1 min-w-0">
+        <div className="flex flex-col flex-1 min-w-0 self-start">
           <div className="flex flex-row items-center gap-x-2">
             {marked && <span className="text-accent">{theme.icons.prompt}</span>}
             <span className="flex-1 min-w-0 break-words text-ink">{definition.ui.label}</span>
