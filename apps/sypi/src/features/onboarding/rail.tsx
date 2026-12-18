@@ -139,11 +139,11 @@ export function ZenHeader({
       <div className="flex flex-row">
         <span
           className={`${theme.typography.strong} text-accent truncate`}
-        >{` \u25c6 ${label}`}</span>
+        >{`\u25c6 ${label}`}</span>
         <div className="flex-1" />
         <span className="text-subtle">{`${step + 1} of ${total}`}</span>
       </div>
-      <span className="text-accent">{` ${dots}`}</span>
+      <span className="text-accent">{dots}</span>
     </div>
   );
 }
@@ -165,16 +165,13 @@ export function ZenFooter({
     return true;
   });
   return (
-    <div
-      data-testid="onboarding-footer"
-      className="flex flex-row shrink-0 whitespace-pre border-t border-hair"
-    >
+    <div data-testid="onboarding-footer" className="flex flex-row shrink-0 whitespace-pre">
       <span> </span>
       {shown.map(([key, meaning], at) => (
         <div key={key} className="flex flex-row whitespace-pre">
-          {at > 0 && <span className="text-subtle-low">{sep}</span>}
+          {at > 0 && <span className="text-subtle">{sep}</span>}
           <span className="text-accent">{key}</span>
-          <span className="text-subtle">{` ${meaning}`}</span>
+          <span className="text-muted">{` ${meaning}`}</span>
         </div>
       ))}
     </div>
