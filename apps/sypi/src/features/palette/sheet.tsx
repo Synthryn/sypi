@@ -319,7 +319,7 @@ export function PaletteSheet({
               ) : (
                 <ListBoxSection key={group.title} id={group.title}>
                   <Header
-                    className={`${zen ? "" : spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined && !zen ? "pt-row-1" : ""} ${theme.typography.footnote}`}
+                    className={`${zen ? "" : spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined && !zen ? "pt-row-1" : ""} ${(spaced || (airy && lift !== "")) && !zen ? "pb-row-1" : ""} ${theme.typography.footnote}`}
                   >
                     {group.title}
                   </Header>

@@ -99,7 +99,7 @@ function FullCheatsheetView({
         <div
           ref={body}
           onScroll={() => scrolled(body.current)}
-          className="flex flex-col gap-1 overflow-y-auto min-h-0 flex-1"
+          className="flex flex-col gap-1 overflow-y-auto min-h-0 flex-1 pt-row-1"
         >
           {list.length === 0 && <span className="text-subtle">{sheet.emptyLabel}</span>}
           {list.map((section) => (

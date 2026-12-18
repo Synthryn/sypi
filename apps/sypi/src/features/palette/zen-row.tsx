@@ -14,7 +14,7 @@ export const zenRow = ({ key, testId, item }: Result, icons: Theme["icons"]): Re
     data-testid={testId}
     onHoverStart={() => typeAhead.release()}
     {...(item.isDisabled === true ? { isDisabled: true } : {})}
-    className="flex flex-row whitespace-pre text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle"
+    className="flex flex-row -mx-col-1 px-col-1 whitespace-pre text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle"
   >
     {({ isFocusVisible }) => (
       <>
