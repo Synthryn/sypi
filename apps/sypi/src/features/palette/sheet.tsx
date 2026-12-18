@@ -13,6 +13,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { clip } from "../../text/graphemes.ts";
 import { fill } from "../../text/template.ts";
 import { EmptyState } from "../../ui/card.tsx";
+import { useHighlightLift } from "../../ui/half-row.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -204,6 +205,8 @@ export function PaletteSheet({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs the render that follows Enter, with its results
   }, [submits]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
+  // Airy rows are two rows tall around one line of text on the top row: the highlight rises half a row to centre it.
+  const lift = useHighlightLift();
   const tall = airy ? "min-h-[2rem]" : metrics.touch ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
@@ -215,7 +218,7 @@ export function PaletteSheet({
       // The pointer chose a row: Enter runs that one, not the first result type-ahead would run.
       onHoverStart={() => typeAhead.release()}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
-      className={`flex flex-row ${aside || (airy && (spaced || !tight) && item.description === undefined) ? "items-center" : "items-start"} gap-2 ${spaced ? `pl-3 pr-2 ${item.description === undefined ? "" : "pb-row-1"}` : "px-2"} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
+      className={`flex flex-row ${aside || (airy && (spaced || !tight) && item.description === undefined) ? "items-center" : "items-start"} gap-2 ${spaced ? `pl-3 pr-2 ${item.description === undefined ? "" : "pb-row-1"}` : "px-2"} ${tall} rounded-row ${airy && (item.description === undefined || aside) ? lift : ""} text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >
       {spotlight === undefined && icons ? (
         <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">

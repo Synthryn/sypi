@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
+import { useHighlightLift } from "./half-row.tsx";
 import { Icon, IconSlot } from "./icon.tsx";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { Capped, LESS_ONE_CELL, useCellCorners } from "./rounded.tsx";
@@ -69,6 +70,8 @@ export interface ListItemProps {
   readonly tone?: Tone;
   readonly disabled?: boolean;
   readonly inset?: boolean;
+  /** The row is two rows tall (`className` sets its height) and holds one line: its highlight rises half a row, centring the text. */
+  readonly tall?: boolean;
   readonly role?: "listitem" | "menuitem" | "option";
   readonly onPress?: () => void;
   readonly onClick?: () => void;
@@ -91,6 +94,7 @@ export function ListItem({
   tone,
   disabled = false,
   inset = false,
+  tall = false,
   role = "listitem",
   onPress,
   onClick,
@@ -101,6 +105,7 @@ export function ListItem({
   const { theme } = useEnvironment();
   const self = useRevealSelf(selected);
   const cells = useCellCorners();
+  const lift = useHighlightLift();
   const activate = onPress ?? onClick;
   const interactive = activate !== undefined && !disabled;
 
@@ -110,7 +115,9 @@ export function ListItem({
   const subType = theme.typography.footnote.replace(/\btext-subtle\b/gu, "").trim();
 
   const body = (
-    <div className={`flex flex-row items-center w-full min-w-0 ${gap(1)}`}>
+    <div
+      className={`flex flex-row ${tall ? "items-start" : "items-center"} w-full min-w-0 ${gap(1)}`}
+    >
       {children ?? (
         <>
           {icon === undefined ? null : (
@@ -138,7 +145,7 @@ export function ListItem({
   const pad = inset ? px(1) : px(2);
   const bg = selected ? "bg-selected text-ink" : interactive ? `hover:bg-mist ${PRESSED}` : "";
   const shape = inset ? "rounded-control" : "";
-  const rowClasses = `flex flex-row items-center w-full min-w-0 ${shape} ${bg} ${disabled ? "text-subtle" : ""} ${className}`;
+  const rowClasses = `flex flex-row ${tall ? `items-start ${lift}` : "items-center"} w-full min-w-0 ${shape} ${bg} ${disabled ? "text-subtle" : ""} ${className}`;
   const labelText = typeof title === "string" ? title : undefined;
   const resolvedTestId =
     testId ?? (labelText === undefined ? undefined : `list-item-${testIdKey(labelText)}`);
@@ -156,7 +163,9 @@ export function ListItem({
         {body}
       </Capped>
     ) : (
-      <div className={`flex flex-row items-center self-stretch w-full min-w-0 ${pad} ${py(0)}`}>
+      <div
+        className={`flex flex-row ${tall ? "items-start" : "items-center"} self-stretch w-full min-w-0 ${pad} ${py(0)}`}
+      >
         {body}
       </div>
     );
