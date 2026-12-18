@@ -15,6 +15,7 @@ import { PRESET_ROW } from "./preset-rows.ts";
 import { KeyHints, parseHints } from "../key-hints.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { windowSource } from "./window.ts";
+import { zenTags } from "./zen-tags.ts";
 import { TIER_CONTROLS } from "../../config/domains/model-tuning.ts";
 import { ROLE_LABEL } from "../../config/domains/model-roles.ts";
 
@@ -100,19 +101,23 @@ export function PickerView({
                 ]
               : []),
             ...windows,
-            ...pickerSources({
-              listing,
-              signedOut,
-              recent,
-              config: text,
-              marks,
-              roles,
-              unbound,
-              icons: theme.icons,
-              presets,
-              ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
-              ...(modelTier === undefined ? {} : { modelTier }),
-            }),
+            ...zenTags(
+              zen,
+              text,
+              pickerSources({
+                listing,
+                signedOut,
+                recent,
+                config: text,
+                marks,
+                roles,
+                unbound,
+                icons: theme.icons,
+                presets,
+                ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
+                ...(modelTier === undefined ? {} : { modelTier }),
+              }),
+            ),
           ].filter(
             (source) =>
               state.role === undefined ||
