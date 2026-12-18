@@ -204,8 +204,8 @@ export function PickerView({
   const bodyRows = paletteBodyRows(rows);
   const across = zen ? 76 : Math.max(10, Math.min(text.pickerWidth, columns - 2) - 9);
   const lines = (words: string): number => Math.ceil(words.length / across);
-  // The note lines, plus the blank row before them; the box's own padding and the catalog keys line are not in zen.
-  const pad = zen || full ? 0 : 1;
+  // The note lines, plus the blank row before them; the gap before each note; zen has none.
+  const pad = zen ? 0 : 1;
   const footerRows =
     footer === undefined
       ? 0

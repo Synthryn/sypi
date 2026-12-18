@@ -584,9 +584,15 @@ function refactorTurns(): readonly Turn[] {
       ],
     },
     {
-      prompt:
-        "The refresh-token check in auth middleware is wrong: expired tokens still pass. Can you fix it and add a test?",
+      prompt: "fix the 401 retry loop in the auth middleware",
       steps: [
+        edit(
+          "src/net/retry.ts",
+          RETRY_AFTER,
+          `${RETRY_AFTER}export const backoff30 = 30\n`,
+          undefined,
+          0,
+        ),
         {
           text: "Reading the middleware first. The expiry comparison uses seconds on one side and milliseconds on the other.",
           call: { name: "read", args: { path: "src/auth/middleware.ts" } },
