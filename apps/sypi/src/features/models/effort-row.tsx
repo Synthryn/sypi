@@ -3,8 +3,8 @@ import { useUiMode } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { px } from "../../ui/space.ts";
-import { Capped, Rounded, useCellCorners } from "../../ui/rounded.tsx";
-import { FIELD_ROWS, Hairline } from "../settings/hairline.tsx";
+import { Capped, useCellCorners } from "../../ui/rounded.tsx";
+import { ValueBox } from "../settings/hairline.tsx";
 
 /** The picker's reasoning-effort row: the title and hint, and the value as a box that moves to the next effort when pressed. */
 export function EffortRow({
@@ -50,21 +50,15 @@ export function EffortRow({
           {box}
         </Capped>
       ) : (
-        <Hairline frame="w-[18ch] shrink-0">
-          <Rounded
-            fill="bg-overlay text-ink"
-            radius="rounded-control"
-            style={{ height: `${FIELD_ROWS.value}rem` }}
-            pad={px(1)}
-            cellPad={px(1)}
-            frame="w-full"
-            className={`flex flex-col justify-center min-w-0 ${theme.typography.chrome}`}
-            data-testid="models-effort-value"
-            onClick={onPress}
-          >
-            {box}
-          </Rounded>
-        </Hairline>
+        <ValueBox
+          frame="w-[18ch] shrink-0"
+          bg="bg-overlay"
+          className={`text-ink ${theme.typography.chrome}`}
+          data-testid="models-effort-value"
+          onClick={onPress}
+        >
+          {box}
+        </ValueBox>
       )}
     </div>
   );

@@ -39,6 +39,7 @@ export function PickerView({
   const { config, theme } = useEnvironment();
   const mode = useUiMode();
   const minimal = mode === "minimal";
+  const full = mode === "full";
   const zen = mode === "zen";
   const { models, minimalOverlays } = config;
   const text = useMemo(
@@ -149,21 +150,26 @@ export function PickerView({
   const effortValue = text.effortDefault;
   const footer =
     effort || catalogs || onlyDefault.length > 0 ? (
-      <div className={`flex flex-col ${zen ? "" : "gap-1"}`} data-testid="models-footer">
+      <div
+        className={`flex flex-col ${zen ? "" : full ? "-mx-col-2" : "gap-1"}`}
+        data-testid="models-footer"
+      >
         {effort && (
-          <EffortRow
-            title={text.effortLabel}
-            hint={text.effortHint}
-            value={effortValue}
-            onPress={() => {
-              const saved = picker.cycleEffort(effortValue);
-              if (!saved.ok) said(saved);
-            }}
-          />
+          <div className={full ? "border-t border-hair px-col-2" : ""}>
+            <EffortRow
+              title={text.effortLabel}
+              hint={text.effortHint}
+              value={effortValue}
+              onPress={() => {
+                const saved = picker.cycleEffort(effortValue);
+                if (!saved.ok) said(saved);
+              }}
+            />
+          </div>
         )}
         {/* The explanation of a provider with one unlisted model outlives the dismissal of the catalog hint. */}
         <div
-          className={`flex flex-col ${zen ? "pt-row-1 max-w-[76ch]" : mode === "full" ? "gap-1 pt-1" : "gap-1 px-2 pt-1"}`}
+          className={`flex flex-col ${zen ? "pt-row-1 max-w-[76ch]" : full ? `gap-1 px-col-2 ${catalogs || onlyDefault.length > 0 ? "border-t border-hair" : ""}` : "gap-1 px-2 pt-1"}`}
           data-testid="models-catalog-hint"
         >
           {onlyDefault.length > 0 && (
@@ -199,7 +205,7 @@ export function PickerView({
   const across = zen ? 76 : Math.max(10, Math.min(text.pickerWidth, columns - 2) - 9);
   const lines = (words: string): number => Math.ceil(words.length / across);
   // The note lines, plus the blank row before them; the box's own padding and the catalog keys line are not in zen.
-  const pad = zen ? 0 : 1;
+  const pad = zen || full ? 0 : 1;
   const footerRows =
     footer === undefined
       ? 0
