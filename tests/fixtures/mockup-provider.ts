@@ -46,6 +46,9 @@ export interface Step {
   readonly hold?: boolean;
 }
 const steps: Step[] = [];
+
+/** How long a seeded turn may take to reach its scripted end before the fixture gives up with an error instead of hanging. Read off the process clock: the fixture skews Date and performance. */
+const HOLD_DEADLINE_S = 30;
 /** Called when a held request starts waiting. */
 let onHold: (() => void) | undefined;
 
@@ -478,8 +481,8 @@ export async function allowOutdated(runtime: {
   }
 }
 
-/** Where the workspace's `npm` shim lives: outside the workspace, put on the runtime's PATH by `installMockupShim`. */
-const SHIM_DIRECTORY = join(tmpdir(), "sypi-mockup-bin");
+/** Where the workspace's `npm` shim lives: outside the workspace, per process so parallel runs never release or replace each other's lints, put on the runtime's PATH by `installMockupShim`. */
+const SHIM_DIRECTORY = join(tmpdir(), `sypi-mockup-bin-${process.pid}`);
 const LINT_RELEASE = join(SHIM_DIRECTORY, "lint-release");
 const NPM = `#!/bin/sh
 case "$1" in
@@ -732,7 +735,10 @@ async function runRefactor(
       let answered = "";
       const run = { settled: false };
       void done.then(() => (run.settled = true));
+      const deadline = process.uptime() + HOLD_DEADLINE_S;
       while (!run.settled) {
+        if (process.uptime() > deadline)
+          throw new Error(`mockup fixture: turn ${index} did not settle`);
         const file = (await peer.openWorkspace()).pendingApproval;
         if (file) {
           await peer.decideApproval(file, "allow-once");
@@ -822,7 +828,10 @@ async function runStopped(
     if (result["status"] !== "admitted") throw new Error(JSON.stringify(result));
     const waiting = { held: false };
     void held.then(() => (waiting.held = true));
+    const deadline = process.uptime() + HOLD_DEADLINE_S;
     while (!waiting.held) {
+      if (process.uptime() > deadline)
+        throw new Error(`mockup fixture: the model request for "${title}" was never held`);
       const approval = (await own.openWorkspace()).pendingApproval;
       if (approval) await own.decideApproval(approval, "allow-once");
       else await new Promise((wake) => setTimeout(wake, 5));
