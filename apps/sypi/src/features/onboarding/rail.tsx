@@ -130,16 +130,21 @@ export function ZenHeader({
   readonly total: number;
   readonly label: string;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
+  const ascii = config.appearance.ascii;
+  const [done, here, todo] = ascii ? ["*", "@", "o"] : ["\u25cf", "\u25c9", "\u25cb"];
   const dots = Array.from({ length: total }, (_, at) =>
-    at < step ? "\u25cf" : at === step ? "\u25c9" : "\u25cb",
+    at < step ? done : at === step ? here : todo,
   ).join(" ");
   return (
-    <div data-testid="onboarding-header" className="flex flex-col shrink-0 border-b border-hair">
+    <div
+      data-testid="onboarding-header"
+      className={`flex flex-col shrink-0 border-b border-border ${px(1)}`}
+    >
       <div className="flex flex-row">
         <span
           className={`${theme.typography.strong} text-accent truncate`}
-        >{`\u25c6 ${label}`}</span>
+        >{`${ascii ? "" : "\u25c6 "}${label}`}</span>
         <div className="flex-1" />
         <span className="text-subtle">{`${step + 1} of ${total}`}</span>
       </div>
@@ -157,7 +162,7 @@ export function ZenFooter({
   readonly width: number;
 }): ReactElement {
   const sep = ` ${useEnvironment().config.ui.hintSeparator.trim()} `;
-  let used = 1;
+  let used = 1; // the indent
   const shown = parseHints(hints).filter(([key, meaning]) => {
     const cells = key.length + 1 + meaning.length + (used > 1 ? sep.length : 0);
     if (used + cells > width) return false;
@@ -165,13 +170,15 @@ export function ZenFooter({
     return true;
   });
   return (
-    <div data-testid="onboarding-footer" className="flex flex-row shrink-0 whitespace-pre">
-      <span> </span>
+    <div
+      data-testid="onboarding-footer"
+      className={`flex flex-row shrink-0 whitespace-pre border-t border-border ${px(1)}`}
+    >
       {shown.map(([key, meaning], at) => (
         <div key={key} className="flex flex-row whitespace-pre">
-          {at > 0 && <span className="text-subtle">{sep}</span>}
+          {at > 0 && <span className="text-subtle-low">{sep}</span>}
           <span className="text-accent">{key}</span>
-          <span className="text-muted">{` ${meaning}`}</span>
+          <span className="text-subtle">{` ${meaning}`}</span>
         </div>
       ))}
     </div>
