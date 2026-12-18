@@ -361,15 +361,22 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <PaletteHints
-            hints={hints}
-            scopes={scopeWordsList}
-            quiet={spotlight !== undefined}
-            zen={zen}
-          />
+          <MinimalInset on={mode === "minimal"}>
+            <PaletteHints
+              hints={hints}
+              scopes={scopeWordsList}
+              quiet={spotlight !== undefined}
+              zen={zen}
+            />
+          </MinimalInset>
         )}
         {footer}
       </div>
     </ModalSheet>
   );
+}
+
+/** Minimal: the hint rule reaches the card's own edges, not a cell past them; other modes draw it as is. */
+function MinimalInset({ on, children }: { on: boolean; children: ReactNode }): ReactElement {
+  return on ? <div className="mx-col-1">{children}</div> : <>{children}</>;
 }
