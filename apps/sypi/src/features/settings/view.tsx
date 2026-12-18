@@ -282,7 +282,11 @@ export function SettingsView({
             )}
             <div
               className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)} ${narrow ? "" : "pt-row-1"}`}
-              style={capped ? { maxWidth: `${ui.contentColumns}ch` } : undefined}
+              style={
+                capped
+                  ? { maxWidth: `${ui.contentColumns - (config.ui.mode === "minimal" ? 4 : 0)}ch` }
+                  : undefined
+              }
             >
               <div className={`flex flex-row ${narrow || Active !== undefined ? pad : gutter}`}>
                 {searchField}

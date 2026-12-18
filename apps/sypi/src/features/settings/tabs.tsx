@@ -170,6 +170,8 @@ export function TabStepper({
 /** The section list's width in columns: its longest name and the item padding, so no name is cut short. */
 const NAV_COLUMNS = 26;
 const NAV_ROW_ROWS = 2;
+/** Minimal's list is narrower: its page content starts where the mock's does. */
+const MINIMAL_NAV_COLUMNS = 25;
 
 /** Categorized sidebar of all Settings tabs with tinted selected row and optional search hit counts. */
 export function Sidebar({
@@ -188,7 +190,8 @@ export function Sidebar({
 }): ReactElement {
   const tab = useStore(page.state, (s) => s.tab);
   const refocus = useContext(Refocus);
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
+  const minimal = config.ui.mode === "minimal";
   const cells = useCellCorners();
   // The side list is two rows a tab: with graphics the row itself is two rows and its pill spans it, on cells a blank row separates one-row pills.
   const padded = !fullWidth && !cells;
@@ -209,7 +212,9 @@ export function Sidebar({
       className={`flex flex-col min-h-0 overflow-y-auto ${
         fullWidth ? "flex-1 min-w-0" : `shrink-0 pt-row-1 ${px(1)}`
       }`}
-      {...(fullWidth ? {} : { style: { width: `${NAV_COLUMNS}ch` } })}
+      {...(fullWidth
+        ? {}
+        : { style: { width: `${minimal ? MINIMAL_NAV_COLUMNS : NAV_COLUMNS}ch` } })}
     >
       {groups.map((group, index) => (
         <div
