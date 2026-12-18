@@ -3,6 +3,7 @@ import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ActionCatalog } from "../../actions/catalog.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { useGraphics } from "../../shell/graphics.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { CliCompletionList } from "./completion-cli.tsx";
 import { ZEN_COMPLETION_ROWS, ZenCompletionEmpty, ZenCompletionList } from "./completion-zen.tsx";
@@ -61,11 +62,17 @@ function FullCompletionList({
   readonly onPick: (index: number) => void;
 }): ReactElement {
   const { theme, config } = useEnvironment();
+  // Pixels: the outline is a ring inside the box (no border rows), the entries sit a cell in, two rows apart as in the mock.
+  const pixels = useGraphics();
   // Command icons are theme icons; file and skill glyphs only have the settings table.
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
   return (
-    <div className="flex flex-col border border-border bg-raised rounded-card">
+    <div
+      className={`flex flex-col bg-raised rounded-card ${
+        pixels ? "ring-1 ring-inset ring-border px-2 pt-row-1" : "border border-border"
+      }`}
+    >
       {matches.slice(first, first + rows).map((item, offset) => (
         <Pressable
           key={item.key}
@@ -76,7 +83,7 @@ function FullCompletionList({
           excludeFromTabOrder
           onPress={() => onPick(first + offset)}
           className={({ defaultClassName }) =>
-            `${defaultClassName} flex flex-row items-center gap-2 px-2 w-full text-ink ${
+            `${defaultClassName} flex flex-row items-start gap-2 ${pixels ? "px-4 min-h-[2rem] rounded-row" : "px-2"} w-full text-ink ${
               first + offset === selected ? "bg-selected" : ""
             }`
           }
