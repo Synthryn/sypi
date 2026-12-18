@@ -9,7 +9,7 @@ export interface Option {
 }
 
 const ROWS = 9;
-const NAME_MAX = 18;
+const NAME_MAX = 44;
 const NOTE_MIN_COLUMNS = 40;
 
 const fit = (text: string, width: number): string =>
@@ -28,7 +28,8 @@ export function CliList({
   const { config } = useEnvironment();
   const bar = asciiSafe(config.appearance.ascii, "\u258c", "|");
   const top = Math.min(Math.max(0, at - 4), Math.max(0, items.length - ROWS));
-  const name = Math.min(NAME_MAX, Math.floor(columns / 2));
+  const longest = items.reduce((n, o) => Math.max(n, o.label.length), 0);
+  const name = Math.min(longest, NAME_MAX, Math.floor(columns / 2));
   return (
     <div className="flex flex-col w-full">
       {items.slice(top, top + ROWS).map((option, i) => {
