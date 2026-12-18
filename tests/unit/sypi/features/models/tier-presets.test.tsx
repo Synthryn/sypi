@@ -61,6 +61,7 @@ const preset = (model: typeof GROQ_SMALL, effort = "") => ({
 describe("model presets", () => {
   it("lists the saved presets in the model page", async () => {
     const { m } = await open(source(), { model: { presets: { quick: preset(GROQ_SMALL) } } });
+    await m.keys("quick");
     expect(m.frame()).toContain("quick");
     expect(m.frame()).toContain("Groq Small");
   });
@@ -115,6 +116,7 @@ describe("model presets", () => {
     const m = await mountModels(source(), { model: { presets: { quick: preset(GROQ_SMALL) } } });
     await m.actions.run("model.preset");
     await m.settle();
+    await m.keys("quick");
     expect(m.frame()).toContain("quick");
     expect(m.frame()).toContain("Choose model");
   });
