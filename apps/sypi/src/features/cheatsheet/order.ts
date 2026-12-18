@@ -39,6 +39,8 @@ const ROWS: Readonly<Record<Exclude<AreaId, "plugins">, readonly string[]>> = {
     "plan.toggle",
     "thinking.toggle",
     "tools.activity.cycle",
+    "goal.toggle",
+    "goal.complete",
   ],
   transcript: [
     "find.open",
