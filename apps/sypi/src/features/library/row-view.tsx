@@ -24,17 +24,32 @@ function Pixels({
   alt,
   shapes,
   glyph,
+  rows,
 }: {
   readonly alt: string;
   readonly shapes: readonly CanvasShape[];
   readonly glyph: string;
+  /** Cell rows the row stands: the shapes sit mid-way down this canvas. */
+  readonly rows: number;
 }): ReactElement {
   const { config } = useEnvironment();
   const graphics = useGraphics() && !config.appearance.ascii;
+  // Logical pixels are 16 per cell row and unscaled, so a taller canvas centres the glyph on the row.
+  const drop = ((rows - 1) * 16) / 2;
+  const placed = shapes.map((shape) => ({ ...shape, path: shift(shape.path, drop) }));
   return graphics ? (
-    <Canvas alt={alt} width={2} height={1} shapes={shapes} cellFallback={<span>{glyph}</span>} />
+    <Canvas alt={alt} width={2} height={rows} shapes={placed} cellFallback={<span>{glyph}</span>} />
   ) : (
     <span>{glyph}</span>
+  );
+}
+
+/** An absolute-coordinate path moved down by `dy` (every pair is `x y`; commands are letters). */
+function shift(path: CanvasShape["path"], dy: number): CanvasShape["path"] {
+  if (dy === 0 || typeof path !== "string") return path;
+  return path.replace(
+    /(-?[\d.]+)\s+(-?[\d.]+)/gu,
+    (_all, x: string, y: string) => `${x} ${Number(y) + dy}`,
   );
 }
 
@@ -109,6 +124,7 @@ export const LibraryRow = memo(function LibraryRow({
   ]
     .filter((part) => part !== "")
     .join(ui.metaSeparator);
+  const lines = meta !== "" && roomy ? 2 : 1;
   return (
     <div className={position === 0 ? "" : "border-t border-hair"}>
       <ListRow
@@ -116,6 +132,7 @@ export const LibraryRow = memo(function LibraryRow({
         selected={selected}
         leading={
           <Pixels
+            rows={lines}
             alt={marked === true ? ui.marked : ui.unmarked}
             glyph={
               marked === true
@@ -155,6 +172,7 @@ export const LibraryRow = memo(function LibraryRow({
         }
         accessory={
           <Pixels
+            rows={lines}
             alt="more"
             glyph={theme.icons.more}
             shapes={[3.5, 8, 12.5].map((x) => ({

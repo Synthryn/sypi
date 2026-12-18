@@ -191,7 +191,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
       >
         <OnCardProvider value>
           <div
-            className={`flex flex-row flex-nowrap items-center w-full ${padX} ${compactDensity ? "" : "pt-[0.5rem]"} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
+            className={`flex flex-row flex-nowrap items-center w-full ${padX} ${compactDensity ? "" : "py-[0.5rem]"} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
           >
             <button
               data-testid={`tool-card-${toolCallId}`}
