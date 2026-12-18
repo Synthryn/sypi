@@ -18,7 +18,7 @@ import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
 import { Capped, LESS_ONE_CELL, Rounded, useCellCorners } from "../../ui/rounded.tsx";
-import { FIELD_ROWS, Hairline } from "./hairline.tsx";
+import { ValueBox } from "./hairline.tsx";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
@@ -112,21 +112,15 @@ function ValueChip({
         {text}
       </Capped>
     ) : (
-      <Hairline frame="w-[22ch] shrink-0">
-        <Rounded
-          fill="bg-canvas text-ink"
-          radius="rounded-field"
-          style={{ height: `${FIELD_ROWS.value}rem` }}
-          pad={px(1)}
-          cellPad={px(1)}
-          frame="w-full"
-          className={`flex flex-col min-w-0 truncate justify-center ${theme.typography.chrome}`}
-          data-testid={`settings-value-${definition.id}`}
-          onClick={press}
-        >
-          {text}
-        </Rounded>
-      </Hairline>
+      <ValueBox
+        frame="w-[22ch] shrink-0"
+        bg="bg-canvas"
+        className={`text-ink ${theme.typography.chrome}`}
+        data-testid={`settings-value-${definition.id}`}
+        onClick={press}
+      >
+        <span className="truncate min-w-0">{text}</span>
+      </ValueBox>
     );
   // A choice is a select box: its value and a chevron on the overlay fill, hairline-bordered like a number.
   if (definition.type === "enum") {
@@ -151,21 +145,15 @@ function ValueChip({
         {box}
       </Capped>
     ) : (
-      <Hairline frame="w-[18ch] shrink-0">
-        <Rounded
-          fill="bg-overlay text-ink"
-          radius="rounded-control"
-          style={{ height: `${FIELD_ROWS.value}rem` }}
-          pad={px(1)}
-          cellPad={px(1)}
-          frame="w-full"
-          className={`flex flex-col justify-center min-w-0 ${theme.typography.chrome}`}
-          data-testid={testId}
-          onClick={press}
-        >
-          {box}
-        </Rounded>
-      </Hairline>
+      <ValueBox
+        frame="w-[18ch] shrink-0"
+        bg="bg-overlay"
+        className={`text-ink ${theme.typography.chrome}`}
+        data-testid={testId}
+        onClick={press}
+      >
+        {box}
+      </ValueBox>
     );
   }
   return (
@@ -239,8 +227,11 @@ export const SettingRow = memo(function SettingRow({
   const { config, theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const ui = config.settingsUi;
+  const cells = useCellCorners();
   // A phone has no width for a label, a value and its badges side by side: they stack.
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
+  // With graphics the card's border takes a cell each side: a selected row's tint spans it, as a rule does.
+  const inset = narrow ? "px-2" : cells ? "pr-col-2" : "-mx-[1ch] pl-[1ch] pr-col-3";
   const pending = useStore(page.state, (s) => s.pending[definition.id]);
   const editing = useStore(page.state, (s) => selected && s.editing !== undefined);
   const touched = useStore(page.state, (s) => s.touched);
@@ -254,7 +245,7 @@ export const SettingRow = memo(function SettingRow({
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "pr-col-2"} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
+      className={`flex flex-col ${inset} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {

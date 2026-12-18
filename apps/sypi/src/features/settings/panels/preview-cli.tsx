@@ -9,7 +9,7 @@ import { CardFrame } from "./preview-frame.tsx";
 import { ZEN_KIT } from "./preview-zen.tsx";
 import type { PreviewKit } from "./preview-kit.tsx";
 
-/** Minimal's preview box: a titled band over the prompt, with no outline of its own. */
+/** Minimal's preview box: an outlined box with a titled band over the prompt. */
 function MinimalFrame(props: {
   readonly part: string;
   readonly title: string;
@@ -25,6 +25,7 @@ function MinimalFrame(props: {
       radius="rounded-card"
       pad=""
       cellPad=""
+      outline="border-hair"
     >
       <div className={`bg-surface px-1 text-subtle ${theme.typography.footnote}`}>
         {props.title}

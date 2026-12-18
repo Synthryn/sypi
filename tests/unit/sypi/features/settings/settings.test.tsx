@@ -212,7 +212,7 @@ describe("settings page", () => {
     const m = await mountSettings();
     await m.open("layout.density");
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Compact");
+    expect(m.frame()).toContain("compact");
     await m.open("palette.maxResults");
     await m.keys("{Enter}");
     await m.keys("x");

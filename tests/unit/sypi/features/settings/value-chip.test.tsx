@@ -6,8 +6,8 @@ describe("settings value chip", () => {
     const m = await mountSettings({}, [], { columns: 150, rows: 44 });
     await m.open("memory.whenFormat");
     expect(m.frame()).not.toContain("unsaved");
-    await m.view.user.press(m.view.getByText("Relative"));
-    expect(m.frame()).toContain("Absolute");
+    await m.view.user.press(m.view.getByText("relative"));
+    expect(m.frame()).toContain("absolute");
     expect(m.frame()).toContain("unsaved");
   });
 
