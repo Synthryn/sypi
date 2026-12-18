@@ -95,6 +95,7 @@ export function CheckpointsGroup({
         <ListItem
           key={`${item.session}:${item.turn}`}
           inset
+          className="min-h-[2rem]"
           title={`Turn ${item.turn}${item.title === "" ? "" : ` \u00b7 ${item.title}`}`}
           testId={`sidebar-checkpoint-${item.turn}`}
           end={<Muted size="xs">{`${item.files}f`}</Muted>}

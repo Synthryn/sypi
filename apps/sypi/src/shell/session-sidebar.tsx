@@ -199,7 +199,7 @@ export function SessionSidebar({
     <div
       data-testid="session-sidebar"
       aria-label="Sessions"
-      className="flex flex-col flex-1 min-h-0 w-full bg-surface text-ink"
+      className="flex flex-col flex-1 min-h-0 self-stretch -mr-col-1 border-r border-hair bg-surface text-ink"
     >
       <div className="flex flex-col shrink-0 pl-col-1 pt-row-1">
         <Pressable
@@ -209,7 +209,7 @@ export function SessionSidebar({
           data-testid="sidebar-new-session"
           onPress={handleNewSession}
           className={({ defaultClassName, isHovered }) =>
-            `${defaultClassName ?? ""} flex flex-row items-start justify-center w-full rounded-button min-h-[2rem] ${cells ? "" : "ring-1 ring-inset ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full rounded-button min-h-[3rem] ${cells ? "" : "ring-1 ring-inset ring-hair"} ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
               isHovered ? "bg-selected" : cells ? "bg-mist" : ""
             }`
           }
@@ -263,7 +263,7 @@ export function SessionSidebar({
 
       <div
         data-testid="sidebar-left-panels"
-        className="flex flex-col shrink-0 max-h-[45%] border-t border-hair overflow-y-auto"
+        className="flex flex-col shrink-0 max-h-[45%] -mr-col-1 pr-col-1 border-t border-hair overflow-y-auto"
       >
         <ListHeading>Panels</ListHeading>
         {hasPanels && (
@@ -290,7 +290,7 @@ export function SessionSidebar({
             .map(([channel, on]) => (
               <div
                 key={channel}
-                className={`flex flex-row items-center min-w-0 ${px(1)} ${gap(1)}`}
+                className={`flex flex-row items-center min-h-[2rem] min-w-0 ${px(1)} ${gap(1)}`}
               >
                 <span className={on ? "text-success" : "text-subtle"}>
                   {config.appearance.ascii ? "*" : "\u25cf"}

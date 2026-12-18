@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
-import { Icon, IconButton, IconSlot, Muted, gap, px } from "../ui/index.ts";
+import { Icon, IconButton, IconSlot, Muted, gap } from "../ui/index.ts";
 import { workspaceParts } from "./workspace-parts.ts";
 
 /** The sidebar's foot: the folder the session works in (name, then its home-relative path) and a Settings button. */
@@ -13,7 +13,7 @@ export function SidebarWorkspace({ app }: { readonly app: AppStore }): ReactElem
   return (
     <div
       data-testid="sidebar-workspace"
-      className={`flex flex-row items-center shrink-0 border-t border-hair pt-row-1 ${px(1)} ${gap(1)}`}
+      className={`flex flex-row items-center shrink-0 -mr-col-1 border-t border-hair pt-row-1 pr-col-2 pl-col-1 ${gap(1)}`}
     >
       <IconSlot>
         <Icon name="workspace" className="text-subtle" />
