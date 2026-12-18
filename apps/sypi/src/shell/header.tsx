@@ -73,16 +73,17 @@ export function Header({
   const headGap = metrics.touch ? gap(0) : gap(1);
   const narrow = columns < config.responsive.narrowColumns;
   // The gear sits at the very edge (the mockup floats it over the header's right padding) and Commands keeps its distance from it.
-  const gearAtEdge = config.header.showGear && !narrow;
+  const small = columns <= config.responsive.touchColumns;
+  const gearAtEdge = config.header.showGear && !small;
+  // A window this small gives the row the page padding of a narrow one: every cell counts.
+  const pad = HEADER_PAD[small ? Math.min(metrics.page, 1) : metrics.page] ?? HEADER_PAD[0];
   const show = regionsFor(config.layout, columns, rows, false, prefs);
   const leftDrawn = useDrawn("sidebar.left");
   const headerItemsDrawn = useDrawn("header.items");
   const hasLeftSidebar = leftDrawn || client !== undefined;
   // Only truly narrow widths fold the row into a menu.
   const folded = narrow;
-  // A window as small as a touch screen keeps its room for the title: Sessions opens from the palette there.
-  const showSessionsButton =
-    hasLeftSidebar && !show.left && !folded && columns > config.responsive.touchColumns;
+  const showSessionsButton = hasLeftSidebar && !show.left && !folded;
   const pageTitle = useActivePageTitle();
 
   const activeSessionTitle = useClientSlice(
@@ -125,7 +126,7 @@ export function Header({
   return (
     <div
       data-testid="app-header"
-      className={`flex flex-row items-center shrink-0 ${headGap} ${gearAtEdge ? HEADER_PAD[metrics.page].replace(/pr-\d+/, "pr-0") : HEADER_PAD[metrics.page]}`}
+      className={`flex flex-row items-center shrink-0 ${headGap} ${gearAtEdge ? pad.replace(/pr-\d+/, "pr-0") : pad}`}
       style={barBox(metrics.headerRows, metrics.touch)}
     >
       {showSessionsButton && (
