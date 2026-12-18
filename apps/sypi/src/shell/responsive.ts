@@ -40,3 +40,16 @@ export const columnGap = (gap: string): string =>
 /** Whether panes sit beside the conversation: the setting says so and the window is not narrow. */
 export const panesBeside = (config: SypiConfig, columns: number): boolean =>
   config.panes.placement === "right" && columns >= config.responsive.narrowColumns;
+
+/**
+ * The box of a top bar `rows` tall that holds one-row controls: the padding is split above and
+ * below (half a row is a pixel offset on graphics, rounded on cells), so the text sits on the bar's
+ * middle line. Touch controls are as tall as the bar already, so they keep none.
+ */
+export const barBox = (
+  rows: number,
+  touch: boolean,
+): { minHeight: string; paddingTop: string; paddingBottom: string } => {
+  const pad = touch ? "0rem" : `${(rows - 1) / 2}rem`;
+  return { minHeight: `${rows}rem`, paddingTop: pad, paddingBottom: pad };
+};

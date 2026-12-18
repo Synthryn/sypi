@@ -20,6 +20,7 @@ import {
 } from "../ui/index.ts";
 import { GemMark } from "./gem-mark.tsx";
 import { regionsFor } from "./regions.ts";
+import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
 
@@ -79,7 +80,9 @@ export function Header({
   const hasLeftSidebar = leftDrawn || client !== undefined;
   // Only truly narrow widths fold the row into a menu.
   const folded = narrow;
-  const showSessionsButton = hasLeftSidebar && !show.left && !folded;
+  // A window as small as a touch screen keeps its room for the title: Sessions opens from the palette there.
+  const showSessionsButton =
+    hasLeftSidebar && !show.left && !folded && columns > config.responsive.touchColumns;
   const pageTitle = useActivePageTitle();
 
   const activeSessionTitle = useClientSlice(
@@ -123,7 +126,7 @@ export function Header({
     <div
       data-testid="app-header"
       className={`flex flex-row items-center shrink-0 ${headGap} ${gearAtEdge ? HEADER_PAD[metrics.page].replace(/pr-\d+/, "pr-0") : HEADER_PAD[metrics.page]}`}
-      style={{ minHeight: `${metrics.headerRows}rem` }}
+      style={barBox(metrics.headerRows, metrics.touch)}
     >
       {showSessionsButton && (
         <IconButton

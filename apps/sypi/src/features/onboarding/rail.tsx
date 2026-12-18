@@ -1,7 +1,20 @@
 import { parseHints } from "../key-hints.tsx";
 import { useContext, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { ProgressBar, Refocus, gap, gapY, px, py, useBarRule } from "../../ui/index.ts";
+import { GemMark } from "../../shell/gem-mark.tsx";
+import { barBox } from "../../shell/responsive.ts";
+import {
+  Kbd,
+  ProgressBar,
+  Refocus,
+  gap,
+  gapY,
+  px,
+  py,
+  useBarRule,
+  useMetrics,
+} from "../../ui/index.ts";
+import { Btn } from "./parts.tsx";
 
 const SHORT_LABELS: Readonly<Record<string, string>> = {
   welcome: "Welcome",
@@ -181,6 +194,50 @@ export function ZenFooter({
           <span className="text-subtle">{` ${meaning}`}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The Full wizard's top bar: the gem and step label on the left, Skip setup on the right. */
+export function FullHeader({
+  tight,
+  label,
+  skip,
+}: {
+  /** A short terminal keeps the bar to one row. */
+  readonly tight: boolean;
+  readonly label: string;
+  readonly skip?:
+    | {
+        readonly label: string;
+        readonly key: boolean;
+        readonly onPress: () => void;
+      }
+    | undefined;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  const { headerRows, touch } = useMetrics();
+  const rule = useBarRule("bottom");
+  return (
+    <div
+      data-testid="onboarding-header"
+      className={`flex flex-row shrink-0 items-center ${rule.frame} bg-surface ${px(2)} ${gap(1)}`}
+      style={barBox(tight ? 1 : headerRows, touch)}
+    >
+      <GemMark rows={1} />
+      <span className={`${theme.typography.strong} text-ink truncate`}>{label}</span>
+      <div className="flex-1" />
+      {skip !== undefined && (
+        <Btn
+          testId="onboarding-skip-all"
+          variant="quiet"
+          size="compact"
+          label={skip.label}
+          trailing={skip.key ? <Kbd keys="Esc" literal flat /> : undefined}
+          onPress={skip.onPress}
+        />
+      )}
+      {rule.rule}
     </div>
   );
 }

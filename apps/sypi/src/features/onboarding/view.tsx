@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
-import { GemMark } from "../../shell/gem-mark.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
@@ -32,7 +31,14 @@ import { KeyBasics } from "./keys-step.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, StarterCards } from "./parts.tsx";
 import { ProviderList } from "./provider-list.tsx";
-import { ZenFooter, ZenHeader, NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
+import {
+  FullHeader,
+  ZenFooter,
+  ZenHeader,
+  NarrowProgress,
+  StepRail,
+  stepRailLabel,
+} from "./rail.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
 
 /** Minimum terminal columns for the wide desktop left step rail. */
@@ -208,7 +214,7 @@ export function OnboardingView({
           : last
             ? text["finish"]
             : text["next"]) ?? (last ? "Open SyPi" : "Continue"));
-  const [headerRule, footerRule] = [useBarRule("bottom"), useBarRule("top")];
+  const footerRule = useBarRule("top");
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
@@ -225,27 +231,19 @@ export function OnboardingView({
           {zen ? (
             <ZenHeader step={step} total={steps.length} label={stepRailLabel(id, text)} />
           ) : (
-            <div
-              data-testid="onboarding-header"
-              className={`flex flex-row shrink-0 items-center ${headerRule.frame} bg-surface ${px(2)} ${py(0)} ${gap(1)}`}
-            >
-              <GemMark rows={1} />
-              <span className={`${theme.typography.strong} text-ink truncate`}>
-                {stepRailLabel(id, text)}
-              </span>
-              <div className="flex-1" />
-              {!last && (
-                <Btn
-                  testId="onboarding-skip-all"
-                  variant="quiet"
-                  size="compact"
-                  label={text["skipAll"] ?? "Skip setup"}
-                  trailing={first && wide ? <Kbd keys="Esc" literal flat /> : undefined}
-                  onPress={() => page.skipAll()}
-                />
-              )}
-              {headerRule.rule}
-            </div>
+            <FullHeader
+              tight={tight}
+              label={stepRailLabel(id, text)}
+              skip={
+                last
+                  ? undefined
+                  : {
+                      label: text["skipAll"] ?? "Skip setup",
+                      key: first && wide,
+                      onPress: () => page.skipAll(),
+                    }
+              }
+            />
           )}
           <div className="flex flex-row flex-1 min-h-0">
             {wide && (
@@ -358,7 +356,7 @@ export function OnboardingView({
           ) : (
             <div
               data-testid="onboarding-footer"
-              className={`flex flex-row shrink-0 items-center ${footerRule.frame} bg-surface ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
+              className={`flex flex-row shrink-0 items-center ${footerRule.frame} bg-surface ${tight ? "" : "min-h-[3rem]"} ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
             >
               <Btn
                 testId="onboarding-back"
@@ -383,7 +381,7 @@ export function OnboardingView({
                 <Btn
                   testId="onboarding-next"
                   variant="primary"
-                  size="regular"
+                  size="compact"
                   label={nextLabel}
                   pending={busy}
                   trailing={wide ? <Kbd keys="Enter" literal on flat /> : undefined}
