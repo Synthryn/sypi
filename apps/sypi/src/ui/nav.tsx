@@ -229,7 +229,7 @@ export function Disclosure({
         aria-label={title}
         onPress={toggle}
         className={({ isHovered }) =>
-          `flex flex-row items-center w-full rounded-control ${px(1)} ${gap(1)} ${theme.typography.chrome} ${
+          `flex flex-row items-center w-full rounded-control ${px(1)} ${gap(2)} ${theme.typography.chrome} ${
             isHovered ? "bg-mist text-ink" : "text-subtle"
           }`
         }

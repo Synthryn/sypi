@@ -11,6 +11,7 @@ import {
   type RemoteProfilePeer,
 } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
 import { Redactor } from "../../packages/runtime/src/redaction/redactor.ts";
 import { buildPack } from "../../packages/runtime/src/sessions/pack.ts";
@@ -41,8 +42,12 @@ export interface Step {
   readonly delayMs?: number;
   /** How long the call's tool takes once the person has allowed it: the tool card reads its duration. */
   readonly toolMs?: number;
+  /** Never answers: the request stays open until the person stops the turn. */
+  readonly hold?: boolean;
 }
 const steps: Step[] = [];
+/** Called when a held request starts waiting. */
+let onHold: (() => void) | undefined;
 
 const sse = (data: unknown): string => `data: ${JSON.stringify(data)}\n\n`;
 
@@ -142,6 +147,14 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
       messages?: { role: string; content?: unknown }[];
     };
     const step = steps.shift() ?? upgradeStep(body.messages ?? []) ?? { text: "Done.", cost: 0 };
+    if (step.hold) {
+      onHold?.();
+      return new Promise<never>((_, reject) =>
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("The operation was aborted", "AbortError")),
+        ),
+      );
+    }
     if (step.delayMs) skewClock(step.delayMs);
     pendingToolMs = step.call ? (step.toolMs ?? 0) : 0;
     return answer(step, body.stream === true);
@@ -198,14 +211,22 @@ const single = (prompt: string, reply: string): readonly PackedSubmission[] => [
 export const MOCKUP_SESSIONS: readonly {
   readonly title: string;
   readonly turns: readonly PackedSubmission[];
+  /**
+   * How the sidebar's state is reached: `answered` runs the turn through the runtime, so its model
+   * request is journaled and finished (Completed); `stopped` stops it mid-answer, which leaves the
+   * request's outcome unknown (Needs attention). An import has no journaled request (In progress).
+   */
+  readonly run?: "answered" | "stopped";
 }[] = [
   {
     title: "Plan the storage migration",
     turns: single("Plan the storage migration", "Here is a plan."),
+    run: "answered",
   },
   {
     title: "Audit CI cache keys",
     turns: single("Audit CI cache keys", "The keys look stable."),
+    run: "stopped",
   },
   {
     title: "Explain build.rs",
@@ -218,10 +239,20 @@ export const MOCKUP_SESSIONS: readonly {
   {
     title: "Draft release notes",
     turns: single("Draft release notes", "Drafted."),
+    run: "answered",
   },
   {
     title: "Fix flaky retry test",
-    turns: single("Fix flaky retry test", "Pinned the clock."),
+    // The mockup's thread has a third entry (a Grep); tool records are not messages here, so a closing note stands in for the count.
+    turns: [
+      {
+        records: [
+          user("Fix flaky retry test"),
+          said("Pinned the clock."),
+          said("Grepped jitter in src/net/retry.rs: 3 matches."),
+        ],
+      },
+    ],
   },
 ];
 
@@ -661,6 +692,7 @@ async function runRefactor(
   turns: readonly Turn[],
   first: number,
   sessionId?: string,
+  title = REFACTOR,
 ): Promise<{ readonly id: string; readonly messages: number }> {
   // The turns edit real files; the workspace is put back as it was once they have run.
   const before = new Map<string, string | null>();
@@ -729,12 +761,93 @@ async function runRefactor(
   const metadata = await peer.getSessionMetadata?.(identity.sessionId);
   if (metadata && sessionId === undefined)
     await peer.updateSessionMetadata?.(identity.sessionId, metadata.revision, {
-      title: REFACTOR,
+      title,
       pinned: metadata.pinned,
       archived: metadata.archived,
     });
   const after = await peer.openWorkspace();
   return { id: identity.sessionId, messages: after.runtime.transcript.length };
+}
+
+/**
+ * Runs a turn whose first answer reads a file and says `reply`, then holds the next request and
+ * stops the turn as a person's Esc does: the messages so far are kept, and the held model request's
+ * outcome stays unknown.
+ */
+async function runStopped(
+  runtime: {
+    readonly socketPath: string;
+    readonly credentialPaths: { readonly user: string };
+  },
+  peer: RemoteProfilePeer,
+  workspace: string,
+  title: string,
+  prompt: string,
+  reply: string,
+): Promise<string> {
+  const file = join(workspace, "ci.yml");
+  const existed = existsSync(file);
+  if (!existed) writeFileSync(file, "cache: key\n");
+  const opened = await peer.openWorkspace();
+  const connection = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  let sessionId: string;
+  try {
+    // The stop is of this connection's open session.
+    const own = createRemoteProfilePeer(connection);
+    await own.openWorkspace();
+    sessionId = (await own.createSession(opened.runtime.profile.id)).runtime.projection.identity
+      .sessionId;
+    let rpcSerial = 0;
+    const rpc = async (method: string, params: ControlObject = {}) => {
+      const reply0 = parseRpcEnvelope(
+        await connection.sendFrame(encodeRpcRequest(method, `mockup-stop-${++rpcSerial}`, params)),
+      );
+      if (reply0.kind !== "response" || "error" in reply0) throw new Error(JSON.stringify(reply0));
+      return reply0.result as Record<string, unknown>;
+    };
+    const held = new Promise<void>((resolve) => (onHold = resolve));
+    steps.push(
+      { text: reply, call: { name: "read", args: { path: "ci.yml" } }, cost: 0.01 },
+      { cost: 0, hold: true },
+    );
+    const selected = await rpc("client.runtime.open");
+    const result = await rpc("client.session.submit", {
+      sequenceId: `mockup-stop-${title}`,
+      payload: { text: prompt },
+      selectionRevision: selected["selectionRevision"] as number,
+    });
+    if (result["status"] !== "admitted") throw new Error(JSON.stringify(result));
+    const waiting = { held: false };
+    void held.then(() => (waiting.held = true));
+    while (!waiting.held) {
+      const approval = (await own.openWorkspace()).pendingApproval;
+      if (approval) await own.decideApproval(approval, "allow-once");
+      else await new Promise((wake) => setTimeout(wake, 5));
+    }
+    onHold = undefined;
+    const { status: _status, ...target } = (await rpc("client.runtime.open"))[
+      "activeStop"
+    ] as Record<string, unknown>;
+    await rpc("client.session.stop", target as ControlObject);
+    for (let waited = 0; waited < 10_000; waited += 20) {
+      if ((await rpc("client.runtime.open"))["activeStop"] === undefined) break;
+      await new Promise((wake) => setTimeout(wake, 20));
+    }
+  } finally {
+    await connection.close();
+    if (!existed) rmSync(file, { force: true });
+  }
+  const metadata = await peer.getSessionMetadata?.(sessionId);
+  if (metadata)
+    await peer.updateSessionMetadata?.(sessionId, metadata.revision, {
+      title,
+      pinned: metadata.pinned,
+      archived: metadata.archived,
+    });
+  return sessionId;
 }
 
 /**
@@ -766,40 +879,65 @@ export async function seedMockupSessions(
     const peer = createRemoteProfilePeer(connection);
     await peer.openWorkspace();
     for (const [index, session] of MOCKUP_SESSIONS.entries()) {
-      const { bytes } = buildPack({
-        sourceSessionId: `mockup-${index}`,
-        title: session.title,
-        profileName: "mockup",
-        submissions: session.turns.map((one) => ({ ...one, cards: new Map() })),
-        redactor: new Redactor(),
-        workspace: directory,
-        privateRoots: [],
-        secretFiles: [],
-        includeFiles: false,
-        maxBytes: 1_000_000,
-        now: new Date(now.getTime() - (ages[session.title] ?? 0)),
-      });
-      const path = join(directory, `${index}.pack`);
-      writeFileSync(path, bytes);
-      const result = await peer.unpackSession({
-        path,
-        maxBytes: 1_000_000,
-        apply: true,
-      });
-      if (result.imported !== undefined) {
-        const flags = SESSION_FLAGS[session.title];
-        const metadata = flags && (await peer.getSessionMetadata?.(result.imported.sessionId));
-        if (metadata)
-          await peer.updateSessionMetadata?.(result.imported.sessionId, metadata.revision, {
-            title: metadata.title,
-            pinned: flags.pinned ?? metadata.pinned,
-            archived: flags.archived ?? metadata.archived,
-          });
-        seeded.set(session.title, {
-          id: result.imported.sessionId,
-          messages: session.turns.reduce((sum, turn) => sum + turn.records.length, 0),
+      const messages = session.turns.reduce((sum, turn) => sum + turn.records.length, 0);
+      const [prompt, reply] = (session.turns[0]?.records ?? []).map(
+        (record) => (JSON.parse(record.contentJson) as { text: string }).text,
+      );
+      let id: string | undefined;
+      // The runtime stamps a run with its own clock: wound back, the session last moved `age` ago.
+      const age = ages[session.title] ?? 0;
+      skew -= age;
+      if (session.run === "answered")
+        id = (
+          await runRefactor(
+            runtime,
+            peer,
+            options.workspace ?? directory,
+            [{ prompt: prompt ?? "", steps: [final(reply ?? "", 0.01)] }],
+            100 + index,
+            undefined,
+            session.title,
+          )
+        ).id;
+      else if (session.run === "stopped")
+        id = await runStopped(
+          runtime,
+          peer,
+          options.workspace ?? directory,
+          session.title,
+          prompt ?? "",
+          reply ?? "",
+        );
+      else {
+        const { bytes } = buildPack({
+          sourceSessionId: `mockup-${index}`,
+          title: session.title,
+          profileName: "mockup",
+          submissions: session.turns.map((one) => ({ ...one, cards: new Map() })),
+          redactor: new Redactor(),
+          workspace: directory,
+          privateRoots: [],
+          secretFiles: [],
+          includeFiles: false,
+          maxBytes: 1_000_000,
+          now: new Date(now.getTime() - (ages[session.title] ?? 0)),
         });
+        const path = join(directory, `${index}.pack`);
+        writeFileSync(path, bytes);
+        id = (await peer.unpackSession({ path, maxBytes: 1_000_000, apply: true })).imported
+          ?.sessionId;
       }
+      skew += age;
+      if (id === undefined) continue;
+      const flags = SESSION_FLAGS[session.title];
+      const metadata = flags && (await peer.getSessionMetadata?.(id));
+      if (metadata)
+        await peer.updateSessionMetadata?.(id, metadata.revision, {
+          title: metadata.title,
+          pinned: flags.pinned ?? metadata.pinned,
+          archived: flags.archived ?? metadata.archived,
+        });
+      seeded.set(session.title, { id, messages });
     }
     const turns = refactorTurns().slice(0, 1);
     seeded.set(

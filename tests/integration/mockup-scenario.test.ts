@@ -64,6 +64,17 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     // The pinned release notes lead, as in the mockup; the rest follow by recency.
     const recent = MOCKUP_TITLES.toReversed().filter((title) => title !== "Draft release notes");
     expect(titles.slice(0, MOCKUP_TITLES.length)).toEqual(["Draft release notes", ...recent]);
+    // The sidebar's states come from the runtime's journal: a finished model request, a stopped one, none.
+    const states = Object.fromEntries(
+      page.sessions.map((row) => [row.metadata.title, [row.recovery, row.messages]]),
+    );
+    expect(states).toMatchObject({
+      "Draft release notes": ["completed", 2],
+      "Refactor auth middleware": ["completed", expect.any(Number)],
+      "Fix flaky retry test": ["pending", 3],
+      "Audit CI cache keys": ["outcome-unknown", 2],
+      "Plan the storage migration": ["completed", 2],
+    });
     const refactor = page.sessions.find(
       (row) => row.metadata.title === "Refactor auth middleware",
     ) as (typeof page.sessions)[number];
