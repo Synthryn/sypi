@@ -6,11 +6,11 @@ import { mountKit } from "./ui/testing.tsx";
 
 const settings = { progress: { reduceMotion: true } };
 
-/** Top and bottom rows of the dialog card (its rounded corner caps). */
+/** Rows of the dialog's title and of its footer, which the sheet holds at its bottom. */
 function cardBounds(frame: string): { readonly top: number; readonly bottom: number } {
   const lines = frame.split("\n");
-  const top = lines.findIndex((line) => line.includes("▟"));
-  const bottom = lines.findLastIndex((line) => line.includes("▜"));
+  const top = lines.findIndex((line) => line.includes("Search items"));
+  const bottom = lines.findLastIndex((line) => line.includes("Expand"));
   return { top, bottom };
 }
 

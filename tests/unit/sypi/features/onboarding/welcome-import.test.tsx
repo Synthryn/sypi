@@ -234,7 +234,8 @@ describe("onboarding import: a tree of what other tools left", () => {
         await m.keys("{Tab}");
         const at = m.focused();
         const middle = at === null ? "" : (m.frame().split("\n")[at.row + (at.height >> 1)] ?? "");
-        // A focused button wears a ring frame one cell outside it (a filled one keeps its caps inside); an unfocused one is bare text.
+        // A focused quiet button wears a ring frame; a one-row filled one shows its focus as a deeper
+        // tint, since a ring around it on cells would be two lone bars.
         stops.push(
           at === null
             ? ""
@@ -248,8 +249,8 @@ describe("onboarding import: a tree of what other tools left", () => {
       expect(stops).toEqual([
         "\u2502 \u2039 Back \u2502",
         "\u2502 Skip \u2502",
-        `\u2502\u2590 ${next}\u258c\u2502`,
-        "\u2502\u2590 Skip setup \u258c\u2502",
+        `\u2590 ${next}\u258c`,
+        "\u2590 Skip setup \u258c",
         "\u2502 \u2039 Back \u2502",
       ]);
     }

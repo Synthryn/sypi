@@ -121,14 +121,13 @@ describe("outline", () => {
     await settle();
     await actions.run(OUTLINE_OPEN);
     await settle();
-    // The card is narrower than the transcript, so read only the columns between its top corners.
+    // The card floats right of the transcript's text, so read only the columns from its title on.
     const lines = view.frame().split("\n");
     const top = lines.findIndex((line) => line.includes("Outline"));
-    const from = lines[top]?.indexOf("\u259f") ?? -1;
-    const to = lines[top]?.lastIndexOf("\u2599") ?? -1;
+    const from = lines[top]?.indexOf("Outline") ?? -1;
     const card = lines
       .slice(top, top + 14)
-      .map((line) => line.slice(from, to + 1))
+      .map((line) => line.slice(from))
       .join("\n");
     expect(card).toMatch(/9\. plan it[^]*Plan[^]*Tests/u);
     expect(card).not.toContain("not a heading");

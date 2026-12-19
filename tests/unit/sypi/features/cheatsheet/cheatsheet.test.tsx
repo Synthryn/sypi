@@ -84,12 +84,25 @@ async function mount(
   return { ...m, opened, open };
 }
 
-/** Rows from the sheet's title to its bottom edge. */
+/**
+ * Rows from the sheet's title to the last row it shows. The cell route draws a tall fill without
+ * edges, so the list is made longer than any sheet: its clipped last row is the sheet's bottom.
+ */
 const rowsOf = (frame: string) => {
   const lines = frame.split("\n");
   const first = lines.findIndex((line) => line.includes("Hotkeys"));
-  const last = lines.findLastIndex((line) => line.includes("\u259c"));
-  return last - first;
+  return lines.length - 1 - first;
+};
+
+const fillList = (m: Awaited<ReturnType<typeof mount>>) => {
+  for (let index = 0; index < 40; index += 1) {
+    m.actions.register({
+      id: `filler.${String(index)}`,
+      title: `Filler ${String(index)}`,
+      keys: [`${index < 26 ? "alt" : "ctrl+alt"}+${String.fromCharCode(97 + (index % 26))}`],
+      run: () => undefined,
+    });
+  }
 };
 
 describe("shortcut sheet", () => {
@@ -119,9 +132,11 @@ describe("shortcut sheet", () => {
 
   it("is a fixed height in a tall window and fits a short one", async () => {
     const tall = await mount({}, { columns: 160, rows: 45 });
+    fillList(tall);
     await tall.open();
     expect(rowsOf(tall.view.frame())).toBe(28);
     const short = await mount({}, { columns: 80, rows: 24 });
+    fillList(short);
     await short.open();
     expect(rowsOf(short.view.frame())).toBeLessThanOrEqual(24 - 5);
   });

@@ -12,8 +12,9 @@ afterEach(async () => {
 function cardBounds(frame: string): { readonly top: number; readonly bottom: number } {
   const lines = frame.split("\n");
   return {
-    top: lines.findIndex((line) => line.includes("▟")),
-    bottom: lines.findLastIndex((line) => line.includes("▛")),
+    // The title opens the card and the scope hint closes it; the fill between has no drawn edge on cells.
+    top: lines.findIndex((line) => line.includes("Command palette")),
+    bottom: lines.findLastIndex((line) => line.includes("Narrow with")),
   };
 }
 

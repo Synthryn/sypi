@@ -158,13 +158,13 @@ describe("command palette", () => {
           .split("\n")
           .find((line) => line.includes("Command palette")) ?? "";
       await unmount?.();
-      return row.lastIndexOf("\u2599");
+      return row.indexOf("Command palette");
     };
     // Sheets snap to the standard widths (responsive.modalMd 72, modalLg 90).
     const narrow = await closeAt(72);
     const wide = await closeAt(90);
-    // Centred: each edge moves half of the 18 columns the width grew by.
-    expect(wide - narrow).toBe(9);
+    // Centred: the left edge, and the title with it, moves half of the 18 columns the width grew by.
+    expect(narrow - wide).toBe(9);
   });
 
   it("lists settings and opens the chosen one in Settings", async () => {
