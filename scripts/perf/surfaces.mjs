@@ -158,16 +158,24 @@ export async function typing() {
   });
 }
 
-/** Typing while finished tool cards (read, edit, test run) fill the transcript. */
+/** Typing while a tool card is still running, then once the cards have settled. */
 export async function toolCards() {
   return session(["--fixture", "tools"], async (pty) => {
     await pty.waitFor((text) => text.includes("tests"), { timeoutMs: 30000 });
-    await sleep(8000);
-    const times = [];
-    for (let i = 0; i < 30; i++) {
-      times.push(await echo(pty));
+    const during = [];
+    for (let i = 0; i < 20; i++) {
+      during.push(await echo(pty));
       await sleep(40);
     }
-    return { echoToolCardsP95Ms: percentile(times, 95) };
+    await sleep(8000);
+    const after = [];
+    for (let i = 0; i < 30; i++) {
+      after.push(await echo(pty));
+      await sleep(40);
+    }
+    return {
+      echoToolStreamP95Ms: percentile(during, 95),
+      echoToolCardsP95Ms: percentile(after, 95),
+    };
   });
 }

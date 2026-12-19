@@ -65,5 +65,10 @@ export const INFO = [
     unit: "ms",
   },
   { metric: "typingBurstTotalMs", label: "typing burst: first key to last echo", unit: "ms" },
+  {
+    metric: "echoToolStreamP95Ms",
+    label: "keypress echo while a tool card streams, p95",
+    unit: "ms",
+  },
   { metric: "echoToolCardsP95Ms", label: "keypress echo with tool cards in view, p95", unit: "ms" },
 ];
