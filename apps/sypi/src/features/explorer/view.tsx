@@ -163,7 +163,9 @@ function Tree({
   const searching = state.filter !== "";
   const summary = [
     searching
-      ? fill(ui.matches, { n: `${state.rows.length}${state.capped ? "+" : ""}` })
+      ? fill(ui.matches, {
+          n: `${state.rows.length}${state.capped ? "+" : ""}`,
+        })
       : fill(ui.summary, { root: state.root }),
     ...(ui.markers && state.inRepo
       ? [state.marks.size === 0 ? ui.clean : fill(ui.changed, { n: state.marks.size })]
@@ -184,7 +186,7 @@ function Tree({
     event.stopPropagation();
   };
   return (
-    <div className="flex flex-col flex-1 min-h-0 gap-1" onKeyDown={onKeyDown}>
+    <div className="flex flex-col shrink min-h-0 gap-1" onKeyDown={onKeyDown}>
       <div className="flex flex-row items-center">
         <span
           className={`flex-1 min-w-0 truncate px-1 ${theme.typography.body} ${theme.typography.strong} text-ink`}
@@ -219,7 +221,7 @@ function Tree({
       />
       {state.selected !== undefined && <FileCard path={state.selected} explorer={explorer} />}
       <div
-        className="flex flex-col flex-1 min-h-0 overflow-y-auto"
+        className="flex flex-col shrink min-h-0 overflow-y-auto"
         style={Number.isFinite(fit) ? { maxHeight: `${fit * rowRows}rem` } : undefined}
       >
         {state.rows.length === 0 && (

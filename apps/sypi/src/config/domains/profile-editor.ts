@@ -7,14 +7,22 @@ const profileEditorImportName = textSetting({
   id: "profileEditor.importName",
   default: "Imported",
   description: "Name of the profile an import creates.",
-  ui: { tab: "Profiles", group: "Profile editor", label: "Imported profile name" },
+  ui: {
+    tab: "Profiles",
+    group: "Profile editor",
+    label: "Imported profile name",
+  },
 });
 const profileEditorRenamedNote = textSetting({
   id: "profileEditor.renamedNote",
   default: ' (its unsaved rename to "{pending}" goes with it)',
   description:
     "Added to the delete question when the profile has an unsaved rename; {pending} is the new name.",
-  ui: { tab: "Profiles", group: "Profile editor", label: "Unsaved rename note" },
+  ui: {
+    tab: "Profiles",
+    group: "Profile editor",
+    label: "Unsaved rename note",
+  },
 });
 const ROW_NAMES =
   "name|instructions|skills|provider|accounts|plugins|packages|context|permissions|grants|transfer";
@@ -54,7 +62,7 @@ const profileEditorVisibleRows = intSetting({
   min: 3,
   max: 100,
   description:
-    "Most rows of the selected profile shown at once (fewer when the screen is shorter); the list scrolls with the selected row.",
+    "Most rows of the selected profile shown at once; the list scrolls with the selected row.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Visible rows" },
 });
 

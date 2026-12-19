@@ -213,7 +213,11 @@ export function Sidebar({
       }`}
       {...(fullWidth
         ? {}
-        : { style: { width: `${minimal ? MINIMAL_NAV_COLUMNS : NAV_COLUMNS}ch` } })}
+        : {
+            style: {
+              width: `${minimal ? MINIMAL_NAV_COLUMNS : NAV_COLUMNS}ch`,
+            },
+          })}
     >
       {groups.map((group, index) => (
         <div

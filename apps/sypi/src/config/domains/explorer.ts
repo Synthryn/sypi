@@ -7,7 +7,11 @@ import {
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
-const ui = (label: string) => ({ tab: "Interface", group: "File explorer", label });
+const ui = (label: string) => ({
+  tab: "Interface",
+  group: "File explorer",
+  label,
+});
 
 const EXPLORER_SORTS = ["name", "modified", "size"] as const;
 const EXPLORER_MARKER_STYLES = ["letters", "symbols"] as const;

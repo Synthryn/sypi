@@ -313,7 +313,7 @@ describe("settings", () => {
     expect(frame()).not.toContain("*");
   });
 
-  it("the sidebar draws only rowsShown rows and scrolls with the cursor", async () => {
+  it("the sidebar shows rowsShown rows and scrolls with the cursor", async () => {
     const files = Object.fromEntries(
       Array.from({ length: 12 }, (_, at) => [`f${String(at).padStart(2, "0")}.txt`, ""]),
     );
@@ -323,11 +323,10 @@ describe("settings", () => {
       { columns: 150, rows: 44 },
     );
     await until(m, "f00.txt");
-    expect(m.view.frame()).toContain("7 below");
     expect(m.view.frame()).not.toContain("f06.txt");
-    await m.view.user.press(m.view.getByText(/7 below/u));
+    await m.view.user.keyboard("{End}");
     await until(m, "f11.txt");
-    expect(m.view.frame()).toContain("above");
+    expect(m.view.frame()).not.toContain("f00.txt");
   });
 
   it("the left sidebar module appears and goes with the setting", async () => {

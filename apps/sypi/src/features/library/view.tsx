@@ -24,7 +24,7 @@ import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
-import { windowOf } from "./order.ts";
+import { drawn } from "./order.ts";
 import { SessionPreviewPane } from "./preview-view.tsx";
 import { LibraryRow } from "./row-view.tsx";
 import { SavedList, previewRows } from "./saved-view.tsx";
@@ -71,13 +71,12 @@ export function LibraryView({
         : ui.hints);
   // What is left of the screen for the list: the shell keeps its header and status line, the page
   // its title row, the search field, the view/scope toolbar, the summary and one footer line.
-  const titleRows = metrics.buttonRows;
   // A row is its title and meta line under one cell of air; the minimal mock splits rows by a hairline.
   const minimal = useUiMode() === "minimal";
   const rowHeight = 3;
   const toolbarRows = saved === undefined ? metrics.buttonRows : 0;
-  const rows =
-    screenRows - metrics.headerRows - 1 - titleRows - metrics.buttonRows - toolbarRows - 2 - 1;
+  const rows = screenRows - metrics.headerRows - 1 - metrics.buttonRows * 2 - toolbarRows - 2 - 1;
+  const scroller = useRef<DirectHandle>(null);
   // Beside the list on a wide screen, below it (half the rows) on a narrow one; the key toggles.
   const wide = columns >= ui.previewWidth;
   const previewShown =
@@ -167,29 +166,27 @@ export function LibraryView({
       library.move(event.key === "ArrowDown" ? 1 : -1);
     } else if (plain && (event.key === "PageDown" || event.key === "PageUp")) {
       consume();
-      library.move((event.key === "PageDown" ? 1 : -1) * Math.max(1, Math.floor(rows / rowHeight)));
+      library.move(
+        (event.key === "PageDown" ? 1 : -1) *
+          Math.max(1, Math.floor((scroller.current?.getRect()?.height ?? rows) / rowHeight)),
+      );
     }
   };
 
-  // Only the rows that fit are drawn, so a long library costs no more than a short one.
-  const fit = Math.max(
-    1,
-    stacked ? Math.floor(rows / 2) : rows - (saved === undefined ? 0 : previewRows(saved)),
-  );
+  // The saved list still pages by rows.
+  const fit = Math.max(1, rows - (saved === undefined ? 0 : previewRows(saved)));
+  const nested = config.fork.nest;
   const at = Math.max(
     0,
     list.findIndex((session) => session.id === state.selected),
   );
-  const nested = config.fork.nest;
-  const [first, end] = windowOf(
-    list.map((session) =>
-      nested && state.forks.has(session.id) && rowHeight > 1 ? rowHeight + 1 : rowHeight,
-    ),
-    at,
-    fit,
-  );
+  const [first, end] = drawn(at, list.length);
   const shown = list.slice(first, end);
-  const viewName = { active: ui.active, archived: ui.archivedView, all: ui.all }[state.view];
+  const viewName = {
+    active: ui.active,
+    archived: ui.archivedView,
+    all: ui.all,
+  }[state.view];
   // Every session in scope, archived ones too, as the mock counts them.
   const total = state.sessions.filter((session) => library.inScope(session, state)).length;
   const summary = {
@@ -241,7 +238,9 @@ export function LibraryView({
       </div>
       <div
         className="flex flex-col flex-1 min-h-0 self-center"
-        style={{ width: `${previewShown && !stacked ? columns : Math.min(width, columns)}ch` }}
+        style={{
+          width: `${previewShown && !stacked ? columns : Math.min(width, columns)}ch`,
+        }}
       >
         <div className={`flex flex-row items-center ${gap(2)} ${inner}`}>
           <div className="flex-1 min-w-0">
@@ -293,7 +292,7 @@ export function LibraryView({
         )}
         {saved === undefined ? (
           <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${inner}`}>
-            <div className="flex flex-col flex-1 min-w-0 min-h-0">
+            <div ref={scroller} className="flex flex-col flex-1 min-w-0 min-h-0 overflow-y-auto">
               {shown.length === 0 && isLoading && (
                 <div className="flex flex-col px-2">
                   <Loading label={state.filtering ? ui.filtering : ui.loading} />
@@ -314,7 +313,7 @@ export function LibraryView({
               {shown.length === 0 && !isLoading && !isUnavailable && !fresh && (
                 <EmptyState icon="search" title={ui.noMatches} />
               )}
-              <Card flush bordered fill="bg-canvas" className="flex flex-col w-full">
+              <Card flush bordered fill="bg-canvas" className="flex flex-col w-full shrink-0">
                 {shown.map((session, offset) => (
                   <LibraryRow
                     position={first + offset}

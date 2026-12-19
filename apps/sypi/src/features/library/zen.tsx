@@ -4,12 +4,12 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fieldEdit } from "../../ui/index.ts";
+import { fieldEdit, useRevealOnSelect } from "../../ui/index.ts";
 import { ZenCap } from "../../ui/zen-cap.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { PageField } from "../page-field.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
-import { windowOf } from "./order.ts";
+import { drawn } from "./order.ts";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import type { Library } from "./types.ts";
 
@@ -20,7 +20,7 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-/** Rows the page spends besides the list: title, rule, search, summary, caps, rule, hint and the shell's status line. */
+/** Rows the page spends besides the list (the saved list, which pages by rows, still needs them): title, rule, search, summary, caps, rule, hint and the shell's status line. */
 const CHROME_ROWS = 9;
 
 /**
@@ -50,7 +50,12 @@ export function ZenLibraryView({
   const notice = state.notice ?? saved?.notice;
   const sep = ` ${config.ui.hintSeparator.trim()} `;
   const ascii = config.appearance.ascii;
-  const raised = { fill: "bg-raised", ink: "text-ink", edge: "text-raised", ascii };
+  const raised = {
+    fill: "bg-raised",
+    ink: "text-ink",
+    edge: "text-raised",
+    ascii,
+  };
   const footer =
     notice ??
     (saved !== undefined
@@ -61,7 +66,9 @@ export function ZenLibraryView({
   const field = useRef<DirectHandle>(null);
   useEffect(() => field.current?.focus(), [renaming]);
   const refocus = useCallback(() => field.current?.focus(), []);
-  const rows = Math.max(1, screenRows - CHROME_ROWS);
+  const scroller = useRef<DirectHandle>(null);
+  const chosenRow = useRef<DirectHandle>(null);
+  useRevealOnSelect(chosenRow, state.selected);
   const previewing = state.peek === true && saved === undefined;
   useEffect(() => {
     if (previewing && state.selected !== undefined) void library.loadPreview(state.selected);
@@ -138,19 +145,23 @@ export function ZenLibraryView({
       library.move(event.key === "ArrowDown" ? 1 : -1);
     } else if (plain && (event.key === "PageDown" || event.key === "PageUp")) {
       consume();
-      library.move((event.key === "PageDown" ? 1 : -1) * Math.max(1, rows));
+      library.move(
+        (event.key === "PageDown" ? 1 : -1) *
+          Math.max(1, scroller.current?.getRect()?.height ?? 10),
+      );
     }
   };
 
-  const fit = Math.max(1, rows - (saved === undefined ? 0 : previewRows(saved)));
-  const at = Math.max(
-    0,
-    list.findIndex((session) => session.id === state.selected),
+  const [first, end] = drawn(
+    Math.max(
+      0,
+      list.findIndex((session) => session.id === state.selected),
+    ),
+    list.length,
   );
-  const [first, end] = windowOf(
-    list.map(() => 1),
-    at,
-    fit,
+  const fit = Math.max(
+    1,
+    screenRows - CHROME_ROWS - (saved === undefined ? 0 : previewRows(saved)),
   );
   const total = state.sessions.filter((session) => library.inScope(session, state)).length;
   const summary = fill(ui.summary, {
@@ -226,7 +237,7 @@ export function ZenLibraryView({
       {saved === undefined && (
         <span className="px-2 truncate shrink-0 whitespace-pre text-subtle">{summary}</span>
       )}
-      <div className="flex flex-col flex-1 min-h-0" style={{ minHeight: `${rows}rem` }}>
+      <div ref={scroller} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
         {saved !== undefined ? (
           <SavedList view={saved} fit={fit} />
         ) : (
@@ -245,6 +256,7 @@ export function ZenLibraryView({
               return (
                 <div
                   key={session.id}
+                  {...(chosen ? { ref: chosenRow } : {})}
                   data-testid={`library-row-${first + offset}`}
                   className={`flex flex-row whitespace-pre -mx-col-1 px-col-1 ${chosen ? "bg-selected" : ""} ${current ? "text-accent" : ""}`}
                   onClick={pick(() => library.select(session.id))}

@@ -75,19 +75,14 @@ export function arrange(
   return { rows, depth };
 }
 
+/** Rows drawn per chunk of a long list; the draw window moves a chunk at a time so the scroll offset rarely shifts. */
+const CHUNK = 100;
+
 /**
- * The `[first, end)` slice of a list whose rows are `heights` tall that fits `fit` rows with `at`
- * as its last row, or as far down as the list goes when it runs out above.
+ * The `[first, end)` rows to draw of a list of `total` with `at` selected: a few hundred around it. A full
+ * render of thousands of sessions took ~0.5 s a keypress, so only an unbounded list is windowed.
  */
-export function windowOf(
-  heights: readonly number[],
-  at: number,
-  fit: number,
-): readonly [first: number, end: number] {
-  let first = at;
-  let used = heights[at] ?? 1;
-  while (first > 0 && used + (heights[first - 1] ?? 1) <= fit) used += heights[--first] ?? 1;
-  let end = at + 1;
-  while (end < heights.length && used + (heights[end] ?? 1) <= fit) used += heights[end++] ?? 1;
-  return [first, end];
+export function drawn(at: number, total: number): readonly [first: number, end: number] {
+  const first = Math.max(0, (Math.floor(at / CHUNK) - 1) * CHUNK);
+  return [first, Math.min(total, first + 3 * CHUNK)];
 }

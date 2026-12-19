@@ -61,7 +61,11 @@ export function Line({ text }: { readonly text: string }): ReactElement {
   );
 }
 
-const JUSTIFY = { left: "justify-start", right: "justify-end", center: "justify-center" } as const;
+const JUSTIFY = {
+  left: "justify-start",
+  right: "justify-end",
+  center: "justify-center",
+} as const;
 /** Columns between two table columns. */
 const COLUMN_GAP = 2;
 /** Columns the window keeps from a table before its first measure: the panel's frame and padding. */

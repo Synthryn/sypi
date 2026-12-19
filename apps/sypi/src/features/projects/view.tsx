@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
 import { useNarrow } from "../../shell/responsive.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
@@ -9,14 +8,10 @@ import { SearchField } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { matchesChord } from "../composer/model.ts";
-import { windowOf } from "../library/order.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import type { Projects } from "./controller.ts";
 import { rowsOf } from "./model.ts";
 import { detailOf, ProjectItem } from "./row.tsx";
-
-/** Rows the sheet's title, search field, hint and padding take away from the window. */
-const CHROME_ROWS = 16;
 
 /** The searchable project switcher: arrows move, Enter opens, `alt+t` a new tab, `alt+p` pins, `alt+x` removes. */
 export function ProjectsSheet({
@@ -43,7 +38,6 @@ function OpenSheet({
   const current = useStore(app, (s) => s.runtime?.workspace);
   const metrics = useMetrics();
   const narrow = useNarrow();
-  const { rows: screen } = useRenderContext().viewport;
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const [expanded, setExpanded] = useState<string>();
@@ -52,14 +46,6 @@ function OpenSheet({
   const words = ui.text;
   const all = rowsOf(state.list, { current, ...state }, query, ui.listSize);
   const selected = Math.min(at, Math.max(0, all.length - 1));
-  // A row is its name and details lines plus the kit row's padding.
-  const rowRows = Math.max(3, metrics.buttonRows + 1);
-  const fit = Math.max(1, Math.floor((screen - CHROME_ROWS) / rowRows)) * rowRows;
-  const [first, end] = windowOf(
-    all.map((row) => rowRows + (narrow && expanded === row.path ? metrics.buttonRows : 0)),
-    selected,
-    fit,
-  );
   const target = all[selected];
   const onKeyDown = (event: {
     key: string;
@@ -88,7 +74,7 @@ function OpenSheet({
       onClose={() => projects.close()}
       width={ui.width}
     >
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col shrink min-h-0 gap-1">
         <SearchField
           testId="projects-search"
           label={words.title}
@@ -101,18 +87,18 @@ function OpenSheet({
           autoFocus
           onKeyDown={onKeyDown}
         />
-        <div className="flex flex-col">
+        <div className="flex flex-col shrink min-h-0 overflow-y-auto">
           {all.length === 0 && (
             <span className="px-2 text-subtle">
               {state.list.length === 0 ? words.empty : words.noMatch}
             </span>
           )}
-          {all.slice(first, end).map((row, index) => (
+          {all.map((row, index) => (
             <ProjectItem
               key={row.path}
               row={row}
               detail={detailOf(row, words, config.emptyState.home.text, now, !narrow)}
-              selected={first + index === selected}
+              selected={index === selected}
               narrow={narrow}
               expanded={expanded === row.path}
               toggle={() => setExpanded(expanded === row.path ? undefined : row.path)}

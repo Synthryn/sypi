@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { TextArea, useRenderContext, type DirectHandle, type DirectLayoutEvent } from "sytui";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
+import { useRevealSelf } from "../../ui/reveal-on-select.ts";
 import { keyActions } from "./editor-keys.ts";
 import type { EditorPage } from "./editor-page.ts";
-import { useRowWindow } from "./editor-window.ts";
 import { packTools, profileTools } from "./editor-tools.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { HintLine } from "../hint-line.tsx";
@@ -68,10 +68,12 @@ function RowLine({
   const text = config.profileEditor;
   const { columns } = useRenderContext().viewport;
   const narrow = columns < config.responsive.narrowColumns;
+  const self = useRevealSelf(selected);
   return (
     <div
+      ref={self}
       data-testid={`profile-editor-row-${testIdKey(row.id)}`}
-      className={`flex flex-row gap-2 ${selected ? "bg-selected" : ""} ${narrow ? "" : "rounded-row px-2"}`}
+      className={`flex flex-row gap-2 ${narrow ? "" : "rounded-row px-2"} ${selected ? "bg-selected" : ""}`}
       // A pointer handler, not `onClick`: a press that is no click target never takes focus off the page's field.
       // The grants row only opens another view, so a tap opens it: a phone has no Enter to follow the tap with.
       onPointerDown={() => {
@@ -82,7 +84,9 @@ function RowLine({
       <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
       <span
         className="text-subtle shrink-0 truncate"
-        style={{ width: `${Math.min(text.labelWidth, Math.floor(columns * 0.55))}ch` }}
+        style={{
+          width: `${Math.min(text.labelWidth, Math.floor(columns * 0.55))}ch`,
+        }}
       >
         {row.label}
       </span>
@@ -136,7 +140,11 @@ export function RuntimeProfilesView({
     } else if (typing || event.modifiers.length > 0) return;
     else if (state.confirmDelete !== undefined && event.key !== "Delete") {
       consume();
-      page.state.set((s) => ({ ...s, confirmDelete: undefined, notice: undefined }));
+      page.state.set((s) => ({
+        ...s,
+        confirmDelete: undefined,
+        notice: undefined,
+      }));
     } else if (actions[event.key] !== undefined) {
       consume();
       void actions[event.key]?.();
@@ -156,18 +164,12 @@ export function RuntimeProfilesView({
   const { columns } = useRenderContext().viewport;
   const metrics = useMetrics();
   const pad = px(metrics.page);
-  const [listRows, setListRows] = useState(1);
   // A phone has no width for ten words in one row: the secondary actions take rows of icon and label.
   const tools = profileTools(page, text);
   const room = Math.max(1, columns - 2 * metrics.page);
   const toolLines = packTools(tools, room);
   const busy = (id: string): boolean => id === "profile-export" && state.exporting;
   const showHints = !typing && state.preview === undefined;
-  // The list's own height as laid out: whatever sits above or below it is already accounted for.
-  const shown = Math.max(1, Math.min(text.visibleRows, listRows));
-  const { start, onWheel } = useRowWindow(rows.length, shown, state.row, (row) =>
-    page.selectRow(row),
-  );
   const keyField = (
     <TextArea
       data-testid={typing ? "profile-editor-input" : "profile-editor-keys"}
@@ -187,7 +189,10 @@ export function RuntimeProfilesView({
     refocus();
   };
   // While a profile is made the one shown is still the old one: nothing may act on it.
-  const act = (run: () => unknown) => ({ disabled: state.creating, onPress: press(run) });
+  const act = (run: () => unknown) => ({
+    disabled: state.creating,
+    onPress: press(run),
+  });
   const secondary: readonly (readonly [string, string, () => unknown])[] = [
     ["profile-new", text.newLabel, () => page.startInput("new")],
     ["profile-copy", text.copyLabel, () => page.startInput("copy")],
@@ -263,8 +268,8 @@ export function RuntimeProfilesView({
               <div
                 key={profile.id}
                 data-testid={`profile-row-${testIdKey(profile.name)}`}
+                className={`flex flex-row items-center gap-2 rounded-row px-2 ${selected ? "bg-selected" : ""}`}
                 onPointerDown={() => void page.select(profile.id)}
-                className={`flex flex-row items-center gap-2 ${selected ? "bg-selected" : ""} rounded-row px-2`}
               >
                 <span className="text-accent">
                   {selected && state.focus === "profiles" ? theme.icons.prompt : " "}
@@ -288,25 +293,23 @@ export function RuntimeProfilesView({
         ) : state.preview !== undefined ? (
           <PreviewPanel page={page} preview={state.preview} />
         ) : (
-          <div className={`flex flex-col flex-1 min-h-0 ${pad}`} onWheel={onWheel}>
+          <div className={`flex flex-col flex-1 min-h-0 ${pad}`}>
             {/* A listed profile whose draft is opening or refused is not "no profiles": the notice explains. */}
             {draft === undefined && state.profiles.length === 0 && (
               <span className="text-subtle">{text.noProfiles}</span>
             )}
             <Frame className="flex-1 min-h-0">
               <div
-                className="flex flex-col flex-1 min-h-0"
-                onLayoutChange={(event: DirectLayoutEvent) => setListRows(event.contentRect.height)}
+                className="flex flex-col flex-1 min-h-0 overflow-y-auto"
+                style={{ maxHeight: `${text.visibleRows}rem` }}
               >
-                {rows.slice(start, start + shown).map((row, at) => (
+                {rows.map((row, at) => (
                   <RowLine
-                    // By slot, not row id: a wheel burst keeps hitting the row it started on, and a row
-                    // keyed by id unmounts when the window leaves it, dropping the rest of the burst.
-                    key={at}
+                    key={row.id}
                     page={page}
                     row={row}
-                    index={start + at}
-                    selected={state.focus === "rows" && start + at === state.row}
+                    index={at}
+                    selected={state.focus === "rows" && at === state.row}
                   />
                 ))}
               </div>

@@ -1,23 +1,21 @@
 import { useState, type ReactElement } from "react";
-import { useRenderContext, type DirectLayoutEvent, type KeyboardEvent } from "sytui";
+import type { KeyboardEvent } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { ListRow, SearchField } from "../../ui/list.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
 import { fill } from "../../text/template.ts";
 import type { ModelEntry } from "../../runtime/models.ts";
-import { windowOf } from "../library/order.ts";
 import { searchItems } from "./search.ts";
 import type { Login } from "./login.ts";
 
-/** Rows of the done screen around the list, a first guess until the list has been laid out. */
-const CHROME_ROWS = 20;
+/** Models drawn before the "more" row; a key can list hundreds, so the rest loads on request. */
+const PAGE = 10;
 
 /**
  * The models a new key listed, filtered as one types. Arrows move the highlight and Enter starts on
- * the highlighted model; a long list shows a page at a time with a row that loads the next page.
+ * the highlighted model; a long list shows 10 at a time with a row that loads the next page.
  */
 function ListedModels({
   login,
@@ -30,13 +28,7 @@ function ListedModels({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.models;
-  const metrics = useMetrics();
-  const { rows: screen } = useRenderContext().viewport;
-  const rowRows = metrics.touch ? metrics.buttonRows : 1;
-  const [room, setRoom] = useState(screen - CHROME_ROWS);
-  const fit = Math.max(3, Math.floor(room / rowRows));
-  // A page leaves its last row for the one that loads the next page.
-  const page = fit - 1;
+  const page = PAGE;
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(() =>
     Math.max(
@@ -46,7 +38,11 @@ function ListedModels({
   );
   const [pages, setPages] = useState(1);
   const found = searchItems(
-    listed.map((model) => ({ id: model.key, label: model.name, keywords: model.model })),
+    listed.map((model) => ({
+      id: model.key,
+      label: model.name,
+      keywords: model.model,
+    })),
     query,
   ).flatMap((item) => listed.find((model) => model.key === item.id) ?? []);
   const shown = found.slice(0, Math.max(pages * page, at + 1));
@@ -54,7 +50,6 @@ function ListedModels({
   // The "more" row is the last one the arrows reach.
   const count = shown.length + (more > 0 ? 1 : 0);
   const here = Math.min(at, Math.max(0, count - 1));
-  const [first, end] = windowOf(Array<number>(count).fill(rowRows), here, fit * rowRows);
   const choose = (index: number): void => {
     setAt(index);
     const model = shown[index];
@@ -86,21 +81,19 @@ function ListedModels({
         }}
         onKeyDown={onKeyDown}
       />
-      <div
-        data-testid="login-listed"
-        className="flex flex-col flex-1 min-h-0 overflow-hidden"
-        onLayoutChange={({ rect }: DirectLayoutEvent) => setRoom(rect.height)}
-      >
+      <div data-testid="login-listed" className="flex flex-col flex-1 min-h-0 overflow-y-auto">
         {found.length === 0 && <span className="px-2 text-subtle">{text.emptyLabel}</span>}
-        {Array.from({ length: end - first }, (_, offset) => {
-          const index = first + offset;
+        {Array.from({ length: count }, (_, index) => {
           const model = shown[index];
           if (model === undefined)
             return (
               <ListRow
                 key="more"
                 testId="login-listed-more"
-                title={fill(text.startModelMore, { n: Math.min(more, page), left: more })}
+                title={fill(text.startModelMore, {
+                  n: Math.min(more, page),
+                  left: more,
+                })}
                 icon="more"
                 dense
                 tabStop={false}
@@ -152,8 +145,8 @@ export function LoginDone({
   return (
     <div className={`flex flex-col flex-1 min-h-0 items-center ${gap}`}>
       <div
+        className="flex flex-row items-center justify-center w-[10ch] bg-success-soft rounded-card"
         style={{ height: "3rem" }}
-        className="flex flex-row items-center justify-center bg-success-soft rounded-card w-[10ch]"
       >
         <Icon name="success" className={`text-success ${theme.typography.title}`} />
       </div>
