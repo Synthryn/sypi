@@ -83,7 +83,7 @@ describe("plugin dialog card", () => {
           .frame()
           .split("\n")
           // The card's rounded frame is drawn in half blocks at each row's ends.
-          .map((row) => row.replace(/[│▐▌▄▀▗▖▝▘]/g, " ").trim())
+          .map((row) => row.replace(/[│\u2580-\u259F]/g, " ").trim())
           .join(" ")
           .replace(/\s+/g, " ");
         expect(words).toContain(asksAgain);

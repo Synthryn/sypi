@@ -88,7 +88,7 @@ async function mount(
 const rowsOf = (frame: string) => {
   const lines = frame.split("\n");
   const first = lines.findIndex((line) => line.includes("Hotkeys"));
-  const last = lines.findLastIndex((line) => line.includes("\u259d"));
+  const last = lines.findLastIndex((line) => line.includes("\u259c"));
   return last - first;
 };
 

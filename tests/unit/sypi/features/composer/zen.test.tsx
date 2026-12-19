@@ -22,7 +22,8 @@ const start = async (columns: number, rows: number, composer: Record<string, unk
 };
 
 /** The box's padding rows: blank, or only the quarter and half block caps of its fill on cells. */
-const edge = (line: string): boolean => /^\s*[\u2580\u2584\u2596-\u2598\u259d]*\s*$/u.test(line);
+const edge = (line: string): boolean =>
+  /^\s*[\u2580\u2584\u2596-\u2599\u259b-\u259d\u259f]*\s*$/u.test(line);
 
 /** The prompt box's rows from its `❯` row to the hint line under it, edges and side blocks removed. */
 const body = (frame: string): string[] => {

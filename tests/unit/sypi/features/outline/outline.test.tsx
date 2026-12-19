@@ -124,8 +124,8 @@ describe("outline", () => {
     // The card is narrower than the transcript, so read only the columns between its top corners.
     const lines = view.frame().split("\n");
     const top = lines.findIndex((line) => line.includes("Outline"));
-    const from = lines[top]?.indexOf("\u2597") ?? -1;
-    const to = lines[top]?.lastIndexOf("\u2596") ?? -1;
+    const from = lines[top]?.indexOf("\u259f") ?? -1;
+    const to = lines[top]?.lastIndexOf("\u2599") ?? -1;
     const card = lines
       .slice(top, top + 14)
       .map((line) => line.slice(from, to + 1))
