@@ -84,6 +84,8 @@ describe("provider states in the model picker", () => {
 
   it("shows why a provider could not list, with Retry", async () => {
     const { m } = await open();
+    // The list scrolls, and five groups outrun it; narrowing to the provider brings its row into view.
+    await m.keys("xai");
     const frame = m.frame();
     expect(frame).toContain("xAI · could not list");
     expect(frame).toContain("Request timed out");

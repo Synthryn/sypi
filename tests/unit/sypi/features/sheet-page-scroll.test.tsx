@@ -43,7 +43,7 @@ describe("a manager sheet whose keys sit on a button", () => {
       await t.view.user.keyboard("{PageDown}{PageDown}");
       await t.redraw(sheet);
       expect(t.view.frame()).not.toContain("Row 20");
-      await t.view.user.scroll(t.view.getByText(/Row 30/u), -60);
+      await t.view.user.scroll(t.view.getByText(/Row 40/u), -60);
       await t.redraw(sheet);
       expect(t.view.frame()).toContain("Row 01");
       await t.view.user.keyboard("{PageDown}");

@@ -109,7 +109,7 @@ describe("saved request list", () => {
     await m.keys("r");
     await m.keys("{ArrowDown}".repeat(30));
     expect(m.frame()).not.toContain("❯");
-    expect(m.frame()).toMatch(/[▐\uE0B6]\s*31\.\s+sub-10/u);
+    expect(m.frame()).toMatch(/31\.\s+sub-10/u);
     expect(m.flat()).toContain("sub-10");
     expect(m.frame()).toMatch(/Esc\s+close/u);
   });

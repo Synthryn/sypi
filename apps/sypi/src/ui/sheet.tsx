@@ -123,7 +123,7 @@ export function SheetFrame({
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
-          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${!fullscreen || quiet ? "" : zen ? "border-b border-hair" : "pt-1"}`}
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? "pb-row-1" : !fullscreen ? "" : zen ? "border-b border-hair" : "pt-1"}`}
         >
           <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
             <span

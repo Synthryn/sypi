@@ -178,7 +178,7 @@ describe("surfaces", () => {
     }
   });
 
-  it("keep a blank column inside a compact card's side edges on cells", async () => {
+  it("draw a compact card's side caps in its one padding column on cells", async () => {
     const t = await mountKit(
       <Card compact>
         <span>goal v0.1.0</span>
@@ -190,7 +190,7 @@ describe("surfaces", () => {
           .frame()
           .split("\n")
           .find((row) => row.includes("goal")) ?? "";
-      expect(line).toMatch(/\u2590 goal v0\.1\.0 *\u258c/u);
+      expect(line).toMatch(/\u2590goal v0\.1\.0 *\u258c/u);
     } finally {
       await t.view.unmount();
     }

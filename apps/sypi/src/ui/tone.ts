@@ -49,16 +49,16 @@ export const TONE_SOFT: Readonly<Record<Tone, string>> = {
   neutral: "bg-raised",
 };
 
-/** Hairline border token per tone. */
-export const TONE_EDGE: Readonly<Record<Tone, string>> = {
-  accent: "border-accent",
-  success: "border-success",
-  warning: "border-warning",
-  error: "border-danger",
-  danger: "border-danger",
-  info: "border-info",
-  muted: "border-hair",
-  neutral: "border-hair",
+/** Hairline ring token per tone: the outline sits inside the box, taking no layout space. */
+export const TONE_RING: Readonly<Record<Tone, string>> = {
+  accent: "ring-accent",
+  success: "ring-success",
+  warning: "ring-warning",
+  error: "ring-danger",
+  danger: "ring-danger",
+  info: "ring-info",
+  muted: "ring-hair",
+  neutral: "ring-hair",
 };
 
 /** Paired fill and ink classes for chips and compact status labels. */

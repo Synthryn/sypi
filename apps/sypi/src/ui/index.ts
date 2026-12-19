@@ -2,7 +2,7 @@
 export { useBarRule } from "./bar-rule.tsx";
 export {
   TONE_CHIP,
-  TONE_EDGE,
+  TONE_RING,
   TONE_FILL,
   TONE_SOFT,
   TONE_TEXT,

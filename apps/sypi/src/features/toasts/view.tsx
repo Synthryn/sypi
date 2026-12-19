@@ -8,7 +8,7 @@ import { ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { modalsOpen } from "../../ui/modals-open.ts";
-import { TONE_EDGE, TONE_TEXT } from "../../ui/tone.ts";
+import { TONE_RING, TONE_TEXT } from "../../ui/tone.ts";
 import { useStore } from "../../state/store.ts";
 import { useCountdown } from "./countdown.ts";
 import type { ToastButton, ToastHub, ToastRequest } from "./hub.ts";
@@ -71,7 +71,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
       className={`relative flex flex-row items-start ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} rounded-card ${theme.typography.body}`}
     >
       <div
-        className={`flex flex-row items-start ${gap} bg-overlay rounded-card border ${TONE_EDGE[tone]} px-4 ${metrics.touch ? "py-0" : "py-row-1"} w-full`}
+        className={`flex flex-row items-start ${gap} bg-overlay rounded-card ring-1 ring-inset ${TONE_RING[tone]} px-4 ${metrics.touch ? "py-0" : "py-row-1"} w-full`}
       >
         <Appear size="micro" rise={1} className="w-full">
           <div
