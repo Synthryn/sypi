@@ -79,12 +79,14 @@ export function ZenFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments" />
       <Slot id="composer.attachments.har" />
       <Slot id="composer.attachments.annotate" />
-      {/* The mockup's band: half a row of fill above and below the prompt. The grid has no half rows, so
-          half blocks in the fill's colour draw them: a row of lower halves, the prompt row, a row of
-          upper halves. ASCII has no half blocks: the prompt row alone. */}
-      <ZenBox className="flex flex-row items-start gap-1 min-h-[2rem]">
-        {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
-        <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
+      {/* The mockup's band: a row clear above, then half a row of fill above and below the prompt. Two
+          rows centring one line put it on a half row: pixels lift the fill around the line, cells keep the
+          line on the upper row. Longer text grows the band from its top. */}
+      <ZenBox className="mt-1 flex flex-row items-center min-h-[2rem]">
+        <div className="flex flex-row flex-1 min-w-0 items-start gap-1">
+          {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
+          <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
+        </div>
       </ZenBox>
       <div className={`flex flex-row items-center pl-col-1 ${theme.typography.chrome}`}>
         <span className="flex-1 min-w-0 truncate whitespace-pre text-subtle">
