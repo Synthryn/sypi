@@ -52,4 +52,18 @@ export const INFO = [
     label: "config hot reload, file write to repaint (PTY)",
     unit: "ms",
   },
+  { metric: "paletteOpenMs", label: "palette: key to settled frame", unit: "ms" },
+  { metric: "escCloseMs", label: "Esc closes the palette: key to settled frame", unit: "ms" },
+  { metric: "settingsOpenMs", label: "settings: key to settled frame", unit: "ms" },
+  { metric: "settingsPageMs", label: "settings page switch: key to settled frame", unit: "ms" },
+  { metric: "sessionsOpenMs", label: "sessions: key to settled frame", unit: "ms" },
+  { metric: "modelOpenMs", label: "model picker: Enter to settled frame", unit: "ms" },
+  { metric: "permissionAllowMs", label: "permission dialog: allow key to first frame", unit: "ms" },
+  {
+    metric: "typingBurstLastMs",
+    label: "typing burst (30 keys, 10 ms apart): last key echo",
+    unit: "ms",
+  },
+  { metric: "typingBurstTotalMs", label: "typing burst: first key to last echo", unit: "ms" },
+  { metric: "echoToolCardsP95Ms", label: "keypress echo with tool cards in view, p95", unit: "ms" },
 ];

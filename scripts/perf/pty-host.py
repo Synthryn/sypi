@@ -14,6 +14,7 @@ parser.add_argument("--cols", type=int, default=120)
 parser.add_argument("--rows", type=int, default=36)
 parser.add_argument("--cell-w", type=int, default=10)
 parser.add_argument("--cell-h", type=int, default=22)
+parser.add_argument("--silent", action="store_true", help="a legacy terminal: TERM=xterm-256color and no query is answered")
 parser.add_argument("--env", action="append", default=[])
 parser.add_argument("command", nargs=argparse.REMAINDER)
 options = parser.parse_args()
@@ -36,8 +37,14 @@ def set_size(fd):
 
 pid, fd = pty.fork()
 if pid == 0:
-    os.environ["TERM"] = "xterm-kitty"
+    os.environ["TERM"] = "xterm-256color" if options.silent else "xterm-kitty"
     os.environ["COLORTERM"] = "truecolor"
+    # The caller's own terminal must not leak into the client's detection (rex, tmux, ssh, kitty ...).
+    for key in list(os.environ):
+        if re.match(r"(TERM_PROGRAM|REX_|TMUX|STY$|ZELLIJ|HERDR_|CMUX_|SYTUI_|KITTY_|GHOSTTY_|WEZTERM_|ITERM_|LC_TERMINAL|ALACRITTY|WT_|KONSOLE|VTE_|SSH_|MOSH_)", key):
+            del os.environ[key]
+    if not options.silent:
+        os.environ["KITTY_WINDOW_ID"] = "1"
     os.environ.pop("NO_COLOR", None)
     for pair in options.env:
         key, _, value = pair.partition("=")
@@ -142,7 +149,8 @@ while True:
         if not data:
             break
         emit(e="out", t=now(), b64=base64.b64encode(data).decode())
-        pending = answer(pending + data)
+        if not options.silent:
+            pending = answer(pending + data)
     if sys.stdin.fileno() in ready:
         chunk = os.read(sys.stdin.fileno(), 1 << 16)
         if not chunk:

@@ -2,15 +2,26 @@
 import { startPty } from "./pty.mjs";
 import { bursts, CLIENT, percentile, ROOT, sample, scratch, sleep, stopRuntimes } from "./lib.mjs";
 
-const COMPOSER = "Message SyPi";
+export const COMPOSER = "Message SyPi";
+/** The axes of the run: `layout` is the real `ui.mode` setting, `term` is `kitty` (graphics) or `cells` (a silent legacy PTY). */
+export const context = { layout: "full", term: "kitty" };
 const NODE = process.execPath;
 // What the launcher (the `bin` shebang and `pnpm run start`) passes to node.
 const NODE_FLAGS = ["--no-memory-reducer", "--max-semi-space-size=1"];
 
-function launch(dirs, extra = [], env = {}) {
-  const args = ["--state-directory", dirs.state, "--workspace", dirs.workspace, ...extra];
+export function launch(dirs, extra = [], env = {}) {
+  const args = [
+    "--state-directory",
+    dirs.state,
+    "--workspace",
+    dirs.workspace,
+    "--set",
+    `ui.mode=${context.layout}`,
+    ...extra,
+  ];
   return startPty([NODE, ...NODE_FLAGS, CLIENT, ...args], {
     cwd: ROOT,
+    silent: context.term === "cells",
     // A scratch home must not leave credentials in the OS keychain after it is deleted.
     env: { SYPI_HOME: dirs.home, SYPI_CREDENTIAL_STORE: "file", ...env },
   });
@@ -18,7 +29,7 @@ function launch(dirs, extra = [], env = {}) {
 
 /** Types one key per call and returns when its (unique, wide) character is drawn. */
 let keyIndex = 0;
-async function echo(pty) {
+export async function echo(pty) {
   const char = String.fromCodePoint(0x4e00 + (keyIndex++ % 5000));
   const sentAt = Date.now();
   pty.send(char);
@@ -29,7 +40,7 @@ async function echo(pty) {
   return chunk.t - sentAt;
 }
 
-async function echoes(pty, count, spacingMs) {
+export async function echoes(pty, count, spacingMs) {
   const times = [];
   for (let i = 0; i < count; i++) {
     times.push(await echo(pty));
@@ -175,7 +186,7 @@ export async function hotReload() {
     const writtenAt = Date.now();
     writeFileSync(
       `${dirs.home}/config/settings.toml`,
-      '[onboarding]\ndone = true\n[labels]\ncomposerPlaceholder = "QXQXQXQXQXQXQX"\n',
+      '[onboarding]\ndone = true\n[extensions]\nupgradeNoticeDone = true\n[labels]\ncomposerPlaceholder = "QXQXQXQXQXQXQX"\n',
     );
     const chunk = await pty.waitFor((text) => text.includes("QXQX"), {
       after: writtenAt,

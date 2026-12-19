@@ -8,6 +8,7 @@ import { dirname, resolve } from "node:path";
 import { BUDGETS, INFO } from "./budgets.mjs";
 import { CLIENT, median, ROOT } from "./lib.mjs";
 import * as scenarios from "./scenarios.mjs";
+import * as surfaces from "./surfaces.mjs";
 
 const args = process.argv.slice(2).filter((arg) => arg !== "--");
 const flag = (name, fallback) => {
@@ -17,6 +18,8 @@ const flag = (name, fallback) => {
 const out = flag("--out", undefined);
 const runs = Number(flag("--runs", "3"));
 const only = flag("--only", undefined)?.split(",");
+const layouts = flag("--layouts", "full").split(",");
+const terms = flag("--terms", "kitty").split(",");
 if (!existsSync(CLIENT)) throw new Error("the client is not built: run `pnpm run build` first");
 
 const inproc = async () =>
@@ -30,32 +33,51 @@ const all = {
   streaming: scenarios.streaming,
   tenThousand: scenarios.tenThousand,
   hotReload: scenarios.hotReload,
+  ...surfaces,
   inproc,
 };
 const chosen = Object.entries(all).filter(([name]) => only === undefined || only.includes(name));
 
+// `inproc` has no layout or terminal; every other scenario runs once per layout x terminal, and a
+// metric is keyed `name@layout/term` (plain `name` when only the default axes run).
+const plain =
+  layouts.length === 1 && terms.length === 1 && layouts[0] === "full" && terms[0] === "kitty";
 const samples = {};
 const load = [];
 for (let run = 1; run <= runs; run++) {
   for (const [name, scenario] of chosen) {
-    process.stderr.write(`perf: run ${run}/${runs} ${name}\n`);
-    load.push(loadavg()[0]);
-    for (const [metric, value] of Object.entries(await scenario()))
-      (samples[metric] ??= []).push(value);
+    for (const [layout, term] of name === "inproc"
+      ? [["", ""]]
+      : layouts.flatMap((l) => terms.map((t) => [l, t]))) {
+      Object.assign(scenarios.context, { layout, term });
+      process.stderr.write(`perf: run ${run}/${runs} ${name} ${layout}/${term}\n`);
+      load.push(loadavg()[0]);
+      for (const [metric, value] of Object.entries(await scenario()))
+        (samples[layout === "" || plain ? metric : `${metric}@${layout}/${term}`] ??= []).push(
+          value,
+        );
+    }
   }
 }
 
-const rows = [...BUDGETS, ...INFO]
-  .filter((row) => samples[row.metric] !== undefined)
-  .map((row) => {
-    const value = median(samples[row.metric]);
-    return {
-      ...row,
-      value,
-      runs: samples[row.metric],
-      pass: row.limit === undefined ? undefined : value <= row.limit,
-    };
-  });
+const known = [...BUDGETS, ...INFO];
+const rows = Object.keys(samples).map((key) => {
+  const [metric, axes] = key.split("@");
+  const row = known.find((candidate) => candidate.metric === metric) ?? {
+    metric,
+    label: metric,
+    unit: "ms",
+  };
+  const value = median(samples[key]);
+  return {
+    ...row,
+    label: axes === undefined ? row.label : `${row.label} [${axes}]`,
+    axes,
+    value,
+    runs: samples[key],
+    pass: row.limit === undefined ? undefined : value <= row.limit,
+  };
+});
 const fmt = (n) => (n >= 100 ? n.toFixed(0) : n.toFixed(1));
 const width = Math.max(...rows.map((row) => row.label.length));
 console.log(`\n${"budget".padEnd(width)}  ${"median".padStart(9)}  ${"limit".padStart(9)}  result`);

@@ -29,7 +29,7 @@ export function scratch(label) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(
     join(home, "config", "settings.toml"),
-    "[onboarding]\ndone = true\n[launch]\nplayed = true\n",
+    "[onboarding]\ndone = true\n[launch]\nplayed = true\n[extensions]\nupgradeNoticeDone = true\n",
   );
   return {
     base,

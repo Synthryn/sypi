@@ -12,8 +12,9 @@ const TERMINAL_CONTROL = new RegExp(
 const stripped = (text) => text.replace(TERMINAL_CONTROL, "");
 
 /** Output events are `{ t, text }` with `t` in epoch ms; `waitFor` resolves with the time a pattern first shows. */
-export function startPty(command, { cols = 120, rows = 36, env = {}, cwd } = {}) {
+export function startPty(command, { cols = 120, rows = 36, env = {}, cwd, silent = false } = {}) {
   const args = [HOST, "--cols", String(cols), "--rows", String(rows)];
+  if (silent) args.push("--silent");
   for (const [key, value] of Object.entries(env)) args.push("--env", `${key}=${value}`);
   const host = spawn("python3", [...args, "--", ...command], {
     cwd,
