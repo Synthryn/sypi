@@ -82,7 +82,7 @@ export function ZenFrame(props: FrameProps): ReactElement {
       {/* The mockup's band: half a row of fill above and below the prompt. The grid has no half rows, so
           half blocks in the fill's colour draw them: a row of lower halves, the prompt row, a row of
           upper halves. ASCII has no half blocks: the prompt row alone. */}
-      <ZenBox ascii={ascii} className="flex flex-row items-start gap-1">
+      <ZenBox className="flex flex-row items-start gap-1 min-h-[2rem]">
         {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
         <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
       </ZenBox>

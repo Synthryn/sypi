@@ -21,10 +21,9 @@ export function ZenCompletionList({
   readonly rows: number;
   readonly onPick: (index: number) => void;
 }): ReactElement {
-  const { theme, config } = useEnvironment();
-  const ascii = config.appearance.ascii;
+  const { theme } = useEnvironment();
   return (
-    <ZenBox ascii={ascii} fill="overlay" className="flex flex-col">
+    <ZenBox fill="overlay" className="flex flex-col">
       {matches.slice(first, first + rows).map((item, offset) => {
         const chosen = first + offset === selected;
         return (

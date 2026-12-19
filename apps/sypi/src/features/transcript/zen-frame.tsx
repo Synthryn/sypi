@@ -78,7 +78,7 @@ export function ZenFrame({
             <span className={`${theme.typography.chrome} text-subtle`}>{label}</span>
           )}
           {user ? (
-            <ZenBox ascii={config.appearance.ascii} className={block}>
+            <ZenBox className={block}>
               <div className="flex flex-row gap-1">
                 {marker !== "" && <span className="shrink-0 text-accent">{marker}</span>}
                 <div className="flex flex-col flex-1 min-w-0">{children}</div>

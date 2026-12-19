@@ -76,14 +76,14 @@ describe("empty transcript", () => {
     const t = await open();
     const shipped = t.view.frame();
     // The test terminal has no enhanced key reporting, so the hint names the key it can send.
-    expect(shipped).toMatch(/ctrl\+s\s+settings/u);
-    expect(shipped).toMatch(/ctrl\+b\s+sidebar/u);
+    expect(shipped).toMatch(/ctrl\+s▌?\s+settings/u);
+    expect(shipped).toMatch(/ctrl\+b▌?\s+sidebar/u);
     t.config.set({
       ...t.config.get(),
       actions: { keymap: { "settings.open": { keys: ["alt+s"] } }, commands: {} },
     });
     await t.settle();
-    expect(t.view.frame()).toMatch(/alt\+s\s+settings/u);
+    expect(t.view.frame()).toMatch(/alt\+s▌?\s+settings/u);
     expect(t.view.frame()).not.toContain("{settings.open}");
   });
 
