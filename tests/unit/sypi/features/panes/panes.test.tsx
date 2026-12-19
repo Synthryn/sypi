@@ -49,7 +49,7 @@ describe("panes: lazygit", () => {
       const printed = t.view
         .frame()
         .split("\n")
-        .map((row) => /▐(.*)▌\s*$/u.exec(row)?.[1] ?? "")
+        .map((row) => /│(.*)│\s*$/u.exec(row)?.[1] ?? "")
         .join("");
       expect(printed).toContain(`cwd=${t.workspace} args=`);
       expect(t.view.frame()).toContain("lazygit");

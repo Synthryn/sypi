@@ -7,7 +7,8 @@ const sideBySide = (frame: string): boolean =>
     .split("\n")
     .some(
       (row) =>
-        row.includes("Show in conversation") && /Reply|read src|Approval|bash|edit src/u.test(row),
+        row.includes("Show in conversation") &&
+        /Turn \d|Reply|read src|Approval|bash|edit src/u.test(row),
     );
 
 let mounted: MountedReplay | undefined;

@@ -234,16 +234,23 @@ describe("onboarding import: a tree of what other tools left", () => {
         await m.keys("{Tab}");
         const at = m.focused();
         const middle = at === null ? "" : (m.frame().split("\n")[at.row + (at.height >> 1)] ?? "");
-        // A focused button wears its caps; an unfocused one is bare text.
-        stops.push(at === null ? "" : middle.slice(at.column, at.column + at.width).trim());
+        // A focused button wears a ring frame one cell outside it (a filled one keeps its caps inside); an unfocused one is bare text.
+        stops.push(
+          at === null
+            ? ""
+            : middle
+                .slice(Math.max(0, at.column - 1), at.column + at.width + 1)
+                .trim()
+                .replace(/\s+/gu, " "),
+        );
       }
-      const next = pick ? "Preview import  Enter " : "Continue  Enter ";
+      const next = pick ? "Preview import Enter " : "Continue Enter ";
       expect(stops).toEqual([
-        "\u2590 \u2039 Back \u258c",
-        "\u2590 Skip \u258c",
-        `\u2590 ${next} \u258c`,
-        "\u2590 Skip setup \u258c",
-        "\u2590 \u2039 Back \u258c",
+        "\u2502 \u2039 Back \u2502",
+        "\u2502 Skip \u2502",
+        `\u2502\u2590 ${next}\u258c\u2502`,
+        "\u2502\u2590 Skip setup \u258c\u2502",
+        "\u2502 \u2039 Back \u2502",
       ]);
     }
   });

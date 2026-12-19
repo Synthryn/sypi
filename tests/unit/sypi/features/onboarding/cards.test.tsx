@@ -109,7 +109,7 @@ describe("onboarding card", () => {
     expect(wide.frame()).toMatch(/\s3\s+Done/u);
     expect(wide.frame()).not.toMatch(/Step \d+ of \d+/u);
     await toStep(wide, 1);
-    expect(wide.frame()).toMatch(/\u2713\s+Welcome/u);
+    expect(wide.frame()).toMatch(/\u2713\u258c?\s+Welcome/u);
 
     const narrow = await mountOnboarding(
       freshRoot('[onboarding]\nsteps = "welcome,theme,done"\n'),
