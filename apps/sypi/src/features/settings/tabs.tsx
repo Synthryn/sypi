@@ -228,7 +228,7 @@ export function Sidebar({
             <ListHeading className={index === 0 ? "pt-0" : ""}>{group.category}</ListHeading>
           ) : (
             <div
-              className={`${fullWidth ? "" : px(1)} ${index === 0 ? "" : "pt-row-1"} ${theme.typography.caption} font-medium text-subtle`}
+              className={`${fullWidth ? "" : px(1)} ${index === 0 ? "" : "pt-row-1"} pb-row-1 ${theme.typography.caption} font-medium text-subtle`}
             >
               {group.category}
             </div>
