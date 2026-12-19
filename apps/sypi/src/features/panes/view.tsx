@@ -16,7 +16,6 @@ import {
   Button,
   Card,
   IconButton,
-  Rounded,
   formatChord,
   gap,
   px,
@@ -238,13 +237,8 @@ export function PaneArea({
       ? `shrink-0 w-full h-[${rows + CHROME_ROWS}rem]`
       : `shrink min-w-[12ch] min-h-0 w-[${columns + 2}ch]`;
   return (
-    <Rounded
-      fill="bg-surface"
-      outline="border-border"
-      radius={fullscreen ? "" : "rounded-card"}
-      pad=""
-      cellPad=""
-      className={`flex flex-col ${shape}`}
+    <div
+      className={`flex flex-col ${shape} bg-surface ${fullscreen ? "" : "rounded-card"} border border-border`}
     >
       <Tabs host={host} app={app} />
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden" onLayoutChange={measured}>
@@ -268,6 +262,6 @@ export function PaneArea({
             </div>
           ))}
       </div>
-    </Rounded>
+    </div>
   );
 }

@@ -18,7 +18,6 @@ import { Icon } from "../../ui/icon.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { useContextTarget } from "../context-menu/target.ts";
-import { useGraphics } from "../../shell/graphics.tsx";
 import { useTicker } from "../ticker.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
@@ -26,7 +25,6 @@ import { callHeader } from "./header.ts";
 import { cardKind, exitCode, filePathOf, parseCall, startsFolded } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
-import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
 import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 
 /** Default semantic icon for each tool kind when `tools.icon*` is left empty. */
@@ -115,7 +113,6 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     (s) => sessionId !== undefined && toolCallId in selectSessionUi(s, sessionId).expanded,
   );
   const names = useStore(pluginNames, (s) => s);
-  const graphics = useGraphics();
   const target = useContextTarget("tool", { toolCallId });
   const running = call?.status === "running";
   const ascii = config.appearance.ascii;
@@ -180,15 +177,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
     <div {...target} className="flex flex-col w-full">
-      <Rounded
-        fill="bg-canvas"
-        radius="rounded-card"
-        {...(graphics ? {} : { outline: "border-hair" })}
-        frame={graphics ? "ring-1 ring-hair" : ""}
-        pad=""
-        cellPad=""
-        className="flex flex-col w-full"
-      >
+      <div className="flex flex-col w-full bg-canvas rounded-card ring-1 ring-hair">
         <OnCardProvider value>
           <div
             className={`flex flex-row flex-nowrap items-center w-full ${padX} ${compactDensity ? "" : "py-[0.5rem]"} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
@@ -202,16 +191,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
               <div className={`flex flex-row flex-nowrap items-center w-full ${gap}`}>
                 <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
                 {t.icons[kind] !== "" ? (
-                  <Capped
-                    fill="bg-surface"
-                    radius="rounded-chip"
-                    pad="px-chip-x"
-                    capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-                    frame="shrink-0"
-                    className="text-accent"
-                  >
+                  <div className="text-accent bg-surface rounded-chip px-chip-x shrink-0">
                     {asciiSafe(ascii, t.icons[kind], ASCII_KIND_ICON[kind])}
-                  </Capped>
+                  </div>
                 ) : ascii ? (
                   <span aria-hidden="true" className="shrink-0 text-subtle">
                     {ASCII_KIND_ICON[kind]}
@@ -252,16 +234,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
                   </span>
                 )}
                 {ranBy !== "" && (
-                  <Capped
-                    fill="bg-surface"
-                    radius="rounded-chip"
-                    pad="px-chip-x"
-                    capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-                    frame="shrink-0"
-                    className="text-subtle"
-                  >
+                  <div className="text-subtle bg-surface rounded-chip px-chip-x shrink-0">
                     {ranBy}
-                  </Capped>
+                  </div>
                 )}
                 {exited !== undefined && exited !== 0 && (
                   <span className="shrink-0 px-chip-x rounded-chip bg-danger-soft text-danger">
@@ -317,7 +292,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </div>
           </Collapse>
         </OnCardProvider>
-      </Rounded>
+      </div>
     </div>
   );
 }

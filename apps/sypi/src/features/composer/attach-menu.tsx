@@ -2,7 +2,6 @@ import type { ReactElement } from "react";
 import { ListRow } from "../../ui/list.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
-import { Rounded } from "../../ui/rounded.tsx";
 
 /** What the + button offers: clipboard image paste, image path selection, or a workspace file mention. */
 export type AttachChoice = "paste-image" | "image" | "file";
@@ -35,14 +34,7 @@ export function AttachMenu({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <Rounded
-      fill="bg-overlay"
-      radius="rounded-card"
-      pad=""
-      cellPad=""
-      frame="mb-1 self-start"
-      className="flex flex-col"
-    >
+    <div className="flex flex-col bg-overlay rounded-card mb-1 self-start">
       {options.map((option, index) => (
         <ListRow
           key={option.id}
@@ -56,6 +48,6 @@ export function AttachMenu({
           onPress={() => onPick(option.id)}
         />
       ))}
-    </Rounded>
+    </div>
   );
 }

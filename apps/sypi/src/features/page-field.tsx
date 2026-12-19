@@ -5,7 +5,6 @@ import { useEnvironment } from "../theme/context.tsx";
 import { Icon } from "../ui/icon.tsx";
 import { useMetrics } from "../ui/metrics.ts";
 import { gap, px } from "../ui/space.ts";
-import { Capped, Rounded } from "../ui/rounded.tsx";
 import { fieldInk } from "../ui/text-box.tsx";
 
 /**
@@ -77,23 +76,13 @@ export function PageField({
       />
     </>
   );
-  const box = {
-    fill,
-    radius: "rounded-control",
-    pad,
-    frame: "flex-1 min-w-0",
-    // A field of several lines keeps its icon on the first, beside the text it leads.
-    className: `flex flex-row ${multiline ? "items-start" : "items-center"} ${gap(1)}`,
-    style: { height: `${height}rem` },
-  };
-  // One row takes round caps on cells; a taller field takes the rounded border in place of its padding rows.
-  return height > 1 ? (
-    <Rounded {...box} {...(outline === undefined ? {} : { outline })} cellPad={px(1)}>
+  // A field of several lines keeps its icon on the first, beside the text it leads.
+  return (
+    <div
+      className={`flex flex-row flex-1 min-w-0 ${multiline ? "items-start" : "items-center"} ${gap(1)} ${fill} rounded-control ${pad} ${height > 1 && outline !== undefined ? `border ${outline}` : ""}`}
+      style={{ height: `${height}rem` }}
+    >
       {content}
-    </Rounded>
-  ) : (
-    <Capped {...box} capPad={px(1)}>
-      {content}
-    </Capped>
+    </div>
   );
 }

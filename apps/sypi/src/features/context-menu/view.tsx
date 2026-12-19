@@ -3,7 +3,6 @@ import { Header, Menu, MenuItem, MenuSection, Popover } from "sytui";
 import { Icon, IconSlot } from "../../ui/icon.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { Rounded, useCappedRow } from "../../ui/rounded.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -55,8 +54,6 @@ export function ContextMenuView({
   const metrics = useMetrics();
   // A touch window gets rows as tall as a tap target.
   const tall = metrics.touch ? "py-row-1" : "";
-  const row = useCappedRow(`${ITEM} ${tall} rounded-control gap-2`, "px-2");
-  const dangerRow = useCappedRow(`${DANGER_ITEM} ${tall} rounded-control gap-2`, "px-2");
   if (open === undefined) return null;
   const ui = config.contextMenu;
   const items = menus.registry.resolve(open.targets, { config, copy });
@@ -84,15 +81,7 @@ export function ContextMenuView({
       style={{ width: `${ui.width}ch`, maxWidth: "100%" }}
       aria-label={ui.ariaLabel}
     >
-      <Rounded
-        fill="bg-overlay"
-        radius="rounded-card"
-        outline="border-hair"
-        pad="px-1"
-        cellPad=""
-        frame="w-full"
-        className="flex flex-col"
-      >
+      <div className="flex flex-col bg-overlay rounded-card border border-hair px-1 w-full">
         <Appear size="micro" rise={1}>
           <Menu
             aria-label={ui.ariaLabel}
@@ -113,7 +102,6 @@ export function ContextMenuView({
                 )}
                 {group.map((item) => {
                   const danger = isDangerMenuItem(item);
-                  const styled = danger ? dangerRow : row;
                   return (
                     <MenuItem
                       key={item.key}
@@ -121,29 +109,23 @@ export function ContextMenuView({
                       data-testid={`context-menu-item-${item.key}`}
                       {...(danger ? { "data-tone": "danger" } : {})}
                       textValue={item.label}
-                      className={styled.className}
+                      className={`${danger ? DANGER_ITEM : ITEM} ${tall} rounded-control gap-2`}
                     >
-                      {(state) =>
-                        styled.children(
-                          state,
-                          <>
-                            {icons && (
-                              <IconSlot>
-                                {item.icon === undefined ? null : (
-                                  <Icon
-                                    name={item.icon}
-                                    {...(danger ? { className: "text-danger" } : {})}
-                                  />
-                                )}
-                              </IconSlot>
+                      <>
+                        {icons && (
+                          <IconSlot>
+                            {item.icon === undefined ? null : (
+                              <Icon
+                                name={item.icon}
+                                {...(danger ? { className: "text-danger" } : {})}
+                              />
                             )}
-                            <span className={`truncate ${danger ? "text-danger" : ""}`}>
-                              {item.label}
-                            </span>
-                          </>,
-                          "flex flex-row items-center gap-2 min-w-0",
-                        )
-                      }
+                          </IconSlot>
+                        )}
+                        <span className={`truncate ${danger ? "text-danger" : ""}`}>
+                          {item.label}
+                        </span>
+                      </>
                     </MenuItem>
                   );
                 })}
@@ -151,7 +133,7 @@ export function ContextMenuView({
             ))}
           </Menu>
         </Appear>
-      </Rounded>
+      </div>
     </Popover>
   );
 }

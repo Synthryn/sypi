@@ -1,6 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
 import type { ToolsConfig } from "../../config/domains/tools.ts";
-import { Rounded } from "../../ui/rounded.tsx";
 import { px } from "../../ui/space.ts";
 import { asciiSafe } from "./card.tsx";
 
@@ -27,16 +26,11 @@ export function ToolBox({
   }
   if (box === "rounded" || box === "square") {
     return (
-      <Rounded
-        fill="bg-canvas"
-        radius={box === "rounded" ? "rounded-card" : ""}
-        outline="border-border"
-        pad={px(1)}
-        cellPad={px(0)}
-        className="flex flex-col"
+      <div
+        className={`flex flex-col bg-canvas ${box === "rounded" ? "rounded-card" : ""} border border-border ${px(1)}`}
       >
         {children}
-      </Rounded>
+      </div>
     );
   }
   return (

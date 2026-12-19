@@ -4,7 +4,6 @@ import type { ToolCallEntity } from "../../state/entities.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { kindOf, parseCall } from "../tool-cards/model.ts";
 import { MessageMarkdown } from "./code-toolbar.tsx";
-import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 /**
  * The text of a finished write to `@reply`: the agent talking to the person while it keeps working.
@@ -30,16 +29,11 @@ export function MidTaskReply({
   const { gap } = theme.spacing[config.density];
   return (
     <div className={`flex flex-col ${gap}`}>
-      <Capped
-        fill="bg-info-soft"
-        radius="rounded-chip"
-        pad="px-chip-x"
-        capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-        frame="self-start"
-        className={`text-info ${theme.typography.chrome}`}
+      <div
+        className={`text-info ${theme.typography.chrome} bg-info-soft rounded-chip px-chip-x self-start`}
       >
         {config.addresses.midReplyLabel}
-      </Capped>
+      </div>
       <MessageMarkdown client={client} text={text} streaming={false} />
     </div>
   );

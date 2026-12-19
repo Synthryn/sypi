@@ -3,7 +3,6 @@ import { useRenderContext, type DirectLayoutEvent, type KeyboardEvent } from "sy
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { ListRow, SearchField } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -152,17 +151,12 @@ export function LoginDone({
   const narrowed = useStore(login.state, (s) => s.narrowed);
   return (
     <div className={`flex flex-col flex-1 min-h-0 items-center ${gap}`}>
-      <Rounded
-        fill="bg-success-soft"
-        radius="rounded-card"
-        pad=""
-        cellPad=""
-        frame="w-[10ch]"
-        className="flex flex-row items-center justify-center"
+      <div
         style={{ height: "3rem" }}
+        className="flex flex-row items-center justify-center bg-success-soft rounded-card w-[10ch]"
       >
         <Icon name="success" className={`text-success ${theme.typography.title}`} />
-      </Rounded>
+      </div>
       <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
         {message}
       </span>

@@ -8,7 +8,6 @@ import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
 import { px, py } from "./space.ts";
-import { Capped, Rounded } from "./rounded.tsx";
 import { TONE, type Tone } from "./surfaces.tsx";
 import { HalfRow } from "./zen-box.tsx";
 
@@ -45,16 +44,11 @@ export function DockCard({
     return (
       <div className="flex flex-col min-h-0 shrink w-full" style={{ maxHeight: `${maxRows}rem` }}>
         <OnCardProvider value>
-          <Rounded
-            fill="bg-raised"
-            radius=""
-            frame="min-h-0 shrink"
-            pad=""
-            cellPad=""
-            className={`flex flex-col min-h-0 ${theme.typography.body}`}
+          <div
+            className={`flex flex-col min-h-0 ${theme.typography.body} bg-raised min-h-0 shrink`}
           >
             {children}
-          </Rounded>
+          </div>
         </OnCardProvider>
       </div>
     );
@@ -86,17 +80,11 @@ export function DockCard({
     >
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
-        <Rounded
-          fill="bg-canvas"
-          radius={roomy ? "rounded-card" : ""}
-          outline="border-hair"
-          frame="min-h-0 shrink"
-          pad={flush ? "" : `${px(1)} ${py(0)}`}
-          cellPad={flush ? "" : px(1)}
-          className={`flex flex-col min-h-0 ${theme.typography.body}`}
+        <div
+          className={`flex flex-col min-h-0 ${theme.typography.body} bg-canvas ${roomy ? "rounded-card" : ""} border border-hair ${flush ? "" : `${px(1)} ${py(0)}`} min-h-0 shrink`}
         >
           {children}
-        </Rounded>
+        </div>
       </OnCardProvider>
     </div>
   );
@@ -145,16 +133,9 @@ export function DockHeader({
   }
   return (
     <div className={`flex flex-row items-center shrink-0 ${gap}`}>
-      <Capped
-        fill={TONE[tone]}
-        radius="rounded-control"
-        pad="px-1"
-        capPad="px-0"
-        frame="shrink-0"
-        className="flex flex-row"
-      >
+      <div className={`flex flex-row ${TONE[tone]} rounded-control px-1 shrink-0`}>
         <Icon name={icon} />
-      </Capped>
+      </div>
       <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>{title}</span>
       {middle ?? <div className="flex-1" />}
       {children}

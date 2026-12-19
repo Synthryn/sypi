@@ -4,7 +4,6 @@ import type { IconId } from "../theme/tokens.ts";
 import { Button, IconButton } from "./button.tsx";
 import { EmptyState } from "./card.tsx";
 import { Icon } from "./icon.tsx";
-import { Rounded } from "./rounded.tsx";
 import { gap, gapY, px, py } from "./space.ts";
 import { Spinner } from "./spinner.tsx";
 import { isDangerTone, TONE_SOFT, TONE_TEXT, type Tone } from "./tone.ts";
@@ -53,14 +52,10 @@ export function Banner({
     );
 
   return (
-    <Rounded
+    <div
       role="status"
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      fill={TONE_SOFT[tone]}
-      radius="rounded-control"
-      pad={`${px(2)} ${py(0)}`}
-      cellPad={px(1)}
-      className={`flex flex-row items-center ${gap(1)} ${theme.typography.chrome} text-ink ${className}`}
+      className={`flex flex-row items-center ${gap(1)} ${theme.typography.chrome} text-ink ${className} ${TONE_SOFT[tone]} rounded-control ${px(2)} ${py(0)}`}
     >
       <Icon name={resolvedIcon} className={TONE_TEXT[tone]} />
       <div className="flex flex-col flex-1 min-w-0">
@@ -82,7 +77,7 @@ export function Banner({
           onPress={onDismiss}
         />
       )}
-    </Rounded>
+    </div>
   );
 }
 

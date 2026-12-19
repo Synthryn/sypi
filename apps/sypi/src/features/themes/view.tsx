@@ -8,7 +8,6 @@ import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
 import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
-import { Capped } from "../../ui/rounded.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { Card } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
@@ -81,16 +80,12 @@ function Editor({
             const on = index === selected;
             const set = draft.edits[entry.role] !== undefined;
             return (
-              <Capped
+              <div
                 key={`${entry.role}:${entry.note ?? ""}`}
                 tabIndex={-1}
                 data-testid={`themes-role-${index}`}
-                fill={on ? "bg-selected" : ""}
-                radius="rounded-row"
-                pad="px-1"
-                capPad="px-0"
-                className="flex flex-row gap-2"
                 onClick={() => studio.select(index)}
+                className={`flex flex-row gap-2 ${on ? "bg-selected" : ""} rounded-row px-1`}
               >
                 <span className="text-accent">{on ? chrome.icons.prompt : " "}</span>
                 <span className="text-ink" style={{ width: "11ch" }}>
@@ -107,7 +102,7 @@ function Editor({
                 <span className={flagged.has(entry.role) ? "text-warning" : "text-accent"}>
                   {flagged.has(entry.role) ? text.warnMark : set ? text.editedMark : " "}
                 </span>
-              </Capped>
+              </div>
             );
           })}
         </div>

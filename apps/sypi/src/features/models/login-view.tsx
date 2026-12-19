@@ -3,7 +3,6 @@ import { useRenderContext, type DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Capped } from "../../ui/rounded.tsx";
 import { ReadOnlyBox, TextBox } from "../../ui/text-box.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { paletteBodyRows } from "../palette/results.ts";
@@ -341,17 +340,12 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             {challenge.userCode !== undefined && (
               <>
                 <span className="text-subtle">{text.codeLabel}</span>
-                <Capped
+                <div
                   data-testid="login-user-code"
-                  fill="bg-raised"
-                  radius="rounded-card"
-                  pad="px-2"
-                  capPad="px-1"
-                  frame="self-start"
-                  className={`${theme.typography.title} ${theme.typography.strong} text-accent`}
+                  className={`${theme.typography.title} ${theme.typography.strong} text-accent bg-raised rounded-card px-2 self-start`}
                 >
                   {challenge.userCode}
-                </Capped>
+                </div>
                 {copyButton("login-copy-code", text.copyCode, challenge.userCode)}
               </>
             )}

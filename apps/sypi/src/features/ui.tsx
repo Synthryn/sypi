@@ -3,7 +3,6 @@ import { useMetrics } from "../ui/metrics.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Button as KitButton } from "../ui/button.tsx";
 import { Card as Surface } from "../ui/surfaces.tsx";
-import { Capped, LESS_ONE_CELL } from "../ui/rounded.tsx";
 
 /** A group on the page's background, outlined so it stands off it, with an optional heading. */
 export function Card({
@@ -78,16 +77,11 @@ export function EmptyState({
         <div
           className={`flex flex-row items-center gap-2 ${touch ? "flex-1 min-w-0" : "grow shrink min-w-[24ch]"}`}
         >
-          <Capped
-            fill="bg-selected"
-            radius="rounded-pill"
-            pad="px-2"
-            capPad={LESS_ONE_CELL["px-2"] ?? "px-0"}
-            frame="shrink-0"
-            className={`text-accent ${theme.typography.headline}`}
+          <div
+            className={`text-accent ${theme.typography.headline} bg-selected rounded-pill px-2 shrink-0`}
           >
             {theme.icons.info}
-          </Capped>
+          </div>
           <div className="flex flex-col flex-1 min-w-0">
             <span className={`${theme.typography.strong} text-ink`}>{title}</span>
             <span className="text-subtle break-words">{text}</span>

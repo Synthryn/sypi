@@ -5,7 +5,6 @@ import { Appear } from "../../ui/appear.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Button as KitButton } from "../../ui/button.tsx";
 import { ROW_SURFACE } from "../../ui/surfaces.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { modalsOpen } from "../../ui/modals-open.ts";
@@ -71,14 +70,8 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
       }}
       className={`relative flex flex-row items-start ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} rounded-card ${theme.typography.body}`}
     >
-      <Rounded
-        fill="bg-overlay"
-        radius="rounded-card"
-        outline={TONE_EDGE[tone]}
-        pad={`px-4 ${metrics.touch ? "py-0" : "py-row-1"}`}
-        cellPad="px-2"
-        frame="w-full"
-        className={`flex flex-row items-start ${gap}`}
+      <div
+        className={`flex flex-row items-start ${gap} bg-overlay rounded-card border ${TONE_EDGE[tone]} px-4 ${metrics.touch ? "py-0" : "py-row-1"} w-full`}
       >
         <Appear size="micro" rise={1} className="w-full">
           <div
@@ -127,7 +120,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
             />
           </div>
         </Appear>
-      </Rounded>
+      </div>
     </Toast>
   );
 }

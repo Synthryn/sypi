@@ -6,7 +6,6 @@ import { formatChord } from "../../../ui/shortcut.ts";
 import { Button } from "../../../ui/button.tsx";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { px } from "../../../ui/space.ts";
-import { Capped } from "../../../ui/rounded.tsx";
 import { HintLine } from "../../hint-line.tsx";
 
 /** `hints` led by the save chord, so every page that stages changes says how to keep them. */
@@ -61,19 +60,15 @@ export function PanelRow({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <Capped
+    <div
       data-testid={testId ?? `panel-row-${testIdKey(text)}`}
-      fill={selected ? "bg-selected" : ""}
-      radius="rounded-row"
-      pad="px-2"
-      capPad="px-0"
-      className="flex flex-row gap-2"
       onClick={onClick}
+      className={`flex flex-row gap-2 ${selected ? "bg-selected" : ""} rounded-row px-2`}
     >
       {lead}
       <span className="flex-1 truncate text-ink">{text}</span>
       <span className={`shrink-0 ${theme.typography.footnote}`}>{note}</span>
-    </Capped>
+    </div>
   );
 }
 

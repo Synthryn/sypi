@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon } from "./icon.tsx";
-import { Capped, LESS_ONE_CELL } from "./rounded.tsx";
 import { gap } from "./space.ts";
 import { isMutedTone, TONE_SOFT, TONE_TEXT, type Tone } from "./tone.ts";
 
@@ -28,18 +27,13 @@ export function Badge({
   const ink = isMutedTone(tone) || tone === "accent" ? "text-ink" : TONE_TEXT[tone];
   const caption = theme.typography.caption.replace(/\btext-subtle\b/gu, "").trim();
   return (
-    <Capped
+    <div
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      fill={TONE_SOFT[tone]}
-      radius="rounded-pill"
-      pad="px-chip-x"
-      capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-      frame="shrink-0"
-      className={`flex flex-row items-center min-w-0 max-w-full ${gap(1)} ${ink} ${caption} ${className}`}
+      className={`flex flex-row items-center min-w-0 max-w-full ${gap(1)} ${ink} ${caption} ${className} ${TONE_SOFT[tone]} rounded-pill px-chip-x shrink-0`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       <span className="min-w-0 truncate">{children}</span>
-    </Capped>
+    </div>
   );
 }
 

@@ -3,7 +3,7 @@ import { useUiMode } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { px } from "../../ui/space.ts";
-import { Capped, useCellCorners } from "../../ui/rounded.tsx";
+import { useCellCorners } from "../../ui/rounded.tsx";
 import { ValueBox } from "../settings/hairline.tsx";
 
 /** The picker's reasoning-effort row: the title and hint, and the value as a box that moves to the next effort when pressed. */
@@ -37,18 +37,13 @@ export function EffortRow({
         <span className={`text-subtle ${theme.typography.footnote}`}>{hint}</span>
       </div>
       {cells ? (
-        <Capped
-          fill="bg-overlay text-ink"
-          radius="rounded-control"
-          pad={px(1)}
-          capPad={px(1)}
-          frame="w-[18ch] shrink-0"
-          className="flex flex-col min-w-0"
+        <div
           data-testid="models-effort-value"
           onClick={onPress}
+          className={`flex flex-col min-w-0 bg-overlay text-ink rounded-control ${px(1)} w-[18ch] shrink-0`}
         >
           {box}
-        </Capped>
+        </div>
       ) : (
         <ValueBox
           frame="w-[18ch] shrink-0"

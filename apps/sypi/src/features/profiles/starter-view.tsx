@@ -1,5 +1,4 @@
 import { testIdKey } from "../../ui/test-id.ts";
-import { Capped } from "../../ui/rounded.tsx";
 import type { ReactElement } from "react";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import type { Starter, StarterOffer } from "../../runtime/grants.ts";
@@ -33,22 +32,18 @@ export function StarterChoices({
     <div className="flex flex-col pt-1">
       <span className="text-subtle">{text.startHeading}</span>
       {page.starters().map((starter, at) => (
-        <Capped
+        <div
           key={starter}
           data-testid={`profile-starter-${testIdKey(starter)}`}
-          fill={at === chosen ? "bg-selected" : ""}
-          radius="rounded-row"
-          pad="px-2"
-          capPad="px-0"
-          className="flex flex-row gap-2"
           onClick={() => {
             page.chooseStarter(at);
             onPick();
           }}
+          className={`flex flex-row gap-2 ${at === chosen ? "bg-selected" : ""} rounded-row px-2`}
         >
           <span className="text-accent">{at === chosen ? theme.icons.prompt : " "}</span>
           <span className="text-ink flex-1 min-w-0 break-words">{String(text[LINE[starter]])}</span>
-        </Capped>
+        </div>
       ))}
       <span className="text-subtle">{text.startHint}</span>
     </div>

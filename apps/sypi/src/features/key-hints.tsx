@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
-import { Capped, LESS_ONE_CELL } from "../ui/rounded.tsx";
 
 /** A hint line as `[key, meaning]` pairs: entries split on two spaces, the first word is the key. */
 export function parseHints(hints: string): readonly (readonly [string, string])[] {
@@ -85,16 +84,7 @@ export function KeyHints({
     <div className={`flex flex-row flex-wrap gap-x-3 ${align} ${theme.typography.chrome}`}>
       {shown.map(([key, meaning]) => (
         <div key={`${key} ${meaning}`} className="flex flex-row gap-1 shrink-0">
-          <Capped
-            fill="bg-mist"
-            radius="rounded-chip"
-            pad="px-chip-x"
-            capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-            frame="shrink-0"
-            className="text-ink"
-          >
-            {key}
-          </Capped>
+          <div className="text-ink bg-mist rounded-chip px-chip-x shrink-0">{key}</div>
           {meaning !== "" && <span className="text-subtle shrink-0">{meaning}</span>}
         </div>
       ))}

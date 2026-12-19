@@ -6,7 +6,6 @@ import { Badge } from "./badge.tsx";
 import { Button } from "./button.tsx";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
-import { Rounded } from "./rounded.tsx";
 import { gap, gapY, px, py } from "./space.ts";
 import { Heading } from "./text.tsx";
 import { isDangerTone, isMutedTone, TONE_SOFT, TONE_TEXT, type Tone } from "./tone.ts";
@@ -134,18 +133,13 @@ export function Notice({
   const fill = muted ? "bg-surface" : TONE_SOFT[tone];
   const resolvedIcon = icon ?? (muted ? undefined : noticeIcon(tone));
   return (
-    <Rounded
+    <div
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      fill={fill}
-      radius="rounded-control"
-      pad={`${px(2)} ${py(0)}`}
-      cellPad={px(1)}
-      {...(muted ? { outline: "border-hair" } : {})}
-      className={`flex flex-row items-start ${gap(1)} ${theme.typography.body} ${muted ? "text-subtle" : "text-ink"} ${className}`}
+      className={`flex flex-row items-start ${fill} rounded-control ${muted ? "border border-hair" : ""} ${px(2)} ${py(0)} ${gap(1)} ${theme.typography.body} ${muted ? "text-subtle" : "text-ink"} ${className}`}
     >
       {resolvedIcon === undefined ? null : <Icon name={resolvedIcon} className={TONE_TEXT[tone]} />}
       <div className="min-w-0 flex-1">{children}</div>
-    </Rounded>
+    </div>
   );
 }
 

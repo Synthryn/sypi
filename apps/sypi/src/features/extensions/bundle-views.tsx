@@ -6,7 +6,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
 import { bundleCoverage, missingPlugins, type BundleOutcome, type Bundles } from "./bundles.ts";
 import { Button } from "../../ui/button.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import {
   BundleDescription,
@@ -95,19 +94,10 @@ function BundleCard({
     </span>
   );
   return (
-    <Rounded
+    <div
       ref={node}
       data-testid={`bundle-card-${bundle.id}`}
       onLayoutChange={placed}
-      fill={chosen ? "bg-selected" : "bg-surface"}
-      outline={focused ? "border-ring" : chosen ? "border-accent" : "border-border"}
-      radius="rounded-card"
-      pad={compact ? "px-2" : "px-2 py-row-1"}
-      cellPad={compact ? "px-1" : "px-1"}
-      className="flex flex-col flex-1 min-w-0 gap-1"
-      // With a key field driving the grid, a pointer handler, not `onClick`: a clickable card takes
-      // focus on the press, which drops the field's cursor cue and folds the card under the pointer
-      // before the release, so the click misses. Elsewhere Tab reaches the card as a button.
       {...(keyed
         ? { onPointerDown: () => bundles.toggle(bundle.id) }
         : {
@@ -116,6 +106,7 @@ function BundleCard({
               refocus();
             },
           })}
+      className={`flex flex-col flex-1 min-w-0 gap-1 ${chosen ? "bg-selected" : "bg-surface"} rounded-card border ${focused ? "border-ring" : chosen ? "border-accent" : "border-border"} ${compact ? "px-2" : "px-2 py-row-1"}`}
     >
       {compact ? (
         <div className="flex flex-row items-center gap-2">
@@ -143,7 +134,7 @@ function BundleCard({
       )}
       {open && <span className="text-subtle break-words">{bundle.plugins.join(", ")}</span>}
       {removable && <BundleRemoveRow bundle={bundle} bundles={bundles} confirming={confirming} />}
-    </Rounded>
+    </div>
   );
 }
 
@@ -262,14 +253,7 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
         </div>
       )}
       {review.reviews.map((item) => (
-        <Rounded
-          key={item.token}
-          fill="bg-raised"
-          radius="rounded-card"
-          pad="px-2 py-row-1"
-          cellPad="px-1"
-          className="flex flex-col gap-1"
-        >
+        <div key={item.token} className="flex flex-col gap-1 bg-raised rounded-card px-2 py-row-1">
           <Row>
             <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>
             <Chip
@@ -278,7 +262,7 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
             />
           </Row>
           <ReviewBody details={item.details} review={item} />
-        </Rounded>
+        </div>
       ))}
     </div>
   );

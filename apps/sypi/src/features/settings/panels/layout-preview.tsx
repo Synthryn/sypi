@@ -3,7 +3,6 @@ import { useRenderContext } from "sytui";
 import { regionsFor } from "../../../shell/regions.ts";
 import { fill } from "../../../text/template.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
-import { Capped, LESS_ONE_CELL, Rounded } from "../../../ui/rounded.tsx";
 import { gap, px } from "../../../ui/space.ts";
 
 const FILL = "bg-overlay";
@@ -11,15 +10,9 @@ const FILL = "bg-overlay";
 /** One region of the map on one row: its name, cut when the column is narrow. */
 function Region({ text }: { readonly text: string }): ReactElement {
   return (
-    <Capped
-      fill={FILL}
-      radius="rounded-chip"
-      pad="px-chip-x"
-      capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-      className="flex flex-row min-w-0 text-ink"
-    >
+    <div className={`flex flex-row min-w-0 text-ink ${FILL} rounded-chip px-chip-x`}>
       <span className="min-w-0 truncate">{text}</span>
-    </Capped>
+    </div>
   );
 }
 
@@ -32,17 +25,12 @@ function Side({
   readonly children: ReactNode;
 }): ReactElement {
   return (
-    <Rounded
-      fill={FILL}
-      radius="rounded-card"
-      pad={px(1)}
-      cellPad="px-0"
-      frame="min-w-0"
+    <div
       style={{ flexBasis: 0, flexGrow: share }}
-      className="flex flex-col min-w-0 text-ink"
+      className={`flex flex-col min-w-0 text-ink ${FILL} rounded-card ${px(1)} min-w-0`}
     >
       {children}
-    </Rounded>
+    </div>
   );
 }
 

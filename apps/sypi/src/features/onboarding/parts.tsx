@@ -4,7 +4,6 @@ import { Button, type ButtonProps } from "../../ui/button.tsx";
 import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Refocus } from "../../ui/page-focus.ts";
-import { Rounded } from "../../ui/rounded.tsx";
 import { gapY } from "../../ui/space.ts";
 import { wrapRows } from "../page-shell.tsx";
 
@@ -111,18 +110,12 @@ export function Panel({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <Rounded
-      fill="bg-surface"
-      radius="rounded-card"
-      pad="px-2 py-row-1"
-      cellPad="px-1"
-      className="flex flex-col shrink-0"
-    >
+    <div className="flex flex-col shrink-0 bg-surface rounded-card px-2 py-row-1">
       {heading !== undefined && (
         <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
       )}
       {children}
-    </Rounded>
+    </div>
   );
 }
 

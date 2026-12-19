@@ -1,7 +1,7 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Icon, OnCardProvider, Refocus, Rounded, gap, gapY, px } from "../../ui/index.ts";
+import { Icon, OnCardProvider, Refocus, gap, gapY, px } from "../../ui/index.ts";
 
 /** The height of a closed row: name over its line (3.5 rows with pixels, as the mock's card). */
 const ROW_HEIGHT = "3rem";
@@ -30,16 +30,7 @@ export function Accordion({
   const graphics = useGraphics();
   return (
     <div data-testid={testId} className="shrink-0">
-      <Rounded
-        fill="bg-raised"
-        radius="rounded-card"
-        // Pixels draw the outline as an inset ring (a border would add a row either side); cells as edges.
-        {...(graphics ? {} : { outline: "border-hair" })}
-        frame={graphics ? "ring-1 ring-inset ring-hair" : ""}
-        pad={px(1)}
-        cellPad={px(1)}
-        className="flex flex-col"
-      >
+      <div className={`flex flex-col bg-raised rounded-card ring-1 ring-hair ${px(1)}`}>
         <OnCardProvider value>
           <div
             aria-expanded={open}
@@ -69,7 +60,7 @@ export function Accordion({
             </div>
           )}
         </OnCardProvider>
-      </Rounded>
+      </div>
     </div>
   );
 }

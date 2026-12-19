@@ -3,7 +3,6 @@ import { CliFrame } from "../../composer/cli.tsx";
 import { CliStatusLine } from "../../statusline/cli.tsx";
 import { StagedStatusLine } from "./visual-previews.tsx";
 import { Conversation, Field } from "./preview-sample.tsx";
-import { Rounded } from "../../../ui/rounded.tsx";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { CardFrame } from "./preview-frame.tsx";
 import { ZEN_KIT } from "./preview-zen.tsx";
@@ -19,19 +18,15 @@ function MinimalFrame(props: {
   const { theme } = useEnvironment();
   if (props.narrow) return <CardFrame {...props} />;
   return (
-    <Rounded
+    <div
       data-testid={`settings-preview-${props.part}`}
-      fill="bg-canvas"
-      radius="rounded-card"
-      pad=""
-      cellPad=""
-      outline="border-hair"
+      className="bg-canvas rounded-card border border-hair"
     >
       <div className={`bg-surface px-1 text-subtle ${theme.typography.footnote}`}>
         {props.title}
       </div>
       <div className="pr-3">{props.children}</div>
-    </Rounded>
+    </div>
   );
 }
 

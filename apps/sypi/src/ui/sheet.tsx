@@ -12,7 +12,6 @@ import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
 import { ListScroller } from "./reveal-on-select.ts";
 import { useMetrics } from "./metrics.ts";
-import { Rounded } from "./rounded.tsx";
 import { gap, px, type Cols } from "./space.ts";
 
 /**
@@ -91,13 +90,8 @@ export function SheetFrame({
   return (
     <OnCardProvider value>
       <ListScroller.Provider value={more.scroller}>
-        <Rounded
-          fill={fill}
-          radius={fullscreen ? "" : "rounded-dialog"}
-          frame={fullscreen ? "flex-1 w-full" : "max-h-full"}
-          pad=""
-          cellPad=""
-          className="flex flex-col min-h-0"
+        <div
+          className={`flex flex-col min-h-0 ${fill} ${fullscreen ? "" : "rounded-dialog"} ${fullscreen ? "flex-1 w-full" : "max-h-full"}`}
         >
           {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
           <div
@@ -161,7 +155,7 @@ export function SheetFrame({
               />
             )}
           </div>
-        </Rounded>
+        </div>
       </ListScroller.Provider>
     </OnCardProvider>
   );

@@ -3,7 +3,6 @@ import type { JSX } from "sytui/jsx-runtime";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { testIdKey } from "./test-id.ts";
-import { Capped } from "./rounded.tsx";
 
 /** The ink of a field's text: the placeholder colour while it is empty (the hint), the ink of typed text after. */
 export const fieldInk = (value: string): string => (value === "" ? "text-placeholder" : "text-ink");
@@ -110,17 +109,12 @@ export function ReadOnlyBox({
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{label}</span>
       <div className="flex flex-row items-start gap-2">
-        <Capped
+        <div
           {...(testId === undefined ? {} : { "data-testid": testId })}
-          fill="bg-canvas"
-          radius="rounded-control"
-          pad="px-2"
-          capPad="px-0"
-          frame="flex-1 min-w-0"
-          className="text-accent break-all"
+          className="text-accent break-all bg-canvas rounded-control px-2 flex-1 min-w-0"
         >
           {value}
-        </Capped>
+        </div>
         {action}
       </div>
     </div>

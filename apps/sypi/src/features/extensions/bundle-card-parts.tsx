@@ -5,7 +5,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import type { Bundles } from "./bundles.ts";
 import { Button } from "../../ui/button.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
 import { Row } from "./kit.tsx";
 import { fill } from "../../text/template.ts";
 
@@ -52,17 +51,12 @@ export function IconTile({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <Rounded
-      fill={chosen ? "bg-accent text-on-accent" : "bg-raised text-accent"}
-      radius="rounded-control"
-      pad=""
-      cellPad=""
-      frame="w-[7ch] shrink-0"
-      className="flex flex-row items-center justify-center"
+    <div
       style={{ height: "3rem" }}
+      className={`flex flex-row items-center justify-center ${chosen ? "bg-accent text-on-accent" : "bg-raised text-accent"} rounded-control w-[7ch] shrink-0`}
     >
       <span className={theme.typography.strong}>{glyph}</span>
-    </Rounded>
+    </div>
   );
 }
 

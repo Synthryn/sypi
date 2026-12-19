@@ -7,7 +7,6 @@ import { Button } from "./button.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
-import { Rounded } from "./rounded.tsx";
 import { gap, px, py } from "./space.ts";
 import { isDangerTone, TONE_TEXT, type Tone } from "./tone.ts";
 
@@ -119,14 +118,9 @@ export function ToolCardFrame({
   );
 
   return (
-    <Rounded
+    <div
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      fill="bg-raised"
-      radius="rounded-card"
-      outline="border-hair"
-      pad=""
-      cellPad=""
-      className={`flex flex-col ${className}`}
+      className={`flex flex-col ${className} bg-raised rounded-card border border-hair`}
     >
       <OnCardProvider value>
         {collapsible ? (
@@ -164,7 +158,7 @@ export function ToolCardFrame({
           </div>
         )}
       </OnCardProvider>
-    </Rounded>
+    </div>
   );
 }
 

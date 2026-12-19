@@ -35,7 +35,6 @@ export function TopBar({
   readonly onBack: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
-  const cells = useCellCorners();
   const { frame, rule } = useBarRule();
   const headPad = useGraphicsProven() ? "pt-row-1 pb-row-1" : "";
   const ui = config.settingsUi;
@@ -109,7 +108,7 @@ export function TopBar({
             tabStop={false}
             label={ui.close}
             size="compact"
-            className={cells ? "" : "ring-1 ring-border"}
+            className="ring-1 ring-border"
             trailing={narrow ? undefined : <Kbd keys="esc" literal flat className="-ml-col-1" />}
             onPress={() => page.close()}
           />

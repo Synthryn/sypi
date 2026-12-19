@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import { ToggleButton } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useCappedRow } from "../../ui/rounded.tsx";
 import { gap } from "../../ui/space.ts";
 
 export interface FilterChipItem {
@@ -42,8 +41,7 @@ export function chipRows(
 
 /**
  * Wrapping row of clickable filter chips (palette `@scope` filters, model provider filters).
- * Uses `ToggleButton` + `useCappedRow` so every chip renders pill-rounded on both pixel and cell
- * routes, wraps cleanly at narrow/phone widths with zero clipping, and highlights its active state
+ * Uses `ToggleButton` so every chip renders pill-rounded, wraps cleanly at narrow/phone widths with zero clipping, and highlights its active state
  * with the theme's `selected` surface. Given `width`, it breaks the lines itself: a card whose
  * width the layout does not hand down would otherwise run the chips off its edge.
  */
@@ -67,7 +65,6 @@ export function FilterChips({
   readonly lead?: string;
 }): ReactElement | null {
   const { theme } = useEnvironment();
-  const chip = useCappedRow(CHIP_CLASS, "px-chip-x");
   if (items.length === 0) return null;
   const lines = width === undefined ? [items] : chipRows(items, width, lead);
   return (
@@ -95,15 +92,9 @@ export function FilterChips({
                 aria-label={item.label}
                 data-testid={item.testId ?? `filter-chip-${item.id}`}
                 onPress={() => onSelect(item.id)}
-                className={chip.className}
+                className={CHIP_CLASS}
               >
-                {(state) =>
-                  chip.children(
-                    state,
-                    <span className={theme.typography.chrome}>{item.label}</span>,
-                    "flex flex-row items-center shrink-0",
-                  )
-                }
+                <span className={theme.typography.chrome}>{item.label}</span>
               </ToggleButton>
             );
           })}

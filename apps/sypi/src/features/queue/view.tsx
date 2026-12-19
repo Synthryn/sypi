@@ -7,8 +7,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { Badge } from "../../ui/badge.tsx";
 import { Button } from "../../ui/button.tsx";
-import { useGraphics } from "../../shell/graphics.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { px, py } from "../../ui/space.ts";
 import type { Tone } from "../../ui/tone.ts";
@@ -39,7 +37,6 @@ export function QueuePanel({
   const { theme, config } = useEnvironment();
   const layout = useTranscriptLayout();
   const { page } = useMetrics();
-  const graphics = useGraphics();
   const { columns } = useRenderContext().viewport;
   const view = useStore(scoped, (state) => state);
   const ui = useStore(control.ui, (state) => state);
@@ -55,14 +52,8 @@ export function QueuePanel({
       className={`flex flex-col shrink-0 w-full self-center pb-row-1 ${px(page)}`}
       style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
-      <Rounded
-        fill="bg-canvas"
-        radius="rounded-card"
-        {...(graphics ? {} : { outline: "border-hair" })}
-        frame={graphics ? "ring-1 ring-hair" : ""}
-        pad={`${px(2)} ${py(0)}`}
-        cellPad={px(1)}
-        className={`flex flex-col ${theme.typography.chrome}`}
+      <div
+        className={`flex flex-col bg-canvas rounded-card ring-1 ring-hair ${px(2)} ${py(0)} ${theme.typography.chrome}`}
       >
         {/* Half a row under the title: the item rows read as its content, as the mockup spaces them. */}
         <div className={`flex flex-row flex-wrap items-center pb-col-1 ${gap}`}>
@@ -155,7 +146,7 @@ export function QueuePanel({
         {ui.failure !== undefined && (
           <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
         )}
-      </Rounded>
+      </div>
     </div>
   );
 }

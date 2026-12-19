@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { Disclosure } from "../../../ui/index.ts";
-import { Rounded, useCellCorners } from "../../../ui/rounded.tsx";
+import { useCellCorners } from "../../../ui/rounded.tsx";
 
 /** With graphics the card's border takes a cell each side and a row on top: the title strip reaches back over them to sit flush. */
 const STRIP_ACROSS_BORDER = "-mx-[1ch] -mt-[1rem] px-[2ch] rounded-t-card";
@@ -25,13 +25,9 @@ export function CardFrame({
       {children}
     </Disclosure>
   ) : (
-    <Rounded
+    <div
       data-testid={`settings-preview-${part}`}
-      fill="bg-canvas"
-      radius="rounded-card"
-      pad=""
-      cellPad=""
-      outline="border-hair"
+      className="bg-canvas rounded-card border border-hair"
     >
       {part === "theme" ? null : (
         <div
@@ -41,6 +37,6 @@ export function CardFrame({
         </div>
       )}
       {children}
-    </Rounded>
+    </div>
   );
 }

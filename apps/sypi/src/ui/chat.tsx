@@ -5,7 +5,6 @@ import type { IconId } from "../theme/tokens.ts";
 import { Button } from "./button.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
 import { Icon } from "./icon.tsx";
-import { Rounded } from "./rounded.tsx";
 import { gap, px, py } from "./space.ts";
 import { ProgressBar } from "./spinner.tsx";
 import { TONE_TEXT, type Tone } from "./tone.ts";
@@ -273,16 +272,11 @@ export function Output({
   }
 
   return (
-    <Rounded
+    <div
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      fill="bg-canvas"
-      radius="rounded-control"
-      outline="border-hair"
-      pad={`${px(2)} ${py(0)}`}
-      cellPad={px(1)}
-      className="flex flex-col"
+      className={`flex flex-col bg-canvas rounded-control border border-hair ${px(2)} ${py(0)}`}
     >
       {body}
-    </Rounded>
+    </div>
   );
 }

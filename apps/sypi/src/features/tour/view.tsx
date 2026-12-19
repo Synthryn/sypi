@@ -14,8 +14,6 @@ import { useActionLabel } from "./label.ts";
 import { fillActions, type Tour } from "./model.ts";
 import { regionRect, type TourRegion } from "./regions.ts";
 import { fill } from "../../text/template.ts";
-import { Capped, LESS_ONE_CELL, Rounded } from "../../ui/rounded.tsx";
-import { px } from "../../ui/space.ts";
 
 type StepId = TourConfig["steps"][number];
 type Anchor = "center" | "top" | "bottom" | "left" | "right";
@@ -165,13 +163,9 @@ export function TourView({
   const mark = <span className="text-accent shrink-0">{pointer}</span>;
 
   const card = (
-    <Rounded
-      fill="bg-raised"
-      radius="rounded-dialog"
-      pad={padCard}
-      cellPad={px(1)}
-      className={`flex flex-col ${gap}`}
+    <div
       style={{ width: `${cardColumns}ch` }}
+      className={`flex flex-col ${gap} bg-raised rounded-dialog ${padCard}`}
     >
       <div className="flex flex-row items-center">
         <span className={`flex-1 ${theme.typography.title} ${theme.typography.strong} text-ink`}>
@@ -185,15 +179,7 @@ export function TourView({
       {hidden && <span className="text-warning">{text["hidden"]}</span>}
       {key !== "" && (
         <div className="flex flex-row">
-          <Capped
-            fill="bg-raised"
-            radius="rounded-chip"
-            pad="px-chip-x"
-            capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-            className="text-ink"
-          >
-            {key}
-          </Capped>
+          <div className="text-ink bg-raised rounded-chip px-chip-x">{key}</div>
         </div>
       )}
       <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} align="text-left" />
@@ -221,7 +207,7 @@ export function TourView({
           onPress={press(() => tour.next())}
         />
       </div>
-    </Rounded>
+    </div>
   );
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && tour.close()}>

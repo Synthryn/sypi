@@ -5,7 +5,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 import { Button } from "../../ui/button.tsx";
 import type { Annotations, Note } from "./notes.ts";
-import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 const NONE: readonly Note[] = [];
 
@@ -27,13 +26,9 @@ export function NoteTray({
     <div className={`flex flex-col ${gap}`}>
       <span className="text-subtle">{fill(ui.tray, { count: notes.length })}</span>
       {notes.map((n) => (
-        <Capped
+        <div
           key={n.id}
-          fill="bg-surface"
-          radius="rounded-control"
-          pad="px-1"
-          capPad={LESS_ONE_CELL["px-1"] ?? "px-0"}
-          className={`flex flex-row items-center ${gap}`}
+          className={`flex flex-row items-center ${gap} bg-surface rounded-control px-1`}
         >
           <span className="flex-1 min-w-0 truncate text-subtle">
             {fill(ui.chip, {
@@ -49,7 +44,7 @@ export function NoteTray({
             className="text-accent shrink-0"
             onPress={() => annotations.remove(sessionId, n.id)}
           />
-        </Capped>
+        </div>
       ))}
     </div>
   );

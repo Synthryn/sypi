@@ -17,7 +17,7 @@ import { Icon } from "../../ui/icon.tsx";
 import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { px } from "../../ui/space.ts";
-import { Capped, LESS_ONE_CELL, Rounded, useCellCorners } from "../../ui/rounded.tsx";
+import { useCellCorners } from "../../ui/rounded.tsx";
 import { ValueBox } from "./hairline.tsx";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
@@ -99,18 +99,13 @@ function ValueChip({
   // costs a row each side, so there it stays the one-row filled input.
   if (definition.type === "integer")
     return cells ? (
-      <Capped
-        fill="bg-surface text-ink"
-        radius="rounded-field"
-        pad={px(1)}
-        capPad={px(1)}
-        frame="w-[12ch] shrink-0"
-        className={`min-w-0 truncate ${theme.typography.chrome}`}
+      <div
+        className={`bg-surface text-ink rounded-field ${px(1)} w-[12ch] shrink-0 min-w-0 truncate ${theme.typography.chrome}`}
         data-testid={`settings-value-${definition.id}`}
         onClick={press}
       >
         {text}
-      </Capped>
+      </div>
     ) : (
       <ValueBox
         frame="w-[22ch] shrink-0"
@@ -132,18 +127,13 @@ function ValueChip({
     );
     const testId = `settings-value-${definition.id}`;
     return cells ? (
-      <Capped
-        fill="bg-overlay text-ink"
-        radius="rounded-control"
-        pad={px(1)}
-        capPad={px(1)}
-        frame="w-[18ch] shrink-0"
-        className="flex flex-col min-w-0"
+      <div
+        className={`bg-overlay text-ink rounded-control ${px(1)} w-[18ch] shrink-0 flex flex-col min-w-0`}
         data-testid={testId}
         onClick={press}
       >
         {box}
-      </Capped>
+      </div>
     ) : (
       <ValueBox
         frame="w-[18ch] shrink-0"
@@ -157,18 +147,13 @@ function ValueChip({
     );
   }
   return (
-    <Capped
-      fill={selected ? "bg-accent text-on-accent" : "bg-overlay text-ink"}
-      radius="rounded-chip"
-      pad="px-chip-x"
-      capPad={LESS_ONE_CELL["px-chip-x"] ?? ""}
-      frame="max-w-1/2"
-      className="min-w-0 truncate"
+    <div
+      className={`rounded-chip px-chip-x max-w-1/2 min-w-0 truncate ${selected ? "bg-accent text-on-accent" : "bg-overlay text-ink"}`}
       data-testid={`settings-value-${definition.id}`}
       onClick={press}
     >
       {text}
-    </Capped>
+    </div>
   );
 }
 
@@ -333,15 +318,8 @@ export function SettingCard({
           {title(definition)}
         </div>
       )}
-      <Rounded
-        fill="bg-canvas"
-        outline="border-hair"
-        edges={first ? (last ? "all" : "top") : last ? "bottom" : "middle"}
-        radius={first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""}
-        frame={last ? "mb-row-1" : ""}
-        className="flex flex-col"
-        pad=""
-        cellPad={px(1)}
+      <div
+        className={`flex flex-col bg-canvas border border-hair ${first ? "border-t" : "border-t-0"} ${last ? "border-b mb-row-1" : "border-b-0"} ${first ? (last ? "rounded-card" : "rounded-t-card") : last ? "rounded-b-card" : ""} ${px(1)}`}
         {...textPress}
       >
         <OnCardProvider value>
@@ -366,7 +344,7 @@ export function SettingCard({
             ))}
           </div>
         </OnCardProvider>
-      </Rounded>
+      </div>
     </>
   );
 }

@@ -7,7 +7,6 @@ import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Dialog, Menu, MenuItem, Modal, ModalOverlay, useRenderContext } from "sytui";
 import type { OutlineConfig } from "../../config/domains/outline.ts";
-import { Rounded, useCappedRow } from "../../ui/rounded.tsx";
 import { useModalOpen } from "../../ui/modals-open.ts";
 import { Card } from "../ui.tsx";
 import { sameTurns, selectTurns, toolsText, type Turn } from "./model.ts";
@@ -63,7 +62,6 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
   const ui = config.outline;
   const turns = useStore(client, (state) => selectTurns(state, ui), sameTurns);
   const invokerId = useModalOpen(actions);
-  const row = useCappedRow(`${ROW} rounded-control`, "px-2");
   const rows = rowsOf(turns, ui);
   const close = (): void => open.set(false);
   return (
@@ -81,14 +79,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
           className={`flex flex-col max-h-full rounded-card ${theme.typography.chrome}`}
           style={{ width: `${Math.min(config.palette.width, columns - 2)}ch` }}
         >
-          <Rounded
-            fill="bg-raised"
-            radius="rounded-card"
-            pad="px-1"
-            cellPad=""
-            frame="w-full max-h-full"
-            className="flex flex-col min-h-0"
-          >
+          <div className="flex flex-col min-h-0 bg-raised rounded-card px-1 w-full max-h-full">
             <span className={`px-2 ${theme.typography.strong} text-ink`}>{ui.title}</span>
             <Menu
               aria-label={ui.title}
@@ -107,30 +98,22 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
                   id={entry.key}
                   data-testid={`outline-row-${entry.key}`}
                   textValue={entry.label}
-                  className={row.className}
+                  className={`${ROW} rounded-control`}
                 >
-                  {(state) =>
-                    row.children(
-                      state,
-                      <>
-                        <span
-                          className={`truncate flex-1 ${entry.level === 0 ? `${theme.typography.strong} text-ink` : `${INDENT[entry.level]} text-subtle`}`}
-                        >
-                          {entry.label}
-                        </span>
-                        {entry.note !== "" && (
-                          <span className={`shrink-0 ${theme.typography.footnote}`}>
-                            {entry.note}
-                          </span>
-                        )}
-                      </>,
-                      "flex flex-row items-center gap-2 min-w-0 w-full",
-                    )
-                  }
+                  <>
+                    <span
+                      className={`truncate flex-1 ${entry.level === 0 ? `${theme.typography.strong} text-ink` : `${INDENT[entry.level]} text-subtle`}`}
+                    >
+                      {entry.label}
+                    </span>
+                    {entry.note !== "" && (
+                      <span className={`shrink-0 ${theme.typography.footnote}`}>{entry.note}</span>
+                    )}
+                  </>
                 </MenuItem>
               ))}
             </Menu>
-          </Rounded>
+          </div>
         </Dialog>
       </Modal>
     </ModalOverlay>

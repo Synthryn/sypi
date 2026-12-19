@@ -163,18 +163,7 @@ export {
 export { Leave, Refocus, Reveal, useTextPress } from "./page-focus.ts";
 export { ListScroller, useRevealOnSelect, useRevealSelf } from "./reveal-on-select.ts";
 export { revealAt, useReveal, type Reveal as RevealState } from "./reveal.ts";
-export {
-  Capped,
-  LESS_ONE_CELL,
-  PRESSED_FILL,
-  PRESSED_ON_CARD_FILL,
-  Rounded,
-  fillOf,
-  useCappedRow,
-  useCellCorners,
-  type Edges,
-  type FillState,
-} from "./rounded.tsx";
+export { useCellCorners } from "./rounded.tsx";
 export { SheetFrame } from "./sheet.tsx";
 export { formatChord, useShortcut } from "./shortcut.ts";
 export { gap, gapY, px, py, type Cols, type Rows } from "./space.ts";

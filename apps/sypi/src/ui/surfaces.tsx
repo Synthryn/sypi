@@ -6,7 +6,6 @@ import type { IconId } from "../theme/tokens.ts";
 import { OnCardProvider, useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
-import { Capped, LESS_ONE_CELL, PRESSED_FILL, PRESSED_ON_CARD_FILL, Rounded } from "./rounded.tsx";
 import { gap, px, py } from "./space.ts";
 import { TONE_CHIP, type Tone } from "./tone.ts";
 
@@ -15,21 +14,18 @@ import { TONE_CHIP, type Tone } from "./tone.ts";
  * kit's pressed shade of a quiet button. Plain elements take SyTUI's `hover:`/`active:` states; the
  * `data-[…]` ones belong to its components and never match a plain element.
  */
-export const PRESSED = `active:${PRESSED_FILL}`;
+export const PRESSED = "active:bg-raised";
 
 /** `PRESSED` for a plain element on a raised card (a tool card, a `Card`) or a selected row, where the page's pressed fill is the card itself. */
-export const PRESSED_ON_CARD = `active:${PRESSED_ON_CARD_FILL}`;
+export const PRESSED_ON_CARD = "active:bg-surface";
 
 /** The states of a row that is itself the click surface (not a button): the selection tint under the pointer and under keyboard focus, a step on every ground, and the pressed fill while held. */
 export const ROW_SURFACE = `hover:bg-selected focus-visible:bg-selected ${PRESSED}`;
 
 /**
- * A raised surface with the card radius and padding; compact is the dense form. No border of its own:
- * on cells half-block edges in the card's fill round it. A compact card has no row of padding to give
- * those edges, so there it grows a row above and below, and a column inside each side edge: text
- * flush against a half block reads as cut off.
+ * A raised surface with the card radius and padding; compact is the dense form. No border of its own.
  * The one card of the app: a card on the page's ground (`fill="bg-surface"`) or one that must stand
- * out (a warning, the selected hunk) takes an `outline`, drawn as the edges' colour on cells.
+ * out (a warning, the selected hunk) takes an `outline`, a border colour.
  */
 export function Card({
   children,
@@ -61,14 +57,9 @@ export function Card({
   const pad = flush || hasHeader ? "" : compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`;
   const bodyPad = flush ? "" : compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`;
   return (
-    <Rounded
+    <div
       {...box}
-      fill={fill}
-      radius="rounded-card"
-      pad={pad}
-      cellPad={flush || hasHeader ? "" : px(1)}
-      {...(resolvedOutline === undefined ? {} : { outline: resolvedOutline })}
-      className={`flex flex-col ${hasHeader ? "" : className}`}
+      className={`flex flex-col ${fill} rounded-card ${resolvedOutline === undefined ? "" : `border ${resolvedOutline}`} ${pad} ${hasHeader ? "" : className}`}
     >
       <OnCardProvider value>
         {hasHeader ? (
@@ -89,7 +80,7 @@ export function Card({
           children
         )}
       </OnCardProvider>
-    </Rounded>
+    </div>
   );
 }
 
@@ -147,15 +138,9 @@ export function Chip({
   const sunk = useOnCard() && tone === "neutral";
   const [fill, ...inkClasses] = (sunk ? "bg-overlay text-ink" : TONE[tone]).split(" ");
   return (
-    <Capped
-      fill={fill ?? ""}
-      radius="rounded-chip"
-      pad="px-chip-x"
-      capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${inkClasses.join(" ")} ${theme.typography.chrome}`}
-      // A pointer shortcut, not a Tab stop: the keyboard reaches the same action by its own key, and a
-      // focusable chip in the header would take the launch focus from the transcript.
+    <div
       {...(onPress === undefined ? {} : { onClick: onPress, tabIndex: -1 })}
+      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${inkClasses.join(" ")} ${theme.typography.chrome} ${fill ?? ""} rounded-chip px-chip-x`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       {tail === undefined || tail === "" ? (
@@ -166,7 +151,7 @@ export function Chip({
           <span className="shrink-0">{tail}</span>
         </div>
       )}
-    </Capped>
+    </div>
   );
 }
 

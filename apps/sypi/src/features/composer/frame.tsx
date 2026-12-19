@@ -10,7 +10,6 @@ import { Button, IconButton } from "../../ui/button.tsx";
 import { ContextGauge } from "../../ui/chat.tsx";
 import { Kbd } from "../../ui/kbd.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { Rounded } from "../../ui/rounded.tsx";
 import { gap, px, py } from "../../ui/space.ts";
 import { useHintText } from "./hint.ts";
 
@@ -41,7 +40,7 @@ export interface FrameProps {
   readonly onStop: () => void;
 }
 
-/** The card's outline colour: the hairline border on pixels, half-block edges on cells. */
+/** The card's outline colour: a border colour. */
 const OUTLINE = {
   none: undefined,
   line: "border-hair",
@@ -96,13 +95,8 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           <div className="absolute bottom-0 left-0 right-0 flex flex-col">{props.list}</div>
         )}
       </div>
-      <Rounded
-        fill="bg-surface"
-        radius="rounded-card"
-        {...(outline === undefined ? {} : { outline })}
-        pad={`${px(2)} ${py(1)}`}
-        cellPad={px(1)}
-        className="flex flex-col focus-within:border-focus"
+      <div
+        className={`flex flex-col bg-surface rounded-card focus-within:border-focus ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(1)}`}
       >
         <Slot id="composer.banner" />
         {props.pastes.length === 0 ? null : (
@@ -230,7 +224,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             </div>
           )}
         </div>
-      </Rounded>
+      </div>
       {note === undefined && completion === undefined ? null : (
         <span
           className={`${px(2)} ${note === undefined ? "text-subtle text-sm" : "text-danger text-sm"}`}

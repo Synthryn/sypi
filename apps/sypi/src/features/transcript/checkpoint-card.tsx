@@ -6,8 +6,6 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Badge } from "../../ui/badge.tsx";
 import { Icon } from "../../ui/icon.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
-import { useGraphics } from "../../shell/graphics.tsx";
 import { gap, px } from "../../ui/space.ts";
 import { cardKind, filePathOf, parseCall } from "../tool-cards/model.ts";
 
@@ -79,21 +77,14 @@ export function CheckpointCard({
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const t = config.turns;
-  const graphics = useGraphics();
   const found = useCheckpoint(client, group, messageId);
   if (!t.checkpointCard || found === undefined) return null;
   const detail = t.checkpointDetail
     .replace("{turn}", String(found.turn))
     .replace("{files}", `${found.files} ${found.files === 1 ? "file" : "files"}`);
   return (
-    <Rounded
-      fill="bg-surface"
-      radius="rounded-card"
-      {...(graphics ? {} : { outline: "border-hair" })}
-      frame={graphics ? "ring-1 ring-hair" : ""}
-      pad=""
-      cellPad=""
-      className={`flex flex-col w-full ${theme.typography.chrome}`}
+    <div
+      className={`flex flex-col w-full bg-surface rounded-card ring-1 ring-hair ${theme.typography.chrome}`}
     >
       <div
         data-testid={`checkpoint-${messageId}`}
@@ -109,6 +100,6 @@ export function CheckpointCard({
           <span className="text-subtle">{t.checkpointNote}</span>
         </div>
       </div>
-    </Rounded>
+    </div>
   );
 }

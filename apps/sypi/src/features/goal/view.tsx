@@ -8,7 +8,6 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { Card } from "../../ui/surfaces.tsx";
 import { COLOR_CLASS } from "../todos/view.tsx";
 import { metaText, offered, spendText } from "./model.ts";
-import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 /** What the card's buttons do; the feature owns them so the slash command and keys share them. */
 export interface GoalCommands {
@@ -46,15 +45,11 @@ export function GoalCard({
           <span className={color}>{settings.glyphs[goal.status]}</span>
           <span className={`${theme.typography.headline} text-ink`}>{settings.title}</span>
           <span className="flex-1" />
-          <Capped
-            fill="bg-surface"
-            radius="rounded-chip"
-            pad="px-chip-x"
-            capPad={LESS_ONE_CELL["px-chip-x"] ?? "px-0"}
-            className={`min-w-0 truncate ${theme.typography.footnote} ${color}`}
+          <div
+            className={`min-w-0 truncate ${theme.typography.footnote} ${color} bg-surface rounded-chip px-chip-x`}
           >
             {settings.labels[goal.status]}
-          </Capped>
+          </div>
         </div>
         <p className="text-ink break-words">{goal.objective}</p>
         {goal.tokenBudget !== undefined && bar.width > 0 && (

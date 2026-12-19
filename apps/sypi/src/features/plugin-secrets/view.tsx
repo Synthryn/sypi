@@ -10,7 +10,6 @@ import { EmptyState } from "../ui.tsx";
 import { rowKey, type PluginSecrets } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
 
 function SecretCard({
   secrets,
@@ -52,7 +51,7 @@ function SecretCard({
           </Row>
         ))}
       {row.keyed && (
-        <Rounded {...FIELD} style={{ height: "3rem" }}>
+        <div className={FIELD} style={{ height: "3rem" }}>
           <TextArea
             data-testid={`plugin-secret-name-${key}`}
             aria-label={labels.namePlaceholder}
@@ -61,9 +60,9 @@ function SecretCard({
             value={name}
             onChange={(text) => secrets.editName(key, text.replaceAll("\n", ""))}
           />
-        </Rounded>
+        </div>
       )}
-      <Rounded {...FIELD} style={{ height: "3rem" }}>
+      <div className={FIELD} style={{ height: "3rem" }}>
         <TextArea
           data-testid={`plugin-secret-value-${key}`}
           aria-label={labels.valuePlaceholder}
@@ -72,7 +71,7 @@ function SecretCard({
           value={labels.maskGlyph.repeat(graphemes(value).length)}
           onChange={(display) => secrets.editValue(key, display.replaceAll(/[\r\n]/gu, ""))}
         />
-      </Rounded>
+      </div>
       <Row>
         <Btn
           accent={primary}
@@ -87,13 +86,8 @@ function SecretCard({
   );
 }
 
-/** A masked field's well: three rows with graphics; on cells its half-block edges take the rows above and below. */
-const FIELD = {
-  fill: "bg-canvas",
-  radius: "rounded-control",
-  pad: "px-2",
-  cellPad: "px-0",
-} as const;
+/** A masked field's well, three rows. */
+const FIELD = "flex flex-col bg-canvas rounded-control px-2";
 
 /** The secrets installed packages declare: a card per secret with a masked field; names listed, values never. */
 export function PluginSecretsSection({

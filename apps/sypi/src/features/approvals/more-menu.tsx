@@ -3,7 +3,6 @@ import { Menu, MenuItem, MenuTrigger, Popover } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { Rounded } from "../../ui/rounded.tsx";
 import type { Approvals } from "./model.ts";
 
 export interface MoreItem {
@@ -48,14 +47,7 @@ export function MoreMenu({
         className="flex flex-col rounded-card"
         style={{ maxWidth: "100%" }}
       >
-        <Rounded
-          fill="bg-raised"
-          radius="rounded-card"
-          pad="px-1"
-          cellPad=""
-          frame="w-full"
-          className="flex flex-col"
-        >
+        <div className="flex flex-col bg-raised rounded-card px-1 w-full">
           <Menu
             aria-label={settings.moreLabel}
             className="flex flex-col"
@@ -76,7 +68,7 @@ export function MoreMenu({
               </MenuItem>
             ))}
           </Menu>
-        </Rounded>
+        </div>
       </Popover>
     </MenuTrigger>
   );

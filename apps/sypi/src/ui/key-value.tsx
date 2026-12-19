@@ -2,7 +2,6 @@ import type { ReactElement, ReactNode } from "react";
 import { Chart, type ChartMode } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Grid } from "./layout.tsx";
-import { Rounded } from "./rounded.tsx";
 import { gap, gapY, px, py } from "./space.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 
@@ -55,14 +54,9 @@ export interface StatProps {
 export function Stat({ label, value, sub, tone, className = "", testId }: StatProps): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <Rounded
+    <div
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      fill="bg-surface"
-      radius="rounded-card"
-      outline="border-hair"
-      pad={`${px(2)} ${py(1)}`}
-      cellPad={px(1)}
-      className={`flex flex-col min-w-0 ${className}`}
+      className={`flex flex-col min-w-0 ${className} bg-surface rounded-card border border-hair ${px(2)} ${py(1)}`}
     >
       <span className={`truncate ${theme.typography.caption}`}>{label}</span>
       <span
@@ -75,7 +69,7 @@ export function Stat({ label, value, sub, tone, className = "", testId }: StatPr
       {sub === undefined ? null : (
         <span className={`truncate ${theme.typography.caption}`}>{sub}</span>
       )}
-    </Rounded>
+    </div>
   );
 }
 
