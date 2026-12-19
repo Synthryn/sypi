@@ -37,8 +37,6 @@ const TEXT = textTable(
       "Cut folder",
       "Row in a folder that lists only its first entries; {n} entries left.",
     ],
-    above: ["\u25b4 {n} above", "Rows above", "Row that scrolls the list up; {n} rows."],
-    below: ["\u25be {n} below", "Rows below", "Row that scrolls the list down; {n} rows."],
     attach: ["Attach", "Attach button", "Puts the selected file in the message as @path."],
     open: ["Open", "Open button", "Opens the selected file in the editor pane."],
     review: ["Review", "Review button", "Shows the selected file's changes on the review page."],
@@ -121,7 +119,7 @@ const rowsShown = intSetting({
   default: 40,
   min: 5,
   max: 200,
-  description: "Rows the tree draws at once in the sidebar; the cursor and the arrow rows move it.",
+  description: "Rows the sidebar tree shows before it scrolls.",
   ui: ui("Rows drawn"),
 });
 const width = intSetting({

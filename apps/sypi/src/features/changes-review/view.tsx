@@ -45,7 +45,7 @@ export function ReviewView({
 
   const body = useRef<DirectHandle>(null);
   const card = useRef<DirectHandle>(null);
-  useRevealOnSelect(body, card, at?.hunk.id);
+  useRevealOnSelect(card, at?.hunk.id);
 
   const act = (action: HunkAction): void => {
     if (action === "keep") review.keep();

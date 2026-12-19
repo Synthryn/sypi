@@ -3,7 +3,6 @@ import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ActionCatalog } from "../../actions/catalog.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { useHighlightLift } from "../../ui/half-row.tsx";
 import { useGraphics } from "../../shell/graphics.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { CliCompletionList } from "./completion-cli.tsx";
@@ -65,7 +64,6 @@ function FullCompletionList({
   const { theme, config } = useEnvironment();
   // Pixels: the outline is a ring inside the box (no border rows), the entries sit a cell in, two rows apart as in the mock.
   const pixels = useGraphics();
-  const lift = useHighlightLift();
   // Command icons are theme icons; file and skill glyphs only have the settings table.
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
@@ -85,7 +83,7 @@ function FullCompletionList({
           excludeFromTabOrder
           onPress={() => onPick(first + offset)}
           className={({ defaultClassName }) =>
-            `${defaultClassName} flex flex-row items-start gap-2 ${pixels ? `px-4 min-h-[2rem] rounded-row ${lift}` : "px-2"} w-full text-ink ${
+            `${defaultClassName} flex flex-row items-center gap-2 ${pixels ? "px-4 min-h-[2rem] rounded-row" : "px-2"} w-full text-ink ${
               first + offset === selected ? "bg-selected" : ""
             }`
           }

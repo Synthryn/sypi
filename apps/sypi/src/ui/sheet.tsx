@@ -10,7 +10,6 @@ import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
-import { ListScroller } from "./reveal-on-select.ts";
 import { useMetrics } from "./metrics.ts";
 import { gap, px, type Cols } from "./space.ts";
 
@@ -89,74 +88,72 @@ export function SheetFrame({
   const below = !fullscreen || quiet || zen ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
-      <ListScroller.Provider value={more.scroller}>
+      <div
+        className={`flex flex-col min-h-0 ${fill} ${fullscreen ? "" : "rounded-dialog"} ${fullscreen ? "flex-1 w-full" : "max-h-full"}`}
+      >
+        {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
         <div
-          className={`flex flex-col min-h-0 ${fill} ${fullscreen ? "" : "rounded-dialog"} ${fullscreen ? "flex-1 w-full" : "max-h-full"}`}
+          {...track}
+          ref={box}
+          className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
+          {...(minimum > 0 ? { style: { minHeight: `${minimum}rem` } } : {})}
         >
-          {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
-          <div
-            {...track}
-            ref={box}
-            className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
-            {...(minimum > 0 ? { style: { minHeight: `${minimum}rem` } } : {})}
-          >
-            <div className={`flex flex-col shrink-0 ${side} ${below}`}>{children}</div>
-          </div>
-          {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
-            Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
-          {fullscreen && !zen && more.below !== false && (
-            <div className="order-2 flex flex-col shrink-0">
-              <MoreBelow below={more.below} scroller={more.scroller} />
-            </div>
-          )}
-          {zen ? (
-            <div
-              className={`order-4 shrink-0 border-t border-hair ${px(1)} ${theme.typography.footnote}`}
-            >
-              {zenHint}
-            </div>
-          ) : null}
-          {footer === undefined ? null : (
-            <div
-              className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below}`}
-            >
-              {footer}
-            </div>
-          )}
-          {/* After the content in focus order, so a modal opens with its own controls focused. */}
-          <div
-            className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${!fullscreen || quiet ? "" : zen ? "border-b border-hair" : "pt-1"}`}
-          >
-            <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
-              <span
-                className={`truncate ${quiet ? theme.typography.footnote : `${theme.typography.body} ${theme.typography.strong} ${zen ? "text-accent" : "text-ink"}`}`}
-              >
-                {title}
-              </span>
-            </div>
-            {quiet ? null : zen ? (
-              <Pressable
-                data-testid={closeTestId}
-                excludeFromTabOrder
-                onPress={onClose}
-                className={`${theme.typography.footnote} pr-col-4`}
-              >
-                esc close
-              </Pressable>
-            ) : (
-              <IconButton
-                icon="close"
-                variant="close"
-                label={config.responsive.closeLabel}
-                testId={closeTestId}
-                tabStop={false}
-                {...(fullscreen ? {} : { size: "compact" as const })}
-                onPress={onClose}
-              />
-            )}
-          </div>
+          <div className={`flex flex-col shrink-0 ${side} ${below}`}>{children}</div>
         </div>
-      </ListScroller.Provider>
+        {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
+            Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
+        {fullscreen && !zen && more.below !== false && (
+          <div className="order-2 flex flex-col shrink-0">
+            <MoreBelow below={more.below} scroller={more.scroller} />
+          </div>
+        )}
+        {zen ? (
+          <div
+            className={`order-4 shrink-0 border-t border-hair ${px(1)} ${theme.typography.footnote}`}
+          >
+            {zenHint}
+          </div>
+        ) : null}
+        {footer === undefined ? null : (
+          <div
+            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below}`}
+          >
+            {footer}
+          </div>
+        )}
+        {/* After the content in focus order, so a modal opens with its own controls focused. */}
+        <div
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${!fullscreen || quiet ? "" : zen ? "border-b border-hair" : "pt-1"}`}
+        >
+          <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
+            <span
+              className={`truncate ${quiet ? theme.typography.footnote : `${theme.typography.body} ${theme.typography.strong} ${zen ? "text-accent" : "text-ink"}`}`}
+            >
+              {title}
+            </span>
+          </div>
+          {quiet ? null : zen ? (
+            <Pressable
+              data-testid={closeTestId}
+              excludeFromTabOrder
+              onPress={onClose}
+              className={`${theme.typography.footnote} pr-col-4`}
+            >
+              esc close
+            </Pressable>
+          ) : (
+            <IconButton
+              icon="close"
+              variant="close"
+              label={config.responsive.closeLabel}
+              testId={closeTestId}
+              tabStop={false}
+              {...(fullscreen ? {} : { size: "compact" as const })}
+              onPress={onClose}
+            />
+          )}
+        </div>
+      </div>
     </OnCardProvider>
   );
 }

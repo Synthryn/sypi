@@ -16,7 +16,7 @@ it("a slash row has no icon: the name and the other names, then the description 
       .frame()
       .split("\n")
       .find((line) => line.includes("/exit"));
-    expect(row).toMatch(/│\s+\/exit\s+\/quit \/q\s+Quit SyPi\s+│/u);
+    expect(row).toMatch(/│[\s▐]*\/exit\s+\/quit \/q\s+Quit SyPi[\s▌]*│/u);
   } finally {
     await view.unmount();
   }

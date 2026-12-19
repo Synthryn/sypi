@@ -18,7 +18,7 @@ const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
 
 const popoverRows = (frame: string): number =>
-  frame.split("\n").filter((l) => /^\s*│\s+(?:\S{1,2}\s+)?\/\w+/u.test(l)).length;
+  frame.split("\n").filter((l) => /^\s*│[\s▐]*(?:\S{1,2}\s+)?\/\w+/u.test(l)).length;
 
 const numbered = (count: number): string =>
   Array.from({ length: count }, (_, i) => `row${i + 1}`).join(SHIFT_ENTER);
@@ -319,7 +319,7 @@ describe("composer slash completion", () => {
       const frame = view.frame();
       expect(frame).not.toContain("Choose model");
       // The draft row holds only the command, between the card's half-block edges.
-      expect(frame).toMatch(/^\s*▐\s+\/[a-z]+\s+▌$/mu);
+      expect(frame).toMatch(/^\s*│\s+\/[a-z]+\s+│$/mu);
     } finally {
       await view.unmount();
     }

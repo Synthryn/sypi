@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Icon } from "../../ui/icon.tsx";
-import { Rounded } from "../../ui/rounded.tsx";
 import { PluginBody } from "../tool-cards/plugin-body.tsx";
 
 const NOTICE = {
@@ -24,18 +23,14 @@ export function NoticeCard({
   const { icon, look } = NOTICE[severity];
   const compact = config.density === "compact";
   return (
-    <Rounded
-      fill="bg-overlay"
-      radius={compact ? "" : "rounded-card"}
-      pad={compact ? "px-2 py-0" : "px-4 py-row-1"}
-      cellPad={compact ? "px-0" : "px-2"}
-      className="flex flex-row gap-2"
+    <div
+      className={`flex flex-row gap-2 bg-overlay ${compact ? "px-2 py-0" : "rounded-card px-4 py-row-1"}`}
     >
       <Icon name={icon} className={look} />
       <div className="flex flex-col flex-1 min-w-0">
         <PluginBody output={text} />
         <span className={theme.typography.footnote}>{maker}</span>
       </div>
-    </Rounded>
+    </div>
   );
 }

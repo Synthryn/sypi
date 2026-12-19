@@ -1,9 +1,11 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { contrast, flatten } from "../../../../apps/sypi/src/theme/color.ts";
 import { MINIMUM_LAYER_STEP } from "../../../../apps/sypi/src/theme/derive.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { PRESSED, PRESSED_ON_CARD, ROW_SURFACE } from "../../../../apps/sypi/src/ui/surfaces.tsx";
+import { mountKit } from "./testing.tsx";
 
 // `active:bg-<role>` names a theme colour; a pressed fill equal to the ground under it shows nothing.
 const fillOf = (classes: string, colors: Readonly<Record<string, string>>): string => {

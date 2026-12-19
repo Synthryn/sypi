@@ -3,7 +3,6 @@ import { useContext, useRef, type ReactElement, type RefCallback } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Reveal } from "../../ui/page-focus.ts";
-import { Rounded } from "../../ui/rounded.tsx";
 import { ViewButton } from "./controls.tsx";
 
 /** Whether this key press sends the field: the key the setting names, with exactly its modifier. */
@@ -52,14 +51,9 @@ export function TextAreaControl({
   return (
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{label}</span>
-      <Rounded
+      <div
         ref={box}
-        fill="bg-canvas"
-        radius="rounded-field"
-        pad="px-2"
-        cellPad="px-0"
-        frame="focus-within:ring-2 focus-within:ring-ring"
-        className="flex flex-col"
+        className="flex flex-col bg-canvas rounded-field px-2 focus-within:ring-2 focus-within:ring-ring"
         style={{ height: `${Math.min(rows, textAreaMaxRows) + 2}rem` }}
       >
         <TextArea
@@ -75,7 +69,7 @@ export function TextAreaControl({
           value={value}
           onChange={onChange}
         />
-      </Rounded>
+      </div>
       <div className={`flex flex-row items-center ${gap}`}>
         <ViewButton
           label={apply}

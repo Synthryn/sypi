@@ -9,7 +9,6 @@ import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
 import { px, py } from "./space.ts";
 import { TONE, type Tone } from "./surfaces.tsx";
-import { HalfRow } from "./zen-box.tsx";
 
 /** Rows beyond the compact breakpoint a window needs before a docked card pads itself. */
 const ROOMY_EXTRA_ROWS = 8;
@@ -44,9 +43,7 @@ export function DockCard({
     return (
       <div className="flex flex-col min-h-0 shrink w-full" style={{ maxHeight: `${maxRows}rem` }}>
         <OnCardProvider value>
-          <div
-            className={`flex flex-col min-h-0 ${theme.typography.body} bg-raised min-h-0 shrink`}
-          >
+          <div className={`flex flex-col min-h-0 shrink bg-raised ${theme.typography.body}`}>
             {children}
           </div>
         </OnCardProvider>
@@ -61,14 +58,12 @@ export function DockCard({
         style={{ maxHeight: `${maxRows}rem`, maxWidth: `${layout.columnWidth}ch` }}
       >
         <OnCardProvider value>
-          {/* Half a row of the fill above and below, as the mockup's soft box has; ASCII has no half blocks. */}
-          {!config.appearance.ascii && <HalfRow glyph="▄" />}
+          {/* Half a row of the fill above and below, as the mockup's soft box has; ASCII has none. */}
           <div
-            className={`flex flex-col min-h-0 shrink border-l-2 border-warning bg-raised pl-col-1 pr-col-1 ${theme.typography.body}`}
+            className={`flex flex-col min-h-0 shrink border-l-2 border-warning bg-raised pl-col-1 pr-col-1 ${config.appearance.ascii ? "" : "py-[0.5rem]"} ${theme.typography.body}`}
           >
             {children}
           </div>
-          {!config.appearance.ascii && <HalfRow glyph="▀" />}
         </OnCardProvider>
       </div>
     );
@@ -81,7 +76,7 @@ export function DockCard({
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
         <div
-          className={`flex flex-col min-h-0 ${theme.typography.body} bg-canvas ${roomy ? "rounded-card" : ""} border border-hair ${flush ? "" : `${px(1)} ${py(0)}`} min-h-0 shrink`}
+          className={`flex flex-col min-h-0 shrink bg-canvas border border-hair ${roomy ? "rounded-card" : ""} ${flush ? "" : `${px(1)} ${py(0)}`} ${theme.typography.body}`}
         >
           {children}
         </div>
@@ -133,7 +128,7 @@ export function DockHeader({
   }
   return (
     <div className={`flex flex-row items-center shrink-0 ${gap}`}>
-      <div className={`flex flex-row ${TONE[tone]} rounded-control px-1 shrink-0`}>
+      <div className={`flex flex-row shrink-0 rounded-control px-1 ${TONE[tone]}`}>
         <Icon name={icon} />
       </div>
       <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>{title}</span>

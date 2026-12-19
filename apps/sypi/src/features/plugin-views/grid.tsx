@@ -3,7 +3,6 @@ import { useRenderContext, type DirectLayoutEvent } from "sytui";
 import { columnWidths, lineWidth, segmentsOf, type Segment, type Tone } from "./text.ts";
 import { useTones } from "./tones.ts";
 import { TONE } from "../../ui/surfaces.tsx";
-import { Capped, LESS_ONE_CELL } from "../../ui/rounded.tsx";
 
 /** A small proportional label on a soft background, coloured by what it says. */
 export function Chip({
@@ -14,16 +13,9 @@ export function Chip({
   readonly children: ReactNode;
 }): ReactElement {
   return (
-    <Capped
-      fill={TONE[tone]}
-      radius="rounded-chip"
-      pad="px-chip-x"
-      capPad={LESS_ONE_CELL["px-chip-x"] ?? ""}
-      frame="shrink-0"
-      className="flex flex-row gap-1"
-    >
+    <div className={`flex flex-row gap-1 shrink-0 rounded-chip px-chip-x ${TONE[tone]}`}>
       {typeof children === "string" ? <span>{children}</span> : children}
-    </Capped>
+    </div>
   );
 }
 

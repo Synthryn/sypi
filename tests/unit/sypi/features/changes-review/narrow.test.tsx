@@ -33,7 +33,7 @@ describe("the change review on a phone-width window", () => {
   it("keeps the keys beside the heading between phone width and the compact limit", async () => {
     const all = await lines(70);
     const heading = all.find((line) => line.includes("Change 1 of 2"));
-    expect(heading?.replaceAll(/\s+/gu, " ")).toContain("y r c o a");
+    expect(heading?.replaceAll(/[\s▐▌]+/gu, " ")).toContain("y r c o a");
   });
 
   it("follows the narrow width setting", async () => {

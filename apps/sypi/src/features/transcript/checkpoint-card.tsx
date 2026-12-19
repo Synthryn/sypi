@@ -95,7 +95,7 @@ export function CheckpointCard({
         <span className="text-subtle flex-1 min-w-0 truncate">{detail}</span>
         <Badge tone="success">{t.checkpointSaved}</Badge>
       </div>
-      <div className="flex flex-col rounded-b-card ring-1 ring-hair border-t border-hair">
+      <div className="flex flex-col rounded-b-card border-t border-hair">
         <div className={`flex flex-row items-center ${px(1)}`}>
           <span className="text-subtle">{t.checkpointNote}</span>
         </div>

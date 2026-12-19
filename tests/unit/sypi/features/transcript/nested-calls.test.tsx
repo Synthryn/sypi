@@ -185,7 +185,7 @@ describe("nested tool calls", () => {
       m.view
         .frame()
         .split("\n")
-        .some((row) => row.trim() === "hi"),
+        .some((row) => row.replaceAll(/[▐▌▗▖▝▘]/gu, " ").trim() === "hi"),
     ).toBe(true);
   });
 });

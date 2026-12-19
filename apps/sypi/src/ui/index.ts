@@ -161,7 +161,7 @@ export {
   type Duration,
 } from "./motion.ts";
 export { Leave, Refocus, Reveal, useTextPress } from "./page-focus.ts";
-export { ListScroller, useRevealOnSelect, useRevealSelf } from "./reveal-on-select.ts";
+export { useRevealOnSelect, useRevealSelf } from "./reveal-on-select.ts";
 export { revealAt, useReveal, type Reveal as RevealState } from "./reveal.ts";
 export { useCellCorners } from "./rounded.tsx";
 export { SheetFrame } from "./sheet.tsx";

@@ -1,5 +1,4 @@
 import { useEffect, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -13,7 +12,6 @@ import {
   SectionHeader,
   useMetrics,
 } from "../../ui/index.ts";
-import { windowOf } from "../library/order.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Explorer, ExplorerState } from "./model.ts";
@@ -40,11 +38,6 @@ const asciiSafe = (text: string, ascii: boolean): string =>
         .replaceAll("\u25be", "v")
         .replaceAll("\u00b7", "-")
     : text;
-
-/** Rows the sheet's title, filter, summary, file card and padding take away from the window. */
-const SHEET_CHROME_ROWS = 16;
-/** The same for the sidebar's heading, filter and summary. */
-const SIDEBAR_CHROME_ROWS = 10;
 
 /** One tree row: caret or marker column, the name indented by depth, git and agent marks at the end. */
 function TreeRow({
@@ -147,15 +140,13 @@ function FileCard({
  */
 function Tree({
   explorer,
-  chromeRows,
   fit,
   onEscape,
   autoFocus,
   heading,
 }: {
   readonly explorer: Explorer;
-  readonly chromeRows: number;
-  /** Most rows the list may draw, from the settings. */
+  /** Most rows the list shows before it scrolls, from the settings. */
   readonly fit: number;
   readonly onEscape: () => void;
   readonly autoFocus: boolean;
@@ -164,18 +155,11 @@ function Tree({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const metrics = useMetrics();
-  const { rows: screen } = useRenderContext().viewport;
   const state = useStore(explorer.state, (s) => s);
   const ui = config.explorer;
   const ascii = config.appearance.ascii;
   useEffect(() => explorer.watch(), [explorer]);
   const rowRows = metrics.touch ? metrics.buttonRows : 1;
-  const room = Math.max(rowRows, Math.min(fit, screen - chromeRows - (state.selected ? 6 : 0)));
-  const [first, end] = windowOf(
-    state.rows.map(() => rowRows),
-    state.cursor,
-    room,
-  );
   const searching = state.filter !== "";
   const summary = [
     searching
@@ -200,7 +184,7 @@ function Tree({
     event.stopPropagation();
   };
   return (
-    <div className="flex flex-col gap-1" onKeyDown={onKeyDown}>
+    <div className="flex flex-col flex-1 min-h-0 gap-1" onKeyDown={onKeyDown}>
       <div className="flex flex-row items-center">
         <span
           className={`flex-1 min-w-0 truncate px-1 ${theme.typography.body} ${theme.typography.strong} text-ink`}
@@ -234,32 +218,19 @@ function Tree({
         onKeyDown={onKeyDown}
       />
       {state.selected !== undefined && <FileCard path={state.selected} explorer={explorer} />}
-      <div className="flex flex-col">
+      <div
+        className="flex flex-col flex-1 min-h-0 overflow-y-auto"
+        style={Number.isFinite(fit) ? { maxHeight: `${fit * rowRows}rem` } : undefined}
+      >
         {state.rows.length === 0 && (
           <EmptyState
             icon="workspace"
             title={searching ? fill(ui.noMatch, { filter: state.filter }) : ui.empty}
           />
         )}
-        {first > 0 && (
-          <ListRow
-            title={asciiSafe(fill(ui.above, { n: first }), ascii)}
-            dense
-            tabStop={false}
-            onPress={() => explorer.key("Home")}
-          />
-        )}
-        {state.rows.slice(first, end).map((row, at) => (
-          <TreeRow key={row.id} row={row} index={first + at} state={state} explorer={explorer} />
+        {state.rows.map((row, at) => (
+          <TreeRow key={row.id} row={row} index={at} state={state} explorer={explorer} />
         ))}
-        {end < state.rows.length && (
-          <ListRow
-            title={asciiSafe(fill(ui.below, { n: state.rows.length - end }), ascii)}
-            dense
-            tabStop={false}
-            onPress={() => explorer.key("End")}
-          />
-        )}
       </div>
     </div>
   );
@@ -274,14 +245,7 @@ export function ExplorerSheet({ explorer }: { readonly explorer: Explorer }): Re
   const close = (): void => explorer.sheet.set(false);
   return (
     <ModalSheet label={ui.title} title={ui.title} onClose={close} width={ui.width}>
-      <Tree
-        explorer={explorer}
-        chromeRows={SHEET_CHROME_ROWS}
-        fit={Number.MAX_SAFE_INTEGER}
-        onEscape={close}
-        autoFocus
-        heading={false}
-      />
+      <Tree explorer={explorer} fit={Infinity} onEscape={close} autoFocus heading={false} />
     </ModalSheet>
   );
 }
@@ -300,7 +264,6 @@ export function ExplorerSidebar({
       <Card>
         <Tree
           explorer={explorer}
-          chromeRows={SIDEBAR_CHROME_ROWS}
           fit={config.explorer.rowsShown}
           onEscape={leave}
           autoFocus={false}

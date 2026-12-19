@@ -191,8 +191,8 @@ export function Sidebar({
   const refocus = useContext(Refocus);
   const { theme, config } = useEnvironment();
   const minimal = config.ui.mode === "minimal";
-  const cells = useCellCorners();
   // The side list is two rows a tab: with graphics the row itself is two rows and its pill spans it, on cells a blank row separates one-row pills.
+  const cells = useCellCorners();
   const padded = !fullWidth && !cells;
   const list = useRef<DirectHandle>(null);
   const activeRef = useRef<DirectHandle>(null);
@@ -202,7 +202,7 @@ export function Sidebar({
     const timer = setTimeout(() => laidOut(true), 0);
     return () => clearTimeout(timer);
   }, []);
-  useRevealOnSelect(list, activeRef, tab);
+  useRevealOnSelect(activeRef, tab);
   const groups = categorizeTabs(page.tabs);
   return (
     <div

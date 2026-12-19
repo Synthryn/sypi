@@ -21,7 +21,6 @@ import {
   useMoreBelow,
   useShortcut,
 } from "../ui/index.ts";
-import { HalfRow } from "../ui/zen-box.tsx";
 import { SidebarWorkspace } from "./sidebar-workspace.tsx";
 import { CheckpointsGroup } from "./sidebar-checkpoints.tsx";
 import { getRecentLoader, useClientSlice, useShellClient } from "./shell-client.ts";
@@ -225,24 +224,15 @@ export function SessionSidebar({
       <ListHeading>Sessions</ListHeading>
 
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
-        {/* The mockup centres a label in a highlight two rows tall; the grid has no half rows, so each
-            highlight is its row with half a row at each end, drawn by the half blocks of the rows
-            between the sessions. Without half blocks (ASCII) the highlight is its row. */}
-        {entries.map((entry, index) => {
+        {/* The mockup centres a label in a highlight two rows tall. */}
+        {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
-          const above = index > 0 && entries[index - 1]?.id === resolvedActiveId;
           const age = formatRelativeAge(entry.updatedAt, referenceNow);
           return (
             <div key={entry.id} className="flex flex-col">
-              {!config.appearance.ascii && (
-                <HalfRow
-                  glyph={isSelected ? "\u2584" : above ? "\u2580" : " "}
-                  tone="text-selected"
-                />
-              )}
               <ListItem
                 inset
-                className={`pl-col-1 ${config.appearance.ascii ? "min-h-[2rem]" : "rounded-none"}`}
+                className="pl-col-1 min-h-[2rem]"
                 selected={isSelected}
                 title={entry.title}
                 testId={`sidebar-session-${entry.id}`}
@@ -252,12 +242,6 @@ export function SessionSidebar({
             </div>
           );
         })}
-        {!config.appearance.ascii && (
-          <HalfRow
-            glyph={entries[entries.length - 1]?.id === resolvedActiveId ? "\u2580" : " "}
-            tone="text-selected"
-          />
-        )}
       </div>
       <MoreBelow below={more.below} scroller={more.scroller} />
 

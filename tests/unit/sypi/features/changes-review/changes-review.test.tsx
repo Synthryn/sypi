@@ -356,7 +356,7 @@ describe("settings", () => {
         .split("\n")
         .find((line) => line.includes("Change 1 of 2"));
       expect(row?.includes("Revert")).toBe(words);
-      expect(row?.replaceAll(/\s+/gu, " ").includes("y r c o a") ?? false).toBe(!words);
+      expect(row?.replaceAll(/[\s▐▌]+/gu, " ").includes("y r c o a") ?? false).toBe(!words);
       await mounted.unmount();
       mounted = undefined;
     }

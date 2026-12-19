@@ -258,7 +258,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </div>
           )}
           <Collapse open={open}>
-            <div className="flex flex-col rounded-b-card ring-1 ring-hair border-t border-hair">
+            <div className="flex flex-col rounded-b-card border-t border-hair">
               <div className={`flex flex-col ${flat ? "" : padX}`}>
                 {waiting &&
                   kind === "edit" && (
