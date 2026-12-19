@@ -6,11 +6,11 @@ import { mountKit } from "./ui/testing.tsx";
 
 const settings = { progress: { reduceMotion: true } };
 
-/** Top and bottom rows of the dialog card (its title and closing half-block edge). */
+/** Top and bottom rows of the dialog card (its rounded corner caps). */
 function cardBounds(frame: string): { readonly top: number; readonly bottom: number } {
   const lines = frame.split("\n");
-  const top = lines.findIndex((line) => line.includes("▄"));
-  const bottom = lines.findLastIndex((line) => line.includes("▀"));
+  const top = lines.findIndex((line) => line.includes("▗"));
+  const bottom = lines.findLastIndex((line) => line.includes("▝"));
   return { top, bottom };
 }
 

@@ -158,7 +158,7 @@ describe("command palette", () => {
           .split("\n")
           .find((line) => line.includes("Command palette")) ?? "";
       await unmount?.();
-      return row.lastIndexOf("\u258c");
+      return row.lastIndexOf("\u2596");
     };
     // Sheets snap to the standard widths (responsive.modalMd 72, modalLg 90).
     const narrow = await closeAt(72);

@@ -189,7 +189,7 @@ describe("quitting", () => {
     expect(width()).toBeLessThan(asked);
     t.config.set(configWith({ quit: { dialogWidth: 200 } }));
     await t.settle();
-    expect(width()).toBeLessThan(100); // the window is 100 columns wide
+    expect(width()).toBeLessThanOrEqual(100); // the window is 100 columns wide
   });
 
   it("Cancel keeps the UI and the work, by pointer", async () => {

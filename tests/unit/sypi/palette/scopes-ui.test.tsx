@@ -12,8 +12,8 @@ afterEach(async () => {
 function cardBounds(frame: string): { readonly top: number; readonly bottom: number } {
   const lines = frame.split("\n");
   return {
-    top: lines.findIndex((line) => line.includes("▄")),
-    bottom: lines.findLastIndex((line) => line.includes("▀")),
+    top: lines.findIndex((line) => line.includes("▗")),
+    bottom: lines.findLastIndex((line) => line.includes("▘")),
   };
 }
 

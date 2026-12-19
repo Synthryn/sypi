@@ -270,7 +270,7 @@ describe("settings page", () => {
     await m.open("ui.minTargetRows");
     await m.keys("{Enter}");
     const lines = m.frame().split("\n");
-    const field = lines.findIndex((l) => /▐ ❯ 3\s/u.test(l));
+    const field = lines.findIndex((l) => /│\s+❯ 3\s/u.test(l));
     expect(field).toBeGreaterThan(0);
     // The field and the description under it sit in the list.
     expect(lines[field + 2]).toContain("Rows a tap target keeps");
