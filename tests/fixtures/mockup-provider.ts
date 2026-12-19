@@ -491,7 +491,7 @@ case "$1" in
 esac
 case "$2" in
   build|watch) exec /bin/sleep 3600 ;;
-  lint) while [ ! -e "${LINT_RELEASE}" ]; do /bin/sleep 0.2; done; exit 0 ;;
+  lint) while [ ! -e "${LINT_RELEASE}" ] && kill -0 $PPID 2>/dev/null; do /bin/sleep 0.2; done; exit 0 ;;
 esac
 /bin/sleep 0.4
 printf '2 passed, 1 failed\\nrefresh rejects expired token\\n'
@@ -501,7 +501,7 @@ exit 1
 /**
  * A stand-in `npm` for the mockup's cards: `npm test -- auth` fails after 2.2s (mostly clock skew, so load cannot move it), as the mockup's card
  * reads, and `npm run lint|build|watch` are a lint that ends when the live events land and a build and a watcher that
- * run on. Commands name it bare, so the runtime finds it on the PATH this puts first, and commands
+ * run on; the lint also ends when the runtime that started it is gone, so a killed run leaves no loop behind. Commands name it bare, so the runtime finds it on the PATH this puts first, and commands
  * inherit that PATH.
  */
 export function installMockupShim(): void {
