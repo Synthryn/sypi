@@ -70,7 +70,7 @@ describe("recorded session filters", () => {
     expect(
       bare
         .frame()
-        .replace(/[▐▌▗▖▝▘\n]+/gu, " ")
+        .replace(/[\u2580-\u259F\n]+/gu, " ")
         .replace(/\s+/gu, " "),
     ).toContain("this runtime cannot filter saved sessions");
   });

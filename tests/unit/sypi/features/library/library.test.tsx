@@ -113,7 +113,7 @@ describe("session library", () => {
     expect(
       m
         .frame()
-        .replace(/[▐▌▗▖▝▘\n]+/gu, " ")
+        .replace(/[\u2580-\u259F\n]+/gu, " ")
         .replace(/\s+/gu, " "),
     ).toContain("opening it switches to that profile");
     expect(m.client.get().activeSessionId).not.toBe("s002");
