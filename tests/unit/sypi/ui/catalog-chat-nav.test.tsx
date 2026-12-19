@@ -7,7 +7,7 @@ import {
   Output,
   Spinner,
   StatusDot,
-  TONE_EDGE,
+  TONE_RING,
   TONE_FILL,
   TONE_SOFT,
   TONE_TEXT,
@@ -122,10 +122,10 @@ describe("ListItem and Tone mapping", () => {
     expect(TONE_TEXT.error).toBe(TONE_TEXT.danger);
     expect(TONE_FILL.error).toBe(TONE_FILL.danger);
     expect(TONE_SOFT.error).toBe(TONE_SOFT.danger);
-    expect(TONE_EDGE.error).toBe(TONE_EDGE.danger);
+    expect(TONE_RING.error).toBe(TONE_RING.danger);
     expect(TONE_TEXT.muted).toBe(TONE_TEXT.neutral);
     expect(TONE_FILL.muted).toBe(TONE_FILL.neutral);
-    expect(TONE_EDGE.muted).toBe(TONE_EDGE.neutral);
+    expect(TONE_RING.muted).toBe(TONE_RING.neutral);
   });
 
   it("invokes onPress on a ListItem", async () => {
