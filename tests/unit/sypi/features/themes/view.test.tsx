@@ -64,7 +64,7 @@ describe("theme studio file field", () => {
     const m = await mount({}, 60, 80);
     await m.open();
     // The export directory is the temp folder, far longer than the field is wide.
-    expect(m.view.frame()).toMatch(/File\s+\/nonexistent-sypi-home\/.*….*dark-custom\.json/u);
+    expect(m.view.frame()).toMatch(/File[\s▐]+\/nonexistent-sypi-home\/.*….*dark-custom\.json/u);
   });
 });
 

@@ -136,7 +136,9 @@ it("while one removal runs, removing another plugin waits instead of starting a 
   const { m } = await mount(source, false, false);
   const uninstallNear = async (name: string) => {
     const lines = m.view.frame().split("\n");
-    const row = lines.findIndex((line) => line.includes(name) && /Uninstall/u.test(line));
+    // The row's buttons are centred on its title and description lines.
+    const title = lines.findIndex((line) => line.includes(name));
+    const row = lines.findIndex((line, at) => at >= title && /Uninstall/u.test(line));
     const column = lines[row]?.search(/Uninstall/u) ?? -1;
     expect(column, name).toBeGreaterThanOrEqual(0);
     await m.view.user.pointer({ row, column, action: "click" });
