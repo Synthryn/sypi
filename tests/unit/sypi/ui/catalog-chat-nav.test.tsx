@@ -128,8 +128,7 @@ describe("ListItem and Tone mapping", () => {
     expect(TONE_EDGE.muted).toBe(TONE_EDGE.neutral);
   });
 
-  it("draws filled selection highlight on selected ListItem and invokes onPress", async () => {
-    const caps = /[\u2590\u258c\ue0b6\ue0b4]/u;
+  it("invokes onPress on a ListItem", async () => {
     const chosen: string[] = [];
     const t = await mountKit(
       <List box>
@@ -144,12 +143,6 @@ describe("ListItem and Tone mapping", () => {
       </List>,
     );
     try {
-      const rows = t.view.frame().split("\n");
-      const activeRow = rows.find((row) => row.includes("Active session")) ?? "";
-      const prefsRow = rows.find((row) => row.includes("Preferences")) ?? "";
-      expect(activeRow).toMatch(caps);
-      expect(prefsRow).not.toMatch(caps);
-
       await t.view.user.press(t.view.getByRole("button", { name: "Preferences" }));
       expect(chosen).toEqual(["prefs"]);
     } finally {

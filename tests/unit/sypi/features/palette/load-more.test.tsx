@@ -88,6 +88,8 @@ describe("the model picker with more models than a page", () => {
     expect(m.frame()).not.toContain("Zebra 8");
     await m.view.user.press(m.view.getByRole("option", { name: /^Load more/u }));
     await m.settle();
-    expect(m.frame()).toContain("Zebra 8");
+    // The page is longer than the sheet: Zebra 8 is a scroll below the fold, in the list and not in the frame.
+    expect(m.view.getByRole("option", { name: /Zebra 8/u })).toBeDefined();
+    expect(m.view.queryByRole("option", { name: /^Load more/u })).toBeNull();
   });
 });
