@@ -86,21 +86,23 @@ export function CheckpointsGroup({
       testId="sidebar-checkpoints"
       badge={<Muted size="xs">{String(checkpoints.length)}</Muted>}
     >
-      {checkpoints.length === 0 && (
-        <div data-testid="sidebar-checkpoints-empty" className={px(2)}>
-          <Muted size="xs">None yet</Muted>
-        </div>
-      )}
-      {checkpoints.slice(0, SIDEBAR_CHECKPOINT_ROWS).map((item) => (
-        <ListItem
-          key={`${item.session}:${item.turn}`}
-          inset
-          className="min-h-[2rem]"
-          title={`Turn ${item.turn}${item.title === "" ? "" : ` \u00b7 ${item.title}`}`}
-          testId={`sidebar-checkpoint-${item.turn}`}
-          end={<Muted size="xs">{`${item.files}f`}</Muted>}
-        />
-      ))}
+      <div className="flex flex-col pt-row-1">
+        {checkpoints.length === 0 && (
+          <div data-testid="sidebar-checkpoints-empty" className={px(2)}>
+            <Muted size="xs">None yet</Muted>
+          </div>
+        )}
+        {checkpoints.slice(0, SIDEBAR_CHECKPOINT_ROWS).map((item) => (
+          <ListItem
+            key={`${item.session}:${item.turn}`}
+            inset
+            className="min-h-[2rem]"
+            title={`Turn ${item.turn}${item.title === "" ? "" : ` \u00b7 ${item.title}`}`}
+            testId={`sidebar-checkpoint-${item.turn}`}
+            end={<Muted size="xs">{`${item.files}f`}</Muted>}
+          />
+        ))}
+      </div>
     </Disclosure>
   );
 }

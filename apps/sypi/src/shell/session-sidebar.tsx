@@ -223,7 +223,10 @@ export function SessionSidebar({
 
       <ListHeading>Sessions</ListHeading>
 
-      <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
+      <div
+        {...more.track}
+        className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1 pt-row-1"
+      >
         {/* The mockup centres a label in a highlight two rows tall. */}
         {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
@@ -269,20 +272,22 @@ export function SessionSidebar({
           testId="sidebar-notifications"
           badge={notifications.enabled ? undefined : "off"}
         >
-          {Object.entries(notifications.channels)
-            .filter(([channel]) => channel in CHANNEL_NAMES)
-            .map(([channel, on]) => (
-              <div
-                key={channel}
-                className={`flex flex-row items-center min-h-[2rem] min-w-0 ${px(1)} ${gap(1)}`}
-              >
-                <span className={on ? "text-success" : "text-subtle"}>
-                  {config.appearance.ascii ? "*" : "\u25cf"}
-                </span>
-                <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel]}</span>
-                <Muted size="xs">{on ? "on" : "off"}</Muted>
-              </div>
-            ))}
+          <div className="flex flex-col pt-row-1">
+            {Object.entries(notifications.channels)
+              .filter(([channel]) => channel in CHANNEL_NAMES)
+              .map(([channel, on]) => (
+                <div
+                  key={channel}
+                  className={`flex flex-row items-center min-h-[2rem] min-w-0 ${px(1)} ${gap(1)}`}
+                >
+                  <span className={on ? "text-success" : "text-subtle"}>
+                    {config.appearance.ascii ? "*" : "\u25cf"}
+                  </span>
+                  <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel]}</span>
+                  <Muted size="xs">{on ? "on" : "off"}</Muted>
+                </div>
+              ))}
+          </div>
         </Disclosure>
       </div>
       <SidebarWorkspace app={app} />
