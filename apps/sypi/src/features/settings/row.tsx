@@ -128,7 +128,7 @@ function ValueChip({
     const testId = `settings-value-${definition.id}`;
     return cells ? (
       <div
-        className={`bg-overlay text-ink rounded-control ${px(1)} w-[18ch] shrink-0 flex flex-col min-w-0`}
+        className={`bg-raised text-ink rounded-control ${px(1)} w-[18ch] shrink-0 flex flex-col min-w-0`}
         data-testid={testId}
         onClick={press}
       >
@@ -137,7 +137,7 @@ function ValueChip({
     ) : (
       <ValueBox
         frame="w-[18ch] shrink-0"
-        bg="bg-overlay"
+        bg="bg-raised"
         className={`text-ink ${theme.typography.chrome}`}
         data-testid={testId}
         onClick={press}
@@ -230,7 +230,7 @@ export const SettingRow = memo(function SettingRow({
   // corner border, and round caps reach only its first line.
   return (
     <div
-      className={`flex flex-col ${inset} ${marked ? "bg-mist" : ""} ${PRESSED} rounded-row`}
+      className={`flex flex-col ${inset} ${marked ? "bg-selected" : ""} ${PRESSED} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {

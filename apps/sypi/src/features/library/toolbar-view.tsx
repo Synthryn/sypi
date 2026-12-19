@@ -68,7 +68,7 @@ export function LibraryToolbar({
   return (
     <>
       <div
-        className={`flex flex-row items-center ${minimal ? gap(0) : `flex-wrap ${gap(1)}`} ${pad}`}
+        className={`flex flex-row items-center pt-row-1 ${minimal ? gap(0) : `flex-wrap ${gap(1)}`} ${pad}`}
       >
         <Segmented
           testId="library-view"

@@ -52,7 +52,7 @@ export function ValueBox({
       className={`relative self-start flex flex-col justify-center ${frame}`}
       style={{ height: "3rem" }}
     >
-      <div className={`absolute inset-0 border border-border rounded-control ${bg}`} />
+      <div className={`absolute inset-0 border border-hair rounded-control ${bg}`} />
       <div className={`relative flex flex-row items-center min-w-0 ${px(1)} ${className}`}>
         {children}
       </div>

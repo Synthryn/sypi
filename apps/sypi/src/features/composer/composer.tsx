@@ -1,6 +1,5 @@
 import { useRef, useState, type ReactElement } from "react";
 import { TextArea, type DirectHandle, type DirectLayoutEvent } from "sytui";
-import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { FeatureContext } from "../feature.ts";
 import { shownSession, useSubmit } from "./use-submit.ts";
@@ -38,6 +37,7 @@ import { usePlaceholder } from "./hint.ts";
 import { CliFrame } from "./cli.tsx";
 import { ZenFrame } from "./zen.tsx";
 import { usePromptRows } from "./zen-rows.ts";
+import { useCatalog } from "./use-catalog.ts";
 import { useRunning } from "./use-running.ts";
 import { walkPrompt } from "./recall.ts";
 import { fieldFocus, useFocusAction } from "./use-focus-action.ts";
@@ -95,7 +95,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const rows = usePromptRows(zen, config, visualRows(draft, width));
 
   const mode = useUiMode();
-  const catalog = buildCatalog(actions.list(), app.actions);
+  const catalog = useCatalog(actions, app.actions);
   const trigger = findTrigger(
     draft,
     config,

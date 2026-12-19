@@ -313,7 +313,9 @@ export function SettingsView({
                 shownPanel === undefined &&
                 selected !== undefined &&
                 (state.touched || state.query !== "") && (
-                  <div className={`flex flex-row ${Active === undefined ? gutter : pad}`}>
+                  <div
+                    className={`flex flex-row ${roomy ? "pt-row-1" : ""} ${Active === undefined ? gutter : pad}`}
+                  >
                     <SettingDetail page={page} definition={selected} />
                   </div>
                 )}
