@@ -43,6 +43,7 @@ const chosen = Object.entries(all).filter(([name]) => only === undefined || only
 const plain =
   layouts.length === 1 && terms.length === 1 && layouts[0] === "full" && terms[0] === "kitty";
 const samples = {};
+const failures = [];
 const load = [];
 for (let run = 1; run <= runs; run++) {
   for (const [name, scenario] of chosen) {
@@ -52,7 +53,12 @@ for (let run = 1; run <= runs; run++) {
       Object.assign(scenarios.context, { layout, term });
       process.stderr.write(`perf: run ${run}/${runs} ${name} ${layout}/${term}\n`);
       load.push(loadavg()[0]);
-      for (const [metric, value] of Object.entries(await scenario()))
+      // A scenario that cannot finish (the client crashed, a surface never drew) is a finding, not the end of the run.
+      const result = await scenario().catch((error) => {
+        failures.push(`${name} ${layout}/${term}: ${String(error.message).slice(0, 160)}`);
+        return {};
+      });
+      for (const [metric, value] of Object.entries(result))
         (samples[layout === "" || plain ? metric : `${metric}@${layout}/${term}`] ??= []).push(
           value,
         );
@@ -98,8 +104,12 @@ const machine = {
 console.log(
   `\nload average ${machine.loadAverage.join(" ")} on ${machine.cores} cores; median of ${runs} run(s)`,
 );
+for (const failure of failures) console.log(`FAILED ${failure}`);
 if (out !== undefined) {
   mkdirSync(dirname(resolve(out)), { recursive: true });
-  writeFileSync(resolve(out), `${JSON.stringify({ machine, runs, results: rows }, null, 2)}\n`);
+  writeFileSync(
+    resolve(out),
+    `${JSON.stringify({ machine, runs, failures, results: rows }, null, 2)}\n`,
+  );
 }
-process.exitCode = rows.some((row) => row.pass === false) ? 1 : 0;
+process.exitCode = failures.length > 0 || rows.some((row) => row.pass === false) ? 1 : 0;
