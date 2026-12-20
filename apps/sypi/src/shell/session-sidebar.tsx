@@ -1,15 +1,13 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Button as Pressable, useRenderContext } from "sytui";
+import { useRenderContext } from "sytui";
 import type { LibrarySession } from "../runtime/control.ts";
 import { Slot } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import {
+  ChromeButton,
   Disclosure,
-  Icon,
-  IconSlot,
-  Kbd,
   ListHeading,
   ListItem,
   MoreBelow,
@@ -17,7 +15,6 @@ import {
   formatChord,
   gap,
   px,
-  useCellCorners,
   useMoreBelow,
   useShortcut,
 } from "../ui/index.ts";
@@ -89,7 +86,7 @@ export function SessionSidebar({
   hasPanels = false,
   now,
 }: SessionSidebarProps): ReactElement {
-  const { theme, config, actions } = useEnvironment();
+  const { config, actions } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const narrow = columns < config.responsive.narrowColumns;
   const notifications = config.notifications;
@@ -100,7 +97,6 @@ export function SessionSidebar({
   const loadRecent = explicitLoad ?? getRecentLoader(app);
   const [recent, setRecent] = useState<readonly SidebarSessionItem[]>([]);
   const more = useMoreBelow();
-  const cells = useCellCorners();
 
   // Populate persisted recent sessions lazily without blocking first paint or polling at idle.
   useEffect(() => {
@@ -201,24 +197,14 @@ export function SessionSidebar({
       className="flex flex-col flex-1 min-h-0 self-stretch -mr-col-1 border-r border-hair bg-surface text-ink"
     >
       <div className="flex flex-col shrink-0 pl-col-1 pt-row-1">
-        <Pressable
-          variant="quiet"
-          size="sm"
-          aria-label="New session"
-          data-testid="sidebar-new-session"
+        <ChromeButton
+          icon="plus"
+          label="New session"
+          testId="sidebar-new-session"
+          block
           onPress={handleNewSession}
-          className={({ defaultClassName, isHovered }) =>
-            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full rounded-button ${cells ? "min-h-[3rem]" : "min-h-[2rem]"} ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
-              isHovered ? "bg-mist" : "bg-raised"
-            }`
-          }
-        >
-          <IconSlot>
-            <Icon name="plus" />
-          </IconSlot>
-          <span className="shrink-0 whitespace-nowrap">New session</span>
-          {!narrow && <Kbd keys={newKey.toLowerCase()} literal flat />}
-        </Pressable>
+          {...(narrow ? {} : { keys: newKey.toLowerCase() })}
+        />
       </div>
 
       <ListHeading>Sessions</ListHeading>

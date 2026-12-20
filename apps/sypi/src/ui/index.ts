@@ -134,6 +134,7 @@ export {
 
 // Existing SyPi UI primitives and hooks.
 export { Appear } from "./appear.tsx";
+export { ChromeButton, type ChromeButtonProps } from "./chrome-button.tsx";
 export { Button, FocusHeld, IconButton, type ButtonProps, type ButtonVariant } from "./button.tsx";
 export { Chevron, Collapse } from "./collapse.tsx";
 export { DockActions, DockCard, DockHeader, useRoomy } from "./dock-card.tsx";

@@ -7,10 +7,10 @@ import type { ClientStore } from "../state/client-store.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import {
+  ChromeButton,
   Icon,
   IconButton,
   IconSlot,
-  Kbd,
   formatChord,
   gap,
   px,
@@ -281,27 +281,15 @@ export function Header({
           />
         ) : (
           <div className={`flex flex-row shrink-0 ${gearAtEdge ? "pr-col-3" : "pr-col-1"}`}>
-            <Pressable
-              variant="quiet"
-              size="sm"
-              excludeFromTabOrder
-              aria-label={menuLabel}
-              data-testid="header-commands"
+            <ChromeButton
+              icon="command"
+              label="Commands"
+              ariaLabel={menuLabel}
+              testId="header-commands"
+              skipTab
               onPress={() => void actions.run("palette.open")}
-              className={({ defaultClassName, isHovered }) =>
-                `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
-                  isHovered ? "bg-mist" : "bg-raised"
-                }`
-              }
-            >
-              <IconSlot>
-                <Icon name="command" />
-              </IconSlot>
-              <div className="flex flex-row items-center">
-                <span>Commands</span>
-                {columns >= 76 && <Kbd keys={commandsKey.toLowerCase()} literal flat />}
-              </div>
-            </Pressable>
+              {...(columns >= 76 ? { keys: commandsKey.toLowerCase() } : {})}
+            />
           </div>
         ))}
       {gearAtEdge && (
