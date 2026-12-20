@@ -6,7 +6,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { Badge } from "../../ui/badge.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
+import { Button, ICON_INSET, IconButton } from "../../ui/button.tsx";
 import { ContextGauge } from "../../ui/chat.tsx";
 import { Kbd } from "../../ui/kbd.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -126,7 +126,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           {...(columns <= responsive.touchColumns ? { style: { minHeight: "2rem" } } : {})}
         >
           {attach !== undefined && (
-            <div className="-ml-col-1 flex flex-row items-center">
+            <div className={`${ICON_INSET[ui.iconSize]} flex flex-row items-center`}>
               <IconButton
                 icon="attach"
                 variant="quiet"

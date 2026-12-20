@@ -129,6 +129,13 @@ export const FocusHeld = createContext(false);
 /** Side padding of an icon-only button by `ui.iconSize`: the glyph's own, a button's, wider. */
 const iconPadding = { compact: px(1), regular: "px-button-x", large: px(3) } as const;
 
+/** The margin that pulls an icon-only button back by its own side padding, so its glyph lines up with the text above it. */
+export const ICON_INSET = {
+  compact: "-ml-col-1",
+  regular: "-ml-col-2",
+  large: "-ml-col-3",
+} as const;
+
 /** The side and vertical padding SyTUI's size classes carry, as the theme's button tokens. */
 const padded = (classes: string, side: string): string =>
   classes.replace(/\bpx-\d+\b/u, side).replace("py-[16px]", "py-button-y");
