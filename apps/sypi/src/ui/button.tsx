@@ -190,14 +190,19 @@ export function Button(props: ButtonProps): ReactElement {
       ),
       sunk && variant === "secondary",
     );
-  const content = (
+  const content = ({ isHovered }: { readonly isHovered: boolean }): ReactElement => (
     <div className="flex flex-row items-center justify-center gap-2 min-w-0">
       {icon === undefined ? null : (
         <Icon
           name={icon}
-          // Disabled, a filled button greys to the muted pill and its words to ink, so its icon follows the words.
           className={
-            props.disabled === true && BASE[variant] !== "quiet" ? "text-ink" : ICON_INK[variant]
+            // Disabled, a filled button greys to the muted pill and its words to ink, so its icon follows the words.
+            props.disabled === true && BASE[variant] !== "quiet"
+              ? "text-ink"
+              : // A quiet icon rests subtle and lights to ink under the pointer, like a ghost button on the web.
+                BASE[variant] === "quiet" && !isHovered
+                ? "text-subtle"
+                : ICON_INK[variant]
           }
         />
       )}
