@@ -179,7 +179,15 @@ export function Button(props: ButtonProps): ReactElement {
     );
   const content = (
     <div className="flex flex-row items-center justify-center gap-2 min-w-0">
-      {icon === undefined ? null : <Icon name={icon} className={ICON_INK[variant]} />}
+      {icon === undefined ? null : (
+        <Icon
+          name={icon}
+          // Disabled, a filled button greys to the muted pill and its words to ink, so its icon follows the words.
+          className={
+            props.disabled === true && BASE[variant] !== "quiet" ? "text-ink" : ICON_INK[variant]
+          }
+        />
+      )}
       {props.lead === undefined ? null : <span>{props.lead}</span>}
       {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
       {iconOnly ? null : props.trailing}
