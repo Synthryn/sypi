@@ -79,7 +79,7 @@ export function SearchSheet({
           {...(search.onKeyDown === undefined ? {} : { onKeyDown: search.onKeyDown })}
         />
       }
-      {...(height === undefined ? {} : { height: height - fieldRows - 2 })}
+      {...(height === undefined ? {} : { height: height - fieldRows - (fieldRows === 2 ? 1 : 2) })}
       {...(footer === undefined ? {} : { footer })}
       {...(testId === undefined ? {} : { testId })}
       {...(fit === undefined ? {} : { fit })}

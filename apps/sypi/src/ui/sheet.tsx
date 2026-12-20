@@ -5,6 +5,7 @@ import {
   type DirectLayoutEvent,
   type DirectScrollEvent,
 } from "sytui";
+import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
@@ -84,13 +85,18 @@ export function SheetFrame({
   // A card's border is a cell on both routes (the mock's 16px padding includes it); only a full-screen sheet has none.
   const side = px(fullscreen ? metrics.page : (Math.max(0, metrics.page - 1) as Cols));
   const below = !fullscreen || quiet ? "" : "pb-row-1";
+  // Under a pinned field the mock leaves 12px: on pixels the field's hairline sits mid-row and leaves that gap itself; a cell border needs a blank row.
+  const graphics = useGraphics();
+  const pinGap = graphics ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
       <div
         className={`flex flex-col min-h-0 ${fill} ${fullscreen ? "" : "rounded-dialog"} ${fullscreen ? "flex-1 w-full" : "max-h-full"}`}
       >
         {pinned === undefined ? null : (
-          <div className={`order-2 shrink-0 flex flex-col ${side} pt-row-1 pb-row-1`}>{pinned}</div>
+          <div className={`order-2 shrink-0 flex flex-col ${side} pt-row-1 ${pinGap}`}>
+            {pinned}
+          </div>
         )}
         {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
         <div
