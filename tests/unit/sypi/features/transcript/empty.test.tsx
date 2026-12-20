@@ -87,6 +87,12 @@ describe("empty transcript", () => {
     expect(t.view.frame()).not.toContain("{settings.open}");
   });
 
+  it("Zen leaves out the sidebar hint, as it has no sidebar to toggle", async () => {
+    const t = await open({ emptyState: { suggestions: FOUR }, ui: { mode: "zen" } });
+    expect(t.view.frame()).toContain("palette");
+    expect(t.view.frame()).not.toContain("sidebar");
+  });
+
   it("the words, suggestions and hints are settings", async () => {
     const t = await open({
       emptyState: {

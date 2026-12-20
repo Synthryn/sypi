@@ -139,6 +139,14 @@ export function WelcomeCard({ client, app, actions, landing }: HomeProps): React
   const { theme, config } = useEnvironment();
   const label = useActionLabel(actions);
   const text = config.emptyState;
+  // Zen has no sidebar to toggle, so its hint is left out.
+  const hints =
+    config.ui.mode === "zen"
+      ? text.hints
+          .split("  ")
+          .filter((hint) => !hint.includes("{sidebar."))
+          .join("  ")
+      : text.hints;
   const { pad, gap } = theme.spacing[config.density];
   return (
     <div
@@ -160,7 +168,7 @@ export function WelcomeCard({ client, app, actions, landing }: HomeProps): React
         <ModelButton app={app} actions={actions} />
         <Suggestions client={client} actions={actions} />
         <Slot id="empty.tip" />
-        <KeyHints hints={fillActions(text.hints, label)} align="justify-center" />
+        <KeyHints hints={fillActions(hints, label)} align="justify-center" />
       </Frame>
     </div>
   );
