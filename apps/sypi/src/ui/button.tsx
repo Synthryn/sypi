@@ -88,6 +88,12 @@ const FOCUS: Readonly<Record<ButtonVariant, string>> = {
   close: "data-[focus-visible]:bg-selected",
 };
 
+// The mock fades a disabled filled button (`disabled:opacity-60` primary, `-50` destructive) into what is behind it.
+const DISABLED: Readonly<Partial<Record<ButtonVariant, string>>> = {
+  primary: "data-[disabled]:opacity-60",
+  destructive: "data-[disabled]:opacity-50",
+};
+
 export interface ButtonProps {
   /** The words of the button; with no visible words it is still the accessible name. */
   readonly label: string;
@@ -180,7 +186,7 @@ export function Button(props: ButtonProps): ReactElement {
   const classes = (defaultClassName: string | undefined): string =>
     fill(
       rounded(
-        `${recolor(squeeze(ink ? (defaultClassName ?? "").replace(/(?<=^|\s)text-\S+/gu, "") : (defaultClassName ?? "")), variant)} ${FOCUS[variant]}`,
+        `${recolor(squeeze(ink ? (defaultClassName ?? "").replace(/(?<=^|\s)text-\S+/gu, "") : (defaultClassName ?? "")), variant)} ${FOCUS[variant]} ${DISABLED[variant] ?? ""}`,
       ),
       sunk && variant === "secondary",
     );
