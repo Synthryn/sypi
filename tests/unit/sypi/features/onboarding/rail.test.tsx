@@ -24,4 +24,16 @@ describe("onboarding step rail", () => {
         expect(found.length).toBeLessThanOrEqual(9);
       }
     });
+
+  it("Zen drops the rail at a wide size and shows the step progress instead", async () => {
+    const m = await mountOnboarding(
+      freshRoot('[ui]\nmode = "zen"\n'),
+      undefined,
+      undefined,
+      undefined,
+      { columns: 120, rows: 40 },
+    );
+    expect(railRows(m.frame())).toEqual([]);
+    expect(m.frame()).toMatch(/Step 1 of \d+/u);
+  });
 });

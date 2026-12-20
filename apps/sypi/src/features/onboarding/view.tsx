@@ -143,13 +143,15 @@ export function OnboardingView({
   };
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const wide = columns >= RAIL_MIN_COLUMNS;
+  // Zen is Full without sidebars: the step rail gives way to the narrow progress header.
+  const rail = wide && config.ui.mode !== "zen";
   const phone = columns < config.responsive.narrowColumns;
   const tight = screenRows < config.onboarding.bundleCompactBelow;
   const contentColumns = Math.max(
     36,
     Math.min(
       id === "bundles" ? 106 : config.onboarding.cardWidth,
-      wide ? columns - 26 : columns - 4,
+      rail ? columns - 26 : columns - 4,
     ),
   );
   const starters = page.starters();
@@ -218,7 +220,7 @@ export function OnboardingView({
             }
           />
           <div className="flex flex-row flex-1 min-h-0">
-            {wide && (
+            {rail && (
               <StepRail steps={steps} current={step} onSelect={(index) => page.goTo(index)} />
             )}
             <div className="flex flex-col flex-1 min-w-0 min-h-0">
@@ -232,7 +234,7 @@ export function OnboardingView({
                     style={{ maxWidth: `${contentColumns}ch` }}
                   >
                     <>
-                      {!wide && <NarrowProgress step={step} total={steps.length} stepId={id} />}
+                      {!rail && <NarrowProgress step={step} total={steps.length} stepId={id} />}
                       {id === "welcome" ? (
                         <WelcomeSlot p={intro.p} screenRows={screenRows} />
                       ) : (
