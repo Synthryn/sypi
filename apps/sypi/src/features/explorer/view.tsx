@@ -12,7 +12,7 @@ import {
   SectionHeader,
   useMetrics,
 } from "../../ui/index.ts";
-import { ModalSheet } from "../modal-sheet.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Explorer, ExplorerState } from "./model.ts";
 import type { Row } from "./tree.ts";
@@ -133,24 +133,45 @@ function FileCard({
   );
 }
 
+interface TreeKey {
+  readonly key: string;
+  readonly modifiers: readonly string[];
+  preventDefault(): void;
+  stopPropagation?(): void;
+}
+
+/**
+ * The tree's keys: Up, Down, Home and End move the cursor; Enter, Right and Left open, select and
+ * step out; Escape leaves. A handled key stops, so the filter box and the container around it,
+ * which both see a key typed in the box, act on it once.
+ */
+function treeKeys(explorer: Explorer, onEscape: () => void): (event: TreeKey) => void {
+  return (event) => {
+    if (event.modifiers.length > 0) return;
+    if (event.key === "Escape") onEscape();
+    else if (!explorer.key(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation?.();
+  };
+}
+
 /**
  * The tree itself, shared by the sheet and the sidebar: heading with refresh and collapse, the
- * filter, one line of summary, the selected file's actions and a window of rows that follows the
- * cursor. Up, Down, Home and End move it; Enter, Right and Left open, select and step out.
+ * filter (unless the sheet pins it), one line of summary, the selected file's actions and a
+ * window of rows that follows the cursor.
  */
 function Tree({
   explorer,
   fit,
   onEscape,
-  autoFocus,
   heading,
 }: {
   readonly explorer: Explorer;
   /** Most rows the list shows before it scrolls, from the settings. */
   readonly fit: number;
   readonly onEscape: () => void;
-  readonly autoFocus: boolean;
-  /** Whether the tree names itself (the sidebar); the sheet's frame already does. */
+  /** Whether the tree names itself and holds its own filter (the sidebar); the sheet's frame
+   * already names it and pins the filter. */
   readonly heading: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -171,20 +192,7 @@ function Tree({
       ? [state.marks.size === 0 ? ui.clean : fill(ui.changed, { n: state.marks.size })]
       : []),
   ].join(ascii ? "  -  " : "  \u00b7  ");
-  // The filter box and the container around it both see a key typed in the box: the box's
-  // handler stops it, so each key acts once; keys from a pressed row reach the container.
-  const onKeyDown = (event: {
-    key: string;
-    modifiers: readonly string[];
-    preventDefault(): void;
-    stopPropagation(): void;
-  }): void => {
-    if (event.modifiers.length > 0) return;
-    if (event.key === "Escape") onEscape();
-    else if (!explorer.key(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-  };
+  const onKeyDown = treeKeys(explorer, onEscape);
   return (
     <div className="flex flex-col shrink min-h-0 gap-1" onKeyDown={onKeyDown}>
       <div className="flex flex-row items-center">
@@ -211,14 +219,15 @@ function Tree({
         )}
       </div>
       {heading && <span className="truncate px-1 text-subtle">{summary}</span>}
-      <SearchField
-        label={ui.placeholder}
-        placeholder={ui.placeholder}
-        value={state.filter}
-        onChange={(text) => explorer.setFilter(text)}
-        autoFocus={autoFocus}
-        onKeyDown={onKeyDown}
-      />
+      {heading && (
+        <SearchField
+          label={ui.placeholder}
+          placeholder={ui.placeholder}
+          value={state.filter}
+          onChange={(text) => explorer.setFilter(text)}
+          onKeyDown={onKeyDown}
+        />
+      )}
       {state.selected !== undefined && <FileCard path={state.selected} explorer={explorer} />}
       <div
         className="flex flex-col shrink min-h-0 overflow-y-auto"
@@ -242,13 +251,27 @@ function Tree({
 export function ExplorerSheet({ explorer }: { readonly explorer: Explorer }): ReactElement | null {
   const { config } = useEnvironment();
   const open = useStore(explorer.sheet, (value) => value);
+  const filter = useStore(explorer.state, (state) => state.filter);
   if (!open) return null;
   const ui = config.explorer;
   const close = (): void => explorer.sheet.set(false);
   return (
-    <ModalSheet label={ui.title} title={ui.title} onClose={close} width={ui.width}>
-      <Tree explorer={explorer} fit={Infinity} onEscape={close} autoFocus heading={false} />
-    </ModalSheet>
+    <SearchSheet
+      label={ui.title}
+      title={ui.title}
+      onClose={close}
+      width={ui.width}
+      search={{
+        label: ui.placeholder,
+        placeholder: ui.placeholder,
+        value: filter,
+        onChange: (text) => explorer.setFilter(text),
+        onKeyDown: treeKeys(explorer, close),
+        onEscape: close,
+      }}
+    >
+      <Tree explorer={explorer} fit={Infinity} onEscape={close} heading={false} />
+    </SearchSheet>
   );
 }
 
@@ -264,13 +287,7 @@ export function ExplorerSidebar({
   return (
     <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
       <Card>
-        <Tree
-          explorer={explorer}
-          fit={config.explorer.rowsShown}
-          onEscape={leave}
-          autoFocus={false}
-          heading
-        />
+        <Tree explorer={explorer} fit={config.explorer.rowsShown} onEscape={leave} heading />
       </Card>
     </div>
   );
