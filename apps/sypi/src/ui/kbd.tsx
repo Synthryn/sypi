@@ -24,7 +24,8 @@ export interface KbdProps {
 /**
  * Quiet monospace key chip formatted via `ui/shortcut.ts`.
  * On the pixel route it draws a hairline `rounded-sm` key cap; on cell and ASCII routes it stays
- * single-row without adding a three-row box border.
+ * single-row dim text without a box or fill. Inside a button (`flat`) the pixel cap is a ring, which
+ * takes no row of its own; on an accent fill (`on`) it is a faint on-accent tint.
  */
 export function Kbd({
   keys,
@@ -50,11 +51,16 @@ export function Kbd({
           ? formatChord(children)
           : children;
   if (resolved === undefined || resolved === null || resolved === "") return null;
-  const surface = on
-    ? "bg-mist text-on-accent"
-    : graphics && !flat
-      ? "rounded-sm border border-hair text-subtle"
-      : "bg-mist text-subtle";
+  // Cells have no room for a cap: the chord is dim text, like the mock's terminal route.
+  const surface = !graphics
+    ? on
+      ? "text-on-accent"
+      : "text-subtle"
+    : on
+      ? "rounded-sm bg-on-accent/15 text-on-accent"
+      : flat
+        ? "rounded-sm ring-1 ring-hair text-subtle"
+        : "rounded-sm border border-hair text-subtle";
   return (
     <span
       {...(testId === undefined ? {} : { "data-testid": testId })}

@@ -282,7 +282,6 @@ export function PaletteSheet({
             placeholder={clip(placeholder, room)}
             autoFocus
             onEscape={onClose}
-            quiet={spotlight !== undefined}
           />
           {headerBar}
           <ListBox
@@ -361,12 +360,7 @@ export function PaletteSheet({
           />
         ) : hints === "" ? null : (
           <MinimalInset on={mode === "minimal"}>
-            <PaletteHints
-              hints={hints}
-              scopes={scopeWordsList}
-              quiet={spotlight !== undefined}
-              zen={zen}
-            />
+            <PaletteHints hints={hints} scopes={scopeWordsList} zen={zen} />
           </MinimalInset>
         )}
         {footer}

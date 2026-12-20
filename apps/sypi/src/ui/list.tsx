@@ -166,7 +166,6 @@ export function SearchField({
   autoFocus,
   onKeyDown,
   onEscape,
-  quiet = false,
   testId = "search-field",
 }: {
   readonly value: string;
@@ -180,8 +179,6 @@ export function SearchField({
   readonly onKeyDown?: (event: KeyboardEvent) => void;
   /** Esc closes what holds the field at once, even with text in it. */
   readonly onEscape?: () => void;
-  /** A subtle outline that takes the focus colour, one pixel wide, in a two-row box. */
-  readonly quiet?: boolean;
   readonly testId?: string;
 }): ReactElement {
   // Zen draws the field as the mock does: an accent search glyph and the typed text on the page, no box.
@@ -203,14 +200,13 @@ export function SearchField({
       className="flex flex-col w-full"
     >
       <Group
-        {...(zen
-          ? { className: "flex flex-row items-center gap-1" }
-          : quiet
-            ? {
-                className:
-                  "flex flex-row items-center gap-1 px-2 h-[3rem] bg-canvas rounded-field ring-1 ring-inset ring-border focus-within:ring-focus",
-              }
-            : {})}
+        // The mock's box: the page colour, a hairline that takes the focus colour. The ring is inset,
+        // like the mock's border: an outset ring is clipped where the field meets a sheet's edge.
+        className={
+          zen
+            ? "flex flex-row items-center gap-1"
+            : "flex flex-row items-center gap-1 px-2 h-[3rem] bg-canvas rounded-field ring-1 ring-inset ring-hair focus-within:ring-focus"
+        }
       >
         {zen ? (
           <span className="shrink-0 text-accent">{theme.icons.search}</span>
@@ -219,9 +215,7 @@ export function SearchField({
         )}
         <Input
           data-testid={testId}
-          className={({ defaultClassName }) =>
-            `${zen ? "flex-1 min-w-[8ch] bg-canvas" : quiet ? "flex-1 min-w-[8ch] px-2 py-0 text-foreground" : (defaultClassName ?? "")} ${fieldInk(value)}`
-          }
+          className={`${zen ? "flex-1 min-w-[8ch] bg-canvas" : "flex-1 min-w-[8ch] px-2 py-0 text-foreground"} ${fieldInk(value)}`}
           {...(placeholder === undefined ? {} : { placeholder })}
         />
       </Group>
