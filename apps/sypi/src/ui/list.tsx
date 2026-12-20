@@ -216,9 +216,8 @@ export function SearchField({
       className="flex flex-col w-full"
     >
       <Group
-        // The mock's box: the page colour, a hairline that takes the focus colour. The ring is inset,
-        // like the mock's border: an outset ring is clipped where the field meets a sheet's edge.
-        className={`flex flex-row items-center gap-1 px-2 ${rows} bg-canvas rounded-field ring-1 ring-inset ring-hair focus-within:ring-focus`}
+        // The mock's box: the page colour inside a hairline border that takes the focus colour.
+        className={`flex flex-row items-center gap-1 px-2 ${rows} bg-canvas rounded-field border border-hair focus-within:border-focus`}
       >
         <Icon name={icon} className="text-subtle" />
         <Input
