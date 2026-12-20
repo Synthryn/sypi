@@ -207,8 +207,11 @@ export function SearchField({
       onKeyDown={(event) => {
         onKeyDown?.(event);
         if (event.key !== "Escape" || event.modifiers.length > 0) return;
-        if (onEscape !== undefined) onEscape();
-        else if (value === "") event.target.blur();
+        if (onEscape !== undefined) {
+          // Handled here: the sheet's own dismiss must not close it a second time.
+          event.stopPropagation();
+          onEscape();
+        } else if (value === "") event.target.blur();
       }}
       className="flex flex-col w-full"
     >

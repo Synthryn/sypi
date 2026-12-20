@@ -60,7 +60,7 @@ describe("SearchSheet", () => {
       expect(picked).toEqual(["Beta"]);
 
       await t.view.user.keyboard("{Escape}");
-      expect(closed).toBeGreaterThan(0);
+      expect(closed).toBe(1);
     } finally {
       await t.view.unmount();
     }
