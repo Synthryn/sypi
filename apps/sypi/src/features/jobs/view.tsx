@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   Card,
+  CardHeader,
   EmptyState,
   IconButton,
   ListRow,
@@ -229,27 +230,24 @@ export function JobViewer({ client, jobs }: Props): ReactElement | null {
   const earlier = ui.output.earlier || shown.length < lines.length;
   return (
     <Card className={`${gap} ${theme.typography.chrome}`}>
-      <div className={`flex flex-row items-center ${gap}`}>
-        <JobStatusGlyph
-          state={state}
-          configured={settings.glyphs[state]}
-          color={settings.colors[state]}
-        />
-        <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
-          {settings.viewTitle}
-        </span>
+      <CardHeader
+        lead={
+          <JobStatusGlyph
+            state={state}
+            configured={settings.glyphs[state]}
+            color={settings.colors[state]}
+          />
+        }
+        title={settings.viewTitle}
+        closeLabel={settings.closeLabel}
+        onClose={() => jobs.close()}
+      >
         <JobBadge job={job} />
         {settings.showElapsed && (
           <span className="text-subtle">{formatElapsed(elapsedOf(job, now))}</span>
         )}
         <CancelButton job={job} jobs={jobs} />
-        <IconButton
-          icon="close"
-          variant="quiet"
-          label={settings.closeLabel}
-          onPress={() => jobs.close()}
-        />
-      </div>
+      </CardHeader>
       <span className={`truncate text-subtle ${theme.typography.mono}`}>{job.label}</span>
       {ui.failure !== undefined && <Notice tone="danger">{ui.failure}</Notice>}
       {ui.output.status === "failed" && (

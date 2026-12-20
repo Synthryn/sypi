@@ -22,6 +22,7 @@ import { ToolCard } from "../tool-cards/card.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { TextBox } from "../../ui/text-box.tsx";
 import { useShortcut } from "../../ui/shortcut.ts";
+import { CardHeader } from "../../ui/card-header.tsx";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import {
   elapsedOf,
@@ -220,22 +221,22 @@ export function AgentViewer({ source, subagents, steer }: Props): ReactElement |
   const now = useNow(agent !== undefined && isActive(agent), settings.tickMs);
   const client = agent === undefined ? undefined : subagents.client(agent.id);
   if (!settings.enabled || agent === undefined) return null;
-  const { gap } = theme.spacing[config.density];
   const elapsed = elapsedOf(agent, now);
   return (
     <Card className={theme.typography.body}>
-      <div
-        className={`flex flex-row items-center ${gap}`}
+      <CardHeader
+        lead={
+          <span className={COLOR_CLASS[settings.colors[agent.state]]}>
+            {settings.glyphs[agent.state]}
+          </span>
+        }
+        title={`${settings.viewTitle} ${agent.name}`}
+        closeLabel={settings.closeLabel}
+        onClose={() => subagents.close()}
         onKeyDown={(event) => {
           if (event.key === "Escape") subagents.close();
         }}
       >
-        <span className={COLOR_CLASS[settings.colors[agent.state]]}>
-          {settings.glyphs[agent.state]}
-        </span>
-        <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
-          {`${settings.viewTitle} ${agent.name}`}
-        </span>
         {settings.showElapsed && elapsed !== undefined && <Chip text={formatElapsed(elapsed)} />}
         {isActive(agent) && (
           <IconButton
@@ -254,13 +255,7 @@ export function AgentViewer({ source, subagents, steer }: Props): ReactElement |
             onPress={() => void subagents.revive(agent.id)}
           />
         )}
-        <IconButton
-          icon="close"
-          variant="quiet"
-          label={settings.closeLabel}
-          onPress={() => subagents.close()}
-        />
-      </div>
+      </CardHeader>
       <ModelLine agent={agent} />
       {isActive(agent) && agent.intent !== undefined && settings.showIntent && (
         <span className="text-subtle truncate">{agent.intent}</span>
