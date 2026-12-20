@@ -2,35 +2,25 @@ import { useState, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { List, ListItem } from "../../ui/list-item.tsx";
 import { SearchSheet } from "../../ui/search-sheet.tsx";
-import { px } from "../../ui/space.ts";
-import { sections, type Entry, type Section } from "./model.ts";
-
-/** One shortcut: its name at the left, its keys at the right. */
-function Row({ entry, last }: { readonly entry: Entry; readonly last: boolean }): ReactElement {
-  const { config, theme } = useEnvironment();
-  return (
-    <div
-      className={`flex flex-row items-center gap-2 py-0 ${px(1)} ${last ? "" : "border-b border-hair"}`}
-    >
-      <span className="flex-1 min-w-0 text-ink break-words">{entry.title}</span>
-      <span className={`shrink-0 text-right ${theme.typography.footnote}`}>
-        {entry.keys.length === 0 ? config.cheatsheet.unbound : entry.keys.join(" / ")}
-      </span>
-    </div>
-  );
-}
+import { sections, type Section } from "./model.ts";
 
 function Group({ section }: { readonly section: Section }): ReactElement {
-  const { theme } = useEnvironment();
+  const { config, theme } = useEnvironment();
   return (
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{section.title}</span>
-      <div className="flex flex-col rounded-dialog border border-hair">
-        {section.entries.map((entry, at) => (
-          <Row key={entry.id} entry={entry} last={at === section.entries.length - 1} />
+      <List box divided>
+        {section.entries.map((entry) => (
+          <ListItem
+            key={entry.id}
+            inset
+            title={entry.title}
+            shortcut={entry.keys.length === 0 ? config.cheatsheet.unbound : entry.keys.join(" / ")}
+          />
         ))}
-      </div>
+      </List>
     </div>
   );
 }

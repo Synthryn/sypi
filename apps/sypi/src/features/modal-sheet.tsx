@@ -9,7 +9,6 @@ import {
   type DirectHandle,
 } from "sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
-import { useCellCorners } from "../ui/rounded.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useStore } from "../state/store.ts";
@@ -79,7 +78,6 @@ export function ModalSheet({
   const { columns, rows } = useRenderContext().viewport;
   const { actions } = useEnvironment();
   const fullscreen = useFullscreen() && !fit;
-  const cells = useCellCorners();
   const invokerId = useModalOpen(actions);
   const root = useRef<DirectHandle>(null);
   const manager = useFocusManagerRef(root);
@@ -170,11 +168,7 @@ export function ModalSheet({
           {fullscreen ? (
             keyed
           ) : (
-            <div
-              className={`flex flex-col min-h-0 shrink max-h-full ${
-                cells ? "" : "rounded-dialog border border-hair bg-overlay"
-              }`}
-            >
+            <div className="flex flex-col min-h-0 shrink max-h-full rounded-dialog border border-hair bg-overlay">
               {keyed}
             </div>
           )}

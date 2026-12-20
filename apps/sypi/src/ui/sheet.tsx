@@ -90,7 +90,7 @@ export function SheetFrame({
         className={`flex flex-col min-h-0 ${fill} ${fullscreen ? "" : "rounded-dialog"} ${fullscreen ? "flex-1 w-full" : "max-h-full"}`}
       >
         {pinned === undefined ? null : (
-          <div className={`order-2 shrink-0 flex flex-col ${side} pb-row-1`}>{pinned}</div>
+          <div className={`order-2 shrink-0 flex flex-col ${side} pt-row-1 pb-row-1`}>{pinned}</div>
         )}
         {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
         <div
@@ -117,7 +117,7 @@ export function SheetFrame({
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
-          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? "pb-row-1" : !fullscreen ? "pt-row-1" : "pt-1"}`}
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? "pb-row-1" : !fullscreen ? "" : "pt-1"}`}
         >
           <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
             <span

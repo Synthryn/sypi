@@ -11,6 +11,8 @@ import { TONE_TEXT, type Tone } from "./tone.ts";
 
 export interface ListProps {
   readonly box?: boolean;
+  /** A hairline between rows, the mock's `divide-y divide-hair`. */
+  readonly divided?: boolean;
   readonly label?: string;
   readonly className?: string;
   readonly testId?: string;
@@ -20,6 +22,7 @@ export interface ListProps {
 /** A group of rows; `box` frames the group with a hairline card border. */
 export function List({
   box = false,
+  divided = false,
   label,
   className = "",
   testId,
@@ -30,7 +33,7 @@ export function List({
       role="list"
       {...(label === undefined ? {} : { "aria-label": label })}
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`flex flex-col ${box ? "rounded-card border border-hair overflow-hidden" : ""} ${className}`}
+      className={`flex flex-col ${box ? "rounded-card border border-hair overflow-hidden" : ""} ${divided ? "divide-y divide-hair" : ""} ${className}`}
     >
       {children}
     </div>

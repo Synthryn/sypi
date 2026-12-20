@@ -41,7 +41,7 @@ export function SearchSheet({
   readonly title: string;
   readonly onClose: () => void;
   readonly width: number;
-  /** Rows of the sheet below its title, field included; the results take what the field leaves. */
+  /** Rows of the sheet below its title, the field and its blank rows included; the results take the rest. */
   readonly height?: number;
   readonly footer?: ReactNode;
   readonly testId?: string;
@@ -79,7 +79,7 @@ export function SearchSheet({
           {...(search.onKeyDown === undefined ? {} : { onKeyDown: search.onKeyDown })}
         />
       }
-      {...(height === undefined ? {} : { height: height - fieldRows - 1 })}
+      {...(height === undefined ? {} : { height: height - fieldRows - 2 })}
       {...(footer === undefined ? {} : { footer })}
       {...(testId === undefined ? {} : { testId })}
       {...(fit === undefined ? {} : { fit })}

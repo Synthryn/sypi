@@ -134,7 +134,7 @@ describe("shortcut sheet", () => {
     const tall = await mount({}, { columns: 160, rows: 45 });
     fillList(tall);
     await tall.open();
-    expect(rowsOf(tall.view.frame())).toBe(28);
+    expect(rowsOf(tall.view.frame())).toBe(29);
     const short = await mount({}, { columns: 80, rows: 24 });
     fillList(short);
     await short.open();
