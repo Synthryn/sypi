@@ -9,6 +9,7 @@ import { matchesChord } from "../composer/model.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
 import { fill } from "../../text/template.ts";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
+import { useSearchHeight } from "../../ui/list.tsx";
 
 /** The text beside the field: where the current match sits, or why there is none. */
 export function countText(
@@ -31,6 +32,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
   const field = useRef<DirectHandle>(null);
   const narrow = useNarrow();
   const rule = useBarRule("bottom");
+  const fieldHeight = useSearchHeight();
   useEffect(() => field.current?.focus(), [state.focus, state.open]);
   if (!state.open) return null;
   const words = config.find;
@@ -87,7 +89,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
     <FieldFrame
       fill="bg-canvas"
       bordered
-      className="flex flex-row items-center flex-1 min-w-0 gap-1 h-field-height"
+      className={`flex flex-row items-center flex-1 min-w-0 gap-1 ${fieldHeight}`}
     >
       {entry}
     </FieldFrame>

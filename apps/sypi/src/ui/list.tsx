@@ -158,6 +158,11 @@ export function useSearchRows(): 2 | 3 {
   return useGraphics() ? 2 : 3;
 }
 
+/** The height class of a one-line search or find field: {@link useSearchRows} rows. */
+export function useSearchHeight(): "h-[2rem]" | "h-[3rem]" {
+  return useSearchRows() === 2 ? "h-[2rem]" : "h-[3rem]";
+}
+
 /**
  * The search box every list uses: a rounded box with a search icon and the clear button SyTUI adds
  * while there is text. Esc clears the text; with none left it runs `onEscape` (a sheet closes) or,
@@ -195,7 +200,7 @@ export function SearchField({
   readonly fieldKey?: string;
   readonly icon?: IconId;
 }): ReactElement {
-  const rows = useSearchRows() === 2 ? "h-[2rem]" : "h-[3rem]";
+  const rows = useSearchHeight();
   return (
     <Field
       key={fieldKey}
