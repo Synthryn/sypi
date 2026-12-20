@@ -223,7 +223,7 @@ export function StatusLine({
     ...(sc.foreground === "" ? {} : { color: sc.foreground }),
     ...(sc.background === "" || sc.transparent ? {} : { backgroundColor: sc.background }),
   };
-  const ground = sc.transparent || sc.background !== "" ? "" : "bg-canvas ";
+  const ground = sc.transparent || sc.background !== "" ? "" : "bg-surface ";
   const barClass = `${ground}${padClass} ${theme.typography.chrome} text-subtle`;
   if (side) {
     const cut = sc.sideWidth - 2 * pad - (chips ? 4 : 0);

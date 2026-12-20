@@ -23,9 +23,9 @@ export const TEXT: Readonly<Record<SegmentTone, string>> = {
   danger: "text-danger",
 };
 export const FILL: Readonly<Record<SegmentTone, string>> = {
-  // Inset (canvas) so a chip never melts into the raised composer above the bar, in dark or light.
-  neutral: "bg-canvas text-ink",
-  accent: "bg-canvas text-accent",
+  // Raised on the surface bar, as the mock draws its chips.
+  neutral: "bg-raised text-ink",
+  accent: "bg-raised text-accent",
   info: "bg-info-soft text-info",
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",
