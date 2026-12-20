@@ -4,11 +4,10 @@ import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { IconButton } from "../../ui/button.tsx";
-import { SearchField } from "../../ui/list.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { matchesChord } from "../composer/model.ts";
-import { ModalSheet } from "../modal-sheet.tsx";
 import type { Projects } from "./controller.ts";
 import { rowsOf } from "./model.ts";
 import { detailOf, ProjectItem } from "./row.tsx";
@@ -68,26 +67,25 @@ function OpenSheet({
     else if (matchesChord(event, "alt+x")) act(() => projects.remove(target.path));
   };
   return (
-    <ModalSheet
+    <SearchSheet
       label={words.title}
       title={words.title}
       onClose={() => projects.close()}
       width={ui.width}
+      search={{
+        testId: "projects-search",
+        label: words.title,
+        placeholder: words.placeholder,
+        value: query,
+        onChange: (value) => {
+          setQuery(value);
+          setAt(0);
+        },
+        onKeyDown,
+      }}
     >
-      <div className="flex flex-col shrink min-h-0 gap-1">
-        <SearchField
-          testId="projects-search"
-          label={words.title}
-          placeholder={words.placeholder}
-          value={query}
-          onChange={(value) => {
-            setQuery(value);
-            setAt(0);
-          }}
-          autoFocus
-          onKeyDown={onKeyDown}
-        />
-        <div className="flex flex-col shrink min-h-0 overflow-y-auto">
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-col">
           {all.length === 0 && (
             <span className="px-2 text-subtle">
               {state.list.length === 0 ? words.empty : words.noMatch}
@@ -116,7 +114,7 @@ function OpenSheet({
           <span className="px-2 text-subtle">{words.hints}</span>
         )}
       </div>
-    </ModalSheet>
+    </SearchSheet>
   );
 }
 

@@ -1,10 +1,9 @@
-import { useRef, useState, type ReactElement } from "react";
-import { useRenderContext, type DirectHandle } from "sytui";
+import { useState, type ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { SearchField } from "../../ui/list.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { px } from "../../ui/space.ts";
-import { ModalSheet, scrollKey, scrolled } from "../modal-sheet.tsx";
 import { sections, type Entry, type Section } from "./model.ts";
 
 /** One shortcut: its name at the left, its keys at the right. */
@@ -51,7 +50,6 @@ export function CheatsheetView({
   const { config } = useEnvironment();
   const { columns: cells, rows } = useRenderContext().viewport;
   const [query, setQuery] = useState("");
-  const body = useRef<DirectHandle>(null);
   const sheet = config.cheatsheet;
   const width = Math.min(sheet.width, cells - 2);
   const list = sections(
@@ -63,39 +61,25 @@ export function CheatsheetView({
   // The sheet is a fixed size: the window less a margin, at most `SHEET_ROWS` tall.
   const height = Math.min(rows - 5, SHEET_ROWS) - FRAME_ROWS;
   return (
-    <ModalSheet
+    <SearchSheet
       label={sheet.title}
       title={sheet.title}
       onClose={onClose}
       width={width}
       height={height}
+      search={{
+        label: sheet.title,
+        placeholder: sheet.placeholder,
+        value: query,
+        onChange: setQuery,
+      }}
     >
-      <div
-        className="flex flex-col h-full"
-        onKeyDown={(event) => {
-          if (scrollKey(body.current, event.key)) event.preventDefault();
-          else if (event.key === "Enter") event.preventDefault();
-        }}
-      >
-        <SearchField
-          label={sheet.title}
-          placeholder={sheet.placeholder}
-          value={query}
-          onChange={setQuery}
-          autoFocus
-          onEscape={onClose}
-        />
-        <div
-          ref={body}
-          onScroll={() => scrolled(body.current)}
-          className="flex flex-col gap-1 overflow-y-auto min-h-0 flex-1 pt-row-1"
-        >
-          {list.length === 0 && <span className="text-subtle">{sheet.emptyLabel}</span>}
-          {list.map((section) => (
-            <Group key={section.area} section={section} />
-          ))}
-        </div>
+      <div className="flex flex-col gap-1">
+        {list.length === 0 && <span className="text-subtle">{sheet.emptyLabel}</span>}
+        {list.map((section) => (
+          <Group key={section.area} section={section} />
+        ))}
       </div>
-    </ModalSheet>
+    </SearchSheet>
   );
 }

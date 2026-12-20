@@ -1,5 +1,5 @@
 import { testIdKey } from "../ui/test-id.ts";
-import { useEffect, useRef, type ReactElement, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useRef, type ReactElement, type ReactNode, type Ref } from "react";
 import {
   Dialog,
   Modal,
@@ -13,6 +13,14 @@ import { useCellCorners } from "../ui/rounded.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useStore } from "../state/store.ts";
+
+/** The part of a key press a sheet's handler reads. */
+export interface SheetKeyEvent {
+  readonly key: string;
+  readonly modifiers: readonly string[];
+  readonly defaultPrevented: boolean;
+  preventDefault(): void;
+}
 
 /** True on a phone or narrow window, where every modal fills the screen. */
 export function useFullscreen(): boolean {
@@ -37,6 +45,7 @@ export function ModalSheet({
   scrollRef,
   closeTestId,
   testId,
+  pinned,
   onKeyDown,
   fit = false,
   spotlight,
@@ -58,11 +67,9 @@ export function ModalSheet({
   /** Test id of the dialog itself (default `modal-<label>`). */
   readonly testId?: string;
   /** Keys pressed anywhere in the modal, e.g. to page the content while a button has focus. */
-  readonly onKeyDown?: (event: {
-    readonly key: string;
-    readonly modifiers: readonly unknown[];
-    preventDefault(): void;
-  }) => void;
+  readonly onKeyDown?: (event: SheetKeyEvent) => void;
+  /** Held under the title while the body scrolls: a search field. */
+  readonly pinned?: ReactNode;
   /** A short dialog that holds its content: on a narrow window it stays a card (the window's width, the content's height) instead of filling the screen. */
   readonly fit?: boolean;
   /** A quiet card near the top (the command palette), `top` rows down. The kit paints the one backdrop; no second scrim goes over it. */
@@ -94,6 +101,16 @@ export function ModalSheet({
     !fullscreen && height !== undefined
       ? Math.max(4, Math.min(height, Math.max(4, rows - 6)))
       : undefined;
+  // With a fixed height this box scrolls, not the frame's: it is the one a search field pages.
+  const fixedHandle = useRef<DirectHandle | null>(null);
+  const fixedBox = useCallback(
+    (node: DirectHandle | null) => {
+      fixedHandle.current = node;
+      if (typeof scrollRef === "function") scrollRef(node);
+      else if (scrollRef) scrollRef.current = node;
+    },
+    [scrollRef],
+  );
   const frame = (
     <SheetFrame
       title={title}
@@ -102,7 +119,8 @@ export function ModalSheet({
       fullscreen={fullscreen}
       quiet={spotlight !== undefined}
       onScroll={scrolled}
-      {...(scrollRef === undefined ? {} : { scrollRef })}
+      {...(pinned === undefined ? {} : { pinned })}
+      {...(scrollRef === undefined || fixedBodyHeight !== undefined ? {} : { scrollRef })}
       {...(closeTestId === undefined ? {} : { closeTestId })}
       {...(footer === undefined ? {} : { footer })}
     >
@@ -110,6 +128,8 @@ export function ModalSheet({
         children
       ) : (
         <div
+          ref={fixedBox}
+          onScroll={() => scrolled(fixedHandle.current)}
           className="flex flex-col min-h-0 overflow-y-auto"
           style={{ height: `${fixedBodyHeight}rem` }}
         >
@@ -134,7 +154,7 @@ export function ModalSheet({
       {...(invokerId === undefined ? {} : { invokerId })}
       isDismissable={!covered}
       onOpenChange={(next) => !next && !covered && onClose()}
-      className={`w-full h-full flex flex-col items-center ${spotlight === undefined ? "justify-center" : "justify-start"} ${fullscreen ? "bg-canvas" : `${spotlight === undefined ? "bg-scrim" : ""} px-2 py-row-1`}`}
+      className={`w-full h-full flex flex-col items-center ${spotlight === undefined ? "justify-center" : "justify-start"} ${fullscreen ? "bg-canvas" : "px-2 py-row-1"}`}
       {...(spotlight === undefined || fullscreen
         ? {}
         : { style: { paddingTop: `${spotlight.top}rem` } })}

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { TextArea } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { SavedMessageHit } from "../../runtime/control.ts";
 import { useStore } from "../../state/store.ts";
@@ -8,12 +7,11 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
-import { ModalSheet } from "../modal-sheet.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { PROMPT_SEARCH } from "./ids.ts";
 import { keyName, loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
 import type { Recall, SearchState } from "./recall.ts";
 import { fill } from "../../text/template.ts";
-import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 /** How long typing pauses before the saved sessions are searched. */
 const SAVED_DELAY_MS = 150;
@@ -154,7 +152,7 @@ export function SearchView({
     />
   );
   return (
-    <ModalSheet
+    <SearchSheet
       label={ui.searchTitle}
       title={ui.searchTitle}
       onClose={() => recall.close()}
@@ -164,54 +162,51 @@ export function SearchView({
           {fill(ui.hints, { key: keyName(cycleKeys[0] ?? "") })}
         </span>
       }
+      search={{
+        testId: "history-search",
+        label: ui.searchTitle,
+        placeholder: ui.searchPlaceholder,
+        value: query,
+        onChange: (value) => {
+          typed.current = value.replaceAll("\n", "");
+          setQuery(typed.current);
+          setPicked(0);
+        },
+        onKeyDown: (event) => {
+          const consume = (): void => {
+            event.preventDefault();
+            event.stopPropagation();
+          };
+          if (cycleKeys.some((chord) => matchesChord(event, chord))) {
+            consume();
+            recall.setScope(open.scope === "session" ? "all" : "session");
+          } else if (event.modifiers.length === 0 && event.key === "Enter") {
+            consume();
+            // Before the render of the latest keys, `current` answers an older query.
+            choose(
+              typed.current === query
+                ? current
+                : rankPrompts(
+                    loadedPrompts(recall.client.get(), sessionId, everySession),
+                    typed.current,
+                    ui.maxResults,
+                  )[0],
+            );
+          } else if (event.modifiers.length === 0 && event.key === "ArrowDown") {
+            consume();
+            setPicked(results.length === 0 ? 0 : (at + 1) % results.length);
+          } else if (event.modifiers.length === 0 && event.key === "ArrowUp") {
+            consume();
+            setPicked(results.length === 0 ? 0 : (at - 1 + results.length) % results.length);
+          }
+        },
+      }}
     >
       <div className="flex flex-col gap-1">
         <div className="flex flex-row items-center gap-2">
           {tab("session", ui.scopeSession)}
           {tab("all", ui.scopeAll)}
         </div>
-        <FieldFrame fill="bg-raised" style={{ height: "1rem" }}>
-          <TextArea
-            data-testid={"history-search"}
-            autoFocus
-            className={`h-full w-full ${fieldInk(query)}`}
-            placeholder={ui.searchPlaceholder}
-            value={query}
-            onChange={(value) => {
-              typed.current = value.replaceAll("\n", "");
-              setQuery(typed.current);
-              setPicked(0);
-            }}
-            onKeyDown={(event) => {
-              const consume = (): void => {
-                event.preventDefault();
-                event.stopPropagation();
-              };
-              if (cycleKeys.some((chord) => matchesChord(event, chord))) {
-                consume();
-                recall.setScope(open.scope === "session" ? "all" : "session");
-              } else if (event.modifiers.length === 0 && event.key === "Enter") {
-                consume();
-                // Before the render of the latest keys, `current` answers an older query.
-                choose(
-                  typed.current === query
-                    ? current
-                    : rankPrompts(
-                        loadedPrompts(recall.client.get(), sessionId, everySession),
-                        typed.current,
-                        ui.maxResults,
-                      )[0],
-                );
-              } else if (event.modifiers.length === 0 && event.key === "ArrowDown") {
-                consume();
-                setPicked(results.length === 0 ? 0 : (at + 1) % results.length);
-              } else if (event.modifiers.length === 0 && event.key === "ArrowUp") {
-                consume();
-                setPicked(results.length === 0 ? 0 : (at - 1 + results.length) % results.length);
-              }
-            }}
-          />
-        </FieldFrame>
         <div className="flex flex-col">
           {results.length === 0 && (
             <span className="px-2 text-subtle">{saved === "loading" ? ui.loading : ui.empty}</span>
@@ -246,6 +241,6 @@ export function SearchView({
           </div>
         )}
       </div>
-    </ModalSheet>
+    </SearchSheet>
   );
 }

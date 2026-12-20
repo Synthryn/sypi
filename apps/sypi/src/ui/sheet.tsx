@@ -29,6 +29,7 @@ export function SheetFrame({
   fill = "bg-raised",
   fullscreen = false,
   quiet = false,
+  pinned,
   scrollRef = null,
   closeTestId = "modal-close",
   onScroll,
@@ -41,6 +42,8 @@ export function SheetFrame({
   readonly fullscreen?: boolean;
   /** A small muted caption in place of the title, and no close icon (Esc and the scrim close it). */
   readonly quiet?: boolean;
+  /** Held under the title while the content scrolls (a search field): the sheet owns its spacing. */
+  readonly pinned?: ReactNode;
   /** The scrolling content box, for a view that pages it from a search field. */
   readonly scrollRef?: Ref<DirectHandle>;
   /** Two sheets can be open at once (a review over a manager): the upper one names its own close. */
@@ -86,6 +89,9 @@ export function SheetFrame({
       <div
         className={`flex flex-col min-h-0 ${fill} ${fullscreen ? "" : "rounded-dialog"} ${fullscreen ? "flex-1 w-full" : "max-h-full"}`}
       >
+        {pinned === undefined ? null : (
+          <div className={`order-2 shrink-0 flex flex-col ${side} pb-row-1`}>{pinned}</div>
+        )}
         {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
         <div
           {...track}
@@ -111,7 +117,7 @@ export function SheetFrame({
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
-          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? "pb-row-1" : !fullscreen ? "" : "pt-1"}`}
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? "pb-row-1" : !fullscreen ? "pt-row-1" : "pt-1"}`}
         >
           <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
             <span

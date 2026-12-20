@@ -1,5 +1,5 @@
-import { useRef, useState, type ReactElement } from "react";
-import { useRenderContext, type DirectHandle } from "sytui";
+import { useState, type ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
@@ -8,10 +8,9 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { ToastTone } from "../toasts/hub.ts";
 import { useNarrow } from "../../shell/responsive.ts";
 import { Button } from "../../ui/button.tsx";
-import { SearchField } from "../../ui/list.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { SectionHeader } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
-import { ModalSheet, scrollKey, scrolled } from "../modal-sheet.tsx";
 import {
   applyFilter,
   cycle,
@@ -99,7 +98,7 @@ function Row({
 export function CenterPanel(props: PanelProps): ReactElement {
   const { config } = useEnvironment();
   const words = config.center;
-  const { columns, rows } = useRenderContext().viewport;
+  const { columns } = useRenderContext().viewport;
   const narrow = useNarrow();
   const entries = useStore(props.history, (value) => value);
   const manual = useStore(props.dnd, (value) => value);
@@ -108,7 +107,6 @@ export function CenterPanel(props: PanelProps): ReactElement {
     severity: undefined,
     query: "",
   });
-  const body = useRef<DirectHandle>(null);
   const shown = applyFilter(entries, filter);
   const listed = shown.slice(0, words.rows);
   const days = groupByDay(listed, Date.now(), words);
@@ -168,35 +166,22 @@ export function CenterPanel(props: PanelProps): ReactElement {
     </>
   );
   return (
-    <ModalSheet
+    <SearchSheet
       label={words.title}
       title={words.title}
       onClose={props.close}
       width={width}
       footer={footer}
+      search={{
+        label: words.search,
+        placeholder: words.search,
+        value: filter.query,
+        onChange: (query) => setFilter((now) => ({ ...now, query })),
+      }}
     >
-      <div
-        className="flex flex-col gap-1"
-        onKeyDown={(event) => {
-          if (scrollKey(body.current, event.key)) event.preventDefault();
-          else if (event.key === "Enter") event.preventDefault();
-        }}
-      >
-        <SearchField
-          label={words.search}
-          placeholder={words.search}
-          value={filter.query}
-          onChange={(query) => setFilter((now) => ({ ...now, query }))}
-          autoFocus
-          onEscape={props.close}
-        />
+      <div className="flex flex-col gap-1">
         {filters}
-        <div
-          ref={body}
-          onScroll={() => scrolled(body.current)}
-          className="flex flex-col gap-1 overflow-y-auto"
-          style={{ maxHeight: `${Math.max(4, rows - (narrow ? 20 : 16))}rem` }}
-        >
+        <div className="flex flex-col gap-1">
           {days.length === 0 && <EmptyState title={words.empty} text={words.emptyHint} />}
           {days.map((day) => (
             <div key={day.label} className="flex flex-col gap-1">
@@ -213,6 +198,6 @@ export function CenterPanel(props: PanelProps): ReactElement {
           )}
         </div>
       </div>
-    </ModalSheet>
+    </SearchSheet>
   );
 }

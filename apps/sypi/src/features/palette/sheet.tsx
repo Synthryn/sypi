@@ -1,12 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
-import {
-  Autocomplete,
-  Header,
-  ListBox,
-  ListBoxItem,
-  ListBoxSection,
-  useRenderContext,
-} from "sytui";
+import { Header, ListBox, ListBoxItem, ListBoxSection, useRenderContext } from "sytui";
 import { useUiMode } from "../../slots/slot.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -14,10 +7,11 @@ import { clip } from "../../text/graphemes.ts";
 import { fill } from "../../text/template.ts";
 import { EmptyState } from "../../ui/card.tsx";
 import { Icon } from "../../ui/icon.tsx";
-import { SearchField } from "../../ui/list.tsx";
+import { useSearchRows } from "../../ui/list.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
-import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
+import { useFullscreen } from "../modal-sheet.tsx";
 import { chipRows, FilterChips, type FilterChipItem } from "./filter-chips.tsx";
 import {
   grouped,
@@ -162,8 +156,11 @@ export function PaletteSheet({
           ? 3
           : // The quiet row pads two cells in from the card's own border.
             hintRows(hints, scopeWordsList, innerCols - 2);
+  const fieldRows = useSearchRows();
+  // The field and its gap: the sheet takes them off its height before the list gets the rest.
   const chromeRows =
-    4 +
+    fieldRows +
+    1 +
     (headerBar === undefined ? 0 : headerBarRows + 1) +
     (scopeRows > 0 ? scopeRows + 1 : 0) +
     (footerRows > 0 ? footerRows + 1 : 0);
@@ -240,96 +237,86 @@ export function PaletteSheet({
     </ListBoxItem>
   );
   return (
-    <ModalSheet
+    <SearchSheet
       label={title}
       title={title}
       onClose={onClose}
       width={width}
       fit={airy}
+      autocomplete
       {...(spotlight === undefined
         ? {}
         : { spotlight: { top: Math.round((viewportRows * spotlight.top) / 100) } })}
       {...(fullscreen ? {} : { height: bodyRows })}
-    >
-      <div
-        className="flex flex-col gap-1"
-        onKeyDown={(event) => {
-          if (onKey?.(event) === true) {
-            event.preventDefault();
-            return;
-          }
-          if (event.key !== "Enter" || event.modifiers.length > 0 || event.defaultPrevented) return;
+      search={{
+        label: title,
+        testId: "palette-search",
+        value: query,
+        onChange: setQuery,
+        placeholder: clip(placeholder, room),
+      }}
+      onKeyDown={(event) => {
+        if (onKey?.(event) === true) {
           event.preventDefault();
-          runFirst();
-        }}
-      >
-        <Autocomplete filter={null} inputValue={query} onInputChange={setQuery} autoFocusFirst>
-          <SearchField
-            label={title}
-            testId="palette-search"
-            value={query}
-            onChange={setQuery}
-            placeholder={clip(placeholder, room)}
-            autoFocus
-            onEscape={onClose}
-          />
-          {headerBar}
-          <ListBox
-            aria-label={title}
-            data-testid="palette-list"
-            shouldFocusOnHover
-            className={`flex flex-col overflow-y-auto ${spaced ? "-ml-1" : ""}`}
-            style={
-              fullscreen
-                ? { maxHeight: `${listRows}rem` }
-                : { height: `${listRows}rem`, maxHeight: `${listRows}rem` }
-            }
-            onAction={(key) =>
-              key === LOAD_MORE
-                ? setPages({ query, count: shownPages + 1 })
-                : run(results.find((result) => result.key === String(key)))
-            }
-            renderEmptyState={() => (
-              <EmptyState
-                icon="search"
-                title={emptyLabel}
-                className="py-0"
-                testId="palette-empty"
-              />
-            )}
-          >
-            {groups.map((group) =>
-              group.title === "" ? (
-                group.results.map(row)
-              ) : (
-                <ListBoxSection key={group.title} id={group.title}>
-                  <Header
-                    className={`${spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`}
-                  >
-                    {group.title}
-                  </Header>
-                  {group.results.map(row)}
-                </ListBoxSection>
-              ),
-            )}
-            {left > 0 && (
-              <ListBoxItem
-                key={LOAD_MORE}
-                id={LOAD_MORE}
-                textValue={loadMore}
-                aria-label={loadMore}
-                data-testid="palette-load-more"
-                onHoverStart={() => typeAhead.release()}
-                className={`flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`}
-              >
-                <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
-                  <Icon name="more" />
-                </div>
-                <span className="flex-1 min-w-0 truncate">{loadMore}</span>
-              </ListBoxItem>
-            )}
-          </ListBox>
-        </Autocomplete>
+          return;
+        }
+        if (event.key !== "Enter" || event.modifiers.length > 0 || event.defaultPrevented) return;
+        event.preventDefault();
+        runFirst();
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        {headerBar}
+        <ListBox
+          aria-label={title}
+          data-testid="palette-list"
+          shouldFocusOnHover
+          className={`flex flex-col overflow-y-auto ${spaced ? "-ml-1" : ""}`}
+          style={
+            fullscreen
+              ? { maxHeight: `${listRows}rem` }
+              : { height: `${listRows}rem`, maxHeight: `${listRows}rem` }
+          }
+          onAction={(key) =>
+            key === LOAD_MORE
+              ? setPages({ query, count: shownPages + 1 })
+              : run(results.find((result) => result.key === String(key)))
+          }
+          renderEmptyState={() => (
+            <EmptyState icon="search" title={emptyLabel} className="py-0" testId="palette-empty" />
+          )}
+        >
+          {groups.map((group) =>
+            group.title === "" ? (
+              group.results.map(row)
+            ) : (
+              <ListBoxSection key={group.title} id={group.title}>
+                <Header
+                  className={`${spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`}
+                >
+                  {group.title}
+                </Header>
+                {group.results.map(row)}
+              </ListBoxSection>
+            ),
+          )}
+          {left > 0 && (
+            <ListBoxItem
+              key={LOAD_MORE}
+              id={LOAD_MORE}
+              textValue={loadMore}
+              aria-label={loadMore}
+              data-testid="palette-load-more"
+              onHoverStart={() => typeAhead.release()}
+              className={`flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`}
+            >
+              <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
+                <Icon name="more" />
+              </div>
+              <span className="flex-1 min-w-0 truncate">{loadMore}</span>
+            </ListBoxItem>
+          )}
+        </ListBox>
         {scopeChips !== undefined && scopeChips.length > 0 && spotlight === undefined ? (
           <FilterChips
             ariaLabel="Filter by scope"
@@ -352,7 +339,7 @@ export function PaletteSheet({
         )}
         {footer}
       </div>
-    </ModalSheet>
+    </SearchSheet>
   );
 }
 

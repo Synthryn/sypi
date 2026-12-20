@@ -4,7 +4,7 @@ import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { PageField } from "../page-field.tsx";
+import { SearchField } from "../../ui/list.tsx";
 import {
   Divider,
   EmptyState,
@@ -15,7 +15,6 @@ import {
   useTextPress,
 } from "../../ui/index.ts";
 import { useCellCorners } from "../../ui/rounded.tsx";
-import { FIELD_ROWS, Hairline } from "./hairline.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
 import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
@@ -162,15 +161,12 @@ export function SettingsView({
     : (shownPanel?.search?.(config) ??
       fill(ui.placeholder, { count: page.definitions.length.toLocaleString("en-US") }));
   const searchField = (
-    <Hairline frame="flex-1 min-w-0">
-      <PageField
+    <div className="flex-1 min-w-0">
+      <SearchField
+        label={searchPlaceholder}
         testId="settings-search"
         fieldRef={editing ? search : field}
         fieldKey="search"
-        rows={cells ? FIELD_ROWS.cells : FIELD_ROWS.graphics}
-        {...(cells ? { outline: "border-border" } : {})}
-        fill="bg-canvas"
-        pad={px(1)}
         placeholder={searchPlaceholder}
         value={panelSearch || state.panel === undefined ? state.query : ""}
         onChange={(value) => {
@@ -179,7 +175,7 @@ export function SettingsView({
         }}
         onKeyDown={onKeyDown}
       />
-    </Hairline>
+    </div>
   );
 
   const content =

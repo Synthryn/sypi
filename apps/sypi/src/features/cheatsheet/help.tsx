@@ -2,12 +2,11 @@ import { useState, type ReactElement } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { buildCatalog } from "../../actions/catalog.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { SearchField } from "../../ui/list.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { rank } from "../palette/scopes.ts";
 import type { Feature } from "../feature.ts";
-import { ModalSheet } from "../modal-sheet.tsx";
 import { chordLabel } from "./model.ts";
 
 const OWNER = "help";
@@ -95,21 +94,24 @@ function HelpView({
       query,
     );
   return (
-    <ModalSheet label={sheet.helpTitle} title={sheet.helpTitle} onClose={onClose} width={80}>
+    <SearchSheet
+      label={sheet.helpTitle}
+      title={sheet.helpTitle}
+      onClose={onClose}
+      width={80}
+      search={{
+        label: sheet.helpTitle,
+        placeholder: sheet.helpPlaceholder,
+        value: query,
+        onChange: setQuery,
+      }}
+    >
       <div className="flex flex-col gap-1">
-        <SearchField
-          label={sheet.helpTitle}
-          placeholder={sheet.helpPlaceholder}
-          value={query}
-          onChange={setQuery}
-          autoFocus
-          onEscape={onClose}
-        />
         <Block title={sheet.helpStart} rows={keep(start)} />
         <Block title={sheet.helpLearn} rows={keep(learn)} />
         <Block title={sheet.helpAliases} rows={keep(names)} />
       </div>
-    </ModalSheet>
+    </SearchSheet>
   );
 }
 

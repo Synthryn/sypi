@@ -5,7 +5,8 @@ import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { ListRow, SearchField, Segmented } from "../../ui/list.tsx";
+import { ListRow, Segmented } from "../../ui/list.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Card, Chip, Toolbar } from "../../ui/surfaces.tsx";
 import { matchesChord } from "../composer/model.ts";
@@ -183,121 +184,128 @@ export function PromptsSheet({
     else if (matchesChord(event, "alt+x")) act(() => library.confirmRemove(target));
   };
   const confirming = target !== undefined && state.confirming === target.path;
-  return (
-    <ModalSheet label={ui.title} title={ui.title} onClose={() => library.close()} width={ui.width}>
-      {state.edit !== undefined ? (
+  if (state.edit !== undefined)
+    return (
+      <ModalSheet
+        label={ui.title}
+        title={ui.title}
+        onClose={() => library.close()}
+        width={ui.width}
+      >
         <Editor
           library={library}
           edit={state.edit}
           {...(state.error === undefined ? {} : { error: state.error })}
         />
-      ) : (
-        <div className="flex flex-col shrink min-h-0 gap-1">
-          <SearchField
-            label={ui.title}
-            placeholder={ui.placeholder}
-            value={state.query}
-            onChange={library.setQuery}
-            autoFocus
-            onKeyDown={onKeyDown}
-          />
-          <div className="flex flex-col shrink min-h-0 overflow-y-auto">
-            {shown.length === 0 && (
-              <span className="px-2 text-subtle">
-                {state.list.length === 0 ? ui.empty : ui.noMatch}
-              </span>
-            )}
-            {shown.map((template, index) => {
-              const hint = argumentHint(template);
-              return (
-                <ListRow
-                  key={template.path}
-                  title={`${prefix}${template.name}${hint === "" ? "" : ` ${hint}`}`}
-                  subtitle={template.description}
-                  icon="note"
-                  tabStop={false}
-                  selected={index === at}
-                  accessory={
-                    <Chip
-                      text={
-                        template.foreign !== undefined
-                          ? fill(ui.foreignTag, { folder: template.foreign })
-                          : template.source === "project"
-                            ? ui.projectSource
-                            : ui.globalSource
-                      }
-                      tone={
-                        template.foreign === undefined && template.source === "project"
-                          ? "info"
-                          : "neutral"
-                      }
-                    />
-                  }
-                  onPress={() => library.select(index)}
-                />
-              );
-            })}
-          </div>
-          {target !== undefined && <Preview template={target} prefix={prefix} />}
-          {state.error !== undefined && <span className="text-danger">{state.error}</span>}
-          {confirming ? (
-            <Toolbar label={ui.deleteLabel}>
-              <span className="text-warning">{fill(ui.confirmDelete, { name: target.name })}</span>
-              <Button
-                label={ui.confirmYes}
-                icon="trash"
-                variant="destructive"
-                onPress={() => void library.remove(target)}
+      </ModalSheet>
+    );
+  return (
+    <SearchSheet
+      label={ui.title}
+      title={ui.title}
+      onClose={() => library.close()}
+      width={ui.width}
+      search={{
+        label: ui.title,
+        placeholder: ui.placeholder,
+        value: state.query,
+        onChange: library.setQuery,
+        onKeyDown,
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-col">
+          {shown.length === 0 && (
+            <span className="px-2 text-subtle">
+              {state.list.length === 0 ? ui.empty : ui.noMatch}
+            </span>
+          )}
+          {shown.map((template, index) => {
+            const hint = argumentHint(template);
+            return (
+              <ListRow
+                key={template.path}
+                title={`${prefix}${template.name}${hint === "" ? "" : ` ${hint}`}`}
+                subtitle={template.description}
+                icon="note"
+                tabStop={false}
+                selected={index === at}
+                accessory={
+                  <Chip
+                    text={
+                      template.foreign !== undefined
+                        ? fill(ui.foreignTag, { folder: template.foreign })
+                        : template.source === "project"
+                          ? ui.projectSource
+                          : ui.globalSource
+                    }
+                    tone={
+                      template.foreign === undefined && template.source === "project"
+                        ? "info"
+                        : "neutral"
+                    }
+                  />
+                }
+                onPress={() => library.select(index)}
               />
-              <Button variant="cancel" label={ui.cancelLabel} onPress={library.cancelRemove} />
-            </Toolbar>
-          ) : (
-            <Toolbar label={ui.title} className="flex-wrap">
-              {target !== undefined && (
-                <Button
-                  label={ui.useLabel}
-                  icon="send"
-                  variant="primary"
-                  onPress={() => use(target)}
-                />
-              )}
-              <Button label={ui.newLabel} icon="plus" onPress={() => library.startNew()} />
-              {target !== undefined && (
-                <>
-                  <Button
-                    label={ui.editLabel}
-                    icon="edit"
-                    onPress={() => library.startEdit(target)}
-                  />
-                  <Button
-                    label={ui.duplicateLabel}
-                    icon="copy"
-                    onPress={() => void library.duplicate(target)}
-                  />
-                  {target.foreign === undefined && (
-                    <Button
-                      label={ui.deleteLabel}
-                      icon="trash"
-                      variant="destructive"
-                      onPress={() => library.confirmRemove(target)}
-                    />
-                  )}
-                  {!narrow && (
-                    <Button
-                      label={ui.openLabel}
-                      icon="workspace"
-                      onPress={() => openFile(target)}
-                    />
-                  )}
-                </>
-              )}
-            </Toolbar>
-          )}
-          {ui.hints === "" || metrics.touch ? null : (
-            <span className="px-2 text-subtle">{ui.hints}</span>
-          )}
+            );
+          })}
         </div>
-      )}
-    </ModalSheet>
+        {target !== undefined && <Preview template={target} prefix={prefix} />}
+        {state.error !== undefined && <span className="text-danger">{state.error}</span>}
+        {confirming ? (
+          <Toolbar label={ui.deleteLabel}>
+            <span className="text-warning">{fill(ui.confirmDelete, { name: target.name })}</span>
+            <Button
+              label={ui.confirmYes}
+              icon="trash"
+              variant="destructive"
+              onPress={() => void library.remove(target)}
+            />
+            <Button variant="cancel" label={ui.cancelLabel} onPress={library.cancelRemove} />
+          </Toolbar>
+        ) : (
+          <Toolbar label={ui.title} className="flex-wrap">
+            {target !== undefined && (
+              <Button
+                label={ui.useLabel}
+                icon="send"
+                variant="primary"
+                onPress={() => use(target)}
+              />
+            )}
+            <Button label={ui.newLabel} icon="plus" onPress={() => library.startNew()} />
+            {target !== undefined && (
+              <>
+                <Button
+                  label={ui.editLabel}
+                  icon="edit"
+                  onPress={() => library.startEdit(target)}
+                />
+                <Button
+                  label={ui.duplicateLabel}
+                  icon="copy"
+                  onPress={() => void library.duplicate(target)}
+                />
+                {target.foreign === undefined && (
+                  <Button
+                    label={ui.deleteLabel}
+                    icon="trash"
+                    variant="destructive"
+                    onPress={() => library.confirmRemove(target)}
+                  />
+                )}
+                {!narrow && (
+                  <Button label={ui.openLabel} icon="workspace" onPress={() => openFile(target)} />
+                )}
+              </>
+            )}
+          </Toolbar>
+        )}
+        {ui.hints === "" || metrics.touch ? null : (
+          <span className="px-2 text-subtle">{ui.hints}</span>
+        )}
+      </div>
+    </SearchSheet>
   );
 }

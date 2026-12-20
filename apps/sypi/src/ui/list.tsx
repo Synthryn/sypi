@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode } from "react";
+import { type ReactElement, type ReactNode, type Ref } from "react";
 import {
   Button as Pressable,
   Group,
@@ -7,9 +7,11 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   useRenderContext,
+  type DirectHandle,
   type KeyboardEvent,
 } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
+import { useGraphics } from "../shell/graphics.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
@@ -151,6 +153,11 @@ export function LoadMore({
   );
 }
 
+/** Rows a search field takes: the mock's `h-9` on pixels, where the ring is a hairline; a cell ring takes a row each side. */
+export function useSearchRows(): 2 | 3 {
+  return useGraphics() ? 2 : 3;
+}
+
 /**
  * The search box every list uses: a rounded box with a search icon and the clear button SyTUI adds
  * while there is text. Esc clears the text; with none left it runs `onEscape` (a sheet closes) or,
@@ -166,6 +173,9 @@ export function SearchField({
   onKeyDown,
   onEscape,
   testId = "search-field",
+  fieldRef,
+  fieldKey = "search",
+  icon = "search",
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -179,9 +189,16 @@ export function SearchField({
   /** Esc closes what holds the field at once, even with text in it. */
   readonly onEscape?: () => void;
   readonly testId?: string;
+  /** For a page that moves the focus into the field. */
+  readonly fieldRef?: Ref<DirectHandle>;
+  /** A new key remounts the field, as a change of mode does. */
+  readonly fieldKey?: string;
+  readonly icon?: IconId;
 }): ReactElement {
+  const rows = useSearchRows() === 2 ? "h-[2rem]" : "h-[3rem]";
   return (
     <Field
+      key={fieldKey}
       aria-label={label}
       value={value}
       onChange={onChange}
@@ -198,10 +215,11 @@ export function SearchField({
       <Group
         // The mock's box: the page colour, a hairline that takes the focus colour. The ring is inset,
         // like the mock's border: an outset ring is clipped where the field meets a sheet's edge.
-        className="flex flex-row items-center gap-1 px-2 h-[3rem] bg-canvas rounded-field ring-1 ring-inset ring-hair focus-within:ring-focus"
+        className={`flex flex-row items-center gap-1 px-2 ${rows} bg-canvas rounded-field ring-1 ring-inset ring-hair focus-within:ring-focus`}
       >
-        <Icon name="search" className="text-subtle" />
+        <Icon name={icon} className="text-subtle" />
         <Input
+          {...(fieldRef === undefined ? {} : { ref: fieldRef })}
           data-testid={testId}
           className={`flex-1 min-w-[8ch] px-2 py-0 text-foreground ${fieldInk(value)}`}
           {...(placeholder === undefined ? {} : { placeholder })}

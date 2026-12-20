@@ -22,7 +22,7 @@ import {
 import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
-import { PageField } from "../page-field.tsx";
+import { SearchField } from "../../ui/list.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
 import { drawn } from "./order.ts";
 import { SessionPreviewPane } from "./preview-view.tsx";
@@ -244,13 +244,12 @@ export function LibraryView({
       >
         <div className={`flex flex-row items-center ${gap(2)} ${inner}`}>
           <div className="flex-1 min-w-0">
-            <PageField
+            <SearchField
               testId="library-search"
               fieldRef={field}
               fieldKey={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
               icon={renaming ? "prompt" : "search"}
-              outline="border-focus"
-              fill="bg-canvas"
+              label={ui.placeholder}
               placeholder={
                 renaming || saved?.kind === "admissions"
                   ? ""

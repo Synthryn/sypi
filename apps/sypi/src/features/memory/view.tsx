@@ -4,7 +4,7 @@ import type { MemoryItem, PendingReflection } from "../../runtime/memory.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { SearchField } from "../../ui/list.tsx";
+import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { EmptyState } from "../../ui/card.tsx";
 import { Card } from "../../ui/surfaces.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
@@ -131,20 +131,24 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
             ? labels.noMatchLabel
             : "";
   return (
-    <ModalSheet label={labels.title} title={labels.title} onClose={memory.close} width={90}>
+    <SearchSheet
+      label={labels.title}
+      title={labels.title}
+      onClose={memory.close}
+      width={90}
+      search={{
+        label: labels.title,
+        placeholder: labels.searchPlaceholder,
+        value: state.query,
+        onChange: memory.setQuery,
+      }}
+    >
       <div className={`flex flex-col ${gap}`}>
         <span className={theme.typography.footnote}>
           {labels.countLabel
             .replace("{shown}", String(shown.length))
             .replace("{total}", String(state.items.length))}
         </span>
-        <SearchField
-          autoFocus
-          label={labels.title}
-          placeholder={labels.searchPlaceholder}
-          value={state.query}
-          onChange={memory.setQuery}
-        />
         {state.error !== undefined && <span className="text-danger">{state.error}</span>}
         {note !== "" && <span className="text-subtle">{note}</span>}
         {state.pending !== undefined && <Pending memory={memory} pending={state.pending} />}
@@ -152,6 +156,6 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
           <Row key={item.id} memory={memory} item={item} />
         ))}
       </div>
-    </ModalSheet>
+    </SearchSheet>
   );
 }
