@@ -17,7 +17,7 @@ import { useShellClient } from "./shell-client.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { placement } from "../features/statusline/placement.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
-import { useCellCorners } from "../ui/rounded.tsx";
+import { useGraphics } from "./graphics.tsx";
 import { useMetrics } from "../ui/metrics.ts";
 import { py } from "../ui/space.ts";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
@@ -151,7 +151,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       ? undefined
       : stageLayout(stage, columns, rows, show.left || rows <= layout.condenseRows);
   // A hair rule between bar and conversation is a pixel line; cells would spend a whole row on it.
-  const cells = useCellCorners();
+  const cells = !useGraphics();
   const place = placement(config.statusline, columns);
   // A narrow window gives a page the header's rows: the page's own title row has its close button.
   const paged = usePageOpen() && columns < config.responsive.narrowColumns;
