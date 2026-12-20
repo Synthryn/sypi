@@ -208,8 +208,8 @@ export function SessionSidebar({
           data-testid="sidebar-new-session"
           onPress={handleNewSession}
           className={({ defaultClassName, isHovered }) =>
-            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full rounded-button min-h-[3rem] ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
-              isHovered ? "bg-selected" : cells ? "bg-mist" : ""
+            `${defaultClassName ?? ""} flex flex-row items-center justify-center w-full rounded-button ${cells ? "min-h-[3rem]" : "min-h-[2rem]"} ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+              isHovered ? "bg-mist" : "bg-raised"
             }`
           }
         >
