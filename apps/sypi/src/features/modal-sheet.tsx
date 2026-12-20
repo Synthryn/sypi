@@ -12,15 +12,13 @@ import { SheetFrame } from "../ui/sheet.tsx";
 import { useCellCorners } from "../ui/rounded.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
-import { useUiMode } from "../slots/slot.tsx";
 import { useStore } from "../state/store.ts";
 
-/** True on a phone or narrow window, and always in Zen, where every modal fills the screen. */
+/** True on a phone or narrow window, where every modal fills the screen. */
 export function useFullscreen(): boolean {
   const { config } = useEnvironment();
-  const zen = useUiMode() === "zen";
   const { columns } = useRenderContext().viewport;
-  return zen || columns < config.responsive.narrowColumns;
+  return columns < config.responsive.narrowColumns;
 }
 
 /**
@@ -42,7 +40,6 @@ export function ModalSheet({
   onKeyDown,
   fit = false,
   spotlight,
-  hint = "esc close",
   children,
 }: {
   /** The accessible name of the dialog. */
@@ -70,13 +67,10 @@ export function ModalSheet({
   readonly fit?: boolean;
   /** A quiet card near the top (the command palette), `top` rows down. The kit paints the one backdrop; no second scrim goes over it. */
   readonly spotlight?: { readonly top: number };
-  /** The key hints under the content of Zen's full-screen sheet. */
-  readonly hint?: string;
   readonly children: ReactNode;
 }): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
   const { actions } = useEnvironment();
-  const zen = useUiMode() === "zen";
   const fullscreen = useFullscreen() && !fit;
   const cells = useCellCorners();
   const invokerId = useModalOpen(actions);
@@ -106,8 +100,7 @@ export function ModalSheet({
       onClose={onClose}
       fill={fullscreen ? "bg-canvas" : "bg-overlay"}
       fullscreen={fullscreen}
-      quiet={spotlight !== undefined && !zen}
-      {...(zen && fullscreen ? { zenHint: hint } : {})}
+      quiet={spotlight !== undefined}
       onScroll={scrolled}
       {...(scrollRef === undefined ? {} : { scrollRef })}
       {...(closeTestId === undefined ? {} : { closeTestId })}

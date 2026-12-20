@@ -73,37 +73,6 @@ describe("the live preview in Settings", () => {
     expect(m.frame()).not.toContain("Right sidebar: hidden");
   });
 
-  it("draws the composer preview with the mounted interface's own composer, following staged settings", async () => {
-    const full = await mountSettings({}, [], { rows: 200, columns: 120 });
-    await full.open("composer.border");
-    expect(full.frame()).toContain("Message SyPi");
-    const zen = await mountSettings({ global: '[ui]\nmode = "zen"\n' }, [], {
-      rows: 200,
-      columns: 120,
-    });
-    await zen.open("composer.border");
-    expect(zen.frame()).toContain("Preview · Zen");
-    expect(zen.frame()).not.toContain("Preview · Full");
-    expect(full.frame()).toContain("Preview · Full");
-    expect(zen.frame()).not.toBe(full.frame());
-    // Zen draws no layout map: the panel layout belongs to Full.
-    await zen.open("layout.leftSidebarWidth");
-    expect(zen.frame()).not.toContain("Your 120×60 terminal");
-    expect(zen.frame()).toContain("previewed in Full");
-  });
-
-  it("removes the hint line from the zen preview when the staged toggle is turned off", async () => {
-    const m = await mountSettings({ global: '[ui]\nmode = "zen"\n' }, [], {
-      rows: 200,
-      columns: 140,
-    });
-    await m.open("ui.hints");
-    expect(m.frame()).toContain("enter send");
-    await m.keys("{Enter}");
-    expect(m.frame()).not.toContain("enter send");
-    expect(m.read("global")).not.toContain("hints");
-  });
-
   it("names the minimal interface on its own preview", async () => {
     const m = await mountSettings({ global: '[ui]\nmode = "minimal"\n' }, [], {
       rows: 200,

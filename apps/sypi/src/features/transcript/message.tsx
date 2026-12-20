@@ -4,7 +4,7 @@ import { Slot, useUiMode } from "../../slots/slot.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage, selectMessageWaiting } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { ZEN_GUTTER_CLASS, useTranscriptLayout } from "../../ui/transcript-layout.ts";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { useTicker } from "../ticker.ts";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { joinBlocks } from "./failure.ts";
@@ -301,8 +301,7 @@ export const MessageItem = memo(function MessageItem({
   position,
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
-  const mode = useUiMode();
-  const zen = mode !== "full";
+  const minimal = useUiMode() !== "full";
   const margin = useTranscriptLayout().gutter;
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);
@@ -313,7 +312,7 @@ export const MessageItem = memo(function MessageItem({
   const slot = role === "user" || role === "assistant" ? `message.${role}` : undefined;
   const { barShown, visible, props } = useBarState(
     config.messageActions,
-    slot !== undefined && group?.continues !== true && !live && !zen,
+    slot !== undefined && group?.continues !== true && !live && !minimal,
     target,
     client,
     group?.at(-1) ?? messageId,
@@ -329,7 +328,7 @@ export const MessageItem = memo(function MessageItem({
         ? {}
         : { "data-testid": `transcript-message-${role}-${position}` })}
       style={fade}
-      className={`${gap} ${(mode === "zen" ? ZEN_GUTTER_CLASS : GUTTER_CLASS)[margin] ?? ""}`}
+      className={`${gap} ${GUTTER_CLASS[margin] ?? ""}`}
     >
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />

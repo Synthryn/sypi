@@ -7,9 +7,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { WelcomeCard, type HomeProps } from "./empty.tsx";
-import { InlineTranscript } from "./inline.tsx";
-import { declareZenMessages } from "./zen.tsx";
-import { ZenWelcome } from "./zen-welcome.tsx";
+import { declareCliMessages } from "./cli-messages.tsx";
 import { CliWelcome } from "./cli-welcome.tsx";
 import { assistantMessage, userMessage } from "./message.tsx";
 import { thinkingBlock } from "./thinking.tsx";
@@ -26,7 +24,7 @@ export function declareMessages(
   slots.declare("message.user", userMessage(client, metas));
   slots.declare("message.assistant", assistantMessage(client, metas));
   slots.declare("message.thinking", thinkingBlock(client, metas));
-  declareZenMessages(slots, client, metas);
+  declareCliMessages(slots, client, metas);
 }
 /** Declared by the transcript; the palette's message results run it with a message id. */
 export const REVEAL_ACTION = "transcript.reveal";
@@ -74,13 +72,7 @@ export function createTranscriptFeature(
       slots.declare("transcript", () =>
         createElement(Transcript, { client, app, actions, control, paging }),
       );
-      slots.declare(
-        "transcript",
-        () => createElement(InlineTranscript, { client, app, actions }),
-        "zen",
-      );
       slots.declare("home", (props: HomeProps) => createElement(WelcomeCard, props));
-      slots.declare("home", (props: HomeProps) => createElement(ZenWelcome, props), "zen");
       slots.declare("home", (props: HomeProps) => createElement(CliWelcome, props), "minimal");
       declareMessages(slots, client, turns.store);
       /** The scroll steps, sized by the live key settings so a change applies without a restart. */

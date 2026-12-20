@@ -114,7 +114,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const prefs = useStore(app, (state) => state.sidebars);
   const hasClient = useShellClient(app) !== undefined;
   useWindowWidth(columns);
-  const show = regionsFor(layout, columns, rows, focus, prefs);
+  const show = regionsFor(layout, columns, rows, focus, prefs, config.ui.mode === "zen");
   const todos =
     show.dock &&
     !show.todosInSidebar &&

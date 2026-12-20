@@ -2057,54 +2057,6 @@
         "walk.steps-extensions-heavy",
         "walk.steps-extensions-reinstall"
       ]
-    },
-    {
-      "id": "zen.launch",
-      "area": "zen",
-      "kind": "core",
-      "title": "Zen interface (ui.mode=zen): welcome, composer and one status row, no header or sidebars",
-      "source": "apps/sypi/src/shell/zen.tsx",
-      "scenarios": ["zen.launch"]
-    },
-    {
-      "id": "zen.statusline",
-      "area": "zen",
-      "kind": "core",
-      "title": "Zen status row follows the shared statusline lists and separator, narrow windows drop by priority",
-      "source": "apps/sypi/src/features/statusline",
-      "scenarios": ["zen.segments"]
-    },
-    {
-      "id": "zen.transcript",
-      "area": "zen",
-      "kind": "core",
-      "title": "Zen turns, a denied tool's refusal included, are written once into the scrollback, without message buttons",
-      "source": "apps/sypi/src/features/transcript",
-      "scenarios": ["zen.turn-once", "zen.deny"]
-    },
-    {
-      "id": "zen.ui-toggle",
-      "area": "zen",
-      "kind": "core",
-      "title": "/ui switches Full and Zen and the choice persists across restart",
-      "source": "apps/sypi/src/features/ui-mode",
-      "scenarios": ["zen.ui-toggle"]
-    },
-    {
-      "id": "zen.sheets",
-      "area": "zen",
-      "kind": "core",
-      "title": "Panes, views and the palette open as fullscreen sheets in Zen and close back to the composer",
-      "source": "apps/sypi/src/features/modal-sheet.tsx",
-      "scenarios": ["zen.sheet-palette", "zen.sheet-settings"]
-    },
-    {
-      "id": "zen.resize",
-      "area": "zen",
-      "kind": "core",
-      "title": "Resizing in Zen keeps a coherent footer, draft and sheet width",
-      "source": "apps/sypi/src/shell/zen.tsx",
-      "scenarios": ["zen.resize"]
     }
   ]
 }

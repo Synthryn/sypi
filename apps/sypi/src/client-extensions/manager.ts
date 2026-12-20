@@ -75,10 +75,10 @@ export function createClientExtensions(deps: {
     const { id } = extension;
     const owner = `plugin:${id}` as const;
     const mode = context.config.get().ui.mode;
-    // A package is drawn where it says it is (default both); a client module needs its own Zen rendering to be.
+    // A package is drawn where it says it is (default both); a client module needs its own non-Full rendering for Minimal (Zen draws as Full).
     const available =
       (extension.modes ?? ["full", "minimal", "zen"]).includes(mode) &&
-      (mode === "full" || declared.module === undefined || loader?.zen === true);
+      (mode !== "minimal" || declared.module === undefined || loader?.zen === true);
     const undo: (() => void)[] = [];
     let activation: Promise<void> | undefined;
     const entry: Running = {

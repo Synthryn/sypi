@@ -5,8 +5,16 @@ import { StagedStatusLine } from "./visual-previews.tsx";
 import { Conversation, Field } from "./preview-sample.tsx";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { CardFrame } from "./preview-frame.tsx";
-import { ZEN_KIT } from "./preview-zen.tsx";
 import type { PreviewKit } from "./preview-kit.tsx";
+
+function FullOnly(): ReactElement {
+  const { theme, config } = useEnvironment();
+  return (
+    <span className={`${theme.typography.chrome} text-subtle`}>
+      {config.editors.layoutFullOnly}
+    </span>
+  );
+}
 
 /** Minimal's preview box: an outlined box with a titled band over the prompt. */
 function MinimalFrame(props: {
@@ -32,10 +40,9 @@ function MinimalFrame(props: {
 
 /**
  * The Minimal (plain scrolling CLI) preview pieces: its prompt row, its status row and the same
- * one-line tool calls; it sits in Full's card; the full-only layout note is Zen's.
+ * one-line tool calls; the layout note says it is full-only.
  */
 export const MINIMAL_KIT: PreviewKit = {
-  ...ZEN_KIT,
   frame: MinimalFrame,
   status: (ctx) => <StagedStatusLine ctx={ctx} bar={CliStatusLine} />,
   composer: (ctx) => (
@@ -51,4 +58,5 @@ export const MINIMAL_KIT: PreviewKit = {
     />
   ),
   tools: () => <Conversation />,
+  layout: () => <FullOnly />,
 };

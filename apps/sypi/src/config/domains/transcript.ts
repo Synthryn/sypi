@@ -44,7 +44,7 @@ export const transcriptColumnWidth = textSetting({
   pattern: /^(auto|(4\d|[5-9]\d|[1-3]\d\d|400))$/u,
   expect: "auto or a number from 40 to 400",
   description:
-    "Widest the conversation grows, in columns; a wider window centres it, with equal margins at both sides. auto: Minimal fills the window, Full and Zen use 100; or type a number from 40 to 400 for all three.",
+    "Widest the conversation grows, in columns; a wider window centres it, with equal margins at both sides. auto: Minimal fills the window, Full uses 100 and Zen 140; or type a number from 40 to 400 for all three.",
   ui: ui("Content width (columns)"),
 });
 

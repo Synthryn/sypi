@@ -28,8 +28,6 @@ import {
 } from "./results.ts";
 import { splitScopeQuery, toggleScopeQuery } from "./scopes.ts";
 import { hintRows, PaletteHints } from "./hints.tsx";
-import { LoadMoreBody } from "./load-more-body.tsx";
-import { zenRow } from "./zen-row.tsx";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
@@ -54,7 +52,6 @@ export function PaletteSheet({
   totalLimit,
   emptyLabel,
   hints = "",
-  hint,
   scopeChips,
   headerBar,
   headerBarRows = 0,
@@ -83,8 +80,6 @@ export function PaletteSheet({
   /** Entries per page; Load more adds one page at a time up to `maxResults`. */
   readonly emptyLabel: string;
   readonly hints?: string;
-  /** The key hints under the list of Zen's full-screen sheet. */
-  readonly hint?: string;
   /** Clickable `@scope` filter chips shown under the list, replacing static hint text. */
   readonly scopeChips?: readonly FilterChipItem[];
   /** Optional interactive filter bar shown above the list (e.g. provider filter chips). */
@@ -125,8 +120,7 @@ export function PaletteSheet({
   const { rows: viewportRows, columns } = useRenderContext().viewport;
   const narrowWindow = useFullscreen();
   const mode = useUiMode();
-  const zen = mode === "zen";
-  const airy = airyRows !== undefined && !zen;
+  const airy = airyRows !== undefined;
   const fullscreen = narrowWindow && !airy;
   // The field shows no ellipsis of its own: a placeholder wider than the box is cut here.
   const room = (fullscreen ? columns : Math.min(width, columns - 2)) - SEARCH_CHROME;
@@ -173,12 +167,9 @@ export function PaletteSheet({
     (headerBar === undefined ? 0 : headerBarRows + 1) +
     (scopeRows > 0 ? scopeRows + 1 : 0) +
     (footerRows > 0 ? footerRows + 1 : 0);
-  // Zen: the title, its rule, the field, the hint line, the footer rule and the footer take six rows.
-  const listRows = zen
-    ? Math.max(4, viewportRows - 6 - (headerBar === undefined ? 0 : headerBarRows) - footerRows)
-    : fullscreen
-      ? Math.max(4, viewportRows - 6 - chromeRows)
-      : Math.max(4, bodyRows - chromeRows);
+  const listRows = fullscreen
+    ? Math.max(4, viewportRows - 6 - chromeRows)
+    : Math.max(4, bodyRows - chromeRows);
   const run = (result: Result | undefined): void => {
     if (result === undefined || result.item.isDisabled === true) return;
     onAction(result.item, result.source);
@@ -255,14 +246,13 @@ export function PaletteSheet({
       onClose={onClose}
       width={width}
       fit={airy}
-      hint={hint ?? config.palette.sheetHint}
       {...(spotlight === undefined
         ? {}
         : { spotlight: { top: Math.round((viewportRows * spotlight.top) / 100) } })}
       {...(fullscreen ? {} : { height: bodyRows })}
     >
       <div
-        className={`flex flex-col ${zen ? "" : "gap-1"}`}
+        className="flex flex-col gap-1"
         onKeyDown={(event) => {
           if (onKey?.(event) === true) {
             event.preventDefault();
@@ -288,9 +278,9 @@ export function PaletteSheet({
             aria-label={title}
             data-testid="palette-list"
             shouldFocusOnHover
-            className={`flex flex-col overflow-y-auto ${zen ? "mt-[-1rem]" : ""} ${spaced ? "-ml-1" : ""}`}
+            className={`flex flex-col overflow-y-auto ${spaced ? "-ml-1" : ""}`}
             style={
-              fullscreen && !zen
+              fullscreen
                 ? { maxHeight: `${listRows}rem` }
                 : { height: `${listRows}rem`, maxHeight: `${listRows}rem` }
             }
@@ -310,15 +300,15 @@ export function PaletteSheet({
           >
             {groups.map((group) =>
               group.title === "" ? (
-                group.results.map(zen ? (result) => zenRow(result, theme.icons) : row)
+                group.results.map(row)
               ) : (
                 <ListBoxSection key={group.title} id={group.title}>
                   <Header
-                    className={`${zen ? "" : spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined && !zen ? "pt-row-1" : ""} ${(spaced || airy) && !zen ? "pb-row-1" : ""} ${theme.typography.footnote}`}
+                    className={`${spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`}
                   >
                     {group.title}
                   </Header>
-                  {group.results.map(zen ? (result) => zenRow(result, theme.icons) : row)}
+                  {group.results.map(row)}
                 </ListBoxSection>
               ),
             )}
@@ -330,20 +320,17 @@ export function PaletteSheet({
                 aria-label={loadMore}
                 data-testid="palette-load-more"
                 onHoverStart={() => typeAhead.release()}
-                className={
-                  zen
-                    ? "flex flex-row whitespace-pre text-ink data-[focus-visible]:bg-selected"
-                    : `flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`
-                }
+                className={`flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`}
               >
-                {({ isFocusVisible }) => (
-                  <LoadMoreBody zen={zen} focused={isFocusVisible} label={loadMore} left={left} />
-                )}
+                <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
+                  <Icon name="more" />
+                </div>
+                <span className="flex-1 min-w-0 truncate">{loadMore}</span>
               </ListBoxItem>
             )}
           </ListBox>
         </Autocomplete>
-        {scopeChips !== undefined && scopeChips.length > 0 && spotlight === undefined && !zen ? (
+        {scopeChips !== undefined && scopeChips.length > 0 && spotlight === undefined ? (
           <FilterChips
             ariaLabel="Filter by scope"
             testId="palette-scopes"
@@ -360,7 +347,7 @@ export function PaletteSheet({
           />
         ) : hints === "" ? null : (
           <MinimalInset on={mode === "minimal"}>
-            <PaletteHints hints={hints} scopes={scopeWordsList} zen={zen} />
+            <PaletteHints hints={hints} scopes={scopeWordsList} />
           </MinimalInset>
         )}
         {footer}

@@ -23,10 +23,3 @@ export const labelComposerPlaceholder = textSetting({
   description: "Placeholder in the empty composer.",
   ui: { tab: "Composer", group: "Hint", label: "Placeholder" },
 });
-export const labelComposerQueuePlaceholder = textSetting({
-  id: "labels.composerQueuePlaceholder",
-  default: "Queue a message (enter)",
-  empty: true,
-  description: "Placeholder in the empty Zen composer while a run is going.",
-  ui: { tab: "Composer", group: "Hint", label: "Queue placeholder" },
-});

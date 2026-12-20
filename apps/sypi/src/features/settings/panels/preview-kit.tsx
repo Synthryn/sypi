@@ -5,7 +5,6 @@ import { ComposerFrame } from "../../composer/frame.tsx";
 import { CardFrame } from "./preview-frame.tsx";
 import { LayoutMap } from "./layout-preview.tsx";
 import { MINIMAL_KIT } from "./preview-cli.tsx";
-import { ZEN_KIT } from "./preview-zen.tsx";
 import { Conversation, Field } from "./preview-sample.tsx";
 import { StagedStatusLine, ToolCardPreview } from "./visual-previews.tsx";
 import { StatusLine } from "../../statusline/view.tsx";
@@ -57,7 +56,7 @@ const FULL_KIT: PreviewKit = {
   frame: CardFrame,
 };
 
-const KITS: Record<UiMode, PreviewKit> = { full: FULL_KIT, zen: ZEN_KIT, minimal: MINIMAL_KIT };
+const KITS: Record<UiMode, PreviewKit> = { full: FULL_KIT, zen: FULL_KIT, minimal: MINIMAL_KIT };
 
 export const previewKit = (mode: UiMode): PreviewKit => KITS[mode];
 

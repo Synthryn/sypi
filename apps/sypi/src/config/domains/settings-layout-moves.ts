@@ -353,7 +353,6 @@ export const SETTING_MOVES: Readonly<Record<string, string>> = {
   "transcript.thinkingLabel": "Interface text|Transcript",
   "transcript.userLabel": "Interface text|Transcript",
   "ui.attachLabel": "Interface text|Controls",
-  "ui.fullOnlyToast": "Interface text|Controls",
   "ui.hintSeparator": "Interface text|Controls",
   "ui.hints": "Composer|Hint",
   "ui.modelLabel": "Interface text|Controls",

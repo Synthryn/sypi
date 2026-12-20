@@ -16,30 +16,23 @@ import { useFound } from "../find-bar/marks.ts";
 import { isNested } from "../tool-cards/nested-model.ts";
 import { FailedCard } from "./failed-card.tsx";
 import { joinBlocks } from "./failure.ts";
-import { ZenCheckpoint } from "./zen-checkpoint.tsx";
 import { Block, ToolCalls } from "./blocks.tsx";
 import type { MessageProps, ThinkingProps } from "./message.tsx";
 import type { Store } from "../../state/create-store.ts";
-import { ZenFrame as Frame } from "./zen-frame.tsx";
 import { CliCheckpoint } from "./cli-checkpoint.tsx";
 import { CliFrame } from "./cli-frame.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 import { isStreaming } from "./streaming.ts";
+import { useOpenCalls } from "../tool-cards/cli.tsx";
 import { PackageRequestLine, packageRequest } from "./package-request.tsx";
-import { useOpenCalls } from "../tool-cards/zen.tsx";
 import { ToolCall } from "./tool-call.tsx";
 
-/**
- * The reader's own words: a filled bubble, one cell of padding, one blank filled row above and below.
- * No buttons under it: a finished turn is written once into the terminal's scrollback, where nothing
- * can be pressed, so editing goes through its command and keys (the action bar is off too).
- */
-export function zenUserMessage(
+/** The reader's own words in the minimal interface: a raised block, no buttons under it. */
+export function cliUserMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
-  ZenFrame: typeof Frame = Frame,
 ): (props: MessageProps) => ReactElement {
-  return function ZenUserMessage({ messageId }) {
+  return function CliUserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
     const text = useStore(client, (s) => joinBlocks(s, messageId));
     const only = message?.blockIds.length === 1 ? message.blockIds[0] : undefined;
@@ -49,13 +42,13 @@ export function zenUserMessage(
     if (request !== undefined)
       return <PackageRequestLine client={client} messageId={messageId} request={request} />;
     return (
-      <ZenFrame role="user" turn={{ metas, id: messageId, live: false }}>
+      <CliFrame role="user" turn={{ metas, id: messageId, live: false }}>
         {found === undefined ? (
           <p className="break-words text-ink">{text}</p>
         ) : (
           <MarkedText text={text} found={found} />
         )}
-      </ZenFrame>
+      </CliFrame>
     );
   };
 }
@@ -99,15 +92,12 @@ function useItems(client: ClientStore, ids: readonly string[]): readonly Item[] 
 }
 
 /** The reply as plain text with its tool lines; a blank row between parts, none between two tool lines. */
-export function zenAssistantMessage(
+export function cliAssistantMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
-  ZenFrame: typeof Frame = Frame,
-  Checkpoint: typeof ZenCheckpoint = ZenCheckpoint,
-  /** The minimal interface: prose stands at the text column (marks sit in the gutter) and an open tool line has a blank row on each side. */
-  cli = false,
 ): (props: MessageProps) => ReactElement {
-  return function ZenAssistantMessage({ messageId, followers = [], continued = false }) {
+  // Prose stands at the text column (marks sit in the gutter) and an open tool line has a blank row on each side.
+  return function CliAssistantMessage({ messageId, followers = [], continued = false }) {
     const ids = [messageId, ...followers];
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     const streaming = useStore(client, (s) => isStreaming(s, ids.at(-1) ?? messageId));
@@ -120,14 +110,14 @@ export function zenAssistantMessage(
     const turn = { metas, id: messageId, live: streaming, waiting };
     if (failed) {
       return (
-        <ZenFrame role="assistant" turn={turn} continued={continued}>
+        <CliFrame role="assistant" turn={turn} continued={continued}>
           <FailedCard client={client} messageId={messageId} />
           <ToolCalls client={client} messageId={messageId} />
-        </ZenFrame>
+        </CliFrame>
       );
     }
     return (
-      <ZenFrame role="assistant" turn={turn} continued={continued}>
+      <CliFrame role="assistant" turn={turn} continued={continued}>
         {items.map((item, at) => (
           <div
             key={`${item.kind}-${item.id}`}
@@ -135,7 +125,7 @@ export function zenAssistantMessage(
               at === 0 ||
               (item.kind === "tool" &&
                 items[at - 1]?.kind === "tool" &&
-                !(cli && (opened[at] === true || opened[at - 1] === true)))
+                !(opened[at] === true || opened[at - 1] === true))
                 ? ""
                 : "pt-4"
             }
@@ -143,21 +133,21 @@ export function zenAssistantMessage(
             {item.kind === "tool" ? (
               <ToolCall client={client} id={item.id} />
             ) : (
-              <div className={cli ? "pl-col-2" : ""}>
+              <div className="pl-col-2">
                 <Block client={client} blockId={item.id} streaming={streaming} />
               </div>
             )}
           </div>
         ))}
-        <Checkpoint client={client} messageId={messageId} followers={followers} />
-      </ZenFrame>
+        <CliCheckpoint client={client} messageId={messageId} followers={followers} />
+      </CliFrame>
     );
   };
 }
 
 /** A dim italic line, opened with the same toggle the full view uses. */
-export function zenThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
-  return function ZenThinking({ blockId }) {
+export function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
+  return function CliThinking({ blockId }) {
     const { config } = useEnvironment();
     const t = config.transcript;
     const block = useStore(client, (s) => selectBlock(s, blockId));
@@ -193,19 +183,13 @@ export function zenThinkingBlock(client: ClientStore): (props: ThinkingProps) =>
   };
 }
 
-/** `message.*` for the zen interface, drawn from the same stores as the full view. */
-export function declareZenMessages(
+/** `message.*` for the minimal interface, drawn from the same stores as the full view. */
+export function declareCliMessages(
   slots: SlotRegistry,
   client: ClientStore,
   metas: Store<TurnMetas>,
 ): void {
-  slots.declare("message.user", zenUserMessage(client, metas), "zen");
-  slots.declare("message.assistant", zenAssistantMessage(client, metas), "zen");
-  slots.declare("message.thinking", zenThinkingBlock(client), ["zen", "minimal"]);
-  slots.declare("message.user", zenUserMessage(client, metas, CliFrame), "minimal");
-  slots.declare(
-    "message.assistant",
-    zenAssistantMessage(client, metas, CliFrame, CliCheckpoint, true),
-    "minimal",
-  );
+  slots.declare("message.thinking", cliThinkingBlock(client), "minimal");
+  slots.declare("message.user", cliUserMessage(client, metas), "minimal");
+  slots.declare("message.assistant", cliAssistantMessage(client, metas), "minimal");
 }

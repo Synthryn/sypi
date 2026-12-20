@@ -22,7 +22,7 @@ export function changeCounts(call: Call, output: string): string {
 }
 
 /** The change an edit made as plain rows: a marker, the line, a soft green or red ground; no hunk header or numbers. */
-export function ZenDiff({
+export function CliDiff({
   call,
   path,
   output,

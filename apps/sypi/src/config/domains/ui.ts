@@ -18,7 +18,7 @@ const mode = choiceSetting({
   default: "full",
   options: ["full", "minimal", "zen"] as const,
   description:
-    "Full: the windowed app with header, sidebars, panes and palette. Minimal: a classic CLI coding-agent look, a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: the conversation and a composer in a cell grid with one status line, nothing around them. All three have the same commands, keys and plugins.",
+    "Full: the windowed app with header, sidebars, panes and palette. Minimal: a classic CLI coding-agent look, a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. All three have the same commands, keys and plugins.",
   ui: { tab: "Appearance", group: "Interface", label: "Interface" },
 });
 const buttonSize = choiceSetting({
@@ -90,15 +90,6 @@ const hintText = textSetting({
   description:
     "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",
   ui: { tab: "Composer", group: "Hint", label: "Hint text" },
-});
-const zenHintText = textSetting({
-  id: "ui.zenHintText",
-  default:
-    "{send} send \u00b7 {newline} newline \u00b7 / commands \u00b7 @ files \u00b7 ctrl+k palette \u00b7 ctrl+, settings \u00b7 ctrl+alt+b panels",
-  empty: true,
-  description:
-    "The hint under the Zen prompt, which has no Send button; {send} and {newline} become the keys bound to those actions. Empty shows none.",
-  ui: { tab: "Composer", group: "Hint", label: "Zen hint text" },
 });
 const cliHintText = textSetting({
   id: "ui.cliHintText",
@@ -182,14 +173,6 @@ const launchResumeLast = boolSetting({
   ui: { tab: "Appearance", group: "Launch", label: "Resume last session" },
 });
 
-const fullOnlyToast = textSetting({
-  id: "ui.fullOnlyToast",
-  default: "{action} is part of the Full interface. /ui switches to it.",
-  description:
-    "Toast for a key or command that only the Full interface has (focus mode, the sidebars), pressed in Zen; {action} names it.",
-  ui: ui("Full-only notice"),
-});
-
 const printOnExit = boolSetting({
   id: "ui.printOnExit",
   default: false,
@@ -217,7 +200,6 @@ export const UI_SETTINGS = [
   labels,
   hints,
   hintText,
-  zenHintText,
   cliHintText,
   cliBusyHintText,
   pageHints,
@@ -230,7 +212,6 @@ export const UI_SETTINGS = [
   launchMs,
   launchResumeLast,
   launchQuiet,
-  fullOnlyToast,
   printOnExit,
 ] as const;
 
@@ -247,7 +228,6 @@ export interface UiConfig {
   readonly labels: "primary" | "all" | "none";
   readonly hints: boolean;
   readonly hintText: string;
-  readonly zenHintText: string;
   readonly cliHintText: string;
   readonly cliBusyHintText: string;
   readonly pageHints: boolean;
@@ -255,7 +235,6 @@ export interface UiConfig {
   readonly attachLabel: string;
   readonly modelLabel: string;
   readonly motionScale: number;
-  readonly fullOnlyToast: string;
   readonly printOnExit: boolean;
 }
 
@@ -280,7 +259,6 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
     labels: get(labels),
     hints: get(hints),
     hintText: get(hintText),
-    zenHintText: get(zenHintText),
     cliHintText: get(cliHintText),
     cliBusyHintText: get(cliBusyHintText),
     pageHints: get(pageHints),
@@ -288,7 +266,6 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
     attachLabel: get(attachLabel),
     modelLabel: get(modelLabel),
     motionScale: get(motionScale),
-    fullOnlyToast: get(fullOnlyToast),
     printOnExit: get(printOnExit),
   };
 }

@@ -53,19 +53,6 @@ async function start(settings: Record<string, Record<string, unknown>>) {
 }
 
 describe("a plugin panel the keyboard is in", () => {
-  it("fills the Zen screen and Escape returns to the focused composer", async () => {
-    const { m, focusRuns } = await start({ ui: { mode: "zen" } });
-    const frame = m.view.frame();
-    expect(frame).not.toContain("TRANSCRIPT");
-    expect(frame).not.toContain("COMPOSER");
-    expect(frame).not.toContain("STATUS");
-    await m.view.user.keyboard("{Escape}");
-    await vi.waitFor(() => expect(m.view.frame()).toContain("COMPOSER"));
-    expect(m.view.frame()).toContain("TRANSCRIPT");
-    expect(m.view.frame()).not.toContain("Run");
-    await vi.waitFor(() => expect(focusRuns()).toBeGreaterThan(0));
-  });
-
   it("stays above the composer in Full", async () => {
     const { m } = await start({});
     const frame = m.view.frame();

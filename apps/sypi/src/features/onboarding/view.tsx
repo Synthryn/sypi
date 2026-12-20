@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
-import { useUiMode } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -25,20 +24,11 @@ import { CatalogsRow } from "./catalogs-row.tsx";
 import { ImportTree } from "./import-step.tsx";
 import { useIntro } from "./intro.tsx";
 import { StepHead, WelcomeSlot } from "./step-head.tsx";
-import { ZenBody } from "./zen-body.tsx";
-import { ZenKeys, ZEN_COLS, type ZenKey } from "./zen-parts.tsx";
 import { KeyBasics } from "./keys-step.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, StarterCards } from "./parts.tsx";
 import { ProviderList } from "./provider-list.tsx";
-import {
-  FullHeader,
-  ZenFooter,
-  ZenHeader,
-  NarrowProgress,
-  StepRail,
-  stepRailLabel,
-} from "./rail.tsx";
+import { FullHeader, NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
 
 /** Minimum terminal columns for the wide desktop left step rail. */
@@ -49,7 +39,7 @@ const CHROME_ROWS = 9;
 
 /**
  * Full-page onboarding wizard: step rail on desktop (`>= 90` cols), `Step X of N` on phones,
- * and a footer of Back / Skip / Next buttons; Zen is centred full-screen with a key-hint footer.
+ * and a footer of Back / Skip / Next buttons;
  */
 export function OnboardingView({
   page,
@@ -73,12 +63,10 @@ export function OnboardingView({
   const id = steps[step] ?? "";
   const last = step === steps.length - 1;
   const first = step === 0;
-  const zenHints = first ? "zenHintsFirst" : last ? "zenHintsLast" : "zenHints";
   const field = useRef<DirectHandle>(null);
   const keyBox = useRef<DirectHandle>(null);
   const { below, scroller: body, track } = useMoreBelow();
   const root = useRef<DirectHandle>(null);
-  const zenKey = useRef<ZenKey | undefined>(undefined);
   const [keysHere, setKeysHere] = useState(false);
   const rootFocus = useFocusManagerRef(root);
 
@@ -101,11 +89,6 @@ export function OnboardingView({
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
     if (id === "welcome") intro.end();
-    if (zenKey.current?.(event) === true) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     const importing = id === "import";
     const listing = importing && flow.preview === undefined;
     const run: Record<string, (() => void) | undefined> = importing
@@ -136,7 +119,6 @@ export function OnboardingView({
           Enter: () => void page.next(),
           ArrowLeft: () => page.back(),
           s: () => (last ? undefined : page.skipStep()),
-          ...(zen && !first && !last ? { Tab: () => page.skipStep() } : {}),
           a: () => (action === undefined ? undefined : void page.act(action)),
           m: () => (id === "provider" ? page.toggleCatalogs() : undefined),
           c: () => (id === "grants" ? void page.confirmStarter() : undefined),
@@ -160,9 +142,7 @@ export function OnboardingView({
     handler();
   };
   const { rows: screenRows, columns } = useRenderContext().viewport;
-  const zenWidth = Math.min(columns - 2, ZEN_COLS);
-  const zen = useUiMode() !== "full";
-  const wide = columns >= RAIL_MIN_COLUMNS && !zen;
+  const wide = columns >= RAIL_MIN_COLUMNS;
   const phone = columns < config.responsive.narrowColumns;
   const tight = screenRows < config.onboarding.bundleCompactBelow;
   const contentColumns = Math.max(
@@ -180,7 +160,7 @@ export function OnboardingView({
     wrapRows(text[`${id}Body`] ?? "", contentColumns - 4).length;
   const importing = id === "import";
   /** The steps whose list scrolls on its own under a fixed head. */
-  const fitted = !zen && (id === "provider" || id === "theme");
+  const fitted = id === "provider" || id === "theme";
   const space = gapY(tight ? 0 : 1);
   const keyField = (
     <div
@@ -221,30 +201,22 @@ export function OnboardingView({
         ref={root}
         data-testid="onboarding-wizard"
         className={`flex flex-col flex-1 min-h-0 h-full w-full bg-canvas text-ink ${theme.typography.body}`}
-        style={zen ? { height: `${screenRows}rem` } : undefined}
         {...keys}
       >
-        <div
-          className="mx-auto flex flex-col flex-1 min-h-0 w-full"
-          style={zen ? { maxWidth: `${zenWidth}ch`, padding: "1rem 0 0" } : undefined}
-        >
-          {zen ? (
-            <ZenHeader step={step} total={steps.length} label={stepRailLabel(id, text)} />
-          ) : (
-            <FullHeader
-              tight={tight}
-              label={stepRailLabel(id, text)}
-              skip={
-                last
-                  ? undefined
-                  : {
-                      label: text["skipAll"] ?? "Skip setup",
-                      key: first && wide,
-                      onPress: () => page.skipAll(),
-                    }
-              }
-            />
-          )}
+        <div className="mx-auto flex flex-col flex-1 min-h-0 w-full">
+          <FullHeader
+            tight={tight}
+            label={stepRailLabel(id, text)}
+            skip={
+              last
+                ? undefined
+                : {
+                    label: text["skipAll"] ?? "Skip setup",
+                    key: first && wide,
+                    onPress: () => page.skipAll(),
+                  }
+            }
+          />
           <div className="flex flex-row flex-1 min-h-0">
             {wide && (
               <StepRail steps={steps} current={step} onSelect={(index) => page.goTo(index)} />
@@ -253,92 +225,73 @@ export function OnboardingView({
               <Reveal.Provider value={(target) => revealIn(body.current, target)}>
                 <div
                   {...track}
-                  className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${zen ? "" : `${px(phone ? 1 : 2)} ${tight ? "py-0" : "pt-2 pb-1"} ${space}`}`}
-                  style={zen ? { paddingTop: "1rem" } : undefined}
+                  className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${px(phone ? 1 : 2)} ${tight ? "py-0" : "pt-2 pb-1"} ${space}`}
                 >
                   <div
-                    className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${zen ? "" : space}`}
+                    className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
                     style={{ maxWidth: `${contentColumns}ch` }}
                   >
-                    {zen ? (
-                      <ZenKeys.Provider value={zenKey}>
-                        <ZenBody
-                          page={page}
+                    <>
+                      {!wide && <NarrowProgress step={step} total={steps.length} stepId={id} />}
+                      {id === "welcome" ? (
+                        <WelcomeSlot p={intro.p} screenRows={screenRows} />
+                      ) : (
+                        <StepHead
                           id={id}
-                          flow={flow}
-                          current={current}
-                          action={action}
-                          signedIn={signedIn}
-                          modelChosen={modelChosen}
+                          airy={!tight}
+                          badge={importing ? flow.picked.length : 0}
                         />
-                      </ZenKeys.Provider>
-                    ) : (
-                      <>
-                        {!wide && !zen && (
-                          <NarrowProgress step={step} total={steps.length} stepId={id} />
-                        )}
-                        {id === "welcome" ? (
-                          <WelcomeSlot p={intro.p} screenRows={screenRows} />
-                        ) : (
-                          <StepHead
-                            id={id}
-                            airy={!tight}
-                            badge={importing ? flow.picked.length : 0}
-                          />
-                        )}
-                        {action !== undefined && (
-                          <ProviderList
-                            page={page}
-                            action={action}
-                            phone={phone}
-                            primary={false}
-                            button={false}
-                          />
-                        )}
-                        {id === "provider" && !zen && (
-                          <div className="shrink-0 border-t border-hair" />
-                        )}
-                        {id === "provider" && (
-                          <span className={signedIn === undefined ? "text-subtle" : "text-success"}>
-                            {signedIn ?? text["providerNone"] ?? ""}
-                          </span>
-                        )}
-                        {id === "provider" && modelChosen !== undefined && (
-                          <span className="text-subtle">
-                            {fill(text["modelChosenTitle"] ?? "", {
-                              model: modelChosen,
-                            })}
-                          </span>
-                        )}
-                        {id === "provider" && <CatalogsRow page={page} phone={phone} />}
-                        {id === "theme" && <ThemeColumns page={page} current={current} />}
-                        {(id === "keys" || id === "done") && (
-                          <KeyBasics page={page} columns={contentColumns} tight={tight} />
-                        )}
-                        {id === "starter" && (
-                          <StarterCards
-                            starters={starters}
-                            choice={flow.choice}
-                            firstRun={firstRun}
-                            tight={tight}
-                            listRows={listRows}
-                            contentColumns={contentColumns}
-                            onChoose={(at) => page.chooseStarter(at)}
-                          />
-                        )}
-                        {id === "bundles" && (
-                          <BundlesStep
-                            page={page}
-                            available={contentColumns}
-                            compact={tight}
-                            focus={keysHere}
-                          />
-                        )}
-                        {id === "grants" && <GrantsBody page={page} flow={flow} />}
-                        {importing && <ImportTree page={page} flow={flow} />}
-                        {importing && <ImportPreview page={page} flow={flow} />}
-                      </>
-                    )}
+                      )}
+                      {action !== undefined && (
+                        <ProviderList
+                          page={page}
+                          action={action}
+                          phone={phone}
+                          primary={false}
+                          button={false}
+                        />
+                      )}
+                      {id === "provider" && <div className="shrink-0 border-t border-hair" />}
+                      {id === "provider" && (
+                        <span className={signedIn === undefined ? "text-subtle" : "text-success"}>
+                          {signedIn ?? text["providerNone"] ?? ""}
+                        </span>
+                      )}
+                      {id === "provider" && modelChosen !== undefined && (
+                        <span className="text-subtle">
+                          {fill(text["modelChosenTitle"] ?? "", {
+                            model: modelChosen,
+                          })}
+                        </span>
+                      )}
+                      {id === "provider" && <CatalogsRow page={page} phone={phone} />}
+                      {id === "theme" && <ThemeColumns page={page} current={current} />}
+                      {(id === "keys" || id === "done") && (
+                        <KeyBasics page={page} columns={contentColumns} tight={tight} />
+                      )}
+                      {id === "starter" && (
+                        <StarterCards
+                          starters={starters}
+                          choice={flow.choice}
+                          firstRun={firstRun}
+                          tight={tight}
+                          listRows={listRows}
+                          contentColumns={contentColumns}
+                          onChoose={(at) => page.chooseStarter(at)}
+                        />
+                      )}
+                      {id === "bundles" && (
+                        <BundlesStep
+                          page={page}
+                          available={contentColumns}
+                          compact={tight}
+                          focus={keysHere}
+                        />
+                      )}
+                      {id === "grants" && <GrantsBody page={page} flow={flow} />}
+                      {importing && <ImportTree page={page} flow={flow} />}
+                      {importing && <ImportPreview page={page} flow={flow} />}
+                    </>
                   </div>
                 </div>
               </Reveal.Provider>
@@ -351,46 +304,42 @@ export function OnboardingView({
             </div>
           </div>
           {keyField}
-          {zen ? (
-            <ZenFooter hints={text[zenHints] ?? ""} width={zenWidth} />
-          ) : (
-            <div
-              data-testid="onboarding-footer"
-              className={`flex flex-row shrink-0 items-center ${footerRule.frame} bg-surface ${tight ? "" : "min-h-[3rem]"} ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
-            >
+          <div
+            data-testid="onboarding-footer"
+            className={`flex flex-row shrink-0 items-center ${footerRule.frame} bg-surface ${tight ? "" : "min-h-[3rem]"} ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
+          >
+            <Btn
+              testId="onboarding-back"
+              variant="quiet"
+              size="regular"
+              lead={ascii ? "<" : "\u2039"}
+              label={text["back"] ?? "Back"}
+              disabled={first || deciding}
+              onPress={() => page.back()}
+            />
+            <div className="flex-1" />
+            {skipLabel !== undefined && (
               <Btn
-                testId="onboarding-back"
+                testId="onboarding-skip"
                 variant="quiet"
                 size="regular"
-                lead={ascii ? "<" : "\u2039"}
-                label={text["back"] ?? "Back"}
-                disabled={first || deciding}
-                onPress={() => page.back()}
+                label={skipLabel}
+                onPress={() => page.skipStep()}
               />
-              <div className="flex-1" />
-              {skipLabel !== undefined && (
-                <Btn
-                  testId="onboarding-skip"
-                  variant="quiet"
-                  size="regular"
-                  label={skipLabel}
-                  onPress={() => page.skipStep()}
-                />
-              )}
-              {nextLabel !== undefined && (
-                <Btn
-                  testId="onboarding-next"
-                  variant="primary"
-                  size="compact"
-                  label={nextLabel}
-                  pending={busy}
-                  trailing={wide ? <Kbd keys="Enter" literal on flat /> : undefined}
-                  onPress={() => void (previewing ? page.previewImport() : page.next())}
-                />
-              )}
-              {footerRule.rule}
-            </div>
-          )}
+            )}
+            {nextLabel !== undefined && (
+              <Btn
+                testId="onboarding-next"
+                variant="primary"
+                size="compact"
+                label={nextLabel}
+                pending={busy}
+                trailing={wide ? <Kbd keys="Enter" literal on flat /> : undefined}
+                onPress={() => void (previewing ? page.previewImport() : page.next())}
+              />
+            )}
+            {footerRule.rule}
+          </div>
         </div>
       </div>
     </Refocus.Provider>

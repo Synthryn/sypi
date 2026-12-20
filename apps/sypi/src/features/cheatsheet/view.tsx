@@ -5,8 +5,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { px } from "../../ui/space.ts";
 import { ModalSheet, scrollKey, scrolled } from "../modal-sheet.tsx";
-import { useUiMode } from "../../slots/slot.tsx";
-import { ZenCheatsheetView } from "./zen.tsx";
 import { sections, type Entry, type Section } from "./model.ts";
 
 /** One shortcut: its name at the left, its keys at the right. */
@@ -38,20 +36,12 @@ function Group({ section }: { readonly section: Section }): ReactElement {
   );
 }
 
-/** The searchable keyboard shortcut sheet over the live actions; `onClose` dismisses. */
-export function CheatsheetView(props: {
-  readonly actions: ActionRegistry;
-  readonly onClose: () => void;
-}): ReactElement {
-  const zen = useUiMode() === "zen";
-  return zen ? <ZenCheatsheetView {...props} /> : <FullCheatsheetView {...props} />;
-}
-
 /** Rows of the sheet at most, and the rows its title and border take off the body. */
 const SHEET_ROWS = 31;
 const FRAME_ROWS = 3;
 
-function FullCheatsheetView({
+/** The searchable keyboard shortcut sheet over the live actions; `onClose` dismisses. */
+export function CheatsheetView({
   actions,
   onClose,
 }: {
@@ -78,7 +68,6 @@ function FullCheatsheetView({
       title={sheet.title}
       onClose={onClose}
       width={width}
-      hint="type to filter · esc close"
       height={height}
     >
       <div

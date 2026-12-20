@@ -18,7 +18,7 @@ import { OriginalButton } from "../originals/card-button.tsx";
 import { AgentStrip } from "../subagents/strip.tsx";
 import { Body } from "./body.tsx";
 import { ToolBox } from "./tool-box.tsx";
-import { changeCounts, hasDiff, ZenDiff } from "./zen-diff.tsx";
+import { changeCounts, hasDiff, CliDiff } from "./cli-diff.tsx";
 import { asciiSafe, useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
 import { cardKind, filePathOf, parseCall, startsFolded } from "./model.ts";
@@ -80,11 +80,10 @@ export function useOpenCalls(client: ClientStore, ids: readonly string[]): reado
  * One line per call: status glyph, tool name, the main argument. The body stays folded until the
  * call is expanded (the same toggle as the full card); a failed call opens, as its reason matters.
  */
-function ZenToolLine({
+function CliToolLine({
   client,
   toolCallId,
-  cli = false,
-}: ToolCardProps & { readonly client: ClientStore; readonly cli?: boolean }): ReactElement {
+}: ToolCardProps & { readonly client: ClientStore }): ReactElement {
   const { theme, config } = useEnvironment();
   const t = config.tools;
   const call = useStore(client, (s) => selectToolCall(s, toolCallId));
@@ -117,9 +116,7 @@ function ZenToolLine({
   const glyph =
     call.status === "running"
       ? asciiSafe(ascii, spinner, "*")
-      : cli
-        ? asciiSafe(ascii, failed ? "\u2717" : "\u2713", failed ? "x" : "v")
-        : asciiSafe(ascii, "\u25cf", "*");
+      : asciiSafe(ascii, failed ? "\u2717" : "\u2713", failed ? "x" : "v");
   const header = callHeader(call, kind, parsed, names, config);
   const sep = asciiSafe(ascii, "\u00b7", "-");
   const lines = call.output.trim() === "" ? 0 : call.output.trimEnd().split("\n").length;
@@ -134,15 +131,12 @@ function ZenToolLine({
       : "",
   ].filter((part) => part !== "");
   // Minimal draws the argument in the muted tone and the time and chevron in the faint one.
-  const body = cli ? "text-subtle" : "text-ink";
-  const tail = cli ? "text-subtle-low" : "text-subtle";
+  const body = "text-subtle";
+  const tail = "text-subtle-low";
   const chevron =
     lines === 0 ? "" : open ? asciiSafe(ascii, "\u25be", "v") : asciiSafe(ascii, "\u25b8", ">");
   return (
-    <div
-      {...target}
-      className={`flex flex-col w-full ${cli && open && lines > 0 ? "bg-raised" : ""}`}
-    >
+    <div {...target} className={`flex flex-col w-full ${open && lines > 0 ? "bg-raised" : ""}`}>
       <button
         data-testid={`tool-card-${toolCallId}`}
         className="flex flex-row flex-nowrap gap-1 w-full"
@@ -180,9 +174,9 @@ function ZenToolLine({
           {waiting && kind === "edit" ? (
             <span className="pl-col-2 text-subtle">{config.approvals.waiting}</span>
           ) : kind === "edit" && hasDiff(parsed, call.output) ? (
-            <ZenDiff call={parsed} path={file} output={call.output} />
+            <CliDiff call={parsed} path={file} output={call.output} />
           ) : (
-            <ToolBox box={cli && t.box === "tint" ? "none" : t.box} ascii={ascii} indent={cli}>
+            <ToolBox box={t.box === "tint" ? "none" : t.box} ascii={ascii} indent>
               <Body
                 client={client}
                 sessionId={sessionId}
@@ -206,17 +200,11 @@ function ZenToolLine({
   );
 }
 
-/** Every `tool.card.*` slot of the zen interface draws the one-line form, plugin tools included. */
-export function declareZenCards(slots: SlotRegistry, client: ClientStore): void {
+/** Minimal draws every `tool.card.*` as the one-line form (plugin tools included), its opened body on a raised band. */
+export function declareCliCards(slots: SlotRegistry, client: ClientStore): void {
   slots.declare(
     "tool.card.",
-    (props: ToolCardProps) => <ZenToolLine client={client} toolCallId={props.toolCallId} />,
-    "zen",
-  );
-  // Minimal draws the same line as a check mark, its opened body on a raised band.
-  slots.declare(
-    "tool.card.",
-    (props: ToolCardProps) => <ZenToolLine client={client} toolCallId={props.toolCallId} cli />,
+    (props: ToolCardProps) => <CliToolLine client={client} toolCallId={props.toolCallId} />,
     "minimal",
   );
 }

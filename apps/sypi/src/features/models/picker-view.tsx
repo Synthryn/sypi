@@ -7,7 +7,7 @@ import { Button } from "../../ui/button.tsx";
 import { EffortRow } from "./effort-row.tsx";
 import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { paletteBodyRows, type PaletteSource } from "../palette/results.ts";
+import { paletteBodyRows } from "../palette/results.ts";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
 import { catalogHintShown, defaultOnlyProviders } from "./catalog-hint.ts";
@@ -15,7 +15,6 @@ import { PRESET_ROW } from "./preset-rows.ts";
 import { KeyHints, parseHints } from "../key-hints.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { windowSource } from "./window.ts";
-import { zenTags } from "./zen-tags.ts";
 import { TIER_CONTROLS } from "../../config/domains/model-tuning.ts";
 import { ROLE_LABEL } from "../../config/domains/model-roles.ts";
 
@@ -40,7 +39,6 @@ export function PickerView({
   const mode = useUiMode();
   const minimal = mode === "minimal";
   const full = mode === "full";
-  const zen = mode === "zen";
   const { models, minimalOverlays } = config;
   const text = useMemo(
     () =>
@@ -84,41 +82,20 @@ export function PickerView({
       listing === undefined
         ? []
         : [
-            // Zen lists the effort as the mock does: the first row, its value between arrows at the end.
-            ...(zen && state.role === undefined
-              ? [
-                  {
-                    id: "effort",
-                    rowPrefix: "model-effort",
-                    title: text.effortLabel,
-                    items: [
-                      {
-                        id: "effort",
-                        label: text.effortRowLabel,
-                        shortcut: fill(text.effortValue, { value: text.effortDefault }),
-                      },
-                    ],
-                  } satisfies PaletteSource,
-                ]
-              : []),
             ...windows,
-            ...zenTags(
-              zen,
-              text,
-              pickerSources({
-                listing,
-                signedOut,
-                recent,
-                config: text,
-                marks,
-                roles,
-                unbound,
-                icons: theme.icons,
-                presets,
-                ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
-                ...(modelTier === undefined ? {} : { modelTier }),
-              }),
-            ),
+            ...pickerSources({
+              listing,
+              signedOut,
+              recent,
+              config: text,
+              marks,
+              roles,
+              unbound,
+              icons: theme.icons,
+              presets,
+              ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
+              ...(modelTier === undefined ? {} : { modelTier }),
+            }),
           ].filter(
             (source) =>
               state.role === undefined ||
@@ -135,7 +112,6 @@ export function PickerView({
       roles,
       unbound,
       state.role,
-      zen,
       theme.icons,
       presets,
       control,
@@ -146,14 +122,11 @@ export function PickerView({
   );
   const catalogs = catalogHintShown(text);
   const onlyDefault = listing === undefined ? [] : defaultOnlyProviders(listing.models);
-  const effort = state.role === undefined && !zen;
+  const effort = state.role === undefined;
   const effortValue = text.effortDefault;
   const footer =
     effort || catalogs || onlyDefault.length > 0 ? (
-      <div
-        className={`flex flex-col ${zen ? "" : full ? "-mx-col-2" : "gap-1"}`}
-        data-testid="models-footer"
-      >
+      <div className={`flex flex-col ${full ? "-mx-col-2" : "gap-1"}`} data-testid="models-footer">
         {effort && (
           <div className={full ? "border-t border-hair px-col-2" : ""}>
             <EffortRow
@@ -169,7 +142,7 @@ export function PickerView({
         )}
         {/* The explanation of a provider with one unlisted model outlives the dismissal of the catalog hint. */}
         <div
-          className={`flex flex-col ${zen ? "pt-row-1 max-w-[76ch]" : full ? `gap-1 px-col-2 ${catalogs || onlyDefault.length > 0 ? "border-t border-hair" : ""}` : "gap-1 px-2 pt-1"}`}
+          className={`flex flex-col ${full ? `gap-1 px-col-2 ${catalogs || onlyDefault.length > 0 ? "border-t border-hair" : ""}` : "gap-1 px-2 pt-1"}`}
           data-testid="models-catalog-hint"
         >
           {onlyDefault.length > 0 && (
@@ -188,13 +161,7 @@ export function PickerView({
               >
                 {text.catalogHint}
               </span>
-              {zen ? (
-                <span className={`text-subtle ${theme.typography.footnote}`}>
-                  {text.catalogHintKeys}
-                </span>
-              ) : (
-                <KeyHints hints={text.catalogHintKeys} inset={8} />
-              )}
+              <KeyHints hints={text.catalogHintKeys} inset={8} />
             </>
           )}
         </div>
@@ -202,10 +169,10 @@ export function PickerView({
     ) : undefined;
   const { columns, rows } = useRenderContext().viewport;
   const bodyRows = paletteBodyRows(rows);
-  const across = zen ? 76 : Math.max(10, Math.min(text.pickerWidth, columns - 2) - 9);
+  const across = Math.max(10, Math.min(text.pickerWidth, columns - 2) - 9);
   const lines = (words: string): number => Math.ceil(words.length / across);
-  // The note lines, plus the blank row before them; the gap before each note; zen has none.
-  const pad = zen ? 0 : 1;
+  // The note lines, plus the blank row before them; the gap before each note.
+  const pad = 1;
   const footerRows =
     footer === undefined
       ? 0
@@ -333,7 +300,6 @@ export function PickerView({
           : fill(config.modelRoles.pickerTitle, { role: ROLE_LABEL[state.role] })
       }
       placeholder={text.pickerPlaceholder}
-      hint={text.pickerHint}
       emptyLabel={text.emptyLabel}
       maxResults={text.maxResults}
       width={text.pickerWidth}

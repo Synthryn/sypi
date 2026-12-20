@@ -198,25 +198,10 @@ const PALETTE_TEXT = textTable(
       "Group heading of assistant messages.",
     ],
     emptyLabel: ["No matches", "Empty text", "Shown when the search finds nothing."],
-    sheetHint: [
-      "type to filter · ↑↓ select · ⏎ run · esc close",
-      "Zen key hints",
-      "Key hints under the palette in zen mode.",
-    ],
     hints: [
       "Narrow with {scopes}",
       "Hints",
       "Line under the results; {scopes} lists the scope words.",
-    ],
-    loadMore: [
-      "Load more",
-      "Load more row",
-      "Zen's row at the end of a long list that shows the next page.",
-    ],
-    loadMoreCount: [
-      "{count} more",
-      "Load more count",
-      "Beside Zen's Load more row; {count} is how many are left.",
     ],
   },
 );

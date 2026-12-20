@@ -1,6 +1,5 @@
 import { useCallback, useState, type ReactElement, type ReactNode, type Ref } from "react";
 import {
-  Button as Pressable,
   useRenderContext,
   type DirectHandle,
   type DirectLayoutEvent,
@@ -30,7 +29,6 @@ export function SheetFrame({
   fill = "bg-raised",
   fullscreen = false,
   quiet = false,
-  zenHint,
   scrollRef = null,
   closeTestId = "modal-close",
   onScroll,
@@ -43,8 +41,6 @@ export function SheetFrame({
   readonly fullscreen?: boolean;
   /** A small muted caption in place of the title, and no close icon (Esc and the scrim close it). */
   readonly quiet?: boolean;
-  /** Zen's sheet: an accent title and "esc close" over a rule, the key hints under another. The text is the hints. */
-  readonly zenHint?: string;
   /** The scrolling content box, for a view that pages it from a search field. */
   readonly scrollRef?: Ref<DirectHandle>;
   /** Two sheets can be open at once (a review over a manager): the upper one names its own close. */
@@ -82,10 +78,9 @@ export function SheetFrame({
       if (!fullscreen && (held.rows !== rows || height > held.height)) setHeld({ rows, height });
     },
   };
-  const zen = zenHint !== undefined;
   // A card's border is a cell on both routes (the mock's 16px padding includes it); only a full-screen sheet has none.
-  const side = px(zen ? 1 : fullscreen ? metrics.page : (Math.max(0, metrics.page - 1) as Cols));
-  const below = !fullscreen || quiet || zen ? "" : "pb-row-1";
+  const side = px(fullscreen ? metrics.page : (Math.max(0, metrics.page - 1) as Cols));
+  const below = !fullscreen || quiet ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
       <div
@@ -102,18 +97,11 @@ export function SheetFrame({
         </div>
         {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
             Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
-        {fullscreen && !zen && more.below !== false && (
+        {fullscreen && more.below !== false && (
           <div className="order-2 flex flex-col shrink-0">
             <MoreBelow below={more.below} scroller={more.scroller} />
           </div>
         )}
-        {zen ? (
-          <div
-            className={`order-4 shrink-0 border-t border-hair ${px(1)} ${theme.typography.footnote}`}
-          >
-            {zenHint}
-          </div>
-        ) : null}
         {footer === undefined ? null : (
           <div
             className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below}`}
@@ -123,25 +111,16 @@ export function SheetFrame({
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
-          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? "pb-row-1" : !fullscreen ? "" : zen ? "border-b border-hair" : "pt-1"}`}
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? "pb-row-1" : !fullscreen ? "" : "pt-1"}`}
         >
           <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
             <span
-              className={`truncate ${quiet ? theme.typography.footnote : `${theme.typography.body} ${theme.typography.strong} ${zen ? "text-accent" : "text-ink"}`}`}
+              className={`truncate ${quiet ? theme.typography.footnote : `${theme.typography.body} ${theme.typography.strong} text-ink`}`}
             >
               {title}
             </span>
           </div>
-          {quiet ? null : zen ? (
-            <Pressable
-              data-testid={closeTestId}
-              excludeFromTabOrder
-              onPress={onClose}
-              className={`${theme.typography.footnote} pr-col-4`}
-            >
-              esc close
-            </Pressable>
-          ) : (
+          {quiet ? null : (
             <IconButton
               icon="close"
               variant="close"

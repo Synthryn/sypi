@@ -20,7 +20,7 @@ export interface SidebarPrefs {
 
 /**
  * Which regions the Full presentation shows at this terminal size. Focus mode takes the header and both
- * sidebars away whatever the size, and keeps the todo stack above the composer if it keeps one.
+ * sidebars away whatever the size, and Zen (`zen`) takes only the sidebars away, and keeps the todo stack above the composer if it keeps one.
  * A sidebar is beside the conversation when the width allows it (unless hidden) and a drawer over
  * it when it was asked for without the room.
  */
@@ -30,15 +30,17 @@ export function regionsFor(
   rows: number,
   focus = false,
   prefs: SidebarPrefs = {},
+  zen = false,
 ): Regions {
-  const full = !focus;
+  // Zen keeps the header but never draws a sidebar or its drawer.
+  const full = !focus && !zen;
   const fitsLeft = columns >= layout.leftSidebarMinColumns;
   const fitsRight = columns >= layout.rightSidebarMinColumns;
   // Like the mockup, the right panel opens when asked for (the header panels button) and is closed otherwise.
   const right = full && fitsRight && prefs.right === true;
   const left = full && fitsLeft && prefs.left !== false;
   return {
-    header: full,
+    header: !focus,
     left,
     right,
     dock: rows >= layout.condenseRows,

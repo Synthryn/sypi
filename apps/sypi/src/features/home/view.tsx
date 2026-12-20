@@ -114,7 +114,14 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const model = useStore(app, (s) => s.runtime?.model);
   const focusMode = useStore(app, (s) => s.focus === true);
   const prefs = useStore(app, (s) => s.sidebars);
-  const sidebarDocked = regionsFor(config.layout, columns, windowRows, focusMode, prefs).left;
+  const sidebarDocked = regionsFor(
+    config.layout,
+    columns,
+    windowRows,
+    focusMode,
+    prefs,
+    config.ui.mode === "zen",
+  ).left;
   const root = useRef<DirectHandle>(null);
   const everything = useFocusManagerRef(root);
   const left = useRef<DirectHandle>(null);

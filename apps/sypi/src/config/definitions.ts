@@ -17,12 +17,7 @@ import {
   KEY_ACTION_SETTINGS,
 } from "./domains/keys.ts";
 import { PANES_SETTINGS } from "./domains/panes.ts";
-import {
-  labelComposerPlaceholder,
-  labelComposerQueuePlaceholder,
-  labelEmptyTranscript,
-  labelTitle,
-} from "./domains/labels.ts";
+import { labelComposerPlaceholder, labelEmptyTranscript, labelTitle } from "./domains/labels.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { TRANSCRIPT_EXTRAS_SETTINGS } from "./domains/transcript-extras.ts";
 import { HEADER_SETTINGS } from "./domains/header.ts";
@@ -147,7 +142,6 @@ export {
   keyQuit,
   keyThemeNext,
   labelComposerPlaceholder,
-  labelComposerQueuePlaceholder,
   labelEmptyTranscript,
   labelTitle,
   themeDirectory,
@@ -216,7 +210,6 @@ export const SETTINGS = createRegistry(
     labelTitle,
     labelEmptyTranscript,
     labelComposerPlaceholder,
-    labelComposerQueuePlaceholder,
     keyThemeNext,
     keyQuit,
     ...STATUSLINE_SETTINGS,

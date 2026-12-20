@@ -90,7 +90,7 @@ export function TourView({
   const text = config.tour.text;
   const { layout } = config;
   const spot = SPOTS[id];
-  const shown = regionsFor(layout, columns, rows, focus);
+  const shown = regionsFor(layout, columns, rows, focus, undefined, config.ui.mode === "zen");
   // A sidebar is on screen when the size allows it and something draws in it.
   const hidden =
     spot.needs !== undefined &&

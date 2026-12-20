@@ -1,4 +1,4 @@
-import { createElement, type ComponentProps, type ReactElement } from "react";
+import { createElement } from "react";
 import { MODEL_ROLES } from "../../../../../packages/protocol/src/model-controls.ts";
 import { modelRoleSettings } from "../../config/domains/model-roles.ts";
 import { SETTINGS } from "../../config/definitions.ts";
@@ -15,15 +15,6 @@ import { THEME } from "./panels/preview.ts";
 import { createSettingsPage } from "./state.ts";
 import { hideForPage } from "../page.ts";
 import { SettingsView } from "./view.tsx";
-import { ZenSettingsView } from "./zen.tsx";
-import { useUiMode } from "../../slots/slot.tsx";
-
-/** Zen lists the settings plainly; Full and Minimal share the two-pane page. */
-function ModeView(props: ComponentProps<typeof SettingsView>): ReactElement {
-  return useUiMode() === "zen"
-    ? createElement(ZenSettingsView, props)
-    : createElement(SettingsView, props);
-}
 
 export const SETTINGS_OPEN = "settings.open";
 export const SETTINGS_CLOSE = "settings.close";
@@ -96,7 +87,7 @@ export function settingsFeature(deps: {
               createElement(
                 FocusHeld.Provider,
                 { value: true },
-                createElement(ModeView, { page, panels }),
+                createElement(SettingsView, { page, panels }),
               ),
           }),
           ...hideForPage(slotsOf, OWNER, 1000),

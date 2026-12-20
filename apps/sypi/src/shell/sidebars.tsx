@@ -8,7 +8,6 @@ import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton, Sheet } from "../ui/index.ts";
 import { regionsFor } from "./regions.ts";
-import { answeredInZen } from "./full-only.ts";
 import { RightRail } from "./right-rail.tsx";
 import { SessionSidebar } from "./session-sidebar.tsx";
 import { bindShellClient, getShellClient, useShellClient } from "./shell-client.ts";
@@ -48,8 +47,7 @@ export const sidebarsFeature: Feature = {
   install({ app, client, config, actions, slots }) {
     const unbindClient = bindShellClient(app, client);
     const flip = (side: Side) => (): void => {
-      if (answeredInZen(app, config, side === "left" ? "The left sidebar" : "The right sidebar"))
-        return;
+      if (config.get().ui.mode === "zen") return;
       const { layout } = config.get();
       const min = side === "left" ? layout.leftSidebarMinColumns : layout.rightSidebarMinColumns;
       const fits = seen.columns >= min;
@@ -101,9 +99,9 @@ export function PanelsButton({
   const rightDrawn = useDrawn("sidebar.right");
   const leftDrawn = useDrawn("sidebar.left");
   const hasClient = useShellClient(app) !== undefined;
-  const show = regionsFor(config.layout, columns, rows, false, prefs);
+  const show = regionsFor(config.layout, columns, rows, false, prefs, config.ui.mode === "zen");
 
-  if (!config.responsive.panelsButton) return null;
+  if (!config.responsive.panelsButton || config.ui.mode === "zen") return null;
   if (!rightDrawn && !leftDrawn && !hasClient) return null;
 
   const side: Side = rightDrawn || hasClient ? "right" : !show.left ? "left" : "right";

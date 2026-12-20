@@ -19,7 +19,6 @@ import { fill } from "../../text/template.ts";
 import { useNarrow } from "../../shell/responsive.ts";
 import { isDialog, cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
 import { CliAsk } from "./cli.tsx";
-import { ZenAsk } from "./zen.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
@@ -177,8 +176,7 @@ function AskCard({
     onKeyDown(event);
   };
 
-  const mode = useUiMode();
-  const minimal = mode === "minimal" && !text;
+  const minimal = useUiMode() === "minimal" && !text;
   const hints = text
     ? settings.hintsText
     : multiple
@@ -203,26 +201,6 @@ function AskCard({
         field={field}
         typing={typing}
         multiple={multiple}
-        onChoiceKey={onChoiceKey}
-        onFieldKey={onFieldKey}
-      />
-    );
-  if (mode === "zen")
-    return (
-      <ZenAsk
-        ask={ask}
-        asks={asks}
-        keys={keys}
-        field={field}
-        typing={typing}
-        multiple={multiple}
-        countdown={
-          counting && ask.deadline !== null
-            ? fill(settings.countdown, { time: timeLeft(ask.deadline, now) })
-            : undefined
-        }
-        hints={hints}
-        onPress={press}
         onChoiceKey={onChoiceKey}
         onFieldKey={onFieldKey}
       />

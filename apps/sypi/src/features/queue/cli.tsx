@@ -21,7 +21,7 @@ const act = (label: string, run: () => void): ReactElement => (
 );
 
 /** The queue as flat rows above the composer: a bold title, one line per message, `[Verb]` links. */
-export function ZenQueue({
+export function CliQueue({
   view,
   control,
   open,
@@ -33,16 +33,11 @@ export function ZenQueue({
   const { config } = useEnvironment();
   const layout = useTranscriptLayout();
   const settings = config.queue;
-  const zen = config.ui.mode === "zen";
-  // Zen's text edge: the gutter plus two cells in. As padding, not margin, so the centred column keeps its width.
-  const edge = zen
-    ? { paddingLeft: `${layout.gutter + 2}ch`, paddingRight: `${layout.gutter}ch` }
-    : {};
   return (
     // The conversation's column, its text edge: the queue reads as part of it, not of the composer.
     <div
-      className={`flex flex-col w-full self-center ${zen ? "" : "pb-row-1 px-col-2"}`}
-      style={{ maxWidth: `${layout.columnWidth}ch`, ...edge }}
+      className={`flex flex-col w-full self-center pb-row-1 px-col-2`}
+      style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
       <div className="flex flex-row gap-2">
         <span className="font-bold text-ink">{titleLine(settings, view)}</span>

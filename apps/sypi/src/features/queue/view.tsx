@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
-import { ZenQueue } from "./zen.tsx";
+import { CliQueue } from "./cli.tsx";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
@@ -44,7 +44,7 @@ export function QueuePanel({
   if (!shown(settings, view)) return null;
   const narrow = columns < settings.collapseBelowColumns;
   const open = !narrow || ui.expanded;
-  if (config.ui.mode !== "full") return <ZenQueue view={view} control={control} open={open} />;
+  if (config.ui.mode === "minimal") return <CliQueue view={view} control={control} open={open} />;
   const { gap } = theme.spacing[config.density];
   return (
     // The conversation's column, the same edges as the cards and the composer.

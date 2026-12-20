@@ -87,14 +87,6 @@ describe("empty transcript", () => {
     expect(t.view.frame()).not.toContain("{settings.open}");
   });
 
-  it("Zen leaves out the sidebar hint, which only the Full interface answers", async () => {
-    const t = await open({ emptyState: { suggestions: FOUR }, ui: { mode: "zen" } });
-    const frame = t.view.frame();
-    // The one hint row belongs to the composer placeholder, not the welcome.
-    expect(frame).not.toContain("ctrl+s settings");
-    expect(frame).not.toContain("sidebar");
-  });
-
   it("the words, suggestions and hints are settings", async () => {
     const t = await open({
       emptyState: {

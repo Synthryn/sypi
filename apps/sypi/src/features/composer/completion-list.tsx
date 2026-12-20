@@ -6,7 +6,6 @@ import type { SypiConfig } from "../../config/schema.ts";
 import { useGraphics } from "../../shell/graphics.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { CliCompletionList } from "./completion-cli.tsx";
-import { ZEN_COMPLETION_ROWS, ZenCompletionEmpty, ZenCompletionList } from "./completion-zen.tsx";
 import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
 
 /** The rows of the popover for `trigger`: commands at once, files and skills once loaded. */
@@ -41,9 +40,8 @@ export const popoverEmpty = (
 /** Candidates the popover shows at once: the setting (each row is one row tall, on a phone too). */
 export function useCompletionRows(): number {
   const { config } = useEnvironment();
-  const mode = useUiMode();
-  if (mode === "minimal") return config.composer.minimalCompletionRows;
-  return mode === "zen" ? ZEN_COMPLETION_ROWS : config.composer.completionRows;
+  if (useUiMode() === "minimal") return config.composer.minimalCompletionRows;
+  return config.composer.completionRows;
 }
 
 /** The popover of `/`, `@` and `$` completions: `rows` of them from `first`, the `selected` one highlighted. */
@@ -106,17 +104,21 @@ function FullCompletionList({
 
 type ListProps = Parameters<typeof FullCompletionList>[0];
 
-/** The completion rows: the popover card in Full, plain rows above the composer in Zen. */
+/** The completion rows: the popover card in Full, plain rows above the prompt in Minimal. */
 export function CompletionList(props: ListProps): ReactElement {
-  const mode = useUiMode();
-  if (mode === "minimal") return <CliCompletionList {...props} />;
-  return mode === "zen" ? <ZenCompletionList {...props} /> : <FullCompletionList {...props} />;
+  return useUiMode() === "minimal" ? (
+    <CliCompletionList {...props} />
+  ) : (
+    <FullCompletionList {...props} />
+  );
 }
 
 /** The popover of a `@` or `$` completion that matched nothing: one quiet row. */
 export function CompletionEmpty({ text }: { readonly text: string }): ReactElement {
   return useUiMode() !== "full" ? (
-    <ZenCompletionEmpty text={text} />
+    <span data-testid="completion-empty" className="px-1 text-subtle">
+      {text}
+    </span>
   ) : (
     <FullCompletionEmpty text={text} />
   );

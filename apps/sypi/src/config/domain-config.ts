@@ -100,7 +100,6 @@ import { modelsConfig, type ModelsConfig } from "./domains/models.ts";
 import { modelPresetsConfig, type ModelPresetsConfig } from "./domains/model-presets.ts";
 import { modelRolesConfig, type ModelRolesConfig } from "./domains/model-roles.ts";
 import { searchConfig, type SearchConfig } from "./domains/search.ts";
-import { zenMessagesConfig, type ZenMessagesConfig } from "./domains/zen-messages.ts";
 import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { diffConfig, type DiffConfig } from "./domains/diff.ts";
@@ -147,7 +146,6 @@ export interface DomainConfig {
   readonly editors: EditorsConfig;
   readonly intent: IntentConfig;
   readonly turns: TurnsConfig;
-  readonly zenMessages: ZenMessagesConfig;
   readonly outline: OutlineConfig;
   readonly explorer: ExplorerConfig;
   readonly find: FindConfig;
@@ -275,7 +273,6 @@ export function domainConfigFrom(
     editors: editorsConfig(get),
     intent: intentConfig(get),
     turns: turnsConfig(get),
-    zenMessages: zenMessagesConfig(get),
     outline: outlineConfig(get),
     explorer: explorerConfig(get),
     find: findConfig(get),

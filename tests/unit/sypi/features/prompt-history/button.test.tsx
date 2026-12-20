@@ -107,8 +107,8 @@ describe("the Edit button", () => {
     expect(edit - text).toBeLessThanOrEqual(3);
   });
 
-  it("stays out of the zen transcript, whose turns land in scrollback, but keeps editing by command", async () => {
-    const m = await start({ promptHistory: { editButton: "always" } }, "zen");
+  it("stays out of the minimal transcript, but keeps editing by command", async () => {
+    const m = await start({ promptHistory: { editButton: "always" } }, "minimal");
     expect(m.view.frame()).toContain("second question");
     await hover(m, "second question");
     expect(count(m)).toBe(0);

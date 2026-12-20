@@ -1,10 +1,10 @@
+import type { ReactElement, ReactNode } from "react";
 import type { Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { asciiSafe } from "../tool-cards/card.tsx";
 import { headerParts, TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
-import type { ZenFrame } from "./zen-frame.tsx";
 
 /** The reader's time of day, right-aligned in their block. */
 function UserTime({ metas, id }: { readonly metas: Store<TurnMetas>; readonly id: string }) {
@@ -26,9 +26,25 @@ function UserTime({ metas, id }: { readonly metas: Store<TurnMetas>; readonly id
 /**
  * A message in the minimal interface, as a CLI session writes it: the reader's words under their
  * name in a raised block with an accent edge and the time at its right; a reply under a one-line
- * header (glyph, model, duration, tokens, time). Same stores and settings as the zen frame.
+ * header (glyph, model, duration, tokens, time). Same stores and settings as the full frame.
  */
-export const CliFrame: typeof ZenFrame = ({ role, turn, continued = false, children }) => {
+export const CliFrame = ({
+  role,
+  turn,
+  continued = false,
+  children,
+}: {
+  readonly role: "user" | "assistant";
+  readonly turn: {
+    readonly metas: Store<TurnMetas>;
+    readonly id: string;
+    readonly live: boolean;
+    readonly waiting?: boolean;
+  };
+  /** A later piece of a long turn: no author or time line of its own. */
+  readonly continued?: boolean;
+  readonly children: ReactNode;
+}): ReactElement => {
   const { theme, config } = useEnvironment();
   const t = config.transcript;
   const ascii = config.appearance.ascii;

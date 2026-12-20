@@ -8,7 +8,14 @@ export function useCardRoom(app: AppStore, columns: number, rows: number): numbe
   const { config } = useEnvironment();
   const focusMode = useStore(app, (state) => state.focus === true);
   const prefs = useStore(app, (state) => state.sidebars);
-  const docked = regionsFor(config.layout, columns, rows, focusMode, prefs);
+  const docked = regionsFor(
+    config.layout,
+    columns,
+    rows,
+    focusMode,
+    prefs,
+    config.ui.mode === "zen",
+  );
   return (
     columns -
     (docked.left ? config.layout.leftSidebarWidth : 0) -

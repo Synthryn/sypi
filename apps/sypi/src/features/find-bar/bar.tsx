@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { Input, type DirectHandle } from "sytui";
 import { useNarrow } from "../../shell/responsive.ts";
-import { useUiMode } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
@@ -10,8 +9,6 @@ import { matchesChord } from "../composer/model.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
 import { fill } from "../../text/template.ts";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
-import { px } from "../../ui/space.ts";
-import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 
 /** The text beside the field: where the current match sits, or why there is none. */
 export function countText(
@@ -34,8 +31,6 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
   const field = useRef<DirectHandle>(null);
   const narrow = useNarrow();
   const rule = useBarRule("bottom");
-  const zen = useUiMode() === "zen";
-  const layout = useTranscriptLayout();
   useEffect(() => field.current?.focus(), [state.focus, state.open]);
   if (!state.open) return null;
   const words = config.find;
@@ -88,9 +83,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
       }}
     />
   );
-  const input = zen ? (
-    entry
-  ) : (
+  const input = (
     <FieldFrame
       fill="bg-canvas"
       bordered
@@ -142,21 +135,6 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
     />
   );
   const body = theme.typography.body;
-  // Zen: one closed row in the conversation's column, field and buttons inside the same outline.
-  if (zen && !narrow) {
-    return (
-      <div
-        className={`flex flex-col shrink-0 w-full self-center pb-row-1 ${px(2)}`}
-        style={{ maxWidth: `${layout.columnWidth}ch` }}
-      >
-        <div className={`flex flex-row items-center gap-2 ${body} bg-raised rounded-control px-2`}>
-          {input}
-          {options}
-          {closer}
-        </div>
-      </div>
-    );
-  }
   // A narrow window gives the field a row of its own: beside seven controls it would shrink to nothing.
   if (narrow) {
     return (

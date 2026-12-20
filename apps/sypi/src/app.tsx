@@ -7,7 +7,6 @@ import { createSlotRegistry, type SlotRegistry } from "./slots/registry.ts";
 import { SlotsProvider, UiModeProvider } from "./slots/slot.tsx";
 import { declareShellDefaults, Shell } from "./shell/full.tsx";
 import { CliShell } from "./shell/cli.tsx";
-import { ZenShell } from "./shell/zen.tsx";
 import { withWindowFit } from "./shell/responsive.ts";
 import { useGraphics } from "./shell/graphics.tsx";
 import type { AppStore } from "./state/app-state.ts";
@@ -89,19 +88,14 @@ export function App({
   return (
     <ThemeProvider theme={themeVariables(theme, { cell: !graphics })} mode={theme.scheme}>
       <SlotsProvider value={slotRegistry}>
-        <UiModeProvider value={config.ui.mode}>
+        {/* Zen is the Full shell without its sidebars: every surface draws as Full does. */}
+        <UiModeProvider value={config.ui.mode === "zen" ? "full" : config.ui.mode}>
           <EnvironmentProvider value={environment}>
             {keyBindings(config).map((binding) => (
               <KeyBinding key={binding.id} id={binding.id} actions={actions} />
             ))}
             <SuspendKey actions={actions} />
-            {config.ui.mode === "zen" ? (
-              <ZenShell app={store} />
-            ) : config.ui.mode === "minimal" ? (
-              <CliShell app={store} />
-            ) : (
-              <Shell app={store} />
-            )}
+            {config.ui.mode === "minimal" ? <CliShell app={store} /> : <Shell app={store} />}
           </EnvironmentProvider>
         </UiModeProvider>
       </SlotsProvider>

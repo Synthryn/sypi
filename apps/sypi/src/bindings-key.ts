@@ -6,20 +6,12 @@ import type { SypiConfig } from "./config/schema.ts";
 export const mountKey = (c: SypiConfig): string => JSON.stringify([terminalOptions(c), c.ui.mode]);
 /** The key settings: a change replaces the running app's keymap. */
 export const keysKey = (c: SypiConfig): string => JSON.stringify(keyBindings(c));
-export const terminalOptions = ({ environment: e, ui }: SypiConfig) => ({
+export const terminalOptions = ({ environment: e }: SypiConfig) => ({
   text: "terminal" as const, // the user's terminal font draws every glyph, pixel surfaces included
   advanced: {
     // Ctrl+C reaches the keymap (a draft is cleared, not lost); closeOnSignals keeps the process signals closing the app.
     // Job control repaints after `fg` and lets the suspend action stop the client (POSIX only).
     interrupts: { enabled: false, jobControl: process.platform !== "win32" },
-    // Zen lives under the terminal's own scrollback: finished turns are written above a footer that fits its content.
-    ...(ui.mode === "zen"
-      ? ({
-          screenMode: "split-footer",
-          footerHeight: "auto",
-          resizeScrollback: e.resizeScrollback,
-        } as const)
-      : {}),
   },
   copyOnSelect: e.copyOnSelect,
   mouse: e.mouse,

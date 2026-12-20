@@ -35,8 +35,6 @@ import {
 import { ComposerFrame } from "./frame.tsx";
 import { usePlaceholder } from "./hint.ts";
 import { CliFrame } from "./cli.tsx";
-import { ZenFrame } from "./zen.tsx";
-import { usePromptRows } from "./zen-rows.ts";
 import { useCatalog } from "./use-catalog.ts";
 import { useRunning } from "./use-running.ts";
 import { walkPrompt } from "./recall.ts";
@@ -66,16 +64,14 @@ export interface ComposerProps {
   readonly intake?: ImageIntake | undefined;
   /** Where pasted `.har` paths are attached; without it a pasted path is text. */
   readonly hars?: HarIntake | undefined;
-  /** The Zen interface: a ruled prompt row with the key hint as its placeholder. */
-  readonly zen?: boolean;
   /** The minimal interface: a CLI prompt, the completion list under it. */
   readonly cli?: boolean;
 }
 
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
 export function Composer(props: ComposerProps): ReactElement {
-  const { context, memory, sources, intake, hars, zen = false, cli = false } = props;
-  const Frame = cli ? CliFrame : zen ? ZenFrame : ComposerFrame;
+  const { context, memory, sources, intake, hars, cli = false } = props;
+  const Frame = cli ? CliFrame : ComposerFrame;
   const { theme, config: app, actions } = useEnvironment();
   const receive = useReceiveFiles();
   const config = app.composer;
@@ -92,7 +88,10 @@ export function Composer(props: ComposerProps): ReactElement {
   const cursor = useRef(0);
   const input = useRef<DirectHandle>(null);
   useFocusAction(actions, input);
-  const rows = usePromptRows(zen, config, visualRows(draft, width));
+  const rows = Math.min(
+    Math.max(config.minRows, config.maxRows),
+    Math.max(config.minRows, visualRows(draft, width)),
+  );
 
   const mode = useUiMode();
   const catalog = useCatalog(actions, app.actions);
@@ -119,9 +118,7 @@ export function Composer(props: ComposerProps): ReactElement {
   };
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
-  const idle = usePlaceholder(ghost.text, false);
-  const placeholder =
-    zen && running && ghost.text === "" ? app.labels.composerQueuePlaceholder : idle;
+  const placeholder = usePlaceholder(ghost.text, false);
   const accept = (index = selected): void => {
     const choice = matches[index];
     if (choice === undefined || trigger === undefined) return;

@@ -5,15 +5,15 @@ import { PRESSED } from "../../ui/surfaces.tsx";
 import { TONE_SOFT, TONE_TEXT } from "../../ui/tone.ts";
 import type { ToastRequest } from "./hub.ts";
 
-/** How many notices Zen stacks; older ones wait their turn in the notification center. */
+/** How many notices Minimal stacks; older ones wait their turn in the notification center. */
 const SHOWN = 3;
 
 /**
- * Zen's toasts: a soft box per notice, right-aligned in the flow under the settings gear's
+ * Minimal's toasts: a soft box per notice, right-aligned in the flow under the settings gear's
  * row. The footer grows to hold them, so they never draw over the composer, the hint row or the
  * status line; a press runs the notice's action and dismisses it.
  */
-export function ZenToasts({
+export function CliToasts({
   queue,
 }: {
   readonly queue: ToastQueue<ToastRequest>;
@@ -27,7 +27,7 @@ export function ZenToasts({
   if (toasts.length === 0) return null;
   const width = Math.min(config.toasts.width, columns - 2);
   return (
-    <div className="flex flex-col items-end shrink-0 pt-row-1" data-testid="zen-toasts">
+    <div className="flex flex-col items-end shrink-0 pt-row-1" data-testid="cli-toasts">
       {toasts.slice(-SHOWN).map((toast) => {
         const request = toast.content;
         const tone = request.tone ?? "info";

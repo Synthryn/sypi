@@ -49,7 +49,7 @@ export const countTodos = (phases: readonly TodoPhase[]): number =>
  * Where the stack is drawn: `bottom` above the composer (one line on a narrow terminal),
  * `sidebar` as a column of the right sidebar.
  */
-export type TodoPlacement = "bottom" | "sidebar" | "zen";
+export type TodoPlacement = "bottom" | "sidebar" | "minimal";
 
 export function TodoList({
   client,
@@ -100,13 +100,13 @@ export function TodoList({
   };
   const heading = `${collapsed ? todos.glyphs.closed : todos.glyphs.open} ${todos.title} ${done}/${total}`;
   const summary =
-    placement === "zen" ||
+    placement === "minimal" ||
     (placement === "bottom" && columns < config.layout.todoSummaryBelowColumns);
   if (summary) {
     const active = items.find((item) => item.status === "in_progress");
     return (
       <div
-        className={`flex flex-row gap-2 ${placement === "zen" ? "" : "px-2"} ${theme.typography.chrome}`}
+        className={`flex flex-row gap-2 ${placement === "minimal" ? "" : "px-2"} ${theme.typography.chrome}`}
       >
         <Prose text={heading} className={`${theme.typography.strong} text-ink shrink-0`} />
         {active !== undefined && (

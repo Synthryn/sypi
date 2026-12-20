@@ -75,10 +75,11 @@ export function Header({
   const gearAtEdge = config.header.showGear && !small;
   // A window this small gives the row the page padding of a narrow one: every cell counts.
   const pad = HEADER_PAD[small ? Math.min(metrics.page, 1) : metrics.page] ?? HEADER_PAD[0];
-  const show = regionsFor(config.layout, columns, rows, false, prefs);
+  const zen = config.ui.mode === "zen";
+  const show = regionsFor(config.layout, columns, rows, false, prefs, zen);
   const leftDrawn = useDrawn("sidebar.left");
   const headerItemsDrawn = useDrawn("header.items");
-  const hasLeftSidebar = leftDrawn || client !== undefined;
+  const hasLeftSidebar = !zen && (leftDrawn || client !== undefined);
   // Only truly narrow widths fold the row into a menu.
   const folded = narrow;
   const showSessionsButton = hasLeftSidebar && !show.left && !folded;
