@@ -1,3 +1,4 @@
+import { isObject, toolDefinitionsWithDescriptions } from "../../../agent/file-turn.ts";
 import { hostSelectionsOf } from "../../../profiles/plugin-tool-selection.ts";
 import { withModelControls, providerFamily } from "../../../providers/_shared/model-controls.ts";
 import {
@@ -60,6 +61,9 @@ import { providerBindingForReferences } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
 import { ownersOf } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+/** A tool definition costs about one token per four bytes. */
+const estimateTokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 4);
 
 export async function handleProfileEditRequest(
   ctx: RuntimeContext,
@@ -715,6 +719,46 @@ export async function handleProfileEditRequest(
       } catch {
         return unavailable();
       }
+    }
+    case "client.profile.tools.preview": {
+      const params = objectParams(call.params, ["profileId"]);
+      if (!params || !identifier(params["profileId"]))
+        return rpcError(call, -32602, "invalid profile identity");
+      if (
+        !workspace.identityIsCurrent() ||
+        profileCatalog.loadProfile(params["profileId"])?.status !== "available"
+      )
+        return response(call, { status: "unavailable" });
+      const admitted = profileCatalog.admit(connectionId, params["profileId"]);
+      if (admitted.status !== "admitted") return response(call, { status: "unavailable" });
+      // The profile cannot see a plugin's manifest here, so a selected plugin tool is sized by its name.
+      const selected = hostSelectionsOf(
+        admitted.snapshot.profile.sections.pluginConfiguration.values["hostSelections"],
+      ).tools;
+      return response(call, {
+        status: "ready",
+        profileId: params["profileId"],
+        tools: [
+          ...toolDefinitionsWithDescriptions({}, true, true, true, "openai").flatMap((tool) =>
+            isObject(tool) && typeof tool["name"] === "string"
+              ? [
+                  {
+                    name: tool["name"],
+                    source: "builtin",
+                    basis: "definition",
+                    tokens: estimateTokens(JSON.stringify(tool)),
+                  },
+                ]
+              : [],
+          ),
+          ...selected.map((tool) => ({
+            name: tool.contributionId,
+            source: "plugin",
+            basis: "name",
+            tokens: estimateTokens(tool.contributionId),
+          })),
+        ],
+      });
     }
     case "client.profile.skills.set": {
       const params = objectParams(call.params, ["profileId", "selectedSkillIds"]);

@@ -19,6 +19,7 @@ export function instructionMethods(
 ): Pick<
   RemoteProfilePeerWithTransfer,
   | "previewInstructions"
+  | "previewTools"
   | "getPluginSettings"
   | "getSavedPluginSettings"
   | "setPluginSettings"
@@ -36,6 +37,31 @@ export function instructionMethods(
 > {
   const { call, cacheView, foreground, updateProfiles } = ctx;
   return {
+    async previewTools(profileId): Promise<ControlObject> {
+      const value = resultObject(await call("client.profile.tools.preview", { profileId }));
+      if (value["status"] === "unavailable") return { status: "unavailable" };
+      const tools = value["tools"];
+      if (value["status"] !== "ready" || value["profileId"] !== profileId || !Array.isArray(tools))
+        throw new Error("private runtime returned an invalid tool preview");
+      return {
+        status: "ready",
+        profileId,
+        tools: tools.map((item: unknown): ControlObject => {
+          const tool = resultObject(item);
+          const { name, source, basis, tokens } = tool;
+          if (
+            typeof name !== "string" ||
+            (source !== "builtin" && source !== "plugin") ||
+            (basis !== "definition" && basis !== "name") ||
+            typeof tokens !== "number" ||
+            !Number.isSafeInteger(tokens) ||
+            tokens < 0
+          )
+            throw new Error("private runtime returned an invalid tool preview entry");
+          return { name, source, basis, tokens };
+        }),
+      };
+    },
     async previewInstructions(profileId): Promise<ControlObject> {
       const value = resultObject(await call("client.profile.instructions.preview", { profileId }));
       if (value["status"] === "unavailable") return { status: "unavailable" };

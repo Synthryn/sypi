@@ -21,6 +21,7 @@ const PROFILE_READS: ReadonlySet<string> = new Set([
   "client.profile.pluginOrder.get",
   "client.profile.pluginSettings.get",
   "client.profile.instructions.preview",
+  "client.profile.tools.preview",
   "client.profile.grants.list",
 ]);
 

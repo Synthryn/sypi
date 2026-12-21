@@ -493,6 +493,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   freezeFollowedSkills?(profileId: string): Promise<ProfileDraftSkillsFreezeResult>;
   detachSkillsSource?(profileId: string): Promise<ProfileDraftSkillsDetachResult>;
   previewInstructions?(profileId: string): Promise<ControlObject>;
+  /** Names and estimated token cost of the tools the profile offers the model, built-in and plugin. */
+  previewTools?(profileId: string): Promise<ControlObject>;
   getPluginSettings?(profileId: string): Promise<readonly ProfilePluginSettings[]>;
   /** The settings last saved for the profile; opens no draft and changes nothing the editor holds. */
   getSavedPluginSettings?(profileId: string): Promise<readonly ProfilePluginSettings[]>;

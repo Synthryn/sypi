@@ -241,6 +241,7 @@ async function route(
     "client.profile.pluginSettings.get",
     "client.profile.pluginSettings.set",
     "client.profile.instructions.preview",
+    "client.profile.tools.preview",
     "client.profile.instructions.set",
     "client.profile.instructions.follow",
     "client.profile.instructions.freeze",

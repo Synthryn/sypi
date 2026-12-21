@@ -12,6 +12,7 @@ import type { ForkControl } from "./fork-control.ts";
 import type { HandoffControl } from "./handoff-control.ts";
 import type { HostToolControl } from "./host-tool-control.ts";
 import type { InstructionPreviewControl } from "./instructions.ts";
+import type { ToolPreviewControls } from "./tools.ts";
 import type { JobOutputResult } from "./job-control.ts";
 import type { OriginalsControl } from "./originals.ts";
 import type { PackControl } from "./pack-control.ts";
@@ -60,7 +61,8 @@ export interface ImagePart {
   readonly data: string;
 }
 
-export interface RuntimeControl extends AddressControl, ContextControl, PluginOutcomeControl {
+export interface RuntimeControl
+  extends AddressControl, ContextControl, PluginOutcomeControl, ToolPreviewControls {
   /**
    * Submit `text` to the active session with `files` (read inside the workspace) and `images`.
    * Resolves once admitted or refused; one unreadable file refuses it all. `role` picks the model.
@@ -157,7 +159,6 @@ export interface RuntimeControl extends AddressControl, ContextControl, PluginOu
   /** The instructions the next admission would compose. */
   instructionPreview?: InstructionPreviewControl | undefined;
 }
-
 /** A package's request to show `path` in the editor pane, with the cursor on `line` when it names one. */
 export interface PluginOpenFile {
   readonly path: string;
@@ -390,7 +391,6 @@ export type DirectoryResult =
       readonly sessionId: string | undefined;
     }
   | { readonly ok: false; readonly reason: string };
-
 export const failure = (error: unknown): { readonly ok: false; readonly reason: string } => ({
   ok: false,
   reason: error instanceof Error ? error.message : String(error),

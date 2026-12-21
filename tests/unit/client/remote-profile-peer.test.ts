@@ -449,6 +449,12 @@ it.each([
     { status: "unavailable" },
   ],
   [
+    "tool preview",
+    (f: ReturnType<typeof savedReaderHarness>) => f.peer.previewTools?.("layout"),
+    { status: "unavailable" },
+    { status: "unavailable" },
+  ],
+  [
     "grant list",
     (f: ReturnType<typeof savedReaderHarness>) => f.peer.listProfileGrants?.("layout"),
     { profileId: "layout", incarnation: "i1", epoch: 0, grants: [], legacySources: [] },

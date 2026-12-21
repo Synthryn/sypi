@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { UsageConfig } from "../../config/domains/usage.ts";
 import type { Certainty, ContextView, Measured, SessionUsage } from "../../runtime/control.ts";
+import type { ToolCost } from "../../runtime/tools.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
@@ -39,6 +40,7 @@ export type UsageLoad =
       readonly kind: "loaded";
       readonly usage: UsageReadout;
       readonly context: ContextView | undefined;
+      readonly tools: readonly ToolCost[];
     };
 
 export interface UsagePage {
@@ -198,6 +200,29 @@ function Sections({
           </>
         )}
       </Card>
+      {load.tools.length > 0 && (
+        <Card compact>
+          <SectionHeader title={ui.toolsHeading} />
+          <KeyValue
+            keyWidth={Math.max(ui.toolsTotal.length, ...load.tools.map((t) => t.name.length)) + 1}
+            rows={[
+              ...load.tools.map((tool): [string, ReactElement] => [
+                tool.name,
+                <span key={tool.name}>
+                  {tool.basis === "name"
+                    ? `${tokens(tool.tokens)} (${ui.nameOnly})`
+                    : tokens(tool.tokens)}
+                </span>,
+              ]),
+              [
+                ui.toolsTotal,
+                <span key="total">{tokens(load.tools.reduce((n, t) => n + t.tokens, 0))}</span>,
+              ],
+            ]}
+          />
+          <span className="text-subtle">{ui.toolsNote}</span>
+        </Card>
+      )}
       {usage.kind === "measured" && (
         <Stats
           columns={3}
@@ -249,6 +274,7 @@ export function UsageView({
     load.kind === "loaded" &&
     load.usage.kind !== "measured" &&
     load.context === undefined &&
+    load.tools.length === 0 &&
     !saved.enabled;
   return (
     <PageShell

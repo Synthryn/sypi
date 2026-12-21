@@ -333,7 +333,12 @@ export function lateFeatures(deps: {
     addressKindsFeature({ control, extensions: session.extensions }),
     directoriesFeature({ control }),
     promptHistoryFeature({ control }),
-    usageFeature({ control, resets: () => session.resets, models: session.models }),
+    usageFeature({
+      control,
+      resets: () => session.resets,
+      models: session.models,
+      mcp: () => session.mcp,
+    }),
     homeFeature({ control, home }),
     recapFeature({ home }),
     projectsFeature({ home }),

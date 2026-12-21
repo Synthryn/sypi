@@ -7,11 +7,39 @@ import { createResets, type ResetAccount } from "./resets-model.ts";
 import { createSavedRequests } from "./saved-model.ts";
 import { SavedView } from "./saved-view.tsx";
 import { createUsagePage, type UsageReadout, UsageView } from "./view.tsx";
+import type { McpSource } from "../../runtime/mcp.ts";
+import type { ToolCost } from "../../runtime/tools.ts";
+import { tokensOfText } from "../context-viewer/model.ts";
 
 async function readUsage({ usage }: RuntimeControl): Promise<UsageReadout> {
   if (usage === undefined) return { kind: "unsupported" };
   const totals = await usage();
   return totals === undefined ? { kind: "no-session" } : { kind: "measured", totals };
+}
+
+/** The tools the model is offered with their estimated cost: the runtime's, then connected MCP servers' by name. */
+async function readTools(
+  { toolPreview }: RuntimeControl,
+  mcp: Pick<McpSource, "list"> | undefined,
+): Promise<readonly ToolCost[]> {
+  const [preview, listing] = await Promise.all([
+    toolPreview?.().catch(() => undefined),
+    mcp?.list().catch(() => undefined),
+  ]);
+  const mcpTools: ToolCost[] =
+    listing?.ok !== true
+      ? []
+      : listing.servers
+          .filter((server) => server.enabled && server.status === "connected")
+          .flatMap((server) =>
+            server.tools.map((tool) => ({
+              name: `${server.name}: ${tool}`,
+              source: "mcp" as const,
+              basis: "name" as const,
+              tokens: tokensOfText(tool),
+            })),
+          );
+  return [...(preview?.status === "ready" ? preview.tools : []), ...mcpTools];
 }
 
 export const USAGE_OPEN = "usage.open";
@@ -46,6 +74,8 @@ export function usageFeature(deps: {
   readonly now?: () => number;
   /** Lists the signed-in accounts saved resets are read for. */
   readonly models?: Pick<ModelsSource, "providers">;
+  /** The MCP servers of the active profile, whose connected tools are listed by name. */
+  readonly mcp?: () => Pick<McpSource, "list"> | undefined;
   readonly resets?: () => ResetsSource | undefined;
 }): Feature {
   return {
@@ -94,13 +124,18 @@ export function usageFeature(deps: {
           page.set({ open: true, load: { kind: "loading" } });
           const reading = argument?.trim() === "reset" ? resets.startPick() : resets.load();
           try {
-            const [totals, readback] = await Promise.all([readUsage(control), control.context?.()]);
+            const [totals, readback, tools] = await Promise.all([
+              readUsage(control),
+              control.context?.(),
+              readTools(control, deps.mcp?.()),
+            ]);
             page.set((s) => ({
               ...s,
               load: {
                 kind: "loaded",
                 usage: totals,
                 context: readback,
+                tools,
               },
             }));
           } catch (error) {

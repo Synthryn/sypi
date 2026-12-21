@@ -4,6 +4,7 @@ import type {
   RuntimeControl,
   SessionUsage,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
+import type { McpServerView, McpSource } from "../../../../../apps/sypi/src/runtime/mcp.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { mountFeature } from "../testing.tsx";
 import { USAGE_OPEN, usageFeature } from "../../../../../apps/sypi/src/features/usage/index.tsx";
@@ -30,10 +31,24 @@ const CONTEXT: ContextView = {
   input: { value: 32_000, certainty: "estimated", source: "local byte estimate" },
   window: { value: 128_000, certainty: "known", source: "model catalogue" },
 };
+const BASE_SERVER: McpServerView = {
+  id: "",
+  name: "",
+  enabled: true,
+  scope: "global",
+  transport: { kind: "stdio", command: "server", argv: [] },
+  hasSecret: false,
+  envSet: [],
+  status: "connected",
+  tools: [],
+};
 
-async function mountUsage(control: Partial<RuntimeControl>) {
+async function mountUsage(control: Partial<RuntimeControl>, mcp?: Pick<McpSource, "list">) {
   const m = await mountFeature(
-    usageFeature({ control: control as RuntimeControl }),
+    usageFeature({
+      control: control as RuntimeControl,
+      ...(mcp === undefined ? {} : { mcp: () => mcp }),
+    }),
     ["transcript", "composer"],
     {
       columns: 120,
@@ -88,5 +103,35 @@ describe("usage and context view", () => {
     await m.view.user.keyboard("{Escape}");
     await m.settle();
     expect(m.view.frame()).toContain("TRANSCRIPT");
+  });
+
+  it("lists each tool with its estimated tokens and the total, MCP tools by name only", async () => {
+    const m = await mountUsage(
+      {
+        toolPreview: () =>
+          Promise.resolve({
+            status: "ready",
+            tools: [
+              { name: "read", source: "builtin", basis: "definition", tokens: 1_200 },
+              { name: "edit", source: "builtin", basis: "definition", tokens: 300 },
+            ],
+          }),
+      },
+      {
+        list: () =>
+          Promise.resolve({
+            ok: true,
+            servers: [
+              { ...BASE_SERVER, id: "s", name: "docs", enabled: true, tools: ["search_pages"] },
+              { ...BASE_SERVER, id: "off", name: "idle", enabled: false, tools: ["hidden"] },
+            ],
+          }),
+      },
+    );
+    expect(m.line("read")).toMatch(/1,200/u);
+    expect(m.line("edit")).toMatch(/300/u);
+    expect(m.line("docs: search_pages")).toMatch(/3\s+\(name only\)/u);
+    expect(m.view.frame()).not.toContain("hidden");
+    expect(m.line("Total")).toMatch(/1,503/u);
   });
 });

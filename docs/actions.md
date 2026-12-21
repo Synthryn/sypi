@@ -52,7 +52,7 @@ name (see [composer](composer.md#command-arguments)). `composer.slashPrefix` cha
 | `/stop`                    | `run.stop`             | Stop the current task (Esc)                                                                                                                        |
 | `/theme <id>`              | `theme.set`            | Switch theme                                                                                                                                       |
 | `/theme studio`, `/studio` | `theme.studio`         | The theme studio: edit design tokens with a live preview and save a user theme                                                                     |
-| `/usage`                   | `usage.open`           | Token, cost and context-window use of the session                                                                                                  |
+| `/usage`                   | `usage.open`           | Token, cost and context-window use of the session, and the estimated token cost of each tool definition                                            |
 | `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                                                                                                  |
 | `/stats`                   | `page.stats.stats`     | Tokens, cost, models, tools and activity by day (a page with a chart and tables); added by the `stats` package                                     |
 | `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                                                       |

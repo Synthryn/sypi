@@ -1,6 +1,7 @@
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import { instructionPreviewControl } from "./instructions.ts";
+import { toolPreviewControl } from "./tools.ts";
 import { originalsControl } from "./originals.ts";
 import { savedRequestsControl } from "./saved-requests.ts";
 import { contextControls, usageControl } from "./catalog.ts";
@@ -22,6 +23,7 @@ export function readbackControls(
   | "stats"
   | "originals"
   | "instructionPreview"
+  | "toolPreview"
   | "directories"
   | "clearContext"
   | "contextBlocks"
@@ -54,5 +56,6 @@ export function readbackControls(
     ),
     originals: originalsControl(peer),
     instructionPreview: instructionPreviewControl(peer, () => snapshot()?.profile.id),
+    toolPreview: toolPreviewControl(peer, () => snapshot()?.profile.id),
   };
 }
