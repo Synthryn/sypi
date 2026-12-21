@@ -60,6 +60,7 @@ describe("ASCII mode", () => {
     expect(radii.filter(([, value]) => value !== "0px")).toEqual([]);
     expect(vars["--color-hair"]).toBe(result.theme.colors.borderSolid);
     expect(vars["--color-hair"]).toMatch(/^#[0-9a-f]{6}$/u);
+    expect(ICON_IDS.length).toBeGreaterThan(0);
     for (const id of ICON_IDS) {
       const glyph = result.theme.icons[id];
       expect(glyph, `ascii icon ${id}`).toMatch(/^[\x21-\x7e]+$/u);
@@ -67,7 +68,9 @@ describe("ASCII mode", () => {
     }
     const squared = squareTheme(base);
     expect(Object.values(squared.radius)).toEqual(["0px", "0px", "0px", "0px", "0px"]);
-    expect(Object.values(squared.componentRadius).every((v) => v === "0px")).toBe(true);
+    const componentRadii = Object.values(squared.componentRadius);
+    expect(componentRadii.length).toBeGreaterThan(0);
+    expect(componentRadii.every((v) => v === "0px")).toBe(true);
     expect(squared.icons).toEqual(base.icons);
   });
 });
@@ -103,6 +106,7 @@ describe("high contrast", () => {
     expect(lifted.colors.subtle).not.toBe(theme.colors.subtle);
     expect(lifted.colors.canvas).toBe(theme.colors.canvas);
     expect(lifted.colors.subtleDim).not.toBe(theme.colors.subtleDim);
+    expect(CELL_COLOR_ROLES.length).toBeGreaterThan(0);
     for (const role of CELL_COLOR_ROLES) {
       expect(lifted.colors[role], role).toMatch(/^#[0-9a-f]{6}$/u);
     }

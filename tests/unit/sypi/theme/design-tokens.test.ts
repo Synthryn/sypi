@@ -35,6 +35,7 @@ describe("the kit's icons", () => {
     }
     const ascii = BUILTIN_ICON_PACKS.find((pack) => pack.id === "ascii");
     expect(UI_ICONS.map((id) => ascii?.icons[id]).join("")).toMatch(/^[\x20-\x7e]{10,}$/u);
+    expect(ICON_IDS.length).toBeGreaterThan(0);
     for (const id of ICON_IDS) {
       const glyph = ascii?.icons[id];
       expect(glyph, `ascii ${id}`).toMatch(/^[\x21-\x7e]+$/u);

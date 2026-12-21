@@ -248,18 +248,13 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     ))
       await file(selected, readFileSync(new URL(`../../../${selected}`, import.meta.url), "utf8"));
     await file("node_modules/vitest/dist/index.js");
-    // pnpm layout: tar's dependencies sit beside tar in its store directory, not at the top.
-    const tarStore = "node_modules/.pnpm/tar@7.5.22/node_modules";
+    // pnpm layout: the top-level tar is a link into its store directory.
+    const tarStore = "node_modules/.pnpm/tar@8.1.12/node_modules";
     for (const name of [
       "node_modules/yaml",
       "node_modules/eventsource-parser",
       "node_modules/smol-toml",
       `${tarStore}/tar`,
-      `${tarStore}/@isaacs/fs-minipass`,
-      `${tarStore}/chownr`,
-      `${tarStore}/minipass`,
-      `${tarStore}/minizlib`,
-      `${tarStore}/yallist`,
     ]) {
       await file(`${name}/index.js`);
       await file(`${name}/package.json`, "{}");
@@ -379,8 +374,6 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     }
     assert.ok(inputs.some(({ id }) => id.endsWith("/lib.es2022.d.ts")));
     assert.ok(inputs.some(({ id }) => id.endsWith(`/${tarStore}/tar/index.js`)));
-    assert.ok(inputs.some(({ id }) => id.endsWith(`/${tarStore}/@isaacs/fs-minipass/index.js`)));
-    assert.ok(inputs.some(({ id }) => id.endsWith(`/${tarStore}/yallist/index.js`)));
     assert.ok(
       !inputs.some(({ id }) => id.includes("/node_modules/tar/") && !id.includes("/.pnpm/")),
     );

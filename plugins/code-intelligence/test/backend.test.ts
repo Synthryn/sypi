@@ -214,11 +214,9 @@ describe("TypeScript through the native compiler's language server", () => {
           .map((uri) => uri.split("/").at(-1))
           .toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
       ).toEqual(["lib.ts", "main.ts"]);
-      expect(
-        Object.values(edit.changes)
-          .flat()
-          .every((e) => e.newText.includes("reply")),
-      ).toBe(true);
+      const edits = Object.values(edit.changes).flat();
+      expect(edits.length).toBeGreaterThan(0);
+      expect(edits.every((e) => e.newText.includes("reply"))).toBe(true);
       expect(await made.call("symbols", { file: "main.ts", query: "total" })).toMatchObject([
         { name: "total" },
       ]);

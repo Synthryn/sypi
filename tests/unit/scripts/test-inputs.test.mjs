@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 const SCRIPT = new URL("../../../scripts/test-inputs.mjs", import.meta.url).pathname;
-const TAR_STORE = "node_modules/.pnpm/tar@7.5.22/node_modules";
+const TAR_STORE = "node_modules/.pnpm/tar@8.1.12/node_modules";
 
 // Selects notifications' own tests, which read its packed archive, and a core test that
 // imports reader directly and installs reader's catalog archive.
@@ -46,8 +46,7 @@ function fixture(plugins) {
     "plugins/notifications/test/policy.test.ts",
     'resolve(import.meta.dirname, "../sypi-notifications-0.1.0.tgz");',
   );
-  for (const name of ["tar", "@isaacs/fs-minipass", "chownr", "minipass", "minizlib", "yallist"])
-    file(`${TAR_STORE}/${name}/index.js`);
+  file(`${TAR_STORE}/tar/index.js`);
   symlinkSync(join(root, TAR_STORE, "tar"), join(root, "node_modules/tar"), "dir");
   for (const [id, { sdk, dist }] of Object.entries(plugins)) {
     file(`plugins/${id}/sypi-plugin.json`, "{}");
@@ -90,8 +89,7 @@ void test("records canonical tar dependencies and installed plugins only", () =>
     assert.equal(result.status, 0, result.stderr);
     const ids = JSON.parse(readFileSync(join(root, "out.json"), "utf8")).map(({ id }) => id);
     assert.equal(new Set(ids).size, ids.length);
-    for (const name of ["tar", "@isaacs/fs-minipass", "yallist"])
-      assert.ok(ids.includes(join(root, TAR_STORE, name, "index.js")), name);
+    assert.ok(ids.includes(join(root, TAR_STORE, "tar/index.js")));
     assert.ok(!ids.some((id) => id.startsWith(join(root, "node_modules/tar/"))));
     assert.ok(ids.includes(join(root, "plugins/notifications/dist/main.js")));
     assert.ok(
@@ -119,7 +117,7 @@ void test("records canonical tar dependencies and installed plugins only", () =>
     const npmOnly = run(root);
     assert.equal(npmOnly.status, 0, npmOnly.stderr);
     const npmIds = JSON.parse(readFileSync(join(root, "out.json"), "utf8")).map(({ id }) => id);
-    assert.ok(npmIds.includes(join(root, TAR_STORE, "minipass/index.js")));
+    assert.ok(npmIds.includes(join(root, TAR_STORE, "tar/index.js")));
     assert.ok(!npmIds.some((id) => id.includes("/plugins/")));
   } finally {
     rmSync(root, { recursive: true, force: true });

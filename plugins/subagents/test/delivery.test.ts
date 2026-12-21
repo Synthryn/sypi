@@ -105,6 +105,7 @@ it("deliver together awaits background children and returns every result in one 
     () => false,
     { deliver: "together" },
   );
+  expect(starts).toHaveLength(2);
   expect(starts.every((start) => start["background"] === undefined)).toBe(true);
   expect(text.match(/result child-\d+/gu)).toHaveLength(2);
 });

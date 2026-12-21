@@ -60,6 +60,7 @@ describe("icon pack table", () => {
   it("ascii pack draws every IconId in printable ASCII with zero ? fallbacks", () => {
     const ascii = BUILTIN_ICON_PACKS.find((pack) => pack.id === "ascii");
     if (ascii === undefined) throw new Error("ascii pack missing");
+    expect(ICON_IDS.length).toBeGreaterThan(0);
     for (const id of ICON_IDS) {
       const glyph = ascii.icons[id];
       expect(glyph, `ascii ${id}`).toMatch(/^[\x21-\x7e]+$/u);
@@ -154,6 +155,7 @@ describe("applying a pack", () => {
 
   it("uses the complete ASCII pack whenever appearance.ascii is enabled, regardless of selected pack", () => {
     const out = drawn({ appearance: { ascii: true, icons: "emoji" } });
+    expect(ICON_IDS.length).toBeGreaterThan(0);
     for (const id of ICON_IDS) {
       const glyph = out.theme.icons[id];
       expect(glyph, id).toMatch(/^[\x21-\x7e]+$/u);

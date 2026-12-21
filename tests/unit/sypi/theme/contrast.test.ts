@@ -143,6 +143,7 @@ describe("theme token derivation", () => {
   });
 
   it("derives opaque 6-digit hex cell-route tokens (no alpha channel) for every built-in theme", () => {
+    expect(CELL_COLOR_ROLES.length).toBeGreaterThan(0);
     expect(catalog.themes).toHaveLength(68);
     for (const theme of catalog.themes) {
       for (const cellRole of CELL_COLOR_ROLES) {

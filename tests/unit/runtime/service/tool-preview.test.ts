@@ -61,6 +61,7 @@ it("tool preview lists the built-in tools with their definition cost and no prov
     if (!Array.isArray(tools)) throw new Error("tool preview is not ready");
     const names = tools.map((tool) => object(tool)["name"]);
     expect(names).toEqual(expect.arrayContaining(["read", "edit", "command"]));
+    expect(tools.length).toBeGreaterThan(0);
     expect(tools.every((tool) => object(tool)["basis"] === "definition")).toBe(true);
     const command = object(tools.find((tool) => object(tool)["name"] === "command"));
     expect(Number(command["tokens"])).toBeGreaterThan(50);

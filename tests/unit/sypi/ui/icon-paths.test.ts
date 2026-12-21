@@ -19,6 +19,7 @@ describe("toCanvasCommands", () => {
     expect(commands.length).toBe(3);
     const last = commands[2] as readonly number[];
     expect(last.slice(5)).toEqual([9, 12]);
+    expect(commands.slice(1)).toHaveLength(2);
     for (const command of commands.slice(1) as readonly (readonly number[])[]) {
       const [x = 0, y = 0] = command.slice(5);
       expect(Math.hypot(x - 12, y - 12)).toBeCloseTo(3, 5);

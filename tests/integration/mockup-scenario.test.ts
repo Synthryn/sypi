@@ -30,7 +30,6 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
   const app = await startPrivateRuntimeApplication({
     stateDirectory,
     workspaceDirectory,
-    fixtureProvider: true,
     provider,
     grants: [{ id: "mockup-files", directory: ".", operations: ["read", "edit"] }],
     commandPolicy: {
@@ -60,6 +59,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
       { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" },
       undefined,
     );
+    if (page === undefined) throw new Error("the profile peer cannot page the session catalog");
     const titles = page.sessions.map((row) => row.metadata.title);
     // The pinned release notes lead, as in the mockup; the rest follow by recency.
     const recent = MOCKUP_TITLES.toReversed().filter((title) => title !== "Draft release notes");
@@ -79,7 +79,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     // Refactor now, Fix flaky 2h, then Draft, Audit and Plan (run sessions included) in that order.
     const stamped = (title: string): number =>
       page.sessions.find((row) => row.metadata.title === title)?.startedAt ?? 0;
-    for (const [title, age] of Object.entries(mockupAges(now)))
+    const ages = Object.entries(mockupAges(now));
+    expect(ages.length).toBeGreaterThan(0);
+    for (const [title, age] of ages)
       expect(Math.abs(now.getTime() - age - stamped(title))).toBeLessThan(300_000);
     const byRecency = MOCKUP_TITLES.toSorted((x, y) => stamped(y) - stamped(x));
     expect(byRecency).toEqual(MOCKUP_TITLES.toReversed());
@@ -93,11 +95,9 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     expect(tools.some((entry) => entry.tool === "command" && entry.exitCode === 1)).toBe(true);
     expect(tools.at(-1)).toMatchObject({ tool: "edit", status: "completed" });
     // Each real call's duration was saved with the history, so a reloaded card still shows it.
-    expect(tools.filter((entry) => entry.tool === "command" || entry.tool === "edit")).not.toEqual(
-      [],
-    );
-    for (const entry of tools.filter((tool) => tool.tool === "command" || tool.tool === "edit"))
-      expect(entry.durationMs).toEqual(expect.any(Number));
+    const calls = tools.filter((tool) => tool.tool === "command" || tool.tool === "edit");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const entry of calls) expect(entry.durationMs).toEqual(expect.any(Number));
     // The last turn's read, test run and edit read as the mockup's cards: 2.1s, 2.2s and 2.3s.
     const lastTurn = tools.slice(-3);
     expect(lastTurn.map((entry) => entry.tool)).toEqual(["read", "command", "edit"]);

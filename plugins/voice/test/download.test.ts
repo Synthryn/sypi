@@ -86,6 +86,7 @@ it("never overwrites a model that is already in the folder", async () => {
 });
 
 it("pins every offered model to a commit URL, a 64-hex checksum and a size", () => {
+  expect(WHISPER_MODELS.length).toBeGreaterThan(0);
   for (const model of WHISPER_MODELS) {
     expect(model.url).toMatch(
       /^https:\/\/huggingface\.co\/ggerganov\/whisper\.cpp\/resolve\/[0-9a-f]{40}\/ggml-[a-z.]+\.bin$/u,

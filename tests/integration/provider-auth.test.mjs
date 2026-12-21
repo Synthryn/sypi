@@ -511,6 +511,7 @@ void test("provider definitions retain updateable protocol shape and own vendor 
     "authorizeParams",
     "headers",
     "inference",
+    "longLived",
     "oauth",
     "preamble",
     "usageHeaders",

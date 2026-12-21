@@ -86,8 +86,7 @@ describe("plain-language capability dictionary", () => {
       "state.read",
       "child.roles",
     ]);
-    expect(list.slice(0, 2).every((c) => c.care)).toBe(true);
-    expect(list.slice(2).every((c) => !c.care)).toBe(true);
+    expect(list.map((c) => c.care)).toEqual([true, true, false, false]);
   });
 
   it("never describes an unrecognised permission as harmless, and keeps a known one distinct", () => {

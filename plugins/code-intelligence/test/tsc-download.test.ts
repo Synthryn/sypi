@@ -173,7 +173,9 @@ it("refuses an archive without a compiler and one that unpacks to too much", asy
 });
 
 it("pins all four platforms to the registry tarball with a 64-hex checksum and a size", () => {
-  for (const [platform, one] of Object.entries(TSC_PINS)) {
+  const pins = Object.entries(TSC_PINS);
+  expect(pins).toHaveLength(4);
+  for (const [platform, one] of pins) {
     expect(one.url).toBe(
       `https://registry.npmjs.org/@typescript/typescript-${platform}/-/typescript-${platform}-7.1.2.tgz`,
     );
