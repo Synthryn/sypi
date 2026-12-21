@@ -6,6 +6,7 @@ import { clipLine } from "sypi/sdk/host";
 export const WRITES = [
   "github.pr.update",
   "github.pr.checkout",
+  "github.pr.merge",
   "github.issue.create",
   "github.issue.comment",
   "github.pr.comment",
@@ -18,7 +19,7 @@ type Args = Readonly<Record<string, unknown>>;
 export type Step =
   | {
       readonly kind: "http";
-      readonly method: "POST" | "PATCH";
+      readonly method: "POST" | "PATCH" | "PUT";
       readonly path: string;
       readonly payload: Record<string, unknown>;
     }
@@ -205,6 +206,37 @@ export async function describeWrite(
           body,
           ...(draft ? { draft } : {}),
         }),
+      ],
+    };
+  }
+  if (tool === "github.pr.merge") {
+    const number = await pullNumber(args, ctx, repository);
+    const method = args["method"] ?? "merge";
+    if (method !== "merge" && method !== "squash" && method !== "rebase")
+      throw new GithubError("method must be merge, squash or rebase");
+    const commitTitle = args["commitTitle"] === undefined ? "" : text(args, "commitTitle", true);
+    const commitMessage = text(args, "commitMessage", false);
+    return {
+      action: `Merge pull request #${number}`,
+      target: `${repository}#${number}`,
+      preview: [
+        `method: ${method}`,
+        ...(commitTitle ? [`title: ${commitTitle}`] : []),
+        commitMessage,
+      ]
+        .filter((part) => part)
+        .join("\n"),
+      steps: [
+        {
+          kind: "http",
+          method: "PUT",
+          path: api.postPath(repository, `/pulls/${number}/merge`),
+          payload: {
+            merge_method: method,
+            ...(commitTitle ? { commit_title: commitTitle } : {}),
+            ...(commitMessage ? { commit_message: commitMessage } : {}),
+          },
+        },
       ],
     };
   }

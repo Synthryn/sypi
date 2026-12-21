@@ -319,7 +319,11 @@ export class Github {
     return { release: release(value), truncated };
   }
   /** Sends JSON to an already-approved endpoint; returns where the result lives, if the host says. */
-  async post(path: string, payload: Record<string, unknown>, method: "POST" | "PATCH" = "POST") {
+  async post(
+    path: string,
+    payload: Record<string, unknown>,
+    method: "POST" | "PATCH" | "PUT" = "POST",
+  ) {
     const response = await this.http({
       method,
       path,

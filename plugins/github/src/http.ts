@@ -1,5 +1,5 @@
 export interface HttpRequest {
-  readonly method: "GET" | "POST" | "PATCH";
+  readonly method: "GET" | "POST" | "PATCH" | "PUT";
   /** API path starting with `/`, e.g. `/repos/acme/app/pulls`. */
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;

@@ -1,7 +1,7 @@
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { TOKEN_SETTINGS, type Harness } from "./harness.ts";
+import { TOKEN_SETTINGS, writeUrl, type Harness } from "./harness.ts";
 import { BRANCH } from "./routes.ts";
 import { harness } from "./use.ts";
 
@@ -279,14 +279,83 @@ describe("github.pr.update", () => {
     expect(h.sent.concat(other.sent)).toEqual([]);
   });
 
-  it("accepts only POST or PATCH as a destination method", async () => {
+  it("accepts only POST, PATCH or PUT as a destination method", async () => {
     const bad = {
       ...TOKEN_SETTINGS,
       writes: [{ ...(TOKEN_SETTINGS.writes[2] as object), method: "DELETE" }],
     };
     await expect(
       harness({ settings: bad }).invoke("github.pr.view", { number: 7 }),
-    ).rejects.toThrow("method is POST or PATCH");
+    ).rejects.toThrow("method is POST, PATCH or PUT");
+  });
+});
+
+const put = (h: Harness) => h.ghCalls().filter((entry) => entry.method === "PUT");
+
+describe("github.pr.merge", () => {
+  it("sends nothing while the card waits or after Discard, and one PUT with the chosen method after Post", async () => {
+    const discarded = harness();
+    const refused = discarded.invoke("github.pr.merge", { number: 7, method: "squash" });
+    await ready(discarded);
+    expect(put(discarded)).toEqual([]);
+    expect(discarded.panel()).toContain("Approve: Merge pull request #7");
+    expect(discarded.panel()).toContain("method: squash");
+    await discarded.press("discard-w1");
+    expect(await refused).toMatchObject({ status: "discarded" });
+    expect(put(discarded)).toEqual([]);
+
+    const h = harness();
+    const call = h.invoke("github.pr.merge", { number: 7, method: "squash", commitTitle: "Ship" });
+    await ready(h);
+    await h.press("approve-w1");
+    expect(await call).toMatchObject({ status: "posted" });
+    expect(put(h)).toEqual([expect.objectContaining({ endpoint: "repos/acme/app/pulls/7/merge" })]);
+    expect(JSON.parse(put(h)[0]?.body ?? "")).toEqual({
+      merge_method: "squash",
+      commit_title: "Ship",
+    });
+  });
+
+  it("refuses an unknown merge method before any card", async () => {
+    const h = harness();
+    await expect(
+      h.invoke("github.pr.merge", { number: 7, method: "fast-forward" }),
+    ).rejects.toThrow("method must be merge, squash or rebase");
+    expect(h.panels).toEqual([]);
+  });
+
+  it("through destinations, needs a PUT destination for exactly the merge URL", async () => {
+    const refused = harness({ settings: TOKEN_SETTINGS });
+    await expect(refused.invoke("github.pr.merge", { number: 7 })).rejects.toThrow(
+      "No PUT destination is configured for https://api.github.com/repos/acme/app/pulls/7/merge",
+    );
+    expect(refused.panels).toEqual([]);
+    expect(refused.sent).toEqual([]);
+
+    const settings = {
+      ...TOKEN_SETTINGS,
+      writes: [
+        ...TOKEN_SETTINGS.writes,
+        {
+          destinationId: "put-merge-7",
+          destinationRevision: "r1",
+          url: writeUrl("/pulls/7/merge"),
+          method: "PUT",
+        },
+      ],
+    };
+    const h = harness({ settings });
+    const call = h.invoke("github.pr.merge", { number: 7 });
+    await ready(h);
+    await h.press("approve-w1");
+    expect(await call).toMatchObject({ status: "posted" });
+    expect(h.sent.filter((s) => s.method === "PUT")).toEqual([
+      expect.objectContaining({
+        destination: "put-merge-7",
+        path: "/repos/acme/app/pulls/7/merge",
+        body: '{"merge_method":"merge"}',
+      }),
+    ]);
   });
 });
 

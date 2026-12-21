@@ -25,7 +25,8 @@
     "github.pr.create": "Open pull request",
     "github.pr.review": "Review pull request",
     "github.pr.update": "Update pull request",
-    "github.pr.checkout": "Check out pull request"
+    "github.pr.checkout": "Check out pull request",
+    "github.pr.merge": "Merge pull request"
   },
   "settings": [
     {
@@ -2462,6 +2463,86 @@
               "maxLength": 100
             },
             "description": "Label names to add."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 201
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "repository", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "github.pr.merge",
+      "description": "Propose merging a pull request, by merge commit, squash or rebase. The call waits for the user to press Post or Discard on a preview card; nothing is sent otherwise. Needs a PUT destination for the pull request's /merge URL when the token way is used.",
+      "handler": {
+        "id": "github.pr.merge",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "maxLength": 201,
+            "pattern": "^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$",
+            "description": "owner/name. Default: the package setting, else this checkout's origin remote."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Default: the open pull request of the branch this checkout is on."
+          },
+          "method": {
+            "type": "string",
+            "enum": ["merge", "squash", "rebase"],
+            "description": "How to merge. Default: merge."
+          },
+          "commitTitle": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "commitMessage": {
+            "type": "string",
+            "maxLength": 10000
           }
         },
         "required": [],

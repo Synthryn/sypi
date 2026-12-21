@@ -104,6 +104,7 @@ export const routes = {
   ),
   [`POST ${R}/issues`]: json({ html_url: "https://github.com/acme/app/issues/11" }, 201),
   [`PATCH ${R}/pulls/7`]: json({ html_url: "https://github.com/acme/app/pull/7" }),
+  [`PUT ${R}/pulls/7/merge`]: json({ merged: true, message: "Pull Request successfully merged" }),
   [`POST ${R}/pulls/7/requested_reviewers`]: json(
     { html_url: "https://github.com/acme/app/pull/7" },
     201,

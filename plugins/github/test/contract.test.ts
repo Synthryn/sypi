@@ -45,6 +45,7 @@ const WRITE_CALLS: Record<string, unknown> = {
   "github.pr.create": { title: "Add cache", base: "main", head: "feature/cache", draft: false },
   "github.pr.update": { number: 7, title: "New title", state: "open" },
   "github.pr.checkout": { number: 7 },
+  "github.pr.merge": { number: 7, method: "squash" },
   "github.pr.review": {
     number: 7,
     event: "COMMENT",

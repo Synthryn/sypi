@@ -9,8 +9,8 @@ export interface Destination {
 interface WriteDestination extends Destination {
   /** The exact URL the user's destination was provisioned for. */
   readonly url: string;
-  /** The one method the destination allows; PATCH only where the user created a PATCH destination. */
-  readonly method: "POST" | "PATCH";
+  /** The one method the destination allows; PATCH and PUT only where the user created such a destination. */
+  readonly method: "POST" | "PATCH" | "PUT";
 }
 export type Auth = "auto" | "gh" | "token";
 export interface Configuration {
@@ -162,12 +162,12 @@ export function configuration(value: unknown): Configuration {
       )
         bad("write destinations need baseUrl and a url under it");
       const method = target["method"] ?? "POST";
-      if (method !== "POST" && method !== "PATCH")
-        bad("a write destination's method is POST or PATCH");
+      if (method !== "POST" && method !== "PATCH" && method !== "PUT")
+        bad("a write destination's method is POST, PATCH or PUT");
       return {
         ...destination(target, "write destination"),
         url: String(written),
-        method: method as "POST" | "PATCH",
+        method: method as "POST" | "PATCH" | "PUT",
       };
     }),
   };

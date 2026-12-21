@@ -26,7 +26,7 @@ Tools that take a pull request `number` default to **the open pull request of th
 is on** (read from `.git`, no git process).
 
 Write tools (`github.issue.create`, `github.issue.comment`, `github.pr.comment`, `github.pr.create`,
-`github.pr.review`, `github.pr.update`, `github.pr.checkout`) never send anything by themselves. They stage the request and show an **Approve**
+`github.pr.review`, `github.pr.update`, `github.pr.merge`, `github.pr.checkout`) never send anything by themselves. They stage the request and show an **Approve**
 card in the session panel with the target and the exact text, then wait (up to the call's deadline)
 for the user. **Post** sends exactly that request and the tool result tells the model `posted` (with
 the HTTP status and the new object's URL); **Discard** and a timeout send nothing (`discarded`,
@@ -36,6 +36,8 @@ the HTTP status and the new object's URL); **Discard** and a timeout send nothin
 `github.pr.update` changes a pull request's `title`, `body`, `base` and `state` (`open` or `closed`) in one `PATCH`,
 and can add `reviewers` (review requests) and `labels`; the card lists every request and **Post** sends them in
 that order, stopping at the first failure and saying what already went through. Draft state is not offered: the REST API cannot change it.
+`github.pr.merge` merges a pull request (`method`: `merge`, `squash` or `rebase`, default `merge`; optional `commitTitle` and
+`commitMessage`) with one `PUT …/pulls/N/merge` after you press **Post**. Through destinations it needs a `PUT` destination for exactly that URL.
 `github.pr.checkout` runs `git fetch origin +refs/pull/N/head:refs/sypi/pr-N-fetched`, creates `pr-N` there or moves it
 only when no local commit or change is lost (it follows a force-pushed pull request), and runs `git checkout pr-N` in the
 workspace (argv only, no shell; the program is `gitCommand`) after the user presses **Run**. The checkout's `origin` must be the
