@@ -51,11 +51,11 @@ const streamFirstEventTimeoutSeconds = intSetting({
 });
 const streamIdleTimeoutSeconds = intSetting({
   id: "providers.streamIdleTimeoutSeconds",
-  default: 0,
+  default: 120,
   min: 0,
   max: 600,
   description:
-    "Seconds a model's reply may go silent once it has started before the request is cancelled with an error. It is not sent again, so no text or tool effect is replayed. 0 waits for ever.",
+    "Seconds a model's reply may go silent once it has started before the request is cancelled with an error. It is not sent again, so no text or tool effect is replayed. Keep-alive lines from the host count as sound. 0 waits for ever.",
   ui: { ...requests, label: "Longest silence mid-reply (seconds)" },
 });
 const maxInFlight = intSetting({

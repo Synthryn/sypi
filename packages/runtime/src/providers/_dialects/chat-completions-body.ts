@@ -8,6 +8,7 @@ import {
   type CapturedChatCompletionsOptions,
   MAX_TOOL_CALLS,
   OPENROUTER_MAX_OUTPUT_TOKENS,
+  DEEPSEEK_MAX_OUTPUT_TOKENS,
   reasoningFieldsFor,
 } from "./chat-completions-request.ts";
 import { boundedJson, isObject, object, text } from "./chat-completions-options.ts";
@@ -206,7 +207,9 @@ export function serializeChatCompletionsRequestBody(
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },
-          reasoning_effort: options.thinking.enabled ? options.thinking.effort : "none",
+          // Thinking off is the `thinking` field alone: the host documents no "none" effort.
+          ...(options.thinking.enabled ? { reasoning_effort: options.thinking.effort } : {}),
+          max_tokens: DEEPSEEK_MAX_OUTPUT_TOKENS,
         }
       : {}),
     ...(options.service === "novita" ? { max_tokens: options.novita.maxOutputTokens } : {}),

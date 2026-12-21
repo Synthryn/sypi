@@ -25,8 +25,12 @@ export interface ModelEntry {
   readonly thinking: readonly ("on" | "off")[];
   /** Token range of the thinking budget, for a model that takes one. */
   readonly budget?: { readonly min: number; readonly max: number };
-  /** USD per million tokens, when the provider publishes prices. */
-  readonly pricing: { readonly input: number; readonly output: number } | null;
+  /** USD per million tokens, when the provider publishes prices; `cacheRead` is the cached-input price where one is published. */
+  readonly pricing: {
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead?: number;
+  } | null;
   /** ISO date (`YYYY-MM-DD`) the model was released, when a source said. */
   readonly releaseDate?: string;
   readonly deprecated?: true;

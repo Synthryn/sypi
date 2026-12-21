@@ -18,7 +18,7 @@ export interface CatalogModel {
   reasoning?: CatalogReasoning | null;
   /** OpenRouter's `supported_parameters` named reasoning without a record; see `mergeFacts`. */
   reasoningParameter?: "levels" | "toggle";
-  pricing?: { input: number; output: number };
+  pricing?: { input: number; output: number; cacheRead?: number };
   releaseDate?: string;
   deprecated?: true;
 }
@@ -79,6 +79,7 @@ export function cleanModel(raw: Record<string, unknown>): CatalogModel {
   const pricing = record(raw["pricing"]);
   const input = price(pricing?.["input"]);
   const output = price(pricing?.["output"]);
+  const cacheRead = price(pricing?.["cacheRead"]);
   const date = typeof raw["releaseDate"] === "string" ? DATE.exec(raw["releaseDate"]) : null;
   const releaseDate = date === null ? undefined : `${date[1]}${date[2] ?? "-01"}`;
   const contextWindow = tokens(raw["contextWindow"]);
@@ -94,7 +95,9 @@ export function cleanModel(raw: Record<string, unknown>): CatalogModel {
     ...(raw["reasoningParameter"] === "levels" || raw["reasoningParameter"] === "toggle"
       ? { reasoningParameter: raw["reasoningParameter"] }
       : {}),
-    ...(input === undefined || output === undefined ? {} : { pricing: { input, output } }),
+    ...(input === undefined || output === undefined
+      ? {}
+      : { pricing: { input, output, ...(cacheRead === undefined ? {} : { cacheRead }) } }),
     ...(releaseDate === undefined || !Number.isFinite(Date.parse(releaseDate))
       ? {}
       : { releaseDate }),

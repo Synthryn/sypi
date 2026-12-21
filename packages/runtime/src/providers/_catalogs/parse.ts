@@ -42,7 +42,11 @@ export function parseModelsDev(json: unknown): CatalogData {
                   budgetMin: options.find((o) => o["type"] === "budget_tokens")?.["min"],
                 }
               : undefined,
-        pricing: { input: cost?.["input"], output: cost?.["output"] },
+        pricing: {
+          input: cost?.["input"],
+          output: cost?.["output"],
+          cacheRead: cost?.["cache_read"],
+        },
         releaseDate: m["release_date"],
         deprecated: m["status"] === "deprecated" ? true : undefined,
       };
@@ -82,7 +86,11 @@ export function parsePiDev(json: unknown): CatalogData {
                       : [],
                 }
               : undefined,
-        pricing: { input: cost?.["input"], output: cost?.["output"] },
+        pricing: {
+          input: cost?.["input"],
+          output: cost?.["output"],
+          cacheRead: cost?.["cache_read"],
+        },
       };
     });
     if (bucket !== undefined) data[key] = bucket;

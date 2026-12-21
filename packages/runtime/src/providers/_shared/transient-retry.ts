@@ -19,9 +19,10 @@ export interface StreamStallPolicy {
   readonly idleMs: number;
 }
 
+/** A silent reply is cancelled after two minutes; keep-alive comments from a busy host count as sound. */
 export const DEFAULT_STREAM_STALL: StreamStallPolicy = Object.freeze({
   firstEventMs: 0,
-  idleMs: 0,
+  idleMs: 120_000,
 });
 
 /** The provider a request goes to: its transport, and the names a stall error gives. */

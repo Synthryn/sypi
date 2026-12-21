@@ -92,6 +92,9 @@ export interface OpenRouterChatCompletionsSettings {
  */
 export const OPENROUTER_MAX_OUTPUT_TOKENS = 32_768;
 
+/** Reply cap sent to DeepSeek, which counts reasoning tokens in it; room enough for one agent turn. */
+export const DEEPSEEK_MAX_OUTPUT_TOKENS = 65_536;
+
 export interface CoreWeaveChatCompletionsSettings {
   readonly team: string;
   readonly project: string;

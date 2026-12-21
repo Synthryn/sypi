@@ -4,6 +4,12 @@ import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src
 import type { ModelListing } from "./models.ts";
 import { receiptOf, type Receipt, type SavedRequestPage } from "./saved-requests.ts";
 
+/** USD per million tokens of one model: input, and cached input where the catalogue publishes it. */
+export interface ModelPrice {
+  readonly input: number;
+  readonly cacheRead?: number;
+}
+
 /** One session of the catalogue, addressed so its saved requests can be read. */
 export interface StatsSession {
   readonly id: string;
@@ -28,8 +34,8 @@ export interface StatsSource {
   sessions(cursor?: string): Promise<StatsSessionPage>;
   requests(session: StatsSession, cursor?: string): Promise<SavedRequestPage>;
   receipt(session: StatsSession, submissionId: string): Promise<Receipt>;
-  /** USD per million input tokens by model id; empty where the runtime lists no prices. */
-  prices?(): Promise<ReadonlyMap<string, number>>;
+  /** USD per million input tokens (and cached input, where published) by model id; empty where the runtime lists no prices. */
+  prices?(): Promise<ReadonlyMap<string, ModelPrice>>;
 }
 
 type Peer = Pick<
@@ -59,10 +65,16 @@ export function statsSource(
       : {
           async prices() {
             const listing = await models();
-            const prices = new Map<string, number>();
+            const prices = new Map<string, ModelPrice>();
             if (listing.ok)
               for (const entry of listing.models)
-                if (entry.pricing !== null) prices.set(entry.model, entry.pricing.input);
+                if (entry.pricing !== null)
+                  prices.set(entry.model, {
+                    input: entry.pricing.input,
+                    ...(entry.pricing.cacheRead === undefined
+                      ? {}
+                      : { cacheRead: entry.pricing.cacheRead }),
+                  });
             return prices;
           },
         }),

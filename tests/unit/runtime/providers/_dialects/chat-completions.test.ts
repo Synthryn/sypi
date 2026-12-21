@@ -1038,6 +1038,48 @@ it("deepseek service preserves fragmented thinking and selected origin", async (
   expect(defaultRequests[0]?.body).toMatchObject({
     thinking: { type: "enabled" },
     reasoning_effort: "high",
+    max_tokens: 65_536,
+  });
+});
+
+it("deepseek with thinking off sends no reasoning effort", async () => {
+  const sent: ReturnType<typeof requestCapture>[] = [];
+  await requestChatCompletions(
+    { selection, body: requestBody, service: "deepseek", thinking: { enabled: false } },
+    async (input, init) => {
+      sent.push(requestCapture(input, init));
+      return streamResponse(
+        [
+          event(chunk({ index: 0, delta: { content: "ok" }, finish_reason: "stop" })),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+  expect(sent[0]?.body).toMatchObject({ thinking: { type: "disabled" } });
+  expect(sent[0]?.body).not.toHaveProperty("reasoning_effort");
+});
+
+it("deepseek running out of capacity mid-reply is reported as incomplete with its reason", async () => {
+  const response = await requestChatCompletions(
+    { selection, body: requestBody, service: "deepseek" },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: { content: "half" },
+              finish_reason: "insufficient_system_resource",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(response).toMatchObject({
+    status: "incomplete",
+    error: { kind: "provider-incomplete", reason: "insufficient_system_resource" },
   });
 });
 

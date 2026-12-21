@@ -131,7 +131,7 @@ export interface ProviderModelSummary {
     budget?: { min: number; max: number };
   } | null;
   /** USD per million tokens, when the provider publishes prices. */
-  pricing: { input: number; output: number } | null;
+  pricing: { input: number; output: number; cacheRead?: number } | null;
   /** ISO date (`YYYY-MM-DD`) the model was released, when a source said. */
   releaseDate?: string;
   /** Set when a source marks the model deprecated. */
@@ -196,7 +196,8 @@ function parseModels(models: unknown): void {
         (pricing !== null &&
           (!isRecord(pricing) ||
             typeof pricing["input"] !== "number" ||
-            typeof pricing["output"] !== "number"))
+            typeof pricing["output"] !== "number" ||
+            (pricing["cacheRead"] !== undefined && typeof pricing["cacheRead"] !== "number")))
       );
     })
   )

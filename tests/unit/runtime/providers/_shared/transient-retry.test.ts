@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { ProviderPermits } from "../../../../../packages/runtime/src/sessions/provider-permits.ts";
 import {
-  DEFAULT_STREAM_STALL,
   retryingFetch,
   type RetryTarget,
   StreamStallError,
@@ -11,7 +10,8 @@ import {
 } from "../../../../../packages/runtime/src/providers/_shared/transient-retry.ts";
 
 const label = { providerId: "openai", selection: { model: "gpt-5" } };
-const guards: RetryGuards = { stall: () => DEFAULT_STREAM_STALL, oversizeBytes: 0 };
+const NO_STALL = { firstEventMs: 0, idleMs: 0 };
+const guards: RetryGuards = { stall: () => NO_STALL, oversizeBytes: 0 };
 const on = (fetcher: typeof fetch): RetryTarget => ({ ...label, fetcher });
 const policy: TransientRetryPolicy = { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 };
 
@@ -419,7 +419,7 @@ it("a stall mid-reply ends the stream with an error and sends nothing again", as
 });
 
 it.each([
-  ["both stall limits are 0", DEFAULT_STREAM_STALL],
+  ["both stall limits are 0", NO_STALL],
   ["only the idle limit is 0", { firstEventMs: 1000, idleMs: 0 }],
 ])("waits for ever on a slow stream while %s", async (_name, stall) => {
   vi.useFakeTimers();

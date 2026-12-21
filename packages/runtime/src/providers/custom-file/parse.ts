@@ -100,14 +100,15 @@ function model(value: unknown, at: number): ProviderModelInfo {
   let price: ProviderModelInfo["pricing"] = null;
   if (pricing !== undefined) {
     if (!isRecord(pricing)) throw new Error(`model "${id}": "pricing" must be an object`);
-    only(pricing, ["input", "output"], `model "${id}": "pricing"`);
+    only(pricing, ["input", "output", "cacheRead"], `model "${id}": "pricing"`);
     const input = number(pricing["input"], `model "${id}": "pricing.input"`, false);
     const out = number(pricing["output"], `model "${id}": "pricing.output"`, false);
     if (input === undefined || out === undefined)
       throw new Error(
         `model "${id}": "pricing" needs "input" and "output" (USD per million tokens)`,
       );
-    price = { input, output: out };
+    const cacheRead = number(pricing["cacheRead"], `model "${id}": "pricing.cacheRead"`, false);
+    price = { input, output: out, ...(cacheRead === undefined ? {} : { cacheRead }) };
   }
   return {
     id,

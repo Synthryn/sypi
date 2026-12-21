@@ -77,11 +77,42 @@ describe("metric computation", () => {
       5,
     );
     // $3 per million input; reads cost 10%: 1M cached tokens save $2.70.
-    const priced = callRecord(usage, "big", "s", true, { price: () => 3, cacheReadShare: 0.1 });
+    const priced = callRecord(usage, "big", "s", true, {
+      price: () => ({ input: 3 }),
+      cacheReadShare: 0.1,
+    });
     expect(priced?.saved).toBeCloseTo(2.7, 10);
     // The same usage on a model with no price saves nothing it can state.
     expect(
       callRecord(usage, "big", "s", true, { price: () => null, cacheReadShare: 0.1 })?.saved,
+    ).toBeNull();
+  });
+
+  it("prices savings at the model's own cache-read price, the percent only as a fallback", () => {
+    const usage = callOf(
+      "responses",
+      { inputTokens: 2_000_000, cachedInputTokens: 1_000_000 },
+      null,
+      5,
+    );
+    // $1 input, $0.1 cached: 1M cached tokens save $0.90 whatever the percent says.
+    const own = callRecord(usage, "m", "s", true, {
+      price: () => ({ input: 1, cacheRead: 0.1 }),
+      cacheReadShare: 0.5,
+    });
+    expect(own?.saved).toBeCloseTo(0.9, 10);
+    const fallback = callRecord(usage, "m", "s", true, {
+      price: () => ({ input: 1 }),
+      cacheReadShare: 0.5,
+    });
+    expect(fallback?.saved).toBeCloseTo(0.5, 10);
+    // No cached count reported: no estimate, even with a price.
+    const unreported = callOf("responses", { inputTokens: 2_000_000 }, null, 5);
+    expect(
+      callRecord(unreported, "m", "s", true, {
+        price: () => ({ input: 1, cacheRead: 0.1 }),
+        cacheReadShare: 0.5,
+      })?.saved,
     ).toBeNull();
   });
 

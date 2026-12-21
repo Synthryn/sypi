@@ -245,6 +245,9 @@ function finalizedCalls(state: StreamState): readonly ChatCompletionsToolCall[] 
   );
 }
 
+/** DeepSeek ends a reply with this reason when its capacity ran out mid-stream; a new request may succeed. */
+export const INSUFFICIENT_RESOURCE_FINISH = "insufficient_system_resource";
+
 export function finish(state: StreamState): ChatCompletionsResult {
   const reason = state.finishReason;
   if (reason === undefined) protocolError("missing-finish-reason");
@@ -252,6 +255,12 @@ export function finish(state: StreamState): ChatCompletionsResult {
     return failure(state.selection, state, "incomplete", {
       kind: "provider-incomplete",
       reason,
+    });
+  }
+  if (reason === INSUFFICIENT_RESOURCE_FINISH) {
+    return failure(state.selection, state, "incomplete", {
+      kind: "provider-incomplete",
+      reason: INSUFFICIENT_RESOURCE_FINISH,
     });
   }
   if (reason !== "stop" && reason !== "tool_calls") {

@@ -1,5 +1,5 @@
 import type { SypiConfig } from "../../config/schema.ts";
-import type { StatsSource } from "../../runtime/stats-source.ts";
+import type { ModelPrice, StatsSource } from "../../runtime/stats-source.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { Store } from "../../state/create-store.ts";
 import { dayKey } from "../../features/ledger/ledger.ts";
@@ -23,14 +23,14 @@ export function createRollups(deps: {
 }): Rollups {
   const { store, app, config, revision, now } = deps;
   let priced:
-    | { readonly source: StatsSource; readonly prices: Promise<ReadonlyMap<string, number>> }
+    | { readonly source: StatsSource; readonly prices: Promise<ReadonlyMap<string, ModelPrice>> }
     | undefined;
-  const pricesOf = (source: StatsSource): Promise<ReadonlyMap<string, number>> => {
+  const pricesOf = (source: StatsSource): Promise<ReadonlyMap<string, ModelPrice>> => {
     if (priced?.source !== source) {
       priced = {
         source,
-        prices: (source.prices?.() ?? Promise.resolve(new Map<string, number>())).catch(
-          () => new Map<string, number>(),
+        prices: (source.prices?.() ?? Promise.resolve(new Map<string, ModelPrice>())).catch(
+          () => new Map<string, ModelPrice>(),
         ),
       };
     }

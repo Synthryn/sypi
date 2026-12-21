@@ -51,6 +51,8 @@ export async function nudgeStoppedTurn(input: {
   readonly roundNumber: number;
   /** A cut request is still open in the journal; this closes it as failed. */
   readonly cutRequestId?: string;
+  /** The host dropped the reply for lack of capacity; the closed request is asked again. */
+  readonly hostBusy?: boolean;
 }): Promise<"nudged" | "exhausted" | "off"> {
   const { admitted, journal } = input;
   if (!enabled) return "off";
@@ -63,9 +65,11 @@ export async function nudgeStoppedTurn(input: {
     journal,
     admitted,
     `${input.roundNumber}-stopped`,
-    input.cutRequestId === undefined
-      ? "[Your last reply was empty] Carry on with the task: call the next tool, or give your answer."
-      : "[Your last reply was cut off before it finished, and a tool call in it may have been lost] Carry on from where you were, and repeat the tool call if you still need it.",
+    input.hostBusy === true
+      ? "[Your last reply was cut off because the provider ran out of capacity, and a tool call in it may have been lost] Carry on from where you were, and repeat the tool call if you still need it."
+      : input.cutRequestId === undefined
+        ? "[Your last reply was empty] Carry on with the task: call the next tool, or give your answer."
+        : "[Your last reply was cut off before it finished, and a tool call in it may have been lost] Carry on from where you were, and repeat the tool call if you still need it.",
   );
   return "nudged";
 }

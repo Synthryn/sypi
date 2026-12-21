@@ -319,6 +319,14 @@ export async function executeTurn(
 
     const response = round.response;
     responses.push(response);
+    if (
+      response.status === "incomplete" &&
+      response.error.kind === "provider-incomplete" &&
+      response.error.reason === "insufficient_system_resource" &&
+      roundNumber < input.maxModelRequests &&
+      (await nudgeStoppedTurn({ admitted, journal, roundNumber, hostBusy: true })) === "nudged"
+    )
+      continue;
     if (response.status !== "completed") {
       await completeConversationSubmission(journal, admitted);
       return result("provider-failed", {

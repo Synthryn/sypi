@@ -272,7 +272,7 @@ const cacheReadPercent = intSetting({
   min: 0,
   max: 100,
   description:
-    "What a cache read costs as a share of the model's input price; the rest of the price is counted as saved.",
+    "What a cache read costs as a share of the model's input price, for models without a published cache-read price; the rest of the price is counted as saved. Models with a published cache-read price use it instead.",
   ui: { ...VIEW, label: "Cache read price (% of input)" },
 });
 const dayBoundary = choiceSetting({

@@ -1,5 +1,5 @@
 import type { ReceiptCall } from "../../runtime/saved-requests.ts";
-import type { StatsSession, StatsSource } from "../../runtime/stats-source.ts";
+import type { ModelPrice, StatsSession, StatsSource } from "../../runtime/stats-source.ts";
 import type { CallRecord, RollupStore } from "../../features/ledger/rollups.ts";
 import type { StatsBook } from "../../features/ledger/book.ts";
 import { addRequest, dayKey, UNDATED, type RequestRow } from "../../features/ledger/ledger.ts";
@@ -40,9 +40,9 @@ export interface RollupSink {
   readonly store: RollupStore;
   readonly profile: string;
   readonly traceLimit: number;
-  /** USD per million input tokens of `model`; `null` without a price. */
-  readonly price: (model: string | null) => number | null;
-  /** What a cache read costs as a share (0 to 1) of the input price. */
+  /** Prices of `model`; `null` without one. */
+  readonly price: (model: string | null) => ModelPrice | null;
+  /** What a cache read costs as a share (0 to 1) of the input price, for a model with no published cache-read price. */
   readonly cacheReadShare: number;
 }
 
@@ -76,7 +76,8 @@ export function callRecord(
     saved:
       price === null || row.cached === null
         ? null
-        : (row.cached * price * (1 - sink.cacheReadShare)) / 1_000_000,
+        : (row.cached * (price.input - (price.cacheRead ?? price.input * sink.cacheReadShare))) /
+          1_000_000,
   };
 }
 
