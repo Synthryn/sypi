@@ -14,6 +14,34 @@ export const SUBSCRIPTIONS: readonly { id: string; label: string }[] = [
   { id: "openai-codex", label: "OpenAI Codex subscription" },
 ];
 
+/**
+ * Second sign-ins of a plan: the browser sign-in needs a browser on this machine, the device code
+ * does not; the usual Claude sign-in refreshes every 30 days, the other asks for one year.
+ */
+export function alternateSignIns(): ProviderEntry[] {
+  const alternates = [
+    { id: "openai-codex", flow: "device-code", method: "device", name: "device code" },
+    { id: "anthropic", flow: "oauth", method: "long-lived", name: "1-year token" },
+  ] as const;
+  return alternates.flatMap((alternate) => {
+    const entry = SUBSCRIPTIONS.find((candidate) => candidate.id === alternate.id);
+    return entry === undefined
+      ? []
+      : [
+          {
+            id: entry.id,
+            flow: alternate.flow,
+            method: alternate.method,
+            label: `${entry.label} (${alternate.name})`,
+            requires: [],
+            secretOptional: false,
+            modelAfterSignIn: true as const,
+            accounts: [],
+          },
+        ];
+  });
+}
+
 export const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, SignInFlow> = {
   "api-key": "api-key",
   "optional-key": "api-key",

@@ -10,6 +10,15 @@ export const anthropicSubscription = {
     scopes: "org:create_api_key user:profile user:inference",
   },
   authorizeParams: { code: "true" },
+  /** The one-year grant: only this narrow scope set may ask for `expires_in`, and it returns no refresh token. */
+  longLived: {
+    authorize: "https://claude.ai/oauth/authorize",
+    token: "https://api.anthropic.com/v1/oauth/token",
+    clientId: "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+    redirect: "http://localhost:54545/callback",
+    scopes: "user:inference user:profile",
+    expiresInSeconds: 31_536_000,
+  },
   adapterEndpoint: "https://api.anthropic.com/v1/messages",
   inference: "https://api.anthropic.com/v1/messages",
   usageHeaders: [

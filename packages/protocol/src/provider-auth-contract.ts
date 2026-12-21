@@ -4,8 +4,11 @@ interface ProviderAccountInput {
   accountId: string;
   model: string;
   optionsJson: string;
-  /** `device`: sign in with a code typed on another device, for a provider that also has a browser sign-in. */
-  method?: "device";
+  /**
+   * `device`: sign in with a code typed on another device, for a provider that also has a browser sign-in.
+   * `long-lived`: a one-year token that is never refreshed, for a provider whose usual sign-in refreshes.
+   */
+  method?: "device" | "long-lived";
 }
 export type ProviderAuthRequest =
   | { action: "list" }
@@ -244,7 +247,9 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
       !["provider", "accountId", "model", "optionsJson"].every(
         (field) => typeof account[field] === "string" && account[field].length <= 16_384,
       ) ||
-      (Object.hasOwn(account, "method") && account["method"] !== "device")
+      (Object.hasOwn(account, "method") &&
+        account["method"] !== "device" &&
+        account["method"] !== "long-lived")
     )
       throw new Error("Invalid account metadata");
   }

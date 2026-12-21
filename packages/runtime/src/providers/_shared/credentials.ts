@@ -79,7 +79,7 @@ export function secretValues(secret: CredentialSecret): string[] {
     case "api-key":
       return [secret.apiKey];
     case "oauth":
-      return [secret.accessToken, secret.refreshToken];
+      return [secret.accessToken, ...(secret.refreshToken === "" ? [] : [secret.refreshToken])];
     case "aws":
       return [
         secret.secretAccessKey,
@@ -129,7 +129,8 @@ export function assertCredentialSecret(secret: unknown): asserts secret is Crede
       const expiresAt = secret["expiresAt"];
       if (
         !token(secret["accessToken"]) ||
-        !token(secret["refreshToken"]) ||
+        // A one-year token has no refresh token; the empty string records that.
+        (secret["refreshToken"] !== "" && !token(secret["refreshToken"])) ||
         typeof expiresAt !== "number" ||
         !Number.isSafeInteger(expiresAt) ||
         expiresAt <= 0

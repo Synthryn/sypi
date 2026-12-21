@@ -43,6 +43,15 @@ export const CUSTOM_PRESETS: Readonly<Record<string, CustomPreset>> = {
     env: "CHARM_HYPER_API_KEY",
     model: "glm-5.3",
   },
+  // Claude ids use a Messages route and the rest of the roster a chat route; the preset starts on
+  // the Responses route, and an entry can point `url` and `kind` elsewhere for other models.
+  commandcode: {
+    label: "Command Code",
+    kind: "responses-compatible",
+    url: "https://api.commandcode.ai/provider/v1/responses",
+    env: "COMMAND_CODE_API_KEY",
+    model: "gpt-5.5",
+  },
   coralbricks: {
     label: "CoralBricks",
     kind: "openai-compatible",

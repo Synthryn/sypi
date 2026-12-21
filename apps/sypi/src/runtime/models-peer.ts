@@ -14,6 +14,7 @@ import type {
 } from "./models.ts";
 import {
   SUBSCRIPTIONS,
+  alternateSignIns,
   boundModel,
   catalogueProviders,
   entryOf,
@@ -271,19 +272,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           modelAfterSignIn: true,
           accounts: accountsOf(entry.id, "subscription"),
         }));
-        // The browser sign-in needs a browser on this machine; the device code does not.
-        const codex = SUBSCRIPTIONS.find((entry) => entry.id === "openai-codex");
-        if (codex !== undefined)
-          providers.push({
-            id: codex.id,
-            flow: "device-code",
-            method: "device",
-            label: `${codex.label} (device code)`,
-            requires: [],
-            secretOptional: false,
-            modelAfterSignIn: true,
-            accounts: [],
-          });
+        providers.push(...alternateSignIns());
         providers.push(...catalogueProviders(catalogue, accountsOf));
         return {
           ok: true,

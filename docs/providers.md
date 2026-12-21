@@ -121,7 +121,7 @@ accounts and keeps the file.
 A small hosted gateway needs only `{ "preset": "helmcode" }`: the preset fills in the id, label,
 kind, address, key variable and a starting model, and any field you write beside it wins. Presets:
 `abliteration`, `arkanecloud`, `bifrost` (a local gateway on `127.0.0.1:8080`, no key),
-`charm-hyper`, `coralbricks`, `firepass`, `helmcode`, `otari`, `perplexity`, `refuseless`,
+`charm-hyper`, `commandcode`, `coralbricks`, `firepass`, `helmcode`, `otari`, `perplexity`, `refuseless`,
 `singularityapi-dev`, `singularityapi-tech` and `yolo-auto`. Anthropic through Azure Foundry or
 another gateway is an `anthropic-compatible` entry with your own `url` and
 `"key": { "env": "ANTHROPIC_FOUNDRY_API_KEY" }`.
@@ -172,6 +172,8 @@ the same rule as every other provider: `https`, or plain `http` only on loopback
 file is yours, so naming a host in it is the confirmation the sign-in sheet would otherwise ask for.
 Requests go only to that exact address, a redirect is an error, and the key goes nowhere else.
 `anthropic-compatible` and `responses-compatible` endpoints need a key reference.
+
+**Company certificates.** A host behind a company CA works when the process starts with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`; SyPi adds no certificate settings of its own and does not send client certificates (mutual TLS).
 
 **No inline secrets.** A `key` that is a string, a field such as `apiKey` or `token`, or an `env`
 that is not a variable name is refused with a message, and nothing from it is read. An `env` key

@@ -49,6 +49,8 @@ interface Login {
   completing?: boolean;
   code?: string;
   device?: DeviceChallenge;
+  /** A one-year token login: its own scopes, redirect and token request, and no refresh token. */
+  longLived?: boolean;
   server?: Server;
   timer: NodeJS.Timeout;
 }
@@ -111,6 +113,9 @@ export class ProviderAuth {
     if (!strategy) throw new Error("Unsupported subscription login");
     return strategy;
   }
+  private loginStrategy(login: Login): Strategy {
+    return login.longLived ? SUBSCRIPTIONS.anthropic.longLived : this.strategyOf(login.provider);
+  }
   accounts(): AuthAccount[] {
     return this.store.records().map(({ id, binding, secret }) => {
       const route = splitRouteOptions(binding.optionsJson).route;
@@ -130,7 +135,7 @@ export class ProviderAuth {
     owner: string,
     provider: string,
     binding: CredentialBinding,
-    method?: "device",
+    method?: "device" | "long-lived",
   ): Promise<LoginChallenge> {
     if (this.browser.handles(provider)) return this.browser.begin(owner, provider, binding);
     if (method === "device" && provider === "openai-codex")
@@ -138,8 +143,10 @@ export class ProviderAuth {
     if (isDeviceLogin(provider)) return this.beginDevice(owner, provider, binding);
     if (provider !== "anthropic" && provider !== "openai-codex")
       throw new Error("Unsupported subscription login");
+    const longLived = method === "long-lived";
+    if (longLived && provider !== "anthropic") throw new Error("Unsupported subscription login");
     this.cancelOwner(owner);
-    const strategy = this.strategyOf(provider);
+    const strategy = longLived ? SUBSCRIPTIONS.anthropic.longLived : this.strategyOf(provider);
     const loginId = randomUUID();
     const verifier = randomBytes(32).toString("base64url");
     const state = randomBytes(32).toString("base64url");
@@ -153,6 +160,7 @@ export class ProviderAuth {
       state,
       expiresAt: this.clock() + 5 * 60_000,
       abort: new AbortController(),
+      ...(longLived ? { longLived } : {}),
       timer,
     };
     this.logins.set(loginId, login);
@@ -227,7 +235,7 @@ export class ProviderAuth {
       if (pasted.length > 16_384) throw new LoginFailure("Invalid authorization response");
       if (pasted.includes("://")) {
         const callback = new URL(pasted);
-        const redirect = new URL(this.strategyOf(login.provider).redirect);
+        const redirect = new URL(this.loginStrategy(login).redirect);
         if (
           callback.origin !== redirect.origin ||
           callback.pathname !== redirect.pathname ||
@@ -248,7 +256,7 @@ export class ProviderAuth {
     login.completing = true;
     login.server?.close();
     try {
-      const strategy = this.strategyOf(login.provider);
+      const strategy = this.loginStrategy(login);
       const token = await this.token(
         login.provider,
         {
@@ -258,9 +266,13 @@ export class ProviderAuth {
           redirect_uri: strategy.redirect,
           code_verifier: login.verifier,
           ...(login.provider === "anthropic" ? { state: login.state } : {}),
+          ...(login.longLived
+            ? { expires_in: String(SUBSCRIPTIONS.anthropic.longLived.expiresInSeconds) }
+            : {}),
         },
         undefined,
         login.abort.signal,
+        strategy.token,
       );
       if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
       const binding =
@@ -557,6 +569,8 @@ export class ProviderAuth {
     if (isDeviceLogin(provider)) return this.refreshDevice(id, record, provider);
     if (provider !== "anthropic" && provider !== "openai-codex")
       throw new Error("Unsupported credential refresh");
+    if (record.secret.refreshToken === "")
+      throw new Error("This one-year sign-in cannot refresh; sign in again");
     const promise = this.token(
       provider,
       {
@@ -576,10 +590,11 @@ export class ProviderAuth {
     fields: Record<string, string>,
     previousRefresh?: string,
     signal?: AbortSignal,
+    endpoint?: string,
   ): Promise<{ secret: CredentialSecret; idToken?: string }> {
     try {
       const anthropic = provider === "anthropic";
-      const response = await this.fetcher(this.strategyOf(provider).token, {
+      const response = await this.fetcher(endpoint ?? this.strategyOf(provider).token, {
         method: "POST",
         redirect: "error",
         signal: signal
@@ -595,13 +610,14 @@ export class ProviderAuth {
       if (raw.length > 65_536) throw new Error("size");
       const token = parseJsonObject(raw, "token response");
       const accessToken = token["access_token"];
-      const refreshToken = token["refresh_token"] ?? previousRefresh;
+      // Only the one-year grant (it names `endpoint`) comes back without a refresh token.
+      const refreshToken = token["refresh_token"] ?? previousRefresh ?? (endpoint ? "" : undefined);
       const expiresIn = token["expires_in"];
       if (
         typeof accessToken !== "string" ||
         !accessToken ||
         typeof refreshToken !== "string" ||
-        !refreshToken ||
+        (!refreshToken && !endpoint) ||
         typeof expiresIn !== "number" ||
         !Number.isSafeInteger(expiresIn) ||
         expiresIn <= 0 ||
