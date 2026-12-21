@@ -130,9 +130,15 @@ const settingsUiDefaults = flag(
   "Show defaults",
   "Show each setting's built-in default.",
 );
+const settingsUiDetail = flag(
+  "detail",
+  false,
+  "Show detail line",
+  "Show the selected setting's id, where it is set and its default under the list.",
+);
 const settingsUiHints = label(
   "hints",
-  "Up/Down choose  PgUp/PgDn scroll  Tab next tab  Enter edit  Left/Right adjust",
+  "",
   "Hints",
   "Key hints under the list; empty hides them.",
   true,
@@ -178,6 +184,7 @@ export const SETTINGS_UI_SETTINGS = [
   settingsUiWidth,
   settingsUiDescriptions,
   settingsUiDefaults,
+  settingsUiDetail,
   settingsUiHints,
   settingsUiKeySave,
   settingsUiKeyReset,
@@ -207,6 +214,7 @@ export interface SettingsUiConfig {
   readonly contentColumns: number;
   readonly descriptions: boolean;
   readonly defaults: boolean;
+  readonly detail: boolean;
   readonly keySave: string;
   readonly keyReset: string;
   readonly keyRevert: string;
@@ -238,6 +246,7 @@ export function settingsUiConfig(
     contentColumns: get(settingsUiWidth),
     descriptions: get(settingsUiDescriptions),
     defaults: get(settingsUiDefaults),
+    detail: get(settingsUiDetail),
     keySave: get(settingsUiKeySave),
     keyReset: get(settingsUiKeyReset),
     keyRevert: get(settingsUiKeyRevert),

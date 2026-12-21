@@ -18,9 +18,9 @@ import { useCellCorners } from "../../ui/rounded.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
 import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
-import { HintLine } from "../hint-line.tsx";
 import { fill } from "../../text/template.ts";
-import { EditField, SettingCard, SettingDetail } from "./row.tsx";
+import { EditField, SettingCard } from "./row.tsx";
+import { KeySink, Mounted, PageFooter } from "./feed-parts.tsx";
 import { DiscardNotice, Sidebar, TabStepper, TopBar } from "./tabs.tsx";
 import type { Panels } from "./panels/index.tsx";
 import type { SettingsPage } from "./state.ts";
@@ -30,9 +30,11 @@ import type { SettingsPage } from "./state.ts";
  * one card. A group runs to ninety settings, and the list can only scroll and mount whole items.
  */
 type Item =
-  | { readonly section: true }
+  | { readonly kind: "search" }
+  | { readonly kind: "section" }
+  | { readonly kind: "empty" }
   | {
-      readonly section?: false;
+      readonly kind: "slice";
       readonly rows: readonly SettingDefinition[];
       /** The slice that opens its group's card with the group's name. */
       readonly first: boolean;
@@ -41,7 +43,6 @@ type Item =
 /** Rows per slice on cells; graphics cannot round a card split across slices, so it keeps a group whole up to this many. */
 const SLICE = 3;
 const SLICE_GRAPHICS = 12;
-/** A bordered one-line field: a border row, the line, a border row. */
 
 /** The full-screen Settings page: top toolbar, categorized sidebar, search, previews, explicit Save. */
 export function SettingsView({
@@ -66,11 +67,29 @@ export function SettingsView({
   // Editing moves the keys and the focus to the field the selected row opens in place.
   const search = useRef<DirectHandle>(null);
   // Stable: the rows read it from context and must not redraw on every keystroke.
-  const refocus = useCallback(() => (field.current ?? search.current)?.focus(), []);
+  // The search field sits in the list and leaves it when scrolled away: a hidden twin then keeps the keys.
+  const sink = useRef<DirectHandle>(null);
+  const [searchHere, setSearchHere] = useState(true);
+  const refocus = useCallback(() => (field.current ?? search.current ?? sink.current)?.focus(), []);
+  const searchMounted = useCallback(
+    (mounted: boolean) => {
+      setSearchHere(mounted);
+      if (mounted) refocus();
+    },
+    [refocus],
+  );
   // The field is rebuilt when boxes change how they draw (ASCII mode turns round caps square): focus follows it.
   const cells = useCellCorners();
   // The page took the composer's place: the field takes its focus, again after each mode switch.
-  useEffect(() => refocus(), [editing, refocus, cells]);
+  // A search that matches more than the last one rebuilds the list, so no window sized for a short list is stretched over a long one.
+  const widened = useRef({ query: state.query, count: 0, generation: 0 });
+  if (widened.current.query !== state.query) {
+    if (list.length > widened.current.count) widened.current.generation++;
+    widened.current.query = state.query;
+  }
+  widened.current.count = list.length;
+  const feedKey = `${state.tab}:${widened.current.generation}`;
+  useEffect(() => refocus(), [editing, refocus, cells, feedKey, searchHere]);
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);
   const sectionPress = useTextPress(refocus);
@@ -85,8 +104,13 @@ export function SettingsView({
     form: `${editing}:${error ?? ""}`,
     atTop: list[0]?.id === state.selected,
     indexOf: () =>
-      items.findIndex((item) => !item.section && item.rows.some((d) => d === selected)),
+      items.findIndex((item) => item.kind === "slice" && item.rows.some((d) => d === selected)),
   });
+
+  // The field is the first item of the list: a new query starts the list at its top, field in view (clearing it leaves the list to the selected row), and keeps the field mounted.
+  useEffect(() => {
+    if (state.query !== "") feed.current?.scrollToIndex(0, "start");
+  }, [state.query, feed]);
 
   const { columns, rows } = useRenderContext().viewport;
   const narrow = columns < Math.max(config.responsive.narrowColumns, 64);
@@ -135,12 +159,17 @@ export function SettingsView({
   // A page beside the section list starts two cells past its divider and three short of its right edge.
   const gutter = "pl-col-2 pr-col-3";
   const slice = cells ? SLICE : SLICE_GRAPHICS;
+  // On a wide section page the search field is the first thing in the list and scrolls away with it.
+  const searchInFeed = !narrow && Active === undefined;
   const items: Item[] = [
-    ...(state.query === "" ? [{ section: true } as const] : []),
+    ...(searchInFeed ? [{ kind: "search" } as const] : []),
+    ...(state.query === "" ? [{ kind: "section" } as const] : []),
+    ...(list.length === 0 && searchInFeed ? [{ kind: "empty" } as const] : []),
     ...groups.flatMap((group) =>
       Array.from(
         { length: Math.ceil(group.length / slice) },
         (_, at): Item => ({
+          kind: "slice",
           rows: group.slice(at * slice, (at + 1) * slice),
           first: at === 0,
           last: (at + 1) * slice >= group.length,
@@ -178,6 +207,24 @@ export function SettingsView({
     </div>
   );
 
+  const empty = (
+    <EmptyState
+      testId="settings-empty"
+      icon="search"
+      title={ui.noMatches}
+      {...(searching
+        ? {
+            hint: "Try a different keyword or clear the search filter.",
+            actionLabel: "Clear search",
+            onAction: () => {
+              page.setQuery("");
+              refocus();
+            },
+          }
+        : {})}
+    />
+  );
+
   const content =
     Active !== undefined ? (
       <Active />
@@ -185,38 +232,38 @@ export function SettingsView({
       <Sidebar page={page} fullWidth roomy={roomy} onPicked={() => setBrowsingSections(false)} />
     ) : (
       <div
-        key={state.tab}
+        key={feedKey}
         ref={body}
         className={`flex flex-col flex-1 min-w-0 min-h-0 ${narrow ? pad : gutter}`}
       >
-        {list.length === 0 ? (
-          <EmptyState
-            testId="settings-empty"
-            icon="search"
-            title={ui.noMatches}
-            {...(searching
-              ? {
-                  hint: "Try a different keyword or clear the search filter.",
-                  actionLabel: "Clear search",
-                  onAction: () => {
-                    page.setQuery("");
-                    refocus();
-                  },
-                }
-              : {})}
-          />
+        {list.length === 0 && !searchInFeed ? (
+          empty
         ) : (
           <VirtualFeed
-            key={`${state.tab}:${state.query}`}
+            key={feedKey}
             ref={feed}
             items={items}
-            getKey={(item) => (item.section ? "section" : (item.rows[0]?.id ?? ""))}
+            getKey={(item) => (item.kind === "slice" ? (item.rows[0]?.id ?? "") : item.kind)}
             initialPosition="head"
             followTail={false}
             overscan={4}
             className="flex flex-col flex-1 min-w-0 min-h-0"
             renderItem={(item) => {
-              if (item.section)
+              if (item.kind === "search")
+                return (
+                  <div className={`flex flex-col ${roomy ? "mb-row-1" : ""}`}>
+                    <div className="flex flex-row">
+                      <Mounted onChange={searchMounted}>{searchField}</Mounted>
+                    </div>
+                    {searching && (
+                      <span className={theme.typography.footnote}>
+                        {`${list.length} / ${page.definitions.length}`}
+                      </span>
+                    )}
+                  </div>
+                );
+              if (item.kind === "empty") return empty;
+              if (item.kind === "section")
                 return (
                   <div
                     ref={section}
@@ -292,10 +339,15 @@ export function SettingsView({
                     : undefined
                 }
               >
-                <div className={`flex flex-row ${narrow || Active !== undefined ? pad : gutter}`}>
-                  {searchField}
-                </div>
-                {searching && (
+                {searchInFeed && !searchHere && (
+                  <KeySink sinkRef={sink} query={state.query} page={page} onKeyDown={onKeyDown} />
+                )}
+                {!searchInFeed && (
+                  <div className={`flex flex-row ${narrow || Active !== undefined ? pad : gutter}`}>
+                    {searchField}
+                  </div>
+                )}
+                {!searchInFeed && searching && (
                   <span className={`${narrow ? pad : gutter} ${theme.typography.footnote}`}>
                     {`${list.length} / ${page.definitions.length}`}
                   </span>
@@ -305,24 +357,18 @@ export function SettingsView({
                 )}
                 {content}
               </div>
-              {!narrow &&
-                shownPanel === undefined &&
-                selected !== undefined &&
-                (state.touched || state.query !== "") && (
-                  <div
-                    className={`flex flex-row ${roomy ? "pt-row-1" : ""} ${Active === undefined ? gutter : pad}`}
-                  >
-                    <SettingDetail page={page} definition={selected} />
-                  </div>
-                )}
-              {!narrow && ui.hints !== "" && (
-                <div className={`flex flex-row ${Active === undefined ? gutter : pad}`}>
-                  <HintLine
-                    hints={ui.hints}
-                    align="text-left"
-                    {...(capped ? { width: hintColumns } : {})}
-                  />
-                </div>
+              {!narrow && (
+                <PageFooter
+                  page={page}
+                  selected={selected}
+                  showDetail={
+                    ui.detail && shownPanel === undefined && (state.touched || state.query !== "")
+                  }
+                  hints={ui.hints}
+                  pad={Active === undefined ? gutter : pad}
+                  roomy={roomy}
+                  hintWidth={capped ? hintColumns : undefined}
+                />
               )}
             </div>
           </div>

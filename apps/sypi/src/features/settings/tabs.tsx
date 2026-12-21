@@ -209,7 +209,7 @@ export function Sidebar({
       ref={list}
       data-testid="settings-sidebar"
       className={`flex flex-col min-h-0 overflow-y-auto ${
-        fullWidth ? "flex-1 min-w-0" : `shrink-0 pt-row-1 ${px(1)}`
+        fullWidth ? "flex-1 min-w-0" : `shrink-0 ${cells ? "" : "pt-row-1"} ${px(1)}`
       }`}
       {...(fullWidth
         ? {}
@@ -228,7 +228,7 @@ export function Sidebar({
             <ListHeading className={index === 0 ? "pt-0" : ""}>{group.category}</ListHeading>
           ) : (
             <div
-              className={`${fullWidth ? "" : px(1)} ${index === 0 ? "" : "pt-row-1"} pb-row-1 ${theme.typography.caption} font-medium text-subtle`}
+              className={`${minimal ? px(1) : px(2)} ${index === 0 ? "" : "pt-row-1"} ${cells ? "" : "pb-row-1"} ${theme.typography.caption} font-medium text-subtle`}
             >
               {group.category}
             </div>
@@ -248,7 +248,9 @@ export function Sidebar({
                     title={name}
                     selected={selected}
                     inset={!fullWidth}
-                    {...(padded ? { className: `min-h-[${NAV_ROW_ROWS}rem]` } : {})}
+                    {...(fullWidth
+                      ? {}
+                      : { className: `pl-col-1 ${padded ? `min-h-[${NAV_ROW_ROWS}rem]` : ""}` })}
                     end={
                       hits !== undefined && hits > 0 ? (
                         <Badge tone="muted" testId={`settings-tab-count-${slug(name)}`}>

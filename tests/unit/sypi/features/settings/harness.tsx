@@ -75,6 +75,16 @@ export async function mountSettings(
   const { still, ...viewport } = size;
   const motion = SETTINGS.get("progress.reduceMotion");
   if (still === true && motion !== undefined) settings.set(motion, true, "live");
+  // The detail line and key hints are off by default (the design shows neither); most tests read them.
+  const detail = SETTINGS.get("settingsUi.detail");
+  const hints = SETTINGS.get("settingsUi.hints");
+  if (detail !== undefined) settings.set(detail, true, "live");
+  if (hints !== undefined)
+    settings.set(
+      hints,
+      "Up/Down choose  PgUp/PgDn scroll  Tab next tab  Enter edit  Left/Right adjust",
+      "live",
+    );
   const config = createStore(configFrom(settings, home));
   const mounted = await mountFeature(
     together(settingsFeature({ settings, catalog: buildCatalog(builtinThemes()) }), also),
