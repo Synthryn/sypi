@@ -17,11 +17,30 @@ import {
   useMetrics,
   useShortcut,
 } from "../ui/index.ts";
+import { useGraphicsProven } from "./graphics.tsx";
 import { GemMark } from "./gem-mark.tsx";
 import { regionsFor } from "./regions.ts";
 import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
+
+/**
+ * The mockup's header is 2.44 rows around a line of text. Pixels keep the fraction with the text
+ * centred; cells cannot, and rounding the halves would spend three rows, so the text takes the
+ * second of two.
+ */
+const HEADER_ROWS = 2.44;
+
+function headerBox(
+  rows: number,
+  touch: boolean,
+  pixels: boolean,
+): { minHeight: string; paddingTop: string; paddingBottom: string } {
+  if (touch || rows !== 2) return barBox(rows, touch);
+  if (!pixels) return { minHeight: "1rem", paddingTop: "1rem", paddingBottom: "0rem" };
+  const pad = `${(HEADER_ROWS - 1) / 2}rem`;
+  return { minHeight: "1rem", paddingTop: pad, paddingBottom: pad };
+}
 
 // Indexed by the page padding; literals, because the build collects the stylesheet from them.
 const HEADER_PAD = ["pl-0 pr-0", "pl-2 pr-0", "pl-4 pr-2", "pl-6 pr-4", "pl-8 pr-6"] as const;
@@ -67,6 +86,7 @@ export function Header({
   const client = useShellClient(app, explicitClient);
   const { columns, rows } = useRenderContext().viewport;
   const metrics = useMetrics();
+  const pixels = useGraphicsProven();
   // A touch-width window spends no gap cells between the buttons, so Commands and its key keep the right edge (each button pads itself).
   const headGap = metrics.touch ? gap(0) : gap(1);
   const narrow = columns < config.responsive.narrowColumns;
@@ -126,7 +146,7 @@ export function Header({
     <div
       data-testid="app-header"
       className={`flex flex-row items-center shrink-0 ${headGap} ${gearAtEdge ? pad.replace(/pr-\d+/, "pr-0") : pad}`}
-      style={barBox(metrics.headerRows, metrics.touch)}
+      style={headerBox(metrics.headerRows, metrics.touch, pixels)}
     >
       {showSessionsButton && (
         <IconButton

@@ -7,7 +7,11 @@ import { useGraphics, useGraphicsProven } from "../shell/graphics.tsx";
  * spend a whole row on it, so they go without, like the status line: the bar's fill separates it. Until a probe reply proves pixels the engine
  * may still paint cells, where the overlay would be a whole row over the bar's text: keep the border. `frame` goes on the bar, `rule` is its last child.
  */
-export function useBarRule(edge: "top" | "bottom" | "right" = "bottom"): {
+export function useBarRule(
+  edge: "top" | "bottom" | "right" = "bottom",
+  /** False for a bar that never gives its rule a row of its own: until pixels are proven, the fill alone separates it. */
+  spendRow = true,
+): {
   readonly frame: string;
   readonly rule: ReactElement | null;
 } {
@@ -25,7 +29,8 @@ export function useBarRule(edge: "top" | "bottom" | "right" = "bottom"): {
     };
   }
   return {
-    frame: cells && edge === "bottom" ? "" : `${place.split(" ").at(-1)} border-hair`,
+    frame:
+      (cells || !spendRow) && edge === "bottom" ? "" : `${place.split(" ").at(-1)} border-hair`,
     rule: null,
   };
 }

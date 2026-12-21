@@ -39,13 +39,21 @@ function checkpointsOf(state: ClientState, sessionId: string): SidebarCheckpoint
   return found;
 }
 
+let heldCache: { readonly keys: readonly unknown[]; readonly value: string } | undefined;
+
 /** The checkpoints of the sessions the client holds (the active one first), and which sessions those are. */
 function heldCheckpoints(state: ClientState): string {
-  const ids = Object.keys(state.entities.sessions);
+  const { sessions, messages, toolCalls, blocks } = state.entities;
+  const keys = [sessions, messages, toolCalls, blocks, state.activeSessionId];
+  // Every store notification asks; the scan only reruns when something it reads changed identity.
+  if (heldCache?.keys.every((key, index) => key === keys[index]) === true) return heldCache.value;
+  const ids = Object.keys(sessions);
   const active = state.activeSessionId;
   const ordered = active === undefined ? ids : [active, ...ids.filter((id) => id !== active)];
-  const held = ids.filter((id) => (state.entities.sessions[id]?.messageIds.length ?? 0) > 0);
-  return JSON.stringify({ held, found: ordered.flatMap((id) => checkpointsOf(state, id)) });
+  const held = ids.filter((id) => (sessions[id]?.messageIds.length ?? 0) > 0);
+  const value = JSON.stringify({ held, found: ordered.flatMap((id) => checkpointsOf(state, id)) });
+  heldCache = { keys, value };
+  return value;
 }
 
 /**

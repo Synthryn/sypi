@@ -209,10 +209,7 @@ export function SessionSidebar({
 
       <ListHeading>Sessions</ListHeading>
 
-      <div
-        {...more.track}
-        className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1 pt-row-1"
-      >
+      <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
         {/* The mockup centres a label in a highlight two rows tall. */}
         {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
@@ -221,7 +218,7 @@ export function SessionSidebar({
             <div key={entry.id} className="flex flex-col">
               <ListItem
                 inset
-                className="pl-col-1 min-h-[2rem]"
+                className="px-col-1 min-h-[2rem]"
                 selected={isSelected}
                 title={entry.title}
                 testId={`sidebar-session-${entry.id}`}
