@@ -1,3 +1,4 @@
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { configurePromptAdditions } from "../../../../packages/runtime/src/context/prompt-additions.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,9 +36,9 @@ import { ORIGINAL_DAY_MS } from "../../../../packages/runtime/src/artifacts/rete
 
 // Numbered so the reply is long without repeating itself, which the loop guard would stop.
 const older = Array.from({ length: 500 }, (_, i) => `Older factual conversation ${i}. `).join("");
-// The tool definitions alone are about 2700 tokens and every request carries them, so a window
-// that models "the first request fits, the one after `older` does not" must sit between the two.
-const SMALL_WINDOW = 5000;
+// The system prompt, tool definitions and per-request context make the first request about 4100
+// tokens, so a window that models "the first request fits, the one after `older` does not" must sit between the two.
+const SMALL_WINDOW = 5500;
 const NATIVE_SUMMARY = "Native summary written by the provider.";
 const customPrompt = "Preserve the unique acceptance task and decisions.";
 type Family =
@@ -360,7 +361,8 @@ it("Once uses only the selected binding and custom prompt, installs a durable ch
     expect(f.requests).toHaveLength(3);
     expect(f.requests[1]).toMatchObject({ model: "selected-model" });
     expect(JSON.stringify(f.requests[1])).toContain(customPrompt);
-    expect(f.requests[1]?.["tools"]).toBeUndefined();
+    // The summary request keeps the session's tool list so the provider's cached prefix serves it too.
+    expect(f.requests[1]?.["tools"]).toEqual(f.requests[0]?.["tools"]);
     expect(JSON.stringify(f.requests[2])).toContain("A concise task handoff.");
     expect(JSON.stringify(f.requests[2])).toContain(
       "Continue with this exact newest user message.",
@@ -544,7 +546,7 @@ for (const mode of ["ask", "auto"] as const) {
       );
       expect((await terminal).params).toMatchObject({ status: "completed" });
       expect(f.requests).toHaveLength(3);
-      const messages = f.requests[2]?.["messages"] as ControlObject[];
+      const messages = withoutRequestContext(f.requests[2]?.["messages"]) as ControlObject[];
       expect(messages.slice(-3)).toMatchObject([
         { role: "user", content: "Read note.txt and continue." },
         { role: "assistant", tool_calls: [{ id: "read-note" }] },

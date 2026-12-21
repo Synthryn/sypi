@@ -1,4 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -2259,9 +2260,15 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     expect(requests).toHaveLength(2);
     const firstSystem = requests[0]?.body["system"];
     const secondSystem = requests[1]?.body["system"];
-    expect(firstSystem).toContain(originalInstructions);
-    expect(firstSystem).not.toContain(changedInstructions);
-    expect(firstSystem).not.toContain("metadata stays out of the prompt");
+    // Selected Skill guidance rides in the per-request context at the end of the history, so the system prompt stays byte-stable.
+    const firstContext = JSON.stringify(requests[0]?.body["messages"]);
+    const secondContext = JSON.stringify(requests[1]?.body["messages"]);
+    expect(firstSystem).not.toContain(originalInstructions);
+    expect(firstContext).toContain(originalInstructions);
+    expect(firstContext).not.toContain(changedInstructions);
+    expect(firstContext).not.toContain("metadata stays out of the prompt");
+    expect(secondContext).toContain(originalInstructions);
+    expect(secondContext).not.toContain(changedInstructions);
     expect(secondSystem).toBe(firstSystem);
     const readMessages = requests[1]?.body["messages"];
     expect(Array.isArray(readMessages)).toBe(true);
@@ -2306,7 +2313,7 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     if ("error" in admittedRevocation) throw admittedRevocation.error;
     expect(result(admittedRevocation.frame)).toMatchObject({ status: "admitted" });
     expect(requests).toHaveLength(3);
-    expect(requests[2]?.body["system"]).toContain(changedInstructions);
+    expect(JSON.stringify(requests[2]?.body["messages"])).toContain(changedInstructions);
     expect(
       result(
         await rpc(revocationClient, "client.file.grant.revoke", { grantId: "workspace-read" }),
@@ -7041,7 +7048,7 @@ it("private profile binding selection preserves admitted requests and saved choi
     expect(alternateRequests[0]?.url).toBe("https://api.anthropic.com/v1/messages");
     expect(alternateRequests[0]?.headers.get("x-api-key")).toBe("synthetic-key-messages");
     expect(alternateRequests[0]?.body["model"]).toBe("model-messages");
-    expect(alternateRequests[0]?.body["messages"]).toEqual([
+    expect(withoutRequestContext(alternateRequests[0]?.body["messages"])).toEqual([
       { role: "user", content: "Use the saved provider binding." },
       { role: "assistant", content: [{ type: "text", text: finalText }] },
       { role: "user", content: "Question under alternate binding." },
@@ -7141,7 +7148,7 @@ it("private profile binding selection preserves admitted requests and saved choi
     expect(alternateRequests[1]?.url).toBe("https://api.anthropic.com/v1/messages");
     expect(alternateRequests[1]?.headers.get("x-api-key")).toBe("synthetic-key-messages");
     expect(alternateRequests[1]?.body["model"]).toBe("model-messages");
-    expect(alternateRequests[1]?.body["messages"]).toEqual([
+    expect(withoutRequestContext(alternateRequests[1]?.body["messages"])).toEqual([
       { role: "user", content: "Use the saved provider binding." },
       { role: "assistant", content: [{ type: "text", text: finalText }] },
       { role: "user", content: "Question under alternate binding." },
@@ -7295,13 +7302,13 @@ it("private Google and Chat bindings continue plaintext history without replay o
     expect(googleRequests[0]?.url).toBe(
       "https://generativelanguage.googleapis.com/v1beta/models/model-google:streamGenerateContent?alt=sse",
     );
-    expect(googleRequests[0]?.body["contents"]).toEqual([
+    expect(withoutRequestContext(googleRequests[0]?.body["contents"])).toEqual([
       { role: "user", parts: [{ text: firstQuestion }] },
     ]);
     expect(chatRequests[0]?.url).toBe("https://api.mistral.ai/v1/chat/completions");
     expect(chatRequests[0]?.headers.get("authorization")).toBe("Bearer synthetic-key-mistral");
     expect(chatRequests[0]?.body["model"]).toBe("model-mistral");
-    expect(chatRequests[0]?.body["messages"]).toEqual([
+    expect(withoutRequestContext(chatRequests[0]?.body["messages"])).toEqual([
       {
         role: "system",
         content: expect.stringContaining("Meta addresses name things SyPi keeps."),
@@ -7310,7 +7317,7 @@ it("private Google and Chat bindings continue plaintext history without replay o
       { role: "assistant", content: googleAnswer },
       { role: "user", content: chatQuestion },
     ]);
-    expect(googleRequests[1]?.body["contents"]).toEqual([
+    expect(withoutRequestContext(googleRequests[1]?.body["contents"])).toEqual([
       { role: "user", parts: [{ text: firstQuestion }] },
       { role: "model", parts: [{ text: googleAnswer }] },
       { role: "user", parts: [{ text: chatQuestion }] },
