@@ -69,7 +69,7 @@ describe("the skills list follows its folders", () => {
         },
       } as never,
       () => ({}) as never,
-      { auto: () => auto, roots: () => [root] },
+      { follow: { auto: () => auto, roots: () => [root] } },
     );
     cleanups.push(() => skills.dispose());
     await skills.refresh();
