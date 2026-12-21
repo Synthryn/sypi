@@ -218,3 +218,32 @@ it("attach by pid uses the adapter's pid request, and is refused where unsupport
   await runTool("debug.launch", { adapter: "fake", mode: "attach", pid: 4242 }, w.call);
   expect(w.sent("attach")[0]?.arguments).toMatchObject({ pid: 4242 });
 });
+
+it("debug.attach joins a running process without launching and rejects launch-only input", async () => {
+  const w = workspaceWith({});
+  await expect(
+    runTool("debug.attach", { adapter: "fake", pid: 4242, program: "app.c" }, w.call),
+  ).rejects.toThrow("Invalid input");
+  expect(w.call.session.live).toBe(false);
+  const out = await runTool("debug.attach", { adapter: "fake", pid: 4242 }, w.call);
+  expect(out.ok).toBe(true);
+  expect(w.sent("attach")[0]?.arguments).toMatchObject({ pid: 4242 });
+  expect(w.sent("launch")).toEqual([]);
+});
+
+it("debug.stop detaches from an attached process but debug.terminate takes it down", async () => {
+  const detached = workspaceWith({});
+  await runTool("debug.attach", { adapter: "fake", pid: 4242 }, detached.call);
+  await runTool("debug.stop", {}, detached.call);
+  expect(detached.sent("disconnect")[0]?.arguments).toMatchObject({ terminateDebuggee: false });
+
+  const killed = workspaceWith({});
+  await runTool("debug.attach", { adapter: "fake", pid: 4242 }, killed.call);
+  const out = await runTool("debug.terminate", {}, killed.call);
+  expect(killed.sent("disconnect")[0]?.arguments).toMatchObject({ terminateDebuggee: true });
+  expect(out.summary).toContain("Terminated");
+  expect(out.state).toBe("terminated");
+  expect((await runTool("debug.terminate", {}, killed.call)).summary).toBe(
+    "Nothing was being debugged.",
+  );
+});

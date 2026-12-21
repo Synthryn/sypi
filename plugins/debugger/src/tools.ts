@@ -60,6 +60,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "debug.threads": [],
   "debug.output": ["maxChars"],
   "debug.stop": [],
+  "debug.attach": ["adapter", "host", "port", "pid", "timeoutSeconds"],
+  "debug.terminate": [],
 };
 
 function integer(args: Args, key: string, min: number, max: number): number | undefined {
@@ -486,6 +488,19 @@ export async function runTool(tool: string, input: PluginHostJson, call: Call): 
   switch (tool) {
     case "debug.launch":
       return launch(args, call);
+    case "debug.attach":
+      return launch({ ...args, mode: "attach" }, call);
+    case "debug.terminate": {
+      const was = await session.end(true);
+      return result(
+        session,
+        true,
+        was
+          ? "Terminated the program and ended the debugging session."
+          : "Nothing was being debugged.",
+        { text: outputText(session, call.config) },
+      );
+    }
     case "debug.breakpoints":
       return breakpoints(args, call);
     case "debug.continue":

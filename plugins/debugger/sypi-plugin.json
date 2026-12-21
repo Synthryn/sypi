@@ -3,6 +3,8 @@
   "displayName": "Debugger",
   "toolTitles": {
     "debug.launch": "Launch under debugger",
+    "debug.attach": "Attach debugger",
+    "debug.terminate": "Terminate program",
     "debug.breakpoints": "Breakpoints",
     "debug.continue": "Continue",
     "debug.step": "Step",
@@ -1048,6 +1050,137 @@
       "consent": {
         "family": "plugin",
         "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.attach",
+      "description": "Attach the debugger to a program that already runs, by inspector or debugpy port, or by process id (lldb-dap, gdb, dlv), and return where it first stops. Attaching gives the debugger control of a process the user started, so every attach needs the user's approval, which shows the call. One program per session: stop the current one first.",
+      "handler": {
+        "id": "debug.attach",
+        "inputContract": "json-v2",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v2",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adapter": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "node, python, lldb-dap, gdb, dlv, rdbg or a .sypi/dap.json name; node for a port and lldb-dap for a pid when omitted"
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Host to attach to; 127.0.0.1 by default"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Inspector or debugpy port to attach to"
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Process id to attach to (lldb-dap, gdb, dlv)"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How long to wait for the program to stop or end before reporting that it still runs; capped by the package settings"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "maxLength": 16 },
+          "ok": { "type": "boolean" },
+          "state": { "type": "string", "maxLength": 16 },
+          "summary": { "type": "string", "maxLength": 600 },
+          "text": { "type": "string", "maxLength": 12000 },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": { "type": "string", "maxLength": 64 }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": { "type": "string", "maxLength": 140 }
+            }
+          },
+          "truncated": { "type": "boolean" }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.terminate",
+      "description": "End the debugging session and kill the program, even one that was only attached to (debug.stop detaches from those and leaves them running). Every call needs the user's approval.",
+      "handler": {
+        "id": "debug.terminate",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "maxLength": 16 },
+          "ok": { "type": "boolean" },
+          "state": { "type": "string", "maxLength": 16 },
+          "summary": { "type": "string", "maxLength": 600 },
+          "text": { "type": "string", "maxLength": 12000 },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": { "type": "string", "maxLength": 64 }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": { "type": "string", "maxLength": 140 }
+            }
+          },
+          "truncated": { "type": "boolean" }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     }
   ],

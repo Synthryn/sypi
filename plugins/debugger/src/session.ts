@@ -536,14 +536,12 @@ export class DebugSession {
     };
   }
 
-  /** Ends the run: the adapter detaches or stops the program, then goes away. Returns whether a run was live. */
-  async end(): Promise<boolean> {
+  /** Ends the run: the adapter detaches or stops the program, then goes away. Returns whether a run was live. `terminate` also takes down a program that was attached to. */
+  async end(terminate = this.mode === "launch"): Promise<boolean> {
     const client = this.client;
     const was = this.live;
     if (client && was)
-      await client
-        .request("disconnect", { terminateDebuggee: this.mode === "launch" }, 4000)
-        .catch(() => {});
+      await client.request("disconnect", { terminateDebuggee: terminate }, 4000).catch(() => {});
     this.kill();
     if (was) {
       this.endNote = "Stopped by request.";

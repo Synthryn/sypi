@@ -2,7 +2,7 @@
 
 Debug a program from SyPi through the Debug Adapter Protocol: set breakpoints, run to a stop, step, read the stack and variables, evaluate expressions.
 
-- **Tools**: `debug.launch`, `debug.breakpoints`, `debug.continue`, `debug.step`, `debug.pause`, `debug.stack`, `debug.variables`, `debug.threads`, `debug.output`, `debug.evaluate`, `debug.stop`.
+- **Tools**: `debug.launch`, `debug.attach`, `debug.breakpoints`, `debug.continue`, `debug.step`, `debug.pause`, `debug.stack`, `debug.variables`, `debug.threads`, `debug.output`, `debug.evaluate`, `debug.stop`, `debug.terminate`.
 - **`/debug` panel**: session state, the call stack when stopped, the breakpoints (with a Clear button each), the program's recent output and Continue / Step / Pause / Stop buttons. The panel follows the tool calls while it is open.
 
 Nothing is downloaded. These adapters are known; the native ones must already be installed and are found on `PATH`:
@@ -37,16 +37,16 @@ A missing adapter is named in the call's result and in the panel, with how to in
 
 ## Consent
 
-A launched program runs with your full OS access, and `debug.evaluate` runs code inside it, so `debug.launch` and `debug.evaluate` ask on every call and the approval shows the program, arguments or expression. `debug.stack` and `debug.variables` only read. Sessions end with the runtime: the adapter and the program are stopped when the plugin exits or the runtime closes.
+A launched program runs with your full OS access, and `debug.evaluate` runs code inside it, so `debug.launch`, `debug.attach`, `debug.evaluate` and `debug.terminate` ask on every call and the approval shows the program, process, expression or the kill. `debug.stack` and `debug.variables` only read. Sessions end with the runtime: the adapter and the program are stopped when the plugin exits or the runtime closes.
 
 ## Flow
 
 1. `debug.breakpoints` `{action: "set", file, line, condition?, hitCondition?, logMessage?}`, or `{action: "set", function, condition?, hitCondition?}` for a function breakpoint (kept until the program starts; reported as `waiting for launch`). An adapter that lacks hit conditions or function breakpoints says so in the status column. While a program is stopped, `{action: "watchInfo" | "watch" | "unwatch", name, variablesReference? | frameId?, access?}` inspects, sets and removes data breakpoints (watchpoints); adapters that do not advertise them refuse with a clear message. Watchpoints end with the run.
-2. `debug.launch` `{program, args?, cwd?, env?, stopOnEntry?}` or `{mode: "attach", port}`; `lldb-dap`, `gdb`, `dlv` and custom adapters also attach to a running process with `{mode: "attach", pid}`. The call waits up to `timeoutSeconds` for the first stop or the end and returns the stack, the source around the stop and the program's output.
+2. `debug.launch` `{program, args?, cwd?, env?, stopOnEntry?}` starts a program. `debug.attach` `{port, host?}` joins a process that already runs with an inspector or debugpy listening; `lldb-dap`, `gdb`, `dlv` and custom adapters attach to a running process with `{pid}` (`debug.launch {mode: "attach", …}` still works). The call waits up to `timeoutSeconds` for the first stop or the end and returns the stack, the source around the stop and the program's output.
 3. `debug.continue`, `debug.step {kind}`, `debug.pause` do the same wait after the move.
 4. `debug.stack`, `debug.variables {frameId?, scope?, variablesReference?, depth?}`, `debug.evaluate {expression}`. Ids (`frameId`, `variablesReference`) are valid until the program resumes.
 5. `debug.threads` lists the program's threads; `debug.output {maxChars?}` returns buffered program output (the rest stays for the next call).
-6. `debug.stop` ends the session.
+6. `debug.stop` ends the session: it stops a launched program and detaches from an attached one, leaving it running. `debug.terminate` ends the session and kills the program even when it was only attached to.
 
 Results are tables (`columns`, `rows`) with `summary`, `text` (source excerpt and program output), `state` (`idle`, `running`, `stopped`, `terminated`) and `truncated`.
 
