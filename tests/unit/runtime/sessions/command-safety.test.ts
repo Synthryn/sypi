@@ -199,7 +199,7 @@ it("an always-ask prefix asks even in Approve all, also inside a script, and a d
   const h = await harness({ mode: "approve-all", consent: false, configured: [node, shell] });
   try {
     setCommandSafety({ ask: [`${basename(node)} -e`] });
-    expect((await h.run({ executable: node, argv: ["-e", "1"] })).status).toBe("completed");
+    expect((await h.run({ executable: node, argv: ["-e", "1"] })).status).toBe("denied");
     expect(h.prompts).toHaveLength(1);
     expect(h.prompts[0]?.rationale).toContain(`always-ask pattern "${basename(node)} -e"`);
     expect((await h.run({ executable: node, argv: ["-p", "1"] })).status).toBe("completed");
