@@ -28,8 +28,21 @@ export function packageRequest(text: string): PackageRequest | undefined {
  */
 export function isPackageReply(state: ClientState, messageId: string): boolean {
   const message = selectMessage(state, messageId);
-  const ids = state.entities.sessions[message?.sessionId ?? ""]?.messageIds;
-  return repliesToPackage(state, messageId, ids?.[(ids?.indexOf(messageId) ?? 0) - 1]);
+  if (message?.role !== "assistant") return false;
+  const ids = state.entities.sessions[message.sessionId]?.messageIds;
+  return repliesToPackage(state, messageId, ids?.[(positionIn(ids).get(messageId) ?? 0) - 1]);
+}
+
+const positions = new WeakMap<readonly string[], Map<string, number>>();
+/** Message id -> index, built once per list: a 10,000-message list is not scanned per message per store change. */
+function positionIn(ids: readonly string[] | undefined): Map<string, number> {
+  if (ids === undefined) return new Map();
+  let found = positions.get(ids);
+  if (found === undefined) {
+    found = new Map(ids.map((id, at) => [id, at] as const));
+    positions.set(ids, found);
+  }
+  return found;
 }
 
 /** `isPackageReply` for a caller that already knows the message just before `messageId`. */

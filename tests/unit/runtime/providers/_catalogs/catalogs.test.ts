@@ -261,6 +261,24 @@ describe("cache", () => {
     expect(await offlineIds(dir)).toContain("claude-opus-4-6");
   });
 
+  it("does not hold a listing for a catalog download that has not answered, and the next listing finds it cached", async () => {
+    const answer = Promise.withResolvers<void>();
+    const rec = recorder(async (url) => {
+      await answer.promise;
+      return new Response(FIXTURES[url]);
+    });
+    const c = createModelCatalogs({ stateDirectory: stateDirectory(), fetcher: rec.fetcher });
+    const started = Date.now();
+    const first = await c.resolve(input({ sources: ["models.dev"], listed: undefined }));
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(first.map((m) => m.id)).toEqual(["fallback-model"]);
+    answer.resolve();
+    await vi.waitFor(async () => {
+      const again = await c.resolve(input({ sources: ["models.dev"], listed: undefined }));
+      expect(again.map((m) => m.id)).toContain("claude-opus-4-6");
+    });
+  });
+
   it("returns a stale cache at once, fetches once in the background, then announces the refresh", async () => {
     const dir = stateDirectory();
     const clock = { t: 0 };

@@ -283,15 +283,25 @@ export function createTurnMeta(deps: {
     });
   };
 
+  // Per message list: a store change that touched neither the messages nor the meta need not rescan 10,000 ids.
+  const stamped = new WeakMap<
+    readonly string[],
+    { messages: unknown; model: string; meta: unknown }
+  >();
   /** A saved reply keeps its header (the model) while its time is unknown; the model may arrive after the messages. */
   const stampBare = (state: ClientState, ids: readonly string[]): void => {
     const model = app.get().runtime?.model;
     if (model === undefined) return;
+    const meta = store.get();
+    const seen = stamped.get(ids);
+    if (seen?.messages === state.entities.messages && seen.model === model && seen.meta === meta)
+      return;
     const bare = ids.filter(
       (id) => state.entities.messages[id]?.role === "assistant" && store.get()[id] === undefined,
     );
     if (bare.length > 0)
       store.set((all) => ({ ...all, ...Object.fromEntries(bare.map((id) => [id, { model }])) }));
+    stamped.set(ids, { messages: state.entities.messages, model, meta: store.get() });
   };
 
   const sync = (): void => {
