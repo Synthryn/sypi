@@ -279,7 +279,7 @@ While the setting is on, the hook before calls makes reads run one at a time and
 
 With `diagnosticsFixAll` on (off by default) the `/diagnostics` panel shows a **Fix all** button; nothing runs until it
 is pressed. A press collects the workspace's errors and warnings, groups them by file (weighted by severity, worst
-first), and starts one read-only `fixer` helper per file, at most `diagnosticsFixMaxFiles` (5) files and
+first), asks you to confirm (the file and finding counts; Cancel starts nothing), and starts one read-only `fixer` helper per file, at most `diagnosticsFixMaxFiles` (5) files and
 two at once, also bounded by the host's helper limits (more files than those allow is
 refused before any helper starts). Helpers are children of the pressing run, so they stay bound to its profile and
 session, one fleet per session at a time. A helper only proposes edits; the package writes each file through the

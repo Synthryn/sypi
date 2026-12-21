@@ -88,6 +88,7 @@ it("checks the named files and publishes the result as a panel", async () => {
 
 it("routes the Fix all press to the fleet only when the setting is on", async () => {
   const kinds: string[] = [];
+  let confirmed = true;
   const request = ((method: string, params: { instanceId?: string; effect?: { kind: string } }) => {
     if (method === "host.configuration.read")
       return Promise.resolve({ configuration: { diagnosticsFixAll: params.instanceId === "on" } });
@@ -95,6 +96,11 @@ it("routes the Fix all press to the fleet only when the setting is on", async ()
       if (params.effect) kinds.push(params.effect.kind);
       return Promise.resolve({ actionId: "a", actionRevision: "1", remainingMs: 100 });
     }
+    if (kinds[kinds.length - 1] === "dialog.ask")
+      return Promise.resolve({
+        status: "completed",
+        value: { outcome: "answered", selected: [], text: null, confirmed },
+      });
     return Promise.resolve({
       status: "completed",
       value: {
@@ -140,6 +146,11 @@ it("routes the Fix all press to the fleet only when the setting is on", async ()
   };
   expect(JSON.stringify(await press("off"))).toContain("off");
   expect(kinds).not.toContain("child.roles");
+  confirmed = false;
+  expect(JSON.stringify(await press("on"))).toContain("cancelled");
+  expect(kinds).toContain("dialog.ask");
+  expect(kinds).not.toContain("child.roles");
+  confirmed = true;
   await press("on");
   expect(kinds).toContain("child.roles");
 });

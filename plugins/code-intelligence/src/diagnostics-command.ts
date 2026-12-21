@@ -1,13 +1,16 @@
 import { join } from "node:path";
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  confirmDialog,
+  expectDialogValue,
+  plural,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
 } from "sypi/sdk/host";
 import type { Backend } from "./backend.ts";
 import type { EditedFiles } from "./check.ts";
-import { fixFleet, type Row } from "./fleet.ts";
+import { fixFleet, groupByFile, type Row } from "./fleet.ts";
 import { hostEffect, hostWriter } from "./host-effect.ts";
 import { limitsOf, type Limits } from "./limits.ts";
 import { publishPanel, type Request } from "./panel.ts";
@@ -241,6 +244,21 @@ export class DiagnosticsCommand {
           throw new Error(`${spec.kind}: ${done.status}${done.reason ? ` (${done.reason})` : ""}`);
         return done.value;
       };
+      const { groups } = groupByFile(items, limits.diagnosticsFixMaxFiles);
+      if (groups.length === 0) return say("No diagnostics to fix.");
+      // Helpers are model calls; nothing starts until the person agrees to this exact count.
+      const asked = await effect(
+        confirmDialog(`Fix ${plural(groups.length, "file")} with helper agents?`, {
+          message: `Starts one read-only helper per file (${plural(
+            groups.reduce((n, g) => n + g.findings.length, 0),
+            "finding",
+          )}), each a model call. Every change is still shown as a diff and written only when you approve it.`,
+          confirmLabel: "Fix",
+          declineLabel: "Cancel",
+        }),
+      );
+      if (expectDialogValue(asked).confirmed !== true)
+        return say("Fix all cancelled; no helper started.");
       const summary = await fixFleet(
         {
           effect,
