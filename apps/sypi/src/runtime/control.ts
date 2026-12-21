@@ -19,13 +19,13 @@ import type { PackControl } from "./pack-control.ts";
 import type { PluginOutcomeControl } from "./plugin-outcomes.ts";
 import type { SavedRequestsControl } from "./saved-requests.ts";
 import type { StatsSource } from "./stats-source.ts";
-
 /** What the client can ask of the runtime, as the actions and the run-control feature see it. */
 export type ControlResult =
   | {
       readonly ok: true;
       /** A command's request to keep working, as the person decided it (set only when one was made). */
       readonly continuation?: "armed" | "denied" | "refused";
+      readonly shellId?: string;
     }
   | { readonly ok: false; readonly reason: string };
 

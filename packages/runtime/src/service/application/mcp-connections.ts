@@ -80,6 +80,7 @@ export function mcpConnectionsIn(
   const mcpConnections = new McpConnectionRuntime({
     budget: () => ctx.mcpBudget,
     idleStopMinutes: () => ctx.mcpClient.idleStopMinutes,
+    foldThreshold: () => ctx.mcpClient.namespaceThreshold,
     shared: () => (ctx.mcpClient.shared ? sharedMcpConnections : undefined),
     notifications: () => ({
       enabled: ctx.mcpClient.notifications,

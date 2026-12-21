@@ -62,3 +62,27 @@ describe("commandOf", () => {
     expect(commandOf("\n  ls -la\n")).toBe("ls -la");
   });
 });
+
+describe("segments while streaming", () => {
+  const open = "intro\n```ts\nconst a = 1;\nconst b";
+  it("keeps an unclosed fence as prose when not streaming", () => {
+    expect(segments(open).map((s) => s.kind)).toEqual(["prose"]);
+  });
+
+  it("draws an unclosed fence as a trailing code segment, so code reads as code as it arrives", () => {
+    const parts = segments(open, true);
+    expect(parts.map((s) => s.kind)).toEqual(["prose", "code"]);
+    const code = parts[1];
+    expect(code?.kind === "code" && code.unclosed).toBe(true);
+    expect(code?.kind === "code" && code.block).toMatchObject({
+      language: "ts",
+      code: "const a = 1;\nconst b",
+    });
+  });
+
+  it("marks closed fences as finished even while streaming", () => {
+    const parts = segments("```a\nx\n```\n```b\ny", true);
+    expect(parts.map((p) => p.kind === "code" && p.unclosed)).toEqual([false, true]);
+    expect(codeBlocks("```a\nx\n```\n```b\ny")).toHaveLength(1);
+  });
+});

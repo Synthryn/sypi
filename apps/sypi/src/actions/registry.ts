@@ -33,6 +33,8 @@ export interface ActionMeta {
   readonly keys?: readonly string[];
   /** Slash names without the slash; canonical first, aliases after. */
   readonly slash?: readonly string[];
+  /** What the command's argument looks like (`<file> [note]`); drawn dimmed after `/name ` while the argument is empty. */
+  readonly argumentHint?: string;
   /** Availability; when false the action is listed but refuses to run, saying `whyNot`. */
   readonly when?: (context: ActionContext) => boolean;
   readonly whyNot?: string;

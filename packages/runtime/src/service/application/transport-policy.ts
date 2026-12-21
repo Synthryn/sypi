@@ -11,6 +11,8 @@ import type {
   QuotaPolicy,
 } from "../../sessions/provider-fallback.ts";
 import { isModelRole } from "../../profiles/model-roles.ts";
+import { LIVE_TUNING_KEYS } from "../../live-tuning-keys.ts";
+import { parseRuntimeTuning, type RuntimeTuning } from "../../tuning.ts";
 import { exactKeys, isRecord } from "./rpc-frames.ts";
 
 /** The user's transport settings, as the client sends them with its runtime policy. */
@@ -23,6 +25,8 @@ export interface TransportPolicy {
   readonly providerMaxInFlightBy?: Readonly<Record<string, number>>;
   readonly mcpBudget?: McpBudget;
   readonly mcpClient?: McpClientPolicy;
+  /** The part of the runtime's tuning that follows the settings while it runs. */
+  readonly liveTuning?: RuntimeTuning;
   readonly pluginIdleStopMinutes?: number;
   readonly modelFallback?: ModelFallbackPolicy;
 }
@@ -184,6 +188,20 @@ export function parseTransportPolicy(
   const idleStop = plugins?.["idleStopMinutes"];
   if (idleStop !== undefined && !whole(idleStop, 0, 1440))
     return "invalid plugin idle-stop minutes";
+  const live = params?.["liveTuning"];
+  let liveTuning: RuntimeTuning | undefined;
+  if (live !== undefined) {
+    try {
+      if (
+        !isRecord(live) ||
+        !Object.keys(live).every((k) => (LIVE_TUNING_KEYS as readonly string[]).includes(k))
+      )
+        return "invalid live tuning";
+      liveTuning = parseRuntimeTuning(JSON.stringify(live));
+    } catch {
+      return "invalid live tuning";
+    }
+  }
   const mcpClient = client === undefined ? undefined : parseMcpClientPolicy(client);
   if (client !== undefined && mcpClient === undefined) return "invalid MCP client settings";
   if (
@@ -244,6 +262,7 @@ export function parseTransportPolicy(
       : { providerMaxInFlightBy: inFlightBy as Readonly<Record<string, number>> }),
     ...(mcp === undefined ? {} : { mcpBudget: mcp as unknown as McpBudget }),
     ...(mcpClient === undefined ? {} : { mcpClient }),
+    ...(liveTuning === undefined ? {} : { liveTuning }),
     ...(idleStop === undefined ? {} : { pluginIdleStopMinutes: idleStop }),
   };
 }

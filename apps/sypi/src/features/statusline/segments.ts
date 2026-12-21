@@ -59,17 +59,32 @@ export function latestRun(state: ClientState): SegmentData["run"] {
   return last === undefined ? undefined : state.entities.runs[last]?.status;
 }
 
-/** Drops leading folders (then characters) until the path fits `max` cells. */
+/**
+ * Cuts the middle of a path to fit `max` cells: the root-ish first folder (`~`, `/Users`) stays at the
+ * start, then `ellipsis`, then as many of the last folders as fit. When even the first folder and the
+ * name do not fit it is dropped too, and finally the name loses its head.
+ */
 export function shortenPath(path: string, max: number, ellipsis: string): string {
   if (path.length <= max) return path;
   const parts = path.split("/");
-  let kept = parts.pop() ?? "";
-  for (let next = parts.pop(); next !== undefined; next = parts.pop()) {
-    if (`${ellipsis}/${next}/${kept}`.length > max) break;
-    kept = `${next}/${kept}`;
-  }
-  const result = `${ellipsis}/${kept}`;
-  return result.length <= max ? result : `${ellipsis}${kept.slice(-(max - ellipsis.length))}`;
+  const rooted = parts[0] === "";
+  const head = rooted ? `/${parts[1] ?? ""}` : (parts[0] ?? "");
+  const rest = parts.slice(rooted ? 2 : 1);
+  const tail = (room: number): string | undefined => {
+    let kept = "";
+    for (const part of rest.toReversed()) {
+      const next = kept === "" ? part : `${part}/${kept}`;
+      if (next.length > room) break;
+      kept = next;
+    }
+    return kept === "" ? undefined : kept;
+  };
+  const withHead = tail(max - head.length - ellipsis.length - 2);
+  if (rest.length > 1 && withHead !== undefined) return `${head}/${ellipsis}/${withHead}`;
+  const bare = tail(max - ellipsis.length - 1);
+  if (bare !== undefined) return `${ellipsis}/${bare}`;
+  const name = parts.at(-1) ?? "";
+  return `${ellipsis}${name.slice(-Math.max(0, max - ellipsis.length))}`;
 }
 
 /** The workspace as `statusline.workspaceStyle` words it: the home-relative path cut to fit, the folder's name, or the path with leading folders cut to their first letter. */

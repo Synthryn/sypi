@@ -35,6 +35,8 @@ never changed.
 ---
 description: Review a file for a kind of issue
 arguments: <file> [focus]
+model: sonnet
+effort: high
 ---
 
 Review $1 for $2 issues. Be concise.
@@ -42,7 +44,18 @@ Review $1 for $2 issues. Be concise.
 
 - `description` is shown in the `/` popover, the palette and the manager (default: the first line).
 - `arguments` is the hint after the command (default: the placeholders the text uses, such as `$1 $2`).
-- Only those two lines of front matter are read, as plain text.
+- `model` and `effort` (both optional) put the next message on that model and effort, then it goes
+  back after the message is sent, like `/effort once`. `model` is read like the `--model` flag (a
+  name, `provider/name` or a model role); one that matches nothing refuses the prompt with that
+  error and changes nothing.
+- While a command's argument is still empty (`/review `), the hint is drawn dimmed after the cursor; typing the first character removes it.
+- Only those four lines of front matter are read, as plain text.
+
+A line of the text may hold !`command`: the prompt runs it in the workspace as your own shell command
+(same sandbox, same prefix, shown in the transcript) and puts what it printed in its place.
+Arguments are filled in before the output, so output is never read as `$1`. Your own (global)
+prompts run their commands at once; a **project** prompt shows each command and asks first, because
+a repository could put anything there. Declining runs nothing and inserts nothing.
 
 Placeholders: `$1`, `$2`... one argument each; `$ARGUMENTS` or `$@` all of them; `${@:2}` from the
 second on. Quotes group words (`/review "my file.ts"`). A prompt without placeholders gets the

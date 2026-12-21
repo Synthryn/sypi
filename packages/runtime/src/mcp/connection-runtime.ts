@@ -1,6 +1,7 @@
 import type { SharedMcpConnections } from "./shared-connections.ts";
 import type { CachedContextEntry, Connection, ContextSnapshot } from "./connection-types.ts";
 import { configureMcpDiscovery } from "./discovery.ts";
+import { foldLargeMcpServer } from "./fold.ts";
 import type { McpClientHandlers } from "./client-requests.ts";
 import {
   cleanMcpInstructions,
@@ -65,6 +66,8 @@ interface McpConnectionRuntimeOptions {
   readonly budget?: () => McpBudget;
   /** Minutes a connected server may sit unused before it is stopped; 0 or absent never stops one. Read on each use. */
   readonly idleStopMinutes?: () => number;
+  /** A server with more tools than this is folded into one tool for the model; 0 or absent never folds. Read on each selection. */
+  readonly foldThreshold?: () => number;
   /** The registry to share connections through, or undefined to give each runtime its own. Read on each connect. */
   readonly shared?: () => SharedMcpConnections | undefined;
   /** Whether a current-protocol server's change notices are acted on, and how long a burst is gathered first. */
@@ -915,7 +918,20 @@ export class McpConnectionRuntime {
           ),
         );
         this.#touch(connection);
-        const tools = entries
+        const authorize = (
+          input: Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0],
+        ) => {
+          this.#touch(connection);
+          return (
+            input.execution.profileId === connection.profileId &&
+            !connection.refreshing &&
+            !connection.contextPending &&
+            this.#current(connection) &&
+            connection.catalogue === catalogue &&
+            catalogue.entries?.includes(input.entry) === true
+          );
+        };
+        const members = entries
           .filter((entry) => visible.has(entry.provenance.name))
           .map((entry) => ({
             alias: `mcp_${`${serverId}_${entry.provenance.name}`.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, 19)}_${digest([serverId, entry.provenance.name]).slice(0, 40)}`,
@@ -923,20 +939,11 @@ export class McpConnectionRuntime {
             catalogue,
             execution,
             ...(connection.env ? { envEcho: { server: serverId, env: connection.env } } : {}),
-            authorizeInvocation: (
-              input: Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0],
-            ) => {
-              this.#touch(connection);
-              return (
-                input.execution.profileId === connection.profileId &&
-                !connection.refreshing &&
-                !connection.contextPending &&
-                this.#current(connection) &&
-                connection.catalogue === catalogue &&
-                catalogue.entries?.includes(input.entry) === true
-              );
-            },
+            authorizeInvocation: authorize,
           }));
+        const discovered = setting.discovery !== undefined && setting.discovery.strategy !== "all";
+        const threshold = discovered ? 0 : (this.#input.foldThreshold?.() ?? 0);
+        const tools = foldLargeMcpServer({ serverId, members, threshold, authorize });
         return [{ tools, setting, current: () => this.#current(connection) }];
       });
     return configureMcpDiscovery(groups);

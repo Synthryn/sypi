@@ -83,10 +83,20 @@ const notificationDebounceMs = intSetting({
 });
 const shared = boolSetting({
   id: "mcp.shared",
-  default: false,
+  default: true,
   description:
     "Share one server process between windows and clients of this runtime that use the same profile, workspace, server configuration and credentials, instead of starting one each. A changed configuration starts a new process while the old one stays for those still using it; the last user stops it after the idle window. Read when a server connects.",
   ui: { ...UI, group: "Connection", label: "Share server processes" },
+});
+
+const namespaceThreshold = intSetting({
+  id: "mcp.namespaceThreshold",
+  default: 0,
+  min: 0,
+  max: 500,
+  description:
+    "A server that offers more tools than this is shown to the model as one tool: it lists the server's tool names, describes one, or calls one by name with its arguments. Each underlying tool still asks for approval and is granted on its own. 0 shows every tool separately. Read when a message is sent.",
+  ui: { ...UI, group: "Connection", label: "Fold big servers into one tool (over N tools)" },
 });
 
 export const MCP_CLIENT_SETTINGS = [
@@ -99,6 +109,7 @@ export const MCP_CLIENT_SETTINGS = [
   notifications,
   notificationDebounceMs,
   shared,
+  namespaceThreshold,
 ] as const;
 
 /**
@@ -115,6 +126,7 @@ export type McpClientConfig = {
   readonly notifications: boolean;
   readonly notificationDebounceMs: number;
   readonly shared: boolean;
+  readonly namespaceThreshold: number;
 };
 
 export function mcpClientConfig(get: <T>(definition: SettingDefinition<T>) => T): McpClientConfig {
@@ -128,5 +140,6 @@ export function mcpClientConfig(get: <T>(definition: SettingDefinition<T>) => T)
     notifications: get(notifications),
     notificationDebounceMs: get(notificationDebounceMs),
     shared: get(shared),
+    namespaceThreshold: get(namespaceThreshold),
   };
 }

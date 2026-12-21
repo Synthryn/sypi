@@ -21,6 +21,7 @@ import {
   sandboxProfile,
 } from "./mermaid-guard.ts";
 import type { Options } from "./options.ts";
+import { tameMermaidStyles } from "./contrast.ts";
 import type { Palette } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 
 /** A renderer failure the model can act on (bad source, program missing); the message is for the model. */
@@ -295,7 +296,7 @@ export async function renderMmdc(request: Request, program: string): Promise<Buf
   const settings = join(base, "config.json");
   const puppeteer = join(base, "puppeteer.json");
   try {
-    writeFileSync(input, request.source);
+    writeFileSync(input, tameMermaidStyles(request.source, palette));
     writeFileSync(
       settings,
       JSON.stringify({

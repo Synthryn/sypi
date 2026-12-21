@@ -5,6 +5,7 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { AuthoritySnapshot, GrantSelector } from "../permissions/grants.ts";
+import { dispatchFolded } from "./fold.ts";
 import type { ApprovalConsentTarget, GrantClaim, GrantEnforcement } from "../service/grants.ts";
 
 type Context = Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0];
@@ -36,6 +37,13 @@ export function consentMcpTools(
 ): readonly SelectedMcpTool[] {
   return tools.map((tool) => {
     if (tool.discoverySearch) return tool;
+    // Each tool behind a folded server asks and is granted on its own name and arguments.
+    if (tool.folded)
+      return dispatchFolded(
+        tool,
+        consentMcpTools(tool.folded.members, context, grants, request, authority),
+        tool.folded.authorizeList,
+      );
     const claims = new WeakMap<ControlObject, { claim: GrantClaim; digest: string }>();
     const source = tool.authorizeInvocation;
     return {

@@ -125,11 +125,26 @@ function Part({
   client,
   block,
   index,
+  unclosed,
 }: {
   readonly client: ClientStore;
   readonly block: Block;
   readonly index: number;
+  readonly unclosed: boolean;
 }): ReactElement {
+  const { config } = useEnvironment();
+  // A fence still streaming is plain code: no toolbar to act on half a block, and no diagram
+  // redrawn per token (it is drawn once, when the fence closes).
+  if (unclosed)
+    return (
+      <CodeBlock
+        code={block.code}
+        language={block.language}
+        {...codeBlockProps(config.chat, config.transcript.codeLineNumbers)}
+        showLanguage={false}
+        copyButton={false}
+      />
+    );
   const code = <Fenced client={client} block={block} index={index} />;
   const kind = diagramKind(block.language);
   return kind === undefined ? code : <DiagramBlock kind={kind} block={block} code={code} />;
@@ -146,7 +161,7 @@ export function MessageMarkdown({
   readonly streaming: boolean;
 }): ReactElement {
   const { config, actions } = useEnvironment();
-  const parts = useMemo(() => segments(text), [text]);
+  const parts = useMemo(() => segments(text, streaming), [text, streaming]);
   const codeBlock = codeBlockProps(config.chat, config.transcript.codeLineNumbers);
   // `#` headings double in size where the terminal draws Kitty text sizing; elsewhere this is a no-op.
   const headings = config.environment.textSizing && config.chat.headingStyle === "sized" ? 1 : 0;
@@ -170,7 +185,13 @@ export function MessageMarkdown({
       {parts.map((part, at) =>
         part.kind === "code" ? (
           // Parts have no identity but their position in the text.
-          <Part key={at} client={client} block={part.block} index={part.index} />
+          <Part
+            key={at}
+            client={client}
+            block={part.block}
+            index={part.index}
+            unclosed={part.unclosed}
+          />
         ) : (
           prose(part.text).map((piece, sub) =>
             piece.kind === "chart" ? (

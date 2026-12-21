@@ -48,6 +48,7 @@ export interface ResolvedAction {
   readonly priority: number;
   readonly palette: boolean;
   readonly keyScope: string | undefined;
+  readonly argumentHint: string | undefined;
 }
 
 export interface Completion {
@@ -137,6 +138,7 @@ export function buildCatalog(
           priority: keymap?.priority ?? command?.priority ?? 0,
           palette: spec.palette ?? true,
           keyScope: spec.keyScope,
+          argumentHint: spec.argumentHint,
         },
       },
       keys: (keymap?.keys ?? spec.keys ?? []).map(normalizeChord),

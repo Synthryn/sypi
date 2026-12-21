@@ -48,6 +48,11 @@ export interface SelectedMcpTool {
   readonly alias: string;
   readonly publication?: "always" | "pinned" | "discovered";
   readonly discoverySearch?: true;
+  /** Set on the one tool a large server is folded into: the tools behind it, and the check that lists them. */
+  readonly folded?: {
+    readonly members: readonly SelectedMcpTool[];
+    readonly authorizeList: NonNullable<SelectedMcpTool["authorizeInvocation"]>;
+  };
   readonly catalogue: Pick<CurrentMcpCatalogue<"tools">, "entries" | "invokeTool">;
   readonly entry: CurrentMcpCatalogueEntry<"tools">;
   readonly execution: AdmittedSubmission["execution"];

@@ -69,7 +69,7 @@ const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
  * window, and is owned by one session: stopping the session cancels it.
  */
 export class JobManager {
-  readonly limits: JobLimits;
+  #limits: JobLimits;
   readonly #jobs = new Map<string, Job>();
   /**
    * Set by the service: leaves the notice for the session's agent. Returns whether it was taken (a
@@ -80,7 +80,16 @@ export class JobManager {
   onChange: (() => void) | undefined;
 
   constructor(limits: Partial<JobLimits> = {}) {
-    this.limits = Object.freeze({ ...DEFAULT_JOB_LIMITS, ...limits });
+    this.#limits = Object.freeze({ ...DEFAULT_JOB_LIMITS, ...limits });
+  }
+
+  get limits(): JobLimits {
+    return this.#limits;
+  }
+
+  /** Takes the limits whole (what is not named is the default) for jobs started and decisions made from now on; running jobs keep the deadline they began with. */
+  setLimits(limits: Partial<JobLimits>): void {
+    this.#limits = Object.freeze({ ...DEFAULT_JOB_LIMITS, ...limits });
   }
 
   /** Starts `input.command`; undefined when the running-job cap is reached. */

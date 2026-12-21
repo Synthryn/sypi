@@ -4,7 +4,19 @@ import { isAbsolute, join } from "node:path";
 import type { PromptsConfig } from "../../config/domains/prompts.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { Feature, FeatureContext } from "../feature.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
+import type { ModelsSource } from "../../runtime/models.ts";
+import { postNotice } from "../../state/notice.ts";
+import type { EffortOnce } from "../effort/once.ts";
+import { ConsentSheet, createConsent } from "./consent.tsx";
 import { createLibrary } from "./library.ts";
+import {
+  fillCommands,
+  isProjectTemplate,
+  maskCommands,
+  shellOutput,
+  switchForPrompt,
+} from "./run.ts";
 import {
   argumentHint,
   expandTemplate,
@@ -19,6 +31,7 @@ import { fill } from "../../text/template.ts";
 
 export const PROMPTS_OPEN = "prompts.open";
 const OWNER = "plugin:prompts";
+const OWNER_CONSENT = "plugin:prompts.consent";
 /** Owner of the one command per saved prompt, so reloading them leaves the manager's own action alone. */
 const OWNER_COMMANDS = "plugin:prompts.commands";
 
@@ -34,13 +47,20 @@ function systemOpen(path: string, command: string): void {
  * Saved prompts: every `<name>.md` of your prompts folder and the project's is a `/name` command
  * (arguments fill `$1`, `$ARGUMENTS`...) that puts the text in the composer for you to read and
  * send; `/prompts` manages them (search, preview, new, edit, duplicate, delete). Prompt files are
- * text only: they run nothing and change no setting. Turned off, it is absent.
+ * text. Front matter `model:` and `effort:` put the next prompt on that model and effort; a
+ * !`command` in the text is replaced by what it prints (a project's prompt asks first). Turned off, it is absent.
  */
 export function createPromptsFeature(
   deps: {
     readonly open?: (path: string, config: PromptsConfig) => void;
     /** Prompt folders of enabled plugin bundles. */
     readonly bundleDirs?: () => readonly string[];
+    /** What a prompt's `model:`, `effort:` and `!` commands need; without it those prompts are refused. */
+    readonly runtime?: () => {
+      readonly control: RuntimeControl;
+      readonly models: ModelsSource;
+      readonly once: EffortOnce;
+    };
   } = {},
 ): Feature {
   const openFile = deps.open ?? ((path, config) => systemOpen(path, config.openCommand));
@@ -62,6 +82,58 @@ export function createPromptsFeature(
       });
       const insert = (text: string): void =>
         client.setDraft(client.get().activeSessionId ?? "", text);
+      const consent = createConsent();
+
+      /** The prompt's text with its commands run and its model and effort switched to, into the composer. */
+      async function prepare(
+        template: PromptTemplate,
+        args: readonly string[],
+      ): Promise<ActionResult> {
+        const { masked, commands: found } = maskCommands(template.body);
+        const wired = deps.runtime?.();
+        const named = template.model !== "" || template.effort !== "";
+        if ((named || found.length > 0) && wired === undefined)
+          return {
+            ok: false,
+            reason: "this session cannot run that prompt's found or switch its model",
+          };
+        if (
+          found.length > 0 &&
+          isProjectTemplate(template) &&
+          !(await consent.ask(template.name, found))
+        )
+          return { ok: false, reason: `the found in "${template.name}" were not allowed` };
+        if (wired !== undefined && named) {
+          const { models, modelRoles } = config.get();
+          const reason = await switchForPrompt(template, {
+            source: wired.models,
+            once: wired.once,
+            roles: modelRoles.roles,
+            effortBudgets: models.effortBudgets,
+          });
+          if (reason !== undefined) return { ok: false, reason };
+        }
+        // Arguments go in before any output does, so what a command prints is never read as `$1`.
+        const text = expandTemplate(masked, args);
+        const filled =
+          found.length === 0 || wired === undefined
+            ? { ok: true as const, text }
+            : await fillCommands(text, found, shellOutput(wired.control, client));
+        if (!filled.ok) {
+          await wired?.once.restore();
+          return { ok: false, reason: filled.reason };
+        }
+        insert(filled.text);
+        return { ok: true };
+      }
+      const prepared = async (
+        template: PromptTemplate,
+        args: readonly string[],
+      ): Promise<ActionResult> => {
+        const done = await prepare(template, args);
+        if (!done.ok) postNotice(client, done.reason);
+        return done;
+      };
       /** The names that have a command of their own (a name a built-in command uses has none). */
       const direct = new Set<string>();
 
@@ -90,10 +162,9 @@ export function createPromptsFeature(
             }`,
             icon: "note",
             slash: [template.name],
+            ...(hint === "" ? {} : { argumentHint: hint }),
             owner: OWNER_COMMANDS,
-            run: (argument) => {
-              insert(expandTemplate(template.body, splitArguments(argument ?? "")));
-            },
+            run: (argument) => prepare(template, splitArguments(argument ?? "")),
           });
           direct.add(template.name);
         }
@@ -102,7 +173,7 @@ export function createPromptsFeature(
       /** Into the composer: a prompt that takes arguments waits there for them. */
       const use = (template: PromptTemplate): void => {
         library.close();
-        if (!hasPlaceholders(template.body)) return insert(expandTemplate(template.body, []));
+        if (!hasPlaceholders(template.body)) return void prepared(template, []);
         const command = direct.has(template.name)
           ? template.name
           : `${actions.get(PROMPTS_OPEN)?.slash?.[0] ?? "prompts"} ${template.name}`;
@@ -133,8 +204,7 @@ export function createPromptsFeature(
         }
         const template = findTemplate(list, name);
         if (template === undefined) return { ok: false, reason: fill(ui.notFound, { name }) };
-        insert(expandTemplate(template.body, args));
-        return { ok: true };
+        return prepare(template, args);
       }
 
       let undo: (() => void) | undefined;
@@ -148,6 +218,12 @@ export function createPromptsFeature(
             slash: ["prompts"],
             owner: OWNER,
             run,
+          });
+          const consentSheet = slots.register({
+            slot: "palette",
+            owner: OWNER_CONSENT,
+            op: { kind: "add" },
+            render: () => <ConsentSheet consent={consent} />,
           });
           const sheet = slots.register({
             slot: "palette",
@@ -166,6 +242,7 @@ export function createPromptsFeature(
           undo = () => {
             action();
             if (sheet.ok) sheet.registration.dispose();
+            if (consentSheet.ok) consentSheet.registration.dispose();
             library.close();
             actions.unregisterOwner(OWNER_COMMANDS);
             direct.clear();

@@ -7,6 +7,10 @@ export interface PromptTemplate {
   readonly description: string;
   /** What the command takes, as the file says it (`arguments:`); empty when it does not say. */
   readonly arguments: string;
+  /** The model the prompt runs on (`model:`), as /model names it; empty runs on the session's own. */
+  readonly model: string;
+  /** The reasoning effort the prompt runs with (`effort:`); empty keeps the session's. */
+  readonly effort: string;
   readonly body: string;
   readonly path: string;
   readonly source: "global" | "project";
@@ -30,10 +34,12 @@ function field(front: string, key: string): string {
   return unquote(new RegExp(`^${key}:[ \\t]*(.*)$`, "mu").exec(front)?.[1]?.trim() ?? "");
 }
 
-/** Splits off `---` front matter; only its `description:` and `arguments:` lines are read, as plain text. */
+/** Splits off `---` front matter; only its `description:`, `arguments:`, `model:` and `effort:` lines are read, as plain text. */
 export function parseTemplate(text: string): {
   description: string;
   arguments: string;
+  model: string;
+  effort: string;
   body: string;
 } {
   const match = FRONT.exec(text);
@@ -44,6 +50,8 @@ export function parseTemplate(text: string): {
   return {
     description: description.trim(),
     arguments: field(front, "arguments") || field(front, "argument-hint"),
+    model: field(front, "model"),
+    effort: field(front, "effort"),
     body,
   };
 }
@@ -52,11 +60,15 @@ export function parseTemplate(text: string): {
 export function serializeTemplate(parts: {
   readonly description: string;
   readonly arguments: string;
+  readonly model?: string;
+  readonly effort?: string;
   readonly body: string;
 }): string {
   const lines = [
     ...(parts.description.trim() === "" ? [] : [`description: ${parts.description.trim()}`]),
     ...(parts.arguments.trim() === "" ? [] : [`arguments: ${parts.arguments.trim()}`]),
+    ...(parts.model === undefined || parts.model === "" ? [] : [`model: ${parts.model}`]),
+    ...(parts.effort === undefined || parts.effort === "" ? [] : [`effort: ${parts.effort}`]),
   ];
   const body = parts.body.endsWith("\n") ? parts.body : `${parts.body}\n`;
   return lines.length === 0 ? body : `---\n${lines.join("\n")}\n---\n${body}`;

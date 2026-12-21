@@ -3,6 +3,21 @@ import { useStore } from "../../state/store.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import { completeWord } from "./word-complete.ts";
 
+/**
+ * The dimmed argument hint for a draft that is just `<prefix>name ` (the argument still empty), or
+ * undefined. `hintOf` answers a slash name's hint.
+ */
+export function argumentGhost(
+  draft: string,
+  prefix: string,
+  hintOf: (name: string) => string | undefined,
+): string | undefined {
+  if (prefix === "" || !draft.startsWith(prefix)) return undefined;
+  const name = /^(\S+)[ \t]+$/u.exec(draft.slice(prefix.length))?.[1];
+  const hint = name === undefined ? undefined : hintOf(name);
+  return hint === undefined || hint === "" ? undefined : hint;
+}
+
 /** What the composer needs of a package's suggestion: the text to draw dimmed and the key that accepts it. */
 export interface Ghost {
   /** The dimmed suggestion; empty unless the box is empty and a suggestion is live. */

@@ -4,6 +4,10 @@ import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { DEFERRED } from "./features/deferred.ts";
+import {
+  createTerminalStatusFeature,
+  terminalStatusFeature,
+} from "./features/terminal-status/index.ts";
 import { bundlesFeature } from "./features/bundles/index.tsx";
 import { createAppBundleHost } from "./features/bundles/host.ts";
 import { createPromptsFeature } from "./features/prompts/index.tsx";
@@ -119,9 +123,17 @@ export function lateFeatures(deps: {
   return [
     ...DEFERRED.map((feature) => {
       if (feature.id === "prompts")
-        return createPromptsFeature({ bundleDirs: () => bundles.promptDirectories() });
+        return createPromptsFeature({
+          bundleDirs: () => bundles.promptDirectories(),
+          runtime: () => ({ control, models: session.models, once: deps.effortOnce }),
+        });
       if (feature.id === "palette") return createPaletteFeature({ profiles: deps.profiles, home });
       if (feature.id === "context-menu") return createContextMenuFeature({ home });
+      if (feature === terminalStatusFeature)
+        return createTerminalStatusFeature({
+          children: session.subagents.agents,
+          usage: () => control.usage,
+        });
       if (feature === notificationsFeature)
         return createNotificationsFeature({ outside: session.queue.outside });
       return feature;

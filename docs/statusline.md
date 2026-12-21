@@ -122,7 +122,7 @@ below) every choice previews live, once as wide as the page and once at 45 colum
   active icon pack before the model name.
 - **Git**: `statusline.gitBranch` (on) names the branch; `statusline.gitDetail` is `count` (`±n`,
   default), `split` (`+staged ~unstaged ?untracked`, as Oh My Pi shows it) or `none`.
-- **Workspace style**: `statusline.workspaceStyle` is `path` (default, cut to `workspaceMax`), `name`
+- **Workspace style**: `statusline.workspaceStyle` is `path` (default, cut in the middle to `workspaceMax`: the first folder and the last ones stay, `~/…/src/app`), `name`
   (the folder alone) or `short` (leading folders as their first letter: `~/w/app`).
 - **Clock seconds**: `statusline.clockSeconds` (off) adds `:ss` to the `clock` segment.
 - The `omp` preset sets `split` and `short` too. Every one of these is read by the Full, Zen and

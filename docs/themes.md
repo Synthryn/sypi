@@ -197,3 +197,7 @@ is applied after it.
 The header shows the brand gem: drawn as a picture where the terminal supports graphics, and as
 the theme's `gem` icon elsewhere. `gem.enabled`, `gem.rows`, `gem.glyph` (the cell-route glyph,
 empty uses the theme icon) and `gem.seam` (facet seam colour) control it.
+
+## Diagrams
+
+Diagrams (Mermaid, Graphviz, PlantUML, SVG) are drawn with the theme's colours, moved just far enough that text reaches 4.5:1 contrast on the canvas and fills and lines (`subtle`, `accent`, `border`) reach 3:1. Hex colours a Mermaid `style`, `classDef` or `linkStyle` line sets are held to the same limits. Diagram `%%{ }%%` directives that could recolour or reconfigure the renderer are refused.

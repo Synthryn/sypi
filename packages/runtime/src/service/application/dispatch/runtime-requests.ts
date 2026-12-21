@@ -1,4 +1,6 @@
 import type { HostChildWork } from "../../../../../protocol/src/child-work-contract.ts";
+import { configureBasePrompt } from "../../../context/system-sections.ts";
+import { tuningJobLimits } from "../../../tuning.ts";
 import { WorktreeError } from "../../../sessions/child-worktree.ts";
 import { resolveFallbacks } from "../../../profiles/child-work.ts";
 import { catalogSettings, catalogValues, withValues } from "../../../addresses/setting-catalog.ts";
@@ -37,6 +39,8 @@ import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.
 const inRange = (value: unknown, min: number, max: number): boolean =>
   value === undefined ||
   (typeof value === "number" && Number.isInteger(value) && value >= min && value <= max);
+
+let appliedBasePrompt: string | undefined;
 
 export async function handleRuntimeRequest(
   ctx: RuntimeContext,
@@ -165,6 +169,7 @@ export async function handleRuntimeRequest(
           "providerStall",
           "mcpBudget",
           "mcpClient",
+          "liveTuning",
           "modelRequest",
           "modelFallback",
           "disabledProviders",
@@ -422,6 +427,13 @@ export async function handleRuntimeRequest(
         ctx.providerPermits.limits = new Map(Object.entries(transport.providerMaxInFlightBy));
       if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;
       if (transport.mcpClient) ctx.mcpClient = transport.mcpClient;
+      if (transport.liveTuning) {
+        const base = transport.liveTuning.basePrompt ?? "builtin";
+        // Re-read only on a change, so a missing file warns once and not at every setting edit.
+        if (base !== appliedBasePrompt) configureBasePrompt(base, ctx.workspaceDirectory);
+        appliedBasePrompt = base;
+        ctx.runTools.jobs.setLimits(tuningJobLimits(transport.liveTuning) ?? {});
+      }
       if (transport.pluginIdleStopMinutes !== undefined)
         ctx.pluginIdleStopMinutes = transport.pluginIdleStopMinutes;
       if (transport.modelFallback) ctx.modelFallback.policy = transport.modelFallback;

@@ -1,13 +1,21 @@
 import type { SypiConfig } from "../../config/schema.ts";
+import { CONNECTING_SESSION } from "../../runtime/pending.ts";
+import type { SessionUsage } from "../../runtime/control.ts";
+import type { SubagentView } from "../../runtime/subagents.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
+import { userMessages } from "../quit/resume-hint.ts";
 import {
+  childClear,
   forMultiplexer,
   PROGRESS_ACTIVE,
   PROGRESS_CLEAR,
   STATUS_CLEAR,
+  resumeClear,
+  resumeRecord,
   statusRecord,
+  supportsStatusProtocol,
   ttyWriter,
   type RunState,
 } from "./osc.ts";
@@ -39,18 +47,61 @@ export interface TerminalStatusDeps {
   readonly config: Store<SypiConfig>;
   readonly write: (text: string) => void;
   readonly env?: NodeJS.ProcessEnv;
+  /** The model in use, when the runtime reports one. */
+  readonly model?: () => string | undefined;
+  /** The session's child agents; each live one gets a record of its own. */
+  readonly children?: Store<readonly SubagentView[]>;
+  /** Token totals of the open session, read when its state changes. */
+  readonly usage?: () => (() => Promise<SessionUsage | undefined>) | undefined;
+  readonly cwd?: string;
+  /** Whether the session is private, and so not kept to resume. */
+  readonly private?: () => boolean;
+}
+
+const LIVE_CHILD = new Set<SubagentView["state"]>(["queued", "running", "stopping"]);
+
+/** What the run is doing or waiting on, in a few words for the record's `msg`. */
+function runMessage(state: ClientState, run: { state: RunState }): string | undefined {
+  const id = state.activeSessionId;
+  if (id === undefined) return undefined;
+  const { approvals, asks, activity, sessions, messages, toolCalls } = state.entities;
+  if (run.state === "blocked") {
+    const ask = Object.values(asks).find((a) => a.sessionId === id && a.status === "pending");
+    if (ask !== undefined) return ask.question;
+    return Object.values(approvals).find((a) => a.sessionId === id && a.status === "pending")
+      ?.prompt;
+  }
+  if (run.state !== "working") return undefined;
+  const intent = activity[id]?.intent;
+  if (intent) return intent;
+  for (const messageId of (sessions[id]?.messageIds ?? []).toReversed()) {
+    const call = (messages[messageId]?.toolCallIds ?? [])
+      .map((callId) => toolCalls[callId])
+      .findLast((c) => c?.status === "running");
+    if (call !== undefined) return call.name;
+  }
+  return undefined;
 }
 
 /**
  * Mirrors the run onto the terminal while the settings ask: the busy indicator (OSC 9;4, kept
- * alive while a turn runs) and the OSC 7501 program status. Both are off by default; turning one
- * off clears what it left behind.
+ * alive while a turn runs, off by default), the OSC 7501 program status (on by default inside a
+ * terminal that reads it; with the message, model, tokens and one record per live child agent)
+ * and, when the host gave an `OSC7577_TOKEN`, the OSC 7577 resume record of the open session.
+ * Turning one off clears what it left behind; the resume record is left for a crash and cleared
+ * only by {@link clearResumeRecord} on a deliberate quit.
  */
 export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
-  const send = (sequence: string) => deps.write(forMultiplexer(sequence, deps.env));
+  const env = deps.env ?? process.env;
+  const send = (sequence: string) => deps.write(forMultiplexer(sequence, env));
   let busy = false;
   let beat: ReturnType<typeof setInterval> | undefined;
   let reported: string | undefined;
+  let children = new Map<string, string>();
+  let resumed: string | undefined;
+  let tokens: number | undefined;
+  let tokensFor: string | undefined;
+  let stopped = false;
 
   const setBusy = (next: boolean) => {
     if (next === busy) return;
@@ -63,26 +114,124 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
       beat.unref();
     }
   };
+  const readTokens = (key: string) => {
+    tokensFor = key;
+    const read = deps.usage?.();
+    if (read === undefined) return;
+    void read()
+      .then((totals) => {
+        if (stopped || tokensFor !== key) return undefined;
+        const next =
+          totals === undefined ? undefined : (totals.input.value ?? 0) + (totals.output.value ?? 0);
+        if (next === tokens) return undefined;
+        tokens = next;
+        return apply();
+      })
+      .catch(() => undefined);
+  };
+  const sendResume = () => {
+    const token = env["OSC7577_TOKEN"];
+    if (token === undefined || token === "") return;
+    const state = deps.client.get();
+    const id = state.activeSessionId;
+    const keep =
+      id !== undefined &&
+      id !== CONNECTING_SESSION &&
+      userMessages(state.entities, id) > 0 &&
+      deps.private?.() !== true;
+    const next = keep ? id : undefined;
+    if (next === resumed) return;
+    resumed = next;
+    if (next !== undefined) send(resumeRecord(token, next, deps.cwd ?? process.cwd()));
+    else send(resumeClear(token));
+  };
   const apply = () => {
     const { busyIndicator, programStatus } = deps.config.get().environment;
-    const run = runState(deps.client.get());
+    const state = deps.client.get();
+    const run = runState(state);
     setBusy(busyIndicator && (run.state === "working" || run.state === "blocked"));
-    const next = programStatus ? statusRecord(run.state, run.kind) : undefined;
-    if (next === reported) return;
-    if (next === undefined) send(STATUS_CLEAR);
-    else send(next);
-    reported = next;
+    sendResume();
+    const on = programStatus === "on" || (programStatus === "auto" && supportsStatusProtocol(env));
+    const key = `${state.activeSessionId}:${run.state}`;
+    if (on && tokensFor !== key) readTokens(key);
+    const next = on
+      ? statusRecord({
+          state: run.state,
+          kind: run.kind,
+          msg: runMessage(state, run),
+          model: deps.model?.(),
+          tokens,
+        })
+      : undefined;
+    if (next !== reported) {
+      send(next ?? STATUS_CLEAR);
+      reported = next;
+    }
+    const live = new Map<string, string>();
+    for (const child of on ? (deps.children?.get() ?? []) : []) {
+      if (!LIVE_CHILD.has(child.state)) continue;
+      live.set(
+        child.id,
+        statusRecord({
+          state: child.state === "queued" ? "idle" : "working",
+          id: child.id,
+          title: child.name,
+          msg: child.intent,
+          model: child.model,
+          tokens:
+            child.usage === undefined
+              ? undefined
+              : child.usage.inputTokens + child.usage.outputTokens,
+        }),
+      );
+    }
+    for (const [id, record] of live) if (children.get(id) !== record) send(record);
+    for (const id of children.keys()) if (!live.has(id)) send(childClear(id));
+    children = live;
   };
   apply();
   const stops = [deps.client.subscribe(apply), deps.config.subscribe(apply)];
+  if (deps.children !== undefined) stops.push(deps.children.subscribe(apply));
   return () => {
+    stopped = true;
     for (const stop of stops) stop();
     setBusy(false);
+    for (const id of children.keys()) send(childClear(id));
     if (reported !== undefined) send(STATUS_CLEAR);
   };
 }
 
-export const terminalStatusFeature: Feature = {
-  id: "terminal-status",
-  install: ({ client, config }) => watchTerminalStatus({ client, config, write: ttyWriter() }),
-};
+/** Drops the host's resume record: called on a deliberate quit only, never after a crash. */
+export function clearResumeRecord(
+  write: (text: string) => void = ttyWriter(),
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const token = env["OSC7577_TOKEN"];
+  if (token !== undefined && token !== "") write(forMultiplexer(resumeClear(token), env));
+}
+
+/** The last words of a deliberate quit: the host's resume record is dropped, then the hints are printed. */
+export function finishQuit(printed: string | undefined, kept: string | undefined): void {
+  clearResumeRecord();
+  if (printed !== undefined) process.stdout.write(printed);
+  if (kept !== undefined) process.stderr.write(`${kept}\n`);
+}
+
+export function createTerminalStatusFeature(
+  deps: Pick<TerminalStatusDeps, "children" | "usage"> = {},
+): Feature {
+  return {
+    id: "terminal-status",
+    install: ({ client, config, app }) =>
+      watchTerminalStatus({
+        client,
+        config,
+        write: ttyWriter(),
+        model: () => app.get().runtime?.model,
+        private: () => config.get().privacy.private,
+        ...deps,
+      }),
+  };
+}
+
+export const terminalStatusFeature: Feature = createTerminalStatusFeature();

@@ -20,6 +20,8 @@ export interface McpClientPolicy {
   readonly notificationDebounceMs: number;
   /** Let windows and clients of one runtime process share a connection to an identical server. */
   readonly shared: boolean;
+  /** A server with more tools than this is folded into one tool for the model. 0 never folds. */
+  readonly namespaceThreshold: number;
 }
 
 export const DEFAULT_MCP_CLIENT_POLICY: McpClientPolicy = Object.freeze({
@@ -31,7 +33,8 @@ export const DEFAULT_MCP_CLIENT_POLICY: McpClientPolicy = Object.freeze({
   idleStopMinutes: 5,
   notifications: true,
   notificationDebounceMs: 500,
-  shared: false,
+  shared: true,
+  namespaceThreshold: 0,
 });
 
 const KEYS = [
@@ -44,6 +47,7 @@ const KEYS = [
   "notifications",
   "notificationDebounceMs",
   "shared",
+  "namespaceThreshold",
 ] as const;
 
 const access = (value: unknown): value is McpAccess =>
@@ -66,6 +70,7 @@ export function parseMcpClientPolicy(value: unknown): McpClientPolicy | undefine
     notifications,
     notificationDebounceMs,
     shared,
+    namespaceThreshold,
   } = record;
   if (
     Object.keys(record).length !== KEYS.length ||
@@ -79,7 +84,8 @@ export function parseMcpClientPolicy(value: unknown): McpClientPolicy | undefine
     !whole(idleStopMinutes, 1440) ||
     typeof notifications !== "boolean" ||
     !whole(notificationDebounceMs, 10_000) ||
-    typeof shared !== "boolean"
+    typeof shared !== "boolean" ||
+    !whole(namespaceThreshold, 500)
   )
     return undefined;
   return {
@@ -92,5 +98,6 @@ export function parseMcpClientPolicy(value: unknown): McpClientPolicy | undefine
     notifications,
     notificationDebounceMs,
     shared,
+    namespaceThreshold,
   };
 }

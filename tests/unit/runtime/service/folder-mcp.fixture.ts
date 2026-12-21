@@ -55,6 +55,7 @@ export const mcpPolicy = (window: Window, mcpClient: ControlObject) =>
       notifications: true,
       notificationDebounceMs: 500,
       shared: false,
+      namespaceThreshold: 0,
       ...mcpClient,
     },
   });

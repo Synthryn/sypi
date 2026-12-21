@@ -52,7 +52,7 @@ import type { ComposerSources } from "./sources.ts";
 import { toggleHelperModel } from "./helper-models.ts";
 import { PLUGIN_PANEL_CLOSE } from "../plugin-views/commands.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
-import { useGhost } from "./ghost.ts";
+import { argumentGhost, useGhost } from "./ghost.ts";
 import { usePasteImage } from "./use-paste-image.ts";
 
 export { COMPOSER_SEND } from "./submit-draft.ts";
@@ -125,6 +125,11 @@ export function Composer(props: ComposerProps): ReactElement {
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
   const placeholder = usePlaceholder(ghost.text, false);
+  const argumentHint = argumentGhost(
+    draft,
+    config.slashPrefix,
+    (name) => catalog.bySlash(name)?.argumentHint,
+  );
   const accept = (index = selected): void => {
     const choice = matches[index];
     if (choice === undefined || trigger === undefined) return;
@@ -336,6 +341,7 @@ export function Composer(props: ComposerProps): ReactElement {
       onStop={() => void actions.run(RUN_STOP)}
       field={
         <div
+          className="relative"
           style={{ height: `${rows}rem` }}
           onLayoutChange={({ rect }: DirectLayoutEvent) => setWidth(rect.width)}
         >
@@ -374,6 +380,17 @@ export function Composer(props: ComposerProps): ReactElement {
             }}
             onKeyDown={onKeyDown}
           />
+          {argumentHint === undefined ? null : (
+            <div
+              data-testid="composer-argument-hint"
+              className="absolute top-0 left-0 flex flex-row"
+            >
+              <span className="shrink-0" style={{ width: `${draft.length}ch` }} />
+              <span className={`whitespace-pre text-subtle ${theme.typography.body}`}>
+                {argumentHint}
+              </span>
+            </div>
+          )}
         </div>
       }
     />

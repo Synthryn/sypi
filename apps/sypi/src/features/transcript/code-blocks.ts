@@ -11,12 +11,20 @@ interface Located extends CodeBlock {
   /** Line index of the opening and of the closing fence. */
   readonly open: number;
   readonly close: number;
+  /** No closing fence yet: the text ends inside the block. */
+  readonly unclosed: boolean;
 }
 
 /** What a text is made of, in order: prose to draw as markdown, and closed fenced blocks. */
 export type Segment =
   | { readonly kind: "prose"; readonly text: string }
-  | { readonly kind: "code"; readonly block: CodeBlock; readonly index: number };
+  | {
+      readonly kind: "code";
+      readonly block: CodeBlock;
+      readonly index: number;
+      /** The fence is still open (streaming): draw it as plain code, it is not a finished block. */
+      readonly unclosed: boolean;
+    };
 
 const OPENING = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)([^`]*)$/u;
 const INFO_PATH = /(?:^|\s)(?:path|file|filename|title)=(?:"([^"]+)"|'([^']+)'|(\S+))/u;
@@ -52,7 +60,7 @@ function pathHint(
   return relativePath(fromInfo ?? fromWord ?? named?.[1] ?? named?.[2]);
 }
 
-function scan(source: string): readonly Located[] {
+function scan(source: string, keepUnclosed: boolean): readonly Located[] {
   const lines = source.split("\n");
   const blocks: Located[] = [];
   for (let cursor = 0; cursor < lines.length; cursor++) {
@@ -61,7 +69,8 @@ function scan(source: string): readonly Located[] {
     if (marker === undefined) continue;
     let end = cursor + 1;
     while (end < lines.length && !closes(lines[end] ?? "", marker)) end++;
-    if (end >= lines.length) continue;
+    const unclosed = end >= lines.length;
+    if (unclosed && !keepUnclosed) continue;
     const word = opening?.[2] ?? "";
     blocks.push({
       language: (word.split(":")[0] ?? "").toLowerCase(),
@@ -69,6 +78,7 @@ function scan(source: string): readonly Located[] {
       path: pathHint(lines, cursor, word, opening?.[3] ?? ""),
       open: cursor,
       close: end,
+      unclosed,
     });
     cursor = end;
   }
@@ -77,11 +87,15 @@ function scan(source: string): readonly Located[] {
 
 /** The closed fenced blocks of a markdown text, in order; an unclosed fence (still streaming) is prose. */
 export function codeBlocks(source: string): readonly CodeBlock[] {
-  return scan(source).map(({ language, code, path }) => ({ language, code, path }));
+  return scan(source, false).map(({ language, code, path }) => ({ language, code, path }));
 }
 
-/** The text cut into prose and closed fenced blocks; an unclosed fence stays in the prose after the last block. */
-export function segments(source: string): readonly Segment[] {
+/**
+ * The text cut into prose and closed fenced blocks. An unclosed fence stays in the prose after the
+ * last block, except while `streaming`: then it is a trailing code segment, so code reads as code
+ * as it arrives.
+ */
+export function segments(source: string, streaming = false): readonly Segment[] {
   const lines = source.split("\n");
   const out: Segment[] = [];
   let from = 0;
@@ -92,9 +106,12 @@ export function segments(source: string): readonly Segment[] {
       .replace(/^\n+|\n+$/gu, "");
     if (text.trim() !== "") out.push({ kind: "prose", text });
   };
-  for (const [index, { open, close, language, code, path }] of scan(source).entries()) {
+  for (const [index, { open, close, language, code, path, unclosed }] of scan(
+    source,
+    streaming,
+  ).entries()) {
     prose(open);
-    out.push({ kind: "code", block: { language, code, path }, index: index + 1 });
+    out.push({ kind: "code", block: { language, code, path }, index: index + 1, unclosed });
     from = close + 1;
   }
   prose(lines.length);

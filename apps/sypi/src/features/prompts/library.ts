@@ -20,6 +20,9 @@ export interface Edit {
   readonly name: string;
   readonly description: string;
   readonly hint: string;
+  /** Front matter the editor does not show, kept as the file has it. */
+  readonly model: string;
+  readonly effort: string;
   readonly body: string;
 }
 
@@ -213,6 +216,8 @@ export function createLibrary(deps: {
           name,
           description: "",
           hint: "",
+          model: "",
+          effort: "",
           body: text().starter,
         },
         confirming: undefined,
@@ -232,6 +237,8 @@ export function createLibrary(deps: {
               ? ""
               : template.description,
           hint: template.arguments,
+          model: template.model,
+          effort: template.effort,
           body: template.body,
         },
         confirming: undefined,
@@ -256,6 +263,8 @@ export function createLibrary(deps: {
       const content = serializeTemplate({
         description: edit.description,
         arguments: edit.hint,
+        model: edit.model,
+        effort: edit.effort,
         body: edit.body,
       });
       try {

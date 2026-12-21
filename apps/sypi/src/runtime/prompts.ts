@@ -144,8 +144,9 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
         if ("error" in reply) return { ok: false, reason: reply.error.message };
         const result = record(reply.result);
         const reason = result?.["reason"];
-        return result?.["status"] === "started"
-          ? { ok: true }
+        const id = result?.["id"];
+        return result?.["status"] === "started" && typeof id === "string"
+          ? { ok: true, shellId: id }
           : {
               ok: false,
               reason: typeof reason === "string" ? reason : "the runtime refused the command",

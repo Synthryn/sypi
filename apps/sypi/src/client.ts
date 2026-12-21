@@ -32,6 +32,7 @@ import { openLaunchSession } from "./features/session-commands/launch.ts";
 import { exitResumeHint } from "./features/quit/resume-hint.ts";
 import { relaunch, restartAction, type RestartRequest } from "./features/quit/restart.ts";
 import { signal } from "./runtime/signal.ts";
+import { finishQuit } from "./features/terminal-status/index.ts";
 import { privateSessions } from "./features/private/session.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
@@ -377,8 +378,7 @@ async function main(): Promise<void> {
     unbind();
     if (attachFailure !== undefined) throw attachFailure.error;
     if (receipt.error !== null) throw receipt.error; // SyTUI reports a failed run in the receipt
-    if (printed !== undefined && restart.argv === undefined) process.stdout.write(printed);
-    if (kept !== undefined) process.stderr.write(`${kept}\n`);
+    finishQuit(restart.argv === undefined ? printed : undefined, kept); // a crash threw above and keeps the resume record
   } finally {
     diagnostics.release();
     settings.close();

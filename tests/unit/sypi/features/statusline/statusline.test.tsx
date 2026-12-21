@@ -157,8 +157,12 @@ describe("status line", () => {
     expect(view.frame()).not.toContain("runtime");
   });
 
-  it("shortens a long workspace path from the left", () => {
-    expect(shortenPath("/a/b/c/project", 12, "…")).toBe("…/c/project");
+  it("shortens a long workspace path in the middle, keeping its root and last folders", () => {
+    expect(shortenPath("/a/b/c/project", 12, "…")).toBe("/a/…/project");
+    expect(shortenPath("~/code/work/app/src/features", 24, "…")).toBe("~/…/app/src/features");
+    expect(shortenPath("~/code/work/app/src/features", 17, "…")).toBe("~/…/src/features");
+    expect(shortenPath("/Users/me/verylongfoldername", 16, "…")).toBe("…ylongfoldername");
+    expect(shortenPath("/Users/verylongname", 14, "…")).toBe("…/verylongname");
     expect(shortenPath("/short", 14, "…")).toBe("/short");
     expect(shortenPath("/verylongfoldername", 8, "…")).toBe("…dername");
   });

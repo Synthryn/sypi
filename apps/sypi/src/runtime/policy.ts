@@ -1,3 +1,4 @@
+import { liveTuningOf } from "../../../../packages/runtime/src/live-tuning-keys.ts";
 import { childDelegationPolicy } from "./child-delegation.ts";
 import { fallbackChainsPolicy } from "./fallback-chains.ts";
 import type { SypiConfig } from "../config/schema.ts";
@@ -31,7 +32,7 @@ import { postNotice } from "../state/notice.ts";
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
-  const { transport, mcp, modelRoles } = config;
+  const { transport, mcp, modelRoles, runtime } = config;
   return {
     resumeJitterSeconds: pause.resumeJitterSeconds,
     unstatedBackoffSeconds: pause.unstatedBackoffSeconds,
@@ -135,6 +136,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       sessionMs: mcp.sessionMinutes * 60_000,
     },
     mcpClient: { ...mcp.client },
+    liveTuning: liveTuningOf(runtime.access.tuning ?? {}),
     approvals: { unattendedMinutes: approvals.unattendedMinutes },
     offline: config.privacy.offline,
     addresses: {
@@ -391,9 +393,7 @@ export async function sendPolicy(
 ): Promise<PolicyResult> {
   try {
     const reply = await request("client.runtime.policy.set", body);
-    return record(reply)?.["catalogStale"] === true
-      ? { ok: true, catalogStale: true }
-      : { ok: true };
+    return { ok: true, ...(record(reply)?.["catalogStale"] === true && { catalogStale: true }) };
   } catch (error) {
     return failure(error);
   }

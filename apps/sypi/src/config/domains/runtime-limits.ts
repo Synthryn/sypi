@@ -25,6 +25,9 @@ import { promptKnobsTuning } from "./prompt-knobs.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
 const RESTART = " Read when the runtime starts.";
+/** Job limits follow the settings while the runtime runs; a command already started keeps the limits it began with. */
+const LIVE_JOBS = new Set(["maxRunningJobs", "jobOutputBytes", "jobDeadlineMinutes"]);
+const LIVE = " Read when a background command starts.";
 const limit = (
   key: string,
   value: number,
@@ -38,7 +41,7 @@ const limit = (
     default: value,
     min,
     max,
-    description: description + RESTART,
+    description: description + (LIVE_JOBS.has(key) ? LIVE : RESTART),
     ui: { tab: knob.tab, group, label: title },
     scopes: knob.scopes,
     hot: knob.hot,
