@@ -74,7 +74,7 @@ export function ChoiceMenu({
                   id={option.id}
                   textValue={option.label}
                   data-testid={`choice-${testIdKey(option.id)}`}
-                  className={`flex flex-row items-center w-full px-2 gap-2 text-ink rounded-control data-[hovered]:bg-selected data-[focus-visible]:bg-selected ${option.id === value ? "bg-selected" : ""}`}
+                  className={`flex flex-row items-center w-full px-2 gap-2 text-ink rounded-control data-[hovered]:bg-selected data-[focus-visible]:bg-selected`}
                 >
                   <>
                     <span className="flex-1 truncate">{option.label}</span>
