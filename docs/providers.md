@@ -326,7 +326,7 @@ notification fires on pause and resume (`notifications.onSubscription`).
 Anthropic, OpenAI Codex or OpenRouter account's usage and limits from the provider on that cadence, so a
 limit is known before a request meets it; the limits that replies carry keep arriving either way. A
 waiting request already resumes by itself at the reset time, so anything you submit or schedule
-while an account is paused runs when it resets. SyPi does not redeem saved resets or credits for you.
+while an account is paused runs when it resets. SyPi spends a saved reset only when you confirm it in `/usage reset`, or when you turn on one of the automatic settings below.
 
 `subscription.autoWait` (on by default) is the switch for all of this. Turn it off and a usage limit
 is not waited out: the request fails with the provider's rejection and you decide whether to retry.
@@ -587,3 +587,25 @@ The same table takes a model key: `[[models.fallbackChains."openai-codex/gpt-5"]
 chain when it fails, the exact model before the wildcard, the wildcard before `models.fallbackChain`;
 an empty list for a model turns failover off for it. The failure kinds, account routing and
 `models.fallbackRevert` apply as for the shared chain.
+
+### Saved resets
+
+`usage.savedResets` (off) shows the saved rate-limit resets of each Anthropic and OpenAI Codex
+subscription account in `/usage`; `/usage reset` spends one after you confirm. This uses the
+providers' unofficial endpoints. On top of it, these settings spend or announce resets for you.
+They apply to every account that has saved resets, and all spending is off by default:
+
+| Setting                               | Default | Meaning                                                                                          |
+| ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `usage.resets.autoSpendAfterMinutes`  | 0 (off) | Spend one reset of an account whose usage limit has blocked it this many minutes, once per block |
+| `usage.resets.keepInReserve`          | 0       | Resets per account that the automatic spend after a block leaves alone (a notice says so)        |
+| `usage.resets.salvageExpiring`        | false   | Spend a reset that expires within `spendBeforeExpiryHours`, ignoring the reserve                 |
+| `usage.resets.spendBeforeExpiryHours` | 6       | How close to expiry, in hours, expiry salvage spends a reset                                     |
+| `usage.resets.notifyBeforeExpiry`     | true    | Post a notice, once per reset, before it expires                                                 |
+| `usage.resets.expiryNoticeHours`      | 24      | How many hours before expiry the notice appears                                                  |
+
+An automatic spend picks the reset for the blocked window that expires first. Resets are read
+every 30 minutes while `usage.savedResets` is on, so the expiry notice and salvage are only as
+timely as that; a failed spend is reported and not retried for the same block. The words of the
+notices are on the Labels page (`savedResets.expiring`, `savedResets.reserve`,
+`savedResets.autoSpent`).

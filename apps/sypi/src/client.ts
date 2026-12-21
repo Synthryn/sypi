@@ -27,7 +27,6 @@ import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
 import { CONNECTING_SESSION, pendingSession, type PendingSession } from "./runtime/pending.ts";
 import { exitFatal } from "./describe-fatal.ts";
-import { credentialOf } from "./runtime/resets.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { openLaunchSession } from "./features/session-commands/launch.ts";
 import { exitResumeHint } from "./features/quit/resume-hint.ts";
@@ -213,7 +212,7 @@ async function main(): Promise<void> {
     const subscription = subscriptionFeature({
       source: session.subscription,
       resets: () => session.resets,
-      credential: (provider, accountId) => credentialOf(session.models, provider, accountId),
+      models: session.models,
     });
     // The runtime masks and resumes by the user's settings: it hears them now and on change.
     const settingsCatalog = catalogSource(SETTINGS, settings, {

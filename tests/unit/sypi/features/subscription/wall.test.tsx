@@ -3,7 +3,7 @@ import type { SubscriptionPauseView } from "../../../../../packages/protocol/src
 import { createSubscriptionSource } from "../../../../../apps/sypi/src/runtime/subscription.ts";
 import { subscriptionFeature } from "../../../../../apps/sypi/src/features/subscription/index.ts";
 import { mountFeature } from "../testing.tsx";
-import { FakeResets } from "../usage/resets.test.tsx";
+import { FakeResets, models } from "../usage/resets.test.tsx";
 
 const PAUSE: SubscriptionPauseView = {
   key: "openai-codex\u0000me@x.test",
@@ -26,7 +26,7 @@ async function mount(fake: FakeResets, enabled: boolean) {
   const { feature } = subscriptionFeature({
     source,
     resets: () => fake,
-    credential: () => Promise.resolve("cred1"),
+    models,
   });
   const m = await mountFeature(feature, ["stop"], {
     settings: { usage: { savedResets: enabled } },

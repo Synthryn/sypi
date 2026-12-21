@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import type { ResetsSource } from "../../runtime/resets.ts";
+import { credentialOf, type ResetsSource } from "../../runtime/resets.ts";
 import type { SubscriptionSource } from "../../runtime/subscription.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import type { Feature } from "../feature.ts";
@@ -11,6 +11,9 @@ import {
 } from "./model.ts";
 import { PauseBanner } from "./view.tsx";
 import { followWall } from "./wall.ts";
+import { followAutoResets } from "../usage/auto-resets.ts";
+import { subscriptionAccounts } from "../usage/index.tsx";
+import type { ModelsSource } from "../../runtime/models.ts";
 
 const segment: SegmentRender = ({ app, now, config }) =>
   segmentText(app.subscription ?? [], now, config.subscription);
@@ -25,7 +28,8 @@ export function subscriptionFeature(deps: {
   readonly source: SubscriptionSource;
   /** Where saved resets are read from. The wall only reads them; it never spends one. */
   readonly resets?: () => ResetsSource | undefined;
-  readonly credential?: (provider: string, accountId: string) => Promise<string | undefined>;
+  /** The signed-in accounts: names the credential a pause belongs to and lists the ones checked for expiring resets. */
+  readonly models?: Pick<ModelsSource, "providers">;
 }): {
   readonly feature: Feature;
   readonly control: SubscriptionControl;
@@ -42,10 +46,22 @@ export function subscriptionFeature(deps: {
         );
       mirror();
       const stopMirroring = deps.source.pauses.subscribe(mirror);
+      const credential = (provider: string, accountId: string) =>
+        deps.models === undefined
+          ? Promise.resolve(undefined)
+          : credentialOf(deps.models, provider, accountId);
       const stopWall = followWall({
         pauses: deps.source.pauses,
         resets: deps.resets ?? (() => undefined),
-        credential: deps.credential ?? (() => Promise.resolve(undefined)),
+        credential,
+        config: () => config.get().savedResets,
+        client,
+      });
+      const auto = followAutoResets({
+        pauses: deps.source.pauses,
+        resets: deps.resets ?? (() => undefined),
+        accounts: () => subscriptionAccounts(deps.models),
+        credential,
         config: () => config.get().savedResets,
         client,
       });
@@ -75,6 +91,7 @@ export function subscriptionFeature(deps: {
         if (banner.ok) banner.registration.dispose();
         stopMirroring();
         stopWall();
+        auto.stop();
       };
     },
   };

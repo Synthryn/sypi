@@ -38,7 +38,7 @@ export class FakeResets implements ResetsSource {
   }
 }
 
-const models = {
+export const models = {
   providers: () =>
     Promise.resolve({
       ok: true,

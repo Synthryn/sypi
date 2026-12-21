@@ -48,7 +48,7 @@ const IDLE: ResetsState = {
   message: undefined,
 };
 
-const OUTCOME_TEXT: Record<SpendOutcome, (ui: SavedResetsConfig) => string> = {
+export const OUTCOME_TEXT: Record<SpendOutcome, (ui: SavedResetsConfig) => string> = {
   reset: (ui) => ui.reset,
   already_redeemed: (ui) => ui.alreadyRedeemed,
   no_credit: (ui) => ui.noCredit,
