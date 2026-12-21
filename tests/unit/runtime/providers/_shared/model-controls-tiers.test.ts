@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { withRequestTuning } from "../../../../../packages/runtime/src/providers/_shared/model-controls.ts";
 import {
+  chosenTier,
   parseRequestTuning,
   tierProviderOf,
 } from "../../../../../packages/protocol/src/model-controls.ts";
@@ -91,4 +92,17 @@ test("a tier outside a provider's own list is not a valid tuning", () => {
   expect(parseRequestTuning({ googleTier: "standard_only" })).toBeUndefined();
   expect(tierProviderOf("generate-content")).toBe("google");
   expect(tierProviderOf("google-vertex")).toBeUndefined();
+});
+
+test("the Anthropic fast tier is a valid provider-wide tuning", () => {
+  expect(parseRequestTuning({ anthropicTier: "fast" })).toEqual({ anthropicTier: "fast" });
+  expect(parseRequestTuning({ anthropicTier: "priority" })).toBeUndefined();
+});
+
+test("the provider-wide fast tier is chosen for a model that takes it and refused, with a reason, for the rest", () => {
+  const tuning = parseRequestTuning({ anthropicTier: "fast" });
+  expect(chosenTier(tuning, "anthropic", "claude-opus-5-5")).toEqual({ tier: "fast" });
+  expect(chosenTier(tuning, "anthropic", "claude-sonnet-5")).toEqual({
+    refused: "claude-sonnet-5 does not take the fast tier",
+  });
 });

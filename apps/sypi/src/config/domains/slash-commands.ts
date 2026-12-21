@@ -32,19 +32,29 @@ const TEXT = textTable("slashCommands", UI, {
   pinned: ["Session pinned.", "Pinned notice", "Shown after /pin."],
   unpinned: ["Session unpinned.", "Unpinned notice", "Shown after /unpin."],
   fastOn: [
-    "Fast mode on: OpenAI requests use the priority tier.",
+    "Fast mode on: {provider} requests use the {tier} tier.",
     "Fast mode on notice",
-    "Shown after /fast turns the OpenAI priority tier on (the OpenAI tier setting).",
-  ],
-  fastIdle: [
-    "Fast mode on for OpenAI models; {model} does not use it.",
-    "Fast mode unused notice",
-    "Shown after /fast turns the tier on while the model in use is not an OpenAI one. {model} is its name.",
+    "Shown after /fast turns a fast tier on. {provider} is the provider id, {tier} the tier.",
   ],
   fastOff: [
-    "Fast mode off: OpenAI requests send no tier.",
+    "Fast mode off: {provider} requests send no tier.",
     "Fast mode off notice",
-    "Shown after /fast turns the OpenAI priority tier off.",
+    "Shown after /fast turns a fast tier off. {provider} is the provider id.",
+  ],
+  fastNone: [
+    "{provider} has no fast tier.",
+    "Fast mode unavailable notice",
+    "Shown when /fast is used while the model's provider has no fast tier. {provider} is the provider id.",
+  ],
+  fastRefused: [
+    "{model} does not take the {tier} tier, so fast mode would do nothing.",
+    "Fast mode refused notice",
+    "Shown when /fast is used with a model that does not take its provider's fast tier. {model} is the model, {tier} the tier.",
+  ],
+  fastNoModel: [
+    "No model is in use, so /fast cannot tell which provider to change.",
+    "Fast mode without a model notice",
+    "Shown when /fast is used while no model is selected.",
   ],
   statusTitle: ["Status", "Status title", "Title of the /status sheet."],
   statusVersion: ["Version", "Status: version label", "Label of the version row of /status."],

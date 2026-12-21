@@ -157,13 +157,14 @@ export const tierOpenai = sensitive(
     ui: { tab: "Models", group: "Routing", label: "OpenAI tier" },
   }),
 );
-const tierAnthropic = sensitive(
+export const tierAnthropic = sensitive(
   choiceSetting({
     id: "models.tierAnthropic",
     default: "unset",
-    options: ["unset", "auto", "standard_only"],
-    labels: { unset: "Not set", standard_only: "Standard only" },
-    description: "Service tier of Anthropic requests. Unset sends nothing.",
+    options: ["unset", "auto", "standard_only", "fast"],
+    labels: { unset: "Not set", standard_only: "Standard only", fast: "Fast" },
+    description:
+      "Service tier of Anthropic requests. fast is the faster-output mode (premium price), sent only to the models that offer it; any other model is sent nothing. Unset sends nothing.",
     ui: { tab: "Models", group: "Routing", label: "Anthropic tier" },
   }),
 );
@@ -178,7 +179,7 @@ const tierFireworks = sensitive(
     ui: { tab: "Models", group: "Routing", label: "Fireworks tier" },
   }),
 );
-const tierGoogle = sensitive(
+export const tierGoogle = sensitive(
   choiceSetting({
     id: "models.tierGoogle",
     default: "unset",
@@ -273,12 +274,29 @@ export const TIER_CONTROLS: readonly TierControl[] = [
   },
 ];
 
+export const fastCommand = boolSetting({
+  id: "models.fastCommand",
+  default: false,
+  description:
+    "Offer the /fast command, which turns the fast service tier of the model in use on or off (OpenAI, Gemini and Fireworks priority, Anthropic fast mode). Fast tiers cost more. Off by default: with it off /fast does not exist.",
+  ui: { tab: "Models", group: "Routing", label: "/fast command" },
+});
+
 const omitThinking = boolSetting({
   id: "models.omitThinking",
   default: false,
   description:
     "Ask Anthropic's own account not to send thinking text at all (thinking.display omitted), so replies start sooner when you never read it. Only applies while a thinking setting is sent for the model; other providers have no such switch and are unchanged. Pair with Hide thinking. Off by default.",
   ui: { tab: "Models", group: "Reasoning effort", label: "Skip thinking text" },
+});
+
+const openaiNativeSearch = choiceSetting({
+  id: "models.openaiNativeSearch",
+  default: "auto",
+  options: ["auto", "off"],
+  description:
+    "OpenAI's own Responses service can search the web itself on models that have it built in (the gpt-5 family, gpt-4o, gpt-4.1, o3, o4-mini). auto: such a request carries OpenAI's web search and leaves out the Web search extension's tool, unless your prompt names a tool (\"search for X using tavily\"), which keeps that tool. off: the extension's tool is always used. Custom endpoints, xAI and Meta are never changed.",
+  ui: { tab: "Models", group: "Routing", label: "OpenAI native web search" },
 });
 
 export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
@@ -299,9 +317,11 @@ export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   tierFireworks,
   tierGoogle,
   modelTiers,
+  fastCommand,
   cacheRetention,
   ...cacheWarmingSettings,
   omitThinking,
+  openaiNativeSearch,
   contextWindows,
 ] as readonly SettingDefinition[];
 
@@ -359,6 +379,7 @@ export function modelTuningConfig(
       ...(cache === "off" ? {} : cacheWarmingTuning(get)),
       ...(get(connectionPrewarm) ? { connectionPrewarm: true as const } : {}),
       ...(get(omitThinking) ? { omitThinking: true as const } : {}),
+      ...(get(openaiNativeSearch) === "auto" ? { nativeSearch: true as const } : {}),
       ...(Object.keys(windows).length === 0 ? {} : { contextWindows: windows }),
     },
   };

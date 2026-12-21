@@ -1,4 +1,5 @@
-import { TIER_CONTROLS, tierOpenai } from "../../config/domains/model-tuning.ts";
+import { fastCommand, TIER_CONTROLS } from "../../config/domains/model-tuning.ts";
+import { modelTiers } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
@@ -10,15 +11,23 @@ export const SESSION_RETRY = "session.retry";
 export const SESSION_PIN = "session.pin";
 export const SESSION_UNPIN = "session.unpin";
 export const MODEL_FAST = "model.fast";
-/** The provider whose requests the OpenAI tier setting reaches. */
-const OPENAI = TIER_CONTROLS.find((control) => control.setting === tierOpenai)?.provider;
+/** The tier `/fast` turns on, per picker provider id, with the tier family the protocol knows it by. */
+const FAST: Readonly<
+  Record<string, { tier: string; family: "openai" | "anthropic" | "google" | "fireworks" }>
+> = {
+  openai: { tier: "priority", family: "openai" },
+  anthropic: { tier: "fast", family: "anthropic" },
+  "generate-content": { tier: "priority", family: "google" },
+  fireworks: { tier: "priority", family: "fireworks" },
+};
 
 /**
  * `/retry` sends the last message of yours again, `/pin` and `/unpin` mark the open session in the
- * library, `/fast` flips the OpenAI priority tier. Each reuses what the pointer already does (the
- * Retry item, the library pin, the tier setting), so a keyboard or an SSH link reaches it. All four
- * are off in the slash list until `commands.<id>.hidden=false`. `/fast` says so when the model in
- * use is not an OpenAI one, since the tier is then saved but no request of this session uses it.
+ * library. Each reuses what the pointer already does (the Retry item, the library pin), so a
+ * keyboard or an SSH link reaches it, and all are off in the slash list until
+ * `commands.<id>.hidden=false`. `/fast` exists only while `models.fastCommand` is on: it flips the
+ * fast tier setting of the provider of the model in use, and says so instead of saving a tier that
+ * provider or that model does not take.
  */
 export function sessionSlashFeature(deps: {
   readonly control: RuntimeControl;
@@ -38,6 +47,50 @@ export function sessionSlashFeature(deps: {
           return { ok: false, reason: result?.reason ?? words().pinNone } as const;
         return { ok: true, message: pinned ? words().pinned : words().unpinned } as const;
       };
+      let stopFast: (() => void) | undefined;
+      const syncFast = () => {
+        if (!deps.settings.get(fastCommand)) {
+          stopFast?.();
+          stopFast = undefined;
+          return;
+        }
+        stopFast ??= actions.provide({
+          id: MODEL_FAST,
+          title: "Toggle fast mode",
+          slash: ["fast"],
+          async run(argument) {
+            const listing = await deps.models.models().catch(() => undefined);
+            const current = listing?.ok
+              ? listing.models.find((entry) => entry.key === listing.current)
+              : undefined;
+            if (current === undefined) return { ok: false, reason: words().fastNoModel };
+            const fast = FAST[current.provider];
+            const control = TIER_CONTROLS.find((own) => own.provider === current.provider);
+            if (fast === undefined || control === undefined)
+              return { ok: false, reason: fill(words().fastNone, { provider: current.provider }) };
+            const { tier } = fast;
+            if (!modelTiers(fast.family, current.model).some(({ id }) => id === tier))
+              return {
+                ok: false,
+                reason: fill(words().fastRefused, { model: current.model, tier }),
+              };
+            const asked = argument?.trim().toLowerCase();
+            const on =
+              asked === "on"
+                ? true
+                : asked === "off"
+                  ? false
+                  : deps.settings.get(control.setting) !== tier;
+            const value = on ? tier : "unset";
+            if (!deps.settings.set(control.setting, value, "global").ok)
+              deps.settings.set(control.setting, value, "live");
+            const vars = { provider: current.provider, tier };
+            return { ok: true, message: fill(on ? words().fastOn : words().fastOff, vars) };
+          },
+        });
+      };
+      syncFast();
+      const stopWatching = config.subscribe(syncFast);
       const undo = [
         actions.provide({
           id: SESSION_RETRY,
@@ -65,31 +118,8 @@ export function sessionSlashFeature(deps: {
           hidden: true,
           run: () => setPinned(false),
         }),
-        actions.provide({
-          id: MODEL_FAST,
-          title: "Toggle fast mode",
-          slash: ["fast"],
-          async run(argument) {
-            const asked = argument?.trim().toLowerCase();
-            const on =
-              asked === "on"
-                ? true
-                : asked === "off"
-                  ? false
-                  : deps.settings.get(tierOpenai) !== "priority";
-            const value = on ? "priority" : "unset";
-            if (!deps.settings.set(tierOpenai, value, "global").ok)
-              deps.settings.set(tierOpenai, value, "live");
-            if (!on) return { ok: true, message: words().fastOff };
-            const listing = await deps.models.models().catch(() => undefined);
-            const current = listing?.ok
-              ? listing.models.find((entry) => entry.key === listing.current)
-              : undefined;
-            if (current === undefined || current.provider === OPENAI)
-              return { ok: true, message: words().fastOn };
-            return { ok: true, message: fill(words().fastIdle, { model: current.name }) };
-          },
-        }),
+        stopWatching,
+        () => stopFast?.(),
       ];
       return () => {
         for (const step of undo) step();

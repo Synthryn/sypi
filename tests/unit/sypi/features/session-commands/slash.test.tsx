@@ -1,7 +1,12 @@
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { bindSettings } from "../../../../../apps/sypi/src/config/bind.ts";
-import { tierOpenai } from "../../../../../apps/sypi/src/config/domains/model-tuning.ts";
+import {
+  fastCommand,
+  tierAnthropic,
+  tierGoogle,
+  tierOpenai,
+} from "../../../../../apps/sypi/src/config/domains/model-tuning.ts";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { configFrom } from "../../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
@@ -23,7 +28,7 @@ const listing = (provider: string, name: string) =>
         ok: true,
         current: "m1",
         failures: [],
-        models: [{ key: "m1", provider, name }],
+        models: [{ key: "m1", provider, name, model: name }],
       }),
   }) as never;
 
@@ -48,9 +53,20 @@ async function setup(control: Partial<RuntimeControl> = {}, models = listing("op
   };
 }
 
-describe("hidden session slash commands", () => {
-  it("/fast flips the OpenAI tier between priority and unset, and obeys on/off", async () => {
+describe("session slash commands", () => {
+  it("does not exist while models.fastCommand is off and follows the setting live", async () => {
     const { m, settings, done } = await setup();
+    expect(m.actions.get(MODEL_FAST)).toBeUndefined();
+    settings.set(fastCommand, true, "global");
+    expect(m.actions.get(MODEL_FAST)).toBeDefined();
+    settings.set(fastCommand, false, "global");
+    expect(m.actions.get(MODEL_FAST)).toBeUndefined();
+    await done();
+  });
+
+  it("flips the OpenAI tier between priority and unset, and obeys on/off", async () => {
+    const { m, settings, done } = await setup();
+    settings.set(fastCommand, true, "global");
     await m.actions.run(MODEL_FAST);
     expect(settings.get(tierOpenai)).toBe("priority");
     await m.actions.run(MODEL_FAST);
@@ -58,19 +74,38 @@ describe("hidden session slash commands", () => {
     await m.actions.run(MODEL_FAST, "on");
     await m.actions.run(MODEL_FAST, "on");
     expect(settings.get(tierOpenai)).toBe("priority");
+    await m.actions.run(MODEL_FAST, "off");
+    expect(settings.get(tierOpenai)).toBe("unset");
     await done();
   });
 
-  it("/fast says when the model in use is not an OpenAI one and so ignores the tier", async () => {
-    const { m, done } = await setup({}, listing("anthropic", "claude-sonnet-5"));
-    const result = await m.actions.run(MODEL_FAST);
-    expect(result).toMatchObject({ ok: true });
-    expect(result.ok && result.message).toContain("claude-sonnet-5 does not use it");
-    await done();
-    const openai = await setup();
-    const on = await openai.m.actions.run(MODEL_FAST);
-    expect(on.ok && on.message).not.toContain("does not use it");
-    await openai.done();
+  it("changes the tier of the provider of the model in use", async () => {
+    const claude = await setup({}, listing("anthropic", "claude-opus-5-5"));
+    claude.settings.set(fastCommand, true, "global");
+    await claude.m.actions.run(MODEL_FAST, "on");
+    expect(claude.settings.get(tierAnthropic)).toBe("fast");
+    expect(claude.settings.get(tierOpenai)).toBe("unset");
+    await claude.done();
+    const gemini = await setup({}, listing("generate-content", "gemini-2.5-pro"));
+    gemini.settings.set(fastCommand, true, "global");
+    await gemini.m.actions.run(MODEL_FAST, "on");
+    expect(gemini.settings.get(tierGoogle)).toBe("priority");
+    await gemini.done();
+  });
+
+  it("says so, and saves nothing, when the provider or the model has no fast tier", async () => {
+    const sonnet = await setup({}, listing("anthropic", "claude-sonnet-5"));
+    sonnet.settings.set(fastCommand, true, "global");
+    const refused = await sonnet.m.actions.run(MODEL_FAST, "on");
+    expect(refused).toMatchObject({ ok: false });
+    expect(!refused.ok && refused.reason).toContain("claude-sonnet-5 does not take the fast tier");
+    expect(sonnet.settings.get(tierAnthropic)).toBe("unset");
+    await sonnet.done();
+    const other = await setup({}, listing("mistral", "large"));
+    other.settings.set(fastCommand, true, "global");
+    const none = await other.m.actions.run(MODEL_FAST, "on");
+    expect(!none.ok && none.reason).toContain("mistral has no fast tier");
+    await other.done();
   });
 
   it("/retry with nothing sent says so instead of sending", async () => {

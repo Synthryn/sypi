@@ -343,8 +343,7 @@ already here (or was imported before) becomes a fork of it, never an overwrite. 
 
 ## Slash commands that are off by default
 
-`/retry` (send your last message again), `/pin` and `/unpin` (the open session), `/fast [on|off]`
-(OpenAI priority tier, `models.tierOpenai`), `/remove-dir <path>` and `/forget-approvals` are
+`/retry` (send your last message again), `/pin` and `/unpin` (the open session), `/remove-dir <path>` and `/forget-approvals` are
 hidden in the slash list. Show one with `commands.<id>.hidden=false`, for example
 `commands.session.retry.hidden=false`. `/copy [N|code]` copies the Nth reply code block (OSC 52, so it
-works over SSH). `/providers` opens sign-in; `/tools` opens permissions.
+works over SSH). `/fast [on|off]` exists only while `models.fastCommand` is on (see Providers). `/providers` opens sign-in; `/tools` opens permissions.

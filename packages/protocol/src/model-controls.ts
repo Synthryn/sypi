@@ -69,6 +69,8 @@ export type RequestTuning = {
   readonly connectionPrewarm?: true;
   /** Present while the person hides thinking: Anthropic's own account is asked to leave the thinking text out of its reply (the signature still comes back). */
   readonly omitThinking?: true;
+  /** Present while OpenAI's own Responses requests may use its hosted web search in place of the session's search tool. */
+  readonly nativeSearch?: true;
   /** The context window in tokens the person chose per model id; a model not named keeps the provider's own. */
   readonly contextWindows?: Readonly<Record<string, number>>;
 };
@@ -124,13 +126,13 @@ export function contextWindowChoice(
 const VARIANTS = ["nitro", "floor", "online", "exacto"];
 const TIERS = {
   openaiTier: ["auto", "default", "flex", "priority"],
-  anthropicTier: ["auto", "standard_only"],
+  anthropicTier: ["auto", "standard_only", "fast"],
   fireworksTier: ["priority"],
   googleTier: ["auto", "default", "flex", "priority"],
 };
-/** Every tier a per-model choice may name; `fast` is Anthropic's faster-output mode (the `speed` field), chosen only per model. */
+/** Every tier a per-model choice may name; `fast` is Anthropic's faster-output mode (the `speed` field), sent only to a model that takes it. */
 export const ALL_TIERS: readonly string[] = [
-  ...new Set([...TIERS.openaiTier, ...TIERS.anthropicTier, "fast"]),
+  ...new Set([...TIERS.openaiTier, ...TIERS.anthropicTier]),
 ];
 
 /** One service tier a model takes; `multiplier` is its price against the standard one, when known. */
@@ -208,6 +210,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     cacheKeepalive,
     connectionPrewarm,
     omitThinking,
+    nativeSearch,
     contextWindows,
     ...extra
   } = value;
@@ -225,6 +228,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     (cacheKeepalive !== undefined && cacheKeepalive !== true) ||
     (connectionPrewarm !== undefined && connectionPrewarm !== true) ||
     (omitThinking !== undefined && omitThinking !== true) ||
+    (nativeSearch !== undefined && nativeSearch !== true) ||
     (contextWindows !== undefined &&
       !(
         isRecord(contextWindows) &&
