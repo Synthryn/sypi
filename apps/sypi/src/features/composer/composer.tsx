@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactElement } from "react";
 import { TextArea, type DirectHandle, type DirectLayoutEvent } from "sytui";
 import type { ActionResult } from "../../actions/registry.ts";
+import { VIM_INSERT, VIM_NORMAL } from "../../actions/preset-meta.ts";
 import type { FeatureContext } from "../feature.ts";
 import { shownSession, useSubmit } from "./use-submit.ts";
 import { selectDraft, selectSessionUi } from "../../state/selectors.ts";
@@ -25,6 +26,8 @@ import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
 import { submitDraft } from "./submit-draft.ts";
 import { useDoubleEscape } from "./use-double-escape.ts";
 import { composerKey } from "./preset-keys.ts";
+import { vimStep, type VimRegister } from "./vim-edit.ts";
+import { useCopy } from "../tool-cards/copy.ts";
 import {
   CompletionEmpty,
   CompletionList,
@@ -86,6 +89,9 @@ export function Composer(props: ComposerProps): ReactElement {
   const [dismissedFor, setDismissedFor] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useToastedNotice(app.toasts.durationMs);
   const cursor = useRef(0);
+  const [vimPending, setVimPending] = useState("");
+  const vimRegister = useRef<VimRegister>({ text: "", linewise: false });
+  const copy = useCopy();
   const input = useRef<DirectHandle>(null);
   useFocusAction(actions, input);
   const rows = Math.min(
@@ -182,6 +188,19 @@ export function Composer(props: ComposerProps): ReactElement {
 
   usePasteImage({ actions, client, sessionId, intake, receive, setNotice });
   const doubleEscape = useDoubleEscape(config, actions, setNotice);
+  /** One normal-mode key over the draft; `keyPresets.yankToClipboard` also sends what it took to the clipboard. */
+  const vimKey = (key: string): void => {
+    const step = vimStep(draft, cursor.current, key, vimPending, vimRegister.current);
+    setVimPending(step.pending);
+    const done = step.edit;
+    if (done === undefined) return;
+    if (done.register !== undefined) {
+      vimRegister.current = done.register;
+      if (app.keyPresets.yankToClipboard) copy(done.register.text);
+    }
+    if (done.draft !== draft) setDraft(done.draft);
+    if (done.insert === true) void actions.run(VIM_INSERT);
+  };
   const onKeyDown = (event: {
     readonly key: string;
     readonly modifiers: readonly string[];
@@ -195,9 +214,16 @@ export function Composer(props: ComposerProps): ReactElement {
     const plain = event.modifiers.length === 0;
     if (attach.key(event) || ghost.accept(event, open || pasteMenu.open)) return consume();
     if (pasteMenu.key(event)) return consume();
+    if (vimPending !== "" && event.key === "Escape") return void [consume(), setVimPending("")];
     if (doubleEscape(event, draft === "" && !running && !open)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
-    if (shortcut !== undefined) return void [consume(), shortcut && actions.run(shortcut)];
+    if (shortcut === null) {
+      consume();
+      const typed = event.key.length === 1 && event.modifiers.every((mod) => mod === "shift");
+      if (typed) vimKey(event.key);
+      return;
+    }
+    if (shortcut !== undefined) return void [consume(), setVimPending(""), actions.run(shortcut)];
     // The Minimal prompt hints "⇧⇥ effort".
     if (mode === "minimal" && event.key === "Tab" && matchesChord(event, "shift+tab"))
       return void [consume(), actions.run("model.effort")];
@@ -229,6 +255,15 @@ export function Composer(props: ComposerProps): ReactElement {
     // Nothing to stop, no menu to dismiss: Escape closes the plugin panel above the composer.
     if (event.key === "Escape" && plain && !running && context.app.get().panelOpen === true)
       return void [consume(), actions.run(PLUGIN_PANEL_CLOSE)];
+    // Vim: the normal-mode key also leaves insert mode over a draft (on an empty one the key map takes it).
+    if (
+      app.keyPresets.preset === "vim" &&
+      context.app.get().vimNormal !== true &&
+      !running &&
+      draft !== "" &&
+      matchesChord(event, app.keyPresets.vimNormal)
+    )
+      return void [consume(), actions.run(VIM_NORMAL)];
     const cancelKey = app.promptHistory.cancelKey;
     if (editing !== undefined && cancelKey !== "" && matchesChord(event, cancelKey)) {
       consume();
@@ -291,6 +326,7 @@ export function Composer(props: ComposerProps): ReactElement {
       }
       pastes={pasteMenu.chips}
       notice={notice}
+      vimPending={app.keyPresets.pendingHint ? vimPending : undefined}
       completion={open || pasteMenu.open ? undefined : ghost.word}
       running={running}
       ready={draft.trim() !== ""}

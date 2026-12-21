@@ -27,6 +27,8 @@ export interface FrameProps {
     readonly expand: () => void;
   }[];
   readonly notice: string | undefined;
+  /** The keys of an unfinished vim normal-mode command (`d`, `2d`); empty when none waits. */
+  readonly vimPending?: string | undefined;
   /** The word the last typed word completes to (Tab accepts); drawn as the quiet hint line. */
   readonly completion?: string | undefined;
   readonly running: boolean;
@@ -141,6 +143,11 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           {vimActive && (
             <Badge tone={vimNormal === true ? "info" : "success"} testId="composer-badge-vim">
               {vimNormal === true ? "vim: normal" : "vim: insert"}
+            </Badge>
+          )}
+          {props.vimPending !== undefined && props.vimPending !== "" && (
+            <Badge tone="warning" testId="composer-vim-pending">
+              {props.vimPending}
             </Badge>
           )}
           {planMode !== undefined && (

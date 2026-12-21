@@ -264,7 +264,7 @@ async function main(): Promise<void> {
       chain.annotate,
       runControl.feature,
       approvals.feature,
-      ...agentToolFeatures({ control, changes: settingChanges(settings, SETTINGS) }),
+      ...agentToolFeatures({ control, changes: settingChanges(settings, SETTINGS), sources }),
       subscription.feature,
       sessionCommandsFeature({ client, control }),
       subagents.feature,

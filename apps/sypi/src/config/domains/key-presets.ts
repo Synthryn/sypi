@@ -1,6 +1,7 @@
 import {
   appliesWhen,
   choiceSetting,
+  boolSetting,
   intSetting,
   textSetting,
   type SettingDefinition,
@@ -38,6 +39,26 @@ const vimStartMode = appliesWhen(
     description:
       "Mode the vim preset starts in, and returns to after each message is sent: insert (type at once) or normal (press i to type).",
     ui: ui("Vim: start mode"),
+  }),
+  VIM,
+);
+const vimYankToClipboard = appliesWhen(
+  boolSetting({
+    id: "vim.yankToClipboard",
+    default: false,
+    description:
+      "Vim preset: y, yy and the deleting commands also copy what they took to the system clipboard.",
+    ui: ui("Vim: yank to clipboard"),
+  }),
+  VIM,
+);
+const vimPendingHint = appliesWhen(
+  boolSetting({
+    id: "vim.pendingHint",
+    default: true,
+    description:
+      "Vim preset: show the keys typed so far for a command that is not finished, such as d or 2d, next to the mode badge.",
+    ui: ui("Vim: show pending keys"),
   }),
   VIM,
 );
@@ -92,6 +113,8 @@ export const KEY_PRESETS_SETTINGS = [
   preset,
   vimNormal,
   vimStartMode,
+  vimYankToClipboard,
+  vimPendingHint,
   scrollLines,
   halfPagePercent,
   pagePercent,
@@ -104,6 +127,8 @@ export type KeyPresetsConfig = TextValues<typeof TEXT> & {
   readonly preset: KeyPreset;
   readonly vimNormal: string;
   readonly vimStartMode: "insert" | "normal";
+  readonly yankToClipboard: boolean;
+  readonly pendingHint: boolean;
   readonly scrollLines: number;
   readonly halfPagePercent: number;
   readonly pagePercent: number;
@@ -117,6 +142,8 @@ export function keyPresetsConfig(
     preset: get(preset),
     vimNormal: get(vimNormal),
     vimStartMode: get(vimStartMode),
+    yankToClipboard: get(vimYankToClipboard),
+    pendingHint: get(vimPendingHint),
     scrollLines: get(scrollLines),
     halfPagePercent: get(halfPagePercent),
     pagePercent: get(pagePercent),

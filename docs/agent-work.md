@@ -90,6 +90,7 @@ multiple choice, or free text. The question appears as a card above the composer
 - With no window attached, a question that never times out is skipped after
   `ask.unattendedMinutes` (default 10; `0` waits until a window returns), so an unattended run does
   not hang.
+- In the answer field, `@` completes workspace files like the composer's popover.
 - `ask.enabled` off stops offering the tool: the agent decides alone. `ask.maxRows`,
   `ask.showDescriptions`, `ask.showKeys` and the `ask.*` texts (labels, markers, hints) reword and
   resize the card.

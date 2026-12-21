@@ -44,6 +44,11 @@ export function CliFrame(props: FrameProps): ReactElement {
         )}
       </div>
       {props.list}
+      {props.vimPending !== undefined && props.vimPending !== "" && (
+        <span className="text-warning text-sm" data-testid="composer-vim-pending">
+          {props.vimPending}
+        </span>
+      )}
       {props.notice !== undefined && <span className="text-danger text-sm">{props.notice}</span>}
     </div>
   );

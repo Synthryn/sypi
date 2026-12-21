@@ -19,6 +19,9 @@ import { fill } from "../../text/template.ts";
 import { useNarrow } from "../../shell/responsive.ts";
 import { isDialog, cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
 import { CliAsk } from "./cli.tsx";
+import { useAskMentions } from "./mentions.tsx";
+import type { AppStore } from "../../state/app-state.ts";
+import type { ComposerSources } from "../composer/sources.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
@@ -49,14 +52,26 @@ export function AskDock({
   client,
   asks,
   actions,
+  app,
+  sources,
 }: {
   readonly client: ClientStore;
   readonly asks: Asks;
   readonly actions: ActionRegistry;
+  readonly app: AppStore;
+  readonly sources: ComposerSources;
 }): ReactElement | null {
   const { current, queued } = useStore(client, selectAskQueue, sameQueue);
   return current === undefined ? null : (
-    <PermissionOrAsk key={current.id} ask={current} queued={queued} asks={asks} actions={actions} />
+    <PermissionOrAsk
+      key={current.id}
+      ask={current}
+      queued={queued}
+      asks={asks}
+      actions={actions}
+      app={app}
+      sources={sources}
+    />
   );
 }
 
@@ -66,6 +81,8 @@ function PermissionOrAsk(props: {
   readonly queued: number;
   readonly asks: Asks;
   readonly actions: ActionRegistry;
+  readonly app: AppStore;
+  readonly sources: ComposerSources;
 }): ReactElement {
   return props.ask.change !== undefined ? (
     <SettingChangeCard ask={{ ...props.ask, change: props.ask.change }} asks={props.asks} />
@@ -81,11 +98,15 @@ function AskCard({
   queued,
   asks,
   actions,
+  app,
+  sources,
 }: {
   readonly ask: AskEntity;
   readonly queued: number;
   readonly asks: Asks;
   readonly actions: ActionRegistry;
+  readonly app: AppStore;
+  readonly sources: ComposerSources;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const settings = config.ask;
@@ -160,7 +181,14 @@ function AskCard({
     event.stopPropagation();
     run();
   };
+  const mentions = useAskMentions({
+    app,
+    sources,
+    text: ui.text,
+    setText: (value) => asks.setText(value),
+  });
   const onFieldKey = (event: KeyEvent): void => {
+    if (mentions.key(event)) return;
     if (event.key === "Escape" && !text) {
       event.preventDefault();
       event.stopPropagation();
@@ -203,6 +231,7 @@ function AskCard({
         multiple={multiple}
         onChoiceKey={onChoiceKey}
         onFieldKey={onFieldKey}
+        completion={mentions.list}
       />
     );
   return (
@@ -288,6 +317,7 @@ function AskCard({
           <MoreBelow below={more.below} scroller={list} />
         </div>
       )}
+      {typing && mentions.list}
       {typing && (
         <FieldFrame
           bordered

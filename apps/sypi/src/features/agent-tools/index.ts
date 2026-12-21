@@ -1,6 +1,7 @@
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { askFeature } from "../ask/index.tsx";
 import type { SettingChanges } from "../ask/setting-change.ts";
+import type { ComposerSources } from "../composer/sources.ts";
 import type { Feature } from "../feature.ts";
 import { jobsFeature } from "../jobs/index.tsx";
 
@@ -8,4 +9,5 @@ import { jobsFeature } from "../jobs/index.tsx";
 export const agentToolFeatures = (deps: {
   readonly control: RuntimeControl;
   readonly changes?: SettingChanges | undefined;
+  readonly sources?: ComposerSources | undefined;
 }): Feature[] => [askFeature(deps), jobsFeature(deps)];

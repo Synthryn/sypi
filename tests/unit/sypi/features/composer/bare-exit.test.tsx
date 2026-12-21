@@ -36,8 +36,12 @@ describe("composer.bareExit", () => {
     }
   });
 
-  it("is off by default, and never takes a longer message or a session that already has messages", async () => {
-    expect(await submit({}, "quit")).toEqual({ quit: false, sent: ["quit"] });
+  it("can be turned off, and never takes a longer message or a session that already has messages", async () => {
+    expect(await submit({}, "quit")).toEqual({ quit: true, sent: [] });
+    expect(await submit({ composer: { bareExit: false } }, "quit")).toEqual({
+      quit: false,
+      sent: ["quit"],
+    });
     expect(await submit({ composer: { bareExit: true } }, "quit now")).toEqual({
       quit: false,
       sent: ["quit now"],

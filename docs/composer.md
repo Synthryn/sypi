@@ -71,6 +71,13 @@ takes at most 16 files.
 An `@path` to an image attaches the image when the prompt is sent (`images.attachMentions`); an
 `@path` to a `.har` file attaches a HAR capture.
 
+The answer field of a question the model asks (the `ask` tool) completes `@` files the same way:
+Up and Down pick, Tab or Enter completes, Esc hides the list.
+
+Wide characters (Chinese, Japanese, Korean, emoji) take two cells: the composer's row count and the
+Up/Down history edge count cells, not characters. The caret itself is drawn by the text field, so
+an input method's in-progress text stays where it is typed.
+
 ### `$` skills
 
 `$` completes the names of the skills found under `composer.skillRoots` (comma-separated folders,

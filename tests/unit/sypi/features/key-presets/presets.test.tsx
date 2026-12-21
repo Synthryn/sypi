@@ -56,14 +56,16 @@ describe("vim preset", () => {
     expect(m.view.frame()).toContain("hello");
   });
 
-  it("typing in insert mode is untouched, including the normal-mode letters and Esc on a draft", async () => {
+  it("typing in insert mode is untouched, including the normal-mode letters; Esc on a draft enters normal mode", async () => {
     const { m, ran } = await open({ preset: "vim" });
     await m.view.user.keyboard("jk gG:/ ia");
-    await m.view.user.keyboard("{Escape}");
     await m.view.user.keyboard(ctrl("d"));
     expect(normal(m)).toBe(false);
     expect(m.view.frame()).toContain("jk gG:/ ia");
     expect(ran).toEqual([]);
+    await m.view.user.keyboard("{Escape}");
+    expect(normal(m)).toBe(true);
+    expect(m.view.frame()).toContain("jk gG:/ ia");
   });
 
   it("normal mode scrolls with j k g G ctrl-d ctrl-u and opens find and the palette, typing nothing", async () => {

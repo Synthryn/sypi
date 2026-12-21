@@ -1,6 +1,7 @@
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { userMessages } from "../prompt-history/model.ts";
+import { cells } from "../../text/graphemes.ts";
 import type { SessionMemory } from "./model.ts";
 
 /**
@@ -81,8 +82,13 @@ export function historyStep(
   at: number,
   columns: number,
 ): -1 | 1 | undefined {
-  if (key === "ArrowUp" && !draft.slice(0, at).includes("\n") && at <= columns) return -1;
-  if (key === "ArrowDown" && !draft.slice(at).includes("\n") && draft.length - at < columns)
+  if (
+    key === "ArrowUp" &&
+    !draft.slice(0, at).includes("\n") &&
+    cells(draft.slice(0, at)) <= columns
+  )
+    return -1;
+  if (key === "ArrowDown" && !draft.slice(at).includes("\n") && cells(draft.slice(at)) < columns)
     return 1;
   return undefined;
 }

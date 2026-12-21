@@ -113,6 +113,15 @@ rebinding in `actions.keymap` takes precedence.
 With the vim preset, `keys.vimStartMode` (`insert` or `normal`) picks the mode SyPi starts in and
 returns to after each message is sent.
 
+Normal mode also edits the draft: `x` `X` `s` `D` `C` `S` `Y` `J` `r{char}` `p` `P` `o` `O`, and the
+operators `d`, `c` and `y` with `w`, `e`, `b`, `0`, `^`, `$`, `h`, `l` (`dd`, `cc`, `yy` for lines;
+`dw`, `cw`, `y$`, ...), each with a count (`3x`, `2dw`, `d2w`). `o` and `O` and the `c` commands switch to
+insert mode. What they take goes into one register that `p` puts back. The text field has no
+way to place the caret, so after an edit it rests at the end of the draft; motions on their own (`w`,
+`b`, `0`, ...) are left to the arrow keys. `vim.yankToClipboard` (default off) also copies
+what `y`, `d` and `c` took to the system clipboard; `vim.pendingHint` (default on) shows the keys of an
+unfinished command, such as `d` or `2d`, beside the mode badge. Esc drops it.
+
 ### Conflicts
 
 When two actions claim one chord, the higher `priority` wins; on a tie your own binding beats a

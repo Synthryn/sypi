@@ -1,4 +1,4 @@
-import type { ReactElement, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import type { AskEntity } from "../../state/entities.ts";
 import { fill } from "../../text/template.ts";
@@ -24,6 +24,7 @@ export function CliAsk({
   multiple,
   onChoiceKey,
   onFieldKey,
+  completion,
 }: {
   readonly ask: AskEntity;
   readonly asks: Asks;
@@ -33,6 +34,8 @@ export function CliAsk({
   readonly multiple: boolean;
   readonly onChoiceKey: (event: KeyEvent) => void;
   readonly onFieldKey: (event: KeyEvent) => void;
+  /** The `@` file rows for the field, drawn above it. */
+  readonly completion: ReactNode;
 }): ReactElement {
   const { config } = useEnvironment();
   const settings = config.ask;
@@ -62,6 +65,7 @@ export function CliAsk({
           </span>
         </div>
       ))}
+      {typing && completion}
       {typing && (
         <FieldFrame
           bordered

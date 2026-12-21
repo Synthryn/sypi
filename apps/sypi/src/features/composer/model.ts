@@ -1,7 +1,7 @@
 import { buildCatalog, type ActionCatalog, type ActionOverrides } from "../../actions/catalog.ts";
 import type { ActionMeta, ActionRegistry } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { graphemes } from "../../text/graphemes.ts";
+import { cells } from "../../text/graphemes.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { pressed } from "../settings/panels/chords.ts";
 import { slashDescription, slashPosition } from "./slash-menu.ts";
@@ -172,7 +172,7 @@ export function cutWord(text: string, at: number): string {
 export function visualRows(text: string, width: number): number {
   let rows = 0;
   for (const line of text.split("\n")) {
-    rows += width > 0 ? Math.max(1, Math.ceil(graphemes(line).length / width)) : 1;
+    rows += width > 0 ? Math.max(1, Math.ceil(cells(line) / width)) : 1;
   }
   return rows;
 }
