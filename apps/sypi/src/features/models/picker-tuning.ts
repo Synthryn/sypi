@@ -70,6 +70,10 @@ export function tuningActions(
       const next = EFFORT_CHOICES[(EFFORT_CHOICES.indexOf(current) + 1) % EFFORT_CHOICES.length];
       return deps.setEffortDefault(next ?? "auto");
     },
+    /** The efforts models can start with, for the row's menu. */
+    effortChoices: EFFORT_CHOICES.map((level) => ({ id: level, label: level })),
+    /** Sets the effort models start with. */
+    setEffort: (level: string): ActionResult => deps.setEffortDefault(level),
     /** Chooses the window of `tokens` for `entry`; the standard window clears the choice. */
     chooseContextWindow: (entry: ModelEntry, tokens: number): Promise<void> =>
       save(deps.setContextWindow(entry.model, windowToSave(entry, tokens))),

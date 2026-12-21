@@ -132,8 +132,9 @@ export function PickerView({
               title={text.effortLabel}
               hint={text.effortHint}
               value={effortValue}
-              onPress={() => {
-                const saved = picker.cycleEffort(effortValue);
+              options={picker.effortChoices}
+              onChange={(level) => {
+                const saved = picker.setEffort(level);
                 if (!saved.ok) said(saved);
               }}
             />
