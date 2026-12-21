@@ -24,6 +24,15 @@ import { cancelIntent, inputJournalIntent, priorEffect } from "./intent.ts";
 const deniedRefusal = (path: string): ManagedFileToolResult | undefined =>
   isDeniedPath(path) ? { status: "rejected", reason: DENIED_PATH_REASON } : undefined;
 
+/** The refusal for a dotenv file the person (or `permissions.envFiles`) did not allow, shown to the model. */
+const envFileRefusal = async (
+  gate: ManagedFileToolsInput["envFiles"],
+  path: string,
+): Promise<ManagedFileToolResult | undefined> => {
+  const reason = await gate?.check(path);
+  return reason === undefined ? undefined : { status: "rejected", reason };
+};
+
 async function withWriteLock<T>(key: string, action: () => Promise<T>): Promise<T> {
   const previous = WRITE_TAILS.get(key) ?? Promise.resolve();
   let release!: () => void;
@@ -226,6 +235,8 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     consentGrants,
     grantFor,
     deniedRefusal,
+    /** Only after `deniedRefusal`: a denied path never reaches the question. */
+    envFileRefusal: (path: string) => envFileRefusal(options.envFiles, path),
     approve,
     writeEnabled,
     revoked,

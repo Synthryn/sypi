@@ -6,6 +6,7 @@ import { type HarCallResult } from "../har/execute.ts";
 import type { HarArguments } from "../har/tool.ts";
 import { type FileReadRange, type FileReadResult } from "../file-read.ts";
 import { type WorkspaceSearchInput, type WorkspaceSearchResult } from "../workspace-search.ts";
+import type { EnvFileGate } from "../env-files.ts";
 import type { GlobInput, GlobResult } from "../glob.ts";
 import type { SearchLine } from "../file-search.ts";
 import type { AddressRuntime } from "../../addresses/runtime.ts";
@@ -309,4 +310,6 @@ export interface ManagedFileToolsInput {
     readonly enforcement: GrantEnforcement;
     readonly authority: AuthoritySnapshot;
   };
+  /** Asks before a dotenv file is read, searched, edited or written; absent: dotenv files are not singled out. */
+  readonly envFiles?: EnvFileGate;
 }

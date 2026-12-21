@@ -10,6 +10,8 @@ import { randomUUID } from "node:crypto";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { registerSelectedSkillSnapshot } from "../usage/contributors.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
+import { askDialog } from "../tools/dialog.ts";
+import { createEnvFileGate } from "../tools/env-files.ts";
 import { restrictGrants } from "../service/unattended-grants.ts";
 import { unattendedGrantIds } from "./admission-ceiling.ts";
 import { type AcceptedRuntimeSubmission } from "./admission.ts";
@@ -218,7 +220,30 @@ export function executeAdmission(
               : {}),
           })
         : undefined;
+      const runTools = runToolsFor(ctx.journal);
+      // Only a run the person is talking to may put a question to them.
+      const attended = admission.receipt.queue?.enqueue.child === undefined && listed === undefined;
+      const envFiles = createEnvFileGate(
+        attended && runTools
+          ? {
+              ask: async (spec, signal) => {
+                const sink = runTools.sinkFor(admission.scope);
+                if (sink === undefined) return { outcome: "unavailable", selected: [], text: null };
+                return askDialog({
+                  broker: runTools.asks,
+                  sink,
+                  identity: admission.scope.identity,
+                  origin: { id: "env-files", origin: "runtime" },
+                  spec,
+                  timeoutAnswersNothing: true,
+                  ...(signal ? { signal } : {}),
+                });
+              },
+            }
+          : {},
+      );
       const tools = await createRootedFileTools({
+        envFiles,
         directories: frozen?.directories ?? [],
         root: frozen?.workspaceRoot ?? ctx.workspaceRoot,
         execution,

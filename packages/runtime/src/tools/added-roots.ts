@@ -93,6 +93,7 @@ async function openAddedRoots(
           journal: input.journal,
           ...(input.originalStore === undefined ? {} : { originalStore: input.originalStore }),
           ...(input.consent === undefined ? {} : { consent: input.consent }),
+          ...(input.envFiles === undefined ? {} : { envFiles: input.envFiles }),
           addedRoot: true,
         }),
       });

@@ -64,6 +64,8 @@ export function createReadOperations(ctx: ManagedFileContext) {
     const resource = filePath(root, args["path"]);
     const denied = ctx.deniedRefusal(resource.path);
     if (denied) return denied;
+    const envRefused = await ctx.envFileRefusal(resource.path);
+    if (envRefused) return envRefused;
     const sourceGrant = source
       ? grants.find(
           (candidate) =>

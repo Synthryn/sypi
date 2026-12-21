@@ -48,6 +48,7 @@ import { configureBackgroundModel } from "./plugins/background-model.ts";
 import { setCommandEnvSettings } from "./commands/command-env.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
 import { setDeniedPaths } from "./tools/denied-paths.ts";
+import { ENV_FILES_MODES, setEnvFilesMode, type EnvFilesMode } from "./tools/env-files.ts";
 import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-search.ts";
 
 /** Limits and tool-surface choices the launcher passes as one JSON argument; every field is optional. */
@@ -81,6 +82,8 @@ export interface RuntimeTuning {
   readonly readMaxBytes?: number;
   readonly searchExcludes?: readonly string[];
   readonly deniedPaths?: readonly string[];
+  /** `permissions.envFiles`: what a dotenv file asks before the file tools open it. */
+  readonly envFiles?: EnvFilesMode;
   readonly toolApproval?: readonly string[];
   readonly withholdTools?: readonly string[];
   /** When not empty, the only withholdable tools offered; the rest are withheld. */
@@ -211,24 +214,26 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
         ? typeof entry === "boolean"
         : (LISTS as readonly string[]).includes(key)
           ? Array.isArray(entry) && entry.every((item) => typeof item === "string")
-          : key === "sandboxMode"
-            ? (SANDBOX_MODES as readonly unknown[]).includes(entry)
-            : key === "sandboxNetwork"
-              ? entry === "allow" || entry === "block"
-              : key === "networkProxy"
-                ? typeof entry === "string" && proxySettingValid(entry)
-                : key === "todoUsage"
-                  ? (TODO_USAGES as readonly unknown[]).includes(entry)
-                  : key === "personality"
-                    ? (PERSONALITIES as readonly unknown[]).includes(entry)
-                    : key === "appendInstructions"
-                      ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
-                      : key === "basePrompt"
-                        ? typeof entry === "string" && entry !== ""
-                        : key === "toolDescriptions" &&
-                          entry !== null &&
-                          typeof entry === "object" &&
-                          !Array.isArray(entry);
+          : key === "envFiles"
+            ? (ENV_FILES_MODES as readonly unknown[]).includes(entry)
+            : key === "sandboxMode"
+              ? (SANDBOX_MODES as readonly unknown[]).includes(entry)
+              : key === "sandboxNetwork"
+                ? entry === "allow" || entry === "block"
+                : key === "networkProxy"
+                  ? typeof entry === "string" && proxySettingValid(entry)
+                  : key === "todoUsage"
+                    ? (TODO_USAGES as readonly unknown[]).includes(entry)
+                    : key === "personality"
+                      ? (PERSONALITIES as readonly unknown[]).includes(entry)
+                      : key === "appendInstructions"
+                        ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
+                        : key === "basePrompt"
+                          ? typeof entry === "string" && entry !== ""
+                          : key === "toolDescriptions" &&
+                            entry !== null &&
+                            typeof entry === "object" &&
+                            !Array.isArray(entry);
     if (!valid) throw new Error(`--tuning ${key} is invalid`);
   }
   const allow = record["allowTools"] as readonly string[] | undefined;
@@ -270,6 +275,7 @@ export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | und
 /** Installs the process-wide settings; the per-run limits travel through `tuningCommandLimits` and `tuningJobLimits`. */
 export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cwd()): void {
   setDeniedPaths(tuning.deniedPaths ?? [], workspace);
+  setEnvFilesMode(tuning.envFiles ?? "ask");
   setToolApproval(
     (tuning.toolApproval ?? []).flatMap((entry) => {
       const at = entry.lastIndexOf("=");

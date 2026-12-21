@@ -343,6 +343,24 @@ cannot empty it. The runtime reads it at start.
   allowed to run can still reach a denied path by an absolute argument or a script. Pair it with
   the command deny list or an OS sandbox when that matters.
 
+## Dotenv files
+
+The file tools (read, search, edit, write, and each file in a patch set) ask before they open a
+dotenv file: `.env`, `.env.<anything>` or `<anything>.env`. Templates ending in `.example`,
+`.sample`, `.template` or `.dist` are not dotenv files and are not asked about. The card offers
+exactly four choices: **Yes** (this once), **No** (refuse this call), **Always** (allow dotenv
+files from now on) and **Never** (refuse them from now on).
+
+`permissions.envFiles` (Settings, Permissions, `ask` by default, a sensitive setting read at start)
+changes that: `allow` and `deny` never ask, and win over a remembered Always or Never. Under `ask`,
+a remembered Always or Never is used without asking. The runtime keeps that answer in its own state
+folder, in `settings/env-files.json`; delete the file to be asked again.
+
+With no one to ask (no client attached, a background run, a timeout, a skipped or cancelled
+card) the file is refused, and the agent is told it needs your approval and that
+`permissions.envFiles` allows it. Denied paths are checked first. Commands that read a `.env` (`cat
+.env`) are not covered; the command rules and approvals apply to them.
+
 ## Tool approval rules
 
 `tools.approval` (Settings, Grants, empty by default) is a comma-separated list of `glob=mode`

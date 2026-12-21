@@ -145,6 +145,8 @@ export function createEditOperation(
     const resource = filePath(root, args["path"]);
     const denied = ctx.deniedRefusal(resource.path);
     if (denied) return denied;
+    const envRefused = await ctx.envFileRefusal(resource.path);
+    if (envRefused) return envRefused;
     const expectedRevision = args["expectedRevision"];
     if (typeof expectedRevision !== "string" || !REVISION.test(expectedRevision)) {
       throw new TypeError("expected revision must be a SHA-256 file revision");

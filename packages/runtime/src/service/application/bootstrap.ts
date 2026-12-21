@@ -1,4 +1,5 @@
 import { AcpMcpSessions } from "../../mcp/acp-passthrough.ts";
+import { openEnvFileStore, setEnvFileStore } from "../../tools/env-files.ts";
 import { openQuitSettings } from "../quit-settings.ts";
 import { direnvSecrets } from "../../commands/command-env.ts";
 import { UsagePoller } from "../usage-poller.ts";
@@ -109,6 +110,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.workspaceDirectory = workspaceDirectory;
   const quitSettings = openQuitSettings(stateDirectory, workspaceDirectory);
   ctx.quitSettings = quitSettings;
+  setEnvFileStore(openEnvFileStore(stateDirectory, workspaceDirectory));
   const bootstrapProviders = [...providers];
   const accounts = new ProviderAccounts(
     stateDirectory,

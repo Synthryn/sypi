@@ -88,6 +88,9 @@ globs out of every file tool, search and command folder, `runtime.gitGuard` prot
 in a main checkout, and `runtime.commandSplitAnd` lets a remembered grant cover each piece of an
 `&&` chain; see [Command safety](permissions.md#command-safety).
 
+The file tools also ask before opening a dotenv file (`.env`, `.env.<name>`, `<name>.env`); see
+[Dotenv files](permissions.md#dotenv-files). Commands that read a `.env` are not covered.
+
 ## Grants
 
 **Permissions** (`grants.open`, or Settings → Grants) lists every permission a profile holds: what
