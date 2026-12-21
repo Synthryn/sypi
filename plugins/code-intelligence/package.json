@@ -13,13 +13,11 @@
     "build": "tsc -p tsconfig.build.json && node build.mjs",
     "pack": "tar --format ustar -czf sypi-code-intelligence-0.1.0.tgz package.json sypi-plugin.json plugin-manifest.json README.md dist"
   },
-  "dependencies": {
-    "typescript": "5.9.3"
-  },
   "devDependencies": {
     "@types/node": "^26.1.1",
     "esbuild": "0.28.1",
-    "sypi": "file:../../.cache/package/sypi-0.5.0.tgz"
+    "sypi": "file:../../.cache/package/sypi-0.5.0.tgz",
+    "typescript": "7.1.2"
   },
   "optionalDependencies": {
     "web-tree-sitter": "0.25.10"
