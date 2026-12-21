@@ -155,7 +155,10 @@
               "parallel",
               "hackernews",
               "startpage",
-              "ecosia"
+              "ecosia",
+              "marginalia",
+              "yacy",
+              "serper"
             ],
             "description": "Use only this configured engine instead of the fallback order. An engine the profile did not configure is refused."
           },
@@ -195,7 +198,10 @@
               "parallel",
               "hackernews",
               "startpage",
-              "ecosia"
+              "ecosia",
+              "marginalia",
+              "yacy",
+              "serper"
             ]
           },
           "truncated": {
@@ -234,7 +240,10 @@
                     "parallel",
                     "hackernews",
                     "startpage",
-                    "ecosia"
+                    "ecosia",
+                    "marginalia",
+                    "yacy",
+                    "serper"
                   ]
                 }
               },
@@ -244,7 +253,7 @@
           },
           "skipped": {
             "type": "array",
-            "maxItems": 13,
+            "maxItems": 16,
             "items": {
               "type": "object",
               "properties": {
@@ -263,7 +272,10 @@
                     "parallel",
                     "hackernews",
                     "startpage",
-                    "ecosia"
+                    "ecosia",
+                    "marginalia",
+                    "yacy",
+                    "serper"
                   ]
                 },
                 "reason": {
@@ -342,7 +354,10 @@
         "parallel",
         "hackernews",
         "startpage",
-        "ecosia"
+        "ecosia",
+        "marginalia",
+        "yacy",
+        "serper"
       ]
     },
     {

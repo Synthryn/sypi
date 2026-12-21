@@ -31,7 +31,11 @@ const configured = (engines: Record<string, string>, order?: string[]): Configur
       engines: Object.fromEntries(
         Object.entries(engines).map(([id, path]) => [
           id,
-          { destinationId: id, destinationRevision: "r1", endpoint: `${web.url}${path}` },
+          {
+            destinationId: id,
+            destinationRevision: "r1",
+            endpoint: `${web.url}${path}`,
+          },
         ]),
       ),
     },
@@ -40,7 +44,11 @@ const use = (config: Configuration) =>
   new WebConsumer(
     "i",
     hostOver({
-      tokens: { tavily: "tvly-secret", jina: "jina-secret", perplexity: "pplx-secret" },
+      tokens: {
+        tavily: "tvly-secret",
+        jina: "jina-secret",
+        perplexity: "pplx-secret",
+      },
       caps: Object.fromEntries(ENGINE_IDS.map((id) => [id, 98304])),
     }),
     config,
@@ -67,7 +75,11 @@ it("T1: a failing first engine hands over only to the next configured one", asyn
 });
 
 it("T2: with no search configuration nothing is sent and no engine is chosen", async () => {
-  const c = use(configuration({ fetch: { destinationId: "pages", destinationRevision: "r1" } }));
+  const c = use(
+    configuration({
+      fetch: { destinationId: "pages", destinationRevision: "r1" },
+    }),
+  );
   await expect(search(c)).rejects.toThrow(/Search engines not configured; no default provider/u);
   expect(web.seen).toEqual([]);
 });
@@ -93,12 +105,40 @@ it("T3: the model naming an engine the profile did not configure is refused with
 
 it("T4: each new engine returns title, url, snippet and its own id, dropping non-web links", async () => {
   const expected: Record<string, { title: string; url: string; snippet: string }[]> = {
-    jina: [{ title: "Jina hit", url: "https://jina.example/a", snippet: "jina says" }],
-    perplexity: [{ title: "Perplexity hit", url: "https://pplx.example/p", snippet: "pplx says" }],
-    firecrawl: [{ title: "Firecrawl hit", url: "https://fc.example/f", snippet: "fc says" }],
-    parallel: [{ title: "Parallel hit", url: "https://par.example/p", snippet: "par says" }],
+    jina: [
+      {
+        title: "Jina hit",
+        url: "https://jina.example/a",
+        snippet: "jina says",
+      },
+    ],
+    perplexity: [
+      {
+        title: "Perplexity hit",
+        url: "https://pplx.example/p",
+        snippet: "pplx says",
+      },
+    ],
+    firecrawl: [
+      {
+        title: "Firecrawl hit",
+        url: "https://fc.example/f",
+        snippet: "fc says",
+      },
+    ],
+    parallel: [
+      {
+        title: "Parallel hit",
+        url: "https://par.example/p",
+        snippet: "par says",
+      },
+    ],
     hackernews: [
-      { title: "HN story", url: "https://hn.example/s", snippet: "42 points, 7 comments" },
+      {
+        title: "HN story",
+        url: "https://hn.example/s",
+        snippet: "42 points, 7 comments",
+      },
       {
         title: "Ask HN: rust?",
         url: "https://news.ycombinator.com/item?id=2",
@@ -172,7 +212,11 @@ it("each new engine sends the shape its service documents, and only the host add
     search_recency_filter: "week",
   });
   expect(pplx?.auth).toBe("Bearer pplx-secret");
-  expect(JSON.parse(fire?.body ?? "")).toEqual({ query: "a b/c", limit: 3, tbs: "qdr:w" });
+  expect(JSON.parse(fire?.body ?? "")).toEqual({
+    query: "a b/c",
+    limit: 3,
+    tbs: "qdr:w",
+  });
   expect(JSON.parse(par?.body ?? "")).toMatchObject({
     objective: "a b/c",
     search_queries: ["a b/c"],
@@ -213,3 +257,93 @@ for (const [id, changed, what] of [
     expect(paths()).toEqual([changed]);
   });
 }
+
+it("marginalia, yacy and serper return their results with their own id, dropping non-web links", async () => {
+  const c = use(
+    configured({
+      marginalia: "/marginalia/search",
+      yacy: "/yacy/yacysearch.json",
+      serper: "/serper/search",
+    }),
+  );
+  const found = (engine: string) => search(c, { engine });
+  expect((await found("yacy"))["results"]).toEqual([
+    {
+      title: "Peer hit",
+      url: "https://yacy.example/p",
+      snippet: "yacy says",
+      engine: "yacy",
+    },
+  ]);
+  expect(web.seen[0]?.search).toBe("?query=rust&maximumRecords=8&contentdom=text");
+  expect(web.seen[0]?.auth).toBeUndefined();
+});
+
+it("marginalia needs no key and serper's key is added only by the host", async () => {
+  const config = configured({
+    marginalia: "/marginalia/search",
+    serper: "/serper/search",
+  });
+  const withKey = new WebConsumer(
+    "i",
+    hostOver({
+      credentials: { serper: { scheme: "X-API-Key", value: "sp-secret" } },
+    }),
+    config,
+  );
+  expect(await search(withKey, { engine: "marginalia", limit: 3 })).toMatchObject({
+    results: [
+      {
+        title: "Small web",
+        url: "https://marg.example/a",
+        snippet: "marg says",
+      },
+    ],
+  });
+  expect(
+    await search(withKey, {
+      engine: "serper",
+      query: "a b",
+      limit: 4,
+      recency: "week",
+    }),
+  ).toMatchObject({
+    results: [
+      {
+        title: "Serper hit",
+        url: "https://serper.example/s",
+        snippet: "serper says",
+      },
+    ],
+  });
+  const [marginalia, serper] = web.seen;
+  expect(marginalia?.line).toBe("GET /marginalia/search/rust");
+  expect(marginalia?.search).toBe("?count=3");
+  expect(marginalia?.auth).toBeUndefined();
+  expect(JSON.parse(serper?.body ?? "")).toEqual({
+    q: "a b",
+    num: 4,
+    tbs: "qdr:w",
+  });
+  expect(serper?.auth).toBe("X-API-Key sp-secret");
+  // Without the stored key the service refuses and the failure is reported, not hidden.
+  web.seen.length = 0;
+  await expect(search(use(config), { engine: "serper" })).rejects.toThrow(/403/u);
+});
+
+it("a profile that configured no engine gets no engine, whatever engines exist", () => {
+  expect(() => configuration({ search: { engines: {} } })).toThrow(
+    /search order must list engines/u,
+  );
+});
+
+it("a SearXNG token is sent as the host's bearer credential and never reaches the query", async () => {
+  const c = new WebConsumer(
+    "i",
+    hostOver({ tokens: { searxng: "sx-token" }, caps: { searxng: 49152 } }),
+    configured({ searxng: "/searxng" }),
+  );
+  await search(c, { engine: "searxng" });
+  expect(web.seen[0]?.auth).toBe("Bearer sx-token");
+  expect(web.seen[0]?.search).not.toContain("sx-token");
+});

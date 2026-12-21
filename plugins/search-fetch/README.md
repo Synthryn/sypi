@@ -47,12 +47,21 @@ settings is the JSON list; save it there:
     "origin": "local:sypi-search-fetch",
     "packageId": "search-fetch",
     "value": {
-      "fetch": { "destinationId": "web-pages", "destinationRevision": "actual-host-revision" },
+      "fetch": {
+        "destinationId": "web-pages",
+        "destinationRevision": "actual-host-revision"
+      },
       "search": {
         "order": ["tavily", "duckduckgo"],
         "engines": {
-          "tavily": { "destinationId": "tavily", "destinationRevision": "actual-host-revision" },
-          "duckduckgo": { "destinationId": "ddg", "destinationRevision": "actual-host-revision" }
+          "tavily": {
+            "destinationId": "tavily",
+            "destinationRevision": "actual-host-revision"
+          },
+          "duckduckgo": {
+            "destinationId": "ddg",
+            "destinationRevision": "actual-host-revision"
+          }
         }
       }
     }
@@ -90,27 +99,30 @@ The tool's optional `engine` argument uses one configured engine only. Every res
 (`day`, `week`, `month`, `year`) keeps only recent results on engines with a freshness filter; the others
 ignore it.
 
-| Engine       | Key  | Destination to create                                                                                |
-| ------------ | ---- | ---------------------------------------------------------------------------------------------------- |
-| `duckduckgo` | none | `GET`, URL prefix `https://html.duckduckgo.com/html/`, max response 49152                            |
-| `searxng`    | none | `GET`, URL prefix of your instance directory; setting `endpoint` is required                         |
-| `tavily`     | yes  | `POST`, exact URL `https://api.tavily.com/search`, stored token, return body                         |
-| `exa`        | yes  | `POST`, exact URL `https://api.exa.ai/search`, stored token, return body                             |
-| `brave`      | yes  | `GET`, URL prefix `https://api.search.brave.com/res/v1/`, scheme `X-Subscription-Token`, return body |
-| `kagi`       | yes  | `GET`, URL prefix `https://kagi.com/api/v0/`, scheme `Bot`, return body                              |
-| `jina`       | yes  | `GET`, URL prefix `https://s.jina.ai/`, scheme `Bearer`, return body                                 |
-| `perplexity` | yes  | `POST`, exact URL `https://api.perplexity.ai/search` (Search API, not chat), `Bearer`, return body   |
-| `firecrawl`  | yes  | `POST`, exact URL `https://api.firecrawl.dev/v1/search`, `Bearer`, return body                       |
-| `parallel`   | yes  | `POST`, exact URL `https://api.parallel.ai/v1/search`, scheme `X-API-Key`, return body               |
-| `hackernews` | none | `GET`, URL prefix `https://hn.algolia.com/api/v1/`, max response 49152 (Hacker News stories only)    |
-| `startpage`  | none | `GET`, URL prefix `https://www.startpage.com/sp/`, max response 98304 (HTML)                         |
-| `ecosia`     | none | `GET`, URL prefix `https://www.ecosia.org/`, max response 98304 (HTML)                               |
+| Engine       | Key  | Destination to create                                                                                                       |
+| ------------ | ---- | --------------------------------------------------------------------------------------------------------------------------- |
+| `duckduckgo` | none | `GET`, URL prefix `https://html.duckduckgo.com/html/`, max response 49152                                                   |
+| `searxng`    | none | `GET`, URL prefix of your instance directory; setting `endpoint` is required                                                |
+| `tavily`     | yes  | `POST`, exact URL `https://api.tavily.com/search`, stored token, return body                                                |
+| `exa`        | yes  | `POST`, exact URL `https://api.exa.ai/search`, stored token, return body                                                    |
+| `brave`      | yes  | `GET`, URL prefix `https://api.search.brave.com/res/v1/`, scheme `X-Subscription-Token`, return body                        |
+| `kagi`       | yes  | `GET`, URL prefix `https://kagi.com/api/v0/`, scheme `Bot`, return body                                                     |
+| `jina`       | yes  | `GET`, URL prefix `https://s.jina.ai/`, scheme `Bearer`, return body                                                        |
+| `perplexity` | yes  | `POST`, exact URL `https://api.perplexity.ai/search` (Search API, not chat), `Bearer`, return body                          |
+| `firecrawl`  | yes  | `POST`, exact URL `https://api.firecrawl.dev/v1/search`, `Bearer`, return body                                              |
+| `parallel`   | yes  | `POST`, exact URL `https://api.parallel.ai/v1/search`, scheme `X-API-Key`, return body                                      |
+| `hackernews` | none | `GET`, URL prefix `https://hn.algolia.com/api/v1/`, max response 49152 (Hacker News stories only)                           |
+| `startpage`  | none | `GET`, URL prefix `https://www.startpage.com/sp/`, max response 98304 (HTML)                                                |
+| `ecosia`     | none | `GET`, URL prefix `https://www.ecosia.org/`, max response 98304 (HTML)                                                      |
+| `marginalia` | none | `GET`, URL prefix `https://api.marginalia.nu/public/`, max response 49152 (independent small-web index; shared rate limit)  |
+| `yacy`       | none | `GET`, URL prefix of your own YaCy peer directory; setting `endpoint` is required (`…/yacysearch.json`), max response 49152 |
+| `serper`     | yes  | `POST`, exact URL `https://google.serper.dev/search`, scheme `X-API-Key`, return body (Google results)                      |
 
 Data note for every engine: retention unknown — your choice. Startpage and Ecosia are read from their
 HTML pages and have no freshness filter on Ecosia; if a page is not one SyPi can read (a
 challenge page, a changed layout) the engine fails with "`<engine>` returned a page SyPi couldn't
-read" and only the next configured engine is tried. Google and Mojeek are not offered: their APIs
-take the key in the URL, which a destination credential cannot carry.
+read" and only the next configured engine is tried. Google, Mojeek and Marginalia's keyed API are not offered: they
+take the key in the URL or in a header a destination credential cannot send.
 
 - **Keys:** store the key as the destination's credential (scheme `Bearer`) and enable
   `returnCredentialedResponseBody` on that destination, otherwise the host withholds the answer.

@@ -15,6 +15,9 @@ export const ENGINE_IDS = [
   "hackernews",
   "startpage",
   "ecosia",
+  "marginalia",
+  "yacy",
+  "serper",
 ] as const;
 export type EngineId = (typeof ENGINE_IDS)[number];
 
@@ -94,7 +97,12 @@ export const hits = (
     const url = webUrl(entry?.["url"]);
     if (!entry || !url) return [];
     return [
-      { title: text(entry["title"], 512) || url, url, snippet: text(snippet(entry), 512), engine },
+      {
+        title: text(entry["title"], 512) || url,
+        url,
+        snippet: text(snippet(entry), 512),
+        engine,
+      },
     ];
   });
 export const withQuery = (endpoint: string, params: Record<string, string>): string => {

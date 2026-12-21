@@ -10,7 +10,12 @@ export const PLAIN = `${"Zażółć gęślą jaźń — line of plain text.\n".r
 export interface Fake {
   readonly url: string;
   /** Request log: `METHOD path` with the Authorization header, when one was sent. */
-  readonly seen: { line: string; auth: string | undefined; body: string; search: string }[];
+  readonly seen: {
+    line: string;
+    auth: string | undefined;
+    body: string;
+    search: string;
+  }[];
   close(): Promise<void>;
 }
 
@@ -35,24 +40,52 @@ export async function fakeWeb(): Promise<Fake> {
       const subscription = request.headers["x-subscription-token"];
       const auth =
         request.headers["authorization"] ??
-        (subscription ? `X-Subscription-Token ${String(subscription)}` : undefined);
-      seen.push({ line: `${request.method} ${url.pathname}`, auth, body, search: url.search });
+        (subscription ? `X-Subscription-Token ${String(subscription)}` : undefined) ??
+        (request.headers["x-api-key"]
+          ? `X-API-Key ${String(request.headers["x-api-key"])}`
+          : undefined);
+      seen.push({
+        line: `${request.method} ${url.pathname}`,
+        auth,
+        body,
+        search: url.search,
+      });
       const query =
         url.searchParams.get("q") ?? (body ? (JSON.parse(body) as { query?: string }).query : "");
       if (url.pathname.startsWith("/jina/"))
         return json(response, {
           data: [
-            { title: "Jina hit", url: "https://jina.example/a", description: "jina says" },
-            { title: "Not web", url: "javascript:alert(1)", description: "dropped" },
+            {
+              title: "Jina hit",
+              url: "https://jina.example/a",
+              description: "jina says",
+            },
+            {
+              title: "Not web",
+              url: "javascript:alert(1)",
+              description: "dropped",
+            },
           ],
         });
       switch (url.pathname) {
         case "/searxng":
           return json(response, {
             results: [
-              { url: "https://one.example/a", title: "One", content: `Found ${query} here` },
-              { url: "https://one.example/a", title: "Duplicate", content: "dropped" },
-              { url: "ftp://bad.example/", title: "Not web", content: "dropped" },
+              {
+                url: "https://one.example/a",
+                title: "One",
+                content: `Found ${query} here`,
+              },
+              {
+                url: "https://one.example/a",
+                title: "Duplicate",
+                content: "dropped",
+              },
+              {
+                url: "ftp://bad.example/",
+                title: "Not web",
+                content: "dropped",
+              },
               { url: "https://two.example/", title: "Two", content: "Second" },
             ],
           });
@@ -60,7 +93,13 @@ export async function fakeWeb(): Promise<Fake> {
           if (auth !== `Basic ${Buffer.from("ann:pw").toString("base64")}`)
             return json(response, { detail: "unauthorized" }, 401);
           return json(response, {
-            results: [{ url: "https://basic.example/", title: "Behind auth", content: "ok" }],
+            results: [
+              {
+                url: "https://basic.example/",
+                title: "Behind auth",
+                content: "ok",
+              },
+            ],
           });
         case "/tavily/search":
           if (auth !== "Bearer tvly-secret") return json(response, { detail: "unauthorized" }, 401);
@@ -78,11 +117,18 @@ export async function fakeWeb(): Promise<Fake> {
           if (auth !== "Bearer exa-secret") return json(response, { error: "no" }, 401);
           return json(response, {
             results: [
-              { url: "https://exa.example/y", title: "Exa hit", text: "exa says", id: "1" },
+              {
+                url: "https://exa.example/y",
+                title: "Exa hit",
+                text: "exa says",
+                id: "1",
+              },
             ],
           });
         case "/ddg/html/":
-          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          response.writeHead(200, {
+            "content-type": "text/html; charset=utf-8",
+          });
           return response.end(fixture("duckduckgo.html"));
         case "/brave/res/v1/web/search":
           return json(response, {
@@ -99,30 +145,59 @@ export async function fakeWeb(): Promise<Fake> {
         case "/kagi/api/v0/search":
           return json(response, {
             data: [
-              { t: 0, url: "https://kagi.example/k", title: "Kagi hit", snippet: "kagi says" },
+              {
+                t: 0,
+                url: "https://kagi.example/k",
+                title: "Kagi hit",
+                snippet: "kagi says",
+              },
               { t: 1, list: ["related search"] },
             ],
           });
         case "/perplexity/search":
           return json(response, {
             results: [
-              { title: "Perplexity hit", url: "https://pplx.example/p", snippet: "pplx says" },
-              { title: "Not web", url: "ftp://pplx.example/", snippet: "dropped" },
+              {
+                title: "Perplexity hit",
+                url: "https://pplx.example/p",
+                snippet: "pplx says",
+              },
+              {
+                title: "Not web",
+                url: "ftp://pplx.example/",
+                snippet: "dropped",
+              },
             ],
           });
         case "/firecrawl/v1/search":
           return json(response, {
             success: true,
             data: [
-              { title: "Firecrawl hit", url: "https://fc.example/f", description: "fc says" },
-              { title: "Not web", url: "file:///etc/passwd", description: "dropped" },
+              {
+                title: "Firecrawl hit",
+                url: "https://fc.example/f",
+                description: "fc says",
+              },
+              {
+                title: "Not web",
+                url: "file:///etc/passwd",
+                description: "dropped",
+              },
             ],
           });
         case "/parallel/v1/search":
           return json(response, {
             results: [
-              { title: "Parallel hit", url: "https://par.example/p", excerpts: ["par", "says"] },
-              { title: "Not web", url: "data:text/html,x", excerpts: ["dropped"] },
+              {
+                title: "Parallel hit",
+                url: "https://par.example/p",
+                excerpts: ["par", "says"],
+              },
+              {
+                title: "Not web",
+                url: "data:text/html,x",
+                excerpts: ["dropped"],
+              },
             ],
           });
         case "/hn/api/v1/search":
@@ -135,7 +210,65 @@ export async function fakeWeb(): Promise<Fake> {
                 points: 42,
                 num_comments: 7,
               },
-              { title: "Ask HN: rust?", url: null, objectID: "2", points: 3, num_comments: 1 },
+              {
+                title: "Ask HN: rust?",
+                url: null,
+                objectID: "2",
+                points: 3,
+                num_comments: 1,
+              },
+            ],
+          });
+        case "/marginalia/search/rust":
+          return json(response, {
+            license: "CC-BY-NC-SA",
+            results: [
+              {
+                url: "https://marg.example/a",
+                title: "Small web",
+                description: "marg says",
+              },
+              {
+                url: "javascript:alert(1)",
+                title: "Not web",
+                description: "dropped",
+              },
+            ],
+          });
+        case "/yacy/yacysearch.json":
+          return json(response, {
+            channels: [
+              {
+                items: [
+                  {
+                    title: "Peer hit",
+                    link: "https://yacy.example/p",
+                    description: "yacy says",
+                  },
+                  {
+                    title: "Not web",
+                    link: "ftp://yacy.example/",
+                    description: "dropped",
+                  },
+                ],
+              },
+            ],
+          });
+        case "/serper/search":
+          if (auth !== "X-API-Key sp-secret") return json(response, { message: "no" }, 403);
+          return json(response, {
+            organic: [
+              {
+                title: "Serper hit",
+                link: "https://serper.example/s",
+                snippet: "serper says",
+                position: 1,
+              },
+              {
+                title: "Not web",
+                link: "data:text/html,x",
+                snippet: "dropped",
+              },
             ],
           });
         case "/startpage/sp/search":
@@ -144,7 +277,9 @@ export async function fakeWeb(): Promise<Fake> {
         case "/ecosia-changed/search":
         case "/startpage-inner/sp/search":
         case "/ecosia-inner/search":
-          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          response.writeHead(200, {
+            "content-type": "text/html; charset=utf-8",
+          });
           return response.end(fixture(`${url.pathname.split("/")[1]}.html`));
         case "/":
           response.writeHead(200, { "content-type": "text/html" });
@@ -177,10 +312,14 @@ export async function fakeWeb(): Promise<Fake> {
           return json(response, { results: [] });
         case "/article":
         case "/docs":
-          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          response.writeHead(200, {
+            "content-type": "text/html; charset=utf-8",
+          });
           return response.end(fixture(`${url.pathname.slice(1)}.html`));
         case "/plain":
-          response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+          response.writeHead(200, {
+            "content-type": "text/plain; charset=utf-8",
+          });
           return response.end(PLAIN);
         case "/pdf":
           response.writeHead(200, { "content-type": "application/pdf" });
@@ -216,7 +355,10 @@ export function hostOver(
     /** Non-bearer stored credentials, as the host applies them for the destination's scheme. */
     credentials?: Record<
       string,
-      { scheme: "basic" | "Bot" | "X-Subscription-Token"; value: string }
+      {
+        scheme: "basic" | "Bot" | "X-Subscription-Token" | "X-API-Key";
+        value: string;
+      }
     >;
     caps?: Record<string, number>;
   } = {},
@@ -251,10 +393,12 @@ export function hostOver(
       const token = options.tokens?.[effect.destinationId];
       const stored = options.credentials?.[effect.destinationId];
       const credential: Record<string, string> =
-        stored?.scheme === "X-Subscription-Token"
-          ? { "X-Subscription-Token": stored.value }
+        stored?.scheme === "X-Subscription-Token" || stored?.scheme === "X-API-Key"
+          ? { [stored.scheme]: stored.value }
           : stored?.scheme === "basic"
-            ? { Authorization: `Basic ${Buffer.from(stored.value).toString("base64")}` }
+            ? {
+                Authorization: `Basic ${Buffer.from(stored.value).toString("base64")}`,
+              }
             : stored
               ? { Authorization: `${stored.scheme} ${stored.value}` }
               : {};
