@@ -11,6 +11,7 @@ const sleeper = (label: string) => ({
     executable: process.execPath,
     argv: ["-e", "setTimeout(()=>{},30000)"],
     cwd: process.cwd(),
+    env: {},
   },
 });
 
