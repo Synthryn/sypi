@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { lstat, readFile, rm } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import type { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { failure, type ControlResult } from "./control.ts";
 import type { SkillInfo } from "./skills.ts";
@@ -27,6 +28,11 @@ export interface SkillsSource {
   setEnabled(id: string, enabled: boolean, scope: "global" | "project"): Promise<ControlResult>;
   /** The text of a skill's file, or `undefined` when it cannot be read. */
   read(path: string): Promise<string | undefined>;
+  /**
+   * Delete the folder of the skill whose SKILL.md is at `path`. Only a folder the runtime lists
+   * as a skill goes: anything else is refused.
+   */
+  remove(path: string): Promise<ControlResult>;
 }
 
 const UNAVAILABLE = "this runtime does not expose its skill settings";
@@ -36,6 +42,7 @@ export function unavailableSkills(): SkillsSource {
     list: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
     setEnabled: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
     read: () => Promise.resolve(undefined),
+    remove: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
   };
 }
 
@@ -58,7 +65,35 @@ export function inMemorySkills(
       return Promise.resolve({ ok: true });
     },
     read: (path) => Promise.resolve(files[path]),
+    remove(path) {
+      if (!skills.some((skill) => skill.path === path)) {
+        return Promise.resolve({ ok: false, reason: "that skill no longer exists" });
+      }
+      skills = skills.filter((skill) => skill.path !== path);
+      return Promise.resolve({ ok: true });
+    },
   };
+}
+
+/**
+ * Deletes the folder of the skill at `path` when `found` lists exactly that SKILL.md and the folder
+ * is a real directory (a symlink is refused, so nothing outside the skill roots can be reached).
+ */
+export async function removeSkillFolder(path: string, found: SkillFiles): Promise<ControlResult> {
+  const listed = (await found()).some((skill) => skill.path === path);
+  if (!listed || basename(path) !== "SKILL.md") {
+    return { ok: false, reason: "that is not a skill folder" };
+  }
+  const folder = dirname(path);
+  const info = await lstat(folder).catch(() => undefined);
+  if (info === undefined) return { ok: false, reason: "that skill no longer exists" };
+  if (!info.isDirectory()) return { ok: false, reason: "that skill folder is a link; not deleted" };
+  try {
+    await rm(folder, { recursive: true });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
 }
 
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
@@ -119,5 +154,6 @@ export function peerSkills(
       }
     },
     read: (path) => readFile(path, "utf8").catch(() => undefined),
+    remove: (path) => removeSkillFolder(path, found),
   };
 }

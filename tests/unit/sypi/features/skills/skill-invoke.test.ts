@@ -39,7 +39,7 @@ describe("/skill:<name> invocation", () => {
     const root = workspace();
     const skills = await listSkills(root, [".agents/skills"]);
     const result = await expandSkillInvocations("please /skill:ship now  to prod", skills, "/");
-    expect(result).toMatchObject({ ok: true });
+    expect(result).toMatchObject({ ok: true, used: ["ship"] });
     const text = result?.ok === true ? result.text : "";
     expect(text).toContain("Run scripts/go.sh");
     expect(text).not.toContain("description:");

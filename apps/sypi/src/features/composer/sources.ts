@@ -37,6 +37,8 @@ export interface ComposerSources {
   values?(kind: ArgumentKind, signal: AbortSignal): Promise<readonly ArgumentValue[]>;
   /** The issues and pull requests the repository offers; absent: `#` completes nothing. */
   references?(signal: AbortSignal): Promise<readonly Reference[]>;
+  /** Counts one use of each skill in `ids` for `profile`; absent: uses are not counted. */
+  skillsUsed?(profile: string, ids: readonly string[]): void;
   /** Models offered for helper approval (`^`); absent: none are offered or approved. */
   helperModels?: {
     list(signal: AbortSignal): Promise<readonly ModelEntry[]>;
@@ -183,14 +185,16 @@ export function runtimeSources(
   more: {
     readonly arguments?: ArgumentSources;
     readonly references?: ComposerSources["references"];
+    readonly skillsUsed?: ComposerSources["skillsUsed"];
   } = {},
 ): ComposerSources {
-  const { arguments: from, references } = more;
+  const { arguments: from, references, skillsUsed } = more;
   return {
     ...sources,
     shell: (command, options) => control.shell(command, options.addToContext),
     ...(from === undefined ? {} : { values: (kind) => argumentValues(kind, from) }),
     ...(references === undefined ? {} : { references }),
+    ...(skillsUsed === undefined ? {} : { skillsUsed }),
     ...(from?.models === undefined ? {} : { helperModels: helperModelSource(from.models) }),
   };
 }

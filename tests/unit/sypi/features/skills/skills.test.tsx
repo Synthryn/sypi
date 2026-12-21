@@ -1,10 +1,18 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   inMemorySkills,
   peerSkills,
+  removeSkillFolder,
   type SkillEntry,
   unavailableSkills,
 } from "../../../../../apps/sypi/src/runtime/skill-settings.ts";
@@ -106,6 +114,17 @@ describe("skills settings", () => {
     expect(frame).toContain("/home/.agents/skills/review/SKILL.md");
     expect(frame).toContain("project");
     expect(frame).toContain("global");
+  });
+
+  it("asks before deleting, and shows tokens and uses per skill", async () => {
+    const m = await mount({}, [REVIEW]);
+    expect(m.view.frame()).toMatch(/~\d+ tokens/u);
+    expect(m.view.frame()).toContain("used 0×");
+    await press(m, /^Delete$/u);
+    await m.settle();
+    expect(m.view.frame()).toContain("Delete the folder of Review?");
+    await press(m, /^Cancel$/u);
+    expect(m.view.frame()).not.toContain("Delete the folder of");
   });
 
   it("turns a skill on and off through the source, in the scope the setting names", async () => {
@@ -219,5 +238,64 @@ describe("skills model", () => {
     answers[0]?.([DEPLOY]);
     await older;
     expect(skills.state.get().skills).toEqual([REVIEW]);
+  });
+
+  it("deletes a folder only after the confirm, edits through the host, and counts uses", async () => {
+    const removed: string[] = [];
+    const opened: string[] = [];
+    const base = inMemorySkills([REVIEW]);
+    const source = {
+      ...base,
+      remove: (path: string) => {
+        removed.push(path);
+        return base.remove(path);
+      },
+    };
+    const skills = createSkills(source, () => ({}) as never, {
+      profile: () => "Work",
+      edit: (path) => (opened.push(path), undefined),
+      uses: { counts: () => ({ [REVIEW.id]: 3 }), record: () => undefined },
+    });
+    await skills.refresh();
+    expect(skills.state.get().uses).toEqual({ [REVIEW.id]: 3 });
+    skills.edit(REVIEW.id);
+    expect(opened).toEqual([REVIEW.path]);
+    skills.requestDelete(REVIEW.id);
+    skills.cancelDelete();
+    await skills.confirmDelete();
+    expect(removed).toEqual([]);
+    skills.requestDelete(REVIEW.id);
+    await skills.confirmDelete();
+    expect(removed).toEqual([REVIEW.path]);
+    expect(skills.state.get().skills).toEqual([]);
+  });
+});
+
+describe("removing a skill folder", () => {
+  it("deletes a listed skill folder and refuses links, strangers and a bare path", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-skill-rm-")));
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "keep.txt"), "x");
+    const skills = join(root, "skills");
+    mkdirSync(join(skills, "real"), { recursive: true });
+    writeFileSync(join(skills, "real", "SKILL.md"), "---\nname: real\ndescription: d\n---\n");
+    symlinkSync(outside, join(skills, "link"));
+    const info = (dir: string) => ({
+      path: join(skills, dir, "SKILL.md"),
+      name: dir,
+      description: "",
+      scope: "global" as const,
+    });
+    const found = () => Promise.resolve([info("real"), info("link")] as never);
+
+    expect((await removeSkillFolder(join(skills, "link", "SKILL.md"), found)).ok).toBe(false);
+    expect((await removeSkillFolder(join(outside, "keep.txt"), found)).ok).toBe(false);
+    expect((await removeSkillFolder(join(skills, "..", "outside", "SKILL.md"), found)).ok).toBe(
+      false,
+    );
+    expect(existsSync(join(outside, "keep.txt"))).toBe(true);
+    expect((await removeSkillFolder(join(skills, "real", "SKILL.md"), found)).ok).toBe(true);
+    expect(existsSync(join(skills, "real"))).toBe(false);
   });
 });

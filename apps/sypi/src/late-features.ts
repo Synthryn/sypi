@@ -66,6 +66,7 @@ import { planModeFeature } from "./features/plan-mode/index.ts";
 import { profilesFeature } from "./features/profiles/index.tsx";
 import { settingsFeature } from "./features/settings/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
+import { skillUsesIn } from "./features/skills/uses.ts";
 import { skillRoots } from "./features/composer/shell.ts";
 import { homeFolderFeature } from "./features/home-folder/index.ts";
 import { printOnExitFeature } from "./features/print-on-exit/index.ts";
@@ -234,6 +235,7 @@ export function lateFeatures(deps: {
       source: session.skills(() =>
         listSkills(session.status.workspace, skillRoots(config.get().composer.skillRoots)),
       ),
+      uses: skillUsesIn(home),
       ...attached,
     }),
     effortFeature({ source: session.models, once: deps.effortOnce }),

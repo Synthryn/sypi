@@ -5,7 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { EmptyState } from "../ui.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
-import type { Skills } from "./model.ts";
+import { listingTokens, type Skills } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
 function Skill({
@@ -13,10 +13,14 @@ function Skill({
   skill,
   text,
   viewing,
+  confirming,
+  uses,
 }: {
   readonly skills: Skills;
   readonly skill: SkillEntry;
   readonly viewing: boolean;
+  readonly confirming: boolean;
+  readonly uses: number;
   readonly text: string | undefined;
 }): ReactElement {
   const { config } = useEnvironment();
@@ -33,6 +37,10 @@ function Skill({
         <span className="text-subtle">
           {skill.scope === "project" ? labels.projectLabel : labels.globalLabel}
         </span>
+        <span className="text-subtle">
+          {fill(labels.tokensLabel, { count: listingTokens(skill) })}
+        </span>
+        <span className="text-subtle">{fill(labels.usesLabel, { count: uses })}</span>
       </Row>
       <span className="text-subtle break-words">
         {skill.description === "" ? labels.noDescription : skill.description}
@@ -55,7 +63,40 @@ function Skill({
             onClick={() => void skills.toggleFile(skill.id)}
           />
         )}
+        {skill.path !== undefined && (
+          <Btn
+            testId={`skill-edit-${skill.id}`}
+            label={labels.editLabel}
+            onClick={() => skills.edit(skill.id)}
+          />
+        )}
+        {skill.path !== undefined && !confirming && (
+          <Btn
+            testId={`skill-delete-${skill.id}`}
+            label={labels.deleteLabel}
+            onClick={() => skills.requestDelete(skill.id)}
+          />
+        )}
       </Row>
+      {confirming && (
+        <>
+          <span className="text-danger break-words">
+            {fill(labels.confirmDeleteLabel, { name: skill.name })}
+          </span>
+          <Row>
+            <Btn
+              testId={`skill-delete-confirm-${skill.id}`}
+              label={labels.confirmLabel}
+              onClick={() => void skills.confirmDelete()}
+            />
+            <Btn
+              testId={`skill-delete-cancel-${skill.id}`}
+              label={labels.cancelLabel}
+              onClick={skills.cancelDelete}
+            />
+          </Row>
+        </>
+      )}
       {viewing && (
         <span className="text-ink break-words">
           {text === undefined ? labels.unreadable : shown.join("\n")}
@@ -85,6 +126,8 @@ export function SkillsManager({ skills }: { readonly skills: Skills }): ReactEle
           skills={skills}
           skill={skill}
           viewing={state.viewing?.id === skill.id}
+          confirming={state.confirming === skill.id}
+          uses={state.uses[skill.id] ?? 0}
           text={state.viewing?.id === skill.id ? state.viewing.text : undefined}
         />
       ))}

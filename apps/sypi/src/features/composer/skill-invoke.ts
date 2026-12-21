@@ -6,7 +6,12 @@ import { skillRoots } from "./shell.ts";
 import type { ComposerSources } from "./sources.ts";
 
 export type SkillExpansion =
-  | { readonly ok: true; readonly text: string }
+  | {
+      readonly ok: true;
+      readonly text: string;
+      /** The ids of the skills the text invoked, each once. */
+      readonly used: readonly string[];
+    }
   | { readonly ok: false; readonly reason: string };
 
 export const readSkillFile = (path: string): Promise<string | undefined> =>
@@ -45,12 +50,14 @@ export async function expandSkillInvocations(
   const named = [...text.matchAll(word)];
   if (named.length === 0) return undefined;
   const blocks: string[] = [];
+  const used: string[] = [];
   const invoked = new Set<string>();
   for (const [, , name = ""] of named) {
     const skill = skills.find((s) => s.path !== undefined && (s.name === name || s.id === name));
     if (skill?.path === undefined) return { ok: false, reason: `no skill named "${name}"` };
     if (invoked.has(skill.path)) continue;
     invoked.add(skill.path);
+    used.push(skill.id ?? skill.name);
     const document = await read(skill.path);
     if (document === undefined) return { ok: false, reason: `skill "${name}" could not be read` };
     blocks.push(
@@ -66,5 +73,9 @@ export async function expandSkillInvocations(
     .replace(word, "$1")
     .replace(/[ \t]{2,}/gu, " ")
     .trim();
-  return { ok: true, text: [...blocks, ...(args === "" ? [] : [`User: ${args}`])].join("\n\n") };
+  return {
+    ok: true,
+    text: [...blocks, ...(args === "" ? [] : [`User: ${args}`])].join("\n\n"),
+    used,
+  };
 }

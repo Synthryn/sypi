@@ -50,6 +50,7 @@ import { createHarIntake, harFeature } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
 import { createImageIntake, imagesFeature, localImageSource } from "./features/images/index.tsx";
 import { localSources, runtimeSources } from "./features/composer/sources.ts";
+import { skillUsesIn } from "./features/skills/uses.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
 import { subagentsFeature } from "./features/subagents/index.ts";
@@ -203,6 +204,7 @@ async function main(): Promise<void> {
       runtimeSources(sources, control, {
         arguments: { models: session.models, mcp: session.mcp, themes: () => catalog },
         references: (signal) => chain.references.list(signal),
+        skillsUsed: (profile, ids) => skillUsesIn(home).record(profile, ids),
       }),
       intake,
       hars,
@@ -269,9 +271,7 @@ async function main(): Promise<void> {
       queueFeature({ source: session.queue }).feature,
       quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
     ]);
-    // What is not on the first screen (settings, library, models, extensions...) loads before it is
-    // drawn: installing it afterwards re-lays the screen out under the pointer, and a click that
-    // lands in that window is lost.
+    // Late features (settings, library, models, extensions...) install before the first draw: later, a click is lost.
     const { lateFeatures } = await import("./late-features.ts");
     const uninstallLate = installFeatures(
       context,

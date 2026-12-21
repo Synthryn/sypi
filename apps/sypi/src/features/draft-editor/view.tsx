@@ -19,12 +19,15 @@ export function DraftEditorView({
   edit,
   done,
   cancel,
+  title = "Editing the draft · Ctrl+\\ leaves without saving",
 }: {
   readonly edit: EditSession;
   /** The editor ended by itself, successfully. */
   readonly done: () => void;
   /** The escape chord returned to the app, or the editor failed. */
   readonly cancel: () => void;
+  /** The line above the editor. */
+  readonly title?: string;
 }): ReactElement {
   const { actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
@@ -39,7 +42,7 @@ export function DraftEditorView({
     >
       <Modal className="w-full h-full">
         <Dialog aria-label="Edit draft" className="flex flex-col w-full h-full">
-          <span className="text-subtle px-1">Editing the draft · Ctrl+\ leaves without saving</span>
+          <span className="text-subtle px-1">{title}</span>
           <TerminalSurface
             ref={surface}
             label="Draft editor"

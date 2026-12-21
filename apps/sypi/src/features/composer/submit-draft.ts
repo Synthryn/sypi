@@ -122,6 +122,9 @@ export async function submitDraft(deps: SubmitDeps): Promise<void> {
           : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
     if (!result.ok) return refuse(result.reason);
     said = result.message;
+    if (invoked?.ok === true) {
+      sources.skillsUsed?.(deps.appStore.get().runtime?.profile ?? "Default", invoked.used);
+    }
   } catch (error) {
     return refuse(error instanceof Error ? error.message : String(error));
   }

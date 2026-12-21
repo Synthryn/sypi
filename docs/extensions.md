@@ -159,8 +159,11 @@ long an extension's tool call may run unless its package has a longer budget,
 A skill is a folder with a `SKILL.md`. The runtime discovers skills in the declared roots (the
 composer's `$` completes them from `composer.skillRoots`, default `.agents/skills`, relative to the
 workspace; `skills.sources` ticks `.claude/skills`, `.codex/skills`, `.opencode/skills`, `~/.claude/skills` and `~/.agents/skills` on top) and a profile enables the ones it wants; the **Skills** page (`skills.open`) lists them
-with their path and a preview (`skills.showPath`, `skills.previewLines`). A skill's metadata
-grants no tool authority.
+with their path and a preview (`skills.showPath`, `skills.previewLines`), the estimated tokens of the
+skill's entry in the skill list and how many times it was invoked (`/skill:<name>`) in the open
+profile. **Edit** opens a skill's `SKILL.md` in `$VISUAL` or `$EDITOR`; **Delete** asks first and
+then removes the skill's folder, only for a folder the page lists (never a link, never outside the
+skill roots). A skill's metadata grants no tool authority.
 
 ## Search and fetch
 

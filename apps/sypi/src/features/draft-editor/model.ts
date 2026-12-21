@@ -23,16 +23,27 @@ export interface EditSession {
   dispose(): void;
 }
 
+/** The editor to run, or the reason there is none; `what` finishes "Set $VISUAL or $EDITOR to edit ...". */
+function chooseEditor(
+  what: string,
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>>,
+): { readonly command: string; readonly args: readonly string[] } | string {
+  const program = editorProgram(env);
+  if (program === undefined) return `Set $VISUAL or $EDITOR to edit ${what} in an editor.`;
+  if (!findExecutable(program.command, cwd, env["PATH"]))
+    return `${program.command} was not found; check $VISUAL or $EDITOR.`;
+  return program;
+}
+
 /** Writes `draft` to a private temp file; the reason it cannot be edited otherwise. */
 export function startEdit(
   draft: string,
   cwd: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): EditSession | string {
-  const program = editorProgram(env);
-  if (program === undefined) return "Set $VISUAL or $EDITOR to edit the draft in an editor.";
-  if (!findExecutable(program.command, cwd, env["PATH"]))
-    return `${program.command} was not found; check $VISUAL or $EDITOR.`;
+  const program = chooseEditor("the draft", cwd, env);
+  if (typeof program === "string") return program;
   const dir = mkdtempSync(join(tmpdir(), "sypi-draft-"));
   const file = join(dir, "draft.md");
   writeFileSync(file, draft, { mode: 0o600 });
@@ -42,5 +53,22 @@ export function startEdit(
     cwd,
     result: () => readFileSync(file, "utf8").replace(/\r?\n$/u, ""),
     dispose: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+/** The editor on an existing `file`, edited in place; the reason it cannot be edited otherwise. */
+export function editFile(
+  file: string,
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): EditSession | string {
+  const program = chooseEditor("the file", cwd, env);
+  if (typeof program === "string") return program;
+  return {
+    ...program,
+    file,
+    cwd,
+    result: () => readFileSync(file, "utf8"),
+    dispose: () => undefined,
   };
 }
