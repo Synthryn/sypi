@@ -19,6 +19,14 @@ export interface Configuration {
   readonly accountPool: AccountPool | undefined;
   /** Per role: the model, effort, account pool and service tier its children run on. */
   readonly roleOverrides: Readonly<Record<string, RoleOverride>>;
+  /** `each`: a call's results arrive as the children end; `together`: held and returned in one result. */
+  readonly deliver: "each" | "together";
+  /** Seconds the hold waits for sibling helpers still running; it restarts each time one finishes. 0 is no wait. */
+  readonly holdSeconds: number;
+  /** Let a spawn start with the parent's conversation so far (`fork`). */
+  readonly forkHistory: boolean;
+  /** Command line of an ACP agent adapter; empty turns the ACP backend off. */
+  readonly acpCommand: string;
 }
 
 export const DEFAULTS: Configuration = {
@@ -29,6 +37,10 @@ export const DEFAULTS: Configuration = {
   completionProbe: true,
   accountPool: undefined,
   roleOverrides: {},
+  deliver: "each",
+  holdSeconds: 3,
+  forkHistory: false,
+  acpCommand: "",
 };
 
 const fail = (why: string) => new Error(`Invalid subagents configuration: ${why}`);
@@ -48,7 +60,27 @@ export function configuration(value: unknown): Configuration {
     completionProbe,
     accountPool,
     roleOverrides,
+    deliver,
+    holdSeconds,
+    forkHistory,
+    acpCommand,
   } = input;
+  if (deliver !== undefined && deliver !== "each" && deliver !== "together")
+    throw fail("deliver must be each or together");
+  if (
+    holdSeconds !== undefined &&
+    !(
+      typeof holdSeconds === "number" &&
+      Number.isSafeInteger(holdSeconds) &&
+      holdSeconds >= 0 &&
+      holdSeconds <= 30
+    )
+  )
+    throw fail("holdSeconds must be a whole number from 0 to 30");
+  if (forkHistory !== undefined && typeof forkHistory !== "boolean")
+    throw fail("forkHistory must be on or off");
+  if (acpCommand !== undefined && (typeof acpCommand !== "string" || acpCommand.length > 512))
+    throw fail("acpCommand must be a command line of at most 512 characters");
   if (autoParallel !== undefined && typeof autoParallel !== "boolean")
     throw fail("autoParallel must be on or off");
   if (completionProbe !== undefined && typeof completionProbe !== "boolean")
@@ -101,5 +133,9 @@ export function configuration(value: unknown): Configuration {
     completionProbe: completionProbe ?? DEFAULTS.completionProbe,
     accountPool: accountPool === "off" ? undefined : accountPool,
     roleOverrides: overrides,
+    deliver: deliver ?? DEFAULTS.deliver,
+    holdSeconds: holdSeconds ?? DEFAULTS.holdSeconds,
+    forkHistory: forkHistory ?? DEFAULTS.forkHistory,
+    acpCommand: acpCommand?.trim() ?? DEFAULTS.acpCommand,
   };
 }

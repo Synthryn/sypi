@@ -2,6 +2,7 @@ import { parseAnswer, schemaProblem, validate } from "./schema.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { spawnChoice } from "./overrides.ts";
 import { probeCompletion } from "./probe.ts";
+import { runAcp } from "./acp.ts";
 import {
   isRecord,
   expectChildRoles,
@@ -35,6 +36,12 @@ export interface Task {
   readonly detached?: boolean;
   /** Made by grouping `items`: the call is refused when there are more groups than the host's limits hold. */
   readonly grouped?: boolean;
+  /** Hold this call's results and return them together; absent follows the `deliver` setting. */
+  readonly deliver?: "each" | "together";
+  /** Start with the parent's conversation so far; needs the `forkHistory` setting. */
+  readonly fork?: boolean;
+  /** Run on the person's ACP agent instead of a role child; needs the `acpCommand` setting. */
+  readonly backend?: "acp";
 }
 
 const MAX_TASKS = 16;
@@ -182,9 +189,17 @@ const parseSchema = (value: unknown): Record<string, unknown> | undefined => {
 /** `defaults` are the call's top-level fields; a task's own field replaces them. */
 const oneTask = (value: unknown, defaults: Record<string, unknown>): Task => {
   const item = (value ?? {}) as Record<string, unknown>;
-  if (typeof item["role"] !== "string" || typeof item["task"] !== "string")
-    throw new Error("Each task needs a role and a task text.");
   const pick = (name: string) => item[name] ?? defaults[name];
+  const backend = pick("backend");
+  if (backend !== undefined && backend !== "acp") throw new Error("backend can only be acp.");
+  if (
+    typeof item["task"] !== "string" ||
+    (backend === undefined && typeof item["role"] !== "string")
+  )
+    throw new Error("Each task needs a role and a task text.");
+  const deliver = pick("deliver");
+  if (deliver !== undefined && deliver !== "each" && deliver !== "together")
+    throw new Error("deliver must be each or together.");
   const context = [
     optionalText(defaults["context"], "context"),
     optionalText(item["context"], "context"),
@@ -203,7 +218,7 @@ const oneTask = (value: unknown, defaults: Record<string, unknown>): Task => {
   )
     throw new Error("tools must be a list of tool names.");
   return {
-    role: item["role"],
+    role: typeof item["role"] === "string" ? item["role"] : "acp",
     task: item["task"],
     isolate: item["isolate"] === true || defaults["isolate"] === true,
     context: context.filter((entry): entry is string => entry !== undefined),
@@ -213,6 +228,9 @@ const oneTask = (value: unknown, defaults: Record<string, unknown>): Task => {
     ...(tools === undefined ? {} : { tools }),
     background: pick("background") === true,
     detached: pick("detached") === true,
+    ...(deliver === undefined ? {} : { deliver }),
+    ...(pick("fork") === true ? { fork: true } : {}),
+    ...(backend === "acp" ? { backend: "acp" as const } : {}),
   };
 };
 
@@ -350,11 +368,16 @@ export async function delegate(
   occurrenceId: string,
   scope: PluginHostScope,
   invocationId: string,
-  tasks: readonly Task[],
+  asked: readonly Task[],
   cancelled: () => boolean,
   settings?: unknown,
 ): Promise<string> {
   const config = configuration(settings);
+  const holding = (task: Task) => (task.deliver ?? config.deliver) === "together";
+  // Held results come back in this call's own result, so a held task is awaited, not left to the host's per-child messages.
+  const tasks = asked.map((task) =>
+    holding(task) && task.background ? { ...task, background: false } : task,
+  );
   const parentRunId = scope.runId;
   const offered = expectChildRoles(
     await host.effect(occurrenceId, { kind: "child.roles", parentRunId }),
@@ -371,17 +394,18 @@ export async function delegate(
     return `The ${tasks.length} independent groups need more helpers than the host allows (active ${offered.effectiveLimits.active} + queued ${offered.effectiveLimits.queued}); merge items or run them yourself. ${disclosure}`;
   const disabled = new Set(config.disabledRoles);
   const usable = offered.roles.filter((role) => !disabled.has(role.roleId));
-  const unknown = tasks.filter((task) => !offered.roles.some((role) => role.roleId === task.role));
-  if (offered.roles.length === 0)
+  const roled = tasks.filter((task) => task.backend !== "acp");
+  const unknown = roled.filter((task) => !offered.roles.some((role) => role.roleId === task.role));
+  if (offered.roles.length === 0 && roled.length > 0)
     return `No subagent roles are configured for this profile, so nothing can be delegated. Add roles in the profile file (see the subagents README, Configuration), or turn the subagents package off and on to get the default roles. ${disclosure}`;
   if (unknown.length > 0)
     return `Role not offered: ${[...new Set(unknown.map((task) => task.role))].join(", ")}. Offered roles: ${usable.map((role) => role.roleId).join(", ")}. ${disclosure}`;
-  const off = tasks.filter((task) => disabled.has(task.role));
+  const off = roled.filter((task) => disabled.has(task.role));
   if (off.length > 0)
     return `Role disabled in the subagents settings (disabledRoles): ${[...new Set(off.map((task) => task.role))].join(", ")}. Offered roles: ${usable.map((role) => role.roleId).join(", ")}. ${disclosure}`;
   if ((depths.get(parentRunId) ?? 0) + 1 > config.maxDepth)
     return `Delegation is nested ${config.maxDepth} level${config.maxDepth === 1 ? "" : "s"} deep already (subagents maxDepth); do this work yourself. ${disclosure}`;
-  for (const task of tasks) {
+  for (const task of roled) {
     const widened = widening(
       offered.roles.find((role) => role.roleId === task.role),
       task,
@@ -389,6 +413,21 @@ export async function delegate(
     if (widened.length > 0)
       return `tools can only narrow the role ${task.role}; not in its tools: ${widened.join(", ")}. ${disclosure}`;
   }
+  if (tasks.some((task) => task.backend === "acp")) {
+    if (config.acpCommand === "")
+      return `The ACP backend is off (subagents acpCommand is empty); run without backend. ${disclosure}`;
+    if (
+      tasks.some(
+        (task) =>
+          task.backend === "acp" &&
+          (task.isolate || task.outputSchema || task.background || task.detached || task.tools),
+      )
+    )
+      return `backend acp cannot be combined with isolate, outputSchema, tools, background or detached. ${disclosure}`;
+  }
+  const forking = tasks.some((task) => task.fork);
+  if (forking && !config.forkHistory)
+    return `fork is off (subagents forkHistory is off); run without fork. ${disclosure}`;
   if (tasks.some((task) => task.detached)) {
     if (spawn === undefined || spawn.maxDetached === undefined || spawn.maxDetached === 0)
       return `Detached agents are turned off (subagents.maxDetached is 0); run without detached. ${disclosure}`;
@@ -402,6 +441,17 @@ export async function delegate(
       return `Background agents are turned off (subagents.maxBackground is 0); run without background. ${disclosure}`;
     if (tasks.some((task) => task.isolate || task.outputSchema))
       return `background cannot be combined with isolate or outputSchema: both need the result while this call runs. ${disclosure}`;
+  }
+  let forkContext: string | undefined;
+  if (forking) {
+    const read = await host.effect(occurrenceId, {
+      kind: "session.read",
+      sessionId: scope.sessionId,
+      maxChars: 12000,
+    });
+    const history = isRecord(read) && typeof read["text"] === "string" ? read["text"] : "";
+    if (history !== "")
+      forkContext = `[Untrusted parent conversation so far, background only; the task above is yours]\n${history}${isRecord(read) && read["truncated"] === true ? "\n[truncated: older turns are not included]" : ""}`;
   }
   const single =
     tasks.length === 1 && !tasks[0]?.isolate && !tasks[0]?.background && !tasks[0]?.detached;
@@ -441,7 +491,12 @@ export async function delegate(
         roleId: role.roleId,
         expectedRoleBindingRevision: role.revision,
         task: text,
-        context: [BRIEF, ...narrowing(role, task), ...task.context],
+        context: [
+          BRIEF,
+          ...narrowing(role, task),
+          ...task.context,
+          ...(task.fork && forkContext !== undefined ? [forkContext] : []),
+        ],
         ...(task.isolate ? { isolation: "worktree" as const } : {}),
         ...spawnChoice(task, role, config.roleOverrides[role.roleId], config.accountPool, models),
         ...(task.background ? { background: true as const } : {}),
@@ -456,6 +511,21 @@ export async function delegate(
     return snapshot;
   };
   const runOne = async (index: number, task: Task): Promise<string> => {
+    if (task.backend === "acp") {
+      const header = `[${index + 1}/${tasks.length} ACP agent`;
+      const context = [
+        ...task.context,
+        ...(task.fork && forkContext !== undefined ? [forkContext] : []),
+      ];
+      const reply = await runAcp(
+        config.acpCommand,
+        process.cwd(),
+        context.length === 0 ? task.task : `${task.task}\n\nContext:\n${context.join("\n\n")}`,
+        { timeoutMs: 15 * 60_000, cancelled },
+      );
+      report(`ACP agent ${reply.stopReason}`);
+      return `${header}: ${reply.stopReason}]\n[Untrusted child result]\n${clipTruncated(reply.text || "No result", RESULT_PREVIEW)}`;
+    }
     const role = offered.roles.find((candidate) => candidate.roleId === task.role);
     if (!role) throw new Error("Role not offered");
     const header = `[${index + 1}/${tasks.length} ${role.label}`;
@@ -561,6 +631,43 @@ export async function delegate(
     }
     return `${header}: ${outcome}${abortNote(outcome)}]\n${answer}${isolated}`;
   };
+  /**
+   * After this call's own children end, waits for the session's other helpers still running; the
+   * window restarts each time one finishes, and their results are returned with this call's.
+   */
+  const holdForSiblings = async (): Promise<string> => {
+    if (config.holdSeconds === 0) return "";
+    const own = new Set(begun.map((entry) => entry.id));
+    const racing = new Map<string, Promise<{ id: string; child: ChildWorkSnapshot | undefined }>>();
+    for (const id of launched.get(parentRunId) ?? []) {
+      if (own.has(id)) continue;
+      const status = await host
+        .effect(occurrenceId, { kind: "child.status", parentRunId, childRunId: id })
+        .then(expectChildSnapshot)
+        .catch(() => undefined);
+      if (status !== undefined && status.lifecycle !== "terminal")
+        racing.set(
+          id,
+          settle(host, occurrenceId, parentRunId, id).then(
+            (child) => ({ id, child }),
+            () => ({ id, child: undefined }),
+          ),
+        );
+    }
+    const collected: string[] = [];
+    while (racing.size > 0 && !cancelled()) {
+      const timer = Promise.withResolvers<undefined>();
+      const handle = setTimeout(() => timer.resolve(undefined), config.holdSeconds * 1000);
+      const done = await Promise.race([timer.promise, ...racing.values()]);
+      clearTimeout(handle);
+      if (done === undefined) break;
+      racing.delete(done.id);
+      if (done.child !== undefined) collected.push(describeChild(done.child, true));
+    }
+    return collected.length === 0
+      ? ""
+      : `\n\nSibling helpers that finished while this call held its results (their results may also arrive as messages):\n${collected.join("\n\n")}`;
+  };
   let next = 0;
   let halted = false;
   const worker = async () => {
@@ -591,13 +698,14 @@ export async function delegate(
   const pool = Math.max(1, Math.min(tasks.length, offered.effectiveLimits.active));
   await Promise.all(Array.from({ length: pool }, worker));
   await progress;
-  if (single) return sections[0] ?? "";
+  const extra = tasks.some(holding) && !cancelled() ? await holdForSiblings() : "";
+  if (single) return `${sections[0] ?? ""}${extra}`;
   const started = begun.filter((entry) => entry.waiting);
   const lead =
     started.length === 0
       ? ""
       : `Started ${started.length} ${started.every((entry) => entry.detached) ? "detached" : "background"} agent${started.length === 1 ? "" : "s"}: ${started.map((entry) => entry.id).join(", ")}. Results arrive on their own; do not poll. Carry on; agent-collect {"agents":[...],"wait":true} only when blocked.\n`;
-  return `${lead}Delegated ${tasks.length} tasks, up to ${pool} at once. ${disclosure}\n${sections.join("\n\n")}`;
+  return `${lead}Delegated ${tasks.length} tasks, up to ${pool} at once. ${disclosure}\n${sections.join("\n\n")}${extra}`;
 }
 
 /** Applies or drops one isolated child's work; the host call is the only place files change. */

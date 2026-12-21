@@ -190,6 +190,20 @@
               "maxLength": 256
             },
             "description": "Narrow the child to these tools; must be a subset of the role's tools, never more."
+          },
+          "deliver": {
+            "type": "string",
+            "enum": ["each", "together"],
+            "description": "together: hold this call's helper results and return them in one result (a background request is awaited), after a short restarting wait for sibling helpers still running. each: as they end. Default is the person's subagents deliver setting."
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "Start each child with the parent's conversation so far as untrusted background. Only when the person turned subagents forkHistory on."
+          },
+          "backend": {
+            "type": "string",
+            "enum": ["acp"],
+            "description": "acp: run this task on the person's configured ACP agent (acpCommand setting, off by default) instead of a role child. Not with isolate, outputSchema, background or detached."
           }
         },
         "required": [],
@@ -429,7 +443,8 @@
     "child.await",
     "presentation.publish",
     "child.worktree",
-    "child.cancel"
+    "child.cancel",
+    "session.read"
   ],
   "impact": {
     "staticPrompt": [],
@@ -498,6 +513,37 @@
       "maxLength": 1000,
       "label": "Per-role model",
       "help": "role=model effort pool tier:name compact:tokens native|nonative; e.g. scout=gpt-5-mini low compact:20000. Model must be in subagents.allowedModels; a call's model wins. Tier: auto, default, flex, priority, standard_only, fast."
+    },
+    {
+      "id": "deliver",
+      "kind": "choice",
+      "label": "Deliver results",
+      "help": "each: a call's helper results arrive as each one ends. together: the call holds its helpers' results and returns them in one result, after a short restarting wait for sibling helpers still running. A call can override it with deliver.",
+      "choices": ["each", "together"],
+      "default": "each"
+    },
+    {
+      "id": "holdSeconds",
+      "kind": "integer",
+      "label": "Hold window (seconds)",
+      "help": "With together delivery: how long to wait for sibling helpers still running once the call's own helpers are done; it restarts each time a sibling finishes. 0 does not wait.",
+      "min": 0,
+      "max": 30,
+      "default": 3
+    },
+    {
+      "id": "forkHistory",
+      "kind": "boolean",
+      "label": "Fork from history",
+      "help": "Off by default. On lets a spawn pass fork:true so the child starts with the parent's conversation so far (user and assistant text, up to 12000 characters) as untrusted background. Costs context tokens per child.",
+      "default": false
+    },
+    {
+      "id": "acpCommand",
+      "kind": "text",
+      "maxLength": 512,
+      "label": "ACP agent command",
+      "help": "Off when empty. A command line for an Agent Client Protocol adapter (for Codex or Claude Code); a spawn with backend:acp runs it as a child process outside SyPi's own grants, for one task. Permission requests from it are always cancelled."
     }
   ]
 }
