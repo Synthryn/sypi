@@ -27,6 +27,7 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 
 // The fixtures reply with provider-opaque items alone, which a turn treats as an empty reply and
 // nudges; these tests count requests for context capacity, so nudging is off here.
@@ -554,7 +555,9 @@ it.each(["responses", "messages", "generate-content"] as const)(
           format === "responses" ? "input" : format === "messages" ? "messages" : "contents";
         const actualHistory = secondBody[historyField];
         if (!Array.isArray(actualHistory)) throw new Error("provider request omitted history");
-        const structuralHistory = actualHistory.map((record) => {
+        // The per-request context (environment line) is its own message at the end of the history.
+        const conversationHistory = withoutRequestContext(actualHistory) as unknown[];
+        const structuralHistory = conversationHistory.map((record) => {
           const item = object(record);
           if (format === "responses" && item["type"] === "function_call_output") {
             return Object.fromEntries(Object.entries(item).filter(([key]) => key !== "output"));
@@ -634,7 +637,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
               ? "system"
               : "systemInstruction";
         // The built-in base comes first, then the address kinds, then the saved instructions,
-        // and the environment line near the end.
+        // and the environment line trails the history instead of the system prompt.
         const sent = secondBody[instructionsField];
         const parts = isObject(sent) ? sent["parts"] : undefined;
         const sentRaw = Array.isArray(parts) ? object(parts[0])["text"] : sent;
@@ -644,7 +647,6 @@ it.each(["responses", "messages", "generate-content"] as const)(
           "Meta addresses name things SyPi keeps.",
           "Read @help for the grammar.",
           instructions,
-          `cwd ${workspaceDirectory}`,
         ].map((part) => sentText.indexOf(part));
         expect(order).not.toContain(-1);
         expect(order).toEqual(order.toSorted((a, b) => a - b));
@@ -716,7 +718,9 @@ it.each(["responses", "messages", "generate-content"] as const)(
                 ]),
         ];
         const recoveryDiagnostic = `provider=${format} actual=${diagnosticJson(recoveryBody[historyField])} expected=${diagnosticJson(recoveryHistory)}`;
-        expect(recoveryBody[historyField], recoveryDiagnostic).toEqual(recoveryHistory);
+        expect(withoutRequestContext(recoveryBody[historyField]), recoveryDiagnostic).toEqual(
+          withoutRequestContext(recoveryHistory),
+        );
         await close(recoveryClient, recoveryApplication);
         recoveryClient = undefined;
         recoveryApplication = undefined;
@@ -1078,6 +1082,8 @@ it("bounds provider and journal intent frames before recording effects", async (
               payload,
             },
             { role: "user", content: "capacity probe" },
+            // The first request ended with the per-request context message; later ones end with it too.
+            ...(Array.isArray(firstBody["input"]) ? firstBody["input"].slice(1) : []),
           ],
         });
         const intentForBody = (body: ControlObject): ControlObject => ({

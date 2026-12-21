@@ -1,6 +1,7 @@
 import { settlePrepared } from "./async-compaction.ts";
 import { withPromptAdditions } from "./prompt-additions.ts";
 import { basePrompt, joinSections } from "./system-sections.ts";
+import { withTrailingContext } from "./trailing-context.ts";
 import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../providers/_dialects/chat-completions-body.ts";
 import {
@@ -234,11 +235,16 @@ export function hasCurrentSkillAuthority(admitted: AdmittedSubmission): boolean 
   }
 }
 
+/**
+ * The system prompt and the context of this request. The system prompt is byte-stable between
+ * turns of a session (see docs/prompt-cache.md); everything that changes with the day, the
+ * workspace, the turn's skills or a server's notes goes in `trailing`, sent at the end of the history.
+ */
 async function instructionsOf(
   admitted: AdmittedSubmission,
   tools: ReadonlySet<string> | undefined,
   model: string | undefined,
-): Promise<string> {
+): Promise<{ readonly system: string; readonly trailing: string }> {
   const values = admitted.admission.profile.profile.sections.instructions.values;
   const instructions = values["text"];
   if (typeof instructions !== "string") {
@@ -264,9 +270,8 @@ async function instructionsOf(
       "Selected Skill instructions are unavailable or their read authority was revoked; this message was not sent.",
     );
   }
-  // Most stable first, so the provider's cached prefix survives: built-in base, address kinds,
-  // the profile text, rule files, directories, then what changes with the day or the workspace.
-  // A request without tools (a summary, a title) gets none of it.
+  // Everything here must not change between turns of a session: built-in base, the profile text,
+  // rule files, directories, address kinds. A request without tools (a summary, a title) gets no base.
   const base =
     tools === undefined
       ? ""
@@ -282,8 +287,6 @@ async function instructionsOf(
     withAddresses(
       joinSections(
         withDirectories(withRuleFiles(instructions, admitted.ruleFiles), admitted.directories),
-        tools === undefined ? undefined : admitted.environment,
-        admitted.workspaceTree,
       ),
       tools === undefined ? undefined : admitted.addressInstructions,
     ),
@@ -294,13 +297,15 @@ async function instructionsOf(
       "on"
       ? joinSections(core, `This request goes to the model ${model}.`)
       : core;
-  return withPromptAdditions(
-    composeInstructions(
-      joinSections(named, admitted.mcpInstructions),
-      selected.skills,
-      admitted.skillResources !== undefined,
+  return {
+    system: withPromptAdditions(named),
+    trailing: joinSections(
+      tools === undefined ? undefined : admitted.environment,
+      admitted.workspaceTree,
+      admitted.mcpInstructions,
+      composeInstructions("", selected.skills, admitted.skillResources !== undefined),
     ),
-  );
+  };
 }
 
 export function composeInstructions(
@@ -433,6 +438,8 @@ export async function captureProviderRequestContext(input: {
   readonly fields: ControlObject;
   readonly contributors: readonly RequestContributor[];
   readonly cut: ConversationRequestCut;
+  /** The per-request facts already at the end of `fields`' history; a destination that builds its own history appends this itself. */
+  readonly trailingContext: string;
   project(checkpoint: CompactionCheckpoint): Promise<ControlObject>;
   reproject(): Promise<ControlObject>;
   finalize(): Promise<{
@@ -497,23 +504,35 @@ export async function captureProviderRequestContext(input: {
     input.bedrockRegion,
     input.bedrockMaxOutputTokens,
   );
-  const coreInstructions = await instructionsOf(input.admitted, input.tools, input.model);
+  const { system: coreInstructions, trailing: coreTrailing } = await instructionsOf(
+    input.admitted,
+    input.tools,
+    input.model,
+  );
   let instructions = coreInstructions;
+  let trailing = coreTrailing;
   try {
     if (
       !input.skipRequestTransforms &&
       hasRequestTransforms(input.admitted, "model.before_request")
     ) {
       // Plugins never receive the selected provider credential, even transiently.
-      checkCredential(coreInstructions, input.apiKey);
-      instructions = (
-        await transformRequestInstructions(
-          input.admitted,
-          input.requestId,
-          [coreInstructions],
-          input.signal,
-        )
-      ).join("\n\n");
+      checkCredential([coreInstructions, coreTrailing], input.apiKey);
+      const offered = coreTrailing === "" ? [coreInstructions] : [coreInstructions, coreTrailing];
+      const transformed = await transformRequestInstructions(
+        input.admitted,
+        input.requestId,
+        offered,
+        input.signal,
+      );
+      // A hook that keeps the parts keeps them apart; one that merges them moves everything to the system prompt.
+      if (offered.length === 2 && transformed.length === 2) {
+        instructions = transformed[0] ?? "";
+        trailing = transformed[1] ?? "";
+      } else {
+        instructions = transformed.join("\n\n");
+        trailing = "";
+      }
     }
   } catch (error) {
     if (error instanceof RequestTransformRefusal)
@@ -563,7 +582,7 @@ export async function captureProviderRequestContext(input: {
       : input.provider;
   const contributors: RequestContributor[] = [];
   // Content replaced by a transform is no longer the identified source's contribution.
-  const instructionsTransformed = instructions !== coreInstructions;
+  const instructionsTransformed = instructions !== coreInstructions || trailing !== coreTrailing;
   const changedSequences = new Set<string>();
   const profileInstructions =
     input.admitted.admission.profile.profile.sections.instructions.values["text"];
@@ -848,11 +867,12 @@ export async function captureProviderRequestContext(input: {
     admission.scope.submissionId,
   );
   if (messages !== undefined) history.push(derivedContextItem(input.provider, messages));
-  checkCredential({ instructions, history }, input.apiKey);
+  const sent = withTrailingContext(input.provider, history, trailing);
+  checkCredential({ instructions, history: sent }, input.apiKey);
   const fields = composeNativeRequestFields({
     provider: input.provider,
     instructions,
-    history,
+    history: sent,
     ...(input.responsesService === undefined ? {} : { responsesService: input.responsesService }),
     ...(input.metaOptions === undefined ? {} : { metaOptions: input.metaOptions }),
   });
@@ -866,6 +886,7 @@ export async function captureProviderRequestContext(input: {
     fields: Object.freeze(fields),
     contributors: Object.freeze(contributors),
     cut,
+    trailingContext: trailing,
     finalize: async () => {
       const finalized = await captureProviderRequestContext({ ...input, planning: false });
       return { fields: finalized.fields, contributors: finalized.contributors };

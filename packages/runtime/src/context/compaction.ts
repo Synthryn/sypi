@@ -459,10 +459,9 @@ export async function preflightCompaction(input: {
     const key = historyKey(provider);
     const source = recordText(cut, sources);
     const summaryBody: Record<string, ControlValue | undefined> = { ...input.body };
-    delete summaryBody["tools"];
-    delete summaryBody["toolConfig"];
+    // The system prompt and the tool list stay as the session sent them, so the provider's cached prefix serves this request too.
     delete summaryBody["tool_choice"];
-    const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? (priorSource === undefined ? "[earlier history is held as images and cannot be summarized]" : boundedPriorSource(priorSource, limits, settings.reserveTokens)) : splitPrompts(cut.checkpoint.text).text}${instructions ? `\n\nAdditional instructions from the user:\n${instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
+    const prompt = `${settings.summaryPrompt}\n\nAnswer with the summary text only; call no tools.\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? (priorSource === undefined ? "[earlier history is held as images and cannot be summarized]" : boundedPriorSource(priorSource, limits, settings.reserveTokens)) : splitPrompts(cut.checkpoint.text).text}${instructions ? `\n\nAdditional instructions from the user:\n${instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
     summaryBody[key] =
       provider === "generate-content"
         ? [{ role: "user", parts: [{ text: prompt }] }]

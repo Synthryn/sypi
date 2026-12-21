@@ -21,7 +21,20 @@ function hasExactKeys(value: ControlObject, keys: readonly string[]): boolean {
   return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-function responsesPlaintext(opaque: ControlValue): string | undefined {
+/**
+ * Reasoning items and thinking blocks (with their signatures and encrypted content) only mean
+ * something to the model that wrote them; another provider rejects them, so a reply is judged by what remains.
+ */
+const withoutReasoning = (opaque: ControlValue, types: readonly string[]): ControlValue =>
+  Array.isArray(opaque)
+    ? opaque.filter(
+        (item) =>
+          !(isObject(item) && typeof item["type"] === "string" && types.includes(item["type"])),
+      )
+    : opaque;
+
+function responsesPlaintext(raw: ControlValue): string | undefined {
+  const opaque = withoutReasoning(raw, ["reasoning"]);
   if (!Array.isArray(opaque) || opaque.length === 0) return undefined;
   let text = "";
   let sawText = false;
@@ -60,7 +73,8 @@ function responsesPlaintext(opaque: ControlValue): string | undefined {
   return sawText ? text : undefined;
 }
 
-function messagesPlaintext(opaque: ControlValue): string | undefined {
+function messagesPlaintext(raw: ControlValue): string | undefined {
+  const opaque = withoutReasoning(raw, ["thinking", "redacted_thinking"]);
   if (!Array.isArray(opaque) || opaque.length === 0) return undefined;
   let text = "";
   for (const block of opaque) {

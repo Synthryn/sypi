@@ -272,7 +272,9 @@ export async function runPluginTurn(
           : {}),
       });
       const messages: TurnMessage[] = [];
-      const instructionText = instructionTextOf(context.fields);
+      const instructionText = [instructionTextOf(context.fields), context.trailingContext]
+        .filter((part) => part !== "")
+        .join("\n\n");
       if (instructionText) messages.unshift({ kind: "system", text: instructionText });
       let snapshot: LoopInput = structuredClone({
         turnId: admitted.execution.runId,

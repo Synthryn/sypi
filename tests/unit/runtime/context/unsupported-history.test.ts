@@ -20,6 +20,7 @@ import { RuntimeFileExecutionOwner } from "../../../../packages/runtime/src/sess
 import { openJournal, type OpenJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import type { ManagedFileOwnerPort } from "../../../../packages/runtime/src/tools/managed-files/types.ts";
 import { appendAdmittedUserMessage } from "../../../../packages/runtime/src/context/request-conversation.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 
 type ProviderFamily = "responses" | "messages" | "generate-content" | "chat-completions";
 type ExistingProviderFamily = Exclude<ProviderFamily, "chat-completions">;
@@ -466,7 +467,9 @@ it("existing provider families refuse lossy historical content", async () => {
       expect(requests).toHaveLength(1);
       const request = requests[0];
       if (!request) throw new Error("permitted text control did not reach the provider boundary");
-      expect(request.body[historyField(family)]).toEqual(expectedHistory(family, controlText));
+      expect(withoutRequestContext(request.body[historyField(family)])).toEqual(
+        expectedHistory(family, controlText),
+      );
       const selection = selectionFor(family);
       const reachedSelectedModel =
         family === "generate-content"
@@ -560,9 +563,11 @@ it("plain native assistant history crosses configured provider bindings without 
       const sentHistory = request.body[historyField(scenario.target)];
       // Chat completions carry the built-in instructions as a leading system message.
       expect(
-        Array.isArray(sentHistory)
-          ? sentHistory.filter((item) => (item as { role?: string }).role !== "system")
-          : sentHistory,
+        withoutRequestContext(
+          Array.isArray(sentHistory)
+            ? sentHistory.filter((item) => (item as { role?: string }).role !== "system")
+            : sentHistory,
+        ),
       ).toEqual([
         { role: "user", content: priorText },
         scenario.assistant,
@@ -737,9 +742,11 @@ it("remaining native plaintext origins preserve canonical history and refuse opa
       const sentHistory = request.body[historyField(scenario.target)];
       // Chat completions carry the built-in instructions as a leading system message.
       expect(
-        Array.isArray(sentHistory)
-          ? sentHistory.filter((item) => (item as { role?: string }).role !== "system")
-          : sentHistory,
+        withoutRequestContext(
+          Array.isArray(sentHistory)
+            ? sentHistory.filter((item) => (item as { role?: string }).role !== "system")
+            : sentHistory,
+        ),
       ).toEqual([
         ...expectedHistory(scenario.target, priorText),
         scenario.assistant,
