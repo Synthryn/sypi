@@ -1,4 +1,12 @@
 import { isRecord } from "./value-guards.ts";
+const ACCOUNT_METHODS: readonly string[] = [
+  "device",
+  "long-lived",
+  "builder",
+  "google",
+  "github",
+  "idc",
+];
 interface ProviderAccountInput {
   provider: string;
   accountId: string;
@@ -8,7 +16,7 @@ interface ProviderAccountInput {
    * `device`: sign in with a code typed on another device, for a provider that also has a browser sign-in.
    * `long-lived`: a one-year token that is never refreshed, for a provider whose usual sign-in refreshes.
    */
-  method?: "device" | "long-lived";
+  method?: "device" | "long-lived" | "builder" | "google" | "github" | "idc";
 }
 export type ProviderAuthRequest =
   | { action: "list" }
@@ -247,9 +255,7 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
       !["provider", "accountId", "model", "optionsJson"].every(
         (field) => typeof account[field] === "string" && account[field].length <= 16_384,
       ) ||
-      (Object.hasOwn(account, "method") &&
-        account["method"] !== "device" &&
-        account["method"] !== "long-lived")
+      (Object.hasOwn(account, "method") && !ACCOUNT_METHODS.includes(account["method"] as string))
     )
       throw new Error("Invalid account metadata");
   }

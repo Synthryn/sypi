@@ -100,7 +100,7 @@ export interface SignedInAccount {
 export interface ProviderEntry {
   readonly id: string;
   /** Passed to the runtime with the account when this entry is a second way to sign in to `id`. */
-  readonly method?: "device" | "long-lived";
+  readonly method?: "device" | "long-lived" | "builder" | "google" | "github" | "idc";
   readonly flow: SignInFlow;
   readonly label: string;
   /** Account settings the runtime needs besides the key (as JSON), named by the catalogue. */
@@ -148,7 +148,7 @@ export interface SignInAccount {
   /** Provider account settings as JSON; empty for the provider's defaults. */
   readonly optionsJson: string;
   /** Set when the provider entry signs in by device code though the provider also has a browser sign-in. */
-  readonly method?: "device" | "long-lived";
+  readonly method?: "device" | "long-lived" | "builder" | "google" | "github" | "idc";
 }
 
 export interface LoginChallenge {

@@ -92,9 +92,12 @@ function chatSseResponse(events: AsyncIterable<ChatEvent>, options: ChatSseOptio
       if (event.type === "text") controller.enqueue(chunk({ content: event.text }));
       else if (event.type === "reasoning")
         controller.enqueue(chunk({ [reasoningField]: event.text }));
-      else if (event.type === "usage") usage = { input: event.input, output: event.output };
-      else if (event.type === "length") length = true;
-      else {
+      else if (event.type === "usage" || event.type === "length") {
+        if (event.type === "usage") usage = { input: event.input, output: event.output };
+        else length = true;
+        // Nothing was enqueued, so no further pull would come on its own.
+        return this.pull?.(controller);
+      } else {
         const position = toolOrder.get(event.index) ?? toolOrder.size;
         toolOrder.set(event.index, position);
         controller.enqueue(

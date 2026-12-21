@@ -46,6 +46,11 @@ export async function listHostModels(
   if (descriptor === undefined) return undefined;
   const record = await auth.credential(id);
   const host = hostTransport(provider);
+  if (host?.listModels !== undefined) {
+    const token = bearerToken(record.secret) ?? "";
+    const models = await host.listModels({ token, fetcher, signal });
+    return { models, live: true };
+  }
   // A host whose address carries account settings lists from that address.
   const listing =
     host?.modelsUrl === undefined

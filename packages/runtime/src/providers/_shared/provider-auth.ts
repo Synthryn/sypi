@@ -17,6 +17,17 @@ import {
   startDeviceFlow,
   type DeviceChallenge,
 } from "./device-flow.ts";
+import {
+  KiroAuthError,
+  beginKiroLogin,
+  decodeKiroLogin,
+  encodeKiroLogin,
+  pollKiroLogin,
+  refreshKiroCredential,
+  withKiroProfile,
+  type KiroLoginMethod,
+  type KiroLoginState,
+} from "../kiro/login.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import {
@@ -49,6 +60,8 @@ interface Login {
   completing?: boolean;
   code?: string;
   device?: DeviceChallenge;
+  /** A Kiro sign-in in progress: what the next poll needs. */
+  kiro?: KiroLoginState;
   /** A one-year token login: its own scopes, redirect and token request, and no refresh token. */
   longLived?: boolean;
   server?: Server;
@@ -83,6 +96,17 @@ function deviceFailure(step: string, error: unknown): LoginFailure {
           entitlement: "an active subscription is required",
         }[error.kind]
       : "unexpected response";
+  return new LoginFailure(`${step} (${why}); login again`, { cause: error });
+}
+
+const loginCancelled = () => new Error("Login cancelled or expired");
+const KIRO_METHODS: readonly string[] = ["builder", "google", "github", "idc"];
+
+/** What the person can act on after a Kiro failure: the step and why, never a body or token. */
+function kiroFailure(step: string, error: unknown): LoginFailure {
+  if (error instanceof KiroAuthError && error.kind === "cancelled")
+    return new LoginFailure("Login cancelled or expired", { cause: error });
+  const why = error instanceof KiroAuthError ? error.message : "unexpected response";
   return new LoginFailure(`${step} (${why}); login again`, { cause: error });
 }
 
@@ -136,9 +160,10 @@ export class ProviderAuth {
     owner: string,
     provider: string,
     binding: CredentialBinding,
-    method?: "device" | "long-lived",
+    method?: "device" | "long-lived" | "builder" | "google" | "github" | "idc",
   ): Promise<LoginChallenge> {
     if (this.browser.handles(provider)) return this.browser.begin(owner, provider, binding);
+    if (provider === "kiro") return this.beginKiro(owner, binding, method);
     if (method === "device" && provider === "openai-codex")
       return this.beginCodexDevice(owner, binding);
     if (isDeviceLogin(provider)) return this.beginDevice(owner, provider, binding);
@@ -227,6 +252,7 @@ export class ProviderAuth {
     const login = this.logins.get(loginId);
     if (!login || login.owner !== owner || login.completing || login.expiresAt <= this.clock())
       throw new LoginFailure("Login expired or unavailable; start sign-in again");
+    if (login.kiro) return this.finishKiro(owner, loginId, login, login.kiro);
     if (login.device && login.provider === "openai-codex")
       return this.finishCodexDevice(owner, loginId, login, login.device);
     if (login.device && isDeviceLogin(login.provider))
@@ -505,6 +531,139 @@ export class ProviderAuth {
       this.cancel(owner, loginId);
     }
   }
+  private async beginKiro(
+    owner: string,
+    binding: CredentialBinding,
+    method: string | undefined,
+  ): Promise<LoginChallenge> {
+    if (method === undefined || !KIRO_METHODS.includes(method))
+      throw new LoginFailure(
+        "Choose a Kiro sign-in method: Builder ID, Google, GitHub or IAM Identity Center",
+      );
+    const kind = method as KiroLoginMethod;
+    let startUrl: string | undefined;
+    let region: string | undefined;
+    if (kind === "idc") {
+      const options = parseJsonObject(
+        splitRouteOptions(binding.optionsJson).rest ?? "{}",
+        "Provider options",
+      );
+      startUrl = typeof options["startUrl"] === "string" ? options["startUrl"] : undefined;
+      region = typeof options["idcRegion"] === "string" ? options["idcRegion"] : undefined;
+      if (!startUrl || !region)
+        throw new LoginFailure(
+          "IAM Identity Center sign-in needs startUrl and idcRegion in the account's provider options",
+        );
+    }
+    this.cancelOwner(owner);
+    const abort = new AbortController();
+    const started = await beginKiroLogin(
+      {
+        method: kind,
+        ...(startUrl === undefined ? {} : { startUrl }),
+        ...(region === undefined ? {} : { region }),
+      },
+      { fetch: this.fetcher, signal: abort.signal, now: this.clock },
+    ).catch((error: unknown) => {
+      throw kiroFailure("Kiro login could not start", error);
+    });
+    const loginId = randomUUID();
+    const lifetime = started.challenge.expiresInSeconds * 1000;
+    const timer = setTimeout(() => this.cancel(owner, loginId), lifetime);
+    timer.unref();
+    this.logins.set(loginId, {
+      owner,
+      provider: "kiro",
+      binding,
+      verifier: "",
+      state: "",
+      expiresAt: this.clock() + lifetime,
+      abort,
+      kiro: started.state,
+      timer,
+    });
+    return {
+      loginId,
+      url: started.challenge.url,
+      callbackListening: false,
+      userCode: started.challenge.code,
+    };
+  }
+  /** Polls until the person approves the code, picks the first profile, and stores the credential. */
+  private async finishKiro(
+    owner: string,
+    loginId: string,
+    login: Login,
+    first: KiroLoginState,
+  ): Promise<CredentialRecord> {
+    login.completing = true;
+    const deps = { fetch: this.fetcher, signal: login.abort.signal, now: this.clock };
+    try {
+      let state = first;
+      for (;;) {
+        if (login.expiresAt <= this.clock()) throw loginCancelled();
+        await this.sleep(state.intervalSeconds * 1000, login.abort.signal);
+        if (login.abort.signal.aborted) throw loginCancelled();
+        const result = await pollKiroLogin(state, deps).catch((error: unknown) => {
+          throw kiroFailure("Kiro login failed", error);
+        });
+        if (result.status === "pending") {
+          state = { ...state, intervalSeconds: result.intervalSeconds };
+          continue;
+        }
+        let credential = result.credential;
+        if (!credential.profileArn && result.profiles.length > 1)
+          credential = withKiroProfile(
+            credential,
+            result.profiles[0] as (typeof result.profiles)[number],
+          );
+        if (login.expiresAt <= this.clock()) throw loginCancelled();
+        return this.store.save(login.binding, {
+          type: "oauth",
+          accessToken: encodeKiroLogin(credential),
+          refreshToken: "",
+          expiresAt: credential.expiresAt,
+        });
+      }
+    } catch (error) {
+      if (login.abort.signal.aborted) throw loginCancelled();
+      throw error;
+    } finally {
+      this.cancel(owner, loginId);
+    }
+  }
+  private refreshKiro(id: string, record: CredentialRecord): Promise<CredentialRecord> {
+    if (record.secret.type !== "oauth") return Promise.resolve(record);
+    const stored = record.secret.accessToken;
+    const promise = Promise.resolve()
+      .then(() =>
+        refreshKiroCredential(decodeKiroLogin(stored), { fetch: this.fetcher, now: this.clock }),
+      )
+      .catch((error: unknown) => {
+        if (error instanceof KiroAuthError && (error.definitive || error.kind === "malformed"))
+          throw new LoginFailure("Kiro session is no longer valid; sign in again", {
+            cause: error,
+          });
+        throw kiroFailure("Kiro token refresh failed", error);
+      })
+      .then((renewed) => {
+        try {
+          return this.store.rotate(id, record.revision, {
+            type: "oauth",
+            accessToken: encodeKiroLogin(renewed),
+            refreshToken: "",
+            expiresAt: renewed.expiresAt,
+          });
+        } catch {
+          throw new Error(
+            "Refreshed Kiro token could not be stored; login again (details withheld)",
+          );
+        }
+      })
+      .finally(() => this.refreshes.delete(id));
+    this.refreshes.set(id, promise);
+    return promise;
+  }
   private refreshDevice(
     id: string,
     record: CredentialRecord,
@@ -578,6 +737,7 @@ export class ProviderAuth {
       this.refreshes.set(id, renewed);
       return renewed;
     }
+    if (provider === "kiro") return this.refreshKiro(id, record);
     if (isDeviceLogin(provider)) return this.refreshDevice(id, record, provider);
     if (provider !== "anthropic" && provider !== "openai-codex")
       throw new Error("Unsupported credential refresh");

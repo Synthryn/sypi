@@ -22,17 +22,24 @@ export function alternateSignIns(): ProviderEntry[] {
   const alternates = [
     { id: "openai-codex", flow: "device-code", method: "device", name: "device code" },
     { id: "anthropic", flow: "oauth", method: "long-lived", name: "1-year token" },
+    { id: "kiro", flow: "device-code", method: "builder", name: "Builder ID", label: "Kiro" },
+    { id: "kiro", flow: "device-code", method: "google", name: "Google", label: "Kiro" },
+    { id: "kiro", flow: "device-code", method: "github", name: "GitHub", label: "Kiro" },
+    { id: "kiro", flow: "device-code", method: "idc", name: "IAM Identity Center", label: "Kiro" },
   ] as const;
   return alternates.flatMap((alternate) => {
-    const entry = SUBSCRIPTIONS.find((candidate) => candidate.id === alternate.id);
-    return entry === undefined
+    const label =
+      "label" in alternate
+        ? alternate.label
+        : SUBSCRIPTIONS.find((candidate) => candidate.id === alternate.id)?.label;
+    return label === undefined
       ? []
       : [
           {
-            id: entry.id,
+            id: alternate.id,
             flow: alternate.flow,
             method: alternate.method,
-            label: `${entry.label} (${alternate.name})`,
+            label: `${label} (${alternate.name})`,
             requires: [],
             secretOptional: false,
             modelAfterSignIn: true as const,

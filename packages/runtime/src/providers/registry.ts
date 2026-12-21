@@ -58,6 +58,7 @@ import {
   gitlabDuoAgentProvider,
   gitlabDuoAgentTransport,
 } from "./gitlab-duo-agent/index.ts";
+import { kiroProvider, kiroTransport } from "./kiro/index.ts";
 import { cursorLogin, cursorProvider, cursorTransport } from "./cursor/index.ts";
 import { devinLogin, devinProvider, devinTransport } from "./devin/index.ts";
 import { githubCopilotDevice, githubCopilotProvider } from "./github-copilot/index.ts";
@@ -172,6 +173,7 @@ const HOST_TRANSPORTS: Readonly<Record<string, HostTransport>> = {
   "github-copilot-enterprise": copilotEnterpriseTransport,
   devin: devinTransport,
   cursor: cursorTransport,
+  kiro: kiroTransport,
   "cloudflare-workers-ai": cloudflareWorkersAiTransport,
   "snowflake-cortex": snowflakeCortexTransport,
   modal: modalTransport,
@@ -237,6 +239,7 @@ export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   devinProvider,
   cursorProvider,
   gitlabDuoAgentProvider,
+  kiroProvider,
   qwenPortalProvider,
   alibabaCodingPlanProvider,
   alibabaCodingPlanCnProvider,

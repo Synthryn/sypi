@@ -1,5 +1,6 @@
 import type { CredentialBinding } from "./credentials.ts";
 import type { RouteSettings } from "./native-provider.ts";
+import type { ProviderModelInfo } from "./model-info.ts";
 
 /** The request a dialect hands the account transport, after the credential is in its headers. */
 export interface HostRequest {
@@ -21,6 +22,13 @@ export interface HostContext {
   readonly protect: (value: string) => void;
 }
 
+/** What a host's own model listing needs: the account's secret and a fetcher. */
+export interface HostListing {
+  readonly token: string;
+  readonly fetcher: typeof fetch;
+  readonly signal: AbortSignal | undefined;
+}
+
 /**
  * A host whose wire differs from the dialect's own: it receives exactly the request the dialect
  * built (and refuses any other destination) and answers with a response the dialect can parse.
@@ -34,6 +42,8 @@ export interface HostTransport {
   readonly routeSettings: Readonly<Record<string, RegExp>>;
   /** The listing address for an account, when it depends on the account's settings. */
   readonly modelsUrl?: (settings: RouteSettings) => string;
+  /** A listing the host reads itself (its wire is not the dialect's); a refused key throws. */
+  readonly listModels?: (input: HostListing) => Promise<ProviderModelInfo[]>;
   readonly send: (request: HostRequest, context: HostContext) => Promise<Response>;
 }
 

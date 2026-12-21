@@ -64,7 +64,7 @@ Bedrock Mantle, `kilo` Kilo Gateway,
 `opencode-zen` OpenCode Zen, `opencode-go` OpenCode Go, `litellm` LiteLLM proxy, `custom-endpoint`
 Custom endpoint (any OpenAI-compatible server, see below),
 `github-copilot` GitHub Copilot, `github-copilot-enterprise` GitHub Copilot Enterprise,
-`kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `gitlab-duo-agent` GitLab Duo Agent Platform, `qwen-portal` Qwen Portal,
+`kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `gitlab-duo-agent` GitLab Duo Agent Platform, `kiro` Kiro, `qwen-portal` Qwen Portal,
 `alibaba-coding-plan` and `alibaba-coding-plan-cn` Alibaba Coding Plan, `alibaba-token-plan`
 Alibaba Token Plan (QwenCloud), `scaleway` Scaleway Generative APIs, `minimax-cn` MiniMax (China
 platform), `kimi-code-global` Kimi Code (overseas, API key), `xiaomi-token-plan-sgp` /
@@ -294,6 +294,21 @@ outputs on Meta's side. Off sends `store: false`; the host does not require stor
 the next request, and only to `muse-code`.
 
 Not exercised: tested against scripted answers, not Meta's live service or a real subscription.
+
+### Kiro
+
+`kiro` talks Amazon Kiro's streaming service and offers two ways in:
+
+- An API key (`ksk_...`), pasted or set as `KIRO_API_KEY`. The key's region is `KIRO_API_REGION`
+  when set; otherwise SyPi asks `us-east-1` and `eu-central-1` which one accepts the key, and fails
+  with a message if none or both do.
+- A subscription sign-in: Builder ID, Google, GitHub or IAM Identity Center. The sign-in keeps its
+  own region and, for an organisation profile, the profile it was bound to.
+
+Models are discovered from the signed-in account; nothing is bundled, and the first one listed is
+the default. Thinking effort is not sent.
+
+Not exercised: tested against scripted answers, not Kiro's live service.
 
 ### Providers with per-account settings
 

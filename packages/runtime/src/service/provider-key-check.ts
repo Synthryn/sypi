@@ -63,6 +63,24 @@ export async function checkProviderKey(
   key: string,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
+  const listing = hostTransport(binding.provider)?.listModels;
+  if (listing !== undefined && key !== "" && !isKeyless(binding)) {
+    const label = chatProvider(binding.provider)?.label ?? binding.provider;
+    try {
+      return (await listing({ token: key, fetcher, signal }))[0]?.id;
+    } catch (error) {
+      if (signal?.aborted === true) throw error;
+      const status =
+        isRecord(error) && typeof error["status"] === "number" ? error["status"] : undefined;
+      throw new LoginFailure(
+        status === 401 || status === 403
+          ? `${label} rejected the key (HTTP ${status})`
+          : status === undefined
+            ? `Couldn't reach ${label}; the key was not saved`
+            : `${label} answered HTTP ${status}; the key was not saved`,
+      );
+    }
+  }
   const request = key === "" || isKeyless(binding) ? undefined : keyRequest(binding, key);
   if (request === undefined) return undefined;
   try {

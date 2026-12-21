@@ -133,6 +133,10 @@ export const SIMPLE_CHAT_SERVICES = {
     endpoint: "https://gitlab-duo-agent.invalid/v1/chat/completions",
     reasoningFields: ["reasoning_content"],
   },
+  kiro: {
+    endpoint: "https://kiro.invalid/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
   "cloudflare-workers-ai": {
     endpoint: "https://cloudflare-workers-ai.invalid/v1/chat/completions",
     reasoningFields: ["reasoning_content"],
