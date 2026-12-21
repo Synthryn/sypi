@@ -1,6 +1,6 @@
 import { extname } from "node:path";
 import type { Language } from "./config.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Kind =
   | "function"

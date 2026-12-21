@@ -1,4 +1,4 @@
-import { Redactor } from "sypi/sdk/redaction";
+import { Redactor } from "@synthryn/sypi/sdk/redaction";
 import { codeBlock, markdownToHtml } from "./markdown.ts";
 import { escapeHtml } from "./highlight.ts";
 import type { Item } from "./session.ts";

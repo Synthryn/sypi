@@ -1,6 +1,6 @@
 # API mock (optional)
 
-`@sypi/api-mock` is separately installed; core neither imports nor bundles it. It serves a local mock HTTP
+`@synthryn/sypi-api-mock` is separately installed; core neither imports nor bundles it. It serves a local mock HTTP
 server from an OpenAPI 3 or Swagger 2 spec of your workspace (json or yaml), so a client you are building (or
 the agent) can call the API before it exists, and shows every request the mock answered.
 

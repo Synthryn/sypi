@@ -1,4 +1,4 @@
-import { type PluginHostScope, clip, isRecord } from "sypi/sdk/host";
+import { type PluginHostScope, clip, isRecord } from "@synthryn/sypi/sdk/host";
 import { noticeDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";
 import type { Publisher, Registration } from "./publisher.ts";

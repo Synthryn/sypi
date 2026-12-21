@@ -1,3 +1,4 @@
+import { version } from "../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -199,7 +200,7 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
   await peer.openWorkspace();
   await peer.selectProfile("p");
   if (first) {
-    const artifactPath = resolve("plugins", "goal", "sypi-goal-0.1.0.tgz");
+    const artifactPath = resolve("plugins", "goal", `sypi-goal-${version()}.tgz`);
     const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
     const review = await rpc("client.plugins.review", { artifactPath, sha256 });
     await rpc("client.plugins.approve", { reviewId: review["reviewId"] });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { record, type CheckState, type PullDetail } from "./models.ts";
 import type { Request } from "./network.ts";
 

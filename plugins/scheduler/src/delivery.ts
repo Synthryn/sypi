@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { NOTICE, root, VIEW } from "./declarations.ts";
 import { interactionsOf, type Node } from "./nodes.ts";
 

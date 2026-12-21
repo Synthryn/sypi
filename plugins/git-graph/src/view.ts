@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostMethodMap, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { GitError } from "./git.ts";
 import { ACTIONS, createBranch, resolveCommit, type Action } from "./actions.ts";
 import type { Configuration } from "./config.ts";

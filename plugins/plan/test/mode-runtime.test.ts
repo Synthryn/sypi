@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHookTool, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type {
   PluginHostInstance,
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { Autosaver, autosaveDir } from "../src/autosave.ts";
 import { enter, holds, OFF } from "../src/mode.ts";
 import { PlanMode, type Outcome } from "../src/mode-runtime.ts";

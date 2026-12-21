@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHookTool, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { Engine, type SessionState } from "../src/engine.ts";
 import { settings, type Settings } from "../src/rules.ts";
 

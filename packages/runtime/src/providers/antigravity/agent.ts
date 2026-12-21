@@ -1,7 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { isRecord } from "../../../../protocol/src/value-guards.ts";
+import { version } from "../../package-version.ts";
 import { AcpConnection, type AcpLaunch, type AcpModel } from "../../acp/connection.ts";
 import { RpcError } from "../../acp/rpc.ts";
 import {
@@ -70,26 +67,6 @@ export interface AgentAccess {
   release(key: string): void;
 }
 
-function sypiVersion(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
-  for (const depth of [4, 5]) {
-    const path = join(resolve(here, ...Array.from({ length: depth }, () => "..")), "package.json");
-    if (!existsSync(path)) continue;
-    try {
-      const manifest: unknown = JSON.parse(readFileSync(path, "utf8"));
-      if (
-        isRecord(manifest) &&
-        manifest["name"] === "sypi" &&
-        typeof manifest["version"] === "string"
-      )
-        return manifest["version"];
-    } catch {
-      // A damaged manifest only costs the version number.
-    }
-  }
-  return "unknown";
-}
-
 interface Live {
   readonly connection: AcpConnection;
   readonly executable: string;
@@ -107,7 +84,7 @@ export class AgentRuntime implements AgentAccess {
   readonly #live = new Map<string, Live>();
   /** Keys handed out and not yet ended, by count: busy even before their prompt starts. */
   readonly #leases = new Map<string, number>();
-  readonly #version = sypiVersion();
+  readonly #version = version();
 
   constructor(
     directory: string,

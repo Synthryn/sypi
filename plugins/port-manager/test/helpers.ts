@@ -5,7 +5,7 @@ import {
   type PluginHostInstance,
   type PluginHostMethodMap,
   type PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { Consumer, type Request } from "../src/consumer.ts";
 import { everything, type Drawn, type Node } from "../src/nodes.ts";
 import type { System } from "../src/system.ts";

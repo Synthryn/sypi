@@ -1,7 +1,7 @@
 import type { Configuration } from "./config.ts";
 import type { Phase, Progress, Result } from "./engine.ts";
 import type { Stop, SubState } from "./report.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 import { IDLE } from "./declarations.ts";
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";

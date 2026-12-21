@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import type { Host } from "./hosts.ts";
 import {
   execRemote,

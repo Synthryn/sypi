@@ -10,8 +10,12 @@ import {
 import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { dirname, join } from "node:path";
-import { isPublicClientNode } from "sypi/sdk/protocol";
-import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import { isPublicClientNode } from "@synthryn/sypi/sdk/protocol";
+import type {
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { Consumer } from "../src/consumer.ts";
 import { Engine } from "../src/engine.ts";
 import { Follows, type JobReport } from "../src/follow.ts";

@@ -9,7 +9,7 @@ import {
   tagNames,
 } from "../features/update/decide.ts";
 import { processIo, type Io } from "./shared-io.ts";
-import { version } from "./version.ts";
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 
 const CHECKOUT = fileURLToPath(new URL("../../../../", import.meta.url));
 

@@ -3,7 +3,7 @@ import { heading, operationText } from "./describe.ts";
 import type { Entry, Fetch, Library } from "./library.ts";
 import { lint, summary as count } from "./lint.ts";
 import { Refusal, type Operation, type Spec } from "./spec.ts";
-import { plural, clip } from "sypi/sdk/host";
+import { plural, clip } from "@synthryn/sypi/sdk/host";
 
 /** What every tool returns: a table of rows and the same as text for the model. */
 export interface Result {

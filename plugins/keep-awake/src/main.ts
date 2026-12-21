@@ -6,8 +6,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { Awake } from "./awake.ts";
 import { declarations, OBSERVED } from "./declarations.ts";
 import { start } from "./inhibit.ts";

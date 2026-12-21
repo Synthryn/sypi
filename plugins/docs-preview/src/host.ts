@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
-import type { PublicView } from "sypi/sdk/protocol";
+} from "@synthryn/sypi/sdk/host";
+import type { PublicView } from "@synthryn/sypi/sdk/protocol";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,

@@ -6,8 +6,8 @@ import {
   type PluginHostRequest,
   isPluginHostPackage,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { configuration } from "./config.ts";
 import { declarations } from "./declarations.ts";
 import { runTool } from "./tools.ts";

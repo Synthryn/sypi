@@ -5,7 +5,7 @@ import {
   type PluginHostEffectSpec,
   type PluginHostJson,
   type PluginHostMethodMap,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { requirePublicHost, resolveAddresses, type Resolver, unlistableHost } from "./address.ts";
 import { detectEngine, INSTALL_HINT } from "./engine.ts";
 import { BrowserError } from "./errors.ts";

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Host } from "./host.ts";
 import { interactionsOf, type Node, type Tone } from "./panel.ts";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 
 export interface Registration {
   readonly registrationId: string;

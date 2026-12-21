@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 
 /** Text published as a view (the word vocabulary or the status segment); empty text withdraws it. */
 export function textDelivery(

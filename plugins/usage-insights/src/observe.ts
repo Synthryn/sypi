@@ -1,4 +1,4 @@
-import type { PluginObserverInput } from "sypi/sdk/hooks";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import type { Configuration, Price } from "./config.ts";
 import { dayKey, hourOf, type Bucket, type Store } from "./store.ts";
 

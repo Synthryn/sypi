@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { adapterFor, resolveAdapter, type AdapterSpec } from "./adapters.ts";
 import type { Configuration } from "./config.ts";
 import {

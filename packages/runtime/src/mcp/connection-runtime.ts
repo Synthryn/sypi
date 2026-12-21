@@ -1,3 +1,4 @@
+import { version } from "../package-version.ts";
 import type { SharedMcpConnections } from "./shared-connections.ts";
 import type { CachedContextEntry, Connection, ContextSnapshot } from "./connection-types.ts";
 import { configureMcpDiscovery } from "./discovery.ts";
@@ -503,7 +504,7 @@ export class McpConnectionRuntime {
         endpoint: connection.transport.url,
         fetch: connection.fetch,
         ...(connection.credential ? { authentication: connection.credential.authentication } : {}),
-        clientInfo: { name: "SyPi", version: "0.5.0" },
+        clientInfo: { name: "SyPi", version: version() },
         signal: AbortSignal.any([connection.controller.signal, timeout.signal]),
         isCurrentAuthority: () => this.#live(connection),
         limits: httpLimits(budget),

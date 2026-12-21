@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clipLine,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { Jira, JiraError, KEY } from "./api.ts";
 import { MINE, type Configuration } from "./config.ts";
 import { VIEW, root } from "./declarations.ts";

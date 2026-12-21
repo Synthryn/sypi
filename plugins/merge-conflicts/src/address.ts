@@ -3,7 +3,7 @@ import {
   addressWriteRequest,
   pageAddressText,
   type AddressReply,
-} from "sypi/sdk/addresses";
+} from "@synthryn/sypi/sdk/addresses";
 import { plain, type Choice } from "./markers.ts";
 import type { Block, Conflicts } from "./service.ts";
 

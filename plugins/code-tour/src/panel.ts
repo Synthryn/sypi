@@ -10,7 +10,7 @@ import {
   type Node,
 } from "./nodes.ts";
 import { excerpt, languageOf, type Checked, type Listed, type Tour } from "./tour.ts";
-import { clip, plural } from "sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export interface Form {
   file: string;

@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editsOf, proposal } from "./edits.ts";
 import { BUDGET, int, list, obj, size, str, Workspace, type Obj } from "./shape.ts";
-import { plural } from "sypi/sdk/host";
+import { plural } from "@synthryn/sypi/sdk/host";
 import { DEFAULT_LIMITS } from "./limits.ts";
 import { languageOfFile } from "./presets.ts";
 

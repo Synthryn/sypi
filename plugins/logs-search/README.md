@@ -1,6 +1,6 @@
 # Logs search (optional)
 
-`@sypi/logs-search` is separately installed; core neither imports nor bundles it. It looks for errors in the
+`@synthryn/sypi-logs-search` is separately installed; core neither imports nor bundles it. It looks for errors in the
 logs you point it at, so you and the agent can answer "what keeps failing?" without pasting log files into the
 chat. It only reads: nothing is written, restarted or deleted, and secrets in log lines are hidden.
 

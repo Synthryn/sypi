@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
-import type { PluginHookTool } from "sypi/sdk/hooks";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHookTool } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { GrammarStore } from "./grammars.ts";
 import type { Limits } from "./limits.ts";
 import { digest, planWrites, readText, type Write } from "./rewrite.ts";

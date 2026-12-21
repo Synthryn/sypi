@@ -53,9 +53,9 @@ function fixture(plugins) {
     file(`plugins/${id}/plugin-manifest.json`, "{}");
     file(`.cache/catalog/sypi-${id}-0.1.0.tgz`, "archive");
     if (sdk) {
-      file(`plugins/${id}/node_modules/sypi/package.json`, "{}");
-      file(`plugins/${id}/node_modules/sypi/dist/packages/plugin-sdk/src/host.js`);
-      file(`plugins/${id}/node_modules/sypi/dist/packages/protocol/src/rpc-envelope.js`);
+      file(`plugins/${id}/node_modules/@synthryn/sypi/package.json`, "{}");
+      file(`plugins/${id}/node_modules/@synthryn/sypi/dist/packages/plugin-sdk/src/host.js`);
+      file(`plugins/${id}/node_modules/@synthryn/sypi/dist/packages/protocol/src/rpc-envelope.js`);
     }
     if (dist) file(`plugins/${id}/dist/main.js`);
   }
@@ -94,7 +94,10 @@ void test("records canonical tar dependencies and installed plugins only", () =>
     assert.ok(ids.includes(join(root, "plugins/notifications/dist/main.js")));
     assert.ok(
       ids.includes(
-        join(root, "plugins/notifications/node_modules/sypi/dist/packages/plugin-sdk/src/host.js"),
+        join(
+          root,
+          "plugins/notifications/node_modules/@synthryn/sypi/dist/packages/plugin-sdk/src/host.js",
+        ),
       ),
     );
     assert.ok(!ids.some((id) => id.startsWith(join(root, "plugins/stats/node_modules"))));
@@ -104,12 +107,12 @@ void test("records canonical tar dependencies and installed plugins only", () =>
         join(root, "plugins/code-intelligence/node_modules/web-tree-sitter/web-tree-sitter.js"),
       ),
     );
-    const sdkOf = (id) => join(root, `plugins/${id}/node_modules/sypi/dist/packages`);
+    const sdkOf = (id) => join(root, `plugins/${id}/node_modules/@synthryn/sypi/dist/packages`);
     assert.ok(ids.includes(join(sdkOf("reader"), "protocol/src/rpc-envelope.js")));
     // goal has no selected test, so only its child-process files are pinned.
     assert.ok(!ids.some((id) => id.startsWith(sdkOf("goal"))));
     assert.ok(ids.includes(join(root, "plugins/goal/dist/main.js")));
-    assert.ok(ids.includes(join(root, "plugins/goal/node_modules/sypi/package.json")));
+    assert.ok(ids.includes(join(root, "plugins/goal/node_modules/@synthryn/sypi/package.json")));
     assert.ok(ids.includes(join(root, ".cache/catalog/sypi-goal-0.1.0.tgz")));
     assert.ok(ids.includes(join(root, ".cache/catalog/sypi-stats-0.1.0.tgz")));
     assert.ok(ids.includes(join(root, "plugins/notifications/sypi-notifications-0.1.0.tgz")));

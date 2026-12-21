@@ -8,9 +8,9 @@ import {
   toHostJson,
   hostFrameId,
   isRecord,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
-import { isResultProjectionInput } from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
+import { isResultProjectionInput } from "@synthryn/sypi/sdk/hooks";
 import { declarations } from "./declarations.ts";
 import { reduce } from "./reduce.ts";
 import type { OutlineLevel } from "./outline.ts";

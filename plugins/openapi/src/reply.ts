@@ -12,7 +12,7 @@ import {
   type Tone,
 } from "./nodes.ts";
 import { requestHead, type Reply, type Staged } from "./send.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 const MAX_HEADERS = 24;
 const tone = (status: number): Tone =>

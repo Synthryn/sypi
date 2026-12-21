@@ -1,5 +1,5 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginObserverPhase, PluginTransformInput } from "sypi/sdk/hooks";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
+import type { PluginObserverPhase, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "tasks";

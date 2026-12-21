@@ -1,7 +1,7 @@
 import { bar, duration, money, percent, tokens } from "./format.ts";
 import { SPANS, type Filter, type Span, type Summary } from "./query.ts";
 import type { Req } from "./store.ts";
-import { plural, clip } from "sypi/sdk/host";
+import { plural, clip } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

@@ -1,6 +1,6 @@
 # Keep Awake (optional)
 
-`@sypi/keep-awake` is separately installed; core neither imports nor bundles it. While SyPi is working on a run it keeps
+`@synthryn/sypi-keep-awake` is separately installed; core neither imports nor bundles it. While SyPi is working on a run it keeps
 the computer from going to sleep, so a long task is not cut short when you walk away. It adds no command and no prompt
 text, and **does nothing until you turn it on**.
 

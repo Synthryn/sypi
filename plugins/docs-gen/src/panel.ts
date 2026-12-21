@@ -11,7 +11,7 @@ import {
   type Node,
 } from "./nodes.ts";
 import { MODES, type Mode, type Run } from "./run.ts";
-import { plural } from "sypi/sdk/host";
+import { plural } from "@synthryn/sypi/sdk/host";
 
 /** What the panel draws; the session builds it from the last run. */
 export interface PanelState {

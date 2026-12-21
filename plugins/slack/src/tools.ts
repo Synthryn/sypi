@@ -2,7 +2,7 @@ import { SlackError, type Slack } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { mentioned, plain, when, type Channel, type Message } from "./models.ts";
 import type { Line, Opened } from "./session.ts";
-import { clipLine, plural } from "sypi/sdk/host";
+import { clipLine, plural } from "@synthryn/sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;

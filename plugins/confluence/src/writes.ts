@@ -3,7 +3,7 @@ import type { Configuration } from "./config.ts";
 import { pageId, SPACE_KEY } from "./models.ts";
 import { toStorage } from "./toStorage.ts";
 import { str, type Args } from "./tools.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {

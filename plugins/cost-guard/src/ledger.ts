@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Configuration, Price } from "./config.ts";
-import { isRecord } from "sypi/sdk/host";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 export interface Totals {
   n: number;

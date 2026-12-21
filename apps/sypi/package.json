@@ -1,8 +1,9 @@
 {
   "name": "sypi-app",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.1",
   "private": true,
   "description": "The SyTUI client for the SyPi headless runtime; built and packaged by the root package",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",

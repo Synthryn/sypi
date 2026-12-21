@@ -2,7 +2,7 @@ import { display, Refusal } from "./cli.ts";
 import { failure, table, blank } from "./result.ts";
 import { argumentsOf, run, targetOf, text, where, WORKSPACE } from "./target.ts";
 import type { Tool } from "./tools.ts";
-import { plural } from "sypi/sdk/host";
+import { plural } from "@synthryn/sypi/sdk/host";
 
 /** Workspace names from `workspace list` and the current one (the line marked `*`). */
 function parse(output: string): { names: string[]; current: string } {

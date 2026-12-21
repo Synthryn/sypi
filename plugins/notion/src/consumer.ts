@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clipLine,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { Notion, NotionError } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { COMMAND, VIEW, root } from "./declarations.ts";

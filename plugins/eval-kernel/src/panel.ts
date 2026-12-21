@@ -1,6 +1,6 @@
 import type { Configuration } from "./config.ts";
 import type { Language, Status } from "./kernel.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

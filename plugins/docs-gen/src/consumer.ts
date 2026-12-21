@@ -4,7 +4,7 @@ import {
   type PluginHostScope,
   plural,
   clip,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { draftEntries, collect, type Entry } from "./api.ts";
 import { argumentsOf, text, whole } from "./args.ts";
 import { APPLY, COMMAND, MISSING } from "./declarations.ts";

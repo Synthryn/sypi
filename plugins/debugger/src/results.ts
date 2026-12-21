@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import type { Configuration } from "./config.ts";
 import type { DebugSession, Frame } from "./session.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 /** Shaped like a reader result, so the host draws `columns` and `rows` as a table. */
 export interface Result {

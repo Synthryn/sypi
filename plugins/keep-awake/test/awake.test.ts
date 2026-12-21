@@ -1,4 +1,4 @@
-import type { PluginObserverInput } from "sypi/sdk/hooks";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Awake } from "../src/awake.ts";
 import { inhibitorArgv } from "../src/inhibit.ts";

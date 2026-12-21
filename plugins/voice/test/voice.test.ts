@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
-import type { PluginHostObserveParams, PluginHostScope } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHostObserveParams, PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import { settings } from "../src/config.ts";
 import { handle } from "../src/hooks.ts";
 import { parseSession, type Host, type SessionState } from "../src/host.ts";

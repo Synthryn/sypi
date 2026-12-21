@@ -1,4 +1,4 @@
-import type { PluginHostEffectSpec } from "sypi/sdk/host";
+import type { PluginHostEffectSpec } from "@synthryn/sypi/sdk/host";
 import { MARKET_SETUP, type Configuration } from "./config.ts";
 
 export type Effect = (effect: PluginHostEffectSpec, remainingMs?: number) => Promise<unknown>;

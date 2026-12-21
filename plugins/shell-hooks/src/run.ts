@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
-import { Redactor } from "sypi/sdk/redaction";
+import { Redactor } from "@synthryn/sypi/sdk/redaction";
 
 /** Plugin processes get no inherited environment, so PATH is usually absent. */
 export const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";

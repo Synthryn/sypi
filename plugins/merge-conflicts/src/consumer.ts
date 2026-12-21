@@ -6,7 +6,7 @@ import {
   type PluginHostScope,
   isRecord,
   plural,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { COMMAND, VIEW, root } from "./declarations.ts";
 import { viewDelivery } from "./delivery.ts";
 import { CHOICES, type Choice } from "./markers.ts";

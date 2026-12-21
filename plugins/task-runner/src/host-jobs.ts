@@ -1,4 +1,4 @@
-import type { PluginHostEffectSpec } from "sypi/sdk/host";
+import type { PluginHostEffectSpec } from "@synthryn/sypi/sdk/host";
 import { textOf, type Job, type Status } from "./jobs.ts";
 
 /** What the plugin tells the host about a job it registered (`plugin.job.update`). */

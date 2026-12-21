@@ -1,16 +1,16 @@
 # Embedding SyPi
 
-`sypi/sdk/embed` lets another Node program start (or attach to) a SyPi runtime, send prompts, stream
+`@synthryn/sypi/sdk/embed` lets another Node program start (or attach to) a SyPi runtime, send prompts, stream
 typed events, answer approvals and dispose cleanly. It speaks the runtime's existing private
 local-service protocol through `packages/client`; there is no second protocol and no access to runtime
-internals. It sits beside the other `sypi/sdk/*` entries (see [Plugin SDK](plugin-sdk.md)) and shares
+internals. It sits beside the other `@synthryn/sypi/sdk/*` entries (see [Plugin SDK](plugin-sdk.md)) and shares
 their stability rules: the names below are the supported surface.
 
 Runnable examples: [`examples/embed-prompt.mjs`](examples/embed-prompt.mjs) (start, stream, deny) and
 [`examples/embed-attach-abort.mjs`](examples/embed-attach-abort.mjs) (attach, allow, abort).
 
 ```js
-import { startSession } from "sypi/sdk/embed";
+import { startSession } from "@synthryn/sypi/sdk/embed";
 
 const session = await startSession({ stateDirectory, workspaceDirectory });
 const run = await session.prompt("Update notes.txt");

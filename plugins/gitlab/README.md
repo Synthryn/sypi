@@ -1,6 +1,6 @@
 # GitLab (optional)
 
-`@sypi/gitlab` is separately installed; core neither imports nor bundles it. It connects SyPi to
+`@synthryn/sypi-gitlab` is separately installed; core neither imports nor bundles it. It connects SyPi to
 [GitLab](https://gitlab.com) (gitlab.com or your own server) through the REST API v4: merge requests, issues
 and pipelines of a project, and comments and job retries that wait for your **Post**.
 

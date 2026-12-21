@@ -292,7 +292,10 @@ void test("private pack admits a profile from its runtime closure", async () => 
       }
     }
     assert.equal(existsSync(join(packageRoot, "node_modules/typescript")), false);
-    assert.equal(existsSync(join(packageRoot, "node_modules/@sypi/code-intelligence")), false);
+    assert.equal(
+      existsSync(join(packageRoot, "node_modules/@synthryn/sypi-code-intelligence")),
+      false,
+    );
     assert.equal(existsSync(join(packageRoot, "plugins/code-intelligence")), false);
     assert.equal(existsSync(join(packageRoot, "dist/plugins/code-intelligence")), false);
     const { readBundledPackageCatalog } = await import(
@@ -883,7 +886,7 @@ void test("private package installs its commands and launches the client", async
   const stateDirectory = join(scratch, "state");
   const preservedWorkspaceFile = join(workspaceDirectory, "keep.txt");
   const binDirectory = join(prefix, "node_modules", ".bin");
-  const packageRoot = join(prefix, "node_modules", "sypi");
+  const packageRoot = join(prefix, "node_modules", "@synthryn", "sypi");
   const installEnvironment = {
     PATH: [dirname(process.execPath), binDirectory, process.env["PATH"] ?? ""]
       .filter(Boolean)
@@ -917,7 +920,7 @@ void test("private package installs its commands and launches the client", async
     );
 
     const packageManifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
-    assert.equal(packageManifest.name, "sypi");
+    assert.equal(packageManifest.name, "@synthryn/sypi");
     assert.equal(packageManifest.private, true);
     assert.deepEqual(packageManifest.bin, {
       sypi: "./dist/apps/sypi/src/main.js",

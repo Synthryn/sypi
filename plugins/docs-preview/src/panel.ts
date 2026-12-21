@@ -3,7 +3,7 @@ import type { Report } from "./links.ts";
 import type { Heading } from "./markdown.ts";
 import { intent, payload, tableNode, type Drawn, type Node, type Tone } from "./nodes.ts";
 import type { Page, PageLink } from "./reader.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export const FILTER_BYTES = 128;
 const INDENT = "\u2003\u2003";

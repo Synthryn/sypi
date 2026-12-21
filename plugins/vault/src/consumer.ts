@@ -4,14 +4,14 @@ import {
   ADDRESS_WRITE_CONTRIBUTION_ID,
   addressRequest,
   addressWriteRequest,
-} from "sypi/sdk/addresses";
+} from "@synthryn/sypi/sdk/addresses";
 import type {
   PluginHostInstance,
   PluginHostJson,
   PluginHostMethod,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { listAddress, readAddress } from "./address.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { openVaults, VaultError } from "./vault.ts";

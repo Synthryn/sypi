@@ -16,7 +16,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { collect, isSkillName, type PackageFile, type SkillPackage } from "./skill.ts";
-import { isRecord } from "sypi/sdk/host";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 export interface Install {
   readonly name: string;

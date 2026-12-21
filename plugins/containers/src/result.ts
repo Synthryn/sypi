@@ -1,5 +1,5 @@
 import type { Outcome } from "./cli.ts";
-import { clip, plural } from "sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 /** What every tool returns: a table when the call listed something, text when it read or ran something. */
 export interface Result {

@@ -1,5 +1,5 @@
-import type { PluginHostJson } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import { settingsOf } from "./config.ts";
 import { failure, type Outcome } from "./outcome.ts";
 import type { Host } from "./host.ts";

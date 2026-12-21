@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { configuration } from "../src/config.ts";
 import { Graph } from "../src/consumer.ts";
 import type { Host } from "../src/host.ts";

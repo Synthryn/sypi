@@ -164,7 +164,7 @@ skill roots). A skill's metadata grants no tool authority.
 
 ## Search and fetch
 
-The optional [`@sypi/search-fetch`](../plugins/search-fetch/README.md) package gives the agent
+The optional [`@synthryn/sypi-search-fetch`](../plugins/search-fetch/README.md) package gives the agent
 `web.fetch` and `web.search`, each use consented, through the host network backend, with results
 drawn as search and fetch cards (`search.*`). It needs no paid service.
 
@@ -234,7 +234,7 @@ for authenticated ones, a token under **Plugin tokens**; their READMEs give the 
 
 ## Browser package
 
-The optional [`@sypi/browser`](../plugins/browser/README.md) package drives a locally installed
+The optional [`@synthryn/sypi-browser`](../plugins/browser/README.md) package drives a locally installed
 Chromium-family browser (Chrome, Chromium, Edge or Brave) headless over the DevTools protocol, with
 a throwaway profile. Nothing is downloaded: if no engine is found `browser.open` says what to
 install.

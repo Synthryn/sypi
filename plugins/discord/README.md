@@ -1,6 +1,6 @@
 # Discord (optional)
 
-`@sypi/discord` is separately installed; core neither imports nor bundles it. It connects SyPi to
+`@synthryn/sypi-discord` is separately installed; core neither imports nor bundles it. It connects SyPi to
 [Discord](https://discord.com) through the REST API (`https://discord.com/api/v10`) with a **bot token**: see the
 channels and active threads your bot can read, read a channel or a thread, and post, reply or share a summary or
 a code block — each send held for your **Post**. It is also a **two-way channel**: direct messages and mentions from the

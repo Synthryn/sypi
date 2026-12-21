@@ -1,6 +1,6 @@
 import { SEVERITIES, type Configuration, type Severity } from "./config.ts";
 import { rank, scanWorkspace, type Finding } from "./scan.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export const CATEGORIES = ["secrets", "code"] as const;
 export type Category = (typeof CATEGORIES)[number];

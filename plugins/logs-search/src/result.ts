@@ -1,6 +1,6 @@
 import type { Configuration } from "./config.ts";
 import type { Found, Group, Hit } from "./search.ts";
-import { clip, plural } from "sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 /** What every tool returns: a table of groups or matches, the matches with their context as text. */
 export interface Result {

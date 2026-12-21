@@ -1,6 +1,6 @@
 # Code tour (optional)
 
-`@sypi/code-tour` is separately installed; core neither imports nor bundles it. It plays guided
+`@synthryn/sypi-code-tour` is separately installed; core neither imports nor bundles it. It plays guided
 walkthroughs of a codebase: a tour is a list of steps, each a file, a line range, a title and a markdown
 note, and the panel shows one step at a time with the code beside the explanation. The agent can write
 tours for you. It makes no model calls and adds no prompt text beyond the tool description.

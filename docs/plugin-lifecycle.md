@@ -425,7 +425,7 @@ same dispatcher binds the new runtime owner, never the closed journal.
 
 The managed effect channel separately negotiates `host.child-work.v1`. Its
 `child.roles`, `child.start`, `child.status`, `child.await`, `child.cancel`, and
-`child.handoff` effects, `child.message` (a follow-up for a live or finished child; a finished one is revived) and `child.revive`, with `detached` on `child.start`, and `child.worktree` (diff, apply or discard an isolated child's git worktree, requested with `isolation: "worktree"` on `child.start`), are exported through `sypi/sdk/host`. The host binds them
+`child.handoff` effects, `child.message` (a follow-up for a live or finished child; a finished one is revived) and `child.revive`, with `detached` on `child.start`, and `child.worktree` (diff, apply or discard an isolated child's git worktree, requested with `isolation: "worktree"` on `child.start`), are exported through `@synthryn/sypi/sdk/host`. The host binds them
 to the admitted parent and invoking contribution; initialization and observers
 cannot supply a parent identity to create work. A start returns its durable
 reference without waiting for the child. Await releases provider capacity and

@@ -2,7 +2,7 @@ import { useState, type ReactElement } from "react";
 import { Slot } from "../../slots/slot.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { useRenderContext } from "sytui";
-import { version } from "../../cli/version.ts";
+import { version } from "../../../../../packages/runtime/src/package-version.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useActionLabel } from "../tour/label.ts";

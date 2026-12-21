@@ -58,7 +58,7 @@ it("core metadata names optional packages but ships none of their implementation
       ([, from]) => from,
     );
     expect(imports, path).not.toHaveLength(0);
-    expect(imports, path).toContain("sypi/sdk/embed");
+    expect(imports, path).toContain("@synthryn/sypi/sdk/embed");
     for (const from of imports) expect(from, path).toMatch(/^(?:node:[a-z/_]+|sypi\/sdk\/embed)$/u);
   }
   const names = readdirSync("plugins", { withFileTypes: true })

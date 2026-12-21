@@ -8,9 +8,9 @@ import {
   type PluginHostRequest,
   type PluginHostLimits,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
-import { transformInput } from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
+import { transformInput } from "@synthryn/sypi/sdk/hooks";
 import { MemoryConsumer, type Request } from "../host/consumer.ts";
 import { HOOKS, declarations } from "../host/declarations.ts";
 

@@ -1,6 +1,6 @@
 # Git graph (optional)
 
-`@sypi/git-graph` is separately installed; core neither imports nor bundles it. It shows a repository's
+`@synthryn/sypi-git-graph` is separately installed; core neither imports nor bundles it. It shows a repository's
 history the way a web client does: branch lanes, one row per commit with its short hash, branch and tag
 chips, subject, author and age, and for any commit the files it changed with a diff of each. Nothing is
 downloaded and nothing leaves the machine; it runs the locally installed `git` in the workspace.

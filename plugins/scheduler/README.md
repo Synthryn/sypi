@@ -1,6 +1,6 @@
 # Scheduler (optional)
 
-`@sypi/scheduler` is separately installed; core neither imports nor bundles it. It runs prompts and shows
+`@synthryn/sypi-scheduler` is separately installed; core neither imports nor bundles it. It runs prompts and shows
 reminders at times you choose: once (`in 20m`, `at 9am`, `2026-12-24 8:00`) or repeatedly (`every 2h`,
 `every weekday 9:00`, or a cron expression). It adds no prompt text and makes no model call until a scheduled
 prompt is due.
@@ -60,7 +60,7 @@ A field to add a schedule, and one group per schedule: what it does, **Next** (t
 
 No new code: four packages compose a morning briefing.
 
-1. **Scheduler** (`@sypi/scheduler`) fires a prompt every weekday morning:
+1. **Scheduler** (`@synthryn/sypi-scheduler`) fires a prompt every weekday morning:
 
    ```
    /schedule every weekday 8:30 run: Morning briefing. Search the web for news on <my topics> (web.search, and
@@ -68,7 +68,7 @@ No new code: four packages compose a morning briefing.
    at most ten lines: top stories, then what my notes say is open today.
    ```
 
-2. **Search and fetch** (`@sypi/search-fetch`) gives that run `web.search` and `web.fetch`; **Memory** (`@sypi/memory`)
+2. **Search and fetch** (`@synthryn/sypi-search-fetch`) gives that run `web.search` and `web.fetch`; **Memory** (`@synthryn/sypi-memory`)
    gives it `memory.recall`. A scheduled prompt runs read-only unless you pre-approved grants (Settings > Grants), so it can read both but writes nothing; save what you
    want remembered yourself with `memory.write` in a normal session.
 3. The answer is the job's output (`/jobs`) and the schedule's **Last** result. **Notifications** (`/notifications`)

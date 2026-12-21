@@ -3,7 +3,7 @@ import { CodeMode, toOutput } from "../src/codemode.ts";
 import { Host, type Request } from "../src/host.ts";
 import { failure } from "../src/outcome.ts";
 import { RULES } from "../src/instructions.ts";
-import type { PluginHostInstance } from "sypi/sdk/host";
+import type { PluginHostInstance } from "@synthryn/sypi/sdk/host";
 import {
   matchesToolSchema,
   type ToolSchema,

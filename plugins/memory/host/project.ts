@@ -6,8 +6,8 @@ import {
   readSession,
   toHostJson,
   type PluginHostObserveParams,
-} from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/host";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type { Port } from "./recall.ts";
 import type { Outcome } from "./auto-recall.ts";
 

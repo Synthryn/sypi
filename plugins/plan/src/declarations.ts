@@ -1,4 +1,4 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import { modeDeclarations } from "./mode-declarations.ts";
 
 const commandHandler = { id: "plan", inputContract: "json-v1", outputContract: "json-v1" };

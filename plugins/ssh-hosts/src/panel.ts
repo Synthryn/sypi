@@ -1,6 +1,6 @@
 import { isApproved, type Host } from "./hosts.ts";
 import { SETTING_NAMES, type Settings, type State } from "./state.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

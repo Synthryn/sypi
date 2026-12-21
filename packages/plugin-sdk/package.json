@@ -1,0 +1,55 @@
+{
+  "name": "@synthryn/sypi-plugin-sdk",
+  "version": "0.1.0-alpha.1",
+  "description": "Types and helpers for writing SyPi plugins",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./protocol": {
+      "types": "./protocol.d.ts",
+      "import": "./protocol.js"
+    },
+    "./host": {
+      "types": "./host.d.ts",
+      "import": "./host.js"
+    },
+    "./hooks": {
+      "types": "./hooks.d.ts",
+      "import": "./hooks.js"
+    },
+    "./contributions": {
+      "types": "./contributions.d.ts",
+      "import": "./contributions.js"
+    },
+    "./addresses": {
+      "types": "./addresses.d.ts",
+      "import": "./addresses.js"
+    },
+    "./client": {
+      "types": "./client.d.ts",
+      "import": "./client.js"
+    },
+    "./embed": {
+      "types": "./embed.d.ts",
+      "import": "./embed.js"
+    },
+    "./draw": {
+      "types": "./draw.d.ts",
+      "import": "./draw.js"
+    },
+    "./redaction": {
+      "types": "./redaction.d.ts",
+      "import": "./redaction.js"
+    },
+    "./process": {
+      "types": "./process.d.ts",
+      "import": "./process.js"
+    }
+  },
+  "dependencies": {
+    "@synthryn/sypi": "0.1.0-alpha.1"
+  },
+  "engines": {
+    "node": ">=22.22.3 <23 || >=24.15.0 <25 || >=26.0.0 <27"
+  }
+}

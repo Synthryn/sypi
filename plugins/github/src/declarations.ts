@@ -1,4 +1,4 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import { STATUS_VIEW } from "./status.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 

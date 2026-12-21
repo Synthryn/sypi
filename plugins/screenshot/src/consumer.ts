@@ -6,7 +6,7 @@ import type {
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { capture, captureEnv, choose, Refusal } from "./capture.ts";
 import { MODES, type Configuration, type Mode } from "./config.ts";
 import { dimensions, discard, kilobytes, mimeOf, newPath, prune, SHOT, sizeOf } from "./files.ts";

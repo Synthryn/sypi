@@ -1,6 +1,6 @@
 # Deep research (research)
 
-`@sypi/research` is separately installed; core neither imports nor bundles it. It answers a question that
+`@synthryn/sypi-research` is separately installed; core neither imports nor bundles it. It answers a question that
 needs several sources: a planner splits it into sub-questions, read-only researcher children search and
 read the web for them in parallel, the sources are merged and numbered, and you get a cited markdown
 report, drawn in a panel and saved to the package's data folder.

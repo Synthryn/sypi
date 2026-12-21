@@ -1,6 +1,6 @@
 # Test runner (optional)
 
-`@sypi/test-runner` is separately installed; core neither imports nor bundles it. It runs **your project's own
+`@synthryn/sypi-test-runner` is separately installed; core neither imports nor bundles it. It runs **your project's own
 tests**, reads the result and gives it back as a tree of files, suites and tests, with each failure's message,
 location and expected-against-actual diff.
 

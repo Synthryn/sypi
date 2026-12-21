@@ -1,10 +1,10 @@
-import type { ContributionDescriptor, ToolSchema } from "sypi/sdk/contributions";
+import type { ContributionDescriptor, ToolSchema } from "@synthryn/sypi/sdk/contributions";
 import {
   ADDRESS_CONTRIBUTION_ID,
   ADDRESS_INPUT_SCHEMA,
   ADDRESS_OUTPUT_SCHEMA,
-} from "sypi/sdk/addresses";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/addresses";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 
 /** Observer phases that read the store into the process's copy before the first request needs it. */
 export const PRIMING_PHASES = [

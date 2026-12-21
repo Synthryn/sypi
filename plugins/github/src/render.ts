@@ -11,7 +11,7 @@ import type {
   ReviewComment,
   Run,
 } from "./models.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export const day = (stamp: string): string => stamp.slice(0, 10);
 

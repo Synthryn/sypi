@@ -1,4 +1,4 @@
-import { isPluginHostId } from "sypi/sdk/host";
+import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export type Method = (typeof METHODS)[number];

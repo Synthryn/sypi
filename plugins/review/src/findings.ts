@@ -1,6 +1,6 @@
 import type { ChangedFile } from "./collect.ts";
 import { FOCUS, SEVERITIES, type Configuration, type Focus, type Severity } from "./config.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export interface Suggestion {
   /** Exact text now in the file (must occur exactly once). */

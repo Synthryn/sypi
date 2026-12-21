@@ -1,6 +1,6 @@
 # Dependency updates (optional)
 
-`@sypi/dep-updates` is separately installed; core neither imports nor bundles it. It shows which of a
+`@synthryn/sypi-dep-updates` is separately installed; core neither imports nor bundles it. It shows which of a
 project's dependencies are behind, how big each step is, where to read what changed and whether the audit
 knows a security problem, and it upgrades one with the project's own package manager, after you approve it.
 

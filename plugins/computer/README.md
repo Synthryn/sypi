@@ -1,6 +1,6 @@
 # Computer use (optional, macOS)
 
-`@sypi/computer` is separately installed and is not in any bundle; core neither imports nor bundles it. It lets
+`@synthryn/sypi-computer` is separately installed and is not in any bundle; core neither imports nor bundles it. It lets
 the model look at your desktop and, if you allow it, operate it. It uses only tools macOS already has
 (`screencapture`, `osascript` with JavaScript for Automation and System Events, `pbcopy`, `pbpaste`, `sips`); nothing
 is downloaded or compiled. On any other platform both tools answer that computer use is only supported on macOS.

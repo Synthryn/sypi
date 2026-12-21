@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { configuration, DEFAULTS } from "../src/config.ts";
 import { runTool } from "../src/tools.ts";
 import { sample, scratch, write } from "./fixture.ts";

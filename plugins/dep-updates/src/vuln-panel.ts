@@ -1,7 +1,7 @@
 import { LEVELS, type Level } from "./cvss.ts";
 import type { Node, PanelInput } from "./panel.ts";
 import { filtered, scoreText, type Finding } from "./vulns.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export const FLOORS: readonly (readonly [Level, string])[] = [
   ["low", "All"],

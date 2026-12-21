@@ -1,5 +1,5 @@
-import type { PluginHostScope } from "sypi/sdk/host";
-import type { PluginObserverInput } from "sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import { findChecker, type Checker } from "./checker.ts";
 import { STATUS_VIEW, WORDS_VIEW } from "./declarations.ts";
 import { textDelivery } from "./ghost.ts";

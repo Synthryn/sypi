@@ -57,7 +57,10 @@ function fixture(
   };
   mutate?.(manifest);
   writeFileSync(join(root, "plugin-manifest.json"), JSON.stringify(manifest));
-  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@sypi/demo", scripts }));
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "@synthryn/sypi-demo", scripts }),
+  );
   const archive = join(root, "sypi-demo-1.2.3.tgz");
   createSync({ cwd: root, file: archive, gzip: true, portable: true }, [
     "package.json",
@@ -182,11 +185,11 @@ describe("core artifact closure gate", () => {
     // Transitive inclusion: even a dependency on an optional package fails, enabled or not.
     expect(
       coreClosureViolations({
-        rootPackage: { dependencies: { "@sypi/goal": "1.0.0" } },
+        rootPackage: { dependencies: { "@synthryn/sypi-goal": "1.0.0" } },
         pluginIds: ids,
         builtFiles: [],
       }),
-    ).toEqual(["dependencies includes optional package @sypi/goal"]);
+    ).toEqual(["dependencies includes optional package @synthryn/sypi-goal"]);
     expect(
       coreClosureViolations({
         rootPackage: { files: ["dist", "plugins/goal"] },

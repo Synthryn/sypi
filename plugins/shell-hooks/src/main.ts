@@ -8,9 +8,9 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import { transformInput, controllerInput } from "sypi/sdk/hooks";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import { transformInput, controllerInput } from "@synthryn/sypi/sdk/hooks";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { HOOKS, SETTLE, declarations } from "./declarations.ts";
 import { Engine } from "./engine.ts";
 import { Host } from "./host.ts";

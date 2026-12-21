@@ -1,6 +1,6 @@
 # Advisor (optional)
 
-`@sypi/advisor` is separately installed; core neither imports nor bundles it. It gives the main agent a
+`@synthryn/sypi-advisor` is separately installed; core neither imports nor bundles it. It gives the main agent a
 second opinion from a **separately configured model**: a bounded summary of the current turn goes to the
 advisor, the advice comes back as a card for you and as context for the main agent.
 

@@ -1,4 +1,4 @@
-import { pageAddressText, type AddressRequest } from "sypi/sdk/addresses";
+import { pageAddressText, type AddressRequest } from "@synthryn/sypi/sdk/addresses";
 import { GitlabError, type Found, type Gitlab } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import type { FileDiff } from "./models.ts";

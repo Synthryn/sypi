@@ -7,8 +7,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clipLine,
-} from "sypi/sdk/host";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { root } from "./declarations.ts";
 import { render, type Format } from "./render.ts";
 import { readSession, type Item } from "./session.ts";

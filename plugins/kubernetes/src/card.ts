@@ -1,6 +1,6 @@
 import { KubeError, type Configuration } from "./config.ts";
 import type { Table } from "./tables.ts";
-import { clip, plural } from "sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export interface Meta {
   readonly key: string;

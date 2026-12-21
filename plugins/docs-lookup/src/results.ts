@@ -1,4 +1,4 @@
-import { type PluginHostJson, clip } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { Loaded, Target } from "./library.ts";
 import type { Hit, Section } from "./sections.ts";

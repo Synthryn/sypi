@@ -1,5 +1,5 @@
-import type { PluginControllerOutput, PluginTransformInput } from "sypi/sdk/hooks";
-import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type { PluginControllerOutput, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostMethodMap, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import {
   active,
   approve,

@@ -6,13 +6,13 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import {
   ADDRESS_CONTRIBUTION_ID,
   ADDRESS_LIST_CONTRIBUTION_ID,
   ADDRESS_WRITE_CONTRIBUTION_ID,
-} from "sypi/sdk/addresses";
+} from "@synthryn/sypi/sdk/addresses";
 import { Consumer, type Request } from "./consumer.ts";
 import { COMMAND, declarations } from "./declarations.ts";
 

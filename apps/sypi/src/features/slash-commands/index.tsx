@@ -1,4 +1,4 @@
-import { version } from "../../cli/version.ts";
+import { version } from "../../../../../packages/runtime/src/package-version.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { McpSource } from "../../runtime/mcp.ts";

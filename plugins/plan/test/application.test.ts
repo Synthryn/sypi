@@ -1,3 +1,4 @@
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -542,7 +543,7 @@ it.each(["allow-once", "always-workspace"] as const)(
 it("packed core excludes the optional plan package", () => {
   const entries: string[] = [];
   listSync({
-    file: resolve(packageRoot, "../../.cache/package/sypi-0.5.0.tgz"),
+    file: resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
     onEntry: (entry) => {
       entries.push(entry.path);
     },

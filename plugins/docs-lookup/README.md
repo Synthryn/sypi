@@ -1,6 +1,6 @@
 # Library docs (optional)
 
-`@sypi/docs-lookup` is separately installed; core neither imports nor bundles it. It gives the model
+`@synthryn/sypi-docs-lookup` is separately installed; core neither imports nor bundles it. It gives the model
 current documentation for the libraries your workspace uses, at the version you have installed, instead
 of what it remembers from training. It has no model calls and no static or conditional prompt text
 beyond the tool descriptions.

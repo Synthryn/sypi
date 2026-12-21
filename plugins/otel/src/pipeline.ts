@@ -1,4 +1,4 @@
-import type { PluginObserverInput } from "sypi/sdk/hooks";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import type { Configuration } from "./config.ts";
 import { Exporter, type Post } from "./exporter.ts";
 import { Metrics } from "./metrics.ts";

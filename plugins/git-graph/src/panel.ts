@@ -3,7 +3,7 @@ import type { Change, Detail } from "./detail.ts";
 import type { Row } from "./lanes.ts";
 import { age, type Branch, type Ref } from "./log.ts";
 import { byline, graphLines, refText } from "./text.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =

@@ -16,7 +16,7 @@ import {
   type Io,
   type Where,
 } from "./shared-io.ts";
-import { version } from "./version.ts";
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 
 const USAGE = `usage: sypi --debug config [--all]
        sypi --debug auth

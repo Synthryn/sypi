@@ -1,5 +1,5 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginObserverPhase } from "sypi/sdk/hooks";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
+import type { PluginObserverPhase } from "@synthryn/sypi/sdk/hooks";
 
 export const VIEW = "prompt-suggest";
 /** The vocabulary of the person's own words, for completing the word being typed. */

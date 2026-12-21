@@ -1,4 +1,4 @@
-import { type PluginHostMethodMap, type PluginHostScope, clip } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, clip } from "@synthryn/sypi/sdk/host";
 import { raise } from "./alert.ts";
 import { loadChecklist } from "./checklist.ts";
 import { panelDelivery } from "./delivery.ts";

@@ -1,4 +1,4 @@
-import type { PluginHostObserveParams } from "sypi/sdk/host";
+import type { PluginHostObserveParams } from "@synthryn/sypi/sdk/host";
 import type { Port } from "./recall.ts";
 import type { Review } from "./review.ts";
 

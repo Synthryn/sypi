@@ -1,4 +1,4 @@
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { modelAgent } from "./agent.ts";
 import type { Bench } from "./bench.ts";
 import { runExperiment, report, type Agent } from "./engine.ts";

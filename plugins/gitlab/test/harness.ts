@@ -1,4 +1,4 @@
-import { isPublicClientNode } from "sypi/sdk/protocol";
+import { isPublicClientNode } from "@synthryn/sypi/sdk/protocol";
 import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { Consumer } from "../src/consumer.ts";
 import { root } from "../src/declarations.ts";

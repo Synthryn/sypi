@@ -7,7 +7,7 @@
   "identity": {
     "origin": "local:sypi-advisor",
     "id": "advisor",
-    "version": "0.1.0",
+    "version": "0.1.0-alpha.1",
     "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   },
   "hostProtocol": "1.x",

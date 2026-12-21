@@ -1,6 +1,6 @@
 # Subagents
 
-Separately installed `@sypi/subagents`; absent from the core artifact and default prompt. It declares `/delegate`, the `delegate-tool` and `delegate-apply` model tools (per-tool consent), and a portable session-panel status view. It has no runtime package dependencies beyond the user-provided Node 22 runtime; SDK code is bundled at build time. Child provider calls, context bytes and token cost depend on the chosen role/task and are not zero or known in advance.
+Separately installed `@synthryn/sypi-subagents`; absent from the core artifact and default prompt. It declares `/delegate`, the `delegate-tool` and `delegate-apply` model tools (per-tool consent), and a portable session-panel status view. It has no runtime package dependencies beyond the user-provided Node 22 runtime; SDK code is bundled at build time. Child provider calls, context bytes and token cost depend on the chosen role/task and are not zero or known in advance.
 
 ## Build and install
 

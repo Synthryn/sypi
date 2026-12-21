@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { HttpError } from "./host.ts";
 import { headerList, variableList, type Draft } from "./request.ts";
 

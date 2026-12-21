@@ -1,4 +1,4 @@
-import { pageAddressText, type AddressRequest } from "sypi/sdk/addresses";
+import { pageAddressText, type AddressRequest } from "@synthryn/sypi/sdk/addresses";
 import { GithubError } from "./http.ts";
 import { repositoryOf, type ToolContext } from "./args.ts";
 import type { Reading } from "./render.ts";

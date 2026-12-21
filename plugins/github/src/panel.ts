@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
-import { type PluginHostInstance, type PluginHostScope, clipLine } from "sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
+import { type PluginHostInstance, type PluginHostScope, clipLine } from "@synthryn/sypi/sdk/host";
 import type { Node } from "./cards.ts";
 import { SETUP, type Configuration } from "./config.ts";
 import { IDLE, root } from "./declarations.ts";

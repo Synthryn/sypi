@@ -1,6 +1,6 @@
 # Merge conflicts package
 
-Optional, separately installed `@sypi/merge-conflicts`; absent from the core artifact and startup. Requires Node.js 22.22.3+, 24.15+ or 26, a `git` on `PATH` and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies and makes no network request.
+Optional, separately installed `@synthryn/sypi-merge-conflicts`; absent from the core artifact and startup. Requires Node.js 22.22.3+, 24.15+ or 26, a `git` on `PATH` and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies and makes no network request.
 
 ## Build and install
 

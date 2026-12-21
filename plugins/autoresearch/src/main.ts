@@ -9,8 +9,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { runBench } from "./bench.ts";
 import { Autoresearch, USAGE } from "./controller.ts";
 import { COMMAND, declarations } from "./declarations.ts";

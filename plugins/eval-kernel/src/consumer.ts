@@ -5,8 +5,8 @@ import type {
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { createBridge, noSpend, spendLine, type EffectResult, type Spend } from "./bridges.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root } from "./declarations.ts";

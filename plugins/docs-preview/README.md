@@ -1,6 +1,6 @@
 # Docs preview (docs-preview)
 
-Reads the workspace's Markdown docs like a web page, and checks their links. `@sypi/docs-preview` is separately installed; core neither imports nor bundles it.
+Reads the workspace's Markdown docs like a web page, and checks their links. `@synthryn/sypi-docs-preview` is separately installed; core neither imports nor bundles it.
 
 ## What it adds
 

@@ -1,3 +1,4 @@
+import { version } from "../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,7 +56,7 @@ it("the scripted provider spawns three children through the subagents package an
       return reply.result as ControlObject;
     };
     await peer.openWorkspace();
-    const artifact = resolve(".cache/catalog/sypi-subagents-0.1.0.tgz");
+    const artifact = resolve(`.cache/catalog/sypi-subagents-${version()}.tgz`);
     const plugins = createPluginClient(client, portableContributionMode);
     const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
     await plugins.approvePlugin((await plugins.reviewPlugin(artifact, digest)).reviewId);
@@ -133,7 +134,7 @@ it("approving the subagents package gives a fresh profile default roles on its o
   try {
     const peer = createRemoteProfilePeer(client);
     await peer.openWorkspace();
-    const artifact = resolve(".cache/catalog/sypi-subagents-0.1.0.tgz");
+    const artifact = resolve(`.cache/catalog/sypi-subagents-${version()}.tgz`);
     const plugins = createPluginClient(client, portableContributionMode);
     const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
     await plugins.approvePlugin((await plugins.reviewPlugin(artifact, digest)).reviewId);

@@ -1,4 +1,4 @@
-import type { PluginHookTool } from "sypi/sdk/hooks";
+import type { PluginHookTool } from "@synthryn/sypi/sdk/hooks";
 import { DEFAULT_RULES } from "./builtin.ts";
 
 export type Action = "remind" | "hold" | "stop" | "abort";

@@ -4,7 +4,7 @@ import type { Node } from "./cards.ts";
 import { REPOSITORY } from "./config.ts";
 import { GithubError, NoPullRequest } from "./http.ts";
 import { MAX_NOTES, MAX_ROWS, type Reading } from "./render.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 export type Args = Readonly<Record<string, unknown>>;
 export interface ToolContext {
   readonly api: Github;

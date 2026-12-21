@@ -1,6 +1,6 @@
 import type { Configuration, Connection } from "./config.ts";
 import type { Page } from "./engine.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export interface Meta {
   readonly key: string;

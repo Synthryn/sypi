@@ -6,8 +6,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
-} from "sypi/sdk/host";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { availability } from "./adapters.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root } from "./declarations.ts";

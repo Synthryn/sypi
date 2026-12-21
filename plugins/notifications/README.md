@@ -16,7 +16,7 @@ pnpm run build
 pnpm run pack
 ```
 
-The build typechecks and bundles only the used public `sypi/sdk/*` exports from
+The build typechecks and bundles only the used public `@synthryn/sypi/sdk/*` exports from
 the pinned local core archive. `sypi`, TypeScript and esbuild are build-only inputs;
 the independent archive needs only the already prepared Node runtime, not the core
 application's dependency tree. No workspace membership or root dependency is added.
@@ -32,7 +32,7 @@ through that route.
 
 The consumer and protocol tests require this preparation order too: core build,
 notification install, notification build, then notification pack. Their selected
-runner closure must include the installed `node_modules/sypi/dist` JavaScript
+runner closure must include the installed `node_modules/@synthryn/sypi/dist` JavaScript
 identities, not only the root dependencies. Installing alone does not create the
 notification archive consumed by the integration fixtures.
 

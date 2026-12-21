@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
-import { type PluginHostScope, clip } from "sypi/sdk/host";
+import type {
+  ContributionDelivery,
+  ContributionDescriptor,
+} from "@synthryn/sypi/sdk/contributions";
+import { type PluginHostScope, clip } from "@synthryn/sypi/sdk/host";
 import type { Settings } from "./config.ts";
 import { failedOf, type Run, type TestCase } from "./model.ts";
 import { failureText, succeeded, summaryLine } from "./report.ts";

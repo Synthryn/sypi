@@ -1,6 +1,6 @@
 import { comparisonOf } from "./compare.ts";
 import { locate, type Failure } from "./model.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 const FRAME = /^\s*(?:at |❯ |\(?node:)/u;
 const MAX_DETAILS = 4000;

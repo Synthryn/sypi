@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { diffLines } from "./diff.ts";
-import { isRecord } from "sypi/sdk/host";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 interface SessionScope {
   readonly runtimeId: string;

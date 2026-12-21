@@ -4,8 +4,8 @@ import type {
   PluginHostInstance,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { digest, excerpt, readPlain, suggestionWrite } from "./apply.ts";
 import { batches, collect, type ChangedFile } from "./collect.ts";
 import { configuration, type Configuration } from "./config.ts";

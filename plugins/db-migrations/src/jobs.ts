@@ -1,4 +1,4 @@
-import type { PluginHostEffectSpec } from "sypi/sdk/host";
+import type { PluginHostEffectSpec } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { launch, type Launched } from "./exec.ts";
 

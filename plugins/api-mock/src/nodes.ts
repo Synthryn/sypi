@@ -1,5 +1,5 @@
 // The panel node kinds, as the openapi plugin has them: plugins ship standalone, so api-mock keeps its own copy.
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

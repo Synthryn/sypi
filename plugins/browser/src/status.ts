@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Request } from "./consumer.ts";
 import type { RelayLink } from "./relay-link.ts";
 import type { BrowserSession } from "./session.ts";

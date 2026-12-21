@@ -1,4 +1,4 @@
-import { clip, type PluginHostScope } from "sypi/sdk/host";
+import { clip, type PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { argvOf, type Check } from "./check.ts";
 import type { Host } from "./host.ts";
 import { settingsOf, type Settings } from "./settings.ts";

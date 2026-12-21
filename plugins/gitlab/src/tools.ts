@@ -3,7 +3,7 @@ import { PROJECT, type Configuration } from "./config.ts";
 import { cut, type Item } from "./models.ts";
 import { loadItem, loadList, loadPipeline } from "./read.ts";
 import type { ItemView, ListView, Opened, PipelineView, What } from "./session.ts";
-import { plural, clipLine } from "sypi/sdk/host";
+import { plural, clipLine } from "@synthryn/sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;

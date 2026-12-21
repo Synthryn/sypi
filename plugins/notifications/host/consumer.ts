@@ -5,8 +5,8 @@ import type {
   PluginHostMethodMap,
   PluginHostObserveParams,
   PluginHostScope,
-} from "sypi/sdk/host";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { root } from "./declarations.ts";
 import { validateNotificationPayload, type NotificationSource } from "../src/protocol.ts";
 import { projectNotificationPolicy } from "./policy.ts";

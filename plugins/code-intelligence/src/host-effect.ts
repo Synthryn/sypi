@@ -4,7 +4,7 @@ import {
   expectDialogValue,
   type PluginHostEffectSpec,
   type PluginHostMethodMap,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Request } from "./panel.ts";
 import type { LaunchConsent } from "./backend.ts";
 import type { Write } from "./rewrite.ts";

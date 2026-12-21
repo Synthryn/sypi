@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve } from "node:path";
-import { isRecord, type PluginHostMethodMap, type PluginHostScope } from "sypi/sdk/host";
+import { isRecord, type PluginHostMethodMap, type PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { panelDelivery } from "./delivery.ts";
 import { IDLE } from "./declarations.ts";

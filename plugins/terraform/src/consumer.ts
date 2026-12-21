@@ -1,11 +1,11 @@
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import {
   type PluginHostInstance,
   type PluginHostJson,
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { apply } from "./apply.ts";
 import { insideDir, Refusal } from "./cli.ts";
 import { fill, type Configuration } from "./config.ts";

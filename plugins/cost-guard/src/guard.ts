@@ -1,5 +1,5 @@
-import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHostMethodMap, PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import { blocking, meters, tightest } from "./budget.ts";
 import type { Configuration } from "./config.ts";
 import { money, segment, sentence } from "./format.ts";

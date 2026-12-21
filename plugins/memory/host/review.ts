@@ -1,4 +1,4 @@
-import { toHostJson, type PluginHostScope } from "sypi/sdk/host";
+import { toHostJson, type PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { refused, type Fits, type Output, type Port } from "./recall.ts";
 
 const KEY = "review";

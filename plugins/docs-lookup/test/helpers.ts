@@ -2,7 +2,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type {
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { Cache } from "../src/cache.ts";
 import { Consumer } from "../src/consumer.ts";
 import { Host, type Request } from "../src/host.ts";

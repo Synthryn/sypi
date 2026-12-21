@@ -1,4 +1,4 @@
-import type { PluginMessageCollapse, PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginMessageCollapse, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type { Checkpoints } from "./checkpoints.ts";
 import type { Context } from "./context.ts";
 import type { Configuration } from "./config.ts";

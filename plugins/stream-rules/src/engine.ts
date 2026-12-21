@@ -3,8 +3,8 @@ import type {
   PluginStreamWatchInput,
   PluginStreamWatchOutput,
   PluginTransformInput,
-} from "sypi/sdk/hooks";
-import type { PluginHostScope } from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import {
   callOf,
   compile,

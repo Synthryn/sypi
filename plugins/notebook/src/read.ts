@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { type PluginHostJson, clip } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { Refusal, sourceOf, type Notebook, type RawCell } from "./notebook.ts";
 

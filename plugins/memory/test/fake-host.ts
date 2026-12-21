@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { PluginHostEffectSpec, PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type {
+  PluginHostEffectSpec,
+  PluginHostInstance,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { MemoryConsumer, type Request } from "../host/consumer.ts";
 import type { Outcome } from "../host/auto-recall.ts";
 

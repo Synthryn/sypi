@@ -1,5 +1,5 @@
-import { addressRequest, pageAddressText, type AddressReply } from "sypi/sdk/addresses";
-import { clipLine } from "sypi/sdk/host";
+import { addressRequest, pageAddressText, type AddressReply } from "@synthryn/sypi/sdk/addresses";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 import type { MemorySnapshot } from "./state-model.ts";
 
 /** Most memories a bare `@memory` lists. */

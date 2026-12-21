@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve } from "node:path";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Report } from "./format.ts";
 
 const MAX_TOUCHED = 500;

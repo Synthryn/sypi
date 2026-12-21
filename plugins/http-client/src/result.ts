@@ -1,4 +1,4 @@
-import { type PluginHostJson, clip } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { lineDiff } from "./diff.ts";
 import { kindOf, pretty, size, span, statusLine, toneOf, type Kind } from "./format.ts";

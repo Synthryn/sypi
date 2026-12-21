@@ -6,9 +6,9 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { dirname, join } from "node:path";
-import type { ContributionMode } from "sypi/sdk/contributions";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { ExportConsumer, type Request } from "./consumer.ts";
 import { declarations } from "./declarations.ts";
 

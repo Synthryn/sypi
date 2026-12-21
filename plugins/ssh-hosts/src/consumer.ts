@@ -8,8 +8,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
-} from "sypi/sdk/host";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import {
   ADDRESS_CONTRIBUTION_ID,
   ADDRESS_LIST_CONTRIBUTION_ID,
@@ -17,7 +17,7 @@ import {
   addressRequest,
   addressWriteRequest,
   pageAddressText,
-} from "sypi/sdk/addresses";
+} from "@synthryn/sypi/sdk/addresses";
 import { IDLE, root } from "./declarations.ts";
 import { allHosts, approvalKey, isApproved, parseAdded, type Host } from "./hosts.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";

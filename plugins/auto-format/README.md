@@ -1,6 +1,6 @@
 # Auto-format (optional)
 
-`@sypi/auto-format` is separately installed; core neither imports nor bundles it. After the agent edits or
+`@synthryn/sypi-auto-format` is separately installed; core neither imports nor bundles it. After the agent edits or
 writes a file it runs **your project's formatter** on that file and tells the agent what the formatter
 changed, so the agent's next edit starts from the file as it now is.
 

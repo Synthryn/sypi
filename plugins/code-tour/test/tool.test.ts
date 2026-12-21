@@ -1,4 +1,4 @@
-import { matchesToolSchema, isContributionDescriptor } from "sypi/sdk/contributions";
+import { matchesToolSchema, isContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import { afterEach, expect, it } from "vitest";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { app, cleanup, folder, LINES } from "./helpers.ts";

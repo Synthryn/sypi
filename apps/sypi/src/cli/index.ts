@@ -1,9 +1,10 @@
 import { isHeadless } from "../headless/args.ts";
 import { parseArguments } from "../runtime/launch-args.ts";
 import { helpText, lookOfProcess, modeHelp } from "./help.ts";
-import { has, parse, textOf, type Parsed } from "./parse.ts";
+import { has, parse, type Parsed } from "./parse.ts";
 import { reportUsage, UsageError, USAGE_EXIT } from "./usage.ts";
-import { version, versionLine } from "./version.ts";
+import { version } from "../../../../packages/runtime/src/package-version.ts";
+import { versionLine } from "./version.ts";
 
 /**
  * Handles what needs no UI: a mode, `--help`, `--version` and a malformed command line.
@@ -33,9 +34,7 @@ export async function dispatch(argv: readonly string[]): Promise<number | undefi
     return 0;
   }
   if (has(parsed, "--version")) {
-    process.stdout.write(
-      `${await versionLine({ config: textOf(parsed, "--config-file"), workspace: textOf(parsed, "--workspace") })}\n`,
-    );
+    process.stdout.write(`${versionLine()}\n`);
     return 0;
   }
   if (mode?.spec.mode !== undefined) {

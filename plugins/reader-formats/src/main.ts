@@ -7,9 +7,9 @@ import {
   type PluginHostRequest,
   isPluginHostPackage,
   hostFrameId,
-} from "sypi/sdk/host";
-import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "sypi/sdk/addresses";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "@synthryn/sypi/sdk/addresses";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { readAddress } from "./address.ts";
 import { declarations } from "./declarations.ts";
 import { serveQuery } from "./sqlite.ts";

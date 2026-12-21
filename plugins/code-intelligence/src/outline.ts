@@ -36,7 +36,7 @@ import { FAMILIES } from "./ast-search.ts";
 import { withSource } from "./ts-client.ts";
 import type { Limits } from "./limits.ts";
 import { BUDGET, size, type Obj } from "./shape.ts";
-import { plural } from "sypi/sdk/host";
+import { plural } from "@synthryn/sypi/sdk/host";
 import { SCANNED, scanSymbols, type Symbol } from "./scan.ts";
 
 export type { Symbol };

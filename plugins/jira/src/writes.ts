@@ -3,7 +3,7 @@ import type { Configuration } from "./config.ts";
 import { markdownToAdf } from "./markup.ts";
 import { text } from "./models.ts";
 import { names, str, type Args } from "./tools.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {

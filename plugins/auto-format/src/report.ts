@@ -1,6 +1,6 @@
 import type { ReportMode } from "./config.ts";
 import type { FileResult, Report } from "./format.ts";
-import { plural } from "sypi/sdk/host";
+import { plural } from "@synthryn/sypi/sdk/host";
 
 const MAX_NOTE_BYTES = 8000;
 /** Bytes the card may use; a host frame is 65536 and carries an envelope. */

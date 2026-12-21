@@ -1,7 +1,7 @@
 import { button, text, type Node } from "./nodes.ts";
 import { inText, whenText } from "./rules.ts";
 import type { Job } from "./store.ts";
-import { clip, oneLine } from "sypi/sdk/host";
+import { clip, oneLine } from "@synthryn/sypi/sdk/host";
 
 export const COMMAND = "schedule";
 export const IDLE =

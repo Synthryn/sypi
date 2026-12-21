@@ -1,4 +1,4 @@
-import { version } from "../../cli/version.ts";
+import { version } from "../../../../../packages/runtime/src/package-version.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { workspaceParts } from "../../shell/workspace-parts.ts";
 import type { AppState } from "../../state/app-state.ts";

@@ -1,6 +1,6 @@
 # HTTP client (optional)
 
-`@sypi/http-client` is separately installed; core neither imports nor bundles it. It is a small API
+`@synthryn/sypi-http-client` is separately installed; core neither imports nor bundles it. It is a small API
 client for the model and for you: send a request, read the response (status, timing, headers, a
 pretty-printed body), keep requests in collections with per-collection environments, import them from
 `.http` / `.rest` files and curl commands, and compare a response with the one from the previous run.

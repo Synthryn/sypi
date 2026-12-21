@@ -5,9 +5,9 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
-import { transformInput } from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
+import { transformInput } from "@synthryn/sypi/sdk/hooks";
 import { CodeMode } from "./codemode.ts";
 import { declarations, INSTRUCTIONS, RUN } from "./declarations.ts";
 import { Host, type Request } from "./host.ts";

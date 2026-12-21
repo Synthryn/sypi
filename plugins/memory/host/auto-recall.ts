@@ -1,5 +1,5 @@
-import type { PluginHostObserveParams, PluginHostScope } from "sypi/sdk/host";
-import type { PluginRunScope, PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHostObserveParams, PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginRunScope, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import { rank, type Ranked } from "./rank.ts";
 import { inScope, type Port, type Recall } from "./recall.ts";
 import type { Settings } from "./settings.ts";

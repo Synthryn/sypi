@@ -1,6 +1,6 @@
 # Voice (optional)
 
-`@sypi/voice` is separately installed; core neither imports nor bundles it. It does two things with speech, each
+`@synthryn/sypi-voice` is separately installed; core neither imports nor bundles it. It does two things with speech, each
 through a program **already on the machine** and never through the cloud:
 
 - **Dictation** (the main feature): speak a message, get text to edit and send. `/dictate` records with `sox` or

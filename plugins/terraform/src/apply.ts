@@ -4,7 +4,7 @@ import { blank } from "./result.ts";
 import { isDigest } from "./store.ts";
 import { argumentsOf, guard, place } from "./target.ts";
 import type { Tool } from "./tools.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 /** Headroom the host keeps for its own reply, so a waiting call answers before its deadline. */
 const MARGIN_MS = 3000;

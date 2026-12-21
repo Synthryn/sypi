@@ -1,6 +1,6 @@
 # Slack (optional)
 
-`@sypi/slack` is separately installed; core neither imports nor bundles it. It connects SyPi to
+`@synthryn/sypi-slack` is separately installed; core neither imports nor bundles it. It connects SyPi to
 [Slack](https://slack.com) through the Web API (`https://slack.com/api`): see the channels you are in, read
 a channel or a thread, search messages, and post, reply or share a summary or a code block — each send held
 for your **Post**.

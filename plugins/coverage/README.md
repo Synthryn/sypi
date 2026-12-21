@@ -1,6 +1,6 @@
 # Coverage (optional)
 
-`@sypi/coverage` is separately installed; core neither imports nor bundles it. It reads the test coverage
+`@synthryn/sypi-coverage` is separately installed; core neither imports nor bundles it. It reads the test coverage
 report your tools already write, shows which lines your tests do not run, and lets the agent write tests
 for exactly those lines. It only reads: the one thing it can start is the command you configure, and that
 runs as a job in the Jobs tray.

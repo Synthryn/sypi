@@ -1,7 +1,7 @@
 import { button, text, type Node } from "./nodes.ts";
 import type { Settings } from "./settings.ts";
 import type { Data, Entry } from "./store.ts";
-import { oneLine, clip } from "sypi/sdk/host";
+import { oneLine, clip } from "@synthryn/sypi/sdk/host";
 
 export const COMMAND = "heartbeat";
 export const IDLE =

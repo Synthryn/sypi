@@ -13,7 +13,7 @@ import {
   releaseUrl,
   tagNames,
 } from "./decide.ts";
-import { version } from "../../cli/version.ts";
+import { version } from "../../../../../packages/runtime/src/package-version.ts";
 
 const STARTUP_DELAY_MS = 3000;
 const REQUEST_TIMEOUT_MS = 4000;

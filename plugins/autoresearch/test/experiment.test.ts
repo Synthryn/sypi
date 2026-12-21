@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { afterEach, expect, it } from "vitest";
 import { applyReply } from "../src/agent.ts";
 import { runBench } from "../src/bench.ts";

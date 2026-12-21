@@ -1,4 +1,9 @@
-import { type PluginHostMethodMap, type PluginHostScope, clip, isRecord } from "sypi/sdk/host";
+import {
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clip,
+  isRecord,
+} from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { IDLE } from "./declarations.ts";
 import { panelDelivery } from "./delivery.ts";

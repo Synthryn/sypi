@@ -1,4 +1,4 @@
-import { expectChildSnapshot, type ChildWorkSnapshot } from "sypi/sdk/host";
+import { expectChildSnapshot, type ChildWorkSnapshot } from "@synthryn/sypi/sdk/host";
 import type { DelegateHost } from "./delegate.ts";
 
 // A last paragraph that announces more work, with nothing after it, is a child that stopped early.

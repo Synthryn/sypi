@@ -3,7 +3,7 @@ import { classify, inspect, type Target } from "./links.ts";
 import type { Library } from "./library.ts";
 import { plainOf, type Block, type Doc, type Found, type Rich } from "./markdown.ts";
 import { tableNode, type Drawn, type Node } from "./nodes.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 /** A link of the page, numbered in reading order. */
 export interface PageLink {

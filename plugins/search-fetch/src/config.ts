@@ -1,4 +1,4 @@
-import { isPluginHostId } from "sypi/sdk/host";
+import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 import { ENGINE_IDS, ENGINES, type EngineId } from "./engines/index.ts";
 
 export interface Destination {

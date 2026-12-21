@@ -3,12 +3,12 @@ import type {
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import {
   ADDRESS_CONTRIBUTION_ID,
   ADDRESS_LIST_CONTRIBUTION_ID,
   addressRequest,
-} from "sypi/sdk/addresses";
+} from "@synthryn/sypi/sdk/addresses";
 import { listAddress, readAddress } from "./address.ts";
 import { Github, type Repository } from "./api.ts";
 import { repositoryOf, type ToolContext } from "./args.ts";

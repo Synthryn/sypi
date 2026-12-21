@@ -1,57 +1,26 @@
-import { readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 
-/** The package's version: the `sypi` package.json nearest above this file, in the source tree and in `dist/` alike. */
-export const version = (): string => {
-  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
-    try {
-      const found = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
-        name?: string;
-        version?: string;
-      };
-      if (found.name === "sypi") return found.version ?? "unknown";
-    } catch {
-      // No package.json here, or not one of ours: keep climbing.
-    }
-    if (dirname(dir) === dir) return "unknown";
-  }
-};
+// scripts/build.mjs replaces this with the commit a build was made from, or "" in a release build.
+declare const SYPI_DEV_SHA: string | undefined;
 
-/** `sypi <version> (<channel>)`: the channel is the effective `update.channel` setting, its default when the settings cannot be read. */
-export async function versionLine(where: {
-  readonly config?: string | undefined;
-  readonly workspace?: string | undefined;
-}): Promise<string> {
-  let channel = "stable";
+/** The commit of a checkout run from source. */
+function sourceSha(): string {
   try {
-    // Only the two settings the line needs: the full registry costs ~45 ms to load.
-    const [
-      { updateDefinitions },
-      { profilesActive },
-      { createRegistry },
-      { Settings },
-      { sypiHome },
-    ] = await Promise.all([
-      import("../config/domains/update.ts"),
-      import("../config/domains/profiles.ts"),
-      import("../config/registry.ts"),
-      import("../config/settings.ts"),
-      import("../config/home.ts"),
-    ]);
-    const cwd = process.cwd();
-    const settings = new Settings({
-      registry: createRegistry([updateDefinitions.channel, profilesActive]),
-      home: sypiHome(process.env),
-      workspace: realpathSync(resolve(cwd, where.workspace ?? ".")),
-      onError: () => undefined,
-      ...(where.config === undefined ? {} : { globalFile: resolve(cwd, where.config) }),
-    });
-    settings.useProfile(settings.get(profilesActive) || undefined);
-    channel = settings.get(updateDefinitions.channel);
-    settings.close();
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: dirname(fileURLToPath(import.meta.url)),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
   } catch {
-    // Unreadable settings: the default channel.
+    return "unknown";
   }
-  return `sypi ${version()} (${channel})`;
+}
+
+/** What `sypi --version` prints: `<version>`, plus `(dev <short-sha>)` unless this is a release build. */
+export function versionLine(): string {
+  const sha = typeof SYPI_DEV_SHA === "string" ? SYPI_DEV_SHA : sourceSha();
+  return sha === "" ? version() : `${version()} (dev ${sha})`;
 }

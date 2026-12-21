@@ -10,7 +10,7 @@
   "identity": {
     "origin": "local:sypi-security-scan",
     "id": "security-scan",
-    "version": "0.1.0",
+    "version": "0.1.0-alpha.1",
     "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   },
   "hostProtocol": "1.x",

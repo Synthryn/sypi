@@ -1,6 +1,6 @@
 # Reader formats (optional)
 
-`@sypi/reader-formats` is separately installed; core neither imports nor bundles it.
+`@synthryn/sypi-reader-formats` is separately installed; core neither imports nor bundles it.
 PDFs are read by the core `read` tool (settings `pdf.*`), not here. It gives the model bounded, structured, read-only access to files that are not plain
 text. It needs no network, no native module, no download and no capability beyond the
 per-tool `tool.invoke` consent.

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { PublicExchange } from "sypi/sdk/client";
+import { PublicExchange } from "@synthryn/sypi/sdk/client";
 import {
   encodePublicResult,
   encodePublicRequest,
@@ -9,7 +9,7 @@ import {
   type ControlValue,
   type PublicResult,
   type PublicActionValue,
-} from "sypi/sdk/protocol";
+} from "@synthryn/sypi/sdk/protocol";
 import {
   clip,
   encodePluginHostFrame,
@@ -21,14 +21,14 @@ import {
   type ChildRolesResult,
   type PluginHostEffectSpec,
   type PluginHostMethodMap,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import {
   captureContributionData,
   isContributionConfigType,
   isContributionConfigValue,
   type ContributionMutation,
-} from "sypi/sdk/contributions";
-import { transformInput, type PluginObservationOrigin } from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/contributions";
+import { transformInput, type PluginObservationOrigin } from "@synthryn/sypi/sdk/hooks";
 
 export async function consume(): Promise<void> {
   const control: ParsedControlFrame = parseControlFrame(

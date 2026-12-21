@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { SORTS, type Configuration, type Sort } from "./config.ts";
 import { IDLE } from "./declarations.ts";
 import { changed, diffCoverage, type DiffCoverage } from "./diff.ts";

@@ -5,7 +5,7 @@ import {
   readSession,
   toHostJson,
   type PluginHostObserveParams,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { type Port } from "./recall.ts";
 
 const KEY = "summarized-sessions";

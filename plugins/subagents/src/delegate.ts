@@ -11,7 +11,7 @@ import {
   type ChildWorkSnapshot,
   type PluginHostEffectSpec,
   type PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 
 /** What the plugin needs of its host connection: run one effect, show one status text. */
 export interface DelegateHost {

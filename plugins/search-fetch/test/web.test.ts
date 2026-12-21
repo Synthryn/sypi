@@ -1,3 +1,4 @@
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -192,7 +193,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
         },
       },
     };
-    const artifactPath = resolve(import.meta.dirname, "../sypi-search-fetch-0.1.0.tgz");
+    const artifactPath = resolve(import.meta.dirname, `../sypi-search-fetch-${version()}.tgz`);
     const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
     const reviewed = await management.review("user", artifactPath, sha256);
     await management.approve("user", reviewed.reviewId, "profile");
@@ -540,7 +541,7 @@ it("unconfigured search and unknown fetch options refuse before host effects", a
 it("packed core excludes the optional web package", () => {
   const entries: string[] = [];
   listSync({
-    file: resolve(import.meta.dirname, "../../../.cache/package/sypi-0.5.0.tgz"),
+    file: resolve(import.meta.dirname, `../../../.cache/package/synthryn-sypi-${version()}.tgz`),
     onEntry: (entry) => {
       entries.push(entry.path);
     },

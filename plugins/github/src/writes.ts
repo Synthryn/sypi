@@ -1,7 +1,7 @@
 import type { Repository } from "./api.ts";
 import { GithubError } from "./http.ts";
 import { integer, pullNumber, type ToolContext } from "./args.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export const WRITES = [
   "github.pr.update",

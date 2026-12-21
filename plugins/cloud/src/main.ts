@@ -6,12 +6,12 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { CloudError } from "./config.ts";
 import { Consumer, type Request } from "./consumer.ts";
 import { COMMAND, COMMITTED, declarations, HOOK, PANEL, STATUS } from "./declarations.ts";
-import { transformInput } from "sypi/sdk/hooks";
+import { transformInput } from "@synthryn/sypi/sdk/hooks";
 
 const FEATURES = [
   "host.supervision.v1",

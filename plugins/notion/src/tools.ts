@@ -1,7 +1,7 @@
 import { NotionError, type Notion } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { load, type Doc, type Narrow } from "./read.ts";
-import { plural, clipLine } from "sypi/sdk/host";
+import { plural, clipLine } from "@synthryn/sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;

@@ -1,8 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { isPublicClientNode } from "sypi/sdk/protocol";
+import { isPublicClientNode } from "@synthryn/sypi/sdk/protocol";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type {
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { Consumer } from "../src/consumer.ts";
 import { Host, type Request } from "../src/host.ts";
 import type { Drawn, Node } from "../src/nodes.ts";

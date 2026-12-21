@@ -219,7 +219,7 @@ describe("dispatch", () => {
     const version = await capture(["--version"]);
     expect([version.code, version.out]).toEqual([
       0,
-      expect.stringMatching(/^sypi \S+ \((stable|beta)\)\n$/u),
+      expect.stringMatching(/^\d\S+ \(dev [0-9a-f]+\)\n$/u),
     ]);
   });
 

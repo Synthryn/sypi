@@ -1,4 +1,4 @@
-import { isPluginHostId } from "sypi/sdk/host";
+import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { idOf } from "./models.ts";
 

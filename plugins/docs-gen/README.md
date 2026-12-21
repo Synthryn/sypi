@@ -1,6 +1,6 @@
 # Documentation generator (optional)
 
-`@sypi/docs-gen` is separately installed; core neither imports nor bundles it. It drafts documentation
+`@synthryn/sypi-docs-gen` is separately installed; core neither imports nor bundles it. It drafts documentation
 from what the repository already says: a README, doc comments for exported symbols that lack them, a
 changelog entry from the staged diff, and an architecture overview of a folder. Every draft is a diff in
 the panel; nothing is written until you approve that file in the host's approval dock. It makes no model

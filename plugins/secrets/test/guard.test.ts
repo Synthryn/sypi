@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import { DEFAULTS, type Configuration } from "../src/config.ts";
 import { Guard } from "../src/guard.ts";
 import { Host, type Request } from "../src/host.ts";

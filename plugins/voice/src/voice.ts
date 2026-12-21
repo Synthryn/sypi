@@ -3,7 +3,7 @@ import type {
   PluginHostMethodMap,
   PluginHostObserveParams,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Settings } from "./config.ts";
 import { dictate, dictationView } from "./dictate.ts";
 import type { Dictation } from "./dictation.ts";

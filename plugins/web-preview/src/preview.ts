@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { basename } from "node:path";
-import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import {
   capturedText,
   captureNote,

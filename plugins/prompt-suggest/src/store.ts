@@ -1,4 +1,4 @@
-import { isRecord, toHostJson } from "sypi/sdk/host";
+import { isRecord, toHostJson } from "@synthryn/sypi/sdk/host";
 import type { Host } from "./host.ts";
 import { Words } from "./words.ts";
 

@@ -10,7 +10,7 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { Host } from "../src/host.ts";
 import type { JobReport } from "../src/host-jobs.ts";
 import type { Node } from "../src/panel.ts";

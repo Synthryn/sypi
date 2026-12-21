@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { PluginObserverInput } from "sypi/sdk/hooks";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { Host, type Request } from "../src/host.ts";
 import { Otel } from "../src/otel.ts";
 import { View } from "../src/view.ts";

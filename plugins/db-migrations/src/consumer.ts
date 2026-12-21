@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root, VIEW } from "./declarations.ts";
 import { HostJobs, Jobs, Refusal, type Notify } from "./jobs.ts";

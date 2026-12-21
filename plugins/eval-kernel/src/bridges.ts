@@ -4,7 +4,7 @@ import {
   expectChildSnapshot,
   type PluginHostEffectSpec,
   type PluginHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { Bridge } from "./kernel.ts";
 

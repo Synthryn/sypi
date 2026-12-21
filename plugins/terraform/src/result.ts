@@ -1,5 +1,5 @@
 import type { Outcome } from "./cli.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 /** What every tool returns: a table of what was found, and text for what the program printed. */
 export interface Result {

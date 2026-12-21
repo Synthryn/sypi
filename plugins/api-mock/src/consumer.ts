@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clip,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { type Drawn } from "./nodes.ts";
 import { Refusal } from "./spec.ts";
 import type { Configuration } from "./config.ts";

@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { configuration } from "../src/config.ts";
 import { Refusal, VaultConsumer, type Request } from "../src/consumer.ts";
 

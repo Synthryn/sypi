@@ -5,7 +5,7 @@ import type { Draft } from "./draft.ts";
 import { draftExplain } from "./explain.ts";
 import { DocsError } from "./host.ts";
 import { draftReadme } from "./readme.ts";
-import { plural } from "sypi/sdk/host";
+import { plural } from "@synthryn/sypi/sdk/host";
 
 export const MODES = ["readme", "api", "changelog-entry", "explain"] as const;
 export type Mode = (typeof MODES)[number];

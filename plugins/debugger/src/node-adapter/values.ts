@@ -1,5 +1,5 @@
 import type { Preview, RemoteObject } from "./cdp.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 const MAX = 200;
 const clipValue = (text: string) => clip(text, MAX);

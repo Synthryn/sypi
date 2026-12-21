@@ -7,9 +7,9 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
-import { controllerInput, transformInput } from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
+import { controllerInput, transformInput } from "@synthryn/sypi/sdk/hooks";
 import {
   BEFORE_REQUEST,
   CHECKPOINT,

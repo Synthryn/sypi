@@ -6,7 +6,7 @@ import {
   plural,
   type PluginHostInstance,
   type PluginHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Backend, Input } from "./backend.ts";
 import { editsOf, type Edit } from "./edits.ts";
 import { hostEffect, hostWriter, launchConsent } from "./host-effect.ts";

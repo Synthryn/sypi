@@ -1,6 +1,6 @@
 // Attach to a runtime that is already serving, ask for approval-gated work, and stop the run when it
 // takes longer than five seconds. node embed-attach-abort.mjs <socket-path> <runtime-user.token> "<prompt>"
-import { attachSession, SypiSdkError } from "sypi/sdk/embed";
+import { attachSession, SypiSdkError } from "@synthryn/sypi/sdk/embed";
 
 const out = (...parts) => process.stdout.write(`${parts.join(" ")}\n`);
 const [socketPath, credentialPath, prompt] = process.argv.slice(2);

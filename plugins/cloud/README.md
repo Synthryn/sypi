@@ -1,6 +1,6 @@
 # Cloud (optional)
 
-`@sypi/cloud` is separately installed; core neither imports nor bundles it. It lets the model look at your cloud accounts through the command line clients you already have: `aws`, `gcloud` and `az`. Nothing is downloaded and no credential is read by the plugin: each client uses its own sign-in (profiles, `gcloud auth`, `az login`). A client that is not installed is simply absent.
+`@synthryn/sypi-cloud` is separately installed; core neither imports nor bundles it. It lets the model look at your cloud accounts through the command line clients you already have: `aws`, `gcloud` and `az`. Nothing is downloaded and no credential is read by the plugin: each client uses its own sign-in (profiles, `gcloud auth`, `az login`). A client that is not installed is simply absent.
 
 Reads are the default. A command that could change anything is refused unless you allow it in the settings, and then it still asks for your approval on every call, showing the exact command.
 

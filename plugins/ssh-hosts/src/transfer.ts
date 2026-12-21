@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import type { Host } from "./hosts.ts";
 import { remotePath, scpArgs, script, type RunResult } from "./ssh.ts";
 import type { Settings } from "./state.ts";

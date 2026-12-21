@@ -2,7 +2,7 @@ import { badgesNode, codeNode, tableNode, type Drawn, type Node, type Tone } fro
 import type { Configuration } from "./config.ts";
 import { requestText, responseText } from "./log.ts";
 import type { Logged } from "./server.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export interface View {
   readonly config: Configuration;

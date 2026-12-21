@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { argvOf, cliEnv, display, exec, findRuntime, Refusal, type Outcome } from "./cli.ts";
 import type { Configuration } from "./config.ts";
 import { containers, type Container } from "./parse.ts";

@@ -1,7 +1,8 @@
 {
-  "name": "sypi",
-  "version": "0.5.0",
+  "name": "@synthryn/sypi",
+  "version": "0.1.0-alpha.1",
   "private": true,
+  "license": "MIT",
   "bin": {
     "sypi": "./dist/apps/sypi/src/main.js",
     "sypi-runtime": "./dist/packages/runtime/src/main.js"
@@ -66,13 +67,14 @@
     "perf": "node scripts/build.mjs && node scripts/perf/run.mjs",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/root.tsbuildinfo && tsc -p apps/sypi/tsconfig.json --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/sypi.tsbuildinfo && tsc -p plugins/tsconfig.json --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/plugins.tsbuildinfo",
-    "lint": "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern packages apps/sypi/src bench tests/unit tests/helpers scripts plugins tests/integration tests/consumer --report-unused-disable-directives",
+    "lint": "node scripts/version.mjs check && oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern packages apps/sypi/src bench tests/unit tests/helpers scripts plugins tests/integration tests/consumer --report-unused-disable-directives",
     "lint:tests": "node scripts/test-lint/run.mjs",
     "format:check": "oxfmt --check .",
     "test": "node scripts/test.mjs",
     "test:unit": "node scripts/test-unit.mjs",
     "check:fast": "node scripts/check-changed.mjs",
     "release:pack": "node scripts/release-pack.mjs",
+    "changelog": "git-cliff --output CHANGELOG.md",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check"
   },
   "dependencies": {
@@ -88,6 +90,7 @@
     "@types/node": "26.1.1",
     "@types/react": "19.3.0",
     "acorn": "8.17.0",
+    "git-cliff": "2.14.2",
     "oxfmt": "0.83.0",
     "oxlint": "1.73.0",
     "oxlint-tsgolint": "7.0.2001",

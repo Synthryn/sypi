@@ -1,6 +1,6 @@
 # Jira (optional)
 
-`@sypi/jira` is separately installed; core neither imports nor bundles it. It connects SyPi to Jira through the REST
+`@synthryn/sypi-jira` is separately installed; core neither imports nor bundles it. It connects SyPi to Jira through the REST
 API: **Jira Cloud** (`*.atlassian.net`, REST v3) and **Jira Data Center / Server** (REST v2). Read your issues, search
 by JQL, move them through their workflow, comment, create issues and link one to the session you are working in.
 

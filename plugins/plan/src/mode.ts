@@ -1,4 +1,4 @@
-import type { PluginHookTool } from "sypi/sdk/hooks";
+import type { PluginHookTool } from "@synthryn/sypi/sdk/hooks";
 
 /** `off` → `planning` → `review` → `approved`; every transition is a function below, nothing else writes a phase. */
 export type Phase = "off" | "planning" | "review" | "approved";

@@ -7,7 +7,7 @@ import {
   type PluginHostJson,
   type PluginHostMethodMap,
   type PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Backend } from "./backend.ts";
 import type { EditedFiles } from "./check.ts";
 import { fixFleet, groupByFile, type Row } from "./fleet.ts";

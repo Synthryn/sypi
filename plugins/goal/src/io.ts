@@ -6,9 +6,9 @@ import {
   type PluginHostScope,
   isRecord,
   toHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { captureGoal, panelText, type Goal } from "./goal.ts";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,

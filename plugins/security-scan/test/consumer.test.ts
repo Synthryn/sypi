@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { checkedInput, Refusal, SecurityConsumer, type Request } from "../src/consumer.ts";
 import { ghToken, makeWorkspace } from "./fixture.ts";
 

@@ -1,4 +1,4 @@
-import { isPluginHostId } from "sypi/sdk/host";
+import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 
 export const SOURCES = ["auto", "local", "registry"] as const;
 export type Source = (typeof SOURCES)[number];

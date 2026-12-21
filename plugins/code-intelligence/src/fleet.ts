@@ -5,7 +5,7 @@ import {
   isRecord,
   plural,
   type PluginHostEffectSpec,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Edit } from "./edits.ts";
 import type { Limits } from "./limits.ts";
 import type { Finding } from "./present.ts";

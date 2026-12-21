@@ -1,9 +1,13 @@
 import { strict as assert } from "node:assert";
-import { PublicExchange } from "sypi/sdk/client";
-import { encodePublicResult, parsePublicRequest, parseControlFrame } from "sypi/sdk/protocol";
-import { PluginHostFramer } from "sypi/sdk/host";
-import { isPluginHookPhase } from "sypi/sdk/hooks";
-import { isContributionDescriptor } from "sypi/sdk/contributions";
+import { PublicExchange } from "@synthryn/sypi/sdk/client";
+import {
+  encodePublicResult,
+  parsePublicRequest,
+  parseControlFrame,
+} from "@synthryn/sypi/sdk/protocol";
+import { PluginHostFramer } from "@synthryn/sypi/sdk/host";
+import { isPluginHookPhase } from "@synthryn/sypi/sdk/hooks";
+import { isContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
 assert.equal(typeof PluginHostFramer, "function");
 assert.equal(isPluginHookPhase("before.message"), false);
@@ -53,8 +57,8 @@ assert.deepEqual(exchange.receive(reply), { kind: "ignored" });
 exchange.close();
 for (const specifier of [
   "sypi",
-  "sypi/packages/protocol/src/public-session-contract.ts",
-  "sypi/dist/packages/protocol/src/public-session-contract.js",
+  "@synthryn/sypi/packages/protocol/src/public-session-contract.ts",
+  "@synthryn/sypi/dist/packages/protocol/src/public-session-contract.js",
 ]) {
   await assert.rejects(import(specifier), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 }

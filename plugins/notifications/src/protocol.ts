@@ -1,5 +1,5 @@
 import { toUSVString } from "node:util";
-import { captureContributionData, type ContributionLimits } from "sypi/sdk/contributions";
+import { captureContributionData, type ContributionLimits } from "@synthryn/sypi/sdk/contributions";
 
 // Shape and capability evidence only; none of these values grants delivery authority.
 type Check<T> = (value: unknown) => T;

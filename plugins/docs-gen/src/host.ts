@@ -3,7 +3,7 @@ import type {
   PluginHostInstance,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { configuration, type Configuration } from "./config.ts";
 import type { Draft } from "./draft.ts";
 

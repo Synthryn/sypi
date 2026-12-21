@@ -1,4 +1,4 @@
-import type { PluginHostInstance, PluginHostJson, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostJson, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Computer } from "./computer.ts";
 import { READ_TOOL, CONTROL_TOOL } from "./declarations.ts";
 import type { Host } from "./host.ts";

@@ -1,3 +1,4 @@
+import { version } from "../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -202,7 +203,7 @@ it("one admitted optional composition preserves run ownership", async () => {
     await peer.selectProfile("composition");
     const artifacts: Record<string, string> = {};
     for (const name of ["goal", "memory", "plan"]) {
-      const artifactPath = resolve(".cache", "catalog", `sypi-${name}-0.1.0.tgz`);
+      const artifactPath = resolve(".cache", "catalog", `sypi-${name}-${version()}.tgz`);
       const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
       artifacts[name] = sha256;
       const review = await rpc("client.plugins.review", { artifactPath, sha256 });

@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { PluginHostInstance } from "sypi/sdk/host";
+import type { PluginHostInstance } from "@synthryn/sypi/sdk/host";
 import { afterEach, expect, it } from "vitest";
 import { declarationsFor } from "../src/declarations.ts";
 import { Host, type Request } from "../src/host.ts";

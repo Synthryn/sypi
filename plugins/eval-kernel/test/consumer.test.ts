@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { configuration, DEFAULTS } from "../src/config.ts";
 import { launchFor, passedEnvironment } from "../src/launch.ts";
 import { EvalConsumer, type Request } from "../src/consumer.ts";

@@ -3,7 +3,7 @@ import {
   type PluginHostEffectSpec,
   type PluginHostJson,
   type PluginHostMethodMap,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { configuration, SETUP_HINT, type Configuration, type Destination } from "./config.ts";
 import { ENGINES, RECENCIES, type EngineId, type Hit, type Recency } from "./engines/index.ts";
 import { htmlToMarkdown, markdownAlternate } from "./markdown.ts";

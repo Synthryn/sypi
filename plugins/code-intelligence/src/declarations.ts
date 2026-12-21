@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import { IDLE } from "./rewrite-panel.ts";
 import {
   DIAGNOSTICS_COMMAND,

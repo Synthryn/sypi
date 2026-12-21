@@ -1,5 +1,5 @@
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
-import type { PluginObserverInput } from "sypi/sdk/hooks";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import { expect, it } from "vitest";
 import type { Checker } from "../src/checker.ts";
 import { Host, type Request } from "../src/host.ts";

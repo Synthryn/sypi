@@ -2,7 +2,7 @@ import { ConfluenceError, type Confluence, type Found, type Hit } from "./api.ts
 import type { Configuration } from "./config.ts";
 import { SPACE_KEY } from "./models.ts";
 import { loadPage, type PageDoc } from "./read.ts";
-import { plural, clipLine } from "sypi/sdk/host";
+import { plural, clipLine } from "@synthryn/sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;

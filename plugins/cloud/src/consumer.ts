@@ -1,4 +1,4 @@
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import {
   type PluginHostInstance,
   type PluginHostJson,
@@ -6,7 +6,7 @@ import {
   type PluginHostScope,
   clip,
   toHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { type Card } from "./card.ts";
 import { pins, run } from "./cli.ts";
 import { PROVIDERS, type Configuration, type Provider } from "./config.ts";

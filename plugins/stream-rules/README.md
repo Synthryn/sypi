@@ -1,6 +1,6 @@
 # Stream rules (optional)
 
-`@sypi/stream-rules` is separately installed; core neither imports nor bundles it. You write
+`@synthryn/sypi-stream-rules` is separately installed; core neither imports nor bundles it. You write
 declarative rules that watch what the model says and what it calls, and the plugin reacts: it reminds
 the model, holds a call until you answered, or stops the turn. `/rules` shows every rule with how often it
 fired in this session.

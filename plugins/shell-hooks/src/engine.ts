@@ -3,8 +3,8 @@ import type {
   PluginControllerOutput,
   PluginObserverInput,
   PluginTransformInput,
-} from "sypi/sdk/hooks";
-import type { PluginHostScope } from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { callOf, matches, type Call } from "./call.ts";
 import { granted, type Hook, type Settings } from "./config.ts";
 import {

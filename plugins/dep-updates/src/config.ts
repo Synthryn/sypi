@@ -1,4 +1,4 @@
-import { isPluginHostId } from "sypi/sdk/host";
+import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 import { LEVELS, type Level } from "./cvss.ts";
 
 export const ECOSYSTEMS = ["node", "cargo", "python", "go"] as const;

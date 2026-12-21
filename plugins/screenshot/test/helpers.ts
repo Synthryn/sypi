@@ -10,8 +10,12 @@ import {
 import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { join } from "node:path";
-import { isPublicClientNode } from "sypi/sdk/protocol";
-import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import { isPublicClientNode } from "@synthryn/sypi/sdk/protocol";
+import type {
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { samplePng } from "../../../apps/sypi/src/testing/fixture/png.ts";
 import { Consumer } from "../src/consumer.ts";
 import { Host, type Request } from "../src/host.ts";

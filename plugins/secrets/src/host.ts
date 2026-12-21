@@ -1,4 +1,8 @@
-import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type {
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { configuration, type Configuration } from "./config.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(

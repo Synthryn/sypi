@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { PluginHostInstance } from "sypi/sdk/host";
+import type { PluginHostInstance } from "@synthryn/sypi/sdk/host";
 import { Backend, locate, type LaunchConsent } from "../src/backend.ts";
 import { EditedFiles, isGlob, matchingFiles } from "../src/check.ts";
 import { readProjectServers } from "../src/project-servers.ts";

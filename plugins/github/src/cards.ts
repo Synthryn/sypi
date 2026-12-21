@@ -9,7 +9,7 @@ import type {
   Run,
 } from "./models.ts";
 import { runLabel } from "./render.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

@@ -3,7 +3,7 @@ import {
   expectChildSnapshot,
   type ChildRoleBinding,
   type PluginHostEffectSpec,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { ChildResult, Children, Role } from "./engine.ts";
 

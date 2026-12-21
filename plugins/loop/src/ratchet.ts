@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { clip, type PluginHostJson } from "sypi/sdk/host";
+import { clip, type PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { argvOf } from "./check.ts";
 import type { Host } from "./host.ts";
 import { numberOf, type Metric } from "./metric.ts";

@@ -1,6 +1,6 @@
 # Linear (optional)
 
-`@sypi/linear` is separately installed; core neither imports nor bundles it. It connects SyPi to
+`@synthryn/sypi-linear` is separately installed; core neither imports nor bundles it. It connects SyPi to
 [Linear](https://linear.app) through its public GraphQL API (`https://api.linear.app/graphql`): search and
 list issues with server-side filters, read one with its comments, create, update and comment (each held for
 your **Post**), see **your issues grouped by state** in a panel and link one to the session you are working

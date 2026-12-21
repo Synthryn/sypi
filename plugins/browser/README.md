@@ -1,6 +1,6 @@
 # Browser (optional)
 
-`@sypi/browser` is separately installed; core neither imports nor bundles it. Until it
+`@synthryn/sypi-browser` is separately installed; core neither imports nor bundles it. Until it
 is installed there are no browser tools or commands, and uninstalling it removes them
 and stops its browser.
 

@@ -3,7 +3,7 @@ import type {
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { cliEnv, Refusal } from "./cli.ts";
 import { LEVELS, type Configuration, type LevelChoice } from "./config.ts";
 import { json, type Ask, type Engine } from "./engine.ts";

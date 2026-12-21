@@ -1,4 +1,4 @@
-import type { PluginObserverInput } from "sypi/sdk/hooks";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import { inhibitorArgv, type Inhibitor, type Start } from "./inhibit.ts";
 import { settingsOf } from "./settings.ts";
 

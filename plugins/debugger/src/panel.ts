@@ -1,6 +1,6 @@
 import type { Breakpoint, Frame, State } from "./session.ts";
 import { place, shortPath } from "./results.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

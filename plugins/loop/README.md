@@ -1,6 +1,6 @@
 # Loop (optional)
 
-`@sypi/loop` is separately installed; core neither imports nor bundles it. `/loop <prompt>` runs a prompt again and
+`@synthryn/sypi-loop` is separately installed; core neither imports nor bundles it. `/loop <prompt>` runs a prompt again and
 again until a stop condition holds, so you can say "keep checking the deploy" or "keep fixing until the tests pass"
 once and walk away.
 

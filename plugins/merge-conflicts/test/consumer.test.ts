@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { hostJsonFault, type PluginHostInstance, type PluginHostScope } from "sypi/sdk/host";
+import {
+  hostJsonFault,
+  type PluginHostInstance,
+  type PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { Consumer, type Request } from "../src/consumer.ts";
 import type { Node } from "../src/panel.ts";

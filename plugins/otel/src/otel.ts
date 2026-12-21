@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { PluginObserverInput } from "sypi/sdk/hooks";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { SETUP } from "./config.ts";
 import type { Host } from "./host.ts";
 import { Pipeline } from "./pipeline.ts";

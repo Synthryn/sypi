@@ -1,3 +1,4 @@
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +31,7 @@ const digest = (path: string) =>
 it("packed core excludes optional memory code, schemas and dependencies", () => {
   const names: string[] = [];
   listSync({
-    file: resolve(packageRoot, "../../.cache/package/sypi-0.5.0.tgz"),
+    file: resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
     onEntry: (entry) => {
       names.push(entry.path);
     },

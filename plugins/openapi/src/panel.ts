@@ -27,7 +27,7 @@ import type { Entry } from "./library.ts";
 import type { Operation, Spec } from "./spec.ts";
 import { rows, windowed, type Session } from "./tree.ts";
 import { briefType } from "./schema.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 /** Everything the panel draws, gathered by the consumer. */
 export interface View {

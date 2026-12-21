@@ -1,4 +1,4 @@
-import type { PluginHostEffectSpec } from "sypi/sdk/host";
+import type { PluginHostEffectSpec } from "@synthryn/sypi/sdk/host";
 import { validateNotificationPayload, type NotificationPolicy } from "../src/protocol.ts";
 
 export type NotificationDestination = {

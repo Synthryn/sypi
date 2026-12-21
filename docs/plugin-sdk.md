@@ -2,20 +2,21 @@
 
 The private Node ESM package has these supported entrypoints:
 
-| Import                   | Contents                                                                                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                                                                                                          |
-| `sypi/sdk/host`          | Host framing, method types, turn-service ABI types, `trackEffects`, text helpers and child-work guards                                                |
-| `sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                                                                              |
-| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                                                                  |
-| `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                                                                       |
-| `sypi/sdk/addresses`     | The `address`, `address-write` and `address-list` tools' requests, replies and schemas, for packages that offer an `@<package>/...` meta address kind |
-| `sypi/sdk/embed`         | Start or attach to a runtime session, send prompts, stream typed events, answer approvals ([Embedding SyPi](embedding.md))                            |
-| `sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                                                                     |
-| `sypi/sdk/redaction`     | `Redactor`, `BUILTIN_PATTERNS` and `SecretPattern`: the runtime's own secret redaction, for plugins that show or store text                           |
-| `sypi/sdk/process`       | `startOwnedSession` and `OwnedSession`: the runtime's owned process-group runner for plugins that spawn commands                                      |
+| Import                             | Contents                                                                                                                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@synthryn/sypi/sdk/protocol`      | Public session codecs, types and negotiation                                                                                                          |
+| `@synthryn/sypi/sdk/host`          | Host framing, method types, turn-service ABI types, `trackEffects`, text helpers and child-work guards                                                |
+| `@synthryn/sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                                                                              |
+| `@synthryn/sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                                                                  |
+| `@synthryn/sypi/sdk/client`        | Transport-free `PublicExchange`                                                                                                                       |
+| `@synthryn/sypi/sdk/addresses`     | The `address`, `address-write` and `address-list` tools' requests, replies and schemas, for packages that offer an `@<package>/...` meta address kind |
+| `@synthryn/sypi/sdk/embed`         | Start or attach to a runtime session, send prompts, stream typed events, answer approvals ([Embedding SyPi](embedding.md))                            |
+| `@synthryn/sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                                                                     |
+| `@synthryn/sypi/sdk/redaction`     | `Redactor`, `BUILTIN_PATTERNS` and `SecretPattern`: the runtime's own secret redaction, for plugins that show or store text                           |
+| `@synthryn/sypi/sdk/process`       | `startOwnedSession` and `OwnedSession`: the runtime's owned process-group runner for plugins that spawn commands                                      |
 
-Package version `0.5.0`, product Alpha `0.1.0`, and negotiated wire versions are
+The SDK ships with SyPi and has its version (`@synthryn/sypi-plugin-sdk` pins that exact
+release and re-exports these entries). Negotiated wire versions are
 separate. These pre-release contribution shapes replace the earlier shapes
 directly: there is no legacy tool/provider/layout descriptor mode. Undocumented
 root/deep imports are not supported. Publication requires separate authorization.
@@ -42,7 +43,7 @@ remain refused. Review warns the user before approval. After old work drains and
 old processes stop, the new entry runs once per package, before new hosts start,
 with a ten-second supervised deadline. Entry paths must stay inside the package.
 It receives JSON in `SYPI_PLUGIN_STATE_MIGRATION`, typed as
-`PluginStateMigrationContext` from `sypi/sdk/host`: `fromSchema`, `toSchema`,
+`PluginStateMigrationContext` from `@synthryn/sypi/sdk/host`: `fromSchema`, `toSchema`,
 `documents` (`path`, `profileId`, `namespace`, `key`), and executable `directories`
 (`path`, `profileId`). Paths refer to the actual plugin namespace, including old
 late writes, not copies. Managed JSON documents contain `value` plus runtime
@@ -134,7 +135,7 @@ missing directories are refused before any request.
 
 ### Reporting effects of a failed invocation
 
-`trackEffects(request)` from `sypi/sdk/host` wraps a plugin's host `request` function and
+`trackEffects(request)` from `@synthryn/sypi/sdk/host` wraps a plugin's host `request` function and
 remembers which occurrences ran a `host.effect.execute` that completed, reported an
 effect, or hit its deadline (outcome unknown). Pass `tracker.request` to the consumer and
 answer a failed `plugin.invoke` with `effects: tracker.effects(occurrenceId)`: `"none"`
@@ -146,7 +147,7 @@ invocation reply is sent so the set stays bounded.
 
 Host JSON carries safe integers only (no fractions: send text or integer units), bounded
 nesting and frames of at most the host's frame limit. `hostSender(write, limits?)` from
-`sypi/sdk/host` returns a `send(frame)` that checks every outgoing request, result, publish
+`@synthryn/sypi/sdk/host` returns a `send(frame)` that checks every outgoing request, result, publish
 and state write against those rules and throws at the call site, naming the offending path
 (`$.params.effect.value.rate=0.92 is not a safe integer ...`), instead of the host shutting
 the plugin down on a refused frame. `checkHostFrame(frame, limits?)` is the same check
@@ -163,13 +164,13 @@ re-encode it first.
 ### Reading incoming frames
 
 A plugin's stdin loop passes each line to `decodePluginHostFrame` with the method of the
-request a response answers. `hostFrameId(line)` from `sypi/sdk/host` returns the frame's
+request a response answers. `hostFrameId(line)` from `@synthryn/sypi/sdk/host` returns the frame's
 string `id` (or `undefined`) so the loop can look that request up first; it accepts the line
 as text or bytes and throws on text that is not JSON.
 
 ### Text helpers
 
-`sypi/sdk/host` exports the small text helpers plugins keep needing:
+`@synthryn/sypi/sdk/host` exports the small text helpers plugins keep needing:
 
 | Helper                                 | Result                                                                                 |
 | -------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -191,13 +192,13 @@ type guards. `ChildRoleBinding`, `ChildWorkLimits` and `ChildWorkSnapshot` are e
 ### Typed handler values
 
 A `plugin.invoke` request carries a hook handler's input as host JSON. `transformInput(value)`
-and `controllerInput(value)` from `sypi/sdk/hooks` return a `PluginTransformInput` or
+and `controllerInput(value)` from `@synthryn/sypi/sdk/hooks` return a `PluginTransformInput` or
 `PluginControllerInput` (the same checks the host applies) or throw; `observerInput(value)` does
 the same for an observation's event. Going the other way, `toHostJson(value)` from
-`sypi/sdk/host` returns `value` as `PluginHostJson` after checking it against the host JSON rules
+`@synthryn/sypi/sdk/host` returns `value` as `PluginHostJson` after checking it against the host JSON rules
 (safe integers, bounded nesting), throwing with the offending path, so a handler's `output` or a
 state `value` needs no cast. Type the host request function as `HostRequest` (exported from
-`sypi/sdk/host`; it is what `trackEffects` takes and returns), and type a panel delivery as
+`@synthryn/sypi/sdk/host`; it is what `trackEffects` takes and returns), and type a panel delivery as
 `ContributionDelivery` so a malformed view tree fails at compile time.
 
 ## Where a plugin runs
@@ -276,7 +277,7 @@ are described under [Reviewed contributions](#reviewed-contributions).
 
 ## Reviewed contributions
 
-`PluginManifest` is exported from `sypi/sdk/contributions`. Manifest version 1
+`PluginManifest` is exported from `@synthryn/sypi/sdk/contributions`. Manifest version 1
 retains commands, hooks, dependencies, requested capabilities and impact
 measurement declarations. `tools` now contains complete tool descriptors, not
 command-like `{id, name, description}` metadata. Optional `loops`, `providers` and
@@ -386,7 +387,7 @@ unless the command starts one).
 
 A `toast` intent's text is either plain words or a JSON object `{text, title?, tone?, durationMs?,
 actionId?, argument?, buttons?}` (`buttons`: up to three `{label, actionId, argument?}` that run a
-client action when pressed). `clientToastNodeId(toast)` from `sypi/sdk/host` builds the node id and
+client action when pressed). `clientToastNodeId(toast)` from `@synthryn/sypi/sdk/host` builds the node id and
 refuses what the client would. The client marks the toast with the package that asked for it, and
 the notification center (`/inbox`) keeps it, buttons included, after it has gone; do-not-disturb
 holds the toast back but not the history.
@@ -643,7 +644,7 @@ A tool descriptor has this shape (the same descriptor belongs in manifest `tools
 and the registration mutation):
 
 ```ts
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
 const echo = {
   kind: "tool",
@@ -727,7 +728,7 @@ not cover the tool. Use it for tools that run arbitrary code or programs.
 
 A package offers the [meta address](addresses.md) kind `@<its id>/...` (the id without a scope, lower
 case, 32 characters at most) by declaring one read-only tool whose contribution id is `address`
-(`sypi/sdk/addresses` exports the id and the two schemas). When the user or a model reads
+(`@synthryn/sypi/sdk/addresses` exports the id and the two schemas). When the user or a model reads
 `@notion/page/abc?depth=2:1-40`, the runtime calls the tool with `{ "path": "page/abc", "query":
 "depth=2" }` and applies the line range to the `text` it returns.
 
@@ -782,7 +783,7 @@ a character is refused. An `address-write` receipt cannot be continued: use
 
 To let `write` reach the kind, declare a second tool with contribution id `address-write` whose
 consent is not `readOnly`, whose input is `{ path, query, content }` (`ADDRESS_WRITE_INPUT_SCHEMA`,
-`addressWriteRequest(input)` in `sypi/sdk/addresses`) and whose output is `{ text }`, the receipt the
+`addressWriteRequest(input)` in `@synthryn/sypi/sdk/addresses`) and whose output is `{ text }`, the receipt the
 model reads. The runtime calls it only for a run whose profile allows model writes
 (`addresses.modelWrites`), through the package's normal consent and permission ceiling, with the
 whole new text (at most 1 MiB); the package decides what the path means and may refuse by failing
@@ -802,7 +803,7 @@ The `@help/<tool>` pages also cover the tools a package declares, under the name
 The runtime registers a package's kind on the [address router](addresses.md#the-router) as a
 remote-backed kind that takes `:from-to` lines. The `description` of the `address` tool
 is the kind's one-line summary in the model's instructions and `@help`: the runtime clips it to
-100 characters on one line, so write it as that line (`sypi/sdk/addresses` exports the limit as
+100 characters on one line, so write it as that line (`@synthryn/sypi/sdk/addresses` exports the limit as
 `ADDRESS_SUMMARY_MAX_LENGTH`). Package kinds are listed only while the package is enabled, and only
 for runs of profiles that have it enabled.
 
@@ -1112,7 +1113,7 @@ currently displayed profile or a live configuration file.
 The optional [reducer package](../plugins/reducer/README.md) consumes
 `transforming-hook` phase `tool.after_result`. Enabled hooks and
 `hostExecutionOrder` are captured with exact contribution revisions at admission.
-The `sypi/sdk/hooks` `ResultProjectionInput` / `ResultProjectionOutput` contract
+The `@synthryn/sypi/sdk/hooks` `ResultProjectionInput` / `ResultProjectionOutput` contract
 passes producer, original JSON in ordered bounded string chunks, exact reference
 and UTF-8 budget; returns supported, text and transform/version. The host retains
 status, exit/signal, omission flags and canonical provenance. Core read/search/
@@ -1428,7 +1429,7 @@ left running (a detached child, a listening server) is cut off. A plugin that ca
 a hold:
 
 ```ts
-import { keepAlive } from "sypi/sdk/host";
+import { keepAlive } from "@synthryn/sypi/sdk/host";
 
 const hold = await keepAlive(request, instanceId, "relay listening"); // reason: 1 to 128 characters
 // ... serve until done ...
@@ -1497,7 +1498,12 @@ A package that declares the capability `dialog.ask` can ask the person one block
 option, confirm, or type a line. The effect waits for the answer; nothing else about the package changes.
 
 ```ts
-import { confirmDialog, expectDialogValue, inputDialog, selectDialog } from "sypi/sdk/host";
+import {
+  confirmDialog,
+  expectDialogValue,
+  inputDialog,
+  selectDialog,
+} from "@synthryn/sypi/sdk/host";
 
 selectDialog("Deploy to which stage?", [
   { label: "staging" },
@@ -1671,6 +1677,6 @@ member); a person who controls a listed account controls the agent as that perso
 open session only: with no session of the routed profile open it gets "Could not complete that." Remote approvals cover
 file and command approvals, not plugin consent or MCP approvals.
 
-## Drawing pictures: `sypi/sdk/draw`
+## Drawing pictures: `@synthryn/sypi/sdk/draw`
 
-A package that renders a picture (a graph, a chart) needs no image library: `draw/canvas.ts` is an anti-aliased raster canvas (`Canvas`, `box`, `ellipse`, `polygon`, `measure`, `encodePng`), `draw/font.ts` and `draw/glyphs.ts` hold the built-in monospace outlines (printable ASCII; licence in `draw/FONT-LICENSE.md`, regenerated with `draw/make-font.mjs`), and `draw/hex.ts` the colour maths. The client's diagram renderer uses the same files, so a plugin's PNG matches the client's look. A package imports them from `sypi/sdk/draw` (`import { Canvas, box, ellipse, ADVANCE } from "sypi/sdk/draw"`); the files have no client or runtime imports.
+A package that renders a picture (a graph, a chart) needs no image library: `draw/canvas.ts` is an anti-aliased raster canvas (`Canvas`, `box`, `ellipse`, `polygon`, `measure`, `encodePng`), `draw/font.ts` and `draw/glyphs.ts` hold the built-in monospace outlines (printable ASCII; licence in `draw/FONT-LICENSE.md`, regenerated with `draw/make-font.mjs`), and `draw/hex.ts` the colour maths. The client's diagram renderer uses the same files, so a plugin's PNG matches the client's look. A package imports them from `@synthryn/sypi/sdk/draw` (`import { Canvas, box, ellipse, ADVANCE } from "@synthryn/sypi/sdk/draw"`); the files have no client or runtime imports.

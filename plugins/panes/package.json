@@ -1,7 +1,8 @@
 {
-  "name": "@sypi/panes",
-  "version": "0.1.0",
+  "name": "@synthryn/sypi-panes",
+  "version": "0.1.0-alpha.1",
   "private": true,
+  "license": "MIT",
   "files": [
     "sypi-plugin.json",
     "plugin-manifest.json",
@@ -10,7 +11,7 @@
   "type": "module",
   "scripts": {
     "build": "node --input-type=module -e \"import {readFileSync,writeFileSync} from 'node:fs'; writeFileSync('plugin-manifest.json', JSON.stringify(JSON.parse(readFileSync('sypi-plugin.json','utf8'))) + '\\n');\"",
-    "pack": "tar --format ustar -czf sypi-panes-0.1.0.tgz package.json sypi-plugin.json plugin-manifest.json README.md"
+    "pack": "tar --format ustar -czf sypi-panes-0.1.0-alpha.1.tgz package.json sypi-plugin.json plugin-manifest.json README.md"
   },
   "engines": {
     "node": ">=22.22.3 <23 || >=24.15.0 <25 || >=26.0.0 <27"

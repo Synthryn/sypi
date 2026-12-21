@@ -3,7 +3,7 @@ import { batches, blockCount, richText, toBlocks } from "./blocks.ts";
 import type { Configuration } from "./config.ts";
 import { databaseTitle, pageTitle, record, type Json } from "./models.ts";
 import { str, type Args } from "./tools.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {

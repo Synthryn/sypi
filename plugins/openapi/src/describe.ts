@@ -2,7 +2,7 @@ import type { Configuration } from "./config.ts";
 import { build, curl, draftFor } from "./request.ts";
 import { briefType, describeType, exampleOf, json } from "./schema.ts";
 import type { Content, Operation, Spec } from "./spec.ts";
-import { clip, clipLine } from "sypi/sdk/host";
+import { clip, clipLine } from "@synthryn/sypi/sdk/host";
 
 export const PARAM_COLUMNS = ["Name", "In", "Type", "Required", "Description"];
 export const REPLY_COLUMNS = ["Status", "Description", "Body"];

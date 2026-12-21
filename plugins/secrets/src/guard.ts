@@ -1,4 +1,8 @@
-import type { PluginHookTool, PluginTextPiece, PluginTransformInput } from "sypi/sdk/hooks";
+import type {
+  PluginHookTool,
+  PluginTextPiece,
+  PluginTransformInput,
+} from "@synthryn/sypi/sdk/hooks";
 import type { Host } from "./host.ts";
 import { Vault } from "./vault.ts";
 

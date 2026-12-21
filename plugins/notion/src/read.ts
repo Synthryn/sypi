@@ -11,7 +11,7 @@ import {
   text,
   type Json,
 } from "./models.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 /** A one-property narrowing of a database query. */
 export interface Narrow {

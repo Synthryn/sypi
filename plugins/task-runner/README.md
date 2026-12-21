@@ -1,6 +1,6 @@
 # Task runner (optional)
 
-`@sypi/task-runner` is separately installed; core neither imports nor bundles it. It finds the tasks a
+`@synthryn/sypi-task-runner` is separately installed; core neither imports nor bundles it. It finds the tasks a
 project already defines, shows them in a `/tasks` panel and lets the agent (or you) run them, in the
 background when they take long.
 

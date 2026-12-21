@@ -1,5 +1,5 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { IDLE, INTERACTIONS } from "./panel.ts";
 import { STATUS_VIEW } from "./status.ts";

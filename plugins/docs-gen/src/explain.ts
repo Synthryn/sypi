@@ -5,7 +5,7 @@ import { DocsError } from "./host.ts";
 import { locate, readSample } from "./sample.ts";
 import { languageOf } from "./scan.ts";
 import { walk } from "./walk.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export interface Module {
   /** Path relative to the explained folder. */

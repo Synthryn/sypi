@@ -3,7 +3,7 @@ import { size, span } from "./format.ts";
 import { headerLines } from "./request.ts";
 import { lastLine } from "./result.ts";
 import type { Collection, Run, SavedRequest } from "./store.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

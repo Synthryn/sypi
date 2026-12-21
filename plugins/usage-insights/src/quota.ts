@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { tokens } from "./format.ts";
 import type { Host } from "./host.ts";

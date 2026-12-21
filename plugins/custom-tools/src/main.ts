@@ -5,8 +5,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { declarations, LIST, RUN } from "./declarations.ts";
 import { Host, type Request } from "./host.ts";
 import { Pending } from "./pending.ts";

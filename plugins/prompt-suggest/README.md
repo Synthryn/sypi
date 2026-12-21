@@ -1,6 +1,6 @@
 # Prompt Suggest (optional)
 
-`@sypi/prompt-suggest` is separately installed; core neither imports nor bundles it. After a reply it asks your fast
+`@synthryn/sypi-prompt-suggest` is separately installed; core neither imports nor bundles it. After a reply it asks your fast
 model to guess what you will type next and shows the guess as dimmed ghost text in the empty message box. **Tab**
 accepts it into the box (you can edit it before sending); typing anything dismisses it. **Off by default.**
 

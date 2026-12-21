@@ -1,6 +1,6 @@
 # Screenshot (optional)
 
-`@sypi/screenshot` is separately installed; core neither imports nor bundles it. It captures the screen, a
+`@synthryn/sypi-screenshot` is separately installed; core neither imports nor bundles it. It captures the screen, a
 window or a region with the capture program your machine already has (nothing is downloaded), saves the
 picture in the package's own data folder and puts it on the message you are writing, so the model sees it.
 

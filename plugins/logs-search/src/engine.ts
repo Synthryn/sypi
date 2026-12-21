@@ -1,4 +1,4 @@
-import { type PluginHostJson, toHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, toHostJson } from "@synthryn/sypi/sdk/host";
 import { display, Refusal, sinceOf } from "./cli.ts";
 import { LEVELS, type Configuration, type Source } from "./config.ts";
 import { parseLine, redactor, type Level } from "./parse.ts";

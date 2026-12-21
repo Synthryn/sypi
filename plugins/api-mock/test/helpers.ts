@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { PluginHostJson, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostJson, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Node } from "../src/nodes.ts";
 import { Consumer } from "../src/consumer.ts";
 import { Host } from "../src/host.ts";

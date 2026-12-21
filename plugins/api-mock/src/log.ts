@@ -1,5 +1,5 @@
 import type { Logged } from "./server.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 /** `#12 GET /pets/1 200 3ms`: one request on a line. */
 export const line = (entry: Logged): string =>

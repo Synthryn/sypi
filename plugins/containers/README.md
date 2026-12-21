@@ -1,6 +1,6 @@
 # Containers (optional)
 
-`@sypi/containers` is separately installed; core neither imports nor bundles it. It works through the
+`@synthryn/sypi-containers` is separately installed; core neither imports nor bundles it. It works through the
 container command line client already on your machine (`docker`, `podman` or `nerdctl`, found on `PATH`;
 nothing is downloaded) so the agent and you can see what runs, read logs, and start, stop or rebuild things,
 with every change asked about first.

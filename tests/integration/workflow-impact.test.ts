@@ -1,3 +1,4 @@
+import { version } from "../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -429,7 +430,7 @@ const entry = (packageId: string) => ({ origin: "fixture:composition", packageId
 it("installed workflow hooks compose in user order and last replacement wins", async () => {
   const f = await fixture();
   try {
-    await f.install(resolve(".cache/catalog/sypi-reducer-0.1.0.tgz"));
+    await f.install(resolve(`.cache/catalog/sypi-reducer-${version()}.tgz`));
     // Install in the opposite order to the first user selection.
     await f.install(transformArchive(f.root, "b", ["tag-b"]));
     await f.install(transformArchive(f.root, "a", ["tag-a"]));
@@ -645,7 +646,7 @@ it("installed official workflows disclose measured active and inactive marginal 
       "notifications",
       "search-fetch",
     ]) {
-      const installed = await f.install(resolve(`.cache/catalog/sypi-${id}-0.1.0.tgz`));
+      const installed = await f.install(resolve(`.cache/catalog/sypi-${id}-${version()}.tgz`));
       const active = await f.turn();
       expect(active.modelRequests - bare.modelRequests, id).toBe(0);
       expect(active.toolCalls - bare.toolCalls, id).toBe(0);
@@ -740,8 +741,8 @@ it("installed official workflows disclose measured active and inactive marginal 
 it("a turn a package submits is never kept going by a turn-end controller; the user's turn is", async () => {
   const f = await fixture();
   try {
-    await f.install(resolve(".cache/catalog/sypi-goal-0.1.0.tgz"));
-    await f.install(resolve(".cache/catalog/sypi-plan-0.1.0.tgz"));
+    await f.install(resolve(`.cache/catalog/sypi-goal-${version()}.tgz`));
+    await f.install(resolve(`.cache/catalog/sypi-plan-${version()}.tgz`));
     await f.command("goal", "Ship the review");
     await f.command("plan", "Plan the review");
     // Planning without a plan: the user's turn is sent back once (10b7efd85), and both packages'

@@ -3,7 +3,7 @@ import type {
   PluginHostInstance,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { JiraError, type HttpRequest, type HttpResponse } from "./api.ts";
 import { configuration, SETUP, type Configuration } from "./config.ts";
 import { record } from "./models.ts";

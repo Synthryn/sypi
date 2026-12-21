@@ -1,10 +1,10 @@
-import { type PluginHostMethodMap, type PluginHostScope, clip } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, clip } from "@synthryn/sypi/sdk/host";
 import { noticeDelivery, panelDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";
 import { firstRun, nextRun, parseWhen, ScheduleError, whenText, inText } from "./rules.ts";
 import { MAX_JOBS, RESULT_CHARS, TEXT_CHARS, type Data, type Job, type Store } from "./store.ts";
 import { DRAFT_BYTES, earliest, fallbackText, IDLE, panelChildren } from "./view.ts";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 
 type Params = PluginHostMethodMap["plugin.view.action"]["params"];
 interface Registration {

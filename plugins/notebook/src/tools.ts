@@ -1,4 +1,4 @@
-import { type PluginHostJson, clip } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { checkedEdit, cellAt, editNotebook } from "./edit.ts";
 import { open, Refusal, sourceOf } from "./notebook.ts";

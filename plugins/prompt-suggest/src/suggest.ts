@@ -1,5 +1,5 @@
-import { clip, type PluginHostScope } from "sypi/sdk/host";
-import type { PluginObserverInput } from "sypi/sdk/hooks";
+import { clip, type PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import type { Host } from "./host.ts";
 import { WORDS_VIEW } from "./declarations.ts";
 import { ghostDelivery } from "./ghost.ts";

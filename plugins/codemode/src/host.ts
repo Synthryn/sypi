@@ -1,4 +1,8 @@
-import type { PluginHostEffectSpec, PluginHostInstance, PluginHostMethodMap } from "sypi/sdk/host";
+import type {
+  PluginHostEffectSpec,
+  PluginHostInstance,
+  PluginHostMethodMap,
+} from "@synthryn/sypi/sdk/host";
 import type { ToolEntry } from "./catalog.ts";
 import type { ToolOutcome } from "./outcome.ts";
 import type { Schema } from "./schema.ts";

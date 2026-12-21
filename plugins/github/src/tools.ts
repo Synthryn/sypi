@@ -31,7 +31,7 @@ import {
   runRows,
 } from "./render.ts";
 import { logText, pullView, runView } from "./views.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export async function readTool(tool: string, args: Args, ctx: ToolContext): Promise<ToolResult> {
   const { api } = ctx;

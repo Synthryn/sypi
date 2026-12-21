@@ -1,6 +1,6 @@
 import type { Operation } from "./git.ts";
 import type { FileInfo, Listing, Shown } from "./service.ts";
-import { clip, plural } from "sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

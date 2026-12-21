@@ -4,12 +4,12 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clipLine,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import {
   ADDRESS_CONTRIBUTION_ID,
   ADDRESS_LIST_CONTRIBUTION_ID,
   addressRequest,
-} from "sypi/sdk/addresses";
+} from "@synthryn/sypi/sdk/addresses";
 import { listAddress, readAddress } from "./address.ts";
 import { Gitlab, GitlabError } from "./api.ts";
 import { UNCONNECTED, type Configuration } from "./config.ts";

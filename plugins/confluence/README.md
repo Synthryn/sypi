@@ -1,6 +1,6 @@
 # Confluence (optional)
 
-`@sypi/confluence` is separately installed; core neither imports nor bundles it. It connects SyPi to
+`@synthryn/sypi-confluence` is separately installed; core neither imports nor bundles it. It connects SyPi to
 [Confluence Cloud](https://www.atlassian.com/software/confluence) through its REST APIs (v2 for pages and spaces,
 v1 only for CQL search, which v2 does not have): search pages, list spaces, read a page as Markdown, and create or
 append to a page (each held for your **Post**).

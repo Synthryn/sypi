@@ -131,10 +131,10 @@ Each mode flag takes the rest of the command line as its own arguments; see [Mod
 
 ### Info
 
-| Flag                  | Does                                                      |
-| --------------------- | --------------------------------------------------------- |
-| `-h`, `--help[=flag]` | Prints the flags and exits; `--help=<flag>` explains one. |
-| `-v`, `--version`     | Prints `sypi <version> (<channel>)`.                      |
+| Flag                  | Does                                                       |
+| --------------------- | ---------------------------------------------------------- |
+| `-h`, `--help[=flag]` | Prints the flags and exits; `--help=<flag>` explains one.  |
+| `-v`, `--version`     | Prints `<version>`; `<version> (dev <sha>)` if unreleased. |
 
 `--continue` and `--resume` choose among sessions; `--model`, `--effort` and `--profile` need the
 runtime to be attached first, so a refusal shows as a notice in the session rather than as an exit

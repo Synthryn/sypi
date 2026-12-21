@@ -1,3 +1,4 @@
+import { version as sypiVersion } from "../package-version.ts";
 import { randomUUID } from "node:crypto";
 import {
   encodeRpcNotification,
@@ -223,7 +224,7 @@ export async function initializeCurrentMcp(
         encodeRpcRequest("initialize", requestId, {
           protocolVersion: version,
           capabilities: options.clientCapabilities ?? {},
-          clientInfo: { name: "SyPi", version: "0.5.0" },
+          clientInfo: { name: "SyPi", version: sypiVersion() },
         }),
       );
       if (cancellationReason) throw cancellationReason;

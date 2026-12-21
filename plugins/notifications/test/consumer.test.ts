@@ -1,3 +1,4 @@
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -32,8 +33,8 @@ import {
 import { activateLocalGraph } from "../../../packages/runtime/src/plugins/activation.ts";
 import { InstallReceiptStore } from "../../../packages/runtime/src/plugins/install-receipts.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
-import type { ContributionMode } from "sypi/sdk/contributions";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { startPrivateRuntimeApplication } from "../../../packages/runtime/src/service/application.ts";
 import {
@@ -694,7 +695,7 @@ it("contribution notices outlive the authenticated subscription request", async 
 it("core packed archive contains no notifications code", () => {
   const entries: string[] = [];
   listSync({
-    file: resolve(packageRoot, "../../.cache/package/sypi-0.5.0.tgz"),
+    file: resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
     onEntry: (entry) => {
       entries.push(entry.path);
     },

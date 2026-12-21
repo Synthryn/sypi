@@ -1,6 +1,6 @@
 # Goal
 
-Independent optional package for SyPi Alpha 0.1.0 / SDK 0.5.0, host protocol 1.1, Node.js 22.22.3+, 24.15+ or 26. No runtime dependencies beyond Node and SyPi. The core does not install, load or prompt for this package.
+Independent optional package for SyPi, host protocol 1.1, Node.js 22.22.3+, 24.15+ or 26. No runtime dependencies beyond Node and SyPi. The core does not install, load or prompt for this package.
 
 ## Build and install
 

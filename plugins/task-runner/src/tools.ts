@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { argvOf, type Task } from "./discover.ts";
 import { Refusal, textOf, type Job, type ReadyProbe } from "./jobs.ts";

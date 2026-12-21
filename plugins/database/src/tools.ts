@@ -3,7 +3,7 @@ import { cells, fit, MAX_META, MAX_ROWS, via, type Card, type Meta, pageCard } f
 import { DbError, pick, type Configuration, type Connection } from "./config.ts";
 import { findTable, type Engine } from "./engine.ts";
 import { open } from "./engines.ts";
-import { clip, plural } from "sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export type Args = Record<string, unknown>;
 

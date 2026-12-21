@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type {
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { Consumer, type Request } from "../src/consumer.ts";
 import type { Node } from "../src/panel.ts";
 import { sandbox } from "./helpers.ts";

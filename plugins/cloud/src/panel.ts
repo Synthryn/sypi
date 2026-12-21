@@ -1,7 +1,7 @@
 import { type Table } from "./card.ts";
 import type { Configuration, Provider } from "./config.ts";
 import { KINDS, type Kind } from "./shapes.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =

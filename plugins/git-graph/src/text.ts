@@ -1,7 +1,7 @@
 import type { Configuration } from "./config.ts";
 import { laneCount, type Row } from "./lanes.ts";
 import { age, type Ref } from "./log.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 const UP = 1;
 const DOWN = 2;

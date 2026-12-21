@@ -1,5 +1,5 @@
 import { CloudError, type Configuration } from "./config.ts";
-import { clip, plural } from "sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export interface Table {
   readonly columns: string[];

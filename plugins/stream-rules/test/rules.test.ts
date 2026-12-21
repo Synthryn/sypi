@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { PluginHookTool } from "sypi/sdk/hooks";
+import type { PluginHookTool } from "@synthryn/sypi/sdk/hooks";
 import { callOf, compile, glob, matchesCall, settings, type Compiled } from "../src/rules.ts";
 
 const write = (path: string): PluginHookTool => ({

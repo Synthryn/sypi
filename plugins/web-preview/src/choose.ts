@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { isPagePath, type Configuration, type Viewport } from "./config.ts";
 import { Refusal } from "./detect.ts";
 import { INSTALL_HINT, type Engine, type Shot } from "./shots.ts";

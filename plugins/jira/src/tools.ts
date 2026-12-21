@@ -2,7 +2,7 @@ import { JiraError, type Jira } from "./api.ts";
 import { MINE, type Configuration } from "./config.ts";
 import { toMarkdown } from "./markup.ts";
 import type { Issue } from "./models.ts";
-import { clipLine, plural } from "sypi/sdk/host";
+import { clipLine, plural } from "@synthryn/sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;

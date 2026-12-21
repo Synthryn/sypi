@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { afterEach, expect, it } from "vitest";
 import { argvOf, runCheck, type Check } from "../src/check.ts";
 import { Loop } from "../src/engine.ts";

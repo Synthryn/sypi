@@ -3,7 +3,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startSession } from "sypi/sdk/embed";
+import { startSession } from "@synthryn/sypi/sdk/embed";
 
 const out = (...parts) => process.stdout.write(`${parts.join(" ")}\n`);
 const [workspaceDirectory, prompt = "Summarize this project."] = process.argv.slice(2);

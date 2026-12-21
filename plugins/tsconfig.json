@@ -3,7 +3,7 @@
   "compilerOptions": {
     "lib": ["ES2024"],
     "erasableSyntaxOnly": false,
-    "paths": { "sypi/sdk/*": ["../packages/plugin-sdk/src/*.ts"] }
+    "paths": { "@synthryn/sypi/sdk/*": ["../packages/plugin-sdk/src/*.ts"] }
   },
   "include": [
     "manifest-contract.ts",

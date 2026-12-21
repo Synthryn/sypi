@@ -253,7 +253,7 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       await file(`${name}/unused.node`, "native");
     }
     await symlink(join(directory, tarStore, "tar"), join(directory, "node_modules/tar"));
-    const installed = "plugins/notifications/node_modules/sypi";
+    const installed = "plugins/notifications/node_modules/@synthryn/sypi";
     await file(`${installed}/package.json`, "{}");
     for (const name of ["protocol", "host", "contributions"])
       await file(`${installed}/dist/packages/plugin-sdk/src/${name}.js`);
@@ -280,7 +280,7 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       "reducer",
       "code-intelligence",
     ]) {
-      const installedPackage = `plugins/${packageName}/node_modules/sypi`;
+      const installedPackage = `plugins/${packageName}/node_modules/@synthryn/sypi`;
       await file(`${installedPackage}/package.json`, "{}");
       await file(`${installedPackage}/dist/packages/plugin-sdk/src/protocol.js`);
       await file(`${installedPackage}/dist/packages/protocol/src/rpc-envelope.js`);
@@ -302,9 +302,9 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       await file(`plugins/${packageName}/plugin-manifest.json`, "{}");
       await file(`.cache/catalog/sypi-${packageName}-0.1.0.tgz`, "reviewed archive");
     }
-    await file("plugins/reducer/node_modules/sypi/dist/packages/plugin-sdk/src/hooks.js");
+    await file("plugins/reducer/node_modules/@synthryn/sypi/dist/packages/plugin-sdk/src/hooks.js");
     await file(
-      "plugins/reducer/node_modules/sypi/dist/packages/protocol/src/result-projection-contract.d.ts",
+      "plugins/reducer/node_modules/@synthryn/sypi/dist/packages/protocol/src/result-projection-contract.d.ts",
       "export interface Projection {}",
     );
     for (const packageName of ["notifications", "plan", "subagents", "search-fetch"])
@@ -356,12 +356,16 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     for (const id of ["search-fetch", "reducer", "code-intelligence", "plan", "subagents"])
       assert.ok(
         inputs.some(({ id: input }) =>
-          input.endsWith(`/${id}/node_modules/sypi/dist/packages/protocol/src/rpc-envelope.js`),
+          input.endsWith(
+            `/${id}/node_modules/@synthryn/sypi/dist/packages/protocol/src/rpc-envelope.js`,
+          ),
         ),
         id,
       );
     for (const id of ["goal", "memory"]) {
-      assert.ok(!inputs.some(({ id: input }) => input.includes(`/${id}/node_modules/sypi/dist/`)));
+      assert.ok(
+        !inputs.some(({ id: input }) => input.includes(`/${id}/node_modules/@synthryn/sypi/dist/`)),
+      );
       assert.ok(inputs.some(({ id: input }) => input.endsWith(`/${id}/dist/main.js`)));
     }
     assert.ok(inputs.some(({ id }) => id.endsWith("/lib.es2022.d.ts")));
@@ -392,7 +396,7 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     assert.ok(inputs.some(({ id }) => id.endsWith("/reducer/dist/main.js")));
     assert.ok(
       inputs.some(({ id }) =>
-        id.endsWith("/reducer/node_modules/sypi/dist/packages/plugin-sdk/src/hooks.js"),
+        id.endsWith("/reducer/node_modules/@synthryn/sypi/dist/packages/plugin-sdk/src/hooks.js"),
       ),
     );
     assert.ok(inputs.some(({ id }) => id.endsWith("/result-projection-contract.d.ts")));

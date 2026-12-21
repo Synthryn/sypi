@@ -2,7 +2,7 @@ import type { Configuration } from "./config.ts";
 import type { Channel } from "./models.ts";
 import type { Draft, Line, Opened } from "./session.ts";
 import { label } from "./tools.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

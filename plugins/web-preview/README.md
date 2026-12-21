@@ -1,6 +1,6 @@
 # Web preview (optional)
 
-`@sypi/web-preview` is separately installed; core neither imports nor bundles it. It is for web app work:
+`@synthryn/sypi-web-preview` is separately installed; core neither imports nor bundles it. It is for web app work:
 it starts the project's dev server, waits until it listens, shows its address, status, recent log and
 errors in a panel, takes screenshots of the running app at phone, tablet and desktop sizes, and ends the
 server when you stop it. Nothing is downloaded and nothing leaves the machine.

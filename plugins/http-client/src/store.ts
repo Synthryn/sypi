@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NAME } from "./config.ts";
 import type { Kind } from "./format.ts";
-import { isRecord } from "sypi/sdk/host";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 export interface SavedRequest {
   readonly name: string;

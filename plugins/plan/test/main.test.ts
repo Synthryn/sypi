@@ -6,7 +6,7 @@ import {
   negotiatePluginHost,
   type PluginHostInstance,
   type PluginHostRequest,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 
 const main = join(resolve(import.meta.dirname, ".."), "dist/main.js");
 const pkg = {

@@ -5,8 +5,8 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { DiscordError } from "./api.ts";
 import { CHANNEL, DiscordChannel } from "./channel.ts";
 import { Consumer } from "./consumer.ts";

@@ -1,4 +1,4 @@
-import type { PluginHostJson, PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostJson, PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { MemoryRecord } from "../src/protocol.ts";
 import type { MemorySnapshot } from "./state-model.ts";
 import type { Effect, Publisher } from "./panel.ts";

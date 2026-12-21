@@ -3,7 +3,7 @@ import type { Settings } from "./config.ts";
 import { type Run } from "./model.ts";
 import type { Plan } from "./plan.ts";
 import { execute, type Tally } from "./run.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 /** A run that is going: callers join it by waiting for `done`. */
 export interface Job {

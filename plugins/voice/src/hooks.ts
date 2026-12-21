@@ -1,4 +1,4 @@
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 
 export type Outcome =
   | { readonly status: "unchanged" }

@@ -2,7 +2,7 @@ import { JiraError, type Jira } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import type { Opened, Results, Row } from "./panel.ts";
 import { readIssue, type Detail } from "./tools.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 /** Statuses the panel lists first: work in progress, then to do, then anything else, then done. */
 const RANK: Readonly<Record<string, number>> = { indeterminate: 0, new: 1, done: 3 };

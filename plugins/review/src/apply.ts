@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
-import type { PluginHostEffectSpec } from "sypi/sdk/host";
+import type { PluginHostEffectSpec } from "@synthryn/sypi/sdk/host";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { Finding } from "./findings.ts";
 

@@ -5,9 +5,12 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import { ADDRESS_CONTRIBUTION_ID, ADDRESS_LIST_CONTRIBUTION_ID } from "sypi/sdk/addresses";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import {
+  ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_LIST_CONTRIBUTION_ID,
+} from "@synthryn/sypi/sdk/addresses";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { GitlabError } from "./api.ts";
 import { Consumer } from "./consumer.ts";
 import { COMMAND, declarations } from "./declarations.ts";

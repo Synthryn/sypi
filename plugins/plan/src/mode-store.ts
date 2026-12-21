@@ -3,7 +3,7 @@ import {
   type PluginHostInstance,
   type PluginHostMethodMap,
   toHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { autosaveDir } from "./autosave.ts";
 import { enter, OFF, parseMode, type Mode } from "./mode.ts";
 

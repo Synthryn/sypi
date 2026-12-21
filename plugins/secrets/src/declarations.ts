@@ -1,4 +1,4 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
 export const HOOKS = ["secrets-message", "secrets-tool"];
 

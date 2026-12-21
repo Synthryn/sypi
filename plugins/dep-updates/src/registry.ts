@@ -1,4 +1,4 @@
-import type { PluginHostEffectSpec } from "sypi/sdk/host";
+import type { PluginHostEffectSpec } from "@synthryn/sypi/sdk/host";
 import { latestOf } from "./cargo.ts";
 import { SETUP, type Configuration } from "./config.ts";
 import type { Registry } from "./scan.ts";

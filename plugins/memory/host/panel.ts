@@ -4,7 +4,7 @@ import type {
   PluginHostInstance,
   PluginHostJson,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 
 export type Effect = (
   occurrenceId: string,

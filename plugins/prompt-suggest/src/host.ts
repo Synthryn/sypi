@@ -1,4 +1,8 @@
-import type { PluginHostEffectSpec, PluginHostInstance, PluginHostMethodMap } from "sypi/sdk/host";
+import type {
+  PluginHostEffectSpec,
+  PluginHostInstance,
+  PluginHostMethodMap,
+} from "@synthryn/sypi/sdk/host";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,

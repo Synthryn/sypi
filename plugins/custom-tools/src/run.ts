@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { discoverTools, type Discovery } from "./discover.ts";
 import type { Outcome } from "./host.ts";
 import { renderArgv, validateArguments } from "./schema.ts";

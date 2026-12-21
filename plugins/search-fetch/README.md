@@ -1,6 +1,6 @@
 # Search and fetch (optional)
 
-`@sypi/search-fetch` is separately installed; core neither imports nor bundles it.
+`@synthryn/sypi-search-fetch` is separately installed; core neither imports nor bundles it.
 It adds the consented model tools `web.fetch` and `web.search`, no model calls,
 no static/conditional prompts, no browser runtime and no default search provider.
 Enabled tool schemas/descriptions and returned text consume model context; disabled

@@ -1,6 +1,6 @@
 import type { Configuration, Tone } from "./config.ts";
 import { toneOf, type Link } from "./links.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

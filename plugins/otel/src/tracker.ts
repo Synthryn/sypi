@@ -1,4 +1,4 @@
-import type { PluginObserverInput } from "sypi/sdk/hooks";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import type { Configuration } from "./config.ts";
 import type { Metrics } from "./metrics.ts";
 import { dbl, spanId, traceId, type Attrs, type Span } from "./otlp.ts";

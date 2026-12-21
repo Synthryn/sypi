@@ -1,4 +1,4 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 const commandHandler = { id: "delegate", inputContract: "json-v1", outputContract: "json-v1" };

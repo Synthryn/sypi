@@ -1,6 +1,6 @@
 # Database migrations (optional)
 
-`@sypi/db-migrations` is separately installed; core neither imports nor bundles it. It finds the migration
+`@synthryn/sypi-db-migrations` is separately installed; core neither imports nor bundles it. It finds the migration
 tool a project uses from its files, shows the migrations in the order they run with their applied or pending
 state and the SQL (or code) of each, and creates, applies or rolls back migrations with the project's own tool,
 after you approve it. A production-looking database is refused unless you confirm.

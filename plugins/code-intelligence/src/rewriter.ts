@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   plural,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { grammarStore, hostWriter } from "./host-effect.ts";
 import { BUDGET, size } from "./shape.ts";
 import { IDLE, pages, panelChildren, pending } from "./rewrite-panel.ts";

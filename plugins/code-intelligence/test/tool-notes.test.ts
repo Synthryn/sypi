@@ -14,7 +14,7 @@ import { Changes } from "../src/changes.ts";
 import { EditedFiles } from "../src/check.ts";
 import { DEFAULT_LIMITS, type Limits } from "../src/limits.ts";
 import { ToolNotes } from "../src/tool-notes.ts";
-import type { PluginRunScope } from "sypi/sdk/hooks";
+import type { PluginRunScope } from "@synthryn/sypi/sdk/hooks";
 
 let workspace = "";
 beforeAll(() => {

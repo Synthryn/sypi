@@ -1,5 +1,5 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginObserverPhase } from "sypi/sdk/hooks";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
+import type { PluginObserverPhase } from "@synthryn/sypi/sdk/hooks";
 
 /** The words the box completes: your correctly spelt words, and corrections of your typos. */
 export const WORDS_VIEW = "spelling-words";

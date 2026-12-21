@@ -1,7 +1,7 @@
 import { GitlabError, type Gitlab } from "./api.ts";
 import { type Item, type Job } from "./models.ts";
 import { mark, str, type Args } from "./tools.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {

@@ -1,4 +1,4 @@
-import { Redactor } from "sypi/sdk/redaction";
+import { Redactor } from "@synthryn/sypi/sdk/redaction";
 
 const WORD = /[\p{L}_][\p{L}\p{N}_-]*/gu;
 const MIN_WORD = 4;

@@ -1,7 +1,7 @@
 import { outline, PRINTERS, type OutlineLevel } from "./outline.ts";
 import { parseCommand } from "./command.ts";
 import { shapeOf } from "./shapes.ts";
-import type { ResultProjectionInput, ResultProjectionOutput } from "sypi/sdk/hooks";
+import type { ResultProjectionInput, ResultProjectionOutput } from "@synthryn/sypi/sdk/hooks";
 
 /** Tells the model the view is partial and where the whole text lives. */
 const NOTICE =

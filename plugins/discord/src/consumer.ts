@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clipLine,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { Discord, DiscordError, SNOWFLAKE } from "./api.ts";
 import { UNCONNECTED, type Configuration } from "./config.ts";
 import { VIEW, root } from "./declarations.ts";

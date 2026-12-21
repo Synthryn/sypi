@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
-import type { PluginHostJson, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHookTool, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostJson, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { HOOK_BUDGET_MS, type FileEvent } from "./config.ts";
 import { digest, formatFiles, inside, type Report } from "./format.ts";
 import { changedFiles } from "./git.ts";

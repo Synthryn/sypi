@@ -1,4 +1,4 @@
-import type { PluginHostEffectSpec, PluginHostMethodMap } from "sypi/sdk/host";
+import type { PluginHostEffectSpec, PluginHostMethodMap } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import {
   GithubError,

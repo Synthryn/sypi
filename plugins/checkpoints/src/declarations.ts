@@ -1,5 +1,5 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 
 export const VIEW = "checkpoints";
 export const IDLE =

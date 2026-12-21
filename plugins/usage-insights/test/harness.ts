@@ -1,8 +1,8 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginObserverInput } from "sypi/sdk/hooks";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { DEFAULTS, type Configuration } from "../src/config.ts";
 import { Host, type Request } from "../src/host.ts";
 import { Recorder } from "../src/observe.ts";

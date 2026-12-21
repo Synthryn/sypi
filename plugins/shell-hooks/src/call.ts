@@ -1,4 +1,4 @@
-import type { PluginHookTool } from "sypi/sdk/hooks";
+import type { PluginHookTool } from "@synthryn/sypi/sdk/hooks";
 
 /** What a tool-event hook sees of one call: enough to match and to decide, never file contents. */
 export interface Call {

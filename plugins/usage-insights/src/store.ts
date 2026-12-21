@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { isRecord } from "sypi/sdk/host";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 /** Model requests of one model in one day and project. */
 export interface Req {

@@ -2,7 +2,7 @@ import { LinearError, type Linear } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import type { Opened, Row, Section } from "./panel.ts";
 import { readTool, type Detail } from "./tools.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 /** My open issues grouped by state, the states ordered by the configured open types. */
 export async function mine(api: Linear, config: Configuration): Promise<Section[]> {

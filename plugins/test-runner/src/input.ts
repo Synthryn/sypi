@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { FRAMEWORKS, type Framework } from "./config.ts";
 import type { TestCase } from "./model.ts";
 import { Refusal } from "./plan.ts";

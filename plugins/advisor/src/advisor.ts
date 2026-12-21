@@ -4,7 +4,7 @@ import {
   toHostJson,
   type PluginHostJson,
   type PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { DEFAULTS, tokens, type Settings } from "./config.ts";
 import { workingTreeDiff } from "./diff.ts";
 import type { Control } from "./hooks.ts";

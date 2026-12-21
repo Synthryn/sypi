@@ -13,7 +13,7 @@ import { pullCard, runCard } from "./cards.ts";
 import { overall } from "./models.ts";
 import { checkSummary, fileRows, jobRows, reading, runLabel } from "./render.ts";
 import { prStatus } from "./status.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 export async function pullView(
   args: Args,
   ctx: ToolContext,

@@ -1,6 +1,6 @@
 // The graph is drawn with the client's diagram canvas (anti-aliased shapes, built-in font, PNG
 // encoder): nothing is downloaded and no image library is needed.
-import { ADVANCE, Canvas, GLYPH_HEIGHT, box, ellipse } from "sypi/sdk/draw";
+import { ADVANCE, Canvas, GLYPH_HEIGHT, box, ellipse } from "@synthryn/sypi/sdk/draw";
 import type { Configuration } from "./config.ts";
 import type { Row } from "./lanes.ts";
 import { age, type Ref } from "./log.ts";

@@ -1,9 +1,9 @@
-import { type PluginHostJson, toHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, toHostJson } from "@synthryn/sypi/sdk/host";
 import {
   ADDRESS_CONTRIBUTION_ID,
   ADDRESS_LIST_CONTRIBUTION_ID,
   ADDRESS_WRITE_CONTRIBUTION_ID,
-} from "sypi/sdk/addresses";
+} from "@synthryn/sypi/sdk/addresses";
 import { listAddress, readAddress, writeAddress } from "./address.ts";
 import { CHOICES, type Choice } from "./markers.ts";
 import type { Resolution } from "./resolve.ts";

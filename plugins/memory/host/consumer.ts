@@ -6,8 +6,8 @@ import {
   type PluginHostObserveParams,
   type PluginHostScope,
   toHostJson,
-} from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/host";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import {
   compareMemoryIds,
   validateMemoryAction,
@@ -16,7 +16,7 @@ import {
   type MemoryAction,
   type MemoryRecord,
 } from "../src/protocol.ts";
-import { ADDRESS_CONTRIBUTION_ID, type AddressReply } from "sypi/sdk/addresses";
+import { ADDRESS_CONTRIBUTION_ID, type AddressReply } from "@synthryn/sypi/sdk/addresses";
 import { memoryAddress } from "./address.ts";
 import { Publisher, textNode } from "./panel.ts";
 import { AutoMemory } from "./auto-memory.ts";

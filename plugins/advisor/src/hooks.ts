@@ -1,5 +1,5 @@
-import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHookTool, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { risky, type Settings } from "./config.ts";
 import type { Recorder } from "./summary.ts";
 

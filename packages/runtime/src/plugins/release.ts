@@ -155,7 +155,7 @@ interface ClosureInput {
 /** Core-artifact gate: no optional plugin code or dependency may ride along, enabled or not. */
 export function coreClosureViolations(input: ClosureInput): string[] {
   const problems: string[] = [];
-  const names = new Set(input.pluginIds.flatMap((id) => [`@sypi/${id}`, `sypi-${id}`]));
+  const names = new Set(input.pluginIds.flatMap((id) => [`@synthryn/sypi-${id}`, `sypi-${id}`]));
   for (const group of ["dependencies", "optionalDependencies", "peerDependencies"] as const)
     for (const name of Object.keys(input.rootPackage[group] ?? {}))
       if (names.has(name)) problems.push(`${group} includes optional package ${name}`);

@@ -1,4 +1,4 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { IDLE } from "./panel.ts";
 import { VIEW, VIEW_CONTRIBUTION } from "./publish.ts";

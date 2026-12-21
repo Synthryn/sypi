@@ -1,4 +1,4 @@
-import { type PluginHostJson, clip, isRecord } from "sypi/sdk/host";
+import { type PluginHostJson, clip, isRecord } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { size, span, statusLine } from "./format.ts";
 import { HttpError, type Host, type Reply, type Sent } from "./host.ts";

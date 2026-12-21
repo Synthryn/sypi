@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { configuration, type Configuration } from "./config.ts";
 import { fetcher } from "./external.ts";
 import { Host, type Registration, type Request } from "./host.ts";

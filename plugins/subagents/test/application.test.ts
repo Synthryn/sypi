@@ -1,3 +1,4 @@
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { promisify } from "node:util";
@@ -1011,7 +1012,7 @@ it("disabling during delegate waits for the admitted child before switching", as
 it("packed core omits subagents code and package dependencies", () => {
   const entries: string[] = [];
   listSync({
-    file: resolve(import.meta.dirname, "../../../.cache/package/sypi-0.5.0.tgz"),
+    file: resolve(import.meta.dirname, `../../../.cache/package/synthryn-sypi-${version()}.tgz`),
     onEntry: (entry) => {
       entries.push(entry.path);
     },
@@ -1020,13 +1021,14 @@ it("packed core omits subagents code and package dependencies", () => {
   expect(
     entries.filter(
       (path) =>
-        path.includes("plugins/subagents/") || path.includes("node_modules/@sypi/subagents/"),
+        path.includes("plugins/subagents/") ||
+        path.includes("node_modules/@synthryn/sypi-subagents/"),
     ),
   ).toEqual([]);
   const manifest = JSON.parse(
     readFileSync(resolve(import.meta.dirname, "../../../package.json"), "utf8"),
   ) as { dependencies?: Record<string, unknown> };
-  expect(manifest.dependencies?.["@sypi/subagents"]).toBeUndefined();
+  expect(manifest.dependencies?.["@synthryn/sypi-subagents"]).toBeUndefined();
 });
 
 const waitFor = async (check: () => boolean) => {

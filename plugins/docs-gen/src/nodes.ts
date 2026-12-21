@@ -1,4 +1,4 @@
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =

@@ -1,6 +1,6 @@
 # Optional output reducer
 
-`@sypi/reducer` provides deterministic, failure-first projections of retained core
+`@synthryn/sypi-reducer` provides deterministic, failure-first projections of retained core
 `read`, `search`, and `command` results on user-admitted turns. It does not select
 another loop/provider, execute user code, summarize with a model, or retry tasks.
 

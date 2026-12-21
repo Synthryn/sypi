@@ -1,7 +1,7 @@
 import { cut, tone, type Item, type Tone } from "./models.ts";
 import type { ItemView, ListView, Opened, PipelineView, What } from "./session.ts";
 import { mark, wordOf } from "./tools.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

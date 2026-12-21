@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type {
+  ContributionDelivery,
+  ContributionDescriptor,
+} from "@synthryn/sypi/sdk/contributions";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { granted, grantOf, type Hook, type Settings } from "./config.ts";
 import type { RunInfo, SessionState } from "./engine.ts";
 import type { Host } from "./host.ts";

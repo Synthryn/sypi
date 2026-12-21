@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PluginHostScope } from "sypi/sdk/host";
-import type { PluginControllerInput, PluginObserverInput } from "sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginControllerInput, PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import { Engine } from "../src/engine.ts";
 import type { Goal } from "../src/goal.ts";
 import type { Io, Severity } from "../src/io.ts";

@@ -1,4 +1,4 @@
-import type { ToolSchema } from "sypi/sdk/contributions";
+import type { ToolSchema } from "@synthryn/sypi/sdk/contributions";
 
 const text = { type: "string" as const, minLength: 1, maxLength: 2048 };
 export const reviewResultSchema = {

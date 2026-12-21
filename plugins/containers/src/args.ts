@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { isSingleLine, Refusal } from "./cli.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };

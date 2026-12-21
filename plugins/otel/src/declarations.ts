@@ -1,5 +1,5 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginObserverPhase } from "sypi/sdk/hooks";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
+import type { PluginObserverPhase } from "@synthryn/sypi/sdk/hooks";
 import { IDLE } from "./panel.ts";
 
 export const COMMAND = "otel";

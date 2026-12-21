@@ -1,4 +1,4 @@
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Tone } from "./config.ts";
 import { viewDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";

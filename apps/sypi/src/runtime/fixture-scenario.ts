@@ -1,3 +1,4 @@
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 import { diagnostics } from "../diagnostics.ts";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -7,11 +8,11 @@ import type { ExtensionsSource } from "./extensions.ts";
 /** The subagents package archive the catalog build leaves in the checkout this client runs from. */
 function builtArchive(from: string): string {
   for (let root = resolve(from); ; root = dirname(root)) {
-    const file = join(root, ".cache", "catalog", "sypi-subagents-0.1.0.tgz");
+    const file = join(root, ".cache", "catalog", `sypi-subagents-${version()}.tgz`);
     if (existsSync(file)) return file;
     if (dirname(root) === root) {
       throw new Error(
-        "sypi-subagents-0.1.0.tgz is not built here; run node scripts/catalog.mjs --package subagents",
+        `sypi-subagents-${version()}.tgz is not built here; run node scripts/catalog.mjs --package subagents`,
       );
     }
   }

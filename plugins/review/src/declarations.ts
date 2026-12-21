@@ -1,4 +1,4 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
 export const commandHandler = { id: "review", inputContract: "json-v1", outputContract: "json-v1" };
 export const actionHandler = {

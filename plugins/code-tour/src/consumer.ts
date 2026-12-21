@@ -3,7 +3,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clip,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { COMMAND, WRITE_TOOL } from "./declarations.ts";
 import { TourError, type Host } from "./host.ts";
 import { saveTour, type Panel } from "./session.ts";

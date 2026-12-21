@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { settings, type Settings } from "./config.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(

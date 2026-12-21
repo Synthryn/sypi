@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type {
   PluginControllerInput,
   PluginControllerOutput,
   PluginObserverInput,
   PluginTransformInput,
   PluginTransformOutput,
-} from "sypi/sdk/hooks";
+} from "@synthryn/sypi/sdk/hooks";
 import * as model from "./goal.ts";
 import type { Goal, Result, Status } from "./goal.ts";
 import type { Io, Severity } from "./io.ts";

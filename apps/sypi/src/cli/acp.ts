@@ -13,7 +13,7 @@ import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { runAcp } from "../acp/server.ts";
 import { openSettings, splitFlags, WHERE_FLAGS } from "./shared-io.ts";
-import { version } from "./version.ts";
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 
 const USAGE = `usage: sypi --acp [--model <model>] [--profile <name>]
 Also: --config-file <file>, --workspace <dir>, --state-directory <dir>

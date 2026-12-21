@@ -2,7 +2,7 @@ import type { Hit, Space } from "./api.ts";
 import { toMarkdown, type Segment } from "./markdown.ts";
 import type { Compose, OpenPage } from "./session.ts";
 import { MAX_MARKDOWN } from "./writes.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =

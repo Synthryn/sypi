@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { type PluginHostMethodMap, type PluginHostScope, clip } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, clip } from "@synthryn/sypi/sdk/host";
 import { mixNote, rowsPicture, tokensPicture, waitPicture } from "./charts.ts";
 import type { Configuration } from "./config.ts";
 import { VIEW } from "./declarations.ts";

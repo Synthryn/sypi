@@ -1,9 +1,9 @@
 // The charts are drawn with the client's diagram canvas (anti-aliased shapes, built-in font, PNG
 // encoder): nothing is downloaded and no image library is needed.
-import { ADVANCE, Canvas, GLYPH_HEIGHT, box, ellipse } from "sypi/sdk/draw";
+import { ADVANCE, Canvas, GLYPH_HEIGHT, box, ellipse } from "@synthryn/sypi/sdk/draw";
 import { duration, money, percent, tokens } from "./format.ts";
 import type { DayPoint } from "./query.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 const THEMES = {
   dark: {

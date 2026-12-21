@@ -1,4 +1,4 @@
-import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { SOURCES, type Source } from "./config.ts";
 import { DocsError, type Host } from "./host.ts";
 import type { Library } from "./library.ts";

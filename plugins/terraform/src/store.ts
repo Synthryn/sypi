@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { Counts } from "./review.ts";
-import { isRecord } from "sypi/sdk/host";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 /** What a saved plan was made for; `tf.apply` runs it only there. */
 export interface Saved {

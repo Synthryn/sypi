@@ -21,10 +21,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 let update = false;
 let stale = false;
+let repin = false;
 let selected;
 for (let index = 0; index < args.length; index++) {
   const arg = args[index];
   if (arg === "--update" && !update && !stale) update = true;
+  else if (arg === "--repin" && !update && !stale) update = repin = true;
   else if (arg === "--stale" && !stale && !update) stale = true;
   else if (
     arg === "--package" &&
@@ -32,7 +34,10 @@ for (let index = 0; index < args.length; index++) {
     /^[a-z0-9-]+$/u.test(args[index + 1] ?? "")
   )
     selected = args[++index];
-  else throw new Error("Usage: node scripts/catalog.mjs [--package <id>] [--update | --stale]");
+  else
+    throw new Error(
+      "Usage: node scripts/catalog.mjs [--package <id>] [--update | --repin | --stale]",
+    );
 }
 const indexPath = join(root, "catalog/packages.json");
 const catalog = JSON.parse(readFileSync(indexPath, "utf8"));
@@ -55,7 +60,11 @@ if (selected !== undefined && entries.length === 0)
 // Plugins bundle SDK code from their installed copy of this package, so every archive must be
 // built against the archive `node scripts/build.mjs` packed from these sources.
 const { name, version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const hostArchive = join(root, ".cache/package", `${name}-${version}.tgz`);
+const hostArchive = join(
+  root,
+  ".cache/package",
+  `${name.replace("@", "").replace("/", "-")}-${version}.tgz`,
+);
 const hostSha256 = existsSync(hostArchive) ? sha256Of(hostArchive) : undefined;
 class BuildFailure extends PinRefusal {
   constructor(message) {
@@ -140,11 +149,18 @@ async function pack(entry, artifact, log) {
       "refused by the host validator",
       `fix the manifest the host validator refuses: ${JSON.stringify(graph)}`,
     );
-  const diff = await run(
+  let diff = await run(
     "git",
     ["diff", "--exit-code", revision[1], "--", `plugins/${entry.id}`],
     root,
   );
+  // --repin moves the source pin of a changed package to HEAD, which must hold its sources.
+  if (repin && diff.status !== 0) {
+    const head = await run("git", ["rev-parse", "HEAD"], root);
+    entry.source = entry.source.replace(revision[1], head.stdout.trim());
+    revision[1] = head.stdout.trim();
+    diff = await run("git", ["diff", "--exit-code", "HEAD", "--", `plugins/${entry.id}`], root);
+  }
   const untracked = await run(
     "git",
     ["ls-files", "--others", "--exclude-standard", "--", `plugins/${entry.id}`],

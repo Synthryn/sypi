@@ -1,5 +1,5 @@
-import type { PluginHostScope } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type { Configuration } from "./config.ts";
 import { format, promptLine, toneOf, type Links } from "./links.ts";
 import type { Status } from "./status.ts";

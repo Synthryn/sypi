@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { Advisor } from "../src/advisor.ts";
 import type { Card, Panel } from "../src/panel.ts";
 import { Host, type Request } from "../src/host.ts";

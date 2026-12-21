@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
 // The host validates these declarations against the reviewed manifest before registration.
 const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(

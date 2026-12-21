@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { severityRank } from "./audit.ts";
 import { ECOSYSTEMS, JUMPS, type Configuration, type Ecosystem, type Jump } from "./config.ts";
 import { linkOf } from "./links.ts";

@@ -12,7 +12,7 @@ import type {
   PluginHostEffectSpec,
   PluginHostInstance,
   PluginHostObserveParams,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 
 it("external adapters require destination consent, report failures, suppress quiet hours and deduplicate", async () => {
   const received: { path: string; headers: Record<string, unknown>; body: string }[] = [];

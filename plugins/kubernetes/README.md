@@ -1,6 +1,6 @@
 # Kubernetes (optional)
 
-`@sypi/kubernetes` is separately installed; core neither imports nor bundles it. It lets the model look at a cluster and, with your approval on every call, change it. It runs the `kubectl` you already have (nothing is downloaded), with the kubeconfig and credentials kubectl already uses.
+`@synthryn/sypi-kubernetes` is separately installed; core neither imports nor bundles it. It lets the model look at a cluster and, with your approval on every call, change it. It runs the `kubectl` you already have (nothing is downloaded), with the kubeconfig and credentials kubectl already uses.
 
 ## What it adds
 

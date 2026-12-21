@@ -1,11 +1,11 @@
 import { realpathSync, rmSync } from "node:fs";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import {
   type PluginHostJson,
   type PluginHostMethodMap,
   type PluginHostScope,
   clip,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Framework, Settings } from "./config.ts";
 import { detect } from "./detect.ts";
 import type { Host } from "./host.ts";

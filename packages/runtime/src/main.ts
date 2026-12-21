@@ -93,7 +93,7 @@ function fixtureSourceUrl(file: string): URL {
       manifest !== null &&
       typeof manifest === "object" &&
       "name" in manifest &&
-      manifest.name === "sypi"
+      manifest.name === "@synthryn/sypi"
     ) {
       return pathToFileURL(fixturePath);
     }

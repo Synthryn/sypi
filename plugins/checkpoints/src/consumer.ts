@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import {
   type PluginHostEffectSpec,
   type PluginHostInstance,
   type PluginHostMethodMap,
   type PluginHostScope,
   plural,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import type { Checkpoints } from "./checkpoints.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, NOTICE, root, STATUS, VIEW } from "./declarations.ts";

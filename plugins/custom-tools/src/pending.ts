@@ -1,4 +1,4 @@
-import type { PluginHostMethod } from "sypi/sdk/host";
+import type { PluginHostMethod } from "@synthryn/sypi/sdk/host";
 
 interface Waiter {
   readonly method: PluginHostMethod;

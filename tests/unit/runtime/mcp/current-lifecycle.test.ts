@@ -1,3 +1,4 @@
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 import { expect, it, vi } from "vitest";
 import {
   encodeRpcNotification,
@@ -125,7 +126,7 @@ it("current MCP initialization gates readiness and cancellation", async () => {
     params: {
       protocolVersion: "2025-11-25",
       capabilities: {},
-      clientInfo: { name: "SyPi", version: "0.5.0" },
+      clientInfo: { name: "SyPi", version: version() },
     },
   });
   if (request.kind !== "request") throw new Error("initialization did not send a request");

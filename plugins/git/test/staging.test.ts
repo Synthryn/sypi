@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { CommitConsumer, type Request } from "../src/commit.ts";
 import { configure } from "../src/config.ts";
 import { operate, parseSelection, readFileDiff, selectionPatch } from "../src/staging.ts";

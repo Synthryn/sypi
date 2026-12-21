@@ -1,4 +1,4 @@
-import type { PluginHostObserveParams } from "sypi/sdk/host";
+import type { PluginHostObserveParams } from "@synthryn/sypi/sdk/host";
 import type { Port } from "./recall.ts";
 
 /** Ids of notes saved by auto-retain; these, and only these, are evicted to make room. */

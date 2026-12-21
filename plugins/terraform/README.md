@@ -1,6 +1,6 @@
 # Terraform (optional)
 
-`@sypi/terraform` is separately installed; core neither imports nor bundles it. It works through the
+`@synthryn/sypi-terraform` is separately installed; core neither imports nor bundles it. It works through the
 `terraform` or `tofu` program already on your machine (nothing is downloaded) so the agent and you can
 plan a directory, review what changes, check it and apply exactly what was reviewed, with every apply
 asked about first.

@@ -3,7 +3,7 @@ import {
   expectChildSnapshot,
   toHostJson,
   type PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { rank } from "./rank.ts";
 import { inScope, refused, type Fits, type Output, type Port, type Recall } from "./recall.ts";
 

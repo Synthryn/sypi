@@ -6,8 +6,8 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { Consumer, type Request } from "./consumer.ts";
 import { COMMAND, declarations } from "./declarations.ts";
 import { Refusal } from "./jobs.ts";

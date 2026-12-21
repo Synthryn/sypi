@@ -4,7 +4,7 @@ import type {
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { configuration, ECOSYSTEMS, JUMPS, type Configuration } from "./config.ts";
 import { HostJobs, Jobs, Refusal, type Notify } from "./jobs.ts";
 import { crateRegistry, within, type Effect } from "./registry.ts";

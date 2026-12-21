@@ -1,6 +1,6 @@
 # Skills registry (optional)
 
-`@sypi/skills-registry` is separately installed; core neither imports nor bundles it. It finds,
+`@synthryn/sypi-skills-registry` is separately installed; core neither imports nor bundles it. It finds,
 installs, updates and removes skills (folders with a `SKILL.md`) from a git repository or a local
 folder, and lets the model draft a new skill for you to review. It has no model calls, no static
 or conditional prompt text and no default source.

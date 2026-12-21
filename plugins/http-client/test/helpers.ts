@@ -7,7 +7,11 @@ import {
 } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type {
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { Consumer } from "../src/consumer.ts";
 import { Host, type Request } from "../src/host.ts";
 import type { Node } from "../src/panel.ts";

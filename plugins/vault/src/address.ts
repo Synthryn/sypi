@@ -1,4 +1,4 @@
-import { pageAddressText, type AddressRequest } from "sypi/sdk/addresses";
+import { pageAddressText, type AddressRequest } from "@synthryn/sypi/sdk/addresses";
 import { VaultError, type Index, type Note, type Vault } from "./vault.ts";
 
 const NOTE_OPS = ["outline", "backlinks", "links", "tags", "properties", "tasks", "wordcount"];

@@ -8,8 +8,8 @@ import {
   type PluginHostJson,
   isPluginHostPackage,
   hostFrameId,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
 import { workspaceAsk } from "./ask.ts";
 import { OBSERVER, READ_HOOK, MAP_HOOK, NOTE_HOOK, declarationsFor } from "./declarations.ts";
@@ -20,7 +20,7 @@ import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
 import { EditedFiles, isGlob, matchingFiles } from "./check.ts";
 import { ToolNotes } from "./tool-notes.ts";
 import { repoMap } from "./repo-map.ts";
-import { observerInput, transformInput } from "sypi/sdk/hooks";
+import { observerInput, transformInput } from "@synthryn/sypi/sdk/hooks";
 import { Changes } from "./changes.ts";
 import { APPLY_HANDLERS, Applier } from "./lsp-apply.ts";
 import { grammarStore, hostEffect, hostWriter, launchConsent } from "./host-effect.ts";

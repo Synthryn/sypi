@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
+import { startOwnedSession, type OwnedSession } from "@synthryn/sypi/sdk/process";
 import { astSearch, walk } from "./ast-search.ts";
 import { workspaceConfig, workspaceDiagnostics } from "./ts-client.ts";
 import type { GrammarStore } from "./grammars.ts";
@@ -22,7 +22,7 @@ import { changedSince, filesystemNow } from "./fs-clock.ts";
 import { PROJECT_FILE, readProjectServers } from "./project-servers.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import { TSC_MISSING, tscExecutable } from "./tsc-binary.ts";
-import { isRecord } from "sypi/sdk/host";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 /** Files opened for a workspace symbol search when the workspace has no tsconfig.json. */
 const SYMBOL_FILES = 500;

@@ -1,5 +1,10 @@
 import { join } from "node:path";
-import { type PluginHostMethodMap, type PluginHostScope, isRecord, plural } from "sypi/sdk/host";
+import {
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  isRecord,
+  plural,
+} from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { IDLE } from "./declarations.ts";
 import { panelDelivery } from "./delivery.ts";

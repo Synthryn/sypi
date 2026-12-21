@@ -1,6 +1,6 @@
 import { parseLenient } from "./lenient.ts";
 import { day, list, record, text, type Json } from "./models.ts";
-import { clipLine } from "sypi/sdk/host";
+import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export interface HttpRequest {
   readonly method: "GET" | "POST" | "PUT";

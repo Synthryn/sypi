@@ -50,6 +50,13 @@ function rewriteWorkerUrl() {
   }
 }
 
+// The release workflow sets SYPI_RELEASE=1; every other build says which commit it came from.
+function devSha() {
+  if (process.env.SYPI_RELEASE === "1") return '""';
+  const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" });
+  return JSON.stringify(head.status === 0 ? head.stdout.trim() : "unknown");
+}
+
 // The client ships as one entry plus lazy chunks (settings, library, fixtures... load on demand)
 // instead of ~600 files; dependencies stay external. It replaces tsc's output of apps/sypi and
 // stays at the same path so `bin` and the launcher keep working.
@@ -87,7 +94,8 @@ async function bundleClient() {
         fileName: "journal-worker.js",
       }),
     ],
-    transform: { jsx: { runtime: "automatic" } }, // the import source comes from tsconfig
+    // The import source comes from tsconfig.
+    transform: { jsx: { runtime: "automatic" }, define: { SYPI_DEV_SHA: devSha() } },
     logLevel: "warn",
   });
   await bundle.write({
@@ -111,7 +119,8 @@ async function bundleClient() {
 
 function packPath() {
   const { name, version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-  return join(PACKAGE_DESTINATION, `${name}-${version}.tgz`);
+  // pnpm pack flattens a scoped name: @synthryn/sypi -> synthryn-sypi.
+  return join(PACKAGE_DESTINATION, `${name.replace("@", "").replace("/", "-")}-${version}.tgz`);
 }
 
 function pack() {

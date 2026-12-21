@@ -1,6 +1,6 @@
 # Port manager (optional)
 
-`@sypi/port-manager` is separately installed; core neither imports nor bundles it. It answers "what is
+`@synthryn/sypi-port-manager` is separately installed; core neither imports nor bundles it. It answers "what is
 holding port 3000?" without leaving the conversation: the TCP and UDP ports that listen on your machine, the
 process behind each, and which of them you started from this workspace. Nothing is downloaded; it reads the
 output of the listing commands already on your machine.

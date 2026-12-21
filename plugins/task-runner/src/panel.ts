@@ -2,7 +2,7 @@ import type { Configuration } from "./config.ts";
 import type { Task } from "./discover.ts";
 import { textOf, type Job } from "./jobs.ts";
 import { durationOf, isFavorite, lastRun, span } from "./tools.ts";
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

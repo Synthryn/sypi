@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PluginMessageCollapse } from "sypi/sdk/hooks";
+import type { PluginMessageCollapse } from "@synthryn/sypi/sdk/hooks";
 
 /** A rewound run: the turns after `after` and before `before` (null: to the end, until a message follows `last`). */
 interface Run {

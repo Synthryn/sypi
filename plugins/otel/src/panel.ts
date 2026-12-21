@@ -1,7 +1,7 @@
 import { SETUP, type Configuration } from "./config.ts";
 import type { Exporter } from "./exporter.ts";
 import type { Metrics } from "./metrics.ts";
-import { plural } from "sypi/sdk/host";
+import { plural } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

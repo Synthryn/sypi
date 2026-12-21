@@ -1,3 +1,4 @@
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +13,7 @@ import { connectIn } from "./folder-mcp.fixture.ts";
 // connected MCP servers and whether that folder is still where it was.
 
 const artifactPath = fileURLToPath(
-  new URL("../../../../.cache/catalog/sypi-goal-0.1.0.tgz", import.meta.url),
+  new URL(`../../../../.cache/catalog/sypi-goal-${version()}.tgz`, import.meta.url),
 );
 const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
 const impact = async (window: Window) =>

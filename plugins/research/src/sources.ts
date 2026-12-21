@@ -1,4 +1,4 @@
-import { clip } from "sypi/sdk/host";
+import { clip } from "@synthryn/sypi/sdk/host";
 export interface Source {
   /** The number citations use, from 1, in the order sources were first met. */
   readonly n: number;

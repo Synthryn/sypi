@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import {
   type PluginHostEffectSpec,
   type PluginHostInstance,
@@ -9,7 +9,7 @@ import {
   clip,
   plural,
   toHostJson,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { readStatement } from "./classify.ts";
 import { configuration, pick, type Configuration, type Connection } from "./config.ts";
 import { IDLE, root, VIEW } from "./declarations.ts";

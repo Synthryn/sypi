@@ -1,3 +1,4 @@
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
 import { createHash } from "node:crypto";
 import { executionFrom } from "../../../helpers/service-provider-rpc.ts";
@@ -201,7 +202,7 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
     };
     await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
     const artifactPath = fileURLToPath(
-      new URL("../../../../.cache/catalog/sypi-goal-0.1.0.tgz", import.meta.url),
+      new URL(`../../../../.cache/catalog/sypi-goal-${version()}.tgz`, import.meta.url),
     );
     const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
     const withoutMcp = object(await rpc(user, "client.plugins.review", { artifactPath, sha256 }));

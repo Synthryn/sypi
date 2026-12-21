@@ -4,8 +4,8 @@ import type {
   PluginHostInstance,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { INTERACTIONS, root } from "./declarations.ts";
 import { settings } from "./config.ts";
 import { moveToWorktree, repoFor, worktreeCommand } from "./worktree.ts";

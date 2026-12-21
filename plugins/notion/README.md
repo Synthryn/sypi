@@ -1,6 +1,6 @@
 # Notion (optional)
 
-`@sypi/notion` is separately installed; core neither imports nor bundles it. It connects SyPi to
+`@synthryn/sypi-notion` is separately installed; core neither imports nor bundles it. It connects SyPi to
 [Notion](https://www.notion.so) through its public REST API (`https://api.notion.com`, version `2022-06-28`,
 pinned in every request): search pages and databases, read a page as Markdown, query a database with a
 simple filter, and append to or create a page (each held for your **Post**).

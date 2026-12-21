@@ -7,8 +7,8 @@ import {
   isPluginHostPackage,
   hostFrameId,
   trackEffects,
-} from "sypi/sdk/host";
-import type { ContributionMode } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import {
   BrowserConsumer,
   BrowserError,

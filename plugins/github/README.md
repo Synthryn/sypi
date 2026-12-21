@@ -1,6 +1,6 @@
 # GitHub (optional)
 
-`@sypi/github` is separately installed; core neither imports nor bundles it. It connects SyPi to
+`@synthryn/sypi-github` is separately installed; core neither imports nor bundles it. It connects SyPi to
 GitHub or a GitHub Enterprise server: issues, pull requests (with checks and review comments),
 Actions runs and logs, code search and releases, with a pull request card in the session panel. It
 has no model calls, no static or conditional prompt text.

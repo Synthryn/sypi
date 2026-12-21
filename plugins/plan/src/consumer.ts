@@ -5,8 +5,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
-} from "sypi/sdk/host";
-import { matchesToolSchema, type ContributionDelivery } from "sypi/sdk/contributions";
+} from "@synthryn/sypi/sdk/host";
+import { matchesToolSchema, type ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { root } from "./declarations.ts";
 import { reviewResultSchema, reviewPaths, type Review } from "./review.ts";
 

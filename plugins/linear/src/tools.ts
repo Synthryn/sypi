@@ -1,7 +1,7 @@
 import { LinearError, type Linear } from "./api.ts";
 import { TYPES, type Configuration } from "./config.ts";
 import { priorityIndex, type Comment, type Issue, type Team } from "./models.ts";
-import { clipLine, plural } from "sypi/sdk/host";
+import { clipLine, plural } from "@synthryn/sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;

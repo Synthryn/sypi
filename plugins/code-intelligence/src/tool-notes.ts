@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { PluginHookTool, PluginRunScope, PluginToolFinish } from "sypi/sdk/hooks";
-import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginHookTool, PluginRunScope, PluginToolFinish } from "@synthryn/sypi/sdk/hooks";
+import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Backend } from "./backend.ts";
 import type { Changes } from "./changes.ts";
 import type { EditedFiles } from "./check.ts";

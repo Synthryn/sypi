@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type { PluginObserverInput, PluginTransformInput } from "sypi/sdk/hooks";
+import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
+import type { PluginObserverInput, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
-} from "sypi/sdk/host";
+} from "@synthryn/sypi/sdk/host";
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root, VIEW } from "./declarations.ts";
 import { argvOf, discover, resolve, type Task } from "./discover.ts";
