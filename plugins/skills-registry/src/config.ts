@@ -23,6 +23,8 @@ export interface Configuration {
   readonly repositoryBase: string;
   /** Marketplace results the panel lists. */
   readonly resultsShown: number;
+  /** Adds a names-only line of the installed skills to each request; off unless chosen. */
+  readonly listSkills: boolean;
 }
 
 const DEFAULT_MARKET = "https://skills.sh/api/";
@@ -73,6 +75,7 @@ const KNOWN = [
   "marketUrl",
   "repositoryBase",
   "resultsShown",
+  "listSkills",
 ];
 
 /** `null` (nothing configured) gives the defaults: no search sources, `.agents/skills`, no marketplace destination. */
@@ -99,6 +102,8 @@ export function configuration(value: unknown): Configuration {
   const shown = settings["resultsShown"] ?? 8;
   if (typeof shown !== "number" || !Number.isSafeInteger(shown) || shown < 1 || shown > 20)
     bad("resultsShown must be a whole number from 1 to 20");
+  const listSkills = settings["listSkills"] ?? false;
+  if (typeof listSkills !== "boolean") bad("listSkills must be true or false");
   return {
     sources: sources as string[],
     skillsDirectory: directory as string,
@@ -111,5 +116,6 @@ export function configuration(value: unknown): Configuration {
       /^(?:https:\/\/|file:\/\/\/)/iu,
     ),
     resultsShown: shown as number,
+    listSkills: listSkills as boolean,
   };
 }

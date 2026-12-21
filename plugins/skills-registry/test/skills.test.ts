@@ -223,3 +223,100 @@ describe("skill.create", () => {
     await expect(h.create(draft)).rejects.toThrow("already exists");
   });
 });
+
+describe("skill.update and skill.delete", () => {
+  const draft = {
+    name: "release-notes",
+    description: "Write release notes from commits",
+    body: "List user-visible changes.",
+    files: [{ path: "templates/notes.md", content: "# Notes\n" }],
+  };
+  async function installed() {
+    const h = setup();
+    const saved = h.create(draft, 30000);
+    await vi.waitFor(() => expect(h.hasButton("Save skill release-notes")).toBe(true));
+    await h.press("Save skill release-notes");
+    await saved;
+    return h;
+  }
+
+  it("shows a diff and rewrites the skill only after the user confirms, keeping unlisted resources", async () => {
+    const h = await installed();
+    const result = h.update(
+      { name: "release-notes", description: "Write release notes", body: "Group by area." },
+      30000,
+    );
+    await vi.waitFor(() => expect(h.panel()).toContain("Review before updating"));
+    expect(h.panel()).toContain("Group by area.");
+    expect(readFileSync(join(h.skills, "release-notes/SKILL.md"), "utf8")).toContain(
+      "List user-visible changes.",
+    );
+    await h.press("Update release-notes");
+    await expect(result).resolves.toMatchObject({ status: "saved", name: "release-notes" });
+    expect(readFileSync(join(h.skills, "release-notes/SKILL.md"), "utf8")).toContain(
+      "Group by area.",
+    );
+    expect(existsSync(join(h.skills, "release-notes/templates/notes.md"))).toBe(true);
+  });
+
+  it("drops resources the listed files omit, and changes nothing when cancelled", async () => {
+    const h = await installed();
+    const cancelled = h.update({ ...draft, body: "New.", files: [] }, 30000);
+    await vi.waitFor(() => expect(h.hasButton("Cancel")).toBe(true));
+    await h.press("Cancel");
+    await expect(cancelled).resolves.toMatchObject({ status: "discarded" });
+    expect(readFileSync(join(h.skills, "release-notes/SKILL.md"), "utf8")).toContain(
+      "List user-visible",
+    );
+    const replaced = h.update({ ...draft, body: "New.", files: [] }, 30000);
+    await vi.waitFor(() => expect(h.hasButton("Update release-notes")).toBe(true));
+    await h.press("Update release-notes");
+    await replaced;
+    expect(existsSync(join(h.skills, "release-notes/templates/notes.md"))).toBe(false);
+  });
+
+  it("refuses to update or delete a skill it did not install", async () => {
+    const h = setup();
+    write(h.skills, { "by-hand/SKILL.md": skillFile("by-hand", "Mine") });
+    await expect(h.update({ ...draft, name: "by-hand" })).rejects.toThrow("not installed");
+    await expect(h.remove({ name: "by-hand" })).rejects.toThrow("not installed");
+    await expect(h.remove({ name: "missing" })).rejects.toThrow("not installed");
+  });
+
+  it("deletes only after the user confirms", async () => {
+    const h = await installed();
+    const result = h.remove({ name: "release-notes" }, 30000);
+    await vi.waitFor(() => expect(h.panel()).toContain("Deletes this skill folder"));
+    expect(existsSync(join(h.skills, "release-notes"))).toBe(true);
+    await h.press("Remove release-notes");
+    await expect(result).resolves.toMatchObject({ status: "deleted", name: "release-notes" });
+    expect(existsSync(join(h.skills, "release-notes"))).toBe(false);
+  });
+
+  it("tells the model a delete was declined", async () => {
+    const h = await installed();
+    const result = h.remove({ name: "release-notes" }, 30000);
+    await vi.waitFor(() => expect(h.hasButton("Cancel")).toBe(true));
+    await h.press("Cancel");
+    await expect(result).resolves.toMatchObject({ status: "discarded" });
+    expect(existsSync(join(h.skills, "release-notes"))).toBe(true);
+  });
+});
+
+describe("installed skills line in the prompt", () => {
+  it("is empty by default and names the installed skills once the setting is on", async () => {
+    const h = setup();
+    write(h.skills, {
+      "alpha/SKILL.md": skillFile("alpha", "First"),
+      "beta/SKILL.md": skillFile("beta", "Second"),
+    });
+    await expect(h.promptLine()).resolves.toBe("");
+    h.configure({ listSkills: true });
+    await expect(h.promptLine()).resolves.toBe("Installed skills: alpha, beta");
+  });
+
+  it("adds nothing when no skill is installed", async () => {
+    const h = setup({ listSkills: true });
+    await expect(h.promptLine()).resolves.toBe("");
+  });
+});

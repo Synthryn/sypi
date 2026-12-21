@@ -63,6 +63,21 @@ The model may call `skill.create` with a `name`, `description`, `body` and optio
 call waits for your choice (until the tool deadline) and tells the model `saved`, `discarded` or
 `expired`. It never overwrites an existing skill.
 
+## `skill.update` and `skill.delete`
+
+The model may also call `skill.update` (same fields as `skill.create`) to change a skill this plugin
+installed, and `skill.delete` (a `name`) to remove one. Both open the same review sheet as the commands:
+an update shows the changed files as a diff and **Update** writes them; a delete lists the files that
+would go and **Remove** deletes the folder. **Cancel** or no answer changes nothing, and the call tells
+the model `saved`/`deleted`, `discarded` or `expired`. In an update, `files` lists every resource the skill
+should keep (others are removed); leave it out to keep the existing resources. A skill that was added by hand,
+not installed here, is never changed or deleted. An update that finds the folder edited after the proposal is refused.
+
+## Installed skills in the prompt
+
+Off by default. With `listSkills` on, each request gets one line, `Installed skills: a, b, c`: the names of
+the skills in the skills folder (at most 50), nothing else.
+
 ## Configure
 
 All settings are optional. In Settings, go to: Plugins tab > Package settings > Skills settings:
@@ -75,7 +90,8 @@ All settings are optional. In Settings, go to: Plugins tab > Package settings > 
     "value": {
       "sources": ["git@git.example.org:team/skills.git", "~/shared-skills"],
       "skillsDirectory": ".agents/skills",
-      "sshCommand": "ssh -i ~/.ssh/team_key -o IdentitiesOnly=yes -o BatchMode=yes"
+      "sshCommand": "ssh -i ~/.ssh/team_key -o IdentitiesOnly=yes -o BatchMode=yes",
+      "listSkills": false
     }
   }
 ]
@@ -90,6 +106,7 @@ All settings are optional. In Settings, go to: Plugins tab > Package settings > 
   the same routes works).
 - `repositoryBase`: where marketplace skills are cloned from, default `https://github.com/` (https or file).
 - `resultsShown`: marketplace results listed, 1–20, default 8.
+- `listSkills`: add the installed skills' names to each request, default off.
 - `sshCommand`: replaces `ssh -o BatchMode=yes` for git over ssh. The plugin does not inherit your
   environment, so an agent socket is not visible; name a key here if your key needs no passphrase.
 

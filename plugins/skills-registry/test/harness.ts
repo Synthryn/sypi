@@ -152,6 +152,12 @@ export function createHarness(initial: unknown = null, index?: FakeIndex) {
       consumer.invoke("occ", scope, "skills", { arguments: text === undefined ? null : { text } }),
     create: (input: unknown, remainingMs?: number) =>
       consumer.invoke("occ", scope, "skill.create", input as never, remainingMs),
+    update: (input: unknown, remainingMs?: number) =>
+      consumer.invoke("occ", scope, "skill.update", input as never, remainingMs),
+    remove: (input: unknown, remainingMs?: number) =>
+      consumer.invoke("occ", scope, "skill.delete", input as never, remainingMs),
+    /** What the request hook adds to the prompt. */
+    promptLine: () => consumer.skillsLine("occ", scope),
     /** Presses the button with this label in the latest panel. */
     press: (label: string) => {
       const button = find(last(), label);

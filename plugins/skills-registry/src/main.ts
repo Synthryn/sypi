@@ -5,11 +5,13 @@ import {
   type PluginHostMethodMap,
   type PluginHostMethod,
   type PluginHostRequest,
+  type PluginHostJson,
   hostFrameId,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { SkillsConsumer, type Request } from "./consumer.ts";
-import { declarations } from "./declarations.ts";
+import { declarations, LIST_HOOK } from "./declarations.ts";
+import { transformInput } from "sypi/sdk/hooks";
 
 const pending = new Map<
   string,
@@ -64,8 +66,37 @@ const diagnostic = (error: unknown) => {
 let consumer: SkillsConsumer;
 let initialized: Promise<void>;
 const cancelled = new Set<string>();
+/** The request hook never fails a request: anything unexpected leaves it unchanged. */
+async function listHook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
+  const p = frame.params;
+  let output: PluginHostJson = { status: "unchanged" };
+  try {
+    await initialized;
+    const input = transformInput(p.input);
+    if (
+      p.occurrenceId &&
+      input.phase === "model.before_request" &&
+      input.instructions.length < 128
+    ) {
+      const line = await consumer.skillsLine(p.occurrenceId, p.scope);
+      if (line)
+        output = { status: "replaced", value: { instructions: [...input.instructions, line] } };
+    }
+  } catch (error) {
+    process.stderr.write(`${String(error).slice(0, 1024)}\n`);
+  } finally {
+    tracker.finish(p.occurrenceId);
+  }
+  send({
+    jsonrpc: "2.0",
+    id: frame.id,
+    result: { instanceId: p.instanceId, invocationId: p.invocationId, status: "completed", output },
+  });
+}
 async function handle(frame: PluginHostRequest) {
   await initialized;
+  if (frame.method === "plugin.invoke" && frame.params.handler.id === LIST_HOOK)
+    return listHook(frame);
   if (frame.method === "plugin.invoke" || frame.method === "plugin.view.action") {
     const p = frame.params;
     try {
@@ -210,7 +241,11 @@ initialized = (async () => {
     instanceId,
     handshake: {
       protocols: [{ major: 1, minor: 1 }],
-      requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
+      requiredFeatures: [
+        "contribution.registry.v1",
+        "contribution.portable.v1",
+        "contribution.hooks.v1",
+      ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button", "input"],
       optionalInteractions: [],

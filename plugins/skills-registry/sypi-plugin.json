@@ -2,7 +2,9 @@
   "manifestVersion": 1,
   "displayName": "Skills",
   "toolTitles": {
-    "skill.create": "Create skill"
+    "skill.create": "Create skill",
+    "skill.update": "Update skill",
+    "skill.delete": "Delete skill"
   },
   "identity": {
     "origin": "local:sypi-skills-registry",
@@ -87,20 +89,132 @@
         "additionalProperties": false
       },
       "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "skill.update",
+      "description": "Propose changes to a skill this plugin installed. Same fields as skill.create; the new SKILL.md replaces the old one, and when files is given it lists every resource file the skill should keep (others are removed), when omitted the existing resource files stay. The user reads a diff in the Skills panel and nothing changes until they confirm; the result says whether it was saved, cancelled or expired.",
+      "handler": { "id": "skill.update", "inputContract": "json-v1", "outputContract": "json-v1" },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Skill folder name: lowercase letters and digits joined by hyphens"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "One or two sentences: what the skill does and when to use it"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60000,
+            "description": "Markdown instructions that follow the SKILL.md header"
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 16,
+            "description": "Optional resource files, such as scripts or reference notes",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "Path relative to the skill folder, no '..'"
+                },
+                "content": {
+                  "type": "string",
+                  "maxLength": 60000
+                }
+              },
+              "required": ["path", "content"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["name", "description", "body"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["saved", "discarded", "failed", "expired"] },
+          "name": { "type": "string", "maxLength": 64 },
+          "note": { "type": "string", "maxLength": 500 }
+        },
+        "required": ["status", "name", "note"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "skill.delete",
+      "description": "Ask to delete a skill this plugin installed. The user sees the files that would be removed in the Skills panel and nothing is deleted until they confirm; the result says whether it was deleted, cancelled or expired.",
+      "handler": { "id": "skill.delete", "inputContract": "json-v1", "outputContract": "json-v1" },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The installed skill's folder name"
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["deleted", "discarded", "failed", "expired"] },
+          "name": { "type": "string", "maxLength": 64 },
+          "note": { "type": "string", "maxLength": 500 }
+        },
+        "required": ["status", "name", "note"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
     }
   ],
   "loops": [],
   "providers": [],
-  "hooks": [],
+  "hooks": [{ "event": "model.before_request", "activation": "enabled" }],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
   "requestedCapabilities": ["network.request", "presentation.publish"],
   "guidedSetup": "http-api",
   "impact": {
     "staticPrompt": [],
-    "conditionalPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "listSkills setting on",
+        "measurement": "One instruction of the form \"Installed skills: a, b, c\" (names only, at most 50) per request"
+      }
+    ],
     "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
     "contextBytes": { "status": "estimated", "value": 0 },
     "tokens": { "status": "estimated", "value": 0 }
-  }
+  },
+  "settings": [
+    {
+      "id": "listSkills",
+      "kind": "boolean",
+      "label": "List installed skills in the prompt",
+      "help": "Off by default. On adds one short line naming the skills installed in the skills folder (names only) to each request.",
+      "default": false
+    }
+  ]
 }

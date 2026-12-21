@@ -8,7 +8,15 @@ import type {
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { IDLE, root } from "./declarations.ts";
-import { hitCard, installedCard, kindsOf, reviewCard, type Act, type Node } from "./cards.ts";
+import {
+  hitCard,
+  installedCard,
+  kindsOf,
+  reviewCard,
+  type Act,
+  type Node,
+  type Review,
+} from "./cards.ts";
 import { browseNodes, MODES, marketNodes } from "./market-cards.ts";
 import { closeDetail, openDetail, refresh } from "./market-ops.ts";
 import { configuration, type Configuration } from "./config.ts";
@@ -25,6 +33,7 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 const REVIEW_MARGIN_MS = 3000;
 const MAX_HITS = 10;
 const MAX_NODES = 30;
+const MAX_LISTED = 50;
 
 const SUBCOMMANDS = ["search", "install", "installed", "update", "remove", "market"];
 const looksLikeSource = (text: string) => /[/:\\]|^[~.]/u.test(text);
@@ -219,8 +228,12 @@ export class SkillsConsumer {
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.configure(occurrenceId, scope);
-    if (handlerId === "skill.create")
-      return this.create(occurrenceId, scope, config, input, remainingMs);
+    if (
+      handlerId === "skill.create" ||
+      handlerId === "skill.update" ||
+      handlerId === "skill.delete"
+    )
+      return this.propose(handlerId, occurrenceId, scope, config, input, remainingMs);
     const text = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
     if (text !== undefined && text !== null && (typeof text !== "string" || text.length > 2048))
       throw new Error(
@@ -276,29 +289,64 @@ export class SkillsConsumer {
     await this.publish(occurrenceId, scope, context, config);
   }
 
-  /** `skill.create`: the model drafts, the user reviews and saves; the call waits for the answer. */
-  private async create(
+  /** The hook before a request: with `listSkills` on, one line naming the installed skills (names only). */
+  async skillsLine(occurrenceId: string, scope: PluginHostScope): Promise<string> {
+    const config = await this.configure(occurrenceId, scope);
+    if (!config.listSkills) return "";
+    const names = this.store
+      .list(skillsRoot(this.environment.workspace, config.skillsDirectory))
+      .map((entry) => entry.name)
+      .slice(0, MAX_LISTED);
+    return names.length === 0 ? "" : `Installed skills: ${names.join(", ")}`;
+  }
+
+  /**
+   * `skill.create`, `skill.update` and `skill.delete`: the model proposes, the user reads the same review
+   * sheet and confirms; the call waits for the answer.
+   */
+  private async propose(
+    handlerId: "skill.create" | "skill.update" | "skill.delete",
     occurrenceId: string,
     scope: PluginHostScope,
     config: Configuration,
     input: PluginHostJson,
     remainingMs: number,
   ): Promise<PluginHostJson> {
-    const pkg = draft(input);
-    const directory = skillsRoot(this.environment.workspace, config.skillsDirectory);
-    if (this.store.list(directory).some((entry) => entry.name === pkg.name))
-      throw new Error(
-        `A skill named ${pkg.name} already exists in ${config.skillsDirectory}; choose another name.`,
-      );
+    let review: Review;
+    if (handlerId === "skill.delete") {
+      const name = (input as { name?: unknown } | null)?.name;
+      if (typeof name !== "string") throw new Error("name is required");
+      review = this.ops.proposeRemoval(config, name);
+    } else {
+      const pkg = draft(input);
+      if (handlerId === "skill.update")
+        review = this.ops.proposeUpdate(
+          config,
+          pkg,
+          Array.isArray((input as { files?: unknown } | null)?.files),
+        );
+      else {
+        const directory = skillsRoot(this.environment.workspace, config.skillsDirectory);
+        if (this.store.list(directory).some((entry) => entry.name === pkg.name))
+          throw new Error(
+            `A skill named ${pkg.name} already exists in ${config.skillsDirectory}; choose another name.`,
+          );
+        review = { kind: "create", name: pkg.name, pkg, source: "drafted by the model" };
+      }
+    }
+    const { name } = review;
     const context = this.context(scope);
+    if (context.reviews.size >= MAX_REVIEWS)
+      throw new Error("Finish or cancel the open reviews first.");
     const id = nextReviewId();
     const decided = new Promise<Outcome>((resolve) => {
-      context.reviews.set(id, {
-        review: { kind: "create", name: pkg.name, pkg, source: "drafted by the model" },
-        decide: resolve,
-      });
+      context.reviews.set(id, { review, decide: resolve });
     });
-    context.status = `The model drafted ${pkg.name}. Read it and choose Save skill or Cancel.`;
+    context.status = {
+      create: `The model drafted ${name}. Read it and choose Save skill or Cancel.`,
+      update: `The model proposes changes to ${name}. Read them and choose Update or Cancel.`,
+      remove: `The model asks to delete ${name}. Choose Remove or Cancel.`,
+    }[review.kind as "create" | "update" | "remove"];
     await this.publish(occurrenceId, scope, context, config);
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<Outcome>((resolve) => {
@@ -306,7 +354,7 @@ export class SkillsConsumer {
         () =>
           resolve({
             status: "expired",
-            message: "The user did not answer in time; nothing was saved.",
+            message: "The user did not answer in time; nothing was changed.",
           }),
         Math.max(0, remainingMs - REVIEW_MARGIN_MS),
       );
@@ -314,10 +362,12 @@ export class SkillsConsumer {
     const outcome = await Promise.race([decided, expired]);
     clearTimeout(timer);
     if (outcome.status === "expired" && context.reviews.delete(id)) {
-      context.status = `Expired: ${pkg.name} was not saved.`;
+      context.status = `Expired: ${name} was not changed.`;
       await this.publish(occurrenceId, scope, context, config).catch(() => undefined);
     }
-    return { status: outcome.status, name: pkg.name, note: outcome.message.slice(0, 500) };
+    const status =
+      handlerId === "skill.delete" && outcome.status === "saved" ? "deleted" : outcome.status;
+    return { status, name, note: outcome.message.slice(0, 500) };
   }
 
   /** A button or the search box. Only a confirm button changes the skills folder. */

@@ -1,9 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Act, Hit } from "./cards.ts";
+import type { Act, Hit, Review } from "./cards.ts";
 import type { Configuration } from "./config.ts";
 import type { Context, Outcome } from "./context.ts";
 import { cloneUrl } from "./market.ts";
+import { build, type SkillPackage } from "./skill.ts";
 import { describe, fetchSkills, locate } from "./source.ts";
 import { skillsRoot, type Entry, type Store } from "./store.ts";
 
@@ -181,25 +182,51 @@ export class Operations {
     context.status = `${context.reviews.size} update${context.reviews.size === 1 ? "" : "s"} to review, ${current} up to date${failures.length ? `. ${failures.join("; ")}` : ""}`;
   }
 
-  askRemove(context: Context, config: Configuration, name: string) {
+  /** A skill this plugin installed: the only kind it may change or delete. */
+  managed(config: Configuration, name: string): Entry {
     const directory = skillsRoot(this.environment.workspace, config.skillsDirectory);
     const entry = this.store.list(directory).find((item) => item.name === name);
     if (!entry?.record)
       throw new Error(`${name || "That skill"} was not installed by the skills registry.`);
-    this.stageRemoval(context, directory, entry);
+    return entry;
   }
-  private stageRemoval(context: Context, directory: string, entry: Entry) {
+  /** The review of a model-proposed replacement for an installed skill; resource files not listed are kept. */
+  proposeUpdate(config: Configuration, pkg: SkillPackage, listed: boolean): Review {
+    const entry = this.managed(config, pkg.name);
+    const directory = skillsRoot(this.environment.workspace, config.skillsDirectory);
+    const before = this.store.files(directory, pkg.name);
+    let next = pkg;
+    if (!listed) {
+      const kept = before.filter((file) => file.path !== "SKILL.md");
+      const built = build([...pkg.files, ...kept]);
+      if (!built.ok) throw new Error(built.reason);
+      next = built.pkg;
+    }
+    return {
+      kind: "update",
+      name: pkg.name,
+      pkg: next,
+      source: "updated by the model",
+      before,
+      beforeDigest: entry.digest,
+    };
+  }
+  proposeRemoval(config: Configuration, name: string): Review {
+    const entry = this.managed(config, name);
+    const directory = skillsRoot(this.environment.workspace, config.skillsDirectory);
+    return {
+      kind: "remove",
+      name,
+      source: entry.record?.source ?? directory,
+      before: this.store.files(directory, name),
+    };
+  }
+  askRemove(context: Context, config: Configuration, name: string) {
     if (context.reviews.size >= MAX_REVIEWS)
       throw new Error("Finish or cancel the open reviews first.");
-    context.reviews.set(nextReviewId(), {
-      review: {
-        kind: "remove",
-        name: entry.name,
-        source: entry.record?.source ?? directory,
-        before: this.store.files(directory, entry.name),
-      },
-    });
-    context.status = `Remove ${entry.name}? The folder and its files are deleted when you confirm.`;
+    const review = this.proposeRemoval(config, name);
+    context.reviews.set(nextReviewId(), { review });
+    context.status = `Remove ${name}? The folder and its files are deleted when you confirm.`;
   }
 
   async decide(
