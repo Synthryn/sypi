@@ -57,8 +57,14 @@ async function signIn(
   const agent = provider.flow === "agent";
   const accountId = chosen.account ?? config.signInAccounts[provider.id] ?? config.defaultAccount;
   let model = chosen.model ?? config.signInModels[provider.id] ?? provider.models?.[0]?.id ?? "";
-  // A subscription starts on its provider's default; its own listing offers the rest afterwards.
-  const startsOnDefault = agent || provider.modelAfterSignIn === true;
+  // A key or keyless server starts on the first model it lists; a subscription on its provider's
+  // default, and its own listing offers the rest afterwards.
+  const startsOnDefault =
+    agent ||
+    provider.modelAfterSignIn === true ||
+    provider.flow === "api-key" ||
+    provider.flow === "cloud" ||
+    provider.flow === "keyless";
   if (model === "" && !startsOnDefault) model = (await io.ask("Model: ")).trim();
   if (model === "" && !startsOnDefault) return config.modelRequired;
 

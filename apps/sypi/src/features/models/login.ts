@@ -253,9 +253,10 @@ export function createLogin(deps: {
       if (provider === undefined || busy) return;
       const agent = provider.flow === "agent";
       const takesKey = provider.flow === "api-key" || provider.flow === "cloud";
-      // A pasted key may leave the model open: the runtime starts on the first one the key lists.
-      // A subscription starts on its provider's default.
-      if (model === "" && !agent && !takesKey && !provider.modelAfterSignIn) {
+      // A key or a keyless server may leave the model open: the runtime starts on the first one it
+      // lists. A subscription starts on its provider's default.
+      const listsItself = takesKey || provider.flow === "keyless";
+      if (model === "" && !agent && !listsItself && !provider.modelAfterSignIn) {
         patch({ error: config.modelRequired });
         return;
       }

@@ -55,3 +55,31 @@ it("keeps the release date, deprecation and unlisted mark the picker orders, bad
   expect(badges("old")).not.toContain(models.deprecatedBadge);
   expect(defaultOnlyProviders(all)).toEqual(["solo"]);
 });
+
+it("says a model's images, tools, window and intelligence, and nothing the provider left unsaid", () => {
+  const entry = (extra: Partial<ProviderModelSummary>) =>
+    entryOf(account("p"), summary("m", extra), []);
+  const capable = badgesOf(
+    entry({
+      contextWindow: 1_000_000,
+      tools: true,
+      vision: true,
+      reasoning: { efforts: ["low", "max", "high"], thinking: [] },
+    }),
+    models,
+    { current: false, favourite: false },
+    icons,
+  ).join(models.badgeSeparator);
+  expect(capable).toContain("1M context");
+  expect(capable).toContain("vision, reasoning, intelligence max, tools");
+  expect(
+    badgesOf(
+      entry({ contextWindow: 200_000, reasoning: { efforts: [], thinking: ["on", "off"] } }),
+      models,
+      { current: false, favourite: false },
+      icons,
+    ).join(models.badgeSeparator),
+  ).toContain("200k context · reasoning, intelligence thinking");
+  const unknown = badgesOf(entry({}), models, { current: false, favourite: false }, icons);
+  expect(unknown.join("")).not.toMatch(/context|vision|tools|intelligence|reasoning/u);
+});

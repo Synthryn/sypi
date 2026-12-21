@@ -164,9 +164,9 @@ it("every source on asks each catalog once and offers only the efforts the wire 
   });
   expect(catalogRequests()).toBe(3);
   const model = saved.models?.find((entry) => entry.id === "deepseek-v4-pro");
-  // Each field comes from the first source that has it: models.dev, then pi.dev, then OpenRouter.
+  // Each field comes from the first source that has it: the provider, models.dev, pi.dev, OpenRouter.
   expect(model?.reasoning?.efforts).toEqual(["low", "high", "max"]);
-  expect(model?.contextWindow).toBe(100_000);
+  expect(model?.contextWindow).toBe(1_000_000);
   expect(model?.maxOutputTokens).toBe(8_000);
   expect(model?.pricing).toEqual({ input: 1, output: 2 });
 });

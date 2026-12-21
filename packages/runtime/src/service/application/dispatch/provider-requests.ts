@@ -4,6 +4,7 @@ import { ProviderProbeError } from "../../../providers/_shared/probe.ts";
 import { LoginFailure } from "../../../providers/_shared/login-failure.ts";
 import { BinaryApprovalError, BinaryMissingError } from "../../../providers/antigravity/binary.ts";
 import { apiKeyProviders, providerCatalogue } from "../../provider-accounts.ts";
+import { modelTarget } from "../../provider-catalogue.ts";
 import { catalogLimit } from "../../catalog-limit.ts";
 import { modelSummary } from "../../provider-model-summary.ts";
 import { parseProviderAuthRequest } from "../../../../../protocol/src/provider-auth-contract.ts";
@@ -100,8 +101,10 @@ export async function handleProviderRequest(
             return rpcError(call, -32602, "Select the separate API-billed provider");
           const first = await accounts.verifyKey(request.account, request.apiKey);
           // An account with no model yet starts on the first the key lists; sign-in offers the rest.
-          const model = request.account.model || first;
-          if (model === undefined) throw new LoginFailure("Name the model this account should use");
+          // A host that lists nothing starts on its one built-in model.
+          const model =
+            request.account.model || first || modelTarget(request.account.provider)?.defaultModel;
+          if (!model) throw new LoginFailure("Name the model this account should use");
           const saved = accounts.saveCredential({ ...request.account, model }, request.apiKey);
           updateAccountBindings();
           // A key that just worked lists its models in the same answer, so sign-in can pick one.

@@ -13,10 +13,6 @@ import {
 } from "../providers/registry.ts";
 import { HAND_WRITTEN_ENTRIES } from "./hand-written-providers.ts";
 
-/** The default model a sign-in can start from, as the catalogue carries them; none leaves the field out. */
-const startingModels = (defaultModel: string): Pick<ProviderCatalogueEntry, "models"> =>
-  defaultModel === "" ? {} : { models: [{ id: defaultModel, name: defaultModel }] };
-
 export function listCatalogue(notices: readonly string[]): ProviderCatalogueEntry[] {
   const chat = [...CHAT_PROVIDERS, ...customChatProviders()].map(
     (provider): ProviderCatalogueEntry => ({
@@ -34,7 +30,6 @@ export function listCatalogue(notices: readonly string[]): ProviderCatalogueEntr
       routable: true,
       ...(provider.login === undefined ? {} : { login: provider.login }),
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
-      ...startingModels(provider.defaultModel),
     }),
   );
   const native = [...NATIVE_PROVIDERS, ...customNativeProviders()].map(
@@ -53,7 +48,6 @@ export function listCatalogue(notices: readonly string[]): ProviderCatalogueEntr
       routable: true,
       ...(provider.login === undefined ? {} : { login: provider.login }),
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
-      ...startingModels(provider.defaultModel),
     }),
   );
   const agents = AGENT_PROVIDERS.map(

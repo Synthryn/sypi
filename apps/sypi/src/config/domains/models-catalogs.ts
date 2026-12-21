@@ -58,10 +58,20 @@ const CATALOG_TEXT = textTable(
       "The value at the end of the effort row in Zen's model picker; {value} is the effort.",
     ],
     toolsBadge: ["tools", "Tools badge", "Marks a model that can call tools."],
+    intelligenceBadge: [
+      "intelligence {level}",
+      "Intelligence badge",
+      "Said of a model that reasons; {level} is the highest reasoning level it takes, or the thinking text when it only switches thinking.",
+    ],
+    intelligenceThinking: [
+      "thinking",
+      "Thinking intelligence level",
+      "The {level} of the intelligence badge for a model that only switches thinking on and off.",
+    ],
     capabilitySeparator: [
       ", ",
       "Capability separator",
-      "Text between the vision, reasoning and tools badges, which are said together.",
+      "Text between the vision, reasoning, intelligence and tools badges, which are said together.",
     ],
     costBands: [
       "$,$$,$$$",

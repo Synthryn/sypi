@@ -158,14 +158,14 @@ another gateway is an `anthropic-compatible` entry with your own `url` and
 }
 ```
 
-| Field    | Meaning                                                                                                                        |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `id`     | Lowercase letters, digits and dashes. Never a built-in provider id (that is refused, not shadowed) and unique in the file      |
-| `label`  | Name shown in the pickers; defaults to the id                                                                                  |
-| `kind`   | `openai-compatible` (Chat Completions), `anthropic-compatible` (Messages) or `responses-compatible` (Responses)                |
-| `url`    | The full route, e.g. `.../v1/chat/completions`, `.../v1/messages` or `.../v1/responses`                                        |
-| `key`    | A reference, never the key: `{"env": "NAME"}` or `{"credential": "<provider>/<account>"}`. Omit it for a keyless local server  |
-| `models` | 1 to 256 models: `id`, and optionally `name`, `contextWindow`, `maxOutputTokens`, `vision`, `pricing` (USD per million tokens) |
+| Field    | Meaning                                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`     | Lowercase letters, digits and dashes. Never a built-in provider id (that is refused, not shadowed) and unique in the file                                               |
+| `label`  | Name shown in the pickers; defaults to the id                                                                                                                           |
+| `kind`   | `openai-compatible` (Chat Completions), `anthropic-compatible` (Messages) or `responses-compatible` (Responses)                                                         |
+| `url`    | The full route, e.g. `.../v1/chat/completions`, `.../v1/messages` or `.../v1/responses`                                                                                 |
+| `key`    | A reference, never the key: `{"env": "NAME"}` or `{"credential": "<provider>/<account>"}`. Omit it for a keyless local server                                           |
+| `models` | 1 to 256 models: `id`, and optionally `name`, `contextWindow`, `maxOutputTokens`, `vision`, `pricing` (USD per million tokens: `input`, `output`, optional `cacheRead`) |
 
 The models are the ones the file lists; SyPi does not ask the host for a list. The address follows
 the same rule as every other provider: `https`, or plain `http` only on loopback with a port. The
@@ -349,7 +349,8 @@ still retried at any size, and so is any other format.
 seconds of being sent (time queued for a slot does not count), and the request is retried like
 any other that failed before a reply.
 `providers.streamIdleTimeoutSeconds` cancels a reply that goes silent after starting; it is
-reported as an error and is never sent again. Both default to 0, which waits for ever.
+reported as an error and is never sent again. The first-event wait defaults to 0 and the idle wait to
+120 seconds; 0 waits for ever.
 `providers.openaiResponsesWebsockets` (off) sends OpenAI API-key Responses turns over one reused
 WebSocket per session, chaining each turn from the last when the history only grew; the conversation
 is not stored at OpenAI. A second request in the session, plan sign-in and other providers use the
@@ -388,7 +389,12 @@ with a short message; it never falls back to a direct connection.
 ## Models, effort and fallbacks
 
 The model picker lists the models of the signed-in accounts and shows the controls a model supports
-(effort, thinking); values it does not support are refused. Edit formats for the file tool follow
+(effort, thinking); values it does not support are refused. Each row also says what the provider
+reports for the model: context window (`1M context`, `200k context`), `vision`, `reasoning`,
+`intelligence <level>` (the highest effort it takes, or `thinking` when it only switches thinking)
+and `tools`. A fact the provider does not report stays blank. The words are in
+Settings → Models. A newly added key or keyless account starts on the first model its provider
+lists, not on a built-in default; DeepSeek models show a 1M context window. Edit formats for the file tool follow
 the model family (`whole`, `patch`, `hashline`, `replace` or `patchset`, which adds and updates several files in one
 call and asks about each file); override them per profile or model with `edits.profileFormats` and
 `edits.modelFormats`. An edit that changes nothing is answered without asking you. Fuzzy matching,

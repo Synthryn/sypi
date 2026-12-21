@@ -9,6 +9,7 @@ import type { ModelRole } from "../../../../../packages/protocol/src/model-contr
 import type { IconId } from "../../theme/tokens.ts";
 import { fill } from "../../text/template.ts";
 import { failureSource, groupTitle, limitSource } from "./group-title.ts";
+import { intelligenceBadge } from "./intelligence.ts";
 import { presetItems, presetKeepItems } from "./preset-rows.ts";
 
 /** The glyphs of the active icon pack that stand for what a model can do. */
@@ -77,7 +78,7 @@ function priceBand(input: number, config: ModelsConfig): string {
   return symbols[Math.min(reached, symbols.length - 1)] ?? "";
 }
 
-/** The capabilities a model has, said together: vision, reasoning, tools. */
+/** The capabilities a model has, said together: vision, reasoning, intelligence, tools. */
 function capabilitiesOf(entry: ModelEntry, config: ModelsConfig, icons: CapabilityIcons): string {
   const reasons = entry.efforts.length > 0 || entry.thinking.length > 0;
   return [
@@ -88,6 +89,7 @@ function capabilitiesOf(entry: ModelEntry, config: ModelsConfig, icons: Capabili
           levels: entry.efforts.join("/"),
         })
       : "",
+    config.showReasoning ? intelligenceBadge(entry, config) : "",
     entry.tools === true ? config.toolsBadge : "",
   ]
     .filter((part) => part !== "")

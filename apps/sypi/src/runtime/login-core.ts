@@ -84,7 +84,9 @@ export async function startLogin(models: ModelsSource, request: LoginRequest): P
   if (provider.flow === "agent" || provider.flow === "cloud")
     return failed(`${provider.label} signs in inside its own tool; use the terminal sign-in`);
   const model = request.model ?? provider.models?.[0]?.id ?? "";
-  if (model === "") return failed("this provider needs a model");
+  // A key or keyless server may leave the model open: the runtime starts on the first it lists.
+  const opens = provider.flow === "api-key" || provider.flow === "keyless";
+  if (model === "" && !opens) return failed("this provider needs a model");
   const account = { accountId: request.account ?? "default", model, optionsJson: "" };
   if (provider.flow === "api-key" || provider.flow === "keyless") {
     const key = provider.flow === "keyless" ? "" : (request.key ?? "");
