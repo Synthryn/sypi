@@ -56,6 +56,7 @@ export const CONTEXT_CHOICES = {
   autoPrune: ["off", "on"],
   supersedeReads: ["off", "on"],
   dropUseless: ["off", "on"],
+  timeNote: ["off", "on"],
 } as const;
 
 const NUMERIC_CONTEXT = new Set([
@@ -74,6 +75,7 @@ const NUMERIC_CONTEXT = new Set([
   "maxRequestBytes",
   "ruleFileMaxBytes",
   "autoPruneKeepLast",
+  "timeNoteMinutes",
 ]);
 
 /** One context setting from the text typed for it: the thresholds and budgets are numbers, the rest is text. */
@@ -262,6 +264,8 @@ export function rowsOf(
       contextRow("autoPruneKeepLast", labels.rowAutoPruneKeep, "text", false),
       contextRow("supersedeReads", labels.rowSupersedeReads, "cycle", false),
       contextRow("dropUseless", labels.rowDropUseless, "cycle", false),
+      contextRow("timeNote", labels.rowTimeNote, "cycle", false),
+      contextRow("timeNoteMinutes", labels.rowTimeNoteMinutes, "text", false),
     ],
     permissions: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },

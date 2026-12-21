@@ -7,7 +7,13 @@ import type { Feature } from "../feature.ts";
 import { excerpt } from "../fork/model.ts";
 import { saveCode } from "../context-menu/save-file.ts";
 import type { HandoffConfig } from "../../config/domains/handoff.ts";
-import { handoffRequest, seedMessage, SESSION_HANDOFF } from "./model.ts";
+import {
+  handoffRequest,
+  localBrief,
+  LOCAL_BRIEF_ROLE,
+  seedMessage,
+  SESSION_HANDOFF,
+} from "./model.ts";
 import { HandoffView, type HandoffSheet } from "./view.tsx";
 import { fill } from "../../text/template.ts";
 
@@ -41,12 +47,19 @@ export function handoffFeature(deps: { readonly control: RuntimeControl }): Feat
         if (handoff === undefined) return fail(ui.unavailable);
         if (sheet.get() !== undefined) return { ok: true };
         const sessionId = client.get().activeSessionId ?? "";
-        const request = handoffRequest(client.get(), sessionId, ui, focus);
-        if (request === undefined) {
+        const local = ui.modelRole === LOCAL_BRIEF_ROLE;
+        const brief = local ? localBrief(client.get(), sessionId, ui, focus) : undefined;
+        const request = local ? undefined : handoffRequest(client.get(), sessionId, ui, focus);
+        if (brief === undefined && request === undefined) {
           postNotice(client, ui.empty);
           return { ok: false, reason: ui.empty };
         }
         const askId = `handoff-${(counter += 1)}`;
+        if (brief !== undefined) {
+          sheet.set({ phase: "ready", askId, text: brief, reason: "" });
+          return { ok: true };
+        }
+        if (request === undefined) return { ok: true };
         sheet.set({ phase: "generating", askId, text: "", reason: "" });
         const summary = handoff.summarize(askId, { ...request, role: ui.modelRole });
         let timer: ReturnType<typeof setTimeout> | undefined;

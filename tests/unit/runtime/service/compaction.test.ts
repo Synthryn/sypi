@@ -316,7 +316,12 @@ async function fixture(
   }
   const peer = createRemoteProfilePeer(control);
   await peer.setContextSettings(profileId, {
-    updates: { warningThreshold: 1, summaryPrompt: customPrompt, ...options.settings },
+    updates: {
+      warningThreshold: 1,
+      keepRecentTokens: 0,
+      summaryPrompt: customPrompt,
+      ...options.settings,
+    },
   });
   return {
     root,
@@ -1668,6 +1673,7 @@ it("a chat reopened after a restart is cold only once the journal's last request
         await createRemoteProfilePeer(connection).setContextSettings(f.profileId, {
           updates: {
             warningThreshold: 100,
+            keepRecentTokens: 0,
             summaryPrompt: customPrompt,
             compaction: "auto",
             coldResumeMinutes: 5,

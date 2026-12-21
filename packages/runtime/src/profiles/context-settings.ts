@@ -46,7 +46,7 @@ export interface ContextSettings {
   readonly ruleUserFile: string;
   /** Estimated input tokens that warn, whatever the window; 0 uses `warningThreshold`. */
   readonly thresholdTokens: number;
-  /** Estimated tokens of the newest history a compaction keeps whole, from a message boundary; 0 keeps the newest message only. */
+  /** Estimated tokens of the newest history a compaction keeps whole, from a message boundary; 0 keeps the newest message only. Defaults to 20000. */
   readonly keepRecentTokens: number;
   /** Input tokens held back from the allowance, beyond the model's own output reserve. */
   readonly reserveTokens: number;
@@ -93,6 +93,10 @@ export interface ContextSettings {
   readonly dropUseless: "off" | "on";
   /** The profile's model roles as JSON (`{"vision":{"credentialReference":…,"modelReference":…}}`). */
   readonly modelRoles: string;
+  /** `on` tells the model, in the first request after a long pause, how long it has been since the previous message. */
+  readonly timeNote: "off" | "on";
+  /** Minutes of pause from which `timeNote` speaks (1 to 525600). */
+  readonly timeNoteMinutes: number;
 }
 export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   compaction: "ask",
@@ -111,7 +115,7 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   ruleWalkUp: "on",
   ruleUserFile: DEFAULT_RULE_USER_FILE,
   thresholdTokens: 0,
-  keepRecentTokens: 0,
+  keepRecentTokens: 20_000,
   reserveTokens: 0,
   methodFallback: "none",
   methodOrder: "",
@@ -133,6 +137,8 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   supersedeReads: "on",
   dropUseless: "on",
   modelRoles: "{}",
+  timeNote: "off",
+  timeNoteMinutes: 60,
 } as const satisfies ContextSettings);
 export const CONTEXT_SCHEMA: FieldSchema = {
   kind: "object",
@@ -175,6 +181,8 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     supersedeReads: { kind: "string" },
     dropUseless: { kind: "string" },
     modelRoles: { kind: "string" },
+    timeNote: { kind: "string" },
+    timeNoteMinutes: { kind: "number" },
   },
 };
 const isContinuationBudget = (value: unknown): boolean =>
@@ -280,6 +288,8 @@ export function contextSettings(values: ControlObject): ContextSettings {
     !isWhole(settings.autoPruneKeepLast, 1, 10_000) ||
     (settings.supersedeReads !== "on" && settings.supersedeReads !== "off") ||
     (settings.dropUseless !== "on" && settings.dropUseless !== "off") ||
+    (settings.timeNote !== "off" && settings.timeNote !== "on") ||
+    !isWhole(settings.timeNoteMinutes, 1, 525_600) ||
     typeof settings.modelRoles !== "string" ||
     parseRoleSetting(settings.modelRoles) === undefined
   )

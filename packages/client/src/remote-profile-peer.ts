@@ -554,6 +554,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     readonly path: string;
     readonly maxBytes: number;
     readonly apply: boolean;
+    /** The file is another product's conversation, not a pack. */
+    readonly history?: boolean;
   }): Promise<SessionUnpackResult>;
   /** Where every forked session came from. */
   listSessionForks(): Promise<readonly SessionForkLink[]>;

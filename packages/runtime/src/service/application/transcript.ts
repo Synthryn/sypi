@@ -6,6 +6,7 @@ import {
 import { providerExplanation } from "../provider-failure.ts";
 import {
   BLOCKED_SESSION_TITLE,
+  INTERRUPTED_TURN_TITLE,
   OUTCOME_UNKNOWN_TITLE,
   REQUEST_REFUSED_TITLE,
   TURN_LIMIT_TITLE,
@@ -147,7 +148,7 @@ export function visibleTranscriptEntries(
         id: `interrupted-${digest(submission.scope.submissionId)}`,
         kind: "assistant" as const,
         status: "failed" as const,
-        title: "interrupted work",
+        title: INTERRUPTED_TURN_TITLE,
         content:
           "No terminal view was saved for this submission. Its final result is unknown; external effects may already have occurred. No automatic replay was attempted.",
       },

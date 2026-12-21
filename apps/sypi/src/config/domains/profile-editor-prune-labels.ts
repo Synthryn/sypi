@@ -26,6 +26,16 @@ export const profileEditorPruneLabels = labelSettings("profileEditor", "Profile 
     "Drop results that found nothing (off, on)",
     "Label of whether consumed tool results that found nothing are replaced by a short stand-in in each request; originals are kept.",
   ],
+  rowTimeNote: [
+    "Time note row",
+    "Note the time since the last message (off, on)",
+    "Label of whether the first request after a long pause tells the model how long it has been since the previous message.",
+  ],
+  rowTimeNoteMinutes: [
+    "Time note minutes row",
+    "Pause that earns a time note (minutes)",
+    "Label of the shortest pause, in minutes, after which the time note is added.",
+  ],
   rowRuleWalkUp: [
     "Parent rule files row",
     "Rule files of parent folders (off, on)",

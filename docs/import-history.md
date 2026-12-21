@@ -13,6 +13,8 @@ Importing the same file again reports `Already imported` and creates nothing.
 | ----------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Claude Code | `~/.claude/projects/<project>/<session>.jsonl`                       | JSONL; `uuid`/`parentUuid` give the branch tree; each line may record the CLI `version`              |
 | Codex       | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`                       | JSONL `{timestamp,type,payload}`; linear; `session_meta.cli_version` when present                    |
+| OMP         | `~/.omp/agent/sessions/<project>/<session>.jsonl`                    | JSONL; `id`/`parentId` give the branch tree; read like Pi sessions                                   |
+| DSH         | its session `*.jsonl` (header `type: session` with `createdAt`)      | JSONL `{type,data}` event log, versions 2-4; only user, assistant and tool-result events are read    |
 | OpenCode    | `<data>/opencode/storage/session/<project>/<id>.json` (JSON storage) | The importer also reads that session's `message/` and `part/` files; SQLite storage is not supported |
 
 Formats follow each product's public documentation and observed session files; they are
@@ -46,3 +48,21 @@ content is counted, never guessed.
 - The source is opened read-only without following links and is left byte-identical.
 
 Limits: 64 MiB per source, 8 MiB per attachment, 100,000 records, 500 diagnostics.
+
+## From the session library
+
+The library's **Import** button takes the path of one Claude Code, Codex, OMP or DSH session file
+(the format is detected from the file; you pick the file, nothing is scanned). The file is only
+read. It is copied into a **new ordinary session** that appears in the library with a readable
+transcript: the branch ending at the last record, as stored text and tool cards. Nothing in it is
+executed again; a tool call with no recorded result is shown as text saying so, never as a result.
+A new message in the copy continues from that stored text, not from the original provider state.
+The copy records no workspace folder, so it sits under "No folder" when sessions are grouped by
+worktree. OpenCode keeps its CLI-only import above. Importing the same file twice makes two copies.
+
+## Grouping the library by worktree
+
+`library.groupByRepository` (off by default) puts a header over the sessions of each git worktree,
+worktrees of one repository next to each other, in the library's usual order inside each group.
+A session's worktree is read from the folder it was recorded in (`.git` entries only; no git
+command runs).

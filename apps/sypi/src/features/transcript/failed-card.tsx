@@ -1,12 +1,14 @@
 import type { ReactElement } from "react";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
-import { selectMessage } from "../../state/selectors.ts";
+import { selectMessage, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { Button } from "../../ui/button.tsx";
-import { failureText, joinBlocks, ranTools } from "./failure.ts";
+import { interruptedPrompt, isLastMessage, failureText, joinBlocks, ranTools } from "./failure.ts";
 
+/** Where a dismissed offer is remembered: the session's open-drawer record, keyed by the cut-off turn. */
+const dismissKey = (messageId: string): string => `interrupted-offer:${messageId}`;
 /** The words of the user message this turn answers: what Retry sends again. */
 function requestBefore(state: ClientState, messageId: string): string | undefined {
   const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
@@ -34,6 +36,22 @@ export function FailedCard({
   const refused = useStore(client, (s) => selectMessage(s, messageId)?.failure?.refused === true);
   const limit = useStore(client, (s) => selectMessage(s, messageId)?.failure?.limit === true);
   const unknown = useStore(client, (s) => selectMessage(s, messageId)?.failure?.unknown === true);
+  const sessionId = useStore(client, (s) => selectMessage(s, messageId)?.sessionId);
+  const interruptedCard = useStore(
+    client,
+    (s) => selectMessage(s, messageId)?.failure?.interrupted === true,
+  );
+  // Offered only while the cut-off turn is still the last thing in the session and not dismissed.
+  const interrupted = useStore(
+    client,
+    (s) =>
+      interruptedCard &&
+      isLastMessage(s, messageId) &&
+      !(dismissKey(messageId) in selectSessionUi(s, sessionId ?? "").drawers),
+  );
+  const prompt = useStore(client, (s) =>
+    interruptedPrompt(s, messageId, config.failures.interruptedPrompt),
+  );
   const text = useStore(client, (s) => joinBlocks(s, messageId));
   const request = useStore(client, (s) => requestBefore(s, messageId));
   const tools = useStore(client, (s) => ranTools(s, messageId));
@@ -52,7 +70,9 @@ export function FailedCard({
               ? t.limitTitle
               : refused
                 ? t.refusedTitle
-                : t.failedTitle}
+                : interruptedCard
+                  ? config.failures.interruptedTitle
+                  : t.failedTitle}
         </span>
       </div>
       {details !== "" && <p className="break-words text-ink">{details}</p>}
@@ -84,15 +104,40 @@ export function FailedCard({
             onPress={() => void actions.run("session.send", config.runtime.continueText)}
           />
         )}
-        {!stuck && !limit && request !== undefined && request !== "" && t.retryLabel !== "" && (
+        {interrupted && config.failures.interruptedLabel !== "" && (
           <Button
-            testId="failed-retry"
+            testId="failed-continue-interrupted"
             size="compact"
             variant="primary"
-            label={t.retryLabel}
-            onPress={() => void actions.run("session.send", request)}
+            label={config.failures.interruptedLabel}
+            onPress={() => void actions.run("session.send", prompt)}
           />
         )}
+        {interrupted &&
+          config.failures.interruptedDismissLabel !== "" &&
+          sessionId !== undefined && (
+            <Button
+              testId="failed-dismiss-interrupted"
+              size="compact"
+              variant="secondary"
+              label={config.failures.interruptedDismissLabel}
+              onPress={() => client.setDrawer(sessionId, dismissKey(messageId), true)}
+            />
+          )}
+        {!stuck &&
+          !limit &&
+          !interruptedCard &&
+          request !== undefined &&
+          request !== "" &&
+          t.retryLabel !== "" && (
+            <Button
+              testId="failed-retry"
+              size="compact"
+              variant="primary"
+              label={t.retryLabel}
+              onPress={() => void actions.run("session.send", request)}
+            />
+          )}
         {details !== "" && t.copyDetailsLabel !== "" && (
           <Button
             testId="failed-copy"

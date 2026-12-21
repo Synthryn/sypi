@@ -24,6 +24,8 @@ export interface LibraryState {
   readonly selected: string | undefined;
   /** The new name being typed; `undefined` while browsing. */
   readonly renaming: string | undefined;
+  /** The path of a session file being typed for import; `undefined` while not importing. */
+  readonly importing: string | undefined;
   /** The last refusal or failure, until the next change. */
   readonly notice: string | undefined;
   /** A deletion waiting for the user's answer: the sessions it would remove and whether it is "delete all". */
@@ -96,5 +98,10 @@ export interface Library {
   /** What the saved view is called. */
   savedHeading(): string;
   /** How many listed ancestors the session has: its indent. */
+  startImport(): void;
+  setImportText(text: string): void;
+  cancelImport(): void;
   depthOf(id: string): number;
+  /** The group header drawn above a session when it starts a group. */
+  headerOf(id: string): string | undefined;
 }

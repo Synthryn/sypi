@@ -20,6 +20,7 @@ export function sessionCatalogFixture(input: SessionCatalogIdentityFixture): Ses
       metadata: { title: null, pinned: false, archived: false, revision: "0" },
       startedAt: null,
       messages: 0,
+      workspace: null,
     })),
     sequenceCut: "1000000",
     revision: "0",

@@ -1,4 +1,3 @@
-import { sessionTitleKey } from "../../../../../packages/protocol/src/session-catalog.ts";
 import type { LibraryConfig } from "../../config/domains/library.ts";
 import type {
   ControlResult,
@@ -12,10 +11,11 @@ import { mergeTitled, titleUntitled } from "./auto-title.ts";
 import { readPreview, type SessionPreview } from "./preview.ts";
 import type { Library, LibraryState, LibraryView } from "./types.ts";
 import { changeEach } from "./bulk.ts";
-import { parseFilter, remoteKey } from "./filter.ts";
 import type { SavedItem } from "./recorded.ts";
 import { createSaved } from "./saved.ts";
-import { arrange, latestBut, loadForks, type Arranged } from "./order.ts";
+import { parseFilter, remoteKey } from "./filter.ts";
+import { latestBut, loadForks } from "./order.ts";
+import { createVisible } from "./visible.ts";
 import { fill } from "../../text/template.ts";
 import { createDeletion } from "./delete.ts";
 import { holdOpen } from "./hold.ts";
@@ -47,6 +47,7 @@ export function createLibrary(deps: {
     confirming: undefined,
     selected: undefined,
     renaming: undefined,
+    importing: undefined,
     deleting: undefined,
     notice: undefined,
     marked: new Set(),
@@ -62,51 +63,7 @@ export function createLibrary(deps: {
   const apply = (next: Partial<LibraryState>): void => (patch(next), reselect());
   const titleOf = (session: LibrarySession): string => session.title ?? deps.config().untitled;
 
-  // One sort per change of the inputs: moving the selection reuses it.
-  let cache: ({ key: readonly unknown[] } & Arranged) | undefined;
-  const inScope = (session: LibrarySession, s: LibraryState = state.get()): boolean => {
-    const own = deps.control()?.profileId?.();
-    return (
-      s.scope === "all" ||
-      own === undefined ||
-      session.profileId === null ||
-      session.profileId === own
-    );
-  };
-  const visible = (s: LibraryState = state.get()): readonly LibrarySession[] => {
-    const key = [
-      s.sessions,
-      s.query,
-      s.order,
-      s.view,
-      s.scope,
-      deps.control()?.profileId?.(),
-      deps.config().untitled,
-      s.matching,
-      s.matchingFor,
-      deps.config().filterProfile,
-      deps.config().filterState,
-      deps.config().filterPinned,
-      s.forks,
-      deps.nest(),
-    ];
-    if (cache !== undefined && key.every((part, at) => part === cache?.key[at])) return cache.rows;
-    const filter = parseFilter(s.query, deps.config());
-    const remote = remoteKey(filter);
-    const query = sessionTitleKey(filter.text);
-    const shown = s.sessions.filter(
-      (session) =>
-        (s.view === "all" || session.archived === (s.view === "archived")) &&
-        inScope(session, s) &&
-        (!filter.pinned || session.pinned) &&
-        (remote === undefined || (s.matchingFor === remote && s.matching?.has(session.id))) &&
-        (query === "" ||
-          sessionTitleKey(titleOf(session)).includes(query) ||
-          session.id.includes(query)),
-    );
-    cache = { key, ...arrange(shown, s.order, titleOf, deps.nest() ? s.forks : undefined) };
-    return cache.rows;
-  };
+  const { visible, inScope, depthOf, headerOf } = createVisible(state, deps);
   /** Keeps the selection and the marks on listed sessions, the selection on the first when it fell out. */
   const reselect = (): void => {
     const list = visible();
@@ -249,6 +206,7 @@ export function createLibrary(deps: {
         scope: config.scope,
         confirming: undefined,
         renaming: undefined,
+        importing: undefined,
         deleting: undefined,
         notice: undefined,
         marked: new Set(),
@@ -301,7 +259,13 @@ export function createLibrary(deps: {
     close() {
       epoch++;
       saved.close();
-      patch({ open: false, renaming: undefined, deleting: undefined, marked: new Set() });
+      patch({
+        open: false,
+        renaming: undefined,
+        importing: undefined,
+        deleting: undefined,
+        marked: new Set(),
+      });
     },
     setQuery(query) {
       if (state.get().saved?.kind === "messages") {
@@ -360,6 +324,9 @@ export function createLibrary(deps: {
       await change(() => ({ title: title === "" ? null : title }));
     },
     cancelRename: () => patch({ renaming: undefined }),
+    startImport: () => patch({ importing: "", renaming: undefined, notice: undefined }),
+    setImportText: (text) => patch({ importing: text }),
+    cancelImport: () => patch({ importing: undefined }),
     toggleMark() {
       const session = current();
       if (session === undefined) return;
@@ -379,7 +346,8 @@ export function createLibrary(deps: {
     moreSaved: () => saved.more(),
     back: () => saved.close(),
     savedHeading: () => saved.heading(),
-    depthOf: (id) => cache?.depth.get(id) ?? 0,
+    depthOf,
+    headerOf,
     async activate() {
       const mine = epoch;
       if (state.get().status === "loading") await listing;

@@ -8,6 +8,8 @@ import { buildPack, placeFiles, readPack } from "../sessions/pack.ts";
 import type { ConversationScope, ToolCard } from "../storage/conversation.ts";
 import type { PrivateJournal } from "../storage/journal.ts";
 import type { SessionViewStore } from "../storage/session-views.ts";
+import { readHistoryFile } from "../migration/history/import.ts";
+import { toPackedSubmissions } from "../migration/history/packed.ts";
 import { finishFork } from "./session-fork.ts";
 
 export interface PackDeps {
@@ -131,4 +133,57 @@ export async function unpackSession(
     throw error;
   }
   return { ...summary, imported: { sessionId, folder } };
+}
+
+/**
+ * Copies one conversation file of another product (named by its own shape) into a new session of
+ * `profileId`. The file is only read. The copy is an ordinary session whose earlier turns are
+ * stored text and tool cards: nothing recorded in it is executed again, and a continued turn
+ * starts from that text. Without `apply` it only reports what the file holds.
+ */
+export async function importHistorySession(
+  deps: PackDeps,
+  identity: EventHistoryIdentity,
+  profileId: string,
+  request: { readonly path: string; readonly maxBytes: number; readonly apply: boolean },
+): Promise<SessionUnpackResult> {
+  const { session, sha256 } = await readHistoryFile(request.path, request.maxBytes);
+  const submissions = toPackedSubmissions(session);
+  if (submissions.length === 0) throw new Error("No importable conversation records were found");
+  const sourceSessionId = `history:${session.product}:${session.sourceSessionId ?? sha256}`;
+  const first = session.nodes
+    .find((node) => node.role === "user")
+    ?.parts.find((part) => part.kind === "text");
+  const title =
+    first?.kind === "text"
+      ? (first.text
+          .split("\n")
+          .find((line) => line.trim() !== "")
+          ?.trim()
+          .slice(0, 80) ?? null)
+      : null;
+  const createdAt = session.startedAt ?? new Date().toISOString();
+  const existing = await deps.journal.findPackedSession(identity, sourceSessionId);
+  const summary = {
+    sourceSessionId,
+    title,
+    profile: deps.profileName(profileId),
+    createdAt,
+    messages: submissions.reduce((count, turn) => count + turn.records.length, 0),
+    files: [],
+    exists: existing !== undefined,
+  };
+  if (!request.apply) return summary;
+  const sessionId = randomUUID();
+  const imported = await deps.journal.importSessionPack({
+    identity,
+    clientId: deps.clientId,
+    targetSessionId: sessionId,
+    targetProfileId: profileId,
+    sourceSessionId,
+    createdAt,
+    submissions,
+  });
+  await finishFork(deps, { profileId }, { ...identity, sessionId }, imported, title ?? undefined);
+  return { ...summary, imported: { sessionId, folder: null } };
 }

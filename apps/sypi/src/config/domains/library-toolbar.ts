@@ -74,4 +74,39 @@ export const LIBRARY_TOOLBAR_TEXT = textTable("library", UI, {
     "Archive button",
     "Label of the button that archives the marked sessions.",
   ],
+  unrecordedGroup: [
+    "No folder",
+    "Ungrouped header",
+    "Header over the sessions that recorded no folder when sessions are grouped by worktree.",
+  ],
+  importLabel: [
+    "Import",
+    "Import button",
+    "Label of the button that imports a session file from another tool into the library.",
+  ],
+  importPrompt: [
+    "Import file",
+    "Import prompt",
+    "Shown before the field while typing the path of the session file to import.",
+  ],
+  importPlaceholder: [
+    "Path to a session file (Claude Code, Codex, OMP or DSH)",
+    "Import field hint",
+    "Shown in the field while it is empty during an import.",
+  ],
+  importDone: [
+    "Imported {messages} messages as a new session (read the transcript; a new message continues from its text)",
+    "Import notice",
+    "Shown after a session file was imported; {messages} is how many messages the copy holds.",
+  ],
+  importFailed: [
+    "Could not import: {reason}",
+    "Import failure",
+    "Shown when a session file could not be imported; {reason} is why.",
+  ],
+  importUnavailable: [
+    "This runtime cannot import sessions",
+    "Import unavailable",
+    "Shown when the runtime has no session import.",
+  ],
 });

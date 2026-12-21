@@ -10,6 +10,8 @@ import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { durationMs } from "../../ui/motion.ts";
 import { EmptyState } from "./empty.tsx";
 import { createGrouper, type Group } from "./groups.ts";
+import { Button } from "../../ui/button.tsx";
+import { foldedBefore } from "./fold.ts";
 import { JumpPill } from "./jump-pill.tsx";
 import { glideToTail, unreadSince } from "./jump.ts";
 import { MessageItem } from "./message.tsx";
@@ -187,28 +189,49 @@ export function Transcript({
   paging?: HistoryPaging;
 }): ReactElement {
   const sessionId = useStore(client, (s) => s.activeSessionId);
-  const { groupReplies: merge, groupChunk } = useEnvironment().config.transcript;
+  const {
+    groupReplies: merge,
+    groupChunk,
+    foldCompacted,
+    foldLabel,
+  } = useEnvironment().config.transcript;
   const [grouper] = useState(createGrouper);
-  const groups = useStore(client, (s) =>
-    grouper(
-      s,
-      sessionId,
-      sessionId === undefined ? NO_MESSAGES : selectMessageIds(s, sessionId),
-      merge,
-      groupChunk,
-    ),
+  // The session whose folded history the person opened; a newer compaction folds again.
+  const [opened, setOpened] = useState<string>();
+  const folded = useStore(client, (s) =>
+    sessionId === undefined || !foldCompacted ? 0 : foldedBefore(s, selectMessageIds(s, sessionId)),
   );
+  const open = opened === `${sessionId}:${folded}`;
+  const groups = useStore(client, (s) => {
+    const all = sessionId === undefined ? NO_MESSAGES : selectMessageIds(s, sessionId);
+    return grouper(s, sessionId, folded > 0 && !open ? all.slice(folded) : all, merge, groupChunk);
+  });
   if (sessionId === undefined || groups.length === 0) {
     return <EmptyState client={client} app={app} actions={actions} />;
   }
   return (
-    <Feed
-      key={sessionId}
-      client={client}
-      sessionId={sessionId}
-      groups={groups}
-      control={control}
-      paging={paging}
-    />
+    <>
+      {folded > 0 && !open && (
+        <div className="flex flex-row justify-center shrink-0">
+          <Button
+            testId="transcript-fold"
+            variant="quiet"
+            size="compact"
+            icon="chevronDown"
+            iconOnly={false}
+            label={foldLabel.replace("{count}", String(folded))}
+            onPress={() => setOpened(`${sessionId}:${folded}`)}
+          />
+        </div>
+      )}
+      <Feed
+        key={sessionId}
+        client={client}
+        sessionId={sessionId}
+        groups={groups}
+        control={control}
+        paging={paging}
+      />
+    </>
   );
 }

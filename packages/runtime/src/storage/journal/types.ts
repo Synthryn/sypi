@@ -274,7 +274,7 @@ export type JournalCommand =
   | {
       readonly type: "context-stamp-request";
       readonly identity: EventHistoryIdentity;
-      readonly nowMs: number;
+      readonly nowMs: number | null;
     }
   | {
       readonly type: "context-drop";

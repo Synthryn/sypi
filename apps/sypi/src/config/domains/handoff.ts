@@ -15,7 +15,7 @@ const handoffModelRole = textSetting({
   pattern: /^[a-z][a-z0-9-]{0,31}$/u,
   expect: "a model role name in lowercase (fast, slow, ...)",
   description:
-    "The model role that writes the handoff summary (fast, slow, ...; \"default\" is the profile's own model). When the profile has no model for the role, the session's own model writes it.",
+    'The model role that writes the handoff summary (fast, slow, ...; "default" is the profile\'s own model; "none" writes a brief from the transcript on this machine, with no model request). When the profile has no model for the role, the session\'s own model writes it.',
   ui: { ...UI, label: "Summary model role" },
 });
 const handoffIncludeTodos = boolSetting({
@@ -143,6 +143,16 @@ const HANDOFF_TEXT = textTable("handoff", UI, {
     "Files changed",
     "Files heading",
     "Heading of the changed-file list the summary prompt receives.",
+  ],
+  briefGoalHeading: [
+    "Goal (the opening message)",
+    "Local brief goal heading",
+    "Heading of the opening message in a brief written without a model (summary role none).",
+  ],
+  briefRecentHeading: [
+    "Latest exchange",
+    "Local brief recent heading",
+    "Heading of the newest conversation in a brief written without a model (summary role none).",
   ],
   timedOut: [
     "The summary took longer than {seconds} s and was cancelled",

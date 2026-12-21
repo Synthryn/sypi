@@ -3,6 +3,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { parseClaudeCode } from "./claude-code.ts";
 import { parseCodex } from "./codex.ts";
+import { parseDsh } from "./dsh.ts";
 import {
   HISTORY_LIMITS,
   sha256Hex,
@@ -20,6 +21,7 @@ export const HISTORY_PRODUCTS: readonly HistoryProduct[] = [
   "pi",
   "oh-my-pi",
   "opencode",
+  "dsh",
 ];
 
 /** Read one regular file without following links, under the source size cap. */
@@ -81,6 +83,60 @@ async function readOpenCode(path: string, budget: { remaining: number }) {
   return { session, messages, sha256: sha256Hex(hashes.join("\n")) };
 }
 
+function parseHistoryText(product: HistoryProduct, text: string): ImportedSession {
+  switch (product) {
+    case "claude-code":
+      return parseClaudeCode(text);
+    case "codex":
+      return parseCodex(text);
+    case "dsh":
+      return parseDsh(text);
+    case "pi":
+    case "oh-my-pi":
+      return parsePiSession(text, product);
+    case "opencode":
+      throw new Error("OpenCode history is read from its JSON storage, not from one file");
+  }
+}
+
+/**
+ * Names the product of a single-file session from its first records, so the library import
+ * needs only the file. Anything that matches no format is refused rather than guessed.
+ */
+export function detectHistoryProduct(text: string): HistoryProduct {
+  for (const raw of text.split("\n", 60)) {
+    let value: unknown;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (!isRecord(value)) continue;
+    const type = value["type"];
+    if (type === "session" && typeof value["version"] === "number")
+      return "createdAt" in value ? "dsh" : "oh-my-pi";
+    if (type === "session_meta" || isRecord(value["payload"])) return "codex";
+    if (typeof value["sessionId"] === "string" || typeof value["uuid"] === "string")
+      return "claude-code";
+  }
+  throw new Error("Not a recognised session file (Claude Code, Codex, OMP or DSH)");
+}
+
+/** Reads one session file of any single-file product (named or detected) and parses it. */
+export async function readHistoryFile(
+  path: string,
+  maxBytes: number,
+  product?: HistoryProduct,
+): Promise<{ session: ImportedSession; sha256: string; bytes: number }> {
+  const raw = await readBounded(path, {
+    remaining: Math.min(maxBytes, HISTORY_LIMITS.sourceBytes),
+  });
+  const text = raw.toString("utf8");
+  const session = parseHistoryText(product ?? detectHistoryProduct(text), text);
+  if (session.nodes.length === 0) throw new Error("No importable conversation records were found");
+  return { session, sha256: sha256Hex(raw), bytes: raw.byteLength };
+}
+
 interface ImportOutcome {
   readonly status: PersistOutcome["status"];
   readonly provenance: ImportProvenance;
@@ -114,13 +170,7 @@ export async function importHistory(input: {
     bytes = HISTORY_LIMITS.sourceBytes - budget.remaining;
   } else {
     const raw = await readBounded(input.path, budget);
-    const text = raw.toString("utf8");
-    session =
-      input.product === "claude-code"
-        ? parseClaudeCode(text)
-        : input.product === "codex"
-          ? parseCodex(text)
-          : parsePiSession(text, input.product);
+    session = parseHistoryText(input.product, raw.toString("utf8"));
     sha256 = sha256Hex(raw);
     bytes = raw.byteLength;
   }

@@ -19,6 +19,36 @@ export function ranTools(state: ClientState, messageId: string): boolean {
     .some((id) => (selectMessage(state, id)?.toolCallIds.length ?? 0) > 0);
 }
 
+/** Whether nothing follows this message in its session: only then does a crash's cut-off turn still stand last. */
+export function isLastMessage(state: ClientState, messageId: string): boolean {
+  const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
+  return ids?.at(-1) === messageId;
+}
+
+/** Tool calls of the cut-off turn with no recorded result: their effects are unknown, so they are named, never replayed. */
+export function interruptedPrompt(state: ClientState, messageId: string, template: string): string {
+  const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
+  const at = ids?.indexOf(messageId) ?? -1;
+  const asked =
+    ids
+      ?.slice(0, Math.max(at, 0))
+      .findLastIndex((id) => selectMessage(state, id)?.role === "user") ?? -1;
+  const calls = (ids?.slice(asked + 1, Math.max(at, 0)) ?? [])
+    .flatMap((id) => selectMessage(state, id)?.toolCallIds ?? [])
+    .flatMap((id) => {
+      const call = state.entities.toolCalls[id];
+      return call?.status === "unknown"
+        ? [`- ${call.name} (${call.original?.effectId ?? call.id})`]
+        : [];
+    });
+  return template.replace(
+    "{tools}",
+    calls.length === 0
+      ? ""
+      : ` These tool calls have no recorded result, so what they did is unknown:\n${calls.join("\n")}\n`,
+  );
+}
+
 const OUTCOME_UNKNOWN = /Operation outcome unknown\. No automatic replay was attempted\.\s*/u;
 
 /**

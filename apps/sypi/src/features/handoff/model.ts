@@ -53,6 +53,49 @@ export function newest(entries: readonly string[], limit: number): string {
   return kept.toReversed().join("\n\n");
 }
 
+/** The open to-dos and changed files the settings include, each under its heading. */
+function sections(state: ClientState, sessionId: string, ui: HandoffConfig): string[] {
+  const parts: string[] = [];
+  const todos = ui.includeTodos
+    ? (state.entities.activity[sessionId]?.todos ?? []).flatMap((phase) =>
+        phase.items
+          .filter((item) => item.status === "pending" || item.status === "in_progress")
+          .map((item) => `- [${item.status}] ${item.content}`),
+      )
+    : [];
+  if (todos.length > 0) parts.push(`${ui.todosHeading}:\n${todos.join("\n")}`);
+  const files = ui.includeFiles ? selectChanges(state).map((change) => `- ${change.path}`) : [];
+  if (files.length > 0) parts.push(`${ui.filesHeading}:\n${files.join("\n")}`);
+  return parts;
+}
+
+/** The role value that writes the brief on this machine instead of asking a model. */
+export const LOCAL_BRIEF_ROLE = "none";
+
+/** The first message is the goal's best record; the brief quotes it, capped, then the newest exchange. */
+const GOAL_CHARS = 2_000;
+const RECENT_CHARS = 6_000;
+
+/**
+ * A brief assembled from the transcript alone, with no model request: the opening message as the
+ * goal, open to-dos, changed files and the newest exchange. `undefined` when there is nothing to hand off.
+ */
+export function localBrief(
+  state: ClientState,
+  sessionId: string,
+  ui: HandoffConfig,
+  focus: string,
+): string | undefined {
+  const entries = conversation(state, sessionId);
+  if (entries.length === 0) return undefined;
+  const goal = (entries.find((entry) => entry.startsWith("User: ")) ?? "").slice("User: ".length);
+  const parts = [`${ui.briefGoalHeading}:\n${goal.slice(0, GOAL_CHARS)}`];
+  if (focus !== "") parts.push(fill(ui.focusLine, { focus }));
+  parts.push(...sections(state, sessionId, ui));
+  parts.push(`${ui.briefRecentHeading}:\n${newest(entries, Math.min(RECENT_CHARS, ui.maxChars))}`);
+  return parts.join("\n\n");
+}
+
 /**
  * What the summary request carries: the model's instructions (with the person's focus), and the
  * material: open to-dos and changed files when the settings include them, then the conversation.
@@ -66,17 +109,7 @@ export function handoffRequest(
 ): HandoffRequest | undefined {
   const entries = conversation(state, sessionId);
   if (entries.length === 0) return undefined;
-  const parts: string[] = [];
-  const todos = ui.includeTodos
-    ? (state.entities.activity[sessionId]?.todos ?? []).flatMap((phase) =>
-        phase.items
-          .filter((item) => item.status === "pending" || item.status === "in_progress")
-          .map((item) => `- [${item.status}] ${item.content}`),
-      )
-    : [];
-  if (todos.length > 0) parts.push(`${ui.todosHeading}:\n${todos.join("\n")}`);
-  const files = ui.includeFiles ? selectChanges(state).map((change) => `- ${change.path}`) : [];
-  if (files.length > 0) parts.push(`${ui.filesHeading}:\n${files.join("\n")}`);
+  const parts = sections(state, sessionId, ui);
   const head = parts.join("\n\n");
   const room = Math.max(0, ui.maxChars - head.length);
   parts.push(newest(entries, room));

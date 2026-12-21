@@ -58,6 +58,10 @@ export function imageBlock(image: PromptImage): string {
 const BLOCK =
   /<attachment-image name="([^"\n]*)" mime="(image\/(?:png|jpeg|gif|webp))">([A-Za-z0-9+/]+={0,2})<\/attachment-image>/gu;
 
+/** The message with each image block replaced by a note that it was left out of this request. */
+export const dropImages = (text: string): string =>
+  text.replace(BLOCK, (_block, name: string) => `[image left out to fit the request: ${name}]`);
+
 /** A user message split into its text and its images; `undefined` when it holds no image. */
 export function userImages(
   text: string,

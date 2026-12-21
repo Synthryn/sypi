@@ -230,6 +230,8 @@ export function parsePortableCoreProfile(
       autoPruneKeepLast: "use a whole number from 1 to 10000",
       supersedeReads: "choose off or on",
       dropUseless: "choose off or on",
+      timeNote: "choose off or on",
+      timeNoteMinutes: "use a whole number of minutes from 1 to 525600",
     };
     for (const [field, value] of Object.entries(raw)) {
       try {

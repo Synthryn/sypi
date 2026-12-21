@@ -73,6 +73,7 @@ import {
   chatCompletionsHistory,
 } from "./request-native-history.ts";
 import { derivedContextItem, projectsSnapSource } from "./compaction.ts";
+import { dropOldImages, timeNote } from "./request-notes.ts";
 import { checkpointSource, derivedFramesItem } from "./snapcompact.ts";
 import { prunedRecords } from "./prune.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
@@ -616,10 +617,10 @@ export async function captureProviderRequestContext(input: {
       ),
     );
   let records = cut.records;
+  const settings = contextSettings(
+    input.admitted.admission.profile.profile.sections.context?.values ?? {},
+  );
   {
-    const settings = contextSettings(
-      input.admitted.admission.profile.profile.sections.context?.values ?? {},
-    );
     // Dropped tool results leave this request only; the canonical records stay as they are.
     const pruned = await prunedRecords(
       input.journal,
@@ -636,6 +637,11 @@ export async function captureProviderRequestContext(input: {
     );
     records = pruned.records;
     for (const sequence of pruned.changed) changedSequences.add(sequence);
+    if (input.provider === "messages") {
+      const trimmed = dropOldImages(records, settings.maxRequestBytes);
+      records = trimmed.records;
+      for (const sequence of trimmed.changed) changedSequences.add(sequence);
+    }
   }
   if (
     !input.skipRequestTransforms &&
@@ -867,6 +873,8 @@ export async function captureProviderRequestContext(input: {
     admission.scope.submissionId,
   );
   if (messages !== undefined) history.push(derivedContextItem(input.provider, messages));
+  const note = await timeNote(input.journal, cut.identity, settings, Date.now());
+  if (note !== undefined) history.push(derivedContextItem(input.provider, note));
   const sent = withTrailingContext(input.provider, history, trailing);
   checkCredential({ instructions, history: sent }, input.apiKey);
   const fields = composeNativeRequestFields({

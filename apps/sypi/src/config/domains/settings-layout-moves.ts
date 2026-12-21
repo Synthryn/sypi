@@ -345,6 +345,7 @@ export const SETTING_MOVES: Readonly<Record<string, string>> = {
   "transcript.copyDetailsLabel": "Interface text|Transcript",
   "transcript.failedTitle": "Interface text|Transcript",
   "transcript.jumpLabel": "Interface text|Transcript",
+  "transcript.foldLabel": "Interface text|Transcript",
   "transcript.limitTitle": "Interface text|Transcript",
   "transcript.newSessionLabel": "Interface text|Transcript",
   "transcript.packageRequestLabel": "Interface text|Transcript",

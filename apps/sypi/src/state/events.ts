@@ -97,6 +97,8 @@ export type UiEvent =
       readonly limit?: true;
       /** A tool's effects are unknown: only a fork or a new session goes on. */
       readonly unknown?: true;
+      /** A crash cut the turn off with no saved ending: the person may offer to continue it. */
+      readonly interrupted?: true;
     })
   | (Base & { readonly type: "run.started"; readonly runId: string })
   | (Base & {
@@ -217,6 +219,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             ...(event.refused === true ? { refused: true } : {}),
             ...(event.unknown === true ? { unknown: true } : {}),
             ...(event.limit === true ? { limit: true } : {}),
+            ...(event.interrupted === true ? { interrupted: true } : {}),
           };
         }
         break;

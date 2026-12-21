@@ -46,6 +46,8 @@ export interface SessionCatalogRow {
   readonly startedAt: number | null;
   /** User and assistant messages the session holds; tool records are not counted. */
   readonly messages: number;
+  /** The folder the session was recorded in; `null` when it recorded none. */
+  readonly workspace: string | null;
 }
 export interface SessionCatalogPage {
   readonly schemaVersion: 1;
@@ -158,6 +160,7 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
       "metadata",
       "startedAt",
       "messages",
+      "workspace",
     ]) ||
     !catalogRecord(value["identity"], ["runtimeId", "historyId", "sessionId"]) ||
     !catalogIdentifier(value["identity"]["runtimeId"]) ||
@@ -172,7 +175,8 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
       !(typeof value["startedAt"] === "number" && Number.isSafeInteger(value["startedAt"]))) ||
     typeof value["messages"] !== "number" ||
     !Number.isSafeInteger(value["messages"]) ||
-    value["messages"] < 0
+    value["messages"] < 0 ||
+    (value["workspace"] !== null && !text(value["workspace"], 4096, false))
   )
     throw new TypeError("invalid session catalogue row");
   return Object.freeze({
@@ -188,6 +192,7 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
     metadata: parseSessionMetadata(value["metadata"]),
     startedAt: value["startedAt"],
     messages: value["messages"],
+    workspace: value["workspace"],
   });
 }
 function compareText(left: string, right: string): number {

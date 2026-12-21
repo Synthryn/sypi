@@ -38,6 +38,8 @@ export interface MessageEntity {
     readonly limit?: true;
     /** A tool's effects are unknown: the session takes no further prompts. */
     readonly unknown?: true;
+    /** A crash cut the turn off: the card offers to continue it, only when the person chooses. */
+    readonly interrupted?: true;
   };
 }
 

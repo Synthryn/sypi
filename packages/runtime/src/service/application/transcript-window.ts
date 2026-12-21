@@ -614,12 +614,13 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
               viewStore.loadSessionView(session.identity),
               new Set(session.projection.submissions.map((item) => item.submissionId)),
               startupRecovery.get(session.identity.sessionId),
-            ).map(({ scope }) => [scope.submissionId, scope]),
+            ).map(({ scope, entry }) => [entry.id, scope]),
           );
+          // A turn a crash cut off shows its tool calls too: those with no result read as unknown.
           const conversation = [...snapshot.transcript, ...runningEntries(session)].flatMap(
             (entry) => {
-              if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
-              const scope = scopes.get(entry.id.slice("assistant-".length));
+              if (entry.kind !== "assistant") return [entry];
+              const scope = scopes.get(entry.id);
               return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
             },
           );

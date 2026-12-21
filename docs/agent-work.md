@@ -21,6 +21,15 @@ A turn that uses its budget closes cleanly and shows a **Paused at the request l
 `runtime.continueText` in the same session. A runtime that was killed mid-request is never resumed
 automatically.
 
+When you reopen a session whose last turn a crash cut off (it never saved an ending), the
+transcript shows an **Interrupted by a crash** card with a **Continue the interrupted turn** button
+and a **Dismiss** button (`failures.interruptedTitle`, `failures.interruptedLabel`,
+`failures.interruptedDismissLabel`). Nothing resumes by itself: only the button sends a new turn,
+worded by `failures.interruptedPrompt`. It says the previous turn was interrupted, lists the tool
+calls with no recorded result as unknown (their effects may have happened; they are never retried or
+replayed) and asks the model to check the current state and carry on. The card offers this only while
+the cut-off turn is still the last thing in the session; dismissing it hides the offer for that turn.
+
 ## Loops and early stops
 
 SyPi watches a turn for the ways it gets stuck, and tells the model rather than failing:

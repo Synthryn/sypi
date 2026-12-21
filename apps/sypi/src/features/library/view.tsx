@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactElement } from "react";
+import { Fragment, useCallback, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
@@ -26,7 +26,7 @@ import { SearchField } from "../../ui/list.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
 import { drawn } from "./order.ts";
 import { SessionPreviewPane } from "./preview-view.tsx";
-import { LibraryRow } from "./row-view.tsx";
+import { GroupHeader, LibraryRow } from "./row-view.tsx";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { LibraryToolbar } from "./toolbar-view.tsx";
@@ -43,11 +43,13 @@ interface KeyEvent {
 export function LibraryView({
   library,
   onPack,
+  onImport,
   onNew,
   client,
 }: {
   readonly library: Library;
   readonly onPack: () => Promise<void>;
+  readonly onImport: (path: string) => Promise<void>;
   readonly onNew: () => void;
   readonly client: ClientStore;
 }): ReactElement {
@@ -59,6 +61,7 @@ export function LibraryView({
   const activeId = useStore(client, (s) => s.activeSessionId);
   const list = library.visible(state);
   const renaming = state.renaming !== undefined;
+  const importing = state.importing !== undefined;
   const saved = state.saved;
   const notice = state.notice ?? saved?.notice;
   const deleting = state.deleting;
@@ -87,7 +90,7 @@ export function LibraryView({
     if (previewShown && state.selected !== undefined) void library.loadPreview(state.selected);
   }, [library, previewShown, state.selected, state.status]);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
-  useEffect(() => field.current?.focus(), [renaming]);
+  useEffect(() => field.current?.focus(), [renaming, importing]);
   const refocus = useCallback(() => field.current?.focus(), []);
 
   const onKeyDown = (event: KeyEvent): void => {
@@ -124,11 +127,12 @@ export function LibraryView({
       }
       return;
     }
-    if (renaming) {
+    if (importing || renaming) {
       if (plain && (event.key === "Escape" || event.key === "Enter")) {
         consume();
-        if (event.key === "Enter") void library.commitRename();
-        else library.cancelRename();
+        const enter = event.key === "Enter";
+        if (importing) void (enter ? onImport(state.importing ?? "") : library.cancelImport());
+        else void (enter ? library.commitRename() : library.cancelRename());
       }
       return;
     }
@@ -224,6 +228,7 @@ export function LibraryView({
             </span>
           )}
           {renaming && <span className="text-accent">{ui.renaming}</span>}
+          {importing && <span className="text-accent">{ui.importPrompt}</span>}
           <div className="flex-1" />
           <Button
             testId="library-close"
@@ -247,29 +252,59 @@ export function LibraryView({
             <SearchField
               testId="library-search"
               fieldRef={field}
-              fieldKey={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
-              icon={renaming ? "prompt" : "search"}
+              fieldKey={
+                importing
+                  ? "import"
+                  : renaming
+                    ? "rename"
+                    : saved === undefined
+                      ? "search"
+                      : saved.kind
+              }
+              icon={renaming || importing ? "prompt" : "search"}
               label={ui.placeholder}
               placeholder={
-                renaming || saved?.kind === "admissions"
-                  ? ""
-                  : saved?.kind === "messages"
-                    ? ui.searchPlaceholder
-                    : ui.placeholder
+                importing
+                  ? ui.importPlaceholder
+                  : renaming || saved?.kind === "admissions"
+                    ? ""
+                    : saved?.kind === "messages"
+                      ? ui.searchPlaceholder
+                      : ui.placeholder
               }
               value={
-                renaming ? (state.renaming ?? "") : saved === undefined ? state.query : saved.query
+                importing
+                  ? (state.importing ?? "")
+                  : renaming
+                    ? (state.renaming ?? "")
+                    : saved === undefined
+                      ? state.query
+                      : saved.query
               }
               onChange={(value) =>
-                renaming
-                  ? library.setRenameText(value)
-                  : saved?.kind === "admissions"
-                    ? undefined
-                    : library.setQuery(value)
+                importing
+                  ? library.setImportText(value)
+                  : renaming
+                    ? library.setRenameText(value)
+                    : saved?.kind === "admissions"
+                      ? undefined
+                      : library.setQuery(value)
               }
               onKeyDown={onKeyDown}
             />
           </div>
+          {saved === undefined && (
+            <Button
+              testId="library-import"
+              icon="plus"
+              tabStop={false}
+              label={ui.importLabel}
+              onPress={() => {
+                library.startImport();
+                refocus();
+              }}
+            />
+          )}
           {saved === undefined && (
             <Button
               testId="library-new"
@@ -314,20 +349,24 @@ export function LibraryView({
               )}
               <Card flush bordered fill="bg-canvas" className="flex flex-col w-full shrink-0">
                 {shown.map((session, offset) => (
-                  <LibraryRow
-                    position={first + offset}
-                    key={session.id}
-                    library={library}
-                    session={session}
-                    selected={session.id === state.selected}
-                    marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
-                    link={nested ? state.forks.get(session.id) : undefined}
-                    depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
-                    refocus={refocus}
-                    roomy
-                    hairline={minimal}
-                    current={session.id === activeId}
-                  />
+                  <Fragment key={session.id}>
+                    <GroupHeader text={library.headerOf(session.id)} />
+                    <LibraryRow
+                      position={first + offset}
+                      library={library}
+                      session={session}
+                      selected={session.id === state.selected}
+                      marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
+                      link={nested ? state.forks.get(session.id) : undefined}
+                      depth={
+                        nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0
+                      }
+                      refocus={refocus}
+                      roomy
+                      hairline={minimal}
+                      current={session.id === activeId}
+                    />
+                  </Fragment>
                 ))}
               </Card>
             </div>

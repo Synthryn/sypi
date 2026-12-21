@@ -30,6 +30,8 @@ export interface PackControl {
   ): Promise<PackOutcome<SessionPackResult>>;
   inspect(path: string, options: PackOptions): Promise<PackOutcome<SessionUnpackResult>>;
   unpack(path: string, options: PackOptions): Promise<PackOutcome<SessionUnpackResult>>;
+  /** Copies a conversation file of another product into a new session; the file is only read. */
+  importHistory(path: string, options: PackOptions): Promise<PackOutcome<SessionUnpackResult>>;
 }
 
 async function run<T>(body: () => Promise<T>): Promise<PackOutcome<T>> {
@@ -52,5 +54,9 @@ export function packControl(peer: RemoteProfilePeer, cwd: () => string): PackCon
       run(() => unpack({ path: absolute(path), maxBytes: options.maxBytes, apply: false })),
     unpack: (path, options) =>
       run(() => unpack({ path: absolute(path), maxBytes: options.maxBytes, apply: true })),
+    importHistory: (path, options) =>
+      run(() =>
+        unpack({ path: absolute(path), maxBytes: options.maxBytes, apply: true, history: true }),
+      ),
   };
 }

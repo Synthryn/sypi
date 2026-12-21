@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BLOCKED_SESSION_TITLE,
+  INTERRUPTED_TURN_TITLE,
   OUTCOME_UNKNOWN_TITLE,
   REQUEST_REFUSED_TITLE,
   TURN_LIMIT_TITLE,
@@ -35,7 +36,12 @@ const view = (entries: readonly RuntimeEntry[]) =>
     transcript: entries,
   }) as never;
 
-async function failedTurn(reason: Partial<RuntimeEntry>, settings = {}, tools = false) {
+async function failedTurn(
+  reason: Partial<RuntimeEntry>,
+  settings = {},
+  tools: boolean | Partial<RuntimeEntry> = false,
+  after: readonly RuntimeEntry[] = [],
+) {
   const m = await mountFeature(transcriptFeature, ["transcript"], {
     settings,
     columns: 100,
@@ -56,12 +62,22 @@ async function failedTurn(reason: Partial<RuntimeEntry>, settings = {}, tools = 
   createRuntimeAdapter(m.client).ingest(
     view([
       entry("user-1", { kind: "user", content: "build the thing" }),
-      ...(tools ? [entry("tool-1", { kind: "tool", tool: "bash", content: "done" })] : []),
+      ...(tools === false
+        ? []
+        : [
+            entry("tool-1", {
+              kind: "tool",
+              tool: "bash",
+              content: "done",
+              ...(tools === true ? {} : tools),
+            }),
+          ]),
       entry("assistant-1", {
         status: "failed",
         content: "Provider request failed or saved context was incompatible.",
         ...reason,
       }),
+      ...after,
     ]),
   );
   m.client.flush();
@@ -173,6 +189,47 @@ describe("a failed turn", () => {
     expect(sent).toEqual(["Continue."]);
   });
 
+  it("a turn a crash cut off offers to continue, naming calls with no result as unknown, only when pressed", async () => {
+    const m = await failedTurn(
+      { title: INTERRUPTED_TURN_TITLE, content: "No terminal view was saved." },
+      {},
+      {
+        status: "unknown",
+        title: "call-7",
+        tool: "bash",
+        content: "Tool result · outcome unknown",
+      },
+    );
+    expect(m.view.frame()).toContain("Interrupted by a crash");
+    expect(m.view.frame()).not.toContain("Retry");
+    expect(sent).toEqual([]);
+    await m.view.user.press(m.view.getByRole("button", { name: "Continue the interrupted turn" }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("interrupted by a crash");
+    expect(sent[0]).toContain("no recorded result");
+    expect(sent[0]).toContain("- bash (");
+    expect(sent[0]).toContain("Do not repeat");
+  });
+
+  it("a calls-free interrupted turn sends no tool list", async () => {
+    const m = await failedTurn({ title: INTERRUPTED_TURN_TITLE, content: "Cut off." });
+    await m.view.user.press(m.view.getByRole("button", { name: "Continue the interrupted turn" }));
+    expect(sent[0]).not.toContain("no recorded result");
+  });
+
+  it("dismissing the offer removes the button and sends nothing", async () => {
+    const m = await failedTurn({ title: INTERRUPTED_TURN_TITLE, content: "Cut off." });
+    await m.view.user.press(m.view.getByRole("button", { name: "Dismiss" }));
+    expect(m.view.frame()).not.toContain("Continue the interrupted turn");
+    expect(sent).toEqual([]);
+  });
+
+  it("a cut-off turn the session has moved past offers nothing", async () => {
+    const m = await failedTurn({ title: INTERRUPTED_TURN_TITLE, content: "Cut off." }, {}, false, [
+      entry("assistant-2", { content: "all good" }),
+    ]);
+    expect(m.view.frame()).not.toContain("Continue the interrupted turn");
+  });
   it("words the request-limit card from the settings", async () => {
     const m = await failedTurn(
       { title: TURN_LIMIT_TITLE, content: "Hit the limit." },

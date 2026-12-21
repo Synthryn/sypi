@@ -191,3 +191,11 @@ export const LibraryRow = memo(function LibraryRow({
     </div>
   );
 });
+
+/** The header drawn over the first session of a group when the library is grouped by worktree. */
+export function GroupHeader({ text }: { readonly text: string | undefined }): ReactElement | null {
+  const { theme } = useEnvironment();
+  return text === undefined ? null : (
+    <div className={`px-col-2 py-row-0 text-muted ${theme.typography.strong}`}>{text}</div>
+  );
+}

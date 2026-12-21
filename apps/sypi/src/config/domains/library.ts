@@ -2,6 +2,7 @@ import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { LIBRARY_DELETE_TEXT } from "./library-delete.ts";
 import { LIBRARY_TOOLBAR_TEXT } from "./library-toolbar.ts";
+import { libraryGroupByRepository } from "./library-group.ts";
 
 const UI = { tab: "Interface", group: "Session library" } as const;
 
@@ -338,6 +339,7 @@ export const LIBRARY_SETTINGS = [
   ...Object.values(LIBRARY_TOOLBAR_TEXT),
   libraryOrder,
   libraryView,
+  libraryGroupByRepository,
   libraryScope,
   libraryTitles,
   libraryAutoTitleLength,
@@ -363,6 +365,7 @@ export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> &
     readonly titleRefreshAfterPrompts: number;
     readonly width: number;
     readonly minimalWidth: number;
+    readonly groupByRepository: boolean;
     readonly preview: boolean;
     readonly previewWidth: number;
     readonly previewMessages: number;
@@ -384,6 +387,7 @@ export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     titleRefreshAfterPrompts: get(libraryTitleRefreshAfterPrompts),
     width: get(libraryWidth),
     minimalWidth: get(libraryMinimalWidth),
+    groupByRepository: get(libraryGroupByRepository),
     preview: get(libraryPreview),
     previewWidth: get(libraryPreviewWidth),
     previewMessages: get(libraryPreviewMessages),

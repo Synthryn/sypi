@@ -36,6 +36,8 @@ export async function loadForks(
 
 export interface Arranged {
   readonly rows: readonly LibrarySession[];
+  /** The group header drawn above a session, by session id; present only where a group starts. */
+  readonly headers: ReadonlyMap<string, string>;
   /** How many listed ancestors a session has; absent means none. */
   readonly depth: ReadonlyMap<string, number>;
 }
@@ -50,8 +52,56 @@ export function arrange(
   order: LibraryConfig["order"],
   untitled: (session: LibrarySession) => string,
   forks: ReadonlyMap<string, SessionForkLink> | undefined,
+  groupOf?: (session: LibrarySession) => SessionGroup,
 ): Arranged {
-  const sorted = sortSessions(sessions, order, untitled);
+  const listed = arrangeForks(sortSessions(sessions, order, untitled), forks);
+  return groupOf === undefined ? { ...listed, headers: new Map() } : group(listed, groupOf);
+}
+
+/** A session's group: worktrees of one repository stand together, then each worktree on its own. */
+export interface SessionGroup {
+  readonly repository: string;
+  readonly worktree: string;
+  readonly label: string;
+}
+
+/**
+ * Puts each group's sessions together, keeping list order inside a group. Groups follow the list
+ * position of their first session, worktrees of one repository adjacent.
+ */
+function group(
+  listed: Omit<Arranged, "headers">,
+  groupOf: (session: LibrarySession) => SessionGroup,
+): Arranged {
+  const groups = new Map<string, { label: string; repo: string; rows: LibrarySession[] }>();
+  for (const session of listed.rows) {
+    const g = groupOf(session);
+    const key = `${g.repository}\n${g.worktree}`;
+    const entry = groups.get(key) ?? { label: g.label, repo: g.repository, rows: [] };
+    entry.rows.push(session);
+    groups.set(key, entry);
+  }
+  const repoFirst = new Map<string, number>();
+  [...groups.values()].forEach((entry, at) => {
+    if (!repoFirst.has(entry.repo)) repoFirst.set(entry.repo, at);
+  });
+  const ordered = [...groups.values()].toSorted(
+    (a, b) => (repoFirst.get(a.repo) ?? 0) - (repoFirst.get(b.repo) ?? 0),
+  );
+  const rows: LibrarySession[] = [];
+  const headers = new Map<string, string>();
+  for (const entry of ordered) {
+    const head = entry.rows[0];
+    if (head !== undefined) headers.set(head.id, entry.label);
+    rows.push(...entry.rows);
+  }
+  return { rows, depth: listed.depth, headers };
+}
+
+function arrangeForks(
+  sorted: LibrarySession[],
+  forks: ReadonlyMap<string, SessionForkLink> | undefined,
+): Omit<Arranged, "headers"> {
   if (forks === undefined) return { rows: sorted, depth: new Map() };
   const listed = new Set(sorted.map((session) => session.id));
   const children = new Map<string, LibrarySession[]>();

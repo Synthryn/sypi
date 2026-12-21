@@ -1,4 +1,3 @@
-import * as titles from "../../../../packages/protocol/src/blocked-session.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { RunActivityView } from "../../../../packages/client/src/run-activity.ts";
 import type { ApprovalDetail, ToolCallEntity } from "../state/entities.ts";
@@ -6,6 +5,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { UiEvent } from "../state/events.ts";
 import { activityEvents } from "./adapter-activity.ts";
 import { spentReply } from "./rounds.ts";
+import { FAILURE_FLAGS } from "./adapter-failure.ts";
 
 /** A transcript row as the real client and the fixture produce it; `refused` and `original` are its tool call's. */
 export interface RuntimeEntry extends Pick<ToolCallEntity, "refused" | "original"> {
@@ -262,10 +262,7 @@ export function createRuntimeAdapter(
             type: "message.failed",
             messageId,
             ...(reason === undefined ? {} : { reason }),
-            ...(entry.title === titles.BLOCKED_SESSION_TITLE ? { blocked: true } : {}),
-            ...(entry.title === titles.REQUEST_REFUSED_TITLE ? { refused: true } : {}),
-            ...(entry.title === titles.TURN_LIMIT_TITLE ? { limit: true } : {}),
-            ...(entry.title === titles.OUTCOME_UNKNOWN_TITLE ? { unknown: true } : {}),
+            ...(entry.title === undefined ? {} : FAILURE_FLAGS[entry.title]),
           });
         }
         const kind = entry.kind === "reasoning" ? "thinking" : "text";

@@ -381,7 +381,7 @@ export function querySessionCatalog(
     FROM metadata LEFT JOIN session_catalogue_v1 AS catalogue
       ON catalogue.runtime_id = ? AND catalogue.history_id = ? AND catalogue.session_id = metadata.session_id
   ) SELECT session_id, submission_id, admission_sequence, profile_id, recovery,
-    title, pinned, archived, metadata_revision, started_at FROM catalogued
+    title, pinned, archived, metadata_revision, started_at, cwd FROM catalogued
     WHERE (? IS NULL OR cwd = ? OR cwd IS NULL) AND instr(title_key, ?) > 0 AND (? IS NULL OR profile_id COLLATE BINARY = ? COLLATE BINARY)
       AND (? IS NULL OR recovery = ?) AND (? = 'all' OR archived = ?)
       AND (? = 0 OR pinned = 1)
@@ -437,6 +437,7 @@ export function querySessionCatalog(
         },
         startedAt: typeof row["started_at"] === "string" ? startedAtOf(row["started_at"]) : null,
         messages: messages.get(row["session_id"]) ?? 0,
+        workspace: typeof row["cwd"] === "string" ? row["cwd"] : null,
       }),
     ),
   };

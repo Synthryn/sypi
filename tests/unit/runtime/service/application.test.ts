@@ -7698,9 +7698,16 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
     ).toHaveLength(1);
     expect(JSON.stringify(targetSnapshot)).not.toContain("private pending input");
     expect(JSON.stringify(targetSnapshot)).not.toContain("private replacement payload");
-    expect(JSON.stringify(targetSnapshot)).not.toContain("private-file-effect");
+    // The unrecorded call shows as an unknown-outcome tool row, never replayed; its payload stays private.
+    expect(recovered).toContainEqual(
+      expect.objectContaining({
+        kind: "tool",
+        status: "unknown",
+        title: "private-file-effect",
+        content: "Tool result · outcome unknown",
+      }),
+    );
     expect(JSON.stringify(targetSnapshot)).not.toContain("interrupted-before-effect");
-    expect(JSON.stringify(targetSnapshot)).not.toContain("interrupted-unknown-effect");
     expect(targetSnapshot).not.toHaveProperty("pendingApproval");
     expect(providerCalls).toBe(0);
     expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);

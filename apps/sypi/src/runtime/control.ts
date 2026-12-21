@@ -357,8 +357,7 @@ export interface SideUsage {
 /** A session as the catalogue lists it; `profileId` is `null` when it predates sessions keeping their own, `profileDeleted` when that profile is gone (still listed and readable, never opened). */
 export interface LibrarySession {
   readonly id: string;
-  /** `null` until the user names it. */
-  readonly title: string | null;
+  readonly title: string | null; // `null` until the user names it
   readonly pinned: boolean;
   readonly archived: boolean;
   readonly profileId: string | null;
@@ -366,10 +365,11 @@ export interface LibrarySession {
   /** Admission order as a decimal string; a larger number is more recent. */
   readonly sequence: string;
   readonly revision: string; // the metadata revision an update is checked against
-  /** When it last changed (epoch ms), where its last turn stands, and its user+assistant message count; each if known. */
+  /** When it last changed (epoch ms), where its last turn stands, its message count and the folder it was recorded in; each if known. */
   readonly updatedAt?: number;
   readonly recovery?: RecoveryName;
   readonly messages?: number;
+  readonly workspace?: string;
 }
 
 export interface LibraryChange {

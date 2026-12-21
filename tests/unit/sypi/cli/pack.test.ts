@@ -22,6 +22,7 @@ function harness(answer: string, cwd = process.cwd()) {
   };
   const control: PackControl = {
     pack: () => Promise.reject(new Error("unused")),
+    importHistory: () => Promise.reject(new Error("unused")),
     inspect: (path) => {
       calls.push(`inspect ${path}`);
       return Promise.resolve({ ok: true, value: summary });

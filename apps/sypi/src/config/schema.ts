@@ -201,6 +201,8 @@ export interface SypiConfig extends DomainConfig {
     readonly thinkingOpenGlyph: string;
     readonly thinkingClosedGlyph: string;
     readonly jumpLabel: string;
+    readonly foldCompacted: boolean;
+    readonly foldLabel: string;
     readonly failedTitle: string;
     readonly blockedTitle: string;
     readonly refusedTitle: string;
@@ -236,7 +238,6 @@ export interface SypiConfig extends DomainConfig {
 
 export const configFrom = (settings: Settings, home: string): SypiConfig =>
   configFromGetter((definition) => settings.get(definition), home);
-
 /** The same configuration from any source of values, such as the Settings page's staged choices. */
 export function configFromGetter(
   get: <T>(definition: SettingDefinition<T>) => T,
@@ -350,6 +351,8 @@ export function configFromGetter(
       thinkingOpenGlyph: get(transcriptDomain.transcriptThinkingOpenGlyph),
       thinkingClosedGlyph: get(transcriptDomain.transcriptThinkingClosedGlyph),
       jumpLabel: get(transcriptDomain.transcriptJumpLabel),
+      foldCompacted: get(transcriptDomain.transcriptFoldCompacted),
+      foldLabel: get(transcriptDomain.transcriptFoldLabel),
       failedTitle: get(transcriptDomain.transcriptFailedTitle),
       blockedTitle: get(transcriptDomain.transcriptBlockedTitle),
       refusedTitle: get(transcriptDomain.transcriptRefusedTitle),
@@ -393,7 +396,5 @@ export function configFromGetter(
     },
   };
 }
-
-export function defaultConfig(home: string): SypiConfig {
-  return configFrom(new Settings({ registry: SETTINGS, home }), home);
-}
+export const defaultConfig = (home: string): SypiConfig =>
+  configFrom(new Settings({ registry: SETTINGS, home }), home);

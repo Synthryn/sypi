@@ -59,6 +59,7 @@ const sessionOf = (
   revision: row.metadata.revision,
   recovery: row.recovery,
   messages: row.messages,
+  ...(row.workspace === null ? {} : { workspace: row.workspace }),
   ...(row.startedAt === null ? {} : { updatedAt: row.startedAt }),
 });
 

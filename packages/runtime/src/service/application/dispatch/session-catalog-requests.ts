@@ -12,7 +12,12 @@ import {
 import { addWorkspaceDirectory, broadRoots } from "../../../context/workspace-directories.ts";
 import { MAX_FORK_EXCERPT } from "../../../../../protocol/src/session-fork.ts";
 import { forkSession, linkHandoff } from "../../session-fork.ts";
-import { packSession, unpackSession, type PackDeps } from "../../session-pack.ts";
+import {
+  importHistorySession,
+  packSession,
+  unpackSession,
+  type PackDeps,
+} from "../../session-pack.ts";
 import {
   objectParamsWithOptional,
   identifier,
@@ -95,7 +100,7 @@ export async function handleSessionCatalogRequest(
       const packing = call.method === "client.session.pack";
       const params = packing
         ? objectParams(call.params, ["sessionId", "path", "includeFiles", "maxBytes"])
-        : objectParams(call.params, ["path", "maxBytes", "apply"]);
+        : objectParamsWithOptional(call.params, ["path", "maxBytes", "apply"], ["history"]);
       const path = params?.["path"];
       const maxBytes = params?.["maxBytes"];
       if (
@@ -108,7 +113,8 @@ export async function handleSessionCatalogRequest(
         (maxBytes as number) < 1 ||
         (packing
           ? !catalogIdentifier(params["sessionId"]) || typeof params["includeFiles"] !== "boolean"
-          : typeof params["apply"] !== "boolean")
+          : typeof params["apply"] !== "boolean" ||
+            (params["history"] !== undefined && typeof params["history"] !== "boolean"))
       )
         return rpcError(call, -32602, "invalid session pack request");
       const deps: PackDeps = {
@@ -147,11 +153,16 @@ export async function handleSessionCatalogRequest(
           return rpcError(call, -32004, "the profile is unavailable");
         return response(
           call,
-          await unpackSession(deps, own().identity, own().profile.id, {
-            path,
-            maxBytes: maxBytes as number,
-            apply: params["apply"] as boolean,
-          }),
+          await (params["history"] === true ? importHistorySession : unpackSession)(
+            deps,
+            own().identity,
+            own().profile.id,
+            {
+              path,
+              maxBytes: maxBytes as number,
+              apply: params["apply"] as boolean,
+            },
+          ),
         );
       } catch (error) {
         return rpcError(

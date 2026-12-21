@@ -49,11 +49,11 @@ const writeMeta = (database: DatabaseSync, key: string, value: string): void => 
 export function stampProviderRequest(
   database: DatabaseSync,
   identity: EventHistoryIdentity,
-  nowMs: number,
+  nowMs: number | null,
 ): number | undefined {
   const key = requestedAtKey(identity);
   const before = Number(readMeta(database, key));
-  writeMeta(database, key, String(nowMs));
+  if (nowMs !== null) writeMeta(database, key, String(nowMs));
   return Number.isFinite(before) ? before : undefined;
 }
 

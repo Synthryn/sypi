@@ -146,6 +146,21 @@ export const transcriptJumpLabel = textSetting({
   ui: ui("Jump to live label"),
 });
 
+export const transcriptFoldCompacted = boolSetting({
+  id: "transcript.foldCompacted",
+  default: true,
+  description:
+    "After a compaction, fold the messages above its marker into one row you can open; the session keeps them and a reopened session shows them again.",
+  ui: ui("Fold compacted history"),
+});
+
+export const transcriptFoldLabel = textSetting({
+  id: "transcript.foldLabel",
+  default: "{count} earlier messages are folded above the compaction. Show them",
+  description: "Text of the button that opens the folded history; {count} is how many messages.",
+  ui: ui("Folded history label"),
+});
+
 export const transcriptCodeLineNumbers = boolSetting({
   id: "transcript.codeLineNumbers",
   default: false,

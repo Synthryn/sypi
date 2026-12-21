@@ -108,7 +108,8 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         onOpen: (session) => resumeSession(control, client, session),
         onShow: (item, title) => showAdmission(control, client, item, title),
       });
-      const { packSelected } = createPacking({
+      const { packSelected, importFile } = createPacking({
+        refresh: () => library.open(),
         state: library.state,
         config: () => config.get().library,
         control: () => control.library,
@@ -122,6 +123,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
           <LibraryView
             library={library}
             onPack={packSelected}
+            onImport={importFile}
             client={client}
             onNew={() => void Promise.resolve(actions.run(SESSION_NEW)).then(() => library.close())}
           />

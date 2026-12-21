@@ -11,8 +11,24 @@ export function createPacking(deps: {
   readonly config: () => LibraryConfig;
   readonly control: () => LibraryControl | undefined;
   readonly pack: () => PackConfig;
-}): { packSelected: () => Promise<void> } {
+  /** Lists again, so a new session shows. */
+  readonly refresh: () => Promise<void>;
+}): { packSelected: () => Promise<void>; importFile: (path: string) => Promise<void> } {
   return {
+    /** Copies a session file of another tool into a new session; the file is only read. */
+    async importFile(path) {
+      const ui = deps.config();
+      const notice = (text: string): void =>
+        deps.state.set((s) => ({ ...s, importing: undefined, notice: text }));
+      const importHistory = deps.control()?.pack?.importHistory;
+      if (importHistory === undefined) return notice(ui.importUnavailable);
+      const target = path.trim();
+      if (target === "") return deps.state.set((s) => ({ ...s, importing: undefined }));
+      const result = await importHistory(target, deps.pack());
+      if (!result.ok) return notice(fill(ui.importFailed, { reason: result.reason }));
+      await deps.refresh();
+      notice(fill(ui.importDone, { messages: result.value.messages }));
+    },
     async packSelected() {
       const ui = deps.config();
       const { sessions, selected } = deps.state.get();

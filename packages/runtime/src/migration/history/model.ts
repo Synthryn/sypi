@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
  * nothing here runs tools, hooks, agents or plugins, and nothing is ever re-requested from a
  * provider. Provider-opaque state is represented by a marker, never carried over.
  */
-export type HistoryProduct = "claude-code" | "codex" | "pi" | "oh-my-pi" | "opencode";
+export type HistoryProduct = "claude-code" | "codex" | "pi" | "oh-my-pi" | "opencode" | "dsh";
 
 export interface HistoryDiagnostic {
   readonly code: string;

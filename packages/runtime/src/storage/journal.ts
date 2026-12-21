@@ -158,8 +158,11 @@ export interface OpenJournal extends Journal {
   readonly conversation: ConversationStore;
   readonly compaction: CompactionStore;
   readonly children: ChildWorkStore;
-  /** Notes a provider request now and returns the time of the session's previous one, if any. */
-  stampProviderRequest(identity: EventHistoryIdentity, nowMs: number): Promise<number | undefined>;
+  /** Notes a provider request now and returns the time of the session's previous one, if any; `null` only reads it. */
+  stampProviderRequest(
+    identity: EventHistoryIdentity,
+    nowMs: number | null,
+  ): Promise<number | undefined>;
 }
 
 /** Private durable queue authority; ordinary conversation consumers need only OpenJournal. */

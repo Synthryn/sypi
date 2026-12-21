@@ -8,7 +8,9 @@ import { catalogRecord } from "./session-catalog.ts";
  * - request `client.session.unpack` `{ path, maxBytes, apply }` -> `SessionUnpackResult`. Without
  *   `apply` nothing is imported: the answer only says what would be. With it the conversation is
  *   copied into a new session; one that already holds the pack's source session becomes a fork.
- *   Files go to an import folder, never over the workspace.
+ *   Files go to an import folder, never over the workspace. With `history: true` the file is
+ *   instead a conversation file of another product (shape-detected, only read) and its branch
+ *   becomes a new session; nothing recorded in it runs again.
  *
  * Additive contract: a runtime that does not know these requests answers with an error.
  */

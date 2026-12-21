@@ -9,3 +9,6 @@ export const REQUEST_REFUSED_TITLE = "request refused";
 
 /** Title of the transcript entry for a turn whose effect outcome is unknown; nothing was replayed. */
 export const OUTCOME_UNKNOWN_TITLE = "outcome unknown";
+
+/** Title of the transcript entry for a turn a crash cut off with no saved ending; the person may offer to continue it. */
+export const INTERRUPTED_TURN_TITLE = "interrupted work";
