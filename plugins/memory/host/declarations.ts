@@ -12,6 +12,7 @@ export const PRIMING_PHASES = [
   "session.opened",
   "session.attached",
   "run.admitted",
+  "message.admitted",
 ] as const;
 /** The observer phase that shows the chip: a model request is on its way. */
 export const CHIP_PHASE = "model.requested" as const;
@@ -135,6 +136,9 @@ const commandDescriptions: Readonly<Record<string, string>> = {
   reflect: "Ask the reflection model to propose one summary of related memories (optional topic)",
   "reflect-apply": "Approve the proposed memory summary and save it",
   "reflect-discard": "Discard the proposed memory summary",
+  review: "List memories mined automatically that wait for your review",
+  accept: "Save a waiting mined memory by id, or all of them ({ text: id|all })",
+  reject: "Turn down a waiting mined memory by id, or all of them ({ text: id|all })",
 };
 export const commands = Object.entries(commandDescriptions).map(
   ([name, description], position) => ({

@@ -16,6 +16,8 @@ export interface View {
   readonly conflicts: readonly { readonly path: string; readonly why: string }[] | undefined;
   readonly insideGit: boolean;
   readonly bytes: number;
+  /** The turn whose prompt a restore just freed: its "put the prompt back" button leads the panel. */
+  readonly freed?: Turn | undefined;
 }
 
 /** Bytes of one delivery the panel stays under (a host frame is 65536). */
@@ -56,6 +58,59 @@ function describe(store: Store, file: FileChange, lines: number): { body: string
   };
 }
 
+/** Lines added and removed by a turn's files (those not reverted), from the kept snapshots. */
+export function turnCounts(store: Store, turn: Turn): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const file of turn.files) {
+    if (file.undone) continue;
+    const before =
+      file.before === null
+        ? ""
+        : file.before
+          ? store.get(file.before)?.toString("utf8")
+          : undefined;
+    const after =
+      file.after === null ? "" : file.after ? store.get(file.after)?.toString("utf8") : undefined;
+    if (
+      before === undefined ||
+      after === undefined ||
+      before.includes("\0") ||
+      after.includes("\0")
+    )
+      continue;
+    const diff = diffText(before, after, 0);
+    added += diff.added;
+    removed += diff.removed;
+  }
+  return { added, removed };
+}
+
+/** The "Files changed" card: one line per file with its state and counts, then the totals. */
+export function cardText(store: Store, turn: Turn, max = 8): string {
+  const lines = turn.files.slice(0, max).map((file) => {
+    const { stats } = describe(store, file, 0);
+    return `- ${file.path} (${file.undone ? "reverted" : state(file)})${stats}`;
+  });
+  const more = turn.files.length - lines.length;
+  const { added, removed } = turnCounts(store, turn);
+  return [
+    `Files changed in turn #${turn.n}: ${turn.files.length} (+${added} -${removed})`,
+    ...lines,
+    ...(more > 0 ? [`… ${more} more`] : []),
+    "/rewind shows the diffs; /undo reverts the turn.",
+  ].join("\n");
+}
+
+/** The nodes that put a turn's prompt back in the message box: its text rides in a hidden payload node. */
+function promptNodes(turn: Turn, key: string, label: string): Node[] {
+  if (!turn.prompt) return [];
+  return [
+    text(`payload:${key}`, turn.prompt.slice(0, 1500)),
+    button(`client:insert:payload:${key}`, label),
+  ];
+}
+
 function turnNode(view: View, turn: Turn, lines: number, last: boolean): Node {
   const { config, store } = view;
   const shown = turn.files.slice(0, config.filesShown);
@@ -80,6 +135,7 @@ function turnNode(view: View, turn: Turn, lines: number, last: boolean): Node {
     ...(undone < turn.files.length ? [button(`u:${turn.n}`, "Restore this turn")] : []),
     ...(undone > 0 ? [button(`r:${turn.n}`, "Redo this turn")] : []),
     ...(last ? [] : [button(`w:${turn.n}`, "Rewind to before this turn")]),
+    ...promptNodes(turn, `prompt-${turn.n}`, "Edit this prompt"),
   ];
   const label = `#${turn.n}  ${clock(turn.at)}  ${turn.files.length} file${turn.files.length === 1 ? "" : "s"}${
     undone === turn.files.length ? "  (all reverted)" : undone > 0 ? `  (${undone} reverted)` : ""
@@ -101,6 +157,9 @@ function build(view: View, lines: number): Node[] {
   const newest = turns.toReversed().slice(0, config.turnsShown);
   return [
     ...(view.notice === "" ? [] : [text("notice", view.notice)]),
+    ...(view.freed
+      ? promptNodes(view.freed, "freed", "Put the prompt back in the message box")
+      : []),
     ...(view.conflicts
       ? [
           text(
@@ -118,7 +177,7 @@ function build(view: View, lines: number): Node[] {
       "summary",
       turns.length === 0
         ? "No checkpoints yet: they are taken just before the agent edits or writes a file."
-        : `${turns.length} turn${turns.length === 1 ? "" : "s"} with changes, ${kb(view.bytes)} of snapshots. Edits made by running commands are not tracked.`,
+        : `${turns.length} turn${turns.length === 1 ? "" : "s"} with changes, ${kb(view.bytes)} of snapshots. ${view.config.captureCommands && view.insideGit ? "Files changed by commands are caught through git." : "Edits made by running commands are not tracked."}`,
     ),
     ...(view.insideGit && config.gitHint
       ? [

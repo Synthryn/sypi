@@ -208,7 +208,13 @@ export interface CommandToolExecutor {
 export function capturedCommandCall(value: unknown): CommandToolCall | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const base = ["kind", "callId", "executable", "argv", "cwd", "why"];
-  const optional = ["background", "interactive", "timeoutSeconds", "nonInteractive"];
+  const optional = [
+    "background",
+    "interactive",
+    "timeoutSeconds",
+    "nonInteractive",
+    "secretEnvironment",
+  ];
   const given = Object.keys(value);
   if (
     !hasExactKeys(
@@ -256,6 +262,8 @@ export function capturedCommandCall(value: unknown): CommandToolCall | undefined
     (Object.hasOwn(call, "interactive") && call["interactive"] !== true) ||
     (Object.hasOwn(call, "timeoutSeconds") && !validTimeout(call["timeoutSeconds"])) ||
     (Object.hasOwn(call, "nonInteractive") && typeof call["nonInteractive"] !== "boolean") ||
+    (Object.hasOwn(call, "secretEnvironment") &&
+      !validSecretEnvironment(call["secretEnvironment"])) ||
     (call["background"] === true && Object.hasOwn(call, "timeoutSeconds"))
   ) {
     return undefined;
@@ -275,8 +283,23 @@ export function capturedCommandCall(value: unknown): CommandToolCall | undefined
     ...(typeof call["nonInteractive"] === "boolean"
       ? { nonInteractive: call["nonInteractive"] }
       : {}),
+    ...(Object.hasOwn(call, "secretEnvironment")
+      ? { secretEnvironment: Object.freeze({ ...(call["secretEnvironment"] as object) }) }
+      : {}),
   });
 }
+
+const validSecretEnvironment = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.entries(value).every(
+    ([name, text]) =>
+      /^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(name) &&
+      typeof text === "string" &&
+      text.length > 0 &&
+      !text.includes("\0"),
+  );
 
 /** A per-call limit any positive whole number of seconds; the executor lowers it to the ceiling. */
 const validTimeout = (value: unknown): value is number =>

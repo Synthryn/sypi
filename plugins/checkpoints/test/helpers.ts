@@ -43,7 +43,7 @@ export function sandbox(files: Record<string, string> = {}) {
     agentWrites(run: string, path: string, text: string, config = settings(), label = "") {
       const id = `batch-${++batch}`;
       checkpoints.settle("session", config, id);
-      checkpoints.record("session", { id: run, label }, path, id, config);
+      checkpoints.record("session", { id: run, label, prompt: label }, path, id, config);
       put(path, text);
     },
     agentDeletes(run: string, path: string, config = settings()) {

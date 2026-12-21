@@ -20,6 +20,14 @@ export interface Configuration {
   readonly filesShown: number;
   /** Whether the panel suggests git commands inside a repository. */
   readonly gitHint: boolean;
+  /** Whether a card lists the files a turn changed once the turn ends. */
+  readonly changesCard: boolean;
+  /** Whether the status line shows the lines added and removed this session (+N -M). */
+  readonly statusCount: boolean;
+  /** Whether /undo also offers the turn's prompt back in the message box (rewinding always does). */
+  readonly editPromptOnUndo: boolean;
+  /** Inside a git repository, also catch files changed by commands the agent runs (opt-in: it hashes the working tree around each command). */
+  readonly captureCommands: boolean;
 }
 
 export const DEFAULTS: Configuration = {
@@ -33,6 +41,10 @@ export const DEFAULTS: Configuration = {
   turnsShown: 8,
   filesShown: 12,
   gitHint: true,
+  changesCard: true,
+  statusCount: true,
+  editPromptOnUndo: false,
+  captureCommands: false,
 };
 
 type NumberKey = {
@@ -47,7 +59,15 @@ const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   turnsShown: [1, 20],
   filesShown: [1, 24],
 };
-const FLAGS = ["enabled", "rememberPrompts", "gitHint"] as const;
+const FLAGS = [
+  "enabled",
+  "rememberPrompts",
+  "gitHint",
+  "changesCard",
+  "statusCount",
+  "editPromptOnUndo",
+  "captureCommands",
+] as const;
 
 const fail = (why: string) => new Error(`Invalid checkpoints configuration: ${why}`);
 

@@ -16,6 +16,7 @@ export type Outcome =
   | { readonly status: "refused"; readonly reason: "policy"; readonly message: string };
 const UNCHANGED: Outcome = { status: "unchanged" };
 const LABEL_CHARS = 100;
+const PROMPT_CHARS = 4000;
 const FAILED = {
   settings: "could not read its settings",
   settle: "could not settle the previous change",
@@ -30,7 +31,7 @@ const FAILED = {
  * failure in any other hook is reported on stderr and leaves the request unchanged.
  */
 export class Hooks {
-  private readonly prompts = new Map<string, string>();
+  private readonly prompts = new Map<string, { label: string; prompt: string }>();
   constructor(
     private readonly checkpoints: Checkpoints,
     private readonly context: Context,
@@ -46,7 +47,10 @@ export class Hooks {
       if (!config.enabled) return UNCHANGED;
       if (input.phase === "message.before_request") {
         const said = input.messages.findLast((message) => message.role === "user")?.text ?? "";
-        this.prompts.set(scope.sessionId, said.replace(/\s+/gu, " ").trim().slice(0, LABEL_CHARS));
+        this.prompts.set(scope.sessionId, {
+          label: said.replace(/\s+/gu, " ").trim().slice(0, LABEL_CHARS),
+          prompt: said.slice(0, PROMPT_CHARS),
+        });
         const value = this.context.collapses(scope.sessionId, input.messages);
         if (value.length > 0) return { status: "collapsed", value };
       } else if (input.phase === "model.before_request") {
@@ -66,17 +70,16 @@ export class Hooks {
         this.checkpoints.settle(scope.sessionId, config, input.batchId);
         const { tool } = input;
         step = "snapshot";
+        const said = config.rememberPrompts ? this.prompts.get(scope.sessionId) : undefined;
+        const turn = {
+          id: scope.runId,
+          label: said?.label ?? "",
+          ...(said?.prompt ? { prompt: said.prompt } : {}),
+        };
+        if (tool.kind === "command" && config.captureCommands)
+          this.checkpoints.beforeCommand(scope.sessionId, turn, input.batchId);
         if (tool.kind === "edit" || tool.kind === "write")
-          this.checkpoints.record(
-            scope.sessionId,
-            {
-              id: scope.runId,
-              label: config.rememberPrompts ? (this.prompts.get(scope.sessionId) ?? "") : "",
-            },
-            tool.path,
-            input.batchId,
-            config,
-          );
+          this.checkpoints.record(scope.sessionId, turn, tool.path, input.batchId, config);
       }
     } catch (error) {
       const why = String(error).slice(0, 300);

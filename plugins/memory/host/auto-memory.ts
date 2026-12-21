@@ -17,7 +17,7 @@ const clip = (text: string, limit: number) => {
 };
 
 /**
- * `autoRetain` (off by default) saves a short note every `autoRetainEvery` finished turns, covering
+ * `autoRetain` (on by default) saves a short note every `autoRetainEvery` finished turns, covering
  * the asks since the last note. Retained notes carry the `auto-` id prefix so the store's 128
  * records never make room by evicting a note the user or the agent saved on purpose.
  */

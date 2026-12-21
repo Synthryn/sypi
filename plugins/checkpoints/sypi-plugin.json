@@ -45,6 +45,12 @@
       "name": "redo",
       "description": "Bring back the turn that /undo reverted",
       "icon": "redo"
+    },
+    {
+      "id": "changes",
+      "name": "changes",
+      "description": "List the files the agent changed in its last turn, with +/- line counts",
+      "icon": "status"
     }
   ],
   "tools": [
@@ -180,11 +186,15 @@
     {
       "event": "tool.before_effect",
       "activation": "enabled"
+    },
+    {
+      "event": "run.settled",
+      "activation": "on-demand"
     }
   ],
   "ui": {
     "portable": true,
-    "surfaces": ["session-panel"],
+    "surfaces": ["session-panel", "running-work"],
     "layouts": []
   },
   "state": {

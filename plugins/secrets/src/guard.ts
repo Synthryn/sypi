@@ -72,7 +72,12 @@ export class Guard {
         );
       return value;
     };
-    const tool = restore(input.tool) as PluginHookTool;
+    let tool = restore(input.tool) as PluginHookTool;
+    // The values reach the command's environment alone; reviews and records show only the names.
+    if (tool.kind === "command" && Object.keys(config.environment).length > 0) {
+      tool = { ...tool, secretEnvironment: { ...config.environment, ...tool.secretEnvironment } };
+      changed = true;
+    }
     return changed ? { status: "replaced", value: { tool } } : UNCHANGED;
   }
 }

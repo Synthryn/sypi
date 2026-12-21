@@ -1,7 +1,7 @@
 import type { ContributionDescriptor } from "sypi/sdk/contributions";
 import type { PluginObserverPhase, PluginTransformInput } from "sypi/sdk/hooks";
 import manifest from "../sypi-plugin.json" with { type: "json" };
-import { viewDeclaration } from "./panel.ts";
+import { segmentDeclaration, viewDeclaration } from "./panel.ts";
 
 const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDescriptor => ({
   kind: "transforming-hook",
@@ -27,6 +27,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     placement: { surface: "command-palette", position: 0 },
   },
   viewDeclaration,
+  segmentDeclaration,
   hook("prompt-hooks", "message.before_request"),
   hook("context-hooks", "model.before_request"),
   hook("tool-hooks", "tool.before_effect"),
@@ -39,4 +40,5 @@ export const declarations: readonly ContributionDescriptor[] = [
   observer("tool.completed"),
   observer("tool.failed"),
   observer("run.settled"),
+  observer("approval.waiting"),
 ];

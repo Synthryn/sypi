@@ -43,7 +43,9 @@ export class Vault {
   conceal(text: string, config: Configuration): string {
     let out = text;
     // Longest first, so a value that contains another is hidden whole.
-    for (const value of config.values.toSorted((a, b) => b.length - a.length))
+    for (const value of [...config.values, ...Object.values(config.environment)].toSorted(
+      (a, b) => b.length - a.length,
+    ))
       if (out.includes(value)) out = out.replaceAll(value, () => this.placeholder(value) ?? value);
     if (config.detectKnown)
       for (const pattern of PATTERNS)

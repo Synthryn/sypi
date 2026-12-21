@@ -38,6 +38,21 @@ export const viewDeclaration: ContributionDescriptor = {
   root: root([text("status", IDLE)]),
 };
 
+export const SEGMENT = "shell-hooks-status";
+
+/** The status line segment a status hook feeds; empty until a hook prints something. */
+export const segmentDeclaration: ContributionDescriptor = {
+  kind: "view",
+  contributionId: "hooks-status-view",
+  viewId: SEGMENT,
+  actionHandler: null,
+  placement: { surface: "running-work", position: 0 },
+  requiredInteractions: ["text"],
+  fallback: { kind: "text", text: "Shell hooks" },
+  root: { kind: "text", nodeId: "segment", text: "" },
+  pressCommand: "hooks",
+};
+
 const when = (at: number) => {
   const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
   return seconds < 90 ? `${seconds} s ago` : `${Math.round(seconds / 60)} min ago`;
@@ -81,10 +96,53 @@ export function nodes(config: Settings | undefined, state: SessionState, status:
 /** Publishes the hooks and their last runs as the session panel; a later publish of the same operation updates it. */
 export class Panel {
   private readonly revisions = new Map<string, string>();
+  private readonly segments = new Map<string, string>();
   constructor(
     private readonly host: Host,
     private readonly view: { registrationId: string; revision: string },
+    private readonly segment: { registrationId: string; revision: string },
   ) {}
+
+  /** Publishes the status line segment; empty text clears it. */
+  async showSegment(occurrenceId: string, scope: PluginHostScope, body: string) {
+    const key = JSON.stringify([scope.operationId, scope.runId]);
+    const delivery: ContributionDelivery = {
+      kind: "panel",
+      view: {
+        target: {
+          identity: {
+            runtimeId: scope.runtimeId,
+            historyId: scope.historyId,
+            sessionId: scope.sessionId,
+          },
+          operationId: scope.operationId,
+        },
+        execution: {
+          profileId: scope.profileId,
+          runId: scope.runId,
+          generation: scope.generation,
+          configRevision: scope.configRevision,
+        },
+        scope: {
+          pluginId: this.host.instance.package.id,
+          pluginGeneration: this.host.instance.generation,
+          viewId: SEGMENT,
+          viewRevision: randomUUID(),
+        },
+        requiredInteractions: ["text"],
+        fallback: { kind: "text", text: body || "Shell hooks" },
+        root: { kind: "text", nodeId: "segment", text: body },
+      },
+    };
+    const result = (await this.host.effect(occurrenceId, {
+      kind: "presentation.publish",
+      registrationId: this.segment.registrationId,
+      expectedRevision: this.segments.get(key) ?? this.segment.revision,
+      delivery,
+    })) as { revision?: unknown } | null;
+    if (typeof result?.revision !== "string") throw new Error("Invalid presentation response");
+    this.segments.set(key, result.revision);
+  }
 
   async show(
     occurrenceId: string,

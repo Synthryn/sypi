@@ -70,6 +70,24 @@
       "name": "memory-reflect-discard",
       "description": "Discard the proposed memory summary",
       "icon": "close"
+    },
+    {
+      "id": "memory-review",
+      "name": "memory-review",
+      "description": "List memories mined automatically that wait for your review",
+      "icon": "memory"
+    },
+    {
+      "id": "memory-accept",
+      "name": "memory-accept",
+      "description": "Save a waiting mined memory by id, or all of them ({ text: id|all })",
+      "icon": "success"
+    },
+    {
+      "id": "memory-reject",
+      "name": "memory-reject",
+      "description": "Turn down a waiting mined memory by id, or all of them ({ text: id|all })",
+      "icon": "close"
     }
   ],
   "provides": [
@@ -494,6 +512,10 @@
       "activation": "on-demand"
     },
     {
+      "event": "message.admitted",
+      "activation": "on-demand"
+    },
+    {
       "event": "model.requested",
       "activation": "on-demand"
     },
@@ -580,8 +602,15 @@
       "id": "autoRetain",
       "kind": "boolean",
       "label": "Save a note after each turn",
-      "help": "After each finished turn, saves a short note of what was asked and done as a memory (id starting auto-). The text of that turn is stored in this profile's memory.",
-      "default": false
+      "help": "After each finished turn, saves a short note of what was asked and done as a memory (id starting auto-). The text of that turn is stored in this profile's memory. Turn off to keep turns out of memory.",
+      "default": true
+    },
+    {
+      "id": "reviewMined",
+      "kind": "boolean",
+      "label": "Review mined lessons before saving",
+      "help": "Lessons found by Save lessons when a run ends wait on /memory-review until you accept them with /memory-accept (or turn them down with /memory-reject). Off saves them straight away.",
+      "default": true
     },
     {
       "id": "autoRetainEvery",

@@ -306,6 +306,23 @@ it("transform projections preserve causal identity while leaving effect authoriz
   ).toBe(false);
 });
 
+it("a hook may add named secret values to a command and nothing else to it", () => {
+  const command = {
+    kind: "command",
+    callId: "call",
+    executable: "ls",
+    argv: [],
+    cwd: ".",
+    why: "x",
+  };
+  const call = { phase: "tool.before_effect", scope, run: root, batchId: "batch", tool: command };
+  const out = (tool: object) => isPluginHookOutput(call, { status: "replaced", value: { tool } });
+  expect(out({ ...command, secretEnvironment: { API_KEY: "value-1" } })).toBe(true);
+  expect(out({ ...command, secretEnvironment: { "bad name": "value-1" } })).toBe(false);
+  expect(out({ ...command, secretEnvironment: { API_KEY: "" } })).toBe(false);
+  expect(out({ ...command, environment: { API_KEY: "value-1" } })).toBe(false);
+});
+
 it("closed hook payloads reject accessors, sparse projections and oversized UTF-8 text", () => {
   const input = {
     phase: "model.before_request",

@@ -31,9 +31,10 @@
     { "event": "run.before_settle", "activation": "enabled" },
     { "event": "tool.completed", "activation": "enabled" },
     { "event": "tool.failed", "activation": "enabled" },
-    { "event": "run.settled", "activation": "enabled" }
+    { "event": "run.settled", "activation": "enabled" },
+    { "event": "approval.waiting", "activation": "enabled" }
   ],
-  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
+  "ui": { "portable": true, "surfaces": ["session-panel", "running-work"], "layouts": [] },
   "state": { "schema": 0, "concurrentGenerationWrites": false },
   "requestedCapabilities": ["presentation.publish"],
   "impact": {

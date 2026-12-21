@@ -18,6 +18,8 @@ export interface Settings extends RankSettings {
   readonly recallMinCoverage: number;
   /** When a run has completed, ask the memory model once, in the background, for one lesson to save. */
   readonly autoLearn: boolean;
+  /** Facts mined by auto-learn wait on the review list until the user accepts them. */
+  readonly reviewMined: boolean;
   /** After each finished turn, save a short note of it (ids starting `auto-`). */
   readonly autoRetain: boolean;
   /** Finished turns one automatic note covers; 1 saves a note after every turn. */
@@ -63,7 +65,8 @@ export const DEFAULTS: Settings = {
   recencyHalfLifeDays: 30,
   pinBoost: 0.5,
   autoLearn: false,
-  autoRetain: false,
+  reviewMined: true,
+  autoRetain: true,
   autoRetainEvery: 1,
   autoRetainMax: 20,
   autoSummarize: false,
@@ -126,6 +129,9 @@ export function settings(value: unknown): Settings {
     pinBoost: pick("pinBoost", (v) => range(v, "pinBoost", 0, 5)),
     autoLearn: pick("autoLearn", (v) =>
       typeof v === "boolean" ? v : bad("autoLearn must be true or false"),
+    ),
+    reviewMined: pick("reviewMined", (v) =>
+      typeof v === "boolean" ? v : bad("reviewMined must be true or false"),
     ),
     autoRetain: pick("autoRetain", (v) =>
       typeof v === "boolean" ? v : bad("autoRetain must be true or false"),

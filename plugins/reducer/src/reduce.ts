@@ -1,4 +1,5 @@
 import { outline, PRINTERS, type OutlineLevel } from "./outline.ts";
+import { parseCommand } from "./command.ts";
 import { shapeOf } from "./shapes.ts";
 import type { ResultProjectionInput, ResultProjectionOutput } from "sypi/sdk/hooks";
 
@@ -44,10 +45,13 @@ export function reduce(
     input.maxBytes > 4096
   )
     throw new TypeError("invalid projection budget");
+  // A command line that cannot be read, or that mixes programs, is left to the host's own view.
+  const parsed = input.commandLine === undefined ? undefined : parseCommand(input.commandLine);
+  const program = parsed?.program;
   if (input.producer === "command") {
     const { except = [], only = [] } = options;
-    const program = input.program;
     if (
+      (input.commandLine !== undefined && !parsed) ||
       (program !== undefined && except.includes(program)) ||
       (only.length > 0 && (program === undefined || !only.includes(program)))
     )
@@ -70,7 +74,7 @@ export function reduce(
     typeof value["stderr"] === "string"
   ) {
     const outlined =
-      PRINTERS.includes(input.program) && value["stderr"] === ""
+      PRINTERS.includes(program) && value["stderr"] === ""
         ? outline(value["stdout"], options.sourceOutlineLevel ?? "default")
         : undefined;
     const shape =

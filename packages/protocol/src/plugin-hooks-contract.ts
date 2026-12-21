@@ -6,7 +6,7 @@ import {
   isPluginHostRevision,
   isPluginHostScope,
 } from "./plugin-host-guards.ts";
-import { integer, keys, list, object, text } from "./plugin-hook-guards.ts";
+import { commandKeys, integer, keys, list, object, text } from "./plugin-hook-guards.ts";
 import * as watch from "./plugin-stream-watch.ts";
 import { isPluginMessageCollapses, type PluginMessageCollapse } from "./plugin-message-collapse.ts";
 import {
@@ -137,6 +137,7 @@ export type PluginHookTool =
       readonly argv: readonly string[];
       readonly cwd: string;
       readonly why: string;
+      readonly secretEnvironment?: Readonly<Record<string, string>>;
     }
   | {
       readonly kind: "read";
@@ -406,7 +407,7 @@ function tool(value: unknown): value is PluginHookTool {
   switch (value["kind"]) {
     case "command":
       return (
-        keys(value, ["kind", "callId", "executable", "argv", "cwd", "why"]) &&
+        commandKeys(value) &&
         text(value["executable"], true) &&
         list(value["argv"], text) &&
         text(value["cwd"], true) &&

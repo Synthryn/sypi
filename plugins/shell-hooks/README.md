@@ -19,12 +19,15 @@ Nothing runs until you write a hook **and grant it**.
 
 ## Events
 
-| `event`     | When                                                       | What the command can do                                                                                                   |
-| ----------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `pre-tool`  | Before a tool call runs                                    | Refuse it (exit 2, or `{"decision":"deny"}`). The model is told why on its next request.                                  |
-| `post-tool` | After a command, edit, write, MCP or plugin call completed | Feed output back to the model (a linter's findings, a failing check).                                                     |
-| `prompt`    | When you send a message                                    | Add context for the model (the current branch, a ticket), or block the message (exit 2, or `{"decision":"block"}`).       |
-| `turn-end`  | When a turn settles (completed, failed or cancelled)       | Run anything: a notification, the tests. Its output shows in `/hooks` and goes to the model only with `"feedback": true`. |
+| `event`         | When                                                       | What the command can do                                                                                                                                                                    |
+| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pre-tool`      | Before a tool call runs                                    | Refuse it (exit 2, or `{"decision":"deny"}`). The model is told why on its next request.                                                                                                   |
+| `post-tool`     | After a command, edit, write, MCP or plugin call completed | Feed output back to the model (a linter's findings, a failing check).                                                                                                                      |
+| `prompt`        | When you send a message                                    | Add context for the model (the current branch, a ticket), or block the message (exit 2, or `{"decision":"block"}`).                                                                        |
+| `turn-end`      | When a turn settles (completed, failed or cancelled)       | Run anything: a notification, the tests. Its output shows in `/hooks` and goes to the model only with `"feedback": true`.                                                                  |
+| `session-start` | Once per session, just before its first message is sent    | Add context for the model (the branch, open tickets) with `"feedback": true`. It has the prompt hooks' 4 s budget.                                                                         |
+| `approval`      | When the host shows an approval prompt                     | Run anything (notify your phone, log it). It sees `"approval"`, the approval's id; the answer stays with you.                                                                              |
+| `status`        | After every turn                                           | Its first output line (60 characters) shows on the status line, joined with other status hooks' lines. Empty output hides it. It needs the status line segment permission shown in Grants. |
 
 ## The hook's contract
 
@@ -40,6 +43,7 @@ environment (`PATH`, `HOME`, `LANG`, `TERM=dumb`, `NO_COLOR`, plus `SYPI_HOOK_EV
   result, so a hook looks at the files (`{path}` in an argument is replaced with the call's file).
 - `prompt`: `"prompt"`, redacted and cut to 8000 bytes.
 - `turn-end`: `"outcome"`.
+- `status`: `"outcome"`. `approval`: `"approval"`. `session-start`: nothing extra.
 
 **Result.** Exit `2` refuses (`pre-tool`, `prompt`); what the command wrote to stderr (else stdout) is the
 reason. On exit `0` the output is read as JSON `{"decision":"allow"|"deny"|"block","message":"…"}` (also
@@ -50,6 +54,12 @@ setting.
 
 Everything a hook says is **redacted** by the runtime's redaction service and **cut** to `maxOutputBytes`
 before it is shown or kept; one request carries at most `maxContextBytes` of hook output.
+
+## Timeouts back off
+
+A hook that times out is paused instead of running again: 5 s after the first timeout, doubling with each
+further one up to 300 s. While paused the hook is skipped (a `failure: "deny"` hook still refuses, saying it
+is paused). One run that finishes resets the pause.
 
 ## Grants
 

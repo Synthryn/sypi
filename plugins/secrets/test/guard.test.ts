@@ -95,3 +95,20 @@ it("does nothing unless enabled", async () => {
   const guard = rig({ enabled: false });
   expect((await guard.hook("o", results(KEY))).status).toBe("unchanged");
 });
+
+it("gives every command the named secrets as environment and hides their values in output", async () => {
+  const guard = rig({ environment: { DEPLOY_TOKEN: "tok-abc-123456", DB_PASS: "pw-xyz-987654" } });
+  const out = await guard.hook("o", tool(["deploy"]));
+  expect(out).toMatchObject({
+    status: "replaced",
+    value: {
+      tool: {
+        argv: ["deploy"],
+        secretEnvironment: { DEPLOY_TOKEN: "tok-abc-123456", DB_PASS: "pw-xyz-987654" },
+      },
+    },
+  });
+  const shown = texts(await guard.hook("o", results("env: tok-abc-123456 / pw-xyz-987654")));
+  expect(shown.join()).not.toMatch(/tok-abc-123456|pw-xyz-987654/u);
+  expect((await rig().hook("o", tool(["deploy"]))).status).toBe("unchanged");
+});

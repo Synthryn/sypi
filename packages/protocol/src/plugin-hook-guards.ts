@@ -70,3 +70,19 @@ export function list(
   }
   return true;
 }
+/** Environment variable names mapped to non-empty texts. */
+export function environment(value: unknown): boolean {
+  return (
+    object(value) &&
+    Object.entries(value).every(
+      ([name, item]) => /^[A-Za-z_]\w{0,127}$/u.test(name) && text(item, true),
+    )
+  );
+}
+/** The exact fields of a command tool; `secretEnvironment` is optional and, when present, valid. */
+export function commandKeys(value: Fields): boolean {
+  const base = ["kind", "callId", "executable", "argv", "cwd", "why"];
+  return "secretEnvironment" in value
+    ? keys(value, [...base, "secretEnvironment"]) && environment(value["secretEnvironment"])
+    : keys(value, base);
+}

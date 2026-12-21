@@ -53,7 +53,10 @@ export interface Deps {
     state: SessionState,
     status: string,
   ): Promise<void>;
+  /** Shows the status line segment (empty hides it). */
+  segment(occurrenceId: string, scope: PluginHostScope, text: string): Promise<void>;
   readonly workspace: string | undefined;
+  readonly now?: () => number;
   readonly run?: (call: Invocation) => Promise<Outcome>;
 }
 
@@ -85,7 +88,18 @@ interface Live {
   readonly delivered: Map<string, string[]>;
   /** Runs whose turn-end hooks ran when the turn was about to settle, so settling does not run them twice. */
   readonly handled: Set<string>;
+  /** Whether session-start hooks ran for this session. */
+  started: boolean;
+  /** Hooks that keep timing out: they are not run again until `until`; `delay` grows on each further timeout. */
+  readonly paused: Map<string, { delay: number; until: number }>;
+  /** The first line each status hook printed last, and what the status line shows now. */
+  readonly segments: Map<string, string>;
+  shown: string;
 }
+
+/** A hook that times out is paused 5 s, then twice as long each time it times out again, up to 300 s. */
+const PAUSE_FIRST = 5000;
+const PAUSE_MAX = 300000;
 
 const cut = (text: string, limit: number) =>
   Buffer.from(text, "utf8").subarray(0, limit).toString("utf8");
@@ -94,8 +108,10 @@ export class Engine {
   private readonly cache = new Map<string, { revision: string; config: Settings }>();
   private readonly sessions = new Map<string, Live>();
   private readonly run: (call: Invocation) => Promise<Outcome>;
+  private readonly now: () => number;
   constructor(private readonly deps: Deps) {
     this.run = deps.run ?? runCommand;
+    this.now = deps.now ?? Date.now;
   }
 
   private live(sessionId: string): Live {
@@ -110,6 +126,10 @@ export class Engine {
         prompts: new Memo(),
         delivered: new Map(),
         handled: new Set(),
+        started: false,
+        paused: new Map(),
+        segments: new Map(),
+        shown: "",
       };
       this.sessions.set(sessionId, live);
     }
@@ -154,6 +174,12 @@ export class Engine {
     call?: Call,
     signal?: AbortSignal,
   ): Promise<Verdict & { failed: string | undefined }> {
+    const pause = live.paused.get(hook.id);
+    if (pause && this.now() < pause.until) {
+      const seconds = Math.ceil((pause.until - this.now()) / 1000);
+      this.note(live, hook.id, "skipped", 0, `paused ${seconds} s after timeouts`);
+      return { allow: true, text: "", failed: "paused after repeated timeouts" };
+    }
     const cwd = this.deps.workspace ?? process.cwd();
     const path = call?.path;
     if (hook.command.some((part) => part.includes("{path}")) && path === undefined) {
@@ -179,6 +205,11 @@ export class Engine {
         ...body,
       }),
     });
+    if (!outcome.timedOut) live.paused.delete(hook.id);
+    else {
+      const delay = Math.min(PAUSE_MAX, pause ? pause.delay * 2 : PAUSE_FIRST);
+      live.paused.set(hook.id, { delay, until: this.now() + delay });
+    }
     const verdict = verdictOf(outcome, config.maxOutputBytes);
     const failed = outcome.timedOut
       ? `timed out after ${hook.timeoutMs / 1000} s`
@@ -280,6 +311,7 @@ export class Engine {
     if (!message) return Promise.resolve(UNCHANGED);
     return live.prompts.get(message.id, async () => {
       const text = bounded(message.text, 8000);
+      await this.start(config, input.scope, live);
       for (const hook of config.hooks) {
         if (hook.event !== "prompt" || !hook.enabled) continue;
         if (!granted(hook)) {
@@ -298,6 +330,22 @@ export class Engine {
       }
       return UNCHANGED;
     });
+  }
+
+  /** Runs the session-start hooks once, just before the session's first message is sent. */
+  private async start(config: Settings, scope: PluginHostScope, live: Live) {
+    if (live.started) return;
+    live.started = true;
+    for (const hook of config.hooks) {
+      if (hook.event !== "session-start" || !hook.enabled) continue;
+      if (!granted(hook)) {
+        this.note(live, hook.id, "skipped", 0, "not granted");
+        continue;
+      }
+      const result = await this.execute(live, config, hook, scope, {});
+      if (hook.feedback && result.text)
+        live.pending.push(`Hook "${hook.id}" at the start of the session:\n${result.text}`);
+    }
   }
 
   /** Adds what the hooks produced; a repeated run of the same request's hook adds the same again, and anything since. */
@@ -354,7 +402,27 @@ export class Engine {
       } finally {
         live.waiting.get(callId)?.release();
       }
+    } else if (event.phase === "approval.waiting" && config.enabled) {
+      for (const hook of config.hooks) {
+        if (hook.event !== "approval" || !hook.enabled) continue;
+        if (!granted(hook)) {
+          this.note(live, hook.id, "skipped", 0, "not granted");
+          continue;
+        }
+        const result = await this.execute(
+          live,
+          config,
+          hook,
+          scope,
+          { approval: callId },
+          undefined,
+          signal,
+        );
+        if (hook.feedback && result.text)
+          live.pending.push(`Hook "${hook.id}" on an approval request:\n${result.text}`);
+      }
     } else if (event.phase === "run.settled" && config.enabled) {
+      await this.status(occurrenceId, config, scope, live, event.outcome, signal);
       // The settle controller already ran them for a turn that finished normally.
       if (live.handled.delete(scope.runId) && event.outcome === "completed") return;
       for (const hook of config.hooks) {
@@ -378,6 +446,35 @@ export class Engine {
           );
       }
     }
+  }
+
+  /** Runs the status hooks and shows the first line each printed as the status line segment. */
+  private async status(
+    occurrenceId: string,
+    config: Settings,
+    scope: PluginHostScope,
+    live: Live,
+    outcome: string,
+    signal?: AbortSignal,
+  ) {
+    for (const hook of config.hooks) {
+      if (hook.event !== "status" || !hook.enabled) continue;
+      if (!granted(hook)) {
+        this.note(live, hook.id, "skipped", 0, "not granted");
+        continue;
+      }
+      const result = await this.execute(live, config, hook, scope, { outcome }, undefined, signal);
+      const line = result.failed === undefined ? (result.text.split("\n")[0] ?? "").trim() : "";
+      if (line) live.segments.set(hook.id, Array.from(line).slice(0, 60).join(""));
+      else live.segments.delete(hook.id);
+    }
+    const text = config.hooks
+      .map((hook) => live.segments.get(hook.id))
+      .filter(Boolean)
+      .join(" · ");
+    if (text === live.shown) return;
+    await this.deps.segment(occurrenceId, scope, text);
+    live.shown = text;
   }
 
   /**

@@ -1,5 +1,6 @@
 import type { PluginHostObserveParams } from "sypi/sdk/host";
 import type { Port } from "./recall.ts";
+import type { Review } from "./review.ts";
 
 /** Id prefix of lessons saved by auto-learn; only the oldest of these is evicted, past `LEARN_MAX`. */
 export const LEARN_PREFIX = "learn-";
@@ -39,7 +40,10 @@ const PROMPT =
  */
 export class AutoLearn {
   private readonly text = new Map<string, string>();
-  constructor(private readonly port: Port) {}
+  constructor(
+    private readonly port: Port,
+    private readonly review: Review,
+  ) {}
 
   async observe(params: PluginHostObserveParams): Promise<void> {
     const { event, origin, occurrenceId, remainingMs } = params;
@@ -74,6 +78,15 @@ export class AutoLearn {
       )) as { text?: unknown };
       const lesson = (typeof answer.text === "string" ? answer.text : "").trim();
       if (!lesson || isNothing(lesson)) return;
+      const id = `${LEARN_PREFIX}${Date.now().toString(36)}-${scope.runId.slice(0, 8)}`;
+      if (config.reviewMined) {
+        await this.review.add(occurrenceId, {
+          id,
+          text: lesson.slice(0, MAX_LESSON),
+          source: "auto-learn",
+        });
+        return;
+      }
       const { records } = await this.port.load(occurrenceId);
       const lessons = records
         .filter((record) => record.id.startsWith(LEARN_PREFIX))
@@ -87,7 +100,7 @@ export class AutoLearn {
         occurrenceId,
         scope,
         {
-          id: `${LEARN_PREFIX}${Date.now().toString(36)}-${scope.runId.slice(0, 8)}`,
+          id,
           text: lesson.slice(0, MAX_LESSON),
           source: "auto-learn",
         },

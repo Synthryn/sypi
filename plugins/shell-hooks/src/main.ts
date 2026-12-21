@@ -222,22 +222,30 @@ const initialized = (async () => {
     expectedRegistryRevision: revision,
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
-  if (described.status !== "described" || !described.results[1])
-    throw new Error("Contribution registration refused");
+  if (described.status !== "described") throw new Error("Contribution registration refused");
+  const registration = (id: string) => {
+    const found = described.results[declarations.findIndex((item) => item.contributionId === id)];
+    if (!found) throw new Error(`Missing shell-hooks registration ${id}`);
+    return found;
+  };
   const host = new Host(instance, tracker.request);
-  const panel = new Panel(host, described.results[1]);
+  const panel = new Panel(host, registration("hooks-view"), registration("hooks-status-view"));
   engine = new Engine({
     settings: (occurrenceId, scope) => host.settings(occurrenceId, scope),
     publish: (occurrenceId, scope, config, state, status) =>
       panel.show(occurrenceId, scope, config, state, status),
+    segment: (occurrenceId, scope, text) => panel.showSegment(occurrenceId, scope, text),
     workspace: process.env["SYPI_PLUGIN_WORKSPACE"],
   });
-  for (const registration of described.results.slice(6))
+  for (const [index, declaration] of declarations.entries()) {
+    const observed = described.results[index];
+    if (declaration.kind !== "observer" || !observed) continue;
     await request("host.events.subscribe", {
       instanceId: instance.instanceId,
-      registrationId: registration.registrationId,
-      expectedRevision: registration.revision,
+      registrationId: observed.registrationId,
+      expectedRevision: observed.revision,
       remainingMs: 30000,
     });
+  }
 })();
 void initialized.catch(fatal);

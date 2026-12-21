@@ -26,7 +26,7 @@ import type { PreparedCommand } from "../addresses/command.ts";
 import type { HarCallResult } from "../tools/har/execute.ts";
 import { builtinRedact } from "../tools/har/query.ts";
 import { executeWait, type WaitToolResult } from "../tools/wait.ts";
-import { noteCommandProgram } from "../plugins/result-projection.ts";
+import { noteCommandLine } from "../plugins/result-projection.ts";
 import { executeAsk, type AskToolResult } from "../tools/ask.ts";
 import {
   type CommandToolExecutor,
@@ -167,8 +167,7 @@ export async function executeFileToolBatch(
   journal?: Journal,
 ): Promise<FileToolBatchExecution> {
   for (const call of calls)
-    if (call.kind === "command")
-      noteCommandProgram(admitted, call.callId, call.executable, call.argv);
+    if (call.kind === "command") noteCommandLine(admitted, call.callId, call.executable, call.argv);
   const run = await executeBatch(admitted, calls, signal, commandExecutor, requestId, journal);
   if (isUnattendedSubmission(admitted)) {
     const why = isReadOnlySubmission(admitted) ? "read-only run" : "not pre-approved";

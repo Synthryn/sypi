@@ -22,13 +22,23 @@ function app(files: Record<string, string>, config: unknown = null) {
   const box = sandbox(files);
   boxes.push(box);
   const panels: { children: Node[]; fallback: string }[] = [];
+  const delivered: { kind: string; text?: string; label?: string }[] = [];
   let revision = 0;
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: config };
     if (method === "host.effect.admit") {
-      const delivery = (params["effect"] as { delivery?: { view: never } }).delivery;
-      if (delivery) {
+      const delivery = (
+        params["effect"] as { delivery?: { view: never; kind: string; text?: string } }
+      ).delivery;
+      if (delivery?.kind === "notification")
+        delivered.push({ kind: "notice", text: delivery.text });
+      else if (delivery) {
+        const shown = delivery.view as { root: { text?: string } };
+        if (shown.root.text !== undefined) {
+          delivered.push({ kind: "status", label: shown.root.text });
+          return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
+        }
         const view = delivery.view as { root: { children: Node[] }; fallback: { text: string } };
         panels.push({ children: view.root.children, fallback: view.fallback.text });
       }
@@ -40,7 +50,11 @@ function app(files: Record<string, string>, config: unknown = null) {
   const consumer = new Consumer(
     instance,
     request,
-    { registrationId: "r", revision: "v1" },
+    {
+      view: { registrationId: "r", revision: "v1" },
+      notice: { registrationId: "n", revision: "v1" },
+      status: { registrationId: "s", revision: "v1" },
+    },
     box.checkpoints,
   );
   const scope = () =>
@@ -57,7 +71,14 @@ function app(files: Record<string, string>, config: unknown = null) {
   return {
     box,
     panels,
-    command: (which: "rewind" | "undo" | "redo") => consumer.command("occ", scope(), which),
+    delivered,
+    settled: () => consumer.settled("occ", scope()),
+    command: (which: "rewind" | "undo" | "redo" | "changes") =>
+      consumer.command("occ", scope(), which),
+    texts: () =>
+      flat(panels.at(-1)?.children ?? []).flatMap((n) =>
+        n.kind === "text" ? [[n.nodeId, n.text] as const] : [],
+      ),
     press: (nodeId: string) =>
       consumer.action({
         occurrenceId: "occ",
@@ -183,5 +204,46 @@ describe("commands and panel", () => {
   it("surfaces an invalid setting instead of guessing", async () => {
     const t = app({}, { maxTurns: -1 });
     await expect(t.command("rewind")).rejects.toThrow(/maxTurns/);
+  });
+
+  it("/changes lists the last turn's files with line counts", async () => {
+    const t = app({ "a.txt": "one\n" });
+    t.box.agentWrites("run-1", "a.txt", "one\ntwo\n", undefined, "add a line");
+    await t.command("changes");
+    expect(t.latest().fallback).toContain("Files changed in turn #1: 1 (+1 -0)");
+    expect(t.latest().fallback).toContain("- a.txt");
+  });
+
+  it("a settled run delivers the Files changed card and the status count", async () => {
+    const t = app({ "a.txt": "one\n" });
+    t.box.agentWrites("panel-run", "a.txt", "uno\n", undefined, "translate");
+    await t.settled();
+    expect(t.delivered).toEqual([
+      { kind: "notice", text: expect.stringContaining("Files changed in turn #1: 1 (+1 -1)") },
+      { kind: "status", label: "+1 -1" },
+    ]);
+  });
+
+  it("the card is off with changesCard false", async () => {
+    const t = app({ "a.txt": "one\n" }, { changesCard: false });
+    t.box.agentWrites("panel-run", "a.txt", "uno\n");
+    await t.settled();
+    expect(t.delivered.map((item) => item.kind)).toEqual(["status"]);
+  });
+
+  it("rewinding puts the turn's prompt back in the message box; /undo does only when asked", async () => {
+    const t = app({ "a.txt": "one\n" });
+    t.box.agentWrites("run-1", "a.txt", "two\n", undefined, "fix");
+    t.box.agentWrites("run-2", "a.txt", "three\n", undefined, "again");
+    await t.command("rewind");
+    await t.press("w:2");
+    expect(t.buttons()).toContain("client:insert:payload:freed");
+    expect(t.texts()).toContainEqual(["payload:freed", expect.any(String)]);
+    await t.command("undo");
+    expect(t.buttons()).not.toContain("client:insert:payload:freed");
+    t.nextConfig({ editPromptOnUndo: true });
+    await t.command("redo");
+    await t.command("undo");
+    expect(t.buttons()).toContain("client:insert:payload:freed");
   });
 });

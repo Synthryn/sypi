@@ -12,7 +12,7 @@ import type { ContributionMode } from "sypi/sdk/contributions";
 import { Checkpoints } from "./checkpoints.ts";
 import { Consumer, type Request } from "./consumer.ts";
 import { Context } from "./context.ts";
-import { COMMANDS, declarations, HOOKS, TOOLS } from "./declarations.ts";
+import { COMMANDS, declarations, HOOKS, NOTICE, TOOLS } from "./declarations.ts";
 import { Hooks } from "./hooks.ts";
 import { runTool } from "./tools.ts";
 
@@ -21,6 +21,7 @@ const FEATURES = [
   "host.effects.v1",
   "host.contributions.v1",
   "host.configuration.v1",
+  "host.observation.v1",
 ] as const;
 const pending = new Map<
   string,
@@ -96,6 +97,36 @@ function answer(frame: Invocation, occurrenceId: string) {
 }
 async function handle(frame: PluginHostRequest) {
   await initialized;
+  if (frame.method === "plugin.observe") {
+    const p = frame.params;
+    const { event } = p;
+    try {
+      if (
+        !cancelled.delete(p.observationId) &&
+        event.phase === "run.settled" &&
+        event.context.kind === "operation"
+      )
+        await consumer.settled(p.occurrenceId, event.context.scope);
+      send({
+        jsonrpc: "2.0",
+        id: frame.id,
+        result: { instanceId: p.instanceId, observationId: p.observationId, status: "observed" },
+      });
+    } catch (error) {
+      diagnostic(error);
+      send({
+        jsonrpc: "2.0",
+        id: frame.id,
+        result: {
+          instanceId: p.instanceId,
+          observationId: p.observationId,
+          status: "failed",
+          reason: String(error).slice(0, 1024),
+        },
+      });
+    }
+    return;
+  }
   if (frame.method !== "plugin.invoke" && frame.method !== "plugin.view.action") return;
   const p = frame.params;
   try {
@@ -179,17 +210,24 @@ process.stdin.on("data", (bytes: Buffer) => {
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
         process.exit(0);
-      } else if (frame.method === "plugin.cancel") {
-        const id = frame.params.invocationId;
+      } else if (frame.method === "plugin.cancel" || frame.method === "plugin.observe.cancel") {
+        const id =
+          frame.method === "plugin.cancel" ? frame.params.invocationId : frame.params.observationId;
         cancelled.add(id);
         send({
           jsonrpc: "2.0",
           id: frame.id,
-          result: { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" },
+          result:
+            frame.method === "plugin.cancel"
+              ? { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" }
+              : { instanceId: frame.params.instanceId, observationId: id, status: "accepted" },
         });
+      } else if (frame.method === "host.events.closed") {
+        // The run observer is the only subscription; a closed one is not resubscribed.
       } else if ("id" in frame) {
         // A hook runs beside a waiting command: the agent's own tool calls call it.
-        if (isHook(frame)) void handle(frame).catch(diagnostic);
+        if (isHook(frame) || frame.method === "plugin.observe")
+          void handle(frame).catch(diagnostic);
         else work = work.then(() => handle(frame)).catch(diagnostic);
       }
     }
@@ -227,6 +265,7 @@ initialized = (async () => {
         "contribution.registry.v1",
         "contribution.portable.v1",
         "contribution.hooks.v1",
+        "contribution.observers.v1",
       ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button"],
@@ -242,14 +281,33 @@ initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  const view = described.results[declarations.length - 1];
-  if (!view) throw new Error("Missing checkpoints view registration");
+  const registration = (id: string) => {
+    const found = described.results[declarations.findIndex((item) => item.contributionId === id)];
+    if (!found) throw new Error(`Missing checkpoints registration ${id}`);
+    return found;
+  };
   const checkpoints = new Checkpoints(workspace, dataDirectory);
-  consumer = new Consumer(handshake.instance, tracker.request, view, checkpoints);
+  consumer = new Consumer(
+    handshake.instance,
+    tracker.request,
+    {
+      view: registration("checkpoints-view"),
+      notice: registration(NOTICE),
+      status: registration("checkpoints-status-view"),
+    },
+    checkpoints,
+  );
   context = new Context(checkpoints.store.directory);
   hooks = new Hooks(checkpoints, context, (occurrenceId, scope) =>
     consumer.settings(occurrenceId, scope),
   );
+  const settled = registration("checkpoints-run-settled");
+  await request("host.events.subscribe", {
+    instanceId,
+    registrationId: settled.registrationId,
+    expectedRevision: settled.revision,
+    remainingMs: 30000,
+  });
 })();
 void initialized.catch((error) => {
   diagnostic(error);

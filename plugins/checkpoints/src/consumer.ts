@@ -11,8 +11,9 @@ import {
 } from "sypi/sdk/host";
 import type { Checkpoints } from "./checkpoints.ts";
 import { configuration, type Configuration } from "./config.ts";
-import { IDLE, root, VIEW } from "./declarations.ts";
-import { interactionsOf, panelChildren } from "./panel.ts";
+import { IDLE, NOTICE, root, STATUS, VIEW } from "./declarations.ts";
+import { cardText, interactionsOf, panelChildren, turnCounts } from "./panel.ts";
+import type { Turn } from "./store.ts";
 import {
   apply,
   lastRevertible,
@@ -30,6 +31,12 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
+export interface Registrations {
+  readonly view: { registrationId: string; revision: string };
+  readonly notice: { registrationId: string; revision: string };
+  readonly status: { registrationId: string; revision: string };
+}
+
 /** A restore that found changed files, kept until the user overwrites or keeps them. */
 interface Waiting {
   readonly targets: readonly Target[];
@@ -43,11 +50,14 @@ export class Consumer {
   private readonly waiting = new Map<string, Waiting>();
   private readonly configs = new Map<string, Configuration>();
   private swept = false;
+  /** The turn whose prompt the last undo or rewind freed, per session, until the panel shows it. */
+  private readonly freed = new Map<string, Turn>();
+  private readonly shown = new Map<string, string>();
 
   constructor(
     readonly instance: PluginHostInstance,
     private readonly request: Request,
-    private readonly view: { registrationId: string; revision: string },
+    private readonly registrations: Registrations,
     private readonly checkpoints: Checkpoints,
   ) {}
 
@@ -105,7 +115,9 @@ export class Consumer {
       conflicts: this.waiting.get(sessionId)?.conflicts,
       insideGit: existsSync(join(this.checkpoints.workspace, ".git")),
       bytes: this.checkpoints.store.bytes(sessionId),
+      freed: this.freed.get(sessionId),
     });
+    this.freed.delete(sessionId);
     const key = JSON.stringify([scope.operationId, scope.runId]);
     const delivery: ContributionDelivery = {
       kind: "panel",
@@ -140,8 +152,8 @@ export class Consumer {
     };
     const result = await this.effect(occurrenceId, {
       kind: "presentation.publish",
-      registrationId: this.view.registrationId,
-      expectedRevision: this.revisions.get(key) ?? this.view.revision,
+      registrationId: this.registrations.view.registrationId,
+      expectedRevision: this.revisions.get(key) ?? this.registrations.view.revision,
       delivery,
     });
     const revision = (result as { revision?: unknown } | null)?.revision;
@@ -180,8 +192,12 @@ export class Consumer {
     return { status: notice === "" ? "shown" : notice.slice(0, 256) };
   }
 
-  /** `/rewind` shows the panel; `/undo` and `/redo` act on the last turn, then show it. */
-  async command(occurrenceId: string, scope: PluginHostScope, which: "rewind" | "undo" | "redo") {
+  /** `/rewind` shows the panel; `/undo` and `/redo` act on the last turn, then show it; `/changes` shows the last turn's card. */
+  async command(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    which: "rewind" | "undo" | "redo" | "changes",
+  ) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.settings(occurrenceId, scope);
     this.checkpoints.settle(scope.sessionId, config);
@@ -199,9 +215,113 @@ export class Consumer {
             false,
           )}`
         : "Nothing to undo.";
+      if (turn && config.editPromptOnUndo) this.freed.set(scope.sessionId, turn);
+    } else if (which === "changes") {
+      const turn = turns.at(-1);
+      notice = turn
+        ? cardText(this.checkpoints.store, turn)
+        : "The agent has changed no files yet.";
     } else if (which === "redo")
       notice = this.run(scope.sessionId, lastUndone(turns), "redo", config, false);
-    return this.show(occurrenceId, scope, notice);
+    const shown = await this.show(occurrenceId, scope, notice);
+    await this.count(occurrenceId, scope, config);
+    return shown;
+  }
+
+  /** A run ended: shows the files its turn changed as a notification and refreshes the status line count. */
+  async settled(occurrenceId: string, scope: PluginHostScope) {
+    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    const config = await this.settings(occurrenceId, scope);
+    if (!config.enabled) return;
+    this.checkpoints.settle(scope.sessionId, config);
+    const turn = this.checkpoints
+      .turns(scope.sessionId)
+      .find((candidate) => candidate.id === scope.runId);
+    if (turn && config.changesCard)
+      await this.deliver(occurrenceId, scope, this.registrations.notice, {
+        kind: "notification",
+        target: this.target(scope),
+        execution: this.execution(scope),
+        key: {
+          origin: this.instance.package.origin,
+          packageId: this.instance.package.id,
+          contributionId: NOTICE,
+          generation: this.instance.generation,
+        },
+        severity: "info",
+        text: cardText(this.checkpoints.store, turn).slice(0, 1024),
+      });
+    await this.count(occurrenceId, scope, config);
+  }
+
+  /** The status line's "+N -M": lines added and removed by every turn of the session not reverted. */
+  private async count(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
+    let added = 0;
+    let removed = 0;
+    if (config.statusCount)
+      for (const turn of this.checkpoints.turns(scope.sessionId)) {
+        const counts = turnCounts(this.checkpoints.store, turn);
+        added += counts.added;
+        removed += counts.removed;
+      }
+    const label = added + removed === 0 ? "" : `+${added} -${removed}`;
+    if ((this.shown.get(scope.sessionId) ?? "") === label) return;
+    await this.deliver(occurrenceId, scope, this.registrations.status, {
+      kind: "panel",
+      view: {
+        target: this.target(scope),
+        execution: this.execution(scope),
+        scope: {
+          pluginId: this.instance.package.id,
+          pluginGeneration: this.instance.generation,
+          viewId: STATUS,
+          viewRevision: randomUUID(),
+        },
+        requiredInteractions: ["text"],
+        fallback: { kind: "text", text: label || "Checkpoints" },
+        root: { kind: "text", nodeId: "count", text: label },
+      },
+    });
+    this.shown.set(scope.sessionId, label);
+  }
+
+  private target(scope: PluginHostScope) {
+    return {
+      identity: {
+        runtimeId: scope.runtimeId,
+        historyId: scope.historyId,
+        sessionId: scope.sessionId,
+      },
+      operationId: scope.operationId,
+    };
+  }
+
+  private execution(scope: PluginHostScope) {
+    return {
+      profileId: scope.profileId,
+      runId: scope.runId,
+      generation: scope.generation,
+      configRevision: scope.configRevision,
+    };
+  }
+
+  /** Publishes one delivery; a registration's revision moves with every publication. */
+  private async deliver(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    registration: { registrationId: string; revision: string },
+    delivery: ContributionDelivery,
+  ) {
+    const key = JSON.stringify([registration.registrationId, scope.operationId, scope.runId]);
+    const result = await this.effect(occurrenceId, {
+      kind: "presentation.publish",
+      registrationId: registration.registrationId,
+      expectedRevision: this.revisions.get(key) ?? registration.revision,
+      delivery,
+    });
+    const revision = (result as { revision?: unknown } | null)?.revision;
+    if (typeof revision !== "string") throw new Error("Invalid presentation response");
+    this.revisions.set(key, revision);
   }
 
   private find(sessionId: string, n: number) {
@@ -246,7 +366,7 @@ export class Consumer {
           config,
           false,
         );
-      else if (kind === "w")
+      else if (kind === "w") {
         notice = this.run(
           sessionId,
           undoTargets(turns.slice(turns.indexOf(turn))),
@@ -254,12 +374,14 @@ export class Consumer {
           config,
           false,
         );
-      else if (file && kind === "uf" && !file.undone)
+        this.freed.set(sessionId, turn);
+      } else if (file && kind === "uf" && !file.undone)
         notice = this.run(sessionId, [{ turn, file }], "undo", config, false);
       else if (file && kind === "rf" && file.undone)
         notice = this.run(sessionId, [{ turn, file }], "redo", config, false);
     }
     await this.publish(occurrenceId, scope, config, notice);
+    await this.count(occurrenceId, scope, config);
     return { status: notice.slice(0, 256) };
   }
 }

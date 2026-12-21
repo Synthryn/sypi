@@ -151,13 +151,52 @@ it("reduces only the chosen programs, and never an excepted one", () => {
     stderr: "",
   };
   const run = (program: string | undefined, options: { except?: string[]; only?: string[] }) =>
-    reduce({ ...input("command", result), ...(program ? { program } : {}) }, options).supported;
+    reduce(
+      { ...input("command", result), ...(program ? { commandLine: `${program} -x` } : {}) },
+      options,
+    ).supported;
   expect(run("git", {})).toBe(true);
   expect(run("git", { except: ["git"] })).toBe(false);
   expect(run("git", { only: ["git", "make"] })).toBe(true);
   expect(run("npm", { only: ["git"] })).toBe(false);
   expect(run(undefined, { only: ["git"] })).toBe(false);
   expect(run("git", { only: ["git"], except: ["git"] })).toBe(false);
+});
+
+it("reads the command line: skips sudo, env, npx and assignments; backs off on pipes, heredocs, unreadable formats", () => {
+  const result = {
+    status: "completed",
+    operation: "command",
+    exitCode: 0,
+    stdout: "ok\n".repeat(3000),
+    stderr: "",
+  };
+  const run = (commandLine: string, options: { except?: string[]; only?: string[] } = {}) =>
+    reduce({ ...input("command", result), commandLine }, options).supported;
+  const onlyGit = { only: ["git"] };
+  for (const line of [
+    "git status",
+    "sudo -u root git status",
+    "FOO=1 BAR='a b' git log",
+    "env -u HOME X=1 /usr/bin/git diff",
+    "npx -y git status",
+    "sudo env A=1 git status && echo done",
+  ])
+    expect(run(line, onlyGit), line).toBe(true);
+  for (const line of [
+    "git log | head",
+    "git log |& head",
+    "cat <<EOF\nhi\nEOF",
+    "cat <<< word",
+    "git status --porcelain=v2",
+    "git status -z",
+    "git ls-files --null",
+    "git status 'unclosed",
+    "FOO=1",
+  ])
+    expect(run(line), line).toBe(false);
+  expect(run("git 'a | b'", onlyGit)).toBe(true);
+  expect(run("sudo git status", { except: ["git"] })).toBe(false);
 });
 
 const body = (count: number, pad: string) =>
@@ -172,7 +211,7 @@ const printed = (stdout: string, program = "cat", level?: "default" | "aggressiv
         stdout,
         stderr: "",
       }),
-      program,
+      commandLine: `${program} file.ts`,
     },
     level ? { sourceOutlineLevel: level } : {},
   ).text;

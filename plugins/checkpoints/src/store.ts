@@ -31,12 +31,23 @@ export interface Turn {
   readonly n: number;
   readonly at: number;
   readonly label: string;
+  /** The whole prompt that started the turn (capped), so a rewind can put it back in the message box. */
+  readonly prompt?: string;
   files: FileChange[];
 }
 export interface Index {
   seq: number;
   counter: number;
   turns: Turn[];
+  /** The working tree as it was just before a command ran, until that command has settled (captureCommands). */
+  capture?: {
+    turnId: string;
+    label: string;
+    prompt?: string;
+    batch: string;
+    tree: string;
+    at: number;
+  };
 }
 
 export const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");

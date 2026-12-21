@@ -43,6 +43,7 @@ function setup(hooks: Hooks, answer: (call: Invocation) => Outcome, extra: objec
     workspace: "/work",
     settings: async () => config.value,
     publish: async () => {},
+    segment: async () => {},
     run: async (call) => {
       ran.push(call);
       return answer(call);
@@ -71,7 +72,10 @@ const prompt = (id: string, text: string): PluginTransformInput => ({
   run: { kind: "root" },
   messages: [{ id, role: "user", text }],
 });
-const event = (phase: "tool.completed" | "tool.failed" | "run.settled", relatedId: string | null) =>
+const event = (
+  phase: "tool.completed" | "tool.failed" | "run.settled" | "approval.waiting",
+  relatedId: string | null,
+) =>
   ({
     phase,
     context: { kind: "operation", scope: scope() },
@@ -298,6 +302,7 @@ describe("panel state", () => {
           ],
         }),
       publish: async (_o, _s, _c, state) => void published.push(JSON.stringify(state.last)),
+      segment: async () => {},
       run: async () => done("ok", 3),
     });
     await engine.observe("o", event("run.settled", null));
@@ -350,6 +355,7 @@ describe("unreadable settings", () => {
         return settings({ hooks: [guard] });
       },
       publish: async () => {},
+      segment: async () => {},
       run: async () => done(),
     });
     expect(await engine.handle("o", tool("c1", "src/a.ts"))).toMatchObject({
@@ -362,5 +368,150 @@ describe("unreadable settings", () => {
     );
     broken = false;
     expect(await engine.handle("o", tool("c2", "src/a.ts"))).toEqual({ status: "unchanged" });
+  });
+});
+
+function build(hooks: Hooks, answer: (call: Invocation) => Outcome, clock = { at: 0 }) {
+  const ran: Invocation[] = [];
+  const segments: string[] = [];
+  const engine = new Engine({
+    workspace: "/work",
+    settings: async () => settings({ hooks }),
+    publish: async () => {},
+    segment: async (_o, _s, text) => void segments.push(text),
+    now: () => clock.at,
+    run: async (call) => {
+      ran.push(call);
+      return answer(call);
+    },
+  });
+  return { engine, ran, segments, clock };
+}
+
+describe("session-start, approval and status hooks", () => {
+  it("runs session-start hooks once, before the first message, and gives the model their output", async () => {
+    const { engine, ran } = build(
+      [granted({ id: "begin", event: "session-start", command: ["begin"] })],
+      () => done("branch main"),
+    );
+    await engine.handle("o", prompt("m1", "hello"));
+    await engine.handle("o", prompt("m2", "again"));
+    expect(ran).toHaveLength(1);
+    expect(ran[0]?.argv).toEqual(["begin"]);
+    expect(instructions(await engine.handle("o", request("r1")))[0]).toContain("branch main");
+  });
+
+  it("runs approval hooks when an approval is waiting, with its id", async () => {
+    const { engine, ran } = build(
+      [granted({ id: "ping", event: "approval", command: ["ping"] })],
+      () => done(),
+    );
+    await engine.observe("o", event("approval.waiting", "ap-1"));
+    expect(JSON.parse(ran[0]?.stdin ?? "{}")).toMatchObject({
+      event: "approval",
+      approval: "ap-1",
+    });
+  });
+
+  it("shows the first line of each status hook after a turn, and only when it changed", async () => {
+    let line = "3 open\nignored";
+    const { engine, segments } = build(
+      [granted({ id: "pr", event: "status", command: ["pr"] })],
+      () => done(line),
+    );
+    await engine.observe("o", event("run.settled", null));
+    await engine.observe("o", event("run.settled", null));
+    line = "";
+    await engine.observe("o", event("run.settled", null));
+    expect(segments).toEqual(["3 open", ""]);
+  });
+
+  it("does not run an ungranted status hook", async () => {
+    const { engine, ran, segments } = build([{ id: "pr", event: "status", command: ["pr"] }], () =>
+      done("x"),
+    );
+    await engine.observe("o", event("run.settled", null));
+    expect(ran).toEqual([]);
+    expect(segments).toEqual([]);
+  });
+
+  it("refuses feedback and failure deny where they mean nothing", () => {
+    expect(() =>
+      settings({ hooks: [{ id: "a", event: "status", command: ["x"], feedback: true }] }),
+    ).toThrow(/feedback/u);
+    expect(() =>
+      settings({ hooks: [{ id: "a", event: "approval", command: ["x"], failure: "deny" }] }),
+    ).toThrow(/failure deny/u);
+  });
+});
+
+describe("backoff", () => {
+  const slow = granted({ id: "slow", event: "turn-end", command: ["slow"] });
+  const setupSlow = (clock: { at: number }, timedOut: () => boolean) => {
+    const ran: number[] = [];
+    const engine = new Engine({
+      workspace: "/work",
+      settings: async () => settings({ hooks: [slow] }),
+      publish: async () => {},
+      segment: async () => {},
+      now: () => clock.at,
+      run: async () => {
+        ran.push(clock.at);
+        return done("", timedOut() ? 0 : 0, { timedOut: timedOut(), exit: timedOut() ? null : 0 });
+      },
+    });
+    return { engine, ran };
+  };
+
+  it("pauses a hook that keeps timing out for 5 s, doubling to at most 300 s, and resets after a success", async () => {
+    const clock = { at: 0 };
+    let timing = true;
+    const { engine, ran } = setupSlow(clock, () => timing);
+    const settle = () => engine.observe("o", event("run.settled", null));
+    await settle(); // times out: paused until 5 s
+    clock.at = 4000;
+    await settle(); // still paused
+    clock.at = 5000;
+    await settle(); // times out again: paused 10 s
+    clock.at = 14000;
+    await settle(); // still paused
+    clock.at = 15000;
+    timing = false;
+    await settle(); // runs, succeeds: pause cleared
+    await settle(); // runs again at once
+    expect(ran).toEqual([0, 5000, 15000, 15000]);
+    timing = true;
+    const gaps: number[] = [];
+    let last = clock.at;
+    await settle();
+    for (let n = 0; n < 11; n++) {
+      const count = ran.length;
+      while (ran.length === count) {
+        clock.at += 1000;
+        await settle();
+      }
+      gaps.push((clock.at - last) / 1000);
+      last = clock.at;
+    }
+    expect(gaps).toEqual([5, 10, 20, 40, 80, 160, 300, 300, 300, 300, 300]);
+  });
+
+  it("keeps a failure: deny hook failing while it is paused", async () => {
+    const clock = { at: 0 };
+    const guard = granted({ id: "g", event: "pre-tool", command: ["g"], failure: "deny" });
+    const engine = new Engine({
+      workspace: "/work",
+      settings: async () => settings({ hooks: [guard] }),
+      publish: async () => {},
+      segment: async () => {},
+      now: () => clock.at,
+      run: async () => done("", 0, { timedOut: true, exit: null }),
+    });
+    await engine.handle("o", tool("c1", "a.ts"));
+    clock.at = 1000;
+    expect(await engine.handle("o", tool("c2", "a.ts"))).toMatchObject({
+      status: "refused",
+      message: expect.stringContaining("paused"),
+    });
   });
 });

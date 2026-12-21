@@ -104,6 +104,8 @@ export class AutoRecall {
         return UNCHANGED;
       }
       const texts = this.queries.get(scope.sessionId);
+      // The first message of a session can reach the hook before its observers finish reading the store.
+      if (!this.recall.snapshot) await this.recall.priming?.catch(() => undefined);
       const { snapshot } = this.recall;
       if (
         input.phase !== "model.before_request" ||

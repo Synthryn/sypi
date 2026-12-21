@@ -91,6 +91,9 @@ export class Recall {
     return (await this.loadPins(occurrenceId)).ids;
   }
 
+  /** The read in flight, so a request hook that overtakes its observer waits for it. */
+  priming: Promise<void> | undefined;
+
   /** Reads the store into the copy that auto-recall ranks from. */
   async prime(occurrenceId: string): Promise<void> {
     await this.port.load(occurrenceId);

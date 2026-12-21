@@ -47,7 +47,7 @@ refuse instead of being rewritten or rebound by name.
 
 ## Tool-specific summaries
 
-The package settings `except` and `only` (comma-separated program names, e.g. `git, make`) pick which commands are reduced: a program in `except` never is, and a non-empty `only` limits reduction to its programs; `except` wins. A shell `-c` script counts as its first word.
+The package settings `except` and `only` (comma-separated program names, e.g. `git, make`) pick which commands are reduced: a program in `except` never is, and a non-empty `only` limits reduction to its programs; `except` wins. A shell `-c` script counts as its first command.
 
 The package setting `shapes` (default on) makes a command result that looks like a known tool's output lead with that tool's summary instead of head and tail excerpts: test runners (vitest/jest, pytest, cargo test, go test) give totals and the failed tests; builds (tsc, cargo) give error and warning counts and the error lines; package installs (npm, pnpm, yarn, pip, bun) give what was added and a warning count; `git status` gives the branch and per-section file lists; `git diff` gives files changed with added and removed line counts. Diagnostics a summary does not already name follow it, and every reduced view ends with a one-line notice that it was reduced, naming `@out/<call id>` (page it with `:N-M`) and `original-read` for the full output, which is always kept. A tool is recognised from its output, not its command line. Set `shapes` to `false` for the line excerpts only. Edit it in **Settings → Package settings** for this package.
 
@@ -133,3 +133,12 @@ retrieval, and checks that the model receives 8192 exact stored bytes without a
 producer replay. The ordinary comparison leaves the retrieval tool unselected
 and asserts that installation alone does not expose it. The shared fixture also
 checks that live grant revocation refuses subsequent user original reads.
+
+## Which commands are reduced
+
+The reducer reads each command line before choosing a program: it skips `sudo`,
+`env`, `npx` and `VAR=x` prefixes, so `sudo -u deploy git status` counts as `git`
+for the `only`/`except` lists. It does not reduce pipelines (`a | b`), heredocs
+and here-strings, lines it cannot read (an unclosed quote), or commands run with
+output formats made for programs: `-z`, `--null` and `--porcelain=v2`. Those keep
+the host's ordinary bounded view.

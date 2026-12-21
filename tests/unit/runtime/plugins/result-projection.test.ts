@@ -3,7 +3,7 @@ import type { ClientSubmitResult } from "../../../../packages/runtime/src/sessio
 import type { PluginCommandDispatcher } from "../../../../packages/runtime/src/plugins/dispatch.ts";
 import {
   bindResultProjection,
-  noteCommandProgram,
+  noteCommandLine,
   projectToolResult,
 } from "../../../../packages/runtime/src/plugins/result-projection.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
@@ -17,7 +17,7 @@ function fixture(
   settings: PluginHostJson = null,
 ) {
   let calls = 0;
-  const programs: (string | undefined)[] = [];
+  const lines: (string | undefined)[] = [];
   const admitted = {
     execution: { runId: "run", profileId: "profile", configRevision: "config" },
     admission: {
@@ -65,12 +65,12 @@ function fixture(
       if (!isResultProjectionInput(input)) throw new Error("invalid projection input");
       expect(JSON.parse(input.result.join(""))).toHaveProperty("operation");
       calls++;
-      programs.push(input.program);
+      lines.push(input.commandLine);
       if (output instanceof Error) throw output;
       return { status: "completed", output };
     },
   } as unknown as PluginCommandDispatcher;
-  return { admitted, dispatcher, calls: () => calls, programs };
+  return { admitted, dispatcher, calls: () => calls, lines };
 }
 it("leaves absent and unavailable-original projections untouched without invoking a plugin", async () => {
   const f = fixture();
@@ -177,7 +177,7 @@ it("projection input refuses JSON containers masquerading as producer identifier
   expect(isResultProjectionInput({ ...input, producer: { operation: "read" } })).toBe(false);
 });
 
-it("tells the projector which program a command ran, seeing through shell scripts", async () => {
+it("tells the projector the command line a command ran, as a shell reads it", async () => {
   const f = fixture();
   bindResultProjection(f.admitted, f.dispatcher, async () => true);
   const result = {
@@ -187,13 +187,13 @@ it("tells the projector which program a command ran, seeing through shell script
     stdout: "ordinary".repeat(2000),
     stderr: "",
   };
-  noteCommandProgram(f.admitted, "direct", "/usr/bin/git", ["status"]);
-  noteCommandProgram(f.admitted, "shell", "/bin/bash", ["-lc", "  /usr/bin/make -j4 && true"]);
+  noteCommandLine(f.admitted, "direct", "/usr/bin/git", ["status"]);
+  noteCommandLine(f.admitted, "shell", "/bin/bash", ["-lc", "  /usr/bin/make -j4 && true"]);
   for (const id of ["direct", "shell", "unnoted"]) await projectToolResult(f.admitted, id, result);
   await projectToolResult(f.admitted, "direct", {
     status: "completed",
     operation: "read",
     text: "é".repeat(9000),
   });
-  expect(f.programs).toEqual(["git", "make", undefined, undefined]);
+  expect(f.lines).toEqual(["git status", "  /usr/bin/make -j4 && true", undefined, undefined]);
 });

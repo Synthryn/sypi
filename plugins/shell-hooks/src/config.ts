@@ -1,8 +1,26 @@
 import { createHash } from "node:crypto";
 
-/** When a hook runs: before or after a tool call, when a prompt is sent, or when a turn ends. */
-type HookEvent = "pre-tool" | "post-tool" | "prompt" | "turn-end";
-export const EVENTS: readonly HookEvent[] = ["pre-tool", "post-tool", "prompt", "turn-end"];
+/**
+ * When a hook runs: before or after a tool call, when a prompt is sent, when a turn ends, before the
+ * first message of a session, when the host asks for an approval, or after a turn to feed the status line.
+ */
+type HookEvent =
+  | "pre-tool"
+  | "post-tool"
+  | "prompt"
+  | "turn-end"
+  | "session-start"
+  | "approval"
+  | "status";
+export const EVENTS: readonly HookEvent[] = [
+  "pre-tool",
+  "post-tool",
+  "prompt",
+  "turn-end",
+  "session-start",
+  "approval",
+  "status",
+];
 
 /**
  * Longest timeout in seconds per event. Before a tool call and on a prompt the host waits for the
@@ -14,12 +32,19 @@ const MAX_TIMEOUT: Readonly<Record<HookEvent, number>> = {
   prompt: 4,
   "post-tool": 25,
   "turn-end": 25,
+  // Runs inside the first prompt's request hook, so it has the same 5 s budget.
+  "session-start": 4,
+  approval: 25,
+  status: 25,
 };
 const DEFAULT_TIMEOUT: Readonly<Record<HookEvent, number>> = {
   "pre-tool": 4,
   prompt: 4,
   "post-tool": 20,
   "turn-end": 20,
+  "session-start": 4,
+  approval: 20,
+  status: 10,
 };
 
 /** One user-written hook, exactly as it is set under Settings > Plugins tab > Package settings > Shell hooks settings. */
@@ -139,14 +164,23 @@ function hook(value: unknown): Hook {
     bad(`hook "${name}": {path} is for pre-tool and post-tool hooks`);
   const failure: unknown = input["failure"] ?? "allow";
   if (failure !== "allow" && failure !== "deny") bad(`hook "${name}": failure is allow or deny`);
-  if (failure === "deny" && kind === "post-tool")
-    bad(`hook "${name}": failure deny is for hooks that run before something happens, or turn-end`);
+  if (
+    failure === "deny" &&
+    (kind === "post-tool" || kind === "session-start" || kind === "approval" || kind === "status")
+  )
+    bad(`hook "${name}": failure deny is for pre-tool, prompt and turn-end hooks`);
   // A turn-end hook that keeps the agent working has to tell it why.
   const feedback = flag(
     input["feedback"],
-    kind === "turn-end" ? failure === "deny" : kind !== "pre-tool",
+    kind === "turn-end"
+      ? failure === "deny"
+      : kind !== "pre-tool" && kind !== "approval" && kind !== "status",
     "feedback",
   );
+  if (feedback && kind === "status")
+    bad(
+      `hook "${name}": a status hook shows its first line on the status line; it has no feedback`,
+    );
   if (feedback && kind === "pre-tool")
     bad(`hook "${name}": a pre-tool hook answers allow or deny; it has no feedback`);
   const grant = input["grant"];

@@ -27,6 +27,7 @@ import { AutoRecall, type Outcome } from "./auto-recall.ts";
 import { inScope, refused, Recall, type Fits, type Output, type Port } from "./recall.ts";
 import { AUTO_PHASES } from "./declarations.ts";
 import { Reflection } from "./reflect.ts";
+import { Review } from "./review.ts";
 import { settings, type Settings } from "./settings.ts";
 import {
   selectMemoryObservation,
@@ -58,6 +59,7 @@ export class MemoryConsumer implements Port {
   private readonly autoSummarize: AutoSummarize;
   private readonly project: ProjectMemory;
   private readonly reflection: Reflection;
+  private readonly review: Review;
   readonly projectId: string;
   constructor(
     readonly instance: PluginHostInstance,
@@ -72,7 +74,8 @@ export class MemoryConsumer implements Port {
     this.recall = new Recall(this);
     this.autoRecall = new AutoRecall(this, this.recall);
     this.autoMemory = new AutoMemory(this);
-    this.autoLearn = new AutoLearn(this);
+    this.review = new Review(this);
+    this.autoLearn = new AutoLearn(this, this.review);
     this.autoSummarize = new AutoSummarize(this);
     this.project = new ProjectMemory(this, workspace);
     this.projectId = projectKey(workspace);
@@ -475,6 +478,12 @@ export class MemoryConsumer implements Port {
         );
       case "memory-reflect-apply":
         return this.reflection.apply(occurrenceId, scope, fits);
+      case "memory-review":
+        return this.review.list(occurrenceId, scope);
+      case "memory-accept":
+        return this.review.accept(occurrenceId, scope, args.arguments?.text?.trim() ?? "", fits);
+      case "memory-reject":
+        return this.review.reject(occurrenceId, args.arguments?.text?.trim() ?? "");
       case "memory-reflect-discard":
         return this.reflection.discard(occurrenceId);
       default:
@@ -500,9 +509,14 @@ export class MemoryConsumer implements Port {
 
   async observe(params: PluginHostObserveParams) {
     if (!AUTO_PHASES.includes(params.event.phase as never)) {
-      if (params.origin.profileId === this.instance.profileId)
-        await this.project.prime(params.occurrenceId);
-      return this.autoRecall.observe(params);
+      // Kept on the recall, so a request hook that overtakes this observer can wait for the read.
+      const reading = (async () => {
+        if (params.origin.profileId === this.instance.profileId)
+          await this.project.prime(params.occurrenceId);
+        await this.autoRecall.observe(params);
+      })();
+      this.recall.priming = reading;
+      return reading;
     }
     await this.autoMemory.observe(params);
     await this.autoLearn.observe(params);
