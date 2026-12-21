@@ -94,9 +94,9 @@ async function waiting(
 }
 
 describe("the live fixture through the whole shell", () => {
-  it("shows the run as running, not idle, while the fixture waits for approval", async () => {
+  it("says the run needs approval, not idle, while the fixture waits for approval", async () => {
     const t = await waiting({ columns: 120, rows: 36 });
-    expect(t.view.frame()).toContain("running");
+    expect(t.view.frame()).toContain("needs approval");
     expect(t.view.frame()).not.toContain("idle");
   });
 
