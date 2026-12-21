@@ -26,6 +26,10 @@ Times are local. `in 1h30m`, `in 2 hours`; `at 9am`, `at 17:30`, `today at 17:00
 `every mon,thu 17:30`; cron `minute hour day month weekday` with lists, ranges, steps and `jan`/`mon`
 names (when both day and weekday are set, either one matches). One-time schedules are done once they fire.
 
+`at limit reset 3:40pm` (also `when the usage limit resets at 3:40pm`) fires once, a minute after the time your provider
+shows for its usage limit to reset (tomorrow when that time has passed today). The host does not tell packages when a limit
+resets, so you give the time; a schedule without one is refused.
+
 ## The panel
 
 A field to add a schedule, and one group per schedule: what it does, **Next** (time and how far away), **Last**

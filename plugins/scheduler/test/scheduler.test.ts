@@ -77,6 +77,22 @@ it("shows a due reminder as a notification and finishes a one-time schedule", as
   expect(t.notices).toHaveLength(1);
 });
 
+it("fires a limit-reset schedule once the reset time has come, never before, and is done after", async () => {
+  const t = app(folder(), NOW);
+  expect(await t.run("at limit reset 3:40pm remind me to resume the refactor")).toContain(
+    "Added #1 (at limit reset 3:40pm): reminds today 15:41",
+  );
+  expect(t.wake()).toMatchObject({ nodeId: `wake:${at(2026, 12, 4, 15, 41)}:schedule` });
+  t.at(at(2026, 12, 4, 15, 40));
+  expect(await t.run("fire")).toBe("Nothing is due.");
+  expect(t.notices).toEqual([]);
+  t.at(at(2026, 12, 4, 15, 41));
+  expect(await t.run("fire")).toBe("Reminded #1.");
+  expect(t.notices).toEqual(["Reminder: resume the refactor"]);
+  expect(t.wake()).toBeUndefined();
+  expect(await t.run("fire")).toBe("Nothing is due.");
+});
+
 it("runs a due prompt as a job in the tray and keeps the answer", async () => {
   const t = app(folder(), NOW, { answer: "Three PRs are open: #4, #7, #9." });
   await t.run("every weekday 9:00 run: summarize open PRs");

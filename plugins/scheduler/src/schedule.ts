@@ -185,7 +185,7 @@ export class Scheduler {
       for (const job of chosen) {
         job.runs += 1;
         if (job.next !== null && job.next <= now) job.next = nextRun(job.rule, now);
-        else if (job.rule.kind === "once") job.next = null;
+        else if (job.rule.kind === "once" || job.rule.kind === "reset") job.next = null;
       }
       return structuredClone(chosen);
     });

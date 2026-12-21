@@ -5,14 +5,17 @@ export class ScheduleError extends Error {}
 export type Rule =
   | { readonly kind: "once"; readonly at: number }
   | { readonly kind: "every"; readonly ms: number }
-  | { readonly kind: "cron"; readonly expr: string };
+  | { readonly kind: "cron"; readonly expr: string }
+  | { readonly kind: "reset"; readonly at: number };
 
 export const FORMS =
-  "in 20m · at 9am · tomorrow 14:30 · 2026-12-24 8:00 · every 2h · every weekday 9:00 · every mon,thu 17:30 · daily at 8 · 0 9 * * 1-5";
+  "in 20m · at 9am · tomorrow 14:30 · 2026-12-24 8:00 · every 2h · every weekday 9:00 · every mon,thu 17:30 · daily at 8 · at limit reset 3:40pm · 0 9 * * 1-5";
 
 const MINUTE = 60_000;
 const MIN_EVERY_MS = MINUTE;
 const MAX_AHEAD_MS = 366 * 24 * 60 * MINUTE;
+/** A reset time is when the provider said; the run waits this long so the new window has opened. */
+export const RESET_SETTLE_MS = MINUTE;
 
 const UNIT_MS: Readonly<Record<string, number>> = {
   s: 1000,
@@ -146,6 +149,21 @@ export function parseWhen(input: string, now: number): { rule: Rule; spec: strin
     const after = timeOf(text.slice(found[0].length));
     const [h, m] = after.time;
     return done({ kind: "cron", expr: cron(m, h, days) }, after.rest);
+  }
+
+  // The host does not tell a package when the provider's usage limit resets, so the person says so.
+  found =
+    /^(?:at|when|after|on)\s+(?:the\s+)?(?:(?:usage|rate)\s+)?limit(?:\s+resets?)?\b\s*(?:at\s+)?/iu.exec(
+      text,
+    );
+  if (found) {
+    const rest = text.slice(found[0].length);
+    if (!/^\d/u.test(rest))
+      throw new ScheduleError(
+        `Say when the limit resets, as your provider shows it: at limit reset 3:40pm.`,
+      );
+    const after = timeOf(rest);
+    return done({ kind: "reset", at: at(now, after.time, "next") + RESET_SETTLE_MS }, after.rest);
   }
 
   found = new RegExp(
@@ -311,7 +329,7 @@ export function nextCron(expr: string, after: number): number | null {
 
 /** The first time the rule fires, counting from `now`. */
 export function firstRun(rule: Rule, now: number): number | null {
-  return rule.kind === "once"
+  return rule.kind === "once" || rule.kind === "reset"
     ? rule.at
     : rule.kind === "every"
       ? now + rule.ms
@@ -320,7 +338,7 @@ export function firstRun(rule: Rule, now: number): number | null {
 
 /** The time after one that fired at `now`; `null` once a one-time rule has fired. */
 export function nextRun(rule: Rule, now: number): number | null {
-  return rule.kind === "once" ? null : firstRun(rule, now);
+  return rule.kind === "once" || rule.kind === "reset" ? null : firstRun(rule, now);
 }
 
 const two = (n: number) => String(n).padStart(2, "0");

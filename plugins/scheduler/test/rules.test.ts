@@ -30,6 +30,21 @@ it("reads clock-time one-time schedules, rolling a past time to tomorrow", () =>
   expect(() => when("2026-02-31 run: y")).toThrow("not a date");
 });
 
+it("reads a limit reset time as a one-time schedule a minute after the provider's reset, and asks for a time when none is given", () => {
+  const parsed = when("at limit reset 3:40pm run: y");
+  expect(parsed).toMatchObject({ rest: "run: y", spec: "at limit reset 3:40pm" });
+  expect(parsed.rule).toEqual({ kind: "reset", at: at(2026, 12, 4, 15, 41) });
+  expect(when("when the usage limit resets at 9:00 remind: y").rule).toEqual({
+    kind: "reset",
+    at: at(2026, 12, 5, 9, 1),
+  });
+  expect(firstRun(parsed.rule, NOW)).toBe(at(2026, 12, 4, 15, 41));
+  expect(nextRun(parsed.rule, NOW)).toBeNull();
+  expect(() => when("at limit reset run: y")).toThrow("Say when the limit resets");
+  // the plain clock-time form is unchanged
+  expect(when("at 9am run: y").rule).toEqual({ kind: "once", at: at(2026, 12, 5, 9) });
+});
+
 it("reads repeating schedules as intervals or cron", () => {
   expect(when("every 2h run: y").rule).toEqual({ kind: "every", ms: 2 * 3_600_000 });
   expect(when("every 30 minutes remind: y").rule).toEqual({ kind: "every", ms: 30 * 60_000 });

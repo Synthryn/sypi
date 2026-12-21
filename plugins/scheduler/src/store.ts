@@ -53,6 +53,7 @@ const isRule = (value: unknown): value is Rule => {
   if (rule === null || typeof rule !== "object") return false;
   return (
     (rule["kind"] === "once" && Number.isFinite(rule["at"])) ||
+    (rule["kind"] === "reset" && Number.isFinite(rule["at"])) ||
     (rule["kind"] === "every" && Number.isFinite(rule["ms"])) ||
     (rule["kind"] === "cron" && typeof rule["expr"] === "string")
   );
