@@ -96,6 +96,7 @@ import { extensionsConfig, type ExtensionsConfig } from "./domains/extensions.ts
 import { mcpConfig, type McpConfig } from "./domains/mcp.ts";
 import { transportConfig, type TransportConfig } from "./domains/transport.ts";
 import { skillsConfig, type SkillsConfig } from "./domains/skills.ts";
+import { reloadConfig, type ReloadConfig } from "./domains/reload.ts";
 import { modelsConfig, type ModelsConfig } from "./domains/models.ts";
 import { modelPresetsConfig, type ModelPresetsConfig } from "./domains/model-presets.ts";
 import { modelRolesConfig, type ModelRolesConfig } from "./domains/model-roles.ts";
@@ -172,6 +173,7 @@ export interface DomainConfig {
   readonly extensions: ExtensionsConfig;
   readonly mcp: McpConfig;
   readonly skills: SkillsConfig;
+  readonly reload: ReloadConfig;
   readonly models: ModelsConfig;
   readonly modelRoles: ModelRolesConfig;
   readonly modelPresets: ModelPresetsConfig;
@@ -299,6 +301,7 @@ export function domainConfigFrom(
     extensions: extensionsConfig(get),
     mcp: mcpConfig(get),
     skills: skillsConfig(get),
+    reload: reloadConfig(get),
     models: modelsConfig(get),
     modelRoles: modelRolesConfig(get),
     modelPresets: modelPresetsConfig(get),

@@ -75,6 +75,8 @@ export function createLibrary(deps: {
   readonly bundleDirs?: () => readonly string[];
   /** Runs after each reload with the fresh list. */
   readonly changed: (list: readonly PromptTemplate[]) => void;
+  /** Whether a change under a folder reloads the list by itself (`reload.auto`); read on each reload. */
+  readonly auto: () => boolean;
 }) {
   const state: Store<LibraryState> = createStore(CLOSED);
   const patch = (next: Partial<LibraryState>): void => state.set({ ...state.get(), ...next });
@@ -116,7 +118,7 @@ export function createLibrary(deps: {
   const dirOf = (scope: Source): string | undefined => dirs().find((d) => d.source === scope)?.path;
 
   function watchFolders(): void {
-    const wanted = new Set(readDirs().map((d) => d.path));
+    const wanted = new Set(deps.auto() ? readDirs().map((d) => d.path) : []);
     for (const [path, watcher] of watchers) {
       if (wanted.has(path)) continue;
       watcher.close();

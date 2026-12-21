@@ -76,6 +76,7 @@ import { homeFolderFeature } from "./features/home-folder/index.ts";
 import { printOnExitFeature } from "./features/print-on-exit/index.ts";
 import { themeSchemeFeature } from "./features/theme-scheme/index.ts";
 import { themeStudioFeature } from "./features/themes/index.tsx";
+import { reloadFeature } from "./features/reload/index.ts";
 import { vimToggleFeature } from "./features/key-presets/vim-toggle.ts";
 import { uiModeFeature } from "./features/ui-mode/index.ts";
 import { modelPresets } from "./config/domains/model-presets.ts";
@@ -145,6 +146,7 @@ export function lateFeatures(deps: {
     }).feature,
     updateFeature({ settings }),
     vimToggleFeature({ settings }),
+    reloadFeature(),
     uiModeFeature({ settings }),
     keyTogglesFeature({ settings }),
     draftEditorFeature(),

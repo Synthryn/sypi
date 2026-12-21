@@ -30,6 +30,7 @@ import { PromptsSheet } from "./view.tsx";
 import { fill } from "../../text/template.ts";
 
 export const PROMPTS_OPEN = "prompts.open";
+export const PROMPTS_RELOAD = "prompts.reload";
 const OWNER = "plugin:prompts";
 const OWNER_CONSENT = "plugin:prompts.consent";
 /** Owner of the one command per saved prompt, so reloading them leaves the manager's own action alone. */
@@ -79,6 +80,7 @@ export function createPromptsFeature(
         ...(deps.bundleDirs === undefined ? {} : { bundleDirs: deps.bundleDirs }),
         foreignRoots: () => ({ workspace: app.get().runtime?.workspace, home: homedir() }),
         changed: (list) => commands(list),
+        auto: () => config.get().reload.auto,
       });
       const insert = (text: string): void =>
         client.setDraft(client.get().activeSessionId ?? "", text);
@@ -219,6 +221,12 @@ export function createPromptsFeature(
             owner: OWNER,
             run,
           });
+          const reload = actions.provide({
+            id: PROMPTS_RELOAD,
+            title: "Reload saved prompts",
+            palette: false,
+            run: () => library.reload(),
+          });
           const consentSheet = slots.register({
             slot: "palette",
             owner: OWNER_CONSENT,
@@ -241,6 +249,7 @@ export function createPromptsFeature(
           scheduled = setImmediate(() => void library.reload());
           undo = () => {
             action();
+            reload();
             if (sheet.ok) sheet.registration.dispose();
             if (consentSheet.ok) consentSheet.registration.dispose();
             library.close();

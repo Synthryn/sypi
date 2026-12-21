@@ -221,6 +221,7 @@ describe("saved prompts", () => {
       config: () => testConfig({ prompts: { directory: m.global } }).prompts,
       projectDir: () => undefined,
       changed: () => undefined,
+      auto: () => true,
     });
     await library.reload();
     library.startNew("hello");
@@ -243,6 +244,7 @@ describe("saved prompts", () => {
         testConfig({ prompts: { directory: m.global, extraDirectories: [extra] } }).prompts,
       projectDir: () => undefined,
       changed: (next) => (list = next),
+      auto: () => true,
     });
     await library.reload();
     library.dispose();
@@ -275,6 +277,7 @@ describe("saved prompts", () => {
         projectDir: () => m.project,
         foreignRoots: () => ({ workspace, home }),
         changed: (next) => (list = next),
+        auto: () => true,
       });
       await library.reload();
       library.dispose();
@@ -314,6 +317,7 @@ describe("saved prompts", () => {
       projectDir: () => undefined,
       foreignRoots: () => ({ workspace, home: join(m.global, "..", "user") }),
       changed: () => undefined,
+      auto: () => true,
     });
     await library.reload();
     const list = library.state.get().list;

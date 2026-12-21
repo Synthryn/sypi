@@ -5,6 +5,8 @@ import { createInstructions } from "./model.ts";
 import { InstructionsView } from "./view.tsx";
 
 export const INSTRUCTIONS_PREVIEW = "instructions.preview";
+/** Re-reads an open preview; the runtime reads rule files afresh for every message anyway. */
+export const INSTRUCTIONS_RELOAD = "instructions.reload";
 
 /**
  * `/instructions`: the composed instructions the next message would be admitted with. Reading
@@ -13,8 +15,18 @@ export const INSTRUCTIONS_PREVIEW = "instructions.preview";
 export function instructionsFeature(deps: { readonly control: RuntimeControl }): Feature {
   return {
     id: "instructions",
-    install({ slots, actions, app }) {
-      const page = createInstructions({ control: () => deps.control.instructionPreview, app });
+    install({ slots, actions, app, config }) {
+      const page = createInstructions({
+        control: () => deps.control.instructionPreview,
+        app,
+        auto: () => config.get().reload.auto,
+      });
+      let auto = config.get().reload.auto;
+      const stopAuto = config.subscribe(() => {
+        if (auto === config.get().reload.auto) return;
+        auto = config.get().reload.auto;
+        page.rewatch();
+      });
       const unbind = bindPage(
         slots,
         "instructions",
@@ -30,7 +42,17 @@ export function instructionsFeature(deps: { readonly control: RuntimeControl }):
           await page.open();
         },
       });
+      const reload = actions.provide({
+        id: INSTRUCTIONS_RELOAD,
+        title: "Reload rule files",
+        palette: false,
+        async run() {
+          if (page.state.get().open) await page.refresh(true);
+        },
+      });
       return () => {
+        reload();
+        stopAuto();
         undo();
         unbind();
         page.dispose();

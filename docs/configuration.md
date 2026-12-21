@@ -102,6 +102,15 @@ below.
 Switching the active profile (`/profile`, or `profiles.active`) swaps the profile layer live and
 never touches a run already in flight.
 
+## Reloading what lives on disk
+
+`reload.auto` (on by default) makes rule files, skills (including the Skills page list), saved
+prompts and the commands read from foreign folders, and the plugin list follow their files: a change
+shows without a restart. Turn it off and nothing is watched; type `/reload` (or `/refresh`) to read
+all of it again, and the line it prints says what was read. With `reload.auto` on, `/reload` is not
+offered. The setting is live: switching it takes effect at once, and switching it on catches up with
+what changed meanwhile. `context.basePrompt` and the `jobs.*` limits are applied live either way.
+
 ## Command and tool limits
 
 These settings are read when the runtime starts (restart needed), except the `edits.*` settings,

@@ -19,6 +19,8 @@ import { ExtensionsSheet } from "./sheet.tsx";
 import { ExtensionsManager } from "./view.tsx";
 
 export const EXTENSIONS_OPEN = "extensions.open";
+/** Reads the installed packages and what they contribute again. */
+export const EXTENSIONS_RELOAD = "extensions.reload";
 
 /**
  * The extension manager: installed extensions as cards, a review of exactly what a package asks
@@ -134,8 +136,24 @@ export function extensionsFeature(deps: {
             });
       // A command a package adds exists only once its list is read: a slash typed before that is held, not refused.
       actions.hold(extensions.refresh());
-      const unwatch = deps.source.onChanged?.(() => void extensions.refresh());
+      // With `reload.auto` off a package that starts or stops shows its change on /reload.
+      const unwatch = deps.source.onChanged?.(() => {
+        if (config.get().reload.auto) void extensions.refresh();
+      });
+      const reload = actions.provide({
+        id: EXTENSIONS_RELOAD,
+        title: "Reload plugins",
+        palette: false,
+        async run() {
+          await extensions.refresh();
+          const { status, error } = extensions.state.get();
+          return status === "failed"
+            ? { ok: false, reason: error ?? "plugins unreadable" }
+            : undefined;
+        },
+      });
       return () => {
+        reload();
         unwatch?.();
         stopOffer?.();
         undo();

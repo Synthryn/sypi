@@ -1,3 +1,4 @@
+import { watch, type FSWatcher } from "node:fs";
 import type { SkillsConfig } from "../../config/domains/skills.ts";
 import type { SkillEntry, SkillsSource } from "../../runtime/skill-settings.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
@@ -31,9 +32,22 @@ const START: SkillsState = {
   uses: {},
 };
 
+/** What keeps the list current while `reload.auto` is on. */
+export interface SkillsFollow {
+  readonly auto: () => boolean;
+  /** Absolute skill folders to watch; a missing one is picked up by the next read. */
+  readonly roots: () => readonly string[];
+}
+
+/** Writes of one edit (several files, a rename) arrive together; one read follows them. */
+const SETTLE_MS = 150;
+
 export interface Skills {
   readonly state: Store<SkillsState>;
   readonly refresh: () => Promise<void>;
+  /** Starts or stops watching the skill folders after `reload.auto` or the folders changed. */
+  readonly rewatch: () => void;
+  readonly dispose: () => void;
   readonly open: () => Promise<void>;
   readonly close: () => void;
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
@@ -53,6 +67,7 @@ export interface SkillsHost {
   readonly profile?: () => string;
   /** Opens `path` in the editor; the reason it could not, or `undefined` once it is open. */
   readonly edit?: (path: string) => string | undefined;
+  readonly follow?: SkillsFollow;
 }
 
 export function createSkills(
@@ -65,9 +80,45 @@ export function createSkills(
   const pathOf = (id: string): string | undefined =>
     state.get().skills.find((skill) => skill.id === id)?.path;
   let requests = 0;
-  const refresh = async (): Promise<void> => {
+  const watchers = new Map<string, FSWatcher>();
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const rewatch = (): void => {
+    const wanted = new Set(host.follow?.auto() === true ? host.follow.roots() : []);
+    for (const [path, watcher] of watchers) {
+      if (wanted.has(path)) continue;
+      watcher.close();
+      watchers.delete(path);
+    }
+    if (wanted.size === 0) {
+      clearTimeout(pending);
+      pending = undefined;
+    }
+    for (const path of wanted) {
+      if (watchers.has(path)) continue;
+      try {
+        const watcher = watch(path, { persistent: false, recursive: true }, () => {
+          // A list nobody has read yet is read when first shown, not before.
+          if (state.get().status === "idle") return;
+          pending ??= setTimeout(() => {
+            pending = undefined;
+            void refresh(true);
+          }, SETTLE_MS);
+        });
+        watcher.on("error", () => {
+          watcher.close();
+          watchers.delete(path);
+        });
+        watchers.set(path, watcher);
+      } catch {
+        // A folder
+      }
+    }
+  };
+  /** `quiet` keeps the shown list while the new one is read. */
+  const refresh = async (quiet = false): Promise<void> => {
     const mine = ++requests;
-    patch({ status: "loading" });
+    rewatch();
+    if (!quiet) patch({ status: "loading" });
     const listing = await source.list();
     // A slower, older answer must not replace the newest one.
     if (mine !== requests) return;
@@ -77,7 +128,15 @@ export function createSkills(
   };
   return {
     state,
-    refresh,
+    refresh: () => refresh(),
+    rewatch,
+    dispose() {
+      requests++;
+      for (const watcher of watchers.values()) watcher.close();
+      watchers.clear();
+      clearTimeout(pending);
+      pending = undefined;
+    },
     async open() {
       patch({ open: true });
       await refresh();

@@ -56,6 +56,7 @@ name (see [composer](composer.md#command-arguments)). `composer.slashPrefix` cha
 | `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                                                                                                  |
 | `/stats`                   | `page.stats.stats`     | Tokens, cost, models, tools and activity by day (a page with a chart and tables); added by the `stats` package                                     |
 | `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                                                       |
+| `/reload`, `/refresh`      | `reload.run`           | Reads rule files, skills, saved prompts, commands and plugins again; offered only while `reload.auto` is off ([configuration](configuration.md))   |
 | `/prompts`                 | `prompts.open`         | Saved prompts: search, preview, new, edit, duplicate, delete; each prompt is also a `/name` command ([prompts](prompts.md))                        |
 | `/older`                   | `transcript.older`     | Load older saved messages                                                                                                                          |
 | `/outline`                 | `outline.open`         | Search the turns of the conversation and jump to one                                                                                               |

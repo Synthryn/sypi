@@ -1,15 +1,19 @@
+import { isAbsolute, resolve } from "node:path";
 import { createElement } from "react";
 import type { SkillsSource } from "../../runtime/skill-settings.ts";
 import { createStore } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { editFile, type EditSession } from "../draft-editor/model.ts";
 import { DraftEditorView } from "../draft-editor/view.tsx";
+import { skillRoots } from "../composer/shell.ts";
 import type { Feature } from "../feature.ts";
 import { createSkills } from "./model.ts";
 import type { SkillUses } from "./uses.ts";
 import { SkillsManager, SkillsSheet } from "./view.tsx";
 
 export const SKILLS_OPEN = "skills.open";
+/** Reads the skill list again. */
+export const SKILLS_RELOAD = "skills.reload";
 
 /**
  * Skills settings: every skill with its description, source, estimated tokens and times used,
@@ -32,6 +36,15 @@ export function skillsFeature(deps: {
       const skills = createSkills(deps.source, () => config.get().skills, {
         ...(deps.uses === undefined ? {} : { uses: deps.uses }),
         profile: () => app.get().runtime?.profile ?? "Default",
+        follow: {
+          auto: () => config.get().reload.auto,
+          roots: () => {
+            const workspace = app.get().runtime?.workspace ?? process.cwd();
+            return skillRoots(config.get().composer.skillRoots).map((root) =>
+              isAbsolute(root) ? root : resolve(workspace, root),
+            );
+          },
+        },
         edit(path) {
           if (editing.get() !== undefined) return undefined;
           const session = editFile(path, app.get().runtime?.workspace ?? process.cwd());
@@ -55,6 +68,18 @@ export function skillsFeature(deps: {
           cancel: endEdit,
         });
       }
+      let auto = config.get().reload.auto;
+      let roots = config.get().composer.skillRoots;
+      const stopAuto = config.subscribe(() => {
+        const next = config.get();
+        if (next.reload.auto === auto && next.composer.skillRoots === roots) return;
+        const switchedOn = next.reload.auto && !auto;
+        auto = next.reload.auto;
+        roots = next.composer.skillRoots;
+        skills.rewatch();
+        // What changed while it was off shows now.
+        if (switchedOn && skills.state.get().status !== "idle") void skills.refresh();
+      });
       const section = slots.register({
         slot: "settings.section.skills",
         owner: "skills",
@@ -74,6 +99,18 @@ export function skillsFeature(deps: {
         render: () => createElement(Editing),
       });
       const undo = actions.provide({ id: SKILLS_OPEN, title: "Skills", run: () => skills.open() });
+      const reload = actions.provide({
+        id: SKILLS_RELOAD,
+        title: "Reload skills",
+        palette: false,
+        async run() {
+          await skills.refresh();
+          const { status, error } = skills.state.get();
+          return status === "failed"
+            ? { ok: false, reason: error ?? "skills unreadable" }
+            : undefined;
+        },
+      });
       // A list the starting runtime could not give is read again from the one now attached.
       const stopAttach =
         deps.onAttach?.(() => {
@@ -81,9 +118,12 @@ export function skillsFeature(deps: {
         }) ?? (() => undefined);
       return () => {
         stopAttach();
+        stopAuto();
+        reload();
         undo();
         skills.close();
         editing.get()?.dispose();
+        skills.dispose();
         for (const result of [section, sheet, editor]) if (result.ok) result.registration.dispose();
       };
     },

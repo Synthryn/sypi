@@ -69,6 +69,7 @@ export const SLASH_MENU: readonly (readonly [id: string, description: string])[]
   ["focus.toggle", "Focus mode"],
   ["center.dnd", "Do not disturb"],
   ["vim.toggle", "Vim keys in the prompt"],
+  ["reload.run", "Read rule files, skills, prompts and plugins again"],
   ["statusline.focus", "Focus timer"],
   ["multiplexers.layout", "Workspace layout (agent, editor, git)"],
   ["split.swap", "Split view: continue the other session"],

@@ -28,6 +28,8 @@ export interface Instructions {
   open(): Promise<void>;
   /** `quiet` keeps what is shown (and its scroll) until the new read replaces it. */
   refresh(quiet?: boolean): Promise<void>;
+  /** Starts or stops following the rule files after `reload.auto` changed. */
+  rewatch(): void;
   close(): void;
   scroll(delta: number, max: number): void;
 }
@@ -39,6 +41,8 @@ export interface Instructions {
 export function createInstructions(deps: {
   readonly control: () => InstructionPreviewControl | undefined;
   readonly app: AppStore;
+  /** Whether a change on disk re-reads an open preview (`reload.auto`). */
+  readonly auto: () => boolean;
 }): Instructions {
   const state = createStore<InstructionsState>(CLOSED);
   let epoch = 0;
@@ -55,7 +59,7 @@ export function createInstructions(deps: {
   const follow = (): void => {
     unwatch();
     const root = deps.app.get().runtime?.workspace;
-    if (root === undefined) return;
+    if (root === undefined || !deps.auto()) return;
     const changed = (): void => {
       pending ??= setTimeout(() => {
         pending = undefined;
@@ -111,6 +115,9 @@ export function createInstructions(deps: {
             ? { ...s, read: "ready", preview: result }
             : { ...s, read: "unavailable" },
       );
+    },
+    rewatch() {
+      if (state.get().open) follow();
     },
     close() {
       epoch++;
