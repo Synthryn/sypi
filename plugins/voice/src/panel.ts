@@ -66,6 +66,14 @@ export interface View {
   readonly voices: readonly VoiceInfo[];
   readonly maxVoices: number;
   readonly dictation: DictationView;
+  /** The Download model button and the state of its last press; absent when the local engine is not in use. */
+  readonly download:
+    | {
+        readonly label: string;
+        readonly busy: boolean;
+        readonly line?: string | undefined;
+      }
+    | undefined;
   /** Whether the Conversation setting is on; the group is drawn only then. */
   readonly talkEnabled: boolean;
   readonly talk: TalkView;
@@ -79,7 +87,7 @@ const MODEL_BUTTONS = 6;
 const TRANSCRIPT_MAX = 4000;
 
 /** The dictation group; a line the notice above already says is left out. */
-function dictationNodes(view: DictationView, notice: string): Node[] {
+function dictationNodes(view: DictationView, notice: string, download: View["download"]): Node[] {
   const transcript = view.text?.slice(0, TRANSCRIPT_MAX);
   const copyable = view.models
     .filter(({ path }) => Buffer.byteLength(path) <= 230)
@@ -118,6 +126,14 @@ function dictationNodes(view: DictationView, notice: string): Node[] {
             text("payload:dictation", transcript),
             button("client:insert:payload:dictation", "Put in message"),
             button("client:copy:payload:dictation", "Copy text"),
+          ]),
+      ...(download === undefined
+        ? []
+        : [
+            ...(download.busy ? [] : [button("model-download", download.label)]),
+            ...(download.line === undefined || download.line === notice
+              ? []
+              : [text("model-download-line", download.line)]),
           ]),
       ...(view.models.length === 0
         ? []
@@ -164,7 +180,7 @@ export function nodesOf(view: View): Node[] {
           ]),
         ]
       : []),
-    ...dictationNodes(view.dictation, view.notice),
+    ...dictationNodes(view.dictation, view.notice, view.download),
     text(
       "status",
       view.speaking

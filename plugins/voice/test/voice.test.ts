@@ -334,6 +334,7 @@ it("the panel voice list is capped by panelVoices", async () => {
     lastReply: undefined,
     voices,
     talkEnabled: false,
+    download: undefined,
     talk: { phase: "off" as const, muted: false, line: undefined },
     dictation: {
       phase: "idle" as const,
@@ -432,6 +433,7 @@ it("a dictation problem the notice already states shows once", () => {
       voices: [],
       maxVoices: 0,
       talkEnabled: false,
+      download: undefined,
       talk: { phase: "off", muted: false, line: undefined },
       dictation: {
         phase: "idle",

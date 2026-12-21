@@ -18,6 +18,7 @@ const view = (text: string | undefined): View => ({
   voices: [],
   maxVoices: 0,
   talkEnabled: false,
+  download: undefined,
   talk: { phase: "off", muted: false, line: undefined },
   dictation: {
     ...dictationView(

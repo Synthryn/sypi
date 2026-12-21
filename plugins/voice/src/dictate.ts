@@ -100,6 +100,7 @@ export async function dictate(
     if (done.text === undefined || done.phase === "failed")
       return `⚠ ${done.error ?? "Nothing was heard."}`;
     dictation.claim();
+    if (done.sent) return `Heard and sent: ${headWithEllipsis(done.text, 400)}`;
     return `Heard: ${headWithEllipsis(done.text, 400)}\nUse "Put in message" in the /voice panel to edit and send it.`;
   }
   // The speaker would otherwise be heard by the microphone.

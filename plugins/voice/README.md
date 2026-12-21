@@ -8,7 +8,16 @@ through a program **already on the machine** and never through the cloud:
   macOS's on-device recognizer.
 - **Read aloud**: `say` on macOS, `espeak-ng` / `spd-say` on Linux, or a local Piper voice model or your own command.
 
-It never downloads a model, a voice or a program. When something is missing, every surface says what to install.
+It never downloads a model, a voice or a program on its own (the one exception is the **Download model** button below, which only acts when you press it). When something is missing, every surface says what to install.
+
+## Download model
+
+With the local engine in use and `modelFolder` set, the `/voice` panel shows **Download model**. Pressing it fetches the one
+model named by `downloadModel` (`tiny.en`, `tiny`, `base.en`, `base`, `small.en` or `small`) into `modelFolder`, with a
+percentage while it runs. Nothing is downloaded until you press it. The file comes from a fixed commit of the
+`ggerganov/whisper.cpp` repository on Hugging Face and must match its pinned size and SHA-256; it is written to a temporary
+file and renamed into place only once it matches, and a partial or mismatching file is deleted. An existing model is never
+overwritten.
 
 ## Dictation
 
@@ -133,6 +142,7 @@ refused rather than guessed:
 | `speechModel`, `speechCommand`                   | none                                                    | Piper voice model path; custom read-aloud command template.                                                                                                                   |
 | `dictationEngine`                                | `"local"`                                               | `local` or `system` (macOS, experimental).                                                                                                                                    |
 | `dictationRecorder`, `dictationTool`             | `"auto"`, `"auto"`                                      | `sox`/`ffmpeg`; `whisper-cpp`/`faster-whisper`/`custom`.                                                                                                                      |
+| `downloadModel`, `dictationAutoSend`             | `base.en`, off                                          | The model the **Download model** button fetches; send a finished dictation to the session at once (needs `conversation` on and `voice` in `voiceSenders`).                    |
 | `dictationModel`, `modelFolder`                  | first model found, none                                 | Speech model file or name; one more folder searched.                                                                                                                          |
 | `dictationLanguage`, `dictationCommand`          | `"auto"`, none                                          | Language code; custom transcriber template (`{audio}` `{model}` `{language}`).                                                                                                |
 | `dictationStop`, `dictationSilence`              | `"silence"`, 2                                          | `press` or `silence`; seconds of quiet.                                                                                                                                       |

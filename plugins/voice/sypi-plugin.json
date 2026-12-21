@@ -219,6 +219,21 @@
       "maxLength": 1024
     },
     {
+      "id": "downloadModel",
+      "kind": "choice",
+      "label": "Model for the Download button",
+      "help": "The one speech model the Download model button in the /voice panel fetches into the extra model folder. Nothing is downloaded until you press it.",
+      "choices": ["tiny.en", "tiny", "base.en", "base", "small.en", "small"],
+      "default": "base.en"
+    },
+    {
+      "id": "dictationAutoSend",
+      "kind": "boolean",
+      "label": "Send dictation when it ends",
+      "help": "Send the transcript to the session as soon as the recording is transcribed, instead of waiting for Put in message. Needs Conversation on and voice in Voice senders (the same consent as the conversation). Off by default.",
+      "default": false
+    },
+    {
       "id": "dictationLanguage",
       "kind": "text",
       "label": "Dictation language",

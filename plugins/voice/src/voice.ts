@@ -12,7 +12,9 @@ import { AUTOS, effective, parseSession, type Auto, type Host, type SessionState
 import type { Panel, View } from "./panel.ts";
 import type { Recorder } from "./recorder.ts";
 import type { Speaker } from "./speaker.ts";
-import { Talk } from "./talk.ts";
+import { SENDER, Talk } from "./talk.ts";
+import { expandHome } from "./models.ts";
+import { WHISPER_MODELS, type PinnedModel } from "./whisper-models.ts";
 import { prepare } from "./text.ts";
 
 export interface Invocation {
@@ -48,9 +50,26 @@ export class Voice {
     private readonly speaker: Speaker,
     private readonly dictation: Dictation,
     inbound: (conversation: string, text: string) => void,
+    private readonly models: readonly PinnedModel[] = WHISPER_MODELS,
   ) {
     this.talk = new Talk(speaker, { inbound, changed: () => this.refresh() });
+    // Sending a dictation starts a turn, so it needs the consent the conversation needs.
+    dictation.onTranscript = (text, config) => {
+      if (
+        !config.dictationAutoSend ||
+        !config.conversation ||
+        !config.voiceSenders.split(/[\s,]+/u).includes(SENDER)
+      )
+        return false;
+      inbound(`d${++this.dictated}`, text);
+      return true;
+    };
   }
+
+  private dictated = 0;
+  /** The model download in progress, if any; its last outcome stays until the next press. */
+  private fetching = false;
+  private fetched: string | undefined;
 
   private readonly talk: Talk;
   /** The newest call seen: the panel of a running conversation is redrawn with it. */
@@ -148,7 +167,50 @@ export class Voice {
       voices: "problem" in engine ? [] : await listVoices(engine),
       maxVoices: config.panelVoices,
       dictation: dictationView(config, this.dictation.status),
+      download: this.downloadView(config),
     };
+  }
+
+  private downloadView(config: Settings): View["download"] {
+    const pinned = this.models.find(({ id }) => id === config.downloadModel);
+    if (!pinned || config.dictationEngine !== "local") return undefined;
+    return {
+      label: `Download model ${pinned.id} (${Math.round(pinned.bytes / 1e6)} MB)`,
+      busy: this.fetching,
+      line: this.fetched,
+    };
+  }
+
+  /** Fetches the chosen model when the person presses the button; never otherwise. */
+  private async download(config: Settings): Promise<string> {
+    if (this.fetching) return "A model is already downloading.";
+    const pinned = this.models.find(({ id }) => id === config.downloadModel);
+    if (!pinned) return "⚠ That model is not on the list.";
+    if (config.modelFolder === undefined)
+      return "⚠ Set “Extra model folder” in the voice settings first; the model is saved there.";
+    const folder = expandHome(config.modelFolder);
+    const { downloadModel } = await import("./download.ts");
+    this.fetching = true;
+    let shown = -1;
+    this.fetched = `Downloading ${pinned.file}… 0%`;
+    void downloadModel(pinned, folder, ({ done, total }) => {
+      const percent = Math.floor((done / total) * 100);
+      if (percent === shown) return;
+      shown = percent;
+      this.fetched = `Downloading ${pinned.file}… ${percent}%`;
+      this.refresh();
+    })
+      .then(
+        (path) =>
+          (this.fetched = `Downloaded ${pinned.file} to ${path}. It is picked up on the next dictation.`),
+        (cause: unknown) =>
+          (this.fetched = `⚠ ${pinned.file}: ${cause instanceof Error ? cause.message : String(cause)}`),
+      )
+      .finally(() => {
+        this.fetching = false;
+        this.refresh();
+      });
+    return this.fetched;
   }
 
   private async show(call: Invocation, notice: string, fresh = false) {
@@ -315,23 +377,25 @@ export class Voice {
             config,
             pressed === "dictate-stop" ? "stop" : "",
           )
-        : pressed === "talk-start"
-          ? this.talk.start(config)
-          : pressed === "talk-end"
-            ? this.talk.stop()
-            : pressed === "talk-mute"
-              ? this.talk.mute(!this.talk.view.muted)
-              : pressed === "talk-hush"
-                ? this.hushTalk()
-                : pressed === "stop"
-                  ? this.speaker.stop()
-                    ? "Stopped speaking."
-                    : "Nothing was being spoken."
-                  : pressed === "test"
-                    ? this.speakNow(config, TEST_TEXT)
-                    : pressed === "speak-last"
-                      ? this.speakLast(call, config)
-                      : "Not changed: that action is not supported.";
+        : pressed === "model-download"
+          ? await this.download(config)
+          : pressed === "talk-start"
+            ? this.talk.start(config)
+            : pressed === "talk-end"
+              ? this.talk.stop()
+              : pressed === "talk-mute"
+                ? this.talk.mute(!this.talk.view.muted)
+                : pressed === "talk-hush"
+                  ? this.hushTalk()
+                  : pressed === "stop"
+                    ? this.speaker.stop()
+                      ? "Stopped speaking."
+                      : "Nothing was being spoken."
+                    : pressed === "test"
+                      ? this.speakNow(config, TEST_TEXT)
+                      : pressed === "speak-last"
+                        ? this.speakLast(call, config)
+                        : "Not changed: that action is not supported.";
     await this.show(call, notice);
     return { status: notice };
   }

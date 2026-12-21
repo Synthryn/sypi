@@ -29,6 +29,8 @@ export interface DictationStatus {
   readonly error: string | undefined;
   /** What is recording and transcribing, for the panel. */
   readonly using: string | undefined;
+  /** The last transcript was sent to the session by `onTranscript`. */
+  readonly sent: boolean;
 }
 
 type Spawn = (command: string, args: readonly string[], options: object) => ChildProcess;
@@ -68,6 +70,9 @@ export class Dictation {
   private error: string | undefined;
   private using: string | undefined;
   private unseen = false;
+  private sent = false;
+  /** Offered each finished transcript; true means it was sent on and needs no hand-over. */
+  onTranscript: ((text: string, config: Settings) => boolean) | undefined;
 
   constructor(
     private readonly spawnProcess: Spawn = spawn,
@@ -83,6 +88,7 @@ export class Dictation {
       unseen: this.unseen,
       error: this.error,
       using: this.using,
+      sent: this.sent,
     };
   }
 
@@ -132,6 +138,7 @@ export class Dictation {
     this.session = session;
     this.text = undefined;
     this.unseen = false;
+    this.sent = false;
     this.error = undefined;
     this.phase = "recording";
     this.using = `${basename(recorder.path)} → ${transcriber.kind === "system" ? "macOS speech recognition" : basename(transcriber.path)}`;
@@ -283,7 +290,8 @@ export class Dictation {
       const text = cleanTranscript(raw);
       if (text === "") return this.abort(session, "Nothing was heard.");
       this.text = text;
-      this.unseen = true;
+      this.sent = this.onTranscript?.(text, config) === true;
+      this.unseen = !this.sent;
       this.phase = "done";
       this.end(session);
     } catch (cause) {

@@ -1,5 +1,6 @@
 import { localEngineUrl } from "./local-url.ts";
 import { placeholders, words } from "./template.ts";
+import { WHISPER_IDS } from "./whisper-models.ts";
 
 /** What the user sets under Settings → Package settings for `voice`; every field is optional. */
 export type EngineKind = "say" | "espeak-ng" | "spd-say" | "piper" | "custom";
@@ -77,8 +78,12 @@ export interface Settings {
   readonly dictationMaxSeconds: number;
   /** The microphone: sox AUDIODEV name, or ffmpeg input (`0`, `default`, `alsa:hw:1`); unset is the default one. */
   readonly dictationDevice: string | undefined;
-  /** One more folder searched for speech model files. */
+  /** One more folder searched for speech model files; the panel's Download button saves into it. */
   readonly modelFolder: string | undefined;
+  /** The one model the panel's Download button fetches (only when pressed). */
+  readonly downloadModel: string;
+  /** Send a finished dictation to the session as soon as it is transcribed. Needs the conversation consent below. */
+  readonly dictationAutoSend: boolean;
   /** Allow `/voice talk`, the hands-free conversation. Off by default. */
   readonly conversation: boolean;
   /** Host channel ids allowed to start turns; the conversation needs `voice` here. */
@@ -129,6 +134,8 @@ export const DEFAULTS: Settings = {
   dictationMaxSeconds: 120,
   dictationDevice: undefined,
   modelFolder: undefined,
+  downloadModel: "base.en",
+  dictationAutoSend: false,
   conversation: false,
   voiceSenders: "",
   voiceApprovers: "",
@@ -272,6 +279,8 @@ export function settings(value: unknown): Settings {
     ),
     dictationDevice: pick("dictationDevice", (v) => label(v, "dictationDevice")),
     modelFolder: pick("modelFolder", (v) => path(v, "modelFolder")),
+    downloadModel: pick("downloadModel", (v) => oneOf(v, "downloadModel", WHISPER_IDS)),
+    dictationAutoSend: pick("dictationAutoSend", (v) => flag(v, "dictationAutoSend")),
     conversation: pick("conversation", (v) => flag(v, "conversation")),
     voiceSenders: pick("voiceSenders", (v) => idList(v, "voiceSenders")),
     voiceApprovers: pick("voiceApprovers", (v) => idList(v, "voiceApprovers")),
