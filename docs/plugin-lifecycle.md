@@ -180,7 +180,7 @@ user client can fetch `client.plugin.approval.offers.get` and decide through
 or Always Allow. All-workspaces requires an exact selector and explicit high-risk
 confirmation. Packages cannot approve themselves. Revocation fences pending consent
 and prepared effects, including once claims; hard/current-authority checks still
-apply. See [SDK consent and selectors](plugin-sdk.md#generic-route-contracts-hostpublic-11).
+apply. See [SDK consent and selectors](plugin-sdk.md#model-facing-tools).
 
 Project enablement overrides global enablement, including false. Clearing an override
 resumes inheritance. Enablement is a preference, not installation approval or an

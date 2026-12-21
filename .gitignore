@@ -63,3 +63,6 @@ plugins/*/pnpm-lock.yaml
 
 # NFS silly-rename files from network checkouts
 .nfs*
+# Docs site build output and cache (web/, docs/.vitepress).
+web/dist/
+web/.wrangler/

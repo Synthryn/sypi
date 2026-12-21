@@ -1,0 +1,16 @@
+{
+  "name": "sypi-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev ../docs",
+    "build": "vitepress build ../docs",
+    "preview": "vitepress preview ../docs",
+    "deploy": "cp ../packaging/install.sh dist/sypi/install && cp _headers dist/_headers && wrangler deploy"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4",
+    "vue": "3.5.48",
+    "wrangler": "4.176.2"
+  }
+}

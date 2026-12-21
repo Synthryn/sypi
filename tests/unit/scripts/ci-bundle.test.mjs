@@ -108,7 +108,14 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
 
   assert.deepEqual(forgejo.jobs.package.needs, ["history", "check"]);
   assert.deepEqual(forgejo.jobs.check.needs, ["history"]);
-  assert.deepEqual(forgejo.jobs.gate.needs, ["history", "check", "package", "unit", "node-tests"]);
+  assert.deepEqual(forgejo.jobs.gate.needs, [
+    "history",
+    "check",
+    "package",
+    "unit",
+    "node-tests",
+    "docs",
+  ]);
   assert.equal(forgejo.jobs.gate.if, "always()");
   assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
   assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
@@ -130,9 +137,10 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   assert.equal(forgejo.env.npm_config_jobs, "1");
 
   const jobs = Object.values(forgejo.jobs);
-  assert.equal(jobs.length, 6);
+  assert.equal(jobs.length, 7);
   assert.deepEqual(Object.keys(forgejo.jobs).toSorted(), [
     "check",
+    "docs",
     "gate",
     "history",
     "node-tests",
@@ -156,7 +164,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
       false,
     );
   }
-  for (const jobName of ["history", "check", "package", "unit", "node-tests"]) {
+  for (const jobName of ["history", "check", "package", "unit", "node-tests", "docs"]) {
     const checkout = forgejo.jobs[jobName].steps.find((step) => step.uses);
     assert.equal(
       checkout.uses,

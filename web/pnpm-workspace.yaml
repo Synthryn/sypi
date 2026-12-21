@@ -1,0 +1,10 @@
+# Own workspace root: the docs toolchain never enters the product's install or lockfile.
+packages: []
+allowBuilds:
+  esbuild: true
+  sharp: false
+  workerd: true
+minimumReleaseAgeExclude:
+  - "@cloudflare/workers-utils@0.67.1"
+  - miniflare@5.20261217.1
+  - wrangler@4.176.2

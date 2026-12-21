@@ -9,7 +9,9 @@
   "files": [
     "dist",
     "docs",
-    "README.md"
+    "README.md",
+    "!docs/.vitepress",
+    "!docs/public"
   ],
   "type": "module",
   "exports": {
@@ -57,6 +59,8 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "build": "node scripts/build.mjs",
+    "docs:dev": "pnpm --dir web install --frozen-lockfile && pnpm --dir web run dev",
+    "docs:build": "pnpm --dir web install --frozen-lockfile && pnpm --dir web run build",
     "start": "node --no-memory-reducer --max-semi-space-size=1 scripts/start.mjs",
     "perf": "node scripts/build.mjs && node scripts/perf/run.mjs",
     "hooks:install": "node scripts/install-git-hooks.mjs",

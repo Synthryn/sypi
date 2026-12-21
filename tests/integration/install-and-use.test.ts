@@ -34,11 +34,18 @@ it("core metadata names optional packages but ships none of their implementation
     dependencies: Record<string, string>;
   };
   // The packed core is dist, README and docs (17967bd0f); plugins/ is never in it, so catalog
-  // entries are metadata only.
-  expect(root.files.toSorted()).toEqual(["README.md", "dist", "docs"]);
+  // entries are metadata only. The docs site's config and media stay out of the package.
+  expect(root.files.toSorted()).toEqual([
+    "!docs/.vitepress",
+    "!docs/public",
+    "README.md",
+    "dist",
+    "docs",
+  ]);
   // docs ships prose and embedding examples only: no plugin code, and nothing reaching outside it.
   const docs = readdirSync("docs", { recursive: true, withFileTypes: true }).filter(
-    (entry) => !entry.isDirectory(),
+    (entry) =>
+      !entry.isDirectory() && !/^docs\/(?:\.vitepress|public)(?:\/|$)/u.test(entry.parentPath),
   );
   expect(docs).not.toHaveLength(0);
   for (const entry of docs) {

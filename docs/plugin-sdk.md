@@ -524,7 +524,7 @@ publishes the view its page shows runs its program as for any panel.
 
 The client has a Full interface (header, sidebars, splits) and an opt-in Zen one (a single
 column: transcript, composer, one status line). An optional `ui.modes` lists where the package's UI
-is drawn: a non-empty, duplicate-free subset of `["full", "minimal", "zen"]`; it defaults to both, and any
+is drawn: a non-empty, duplicate-free subset of `["full", "minimal", "zen"]`; it defaults to all three, and any
 other value refuses the manifest as `invalid-metadata`.
 
 Portable UI needs no author work: panels, running work, composer ghost text, status segments,

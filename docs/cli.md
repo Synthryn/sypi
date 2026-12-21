@@ -20,7 +20,7 @@ sypi --model fast explain this repo
 - An unknown `--name` is an error with a "did you mean" hint, never prompt text. A flag given twice
   is an error unless it is repeatable. Anything the command line cannot parse stops with a one-line
   reason, `Try 'sypi --help' for usage.`, and exit status 2 before the screen opens.
-- The only short flags are `-h` and `-v`.
+- The only short flags are `-c`, `-r`, `-p`, `-e`, `-h` and `-v`.
 - A switch that overrides a setting also takes `--no-<name>`: `--no-private` turns the setting off
   for this run.
 - A flag marked headless is valid only with `--print` or `--mode`.
@@ -80,7 +80,7 @@ for this run only; nothing is written to a file.
 
 | Flag                   | Value    | Does                                                                              |
 | ---------------------- | -------- | --------------------------------------------------------------------------------- |
-| `--print`              |          | Runs once without the screen. The prompt words, then piped input, are the prompt. |
+| `-p`, `--print`        |          | Runs once without the screen. The prompt words, then piped input, are the prompt. |
 | `--mode ndjson`        | `ndjson` | The machine protocol on stdin and stdout.                                         |
 | `--json`               |          | Headless: prints one JSON object instead of the text.                             |
 | `--color`              |          | Headless: colours the error line.                                                 |
@@ -114,6 +114,7 @@ Each mode flag takes the rest of the command line as its own arguments; see [Mod
 | `--debug`            | Shows settings and sign-in states, or writes a bundle for a bug report.                             |
 | `--login`            | Signs in to a provider.                                                                             |
 | `--logout`           | Signs out of a provider.                                                                            |
+| `--plugin`           | Installs, lists or removes plugins.                                                                 |
 | `--gc`               | Lists stored files and old sessions past their keep time; cleans up on request.                     |
 | `--credentials`      | Finds stored credentials of SyPi homes that no longer exist; removes them on request.               |
 | `--uninstall`        | Lists everything SyPi stored on this machine; deletes it on request.                                |
@@ -176,7 +177,8 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 | `sypi --pack <session-id> <file>`                                         | Writes a session, and the files it read or edited, to a tar file.                                                      |
 | `sypi --unpack <file> [--yes]`                                            | Shows what a pack holds, asks, then imports it as a new session.                                                       |
 | `sypi --login [provider] [--account <name>] [--model <id>]`               | Signs in to a provider from the terminal, as the sign-in sheet does.                                                   |
-| `sypi --logout [provider]`                                                | Signs out of a provider's accounts.                                                                                    |
+| `sypi --logout [provider [account]]`                                      | Signs out of a provider's accounts, or one of them.                                                                    |
+| `sypi --plugin install <source> \| list \| remove <id>`                   | Installs (a folder, an archive or a catalog id; running it is the approval), lists or removes plugins.                 |
 | `sypi --acp [--model <model>] [--profile <name>]`                         | Runs SyPi as an Agent Client Protocol server for an editor. See [Editor server](acp.md).                               |
 | `sypi --completions bash\|zsh\|fish [--install [--yes]]`                  | Prints a completion script built from the same table as `--help`, or installs it.                                      |
 

@@ -1,0 +1,60 @@
+/* Synthryn brand (synthrynsite/DESIGN.md): ink and paper, indigo structure, one gemfire accent. */
+:root {
+  --vp-font-family-base: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
+  --vp-font-family-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --vp-c-bg: #f7f5f0;
+  --vp-c-bg-alt: #efedf7;
+  --vp-c-bg-soft: #efedf7;
+  --vp-c-bg-elv: #f7f5f0;
+  --vp-c-text-1: #1b1840;
+  --vp-c-text-2: #4d4b66;
+  --vp-c-divider: #e6e1d6;
+  --vp-c-gutter: #e6e1d6;
+
+  --vp-c-brand-1: #4a4499;
+  --vp-c-brand-2: #2e2a6b;
+  --vp-c-brand-3: #4a4499;
+  --vp-c-brand-soft: rgb(74 68 153 / 0.14);
+
+  /* The one gemfire element per view: the primary action. */
+  --vp-button-brand-bg: #e8623d;
+  --vp-button-brand-border: #e8623d;
+  --vp-button-brand-text: #1b1840;
+  --vp-button-brand-hover-bg: #c24f2e;
+  --vp-button-brand-hover-border: #c24f2e;
+  --vp-button-brand-hover-text: #f7f5f0;
+  --vp-button-brand-active-bg: #c24f2e;
+  --vp-button-brand-active-border: #c24f2e;
+  --vp-button-brand-active-text: #f7f5f0;
+
+  --vp-home-hero-name-color: #1b1840;
+}
+
+.dark {
+  --vp-c-bg: #1b1840;
+  --vp-c-bg-alt: #16133a;
+  --vp-c-bg-soft: #25215a;
+  --vp-c-bg-elv: #25215a;
+  --vp-c-text-1: #f7f5f0;
+  --vp-c-text-2: #c4c2df;
+  --vp-c-divider: #35316f;
+  --vp-c-gutter: #100e2b;
+
+  --vp-c-brand-1: #b7b4ea;
+  --vp-c-brand-2: #d2d0f5;
+  --vp-c-brand-3: #8783c9;
+  --vp-c-brand-soft: rgb(135 131 201 / 0.2);
+
+  --vp-home-hero-name-color: #f7f5f0;
+}
+
+h1,
+h2,
+.VPHero .name,
+.VPHero .text,
+.VPFeature .title {
+  font-family: Gloock, Georgia, "Times New Roman", serif;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em !important;
+}

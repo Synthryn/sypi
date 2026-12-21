@@ -195,7 +195,7 @@ is applied after it.
 ## Brand gem
 
 The header shows the brand gem: drawn as a picture where the terminal supports graphics, and as
-the theme's `gem` icon elsewhere. `gem.enabled`, `gem.rows`, `gem.glyph` (the cell-route glyph,
+the theme's `gem` icon elsewhere. `gem.mark` (`gem`, `none`, `glyph` or `image`, with `gem.image`), `gem.rows`, `gem.glyph` (the cell-route glyph,
 empty uses the theme icon) and `gem.seam` (facet seam colour) control it.
 
 ## Diagrams

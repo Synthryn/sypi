@@ -9,11 +9,9 @@ tool has its own consent.
 
 **Extensions** (`extensions.open`, palette) is the manager. It lists what is installed with its
 state, and the catalog's packages that are not installed yet (`extensions.showCatalog`). The
-bundled catalog holds the official packages (all unsigned, pinned by digest): `goal`, `memory`,
-`plan`, `search-fetch`, `notifications`, `code-intelligence`, `subagents`, `reducer`, `browser`,
-`export`, `git`, `reader-formats`, `ssh-hosts`, `advisor`,
-`skills-registry`, `eval-kernel`, `security-scan`, `debugger`, `stream-rules` and `custom-tools` (see
-[Official packages](#official-packages)).
+bundled catalog holds the official packages (all unsigned, pinned by digest), among them `goal`,
+`memory`, `plan`, `search-fetch`, `code-intelligence`, `subagents`, `browser` and `git`; the full list
+is [the catalog](../catalog/packages.json) (see [Official packages](#official-packages)).
 
 `/plugins` and `/marketplace` open it too (aliases of `extensions.open`). Installing, enabling,
 disabling and removing apply at once: there is no reload step.
@@ -25,8 +23,7 @@ disabling and removing apply at once: there is no reload step.
 
 **Catalog sources.** Under the installed list, **Catalog sources** takes `owner/repo` (read as the
 address in `extensionSources.shorthand`, GitHub's raw `index.json` by default) or the https address of
-a JSON index. **Review source** makes one plain GET through the same guarded fetch as the hosted
-community index (https only, public addresses, size and time bounded) and shows what the index lists;
+a JSON index. **Review source** makes one plain GET through a guarded fetch (https only, public addresses, size and time bounded) and shows what the index lists;
 the source is kept (`extensionSources.list`) only when you press **Add source**. **Browse** lists a kept
 source's packages again, **Remove** forgets it. Listed packages are community and unsigned, and nothing
 installs from a source: you get the archive yourself and review it as a local package, as above.

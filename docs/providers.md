@@ -373,7 +373,7 @@ or after the backoff step, and the stopped requests then run again without a new
 A model request that fails before any reply arrives is sent again: a dropped connection, a 5xx
 or 529 status, or a 429 that states a short Retry-After. Waits start at
 `providers.retryBaseDelayMs` (1 s), double with jitter up to `providers.retryMaxDelayMs` (30 s),
-and a stated Retry-After is used as given; one longer than `maxDelayMs` is not waited for.
+and a stated Retry-After is used as given; one longer than `providers.retryMaxDelayMs` is not waited for.
 `providers.retryMaxAttempts` (3, 0 never retries) bounds the retries. A rate limit that states no
 wait is not retried here: the subscription pause above and subagent fallbacks handle it. Nothing
 is sent again once a reply has started, so text and tool effects are never replayed. A Messages
