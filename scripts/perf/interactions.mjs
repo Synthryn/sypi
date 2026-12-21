@@ -46,7 +46,11 @@ export async function heldKeys() {
       out,
       await scroll(pty, dirs, "heldSettings", "\x13", SETTINGS[context.layout], 40),
     );
-    Object.assign(out, await scroll(pty, dirs, "heldSessions", "\x0f", "Search sessions"));
+    Object.assign(
+      out, // The mockup lists six sessions: more presses land past the end, draw nothing and would be
+      // timed against the next unrelated frame (a background-job notice).
+      await scroll(pty, dirs, "heldSessions", "\x0f", "Search sessions", 5),
+    );
     Object.assign(out, await scroll(pty, dirs, "heldPalette", "\x0b", PALETTE[context.layout], 40));
     await react(pty, "/model");
     // The picker lists models after a runtime query: the time to the list, then held keys over it.
