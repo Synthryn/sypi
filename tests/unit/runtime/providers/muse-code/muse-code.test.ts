@@ -30,7 +30,7 @@ function setup(respond: (call: Call) => Response) {
   const now = 1_800_000_000_000;
   const fetcher: typeof fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const call = {
-      url: (input instanceof Request ? input.url : input.toString()),
+      url: input instanceof Request ? input.url : input.toString(),
       headers: new Headers(init?.headers),
       body: typeof init?.body === "string" ? init.body : "",
     };

@@ -26,8 +26,11 @@ function setup(respond: (url: string, body: Record<string, unknown>) => Response
   const sleeps: number[] = [];
   let now = NOW;
   const fetcher: typeof fetch = async (input, init) => {
-    urls.push((input instanceof Request ? input.url : input.toString()));
-    return respond((input instanceof Request ? input.url : input.toString()), JSON.parse((typeof init?.body === "string" ? init.body : "{}")));
+    urls.push(input instanceof Request ? input.url : input.toString());
+    return respond(
+      input instanceof Request ? input.url : input.toString(),
+      JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
+    );
   };
   const auth = new ProviderAuth(
     new CredentialStore(join(root, "state"), join(root, "workspace")),

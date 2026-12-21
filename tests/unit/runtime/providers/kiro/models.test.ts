@@ -10,8 +10,14 @@ function fake(handler: Handler): {
 } {
   const calls: { region: string; body: Record<string, unknown>; headers: Headers }[] = [];
   const fetcher: typeof fetch = async (url, init) => {
-    const region = /management\.([^.]+)\.kiro\.dev/.exec((url instanceof Request ? url.url : url.toString()))?.[1] ?? "";
-    const body = JSON.parse((typeof init?.body === "string" ? init.body : "{}")) as Record<string, unknown>;
+    const region =
+      /management\.([^.]+)\.kiro\.dev/.exec(
+        url instanceof Request ? url.url : url.toString(),
+      )?.[1] ?? "";
+    const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+      string,
+      unknown
+    >;
     calls.push({ region, body, headers: new Headers(init?.headers) });
     return handler(region, body);
   };

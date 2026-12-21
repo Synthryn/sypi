@@ -320,7 +320,7 @@ describe("GitLab Duo Agent sign-in", () => {
     let now = 1_800_000_000_000;
     const fetcher: typeof fetch = async (input, init) => {
       const form = new URLSearchParams(typeof init?.body === "string" ? init.body : "");
-      bodies.push({ url: (input instanceof Request ? input.url : input.toString()), form });
+      bodies.push({ url: input instanceof Request ? input.url : input.toString(), form });
       return Response.json({
         access_token: `glpat-${form.get("grant_type")}-0123456789abcdef`,
         refresh_token: "gl-refresh",

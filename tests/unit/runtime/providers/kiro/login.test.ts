@@ -28,9 +28,12 @@ function fake(respond: (call: Call) => Response | undefined) {
   const calls: Call[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     const call: Call = {
-      url: (input instanceof Request ? input.url : input.toString()),
+      url: input instanceof Request ? input.url : input.toString(),
       headers: init?.headers as Record<string, string>,
-      body: JSON.parse((typeof init?.body === "string" ? init.body : "{}")) as Record<string, unknown>,
+      body: JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+        string,
+        unknown
+      >,
     };
     calls.push(call);
     return respond(call) ?? new Response("{}", { status: 404 });
