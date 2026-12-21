@@ -59,9 +59,9 @@ const CATALOG_TEXT = textTable(
     ],
     toolsBadge: ["tools", "Tools badge", "Marks a model that can call tools."],
     intelligenceBadge: [
-      "intelligence {level}",
+      "",
       "Intelligence badge",
-      "Said of a model that reasons; {level} is the highest reasoning level it takes, or the thinking text when it only switches thinking.",
+      'Said of a model that reasons, e.g. "intelligence {level}"; {level} is the highest reasoning level it takes, or the thinking text when it only switches thinking. Empty leaves it out.',
     ],
     intelligenceThinking: [
       "thinking",

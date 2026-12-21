@@ -38,7 +38,6 @@ export function PickerView({
   const { config, theme } = useEnvironment();
   const mode = useUiMode();
   const minimal = mode === "minimal";
-  const full = mode === "full";
   const { models, minimalOverlays } = config;
   const text = useMemo(
     () =>
@@ -126,9 +125,9 @@ export function PickerView({
   const effortValue = text.effortDefault;
   const footer =
     effort || catalogs || onlyDefault.length > 0 ? (
-      <div className={`flex flex-col ${full ? "-mx-col-2" : "gap-1"}`} data-testid="models-footer">
+      <div className={`flex flex-col -mx-col-2`} data-testid="models-footer">
         {effort && (
-          <div className={full ? "border-t border-hair px-col-2" : ""}>
+          <div className="border-t border-hair px-col-2">
             <EffortRow
               title={text.effortLabel}
               hint={text.effortHint}
@@ -142,7 +141,7 @@ export function PickerView({
         )}
         {/* The explanation of a provider with one unlisted model outlives the dismissal of the catalog hint. */}
         <div
-          className={`flex flex-col ${full ? `gap-1 px-col-2 ${catalogs || onlyDefault.length > 0 ? "border-t border-hair" : ""}` : "gap-1 px-2 pt-1"}`}
+          className={`flex flex-col px-col-2 ${catalogs || onlyDefault.length > 0 ? "border-t border-hair" : ""}`}
           data-testid="models-catalog-hint"
         >
           {onlyDefault.length > 0 && (
@@ -171,17 +170,17 @@ export function PickerView({
   const bodyRows = paletteBodyRows(rows);
   const across = Math.max(10, Math.min(text.pickerWidth, columns - 2) - 9);
   const lines = (words: string): number => Math.ceil(words.length / across);
-  // The note lines, plus the blank row before them; the gap before each note.
-  const pad = 1;
+  // The effort row with its rule, then the notes with theirs: each note line, and the key hints.
+  const notes = onlyDefault.length > 0 || catalogs;
   const footerRows =
     footer === undefined
       ? 0
-      : 1 +
-        (effort ? 5 : 0) +
+      : (effort ? 4 : 0) +
+        (notes ? 1 : 0) +
         (onlyDefault.length > 0
-          ? lines(fill(text.defaultOnlyHint, { providers: onlyDefault.join(", ") })) + pad
+          ? lines(fill(text.defaultOnlyHint, { providers: onlyDefault.join(", ") }))
           : 0) +
-        (catalogs ? lines(text.catalogHint) + 1 + pad : 0);
+        (catalogs ? lines(text.catalogHint) + 1 : 0);
   const onKey = (event: {
     readonly key: string;
     readonly modifiers: readonly string[];
@@ -306,7 +305,7 @@ export function PickerView({
       bodyRows={text.pickerRows}
       detailsWidth={text.detailsWidth}
       icons={false}
-      spaced={mode === "full"}
+      spaced
       sources={sources}
       hints={switching}
       {...(footer === undefined ? {} : { footer })}
