@@ -261,11 +261,9 @@ export const MOCKUP_SESSIONS: readonly {
   },
 ];
 
-/** The mockup pins its release notes and archives two sessions, so its list reads "6 of 8". */
+/** The mockup pins its release notes; every other session is listed. */
 const SESSION_FLAGS: Readonly<Record<string, { pinned?: boolean; archived?: boolean }>> = {
   "Draft release notes": { pinned: true },
-  "Bump tokio to 1.40": { archived: true },
-  "Explain build.rs": { archived: true },
 };
 
 /** Every session's title, oldest first. */
