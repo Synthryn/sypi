@@ -19,9 +19,6 @@ const bucketView = (bucket: CatalogBucket): View => ({
   ids: () => Object.keys(bucket),
 });
 
-/** How long a listing waits for a catalog nobody has downloaded yet. */
-const COLD_CACHE_WAIT_MS = 1500;
-
 export function createModelCatalogs(options: {
   stateDirectory: string;
   fetcher: typeof fetch;
@@ -41,16 +38,7 @@ export function createModelCatalogs(options: {
   async function load(source: CatalogSource, input: ResolveModelsInput) {
     const hit = await store.cached(source);
     if (input.offline) return hit?.data;
-    if (hit === undefined) {
-      // No cache yet: a listing waits for the first download only briefly (models.dev is megabytes);
-      // it keeps running and the next listing finds it cached.
-      const wait = AbortSignal.timeout(COLD_CACHE_WAIT_MS);
-      const download = store.refresh(source);
-      const late = new Promise<undefined>((resolve) =>
-        wait.addEventListener("abort", () => resolve(undefined), { once: true }),
-      );
-      return (await Promise.race([download, late]))?.data;
-    }
+    if (hit === undefined) return (await store.refresh(source, input.signal))?.data;
     if (now() - hit.fetchedAt >= CATALOG_TTL_MS) void store.refresh(source);
     return hit.data;
   }
