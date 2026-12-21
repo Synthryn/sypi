@@ -98,9 +98,9 @@ const NAME_LIMIT = 64;
 /** Applies the storage choice and the tool-name prefix to a Responses request body. */
 export function museCodeRequest(
   headers: Headers,
-  body: BodyInit | null | undefined,
+  body: RequestInit["body"],
   store: boolean,
-): { readonly body: BodyInit | null | undefined; readonly prefixed: ReadonlySet<string> } {
+): { readonly body: RequestInit["body"]; readonly prefixed: ReadonlySet<string> } {
   for (const [key, value] of Object.entries(MUSE_CODE_HEADERS)) headers.set(key, value);
   if (typeof body !== "string") return { body, prefixed: new Set() };
   const parsed: unknown = JSON.parse(body);

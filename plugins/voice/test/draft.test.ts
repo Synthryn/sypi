@@ -23,7 +23,7 @@ const view = (text: string | undefined): View => ({
   dictation: {
     ...dictationView(
       settings(null),
-      { phase: "done", text, unseen: false, error: undefined, using: undefined },
+      { phase: "done", text, unseen: false, sent: false, error: undefined, using: undefined },
       false,
     ),
     ready: true,

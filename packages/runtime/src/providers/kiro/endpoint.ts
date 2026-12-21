@@ -26,12 +26,14 @@ export function isKiroRegion(value: unknown): value is string {
 }
 
 export function kiroRuntimeUrl(region: string): string {
-  if (!isKiroRegion(region)) throw new KiroError("request", `Invalid Kiro region: ${region}`);
+  if (!isKiroRegion(region))
+    throw new KiroError("request", `Invalid Kiro region: ${String(region)}`);
   return `https://runtime.${region}.kiro.dev/`;
 }
 
 export function kiroManagementUrl(region: string): string {
-  if (!isKiroRegion(region)) throw new KiroError("request", `Invalid Kiro region: ${region}`);
+  if (!isKiroRegion(region))
+    throw new KiroError("request", `Invalid Kiro region: ${String(region)}`);
   return `https://management.${region}.kiro.dev/`;
 }
 
@@ -64,13 +66,15 @@ export type KiroErrorKind =
 
 /** A failed Kiro call, classified so callers choose between re-login, backoff and retry. */
 export class KiroError extends Error {
-  constructor(
-    readonly kind: KiroErrorKind,
-    message: string,
-    readonly status?: number,
-    readonly code?: string,
-  ) {
+  readonly kind: KiroErrorKind;
+  readonly status: number | undefined;
+  readonly code: string | undefined;
+
+  constructor(kind: KiroErrorKind, message: string, status?: number, code?: string) {
     super(message);
+    this.kind = kind;
+    this.status = status;
+    this.code = code;
     this.name = "KiroError";
   }
 }

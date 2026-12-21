@@ -131,10 +131,10 @@ function toTurns(
       case "system":
         break;
       case "user":
-        user().text.push(message.text.toWellFormed());
+        user().text.push(wellFormed(message.text));
         break;
       case "assistant":
-        if (message.text) assistant().text += message.text.toWellFormed();
+        if (message.text) assistant().text += wellFormed(message.text);
         break;
       case "tool-call":
         assistant().toolUses.push({
@@ -145,7 +145,7 @@ function toTurns(
         break;
       case "tool-result":
         user().results.push({
-          content: [{ text: capResult(message.result.text.toWellFormed()) }],
+          content: [{ text: capResult(wellFormed(message.result.text)) }],
           status: message.result.status === "completed" ? "success" : "error",
           toolUseId: message.callId,
         });
@@ -189,10 +189,11 @@ export function buildKiroRequest(
     return offer.alias;
   };
   const turns = toTurns(input.messages, alias);
-  const system = input.messages
-    .flatMap((message) => (message.kind === "system" ? [message.text] : []))
-    .join("\n")
-    .toWellFormed();
+  const system = wellFormed(
+    input.messages
+      .flatMap((message) => (message.kind === "system" ? [message.text] : []))
+      .join("\n"),
+  );
   const modelId = input.modelId;
   const userInput = (
     turn: Extract<Turn, { role: "user" }>,
@@ -268,4 +269,12 @@ export function buildKiroRequest(
     ...(options.profileArn ? { profileArn: options.profileArn } : {}),
     ...(fields ? { additionalModelRequestFields: fields } : {}),
   };
+}
+
+/** Replaces lone surrogates, which the Kiro endpoint rejects as invalid UTF-8. */
+function wellFormed(text: string): string {
+  return text.replaceAll(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu,
+    "\uFFFD",
+  );
 }

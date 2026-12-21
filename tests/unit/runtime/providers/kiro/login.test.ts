@@ -26,15 +26,15 @@ interface Call {
 
 function fake(respond: (call: Call) => Response | undefined) {
   const calls: Call[] = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher: typeof fetch = async (input, init) => {
     const call: Call = {
-      url: String(input),
+      url: (input instanceof Request ? input.url : input.toString()),
       headers: init?.headers as Record<string, string>,
-      body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      body: JSON.parse((typeof init?.body === "string" ? init.body : "{}")) as Record<string, unknown>,
     };
     calls.push(call);
     return respond(call) ?? new Response("{}", { status: 404 });
-  }) as typeof fetch;
+  };
   return { calls, deps: { fetch: fetcher, now: () => NOW } };
 }
 
@@ -65,6 +65,11 @@ const oidcCredential: KiroLoginCredential = {
   clientSecret: "csecret",
   oidcRegion: "us-east-1",
 };
+
+function withoutSecret(credential: KiroLoginCredential): KiroLoginCredential {
+  const { clientSecret: _secret, ...rest } = credential;
+  return rest;
+}
 
 describe("beginKiroLogin", () => {
   it("registers a client then starts Builder ID device authorization", async () => {
@@ -417,9 +422,9 @@ describe("refreshKiroCredential", () => {
 
   it("fails definitively on incomplete refresh state", async () => {
     const { deps } = fake(() => json({}));
-    await expect(
-      refreshKiroCredential({ ...oidcCredential, clientSecret: undefined }, deps),
-    ).rejects.toMatchObject({ definitive: true });
+    await expect(refreshKiroCredential(withoutSecret(oidcCredential), deps)).rejects.toMatchObject({
+      definitive: true,
+    });
   });
 });
 

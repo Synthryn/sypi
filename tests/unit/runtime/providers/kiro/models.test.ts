@@ -9,12 +9,12 @@ function fake(handler: Handler): {
   calls: { region: string; body: Record<string, unknown>; headers: Headers }[];
 } {
   const calls: { region: string; body: Record<string, unknown>; headers: Headers }[] = [];
-  const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
-    const region = /management\.([^.]+)\.kiro\.dev/.exec(String(url))?.[1] ?? "";
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+  const fetcher: typeof fetch = async (url, init) => {
+    const region = /management\.([^.]+)\.kiro\.dev/.exec((url instanceof Request ? url.url : url.toString()))?.[1] ?? "";
+    const body = JSON.parse((typeof init?.body === "string" ? init.body : "{}")) as Record<string, unknown>;
     calls.push({ region, body, headers: new Headers(init?.headers) });
     return handler(region, body);
-  }) as typeof fetch;
+  };
   return { fetcher, calls };
 }
 

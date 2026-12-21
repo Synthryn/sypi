@@ -40,15 +40,15 @@ interface Call {
 
 function fake(handler: (call: Call) => Response): { fetcher: typeof fetch; calls: Call[] } {
   const calls: Call[] = [];
-  const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+  const fetcher: typeof fetch = async (url, init) => {
     const call = {
-      url: String(url),
+      url: (url instanceof Request ? url.url : url.toString()),
       headers: new Headers(init?.headers),
-      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      body: JSON.parse((typeof init?.body === "string" ? init.body : "{}")) as Record<string, unknown>,
     };
     calls.push(call);
     return handler(call);
-  }) as typeof fetch;
+  };
   return { fetcher, calls };
 }
 

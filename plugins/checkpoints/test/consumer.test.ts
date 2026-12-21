@@ -32,7 +32,10 @@ function app(files: Record<string, string>, config: unknown = null) {
         params["effect"] as { delivery?: { view: never; kind: string; text?: string } }
       ).delivery;
       if (delivery?.kind === "notification")
-        delivered.push({ kind: "notice", text: delivery.text });
+        delivered.push({
+          kind: "notice",
+          ...(delivery.text === undefined ? {} : { text: delivery.text }),
+        });
       else if (delivery) {
         const shown = delivery.view as { root: { text?: string } };
         if (shown.root.text !== undefined) {

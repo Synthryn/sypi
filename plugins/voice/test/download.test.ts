@@ -59,7 +59,7 @@ it("moves a model into place only after its size and checksum match, reporting p
 it("discards a download whose bytes do not match the pinned checksum and leaves nothing behind", async () => {
   const dir = folder();
   const tampered = Buffer.from(BYTES);
-  tampered[0] ^= 1;
+  tampered[0] = (tampered[0] ?? 0) ^ 1;
   await expect(downloadModel(pin(await serve(tampered)), dir, () => {})).rejects.toThrow(
     /checksum/u,
   );
@@ -140,7 +140,7 @@ it("fetches a model only when Download model is pressed", async () => {
   try {
     expect(readdirSync(dir)).toEqual([]);
     await press("model-download");
-    await until(() => existsSync(join(dir, "ggml-tiny.en.bin")));
+    await until(() => existsSync(join(dir, "ggml-tiny.en.bin")), "the model file to land");
     expect(shown.length).toBeGreaterThan(0);
   } finally {
     speaker.dispose();

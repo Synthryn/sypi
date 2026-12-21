@@ -25,10 +25,10 @@ function setup(respond: (url: string, body: Record<string, unknown>) => Response
   const urls: string[] = [];
   const sleeps: number[] = [];
   let now = NOW;
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
-    urls.push(String(input));
-    return respond(String(input), JSON.parse(String(init?.body ?? "{}")));
-  }) as typeof fetch;
+  const fetcher: typeof fetch = async (input, init) => {
+    urls.push((input instanceof Request ? input.url : input.toString()));
+    return respond((input instanceof Request ? input.url : input.toString()), JSON.parse((typeof init?.body === "string" ? init.body : "{}")));
+  };
   const auth = new ProviderAuth(
     new CredentialStore(join(root, "state"), join(root, "workspace")),
     fetcher,

@@ -28,9 +28,9 @@ function setup(respond: (call: Call) => Response) {
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
   const calls: Call[] = [];
   const now = 1_800_000_000_000;
-  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher: typeof fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const call = {
-      url: String(input),
+      url: (input instanceof Request ? input.url : input.toString()),
       headers: new Headers(init?.headers),
       body: typeof init?.body === "string" ? init.body : "",
     };
@@ -144,11 +144,11 @@ describe("muse code requests", () => {
 
   it.each([true, false])("sends store:%s as chosen", (store) => {
     const request = museCodeRequest(new Headers(), body, store);
-    expect(JSON.parse(String(request.body))["store"]).toBe(store);
+    expect(JSON.parse(request.body as string)["store"]).toBe(store);
   });
 
   it("prefixes function tools, drops tool_choice and leaves over-long names alone", () => {
-    const parsed = JSON.parse(String(museCodeRequest(new Headers(), body, false).body));
+    const parsed = JSON.parse(museCodeRequest(new Headers(), body, false).body as string);
     expect(parsed.tools.map((tool: { name: string }) => tool.name)).toEqual([
       "_bash",
       "x".repeat(64),

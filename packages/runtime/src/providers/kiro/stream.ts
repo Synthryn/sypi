@@ -282,7 +282,7 @@ export async function* streamKiro(input: KiroStreamInput): AsyncGenerator<KiroSt
     headers: kiroHeaders("GenerateAssistantResponse", input.token),
     body: JSON.stringify(input.request),
     redirect: "error",
-    signal: input.signal,
+    signal: input.signal ?? null,
   });
   if (!response.ok) throw await kiroResponseError(response);
   if (!response.body) throw new KiroError("stream", "Kiro response has no body");

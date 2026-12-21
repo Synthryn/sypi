@@ -87,9 +87,9 @@ function harness(
     sockets.push(socket);
     return socket;
   });
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher: typeof fetch = async (input, init) => {
     const call = {
-      url: String(input),
+      url: input instanceof Request ? input.url : input.toString(),
       method: init?.method ?? "GET",
       body: JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
         string,
@@ -101,7 +101,7 @@ function harness(
       return Response.json({ gitlab_rails: { token: "dws-token" } });
     if (call.url.endsWith("/duo_workflows/workflows")) return Response.json({ id: 77 });
     return respond(call);
-  }) as typeof fetch;
+  };
   const context: HostContext = {
     fetcher,
     token: "glpat-account-token",
@@ -318,15 +318,15 @@ describe("GitLab Duo Agent sign-in", () => {
     mkdirSync(join(root, "workspace"), { mode: 0o700 });
     const bodies: { url: string; form: URLSearchParams }[] = [];
     let now = 1_800_000_000_000;
-    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetcher: typeof fetch = async (input, init) => {
       const form = new URLSearchParams(typeof init?.body === "string" ? init.body : "");
-      bodies.push({ url: String(input), form });
+      bodies.push({ url: (input instanceof Request ? input.url : input.toString()), form });
       return Response.json({
         access_token: `glpat-${form.get("grant_type")}-0123456789abcdef`,
         refresh_token: "gl-refresh",
         expires_in: 7200,
       });
-    }) as typeof fetch;
+    };
     const auth = new ProviderAuth(
       new CredentialStore(join(root, "state"), join(root, "workspace")),
       fetcher,

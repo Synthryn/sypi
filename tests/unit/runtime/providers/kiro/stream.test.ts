@@ -165,7 +165,7 @@ describe("kiro http errors", () => {
         token: "ksk_secret",
         request,
         fetcher: async (url, init) => {
-          seen = { url: String(url), headers: new Headers(init?.headers) };
+          seen = { url: (url instanceof Request ? url.url : url.toString()), headers: new Headers(init?.headers) };
           return new Response(ok);
         },
       }),

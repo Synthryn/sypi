@@ -76,9 +76,8 @@ export interface AgentSocket {
 }
 export type SocketFactory = (url: string, headers: Record<string, string>) => AgentSocket;
 
-/** Node's WebSocket takes request headers in place of the protocols list. */
-const nodeSocket: SocketFactory = (url, headers) =>
-  new WebSocket(url, { headers } as unknown as string[]) as unknown as AgentSocket;
+/** Node's WebSocket accepts request headers in its init argument. */
+const nodeSocket: SocketFactory = (url, headers) => new WebSocket(url, { headers });
 
 type Frame = Record<string, unknown>;
 

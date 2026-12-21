@@ -9,7 +9,12 @@ const read: ToolOffer = {
   target: { kind: "core", id: "read" },
   alias: "read_file",
   description: "Read a file",
-  inputSchema: { type: "object", properties: { path: { type: "string" } } },
+  inputSchema: {
+    type: "object",
+    properties: { path: { type: "string" } },
+    required: [],
+    additionalProperties: false,
+  },
   schemaRevision: "1",
 };
 

@@ -11,7 +11,7 @@ function harness(respond: () => Response) {
   const box = routeFixture(() => new Response(null, { status: 500 }));
   const seen: { url: string; body: Record<string, string> }[] = [];
   const fetcher = (async (url: string, init: RequestInit) => {
-    seen.push({ url, body: JSON.parse(String(init.body)) as Record<string, string> });
+    seen.push({ url, body: JSON.parse(init.body as string) as Record<string, string> });
     return respond();
   }) as unknown as typeof fetch;
   const auth = new ProviderAuth(new CredentialStore(box.state, box.workspace), fetcher, () => NOW);

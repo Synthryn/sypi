@@ -255,7 +255,8 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
       !["provider", "accountId", "model", "optionsJson"].every(
         (field) => typeof account[field] === "string" && account[field].length <= 16_384,
       ) ||
-      (Object.hasOwn(account, "method") && !ACCOUNT_METHODS.includes(account["method"] as string))
+      (Object.hasOwn(account, "method") &&
+        !(typeof account["method"] === "string" && ACCOUNT_METHODS.includes(account["method"])))
     )
       throw new Error("Invalid account metadata");
   }
