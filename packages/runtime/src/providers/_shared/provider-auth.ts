@@ -80,6 +80,7 @@ function deviceFailure(step: string, error: unknown): LoginFailure {
           expired: "the code expired",
           malformed: "unexpected response",
           cancelled: "cancelled",
+          entitlement: "an active subscription is required",
         }[error.kind]
       : "unexpected response";
   return new LoginFailure(`${step} (${why}); login again`, { cause: error });
@@ -470,8 +471,9 @@ export class ProviderAuth {
   ): Promise<CredentialRecord> {
     login.completing = true;
     try {
-      const token = await pollDeviceToken({
-        flow: deviceFlowOf(provider, login.binding),
+      const flow = deviceFlowOf(provider, login.binding);
+      const approved = await pollDeviceToken({
+        flow,
         challenge: device,
         fetcher: this.fetcher,
         clock: this.clock,
@@ -482,6 +484,16 @@ export class ProviderAuth {
           ? new Error("Login cancelled or expired")
           : deviceFailure("Provider login failed", error);
       });
+      const token =
+        flow.mint === undefined
+          ? approved
+          : await flow
+              .mint(approved.accessToken, this.fetcher, login.abort.signal)
+              .catch((error: unknown) => {
+                throw error instanceof DeviceFlowError && error.kind === "cancelled"
+                  ? new Error("Login cancelled or expired")
+                  : deviceFailure("Provider login failed", error);
+              });
       if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
       return this.store.save(login.binding, {
         type: "oauth",

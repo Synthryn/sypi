@@ -19,6 +19,7 @@ export type OAuthProvider =
   | "openai-codex"
   | "github-copilot"
   | "kimi-code"
+  | "muse-code"
   | "xai-oauth";
 export type CloudProvider = "aws" | "vertex" | "entra";
 export interface CredentialBinding {

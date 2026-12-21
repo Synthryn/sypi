@@ -54,6 +54,7 @@ const POLICY: RuntimePolicy = {
   providerStall: { firstEventMs: 0, idleMs: 0 },
   providerMaxInFlight: 2,
   providerResponsesWebsockets: false,
+  providerMuseCodeStore: false,
   providerMaxInFlightBy: {},
   modelRequest: {},
   modelFallback: { chain: [], revert: "next-turn", on: "all" },

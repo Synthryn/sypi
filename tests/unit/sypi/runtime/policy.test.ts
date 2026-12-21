@@ -166,6 +166,7 @@ it("sends the transport budgets in the runtime's own units, and leaves its tool 
     providerStall: { firstEventMs: 0, idleMs: 0 },
     providerMaxInFlight: 2,
     providerResponsesWebsockets: false,
+    providerMuseCodeStore: false,
     plugins: { toolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 }, idleStopMinutes: 5 },
     mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
   });

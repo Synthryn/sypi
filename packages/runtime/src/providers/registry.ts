@@ -82,6 +82,7 @@ import { kimiCodeDevice, kimiCodeProvider } from "./kimi-code/index.ts";
 import { litellmProvider } from "./litellm/index.ts";
 import { lmStudioProvider } from "./lm-studio/index.ts";
 import { metaProvider } from "./meta/index.ts";
+import { museCodeDevice, museCodeProvider } from "./muse-code/index.ts";
 import { minimaxCodeCnProvider } from "./minimax-code-cn/index.ts";
 import { minimaxCodeProvider } from "./minimax-code/index.ts";
 import { minimaxAnthropicProvider } from "./minimax/anthropic.ts";
@@ -126,6 +127,7 @@ const DEVICE_LOGINS: Readonly<
   "github-copilot": githubCopilotDevice,
   "github-copilot-enterprise": copilotEnterpriseDevice,
   "kimi-code": kimiCodeDevice,
+  "muse-code": museCodeDevice,
   "xai-oauth": xaiOauthDevice,
 };
 export type DeviceLoginProvider = string;
@@ -252,6 +254,7 @@ export const RESPONSES_PROVIDERS: readonly NativeProviderDescriptor[] = [
   metaProvider,
   sakanaProvider,
   gitlabDuoOpenAiProvider,
+  museCodeProvider,
 ];
 
 /** Hosts served by the Messages dialect, in picker order. */

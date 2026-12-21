@@ -21,6 +21,7 @@ export interface TransportPolicy {
   readonly providerStall?: StreamStallPolicy;
   readonly providerMaxInFlight?: number;
   readonly responsesWebsockets?: boolean;
+  readonly museCodeStore?: boolean;
   /** Requests in flight at once per provider id, over the overall cap. */
   readonly providerMaxInFlightBy?: Readonly<Record<string, number>>;
   readonly mcpBudget?: McpBudget;
@@ -174,6 +175,7 @@ export function parseTransportPolicy(
   const stall = params?.["providerStall"];
   const inFlight = params?.["providerMaxInFlight"];
   const websockets = params?.["providerResponsesWebsockets"];
+  const museStore = params?.["providerMuseCodeStore"];
   const inFlightBy = params?.["providerMaxInFlightBy"];
   const mcp = params?.["mcpBudget"];
   const fallback = params?.["modelFallback"];
@@ -228,6 +230,8 @@ export function parseTransportPolicy(
   if (inFlight !== undefined && !whole(inFlight, 1, 16)) return "invalid provider concurrency";
   if (websockets !== undefined && typeof websockets !== "boolean")
     return "invalid OpenAI Responses WebSockets setting";
+  if (museStore !== undefined && typeof museStore !== "boolean")
+    return "invalid Muse Code storage setting";
   if (
     inFlightBy !== undefined &&
     !(
@@ -257,6 +261,7 @@ export function parseTransportPolicy(
     ...(stall === undefined ? {} : { providerStall: stall as unknown as StreamStallPolicy }),
     ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight }),
     ...(websockets === undefined ? {} : { responsesWebsockets: websockets }),
+    ...(museStore === undefined ? {} : { museCodeStore: museStore }),
     ...(inFlightBy === undefined
       ? {}
       : { providerMaxInFlightBy: inFlightBy as Readonly<Record<string, number>> }),

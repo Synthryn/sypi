@@ -26,6 +26,7 @@ import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { museCodeRequest, museCodeResponse } from "../providers/muse-code/index.ts";
 import { AgentRuntime } from "../providers/antigravity/agent.ts";
 import { AgentSignIns, type SignInAccount } from "../providers/antigravity/login.ts";
 import type {
@@ -165,6 +166,7 @@ export class ProviderAccounts {
   readonly customFile: CustomProviderFile;
   readonly fetcher: typeof fetch;
   readonly sockets = new ResponsesSockets();
+  museStore = false;
   private readonly env: NodeJS.ProcessEnv;
   private readonly stateDirectory: string;
   private readonly workspaceDirectory: string;
@@ -741,6 +743,7 @@ export class ProviderAccounts {
         let secret = bearerToken(credential.secret);
         let protectedValues: string[];
         let advertised = false;
+        let muse: ReadonlySet<string> = new Set();
         let touch = false;
         if (secret === undefined) {
           if (cloudOf(credential.secret) === undefined)
@@ -813,6 +816,8 @@ export class ProviderAccounts {
               if (!upload && !touch) body = anthropicSubscriptionBody(body);
               // A 1h-cache request (or a touch) gets the keepalive beta only while keepalive is on.
               if (!upload) advertised = keepaliveRequest(headers, body, touch);
+            } else if (binding.provider === "muse-code") {
+              ({ body, prefixed: muse } = museCodeRequest(headers, body, this.museStore));
             } else if (binding.provider === "openai-codex") {
               const requested = new URL(input instanceof Request ? input.url : input);
               if (requested.href !== openaiSubscription.adapterEndpoint)
@@ -862,7 +867,10 @@ export class ProviderAccounts {
                   headers,
                   redirect: "error",
                 });
-          const protectedResponse = protectResponse(response, protectedValues);
+          const protectedResponse = museCodeResponse(
+            protectResponse(response, protectedValues),
+            muse,
+          );
           // A touch's reply is judged by the keepalive alone: it never pauses or degrades the account.
           if (touch) return protectedResponse;
           // The plan endpoint streams events without naming the media type the request asked for.

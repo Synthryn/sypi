@@ -36,7 +36,7 @@ The runtime registry (`packages/runtime/src/providers/registry.ts`) defines thes
 id is the credential provider id.
 
 **OpenAI Responses family:** `responses` OpenAI API, `xai-responses` xAI, `azure-responses` Azure
-OpenAI, `meta-responses` Meta Model API, `sakana` Sakana AI, `gitlab-duo-openai` GitLab Duo
+OpenAI, `meta-responses` Meta Model API, `muse-code` Muse Code ([below](#muse-code)), `sakana` Sakana AI, `gitlab-duo-openai` GitLab Duo
 (OpenAI).
 
 **Anthropic Messages family:** `messages` Anthropic API, `minimax-anthropic` MiniMax,
@@ -276,6 +276,24 @@ you, and profiles that used the old account have no model until you choose one.
 
 Not exercised: this provider was tested against a scripted agent speaking ACP, not against Google's
 live binary.
+
+### Muse Code
+
+`muse-code` signs in with Meta's device code: open the shown link, enter the code, and SyPi then
+asks the host for the subscription key that requests use. The account token is not kept and there
+is no refresh; the key lasts until its own expiry (a key without one is treated as lasting), and
+you sign in again after that. An inactive subscription or one that needs payment fails the
+sign-in with a message that never includes a token. Requests go over the Responses wire to
+`api.meta.ai/v1`; the model list is the host's own and its first model is the default. The plan
+refuses a few plain tool names (`bash` among them), so function tools are sent with a leading
+underscore and the reply is mapped back.
+
+`providers.museCodeStoreResponses` (off) asks Meta to store each response (`store: true`) so a
+turn whose connection dropped can still be recovered on the host; stored responses keep prompts and
+outputs on Meta's side. Off sends `store: false`; the host does not require storage. It applies to
+the next request, and only to `muse-code`.
+
+Not exercised: tested against scripted answers, not Meta's live service or a real subscription.
 
 ### Providers with per-account settings
 

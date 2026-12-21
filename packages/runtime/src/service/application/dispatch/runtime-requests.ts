@@ -165,6 +165,7 @@ export async function handleRuntimeRequest(
           "providerRetry",
           "providerMaxInFlight",
           "providerResponsesWebsockets",
+          "providerMuseCodeStore",
           "providerMaxInFlightBy",
           "providerStall",
           "mcpBudget",
@@ -421,6 +422,7 @@ export async function handleRuntimeRequest(
       if (transport.providerStall) ctx.providerStall = transport.providerStall;
       if (transport.responsesWebsockets !== undefined)
         ctx.accounts.sockets.set(transport.responsesWebsockets);
+      if (transport.museCodeStore !== undefined) ctx.accounts.museStore = transport.museCodeStore;
       if (transport.providerMaxInFlight)
         ctx.providerPermits.capacity = transport.providerMaxInFlight;
       if (transport.providerMaxInFlightBy)

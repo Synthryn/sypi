@@ -154,6 +154,14 @@ const openaiResponsesWebsockets = boolSetting({
   ui: { ...requests, label: "OpenAI Responses WebSockets" },
 });
 
+const museCodeStoreResponses = boolSetting({
+  id: "providers.museCodeStoreResponses",
+  default: false,
+  description:
+    "Ask Meta to store Muse Code responses, so a turn whose connection dropped can be recovered on the host. Stored responses keep prompts and outputs on Meta's side; off sends store:false.",
+  ui: { ...requests, label: "Muse Code stores responses" },
+});
+
 export const TRANSPORT_SETTINGS = [
   retryMaxAttempts,
   retryBaseDelayMs,
@@ -169,6 +177,7 @@ export const TRANSPORT_SETTINGS = [
   customFile,
   customFilePath,
   openaiResponsesWebsockets,
+  museCodeStoreResponses,
 ] as const;
 
 export interface TransportConfig {
@@ -181,6 +190,7 @@ export interface TransportConfig {
   readonly streamIdleTimeoutSeconds: number;
   readonly maxInFlight: number;
   readonly openaiResponsesWebsockets: boolean;
+  readonly museCodeStoreResponses: boolean;
   readonly maxInFlightByProvider: Readonly<Record<string, number>>;
   readonly pluginDeadlineSeconds: number;
   readonly idleStopMinutes: number;
@@ -204,6 +214,7 @@ export function transportConfig(
     streamIdleTimeoutSeconds: get(streamIdleTimeoutSeconds),
     maxInFlight: get(maxInFlight),
     openaiResponsesWebsockets: get(openaiResponsesWebsockets),
+    museCodeStoreResponses: get(museCodeStoreResponses),
     maxInFlightByProvider: get(maxInFlightByProvider),
     pluginDeadlineSeconds: get(pluginDeadlineSeconds),
     idleStopMinutes: get(idleStopMinutes),

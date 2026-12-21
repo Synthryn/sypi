@@ -120,6 +120,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
     },
     providerMaxInFlight: transport.maxInFlight,
     providerResponsesWebsockets: transport.openaiResponsesWebsockets,
+    providerMuseCodeStore: transport.museCodeStoreResponses,
     providerMaxInFlightBy: transport.maxInFlightByProvider,
     plugins: {
       toolDeadlines: {
@@ -162,7 +163,6 @@ interface PluginSources {
   readonly extensions: ExtensionsSource;
   readonly editor: ProfileEditorSource;
 }
-
 /** Every setting the agent can read about, and the way to hear that the list changed by itself. */
 export interface CatalogSource {
   read(): readonly SettingCatalogEntry[];

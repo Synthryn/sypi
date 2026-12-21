@@ -174,6 +174,8 @@ export interface RuntimePolicy {
   readonly providerMaxInFlight: number;
   /** Whether OpenAI Responses turns ride a reused WebSocket. */
   readonly providerResponsesWebsockets: boolean;
+  /** Whether Muse Code requests ask the host to store the response. */
+  readonly providerMuseCodeStore: boolean;
   /** Requests in flight at once per provider id, over the overall cap. */
   readonly providerMaxInFlightBy: Readonly<Record<string, number>>;
   /** Extension tool budgets (`maxMs` left out keeps the runtime's ceiling); idle-stop minutes (0: never). */

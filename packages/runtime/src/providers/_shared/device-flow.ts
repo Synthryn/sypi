@@ -14,6 +14,15 @@ export interface DeviceFlow {
   readonly lifetimeSeconds: number;
   /** Whether the host rotates tokens through a `refresh_token` grant. */
   readonly refreshes: boolean;
+  /**
+   * Turns the approved account token into the credential requests actually use (a key the host
+   * mints for it). Throws `DeviceFlowError` only, so no value reaches a message.
+   */
+  readonly mint?: (
+    accessToken: string,
+    fetcher: typeof fetch,
+    signal: AbortSignal,
+  ) => Promise<DeviceToken>;
 }
 
 export interface DeviceChallenge {
@@ -24,14 +33,14 @@ export interface DeviceChallenge {
   readonly expiresInSeconds: number;
 }
 
-interface DeviceToken {
+export interface DeviceToken {
   readonly accessToken: string;
   readonly refreshToken: string;
   readonly expiresInSeconds: number;
 }
 
 export class DeviceFlowError extends Error {
-  readonly kind: "request" | "denied" | "expired" | "malformed" | "cancelled";
+  readonly kind: "request" | "denied" | "expired" | "malformed" | "cancelled" | "entitlement";
   constructor(kind: DeviceFlowError["kind"]) {
     super(`Device login failed: ${kind}`);
     this.kind = kind;
