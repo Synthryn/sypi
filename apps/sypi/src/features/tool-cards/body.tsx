@@ -45,7 +45,7 @@ import {
 } from "./model.ts";
 import { searchMatches } from "./search-model.ts";
 import { FolderBody, GlobBody } from "./file-bodies.tsx";
-import { folderListing, globMatches, imageCaption, noticeOf } from "./file-results.ts";
+import { folderListing, globMatches, imageCaption, noticeOf, pdfListing } from "./file-results.ts";
 
 /** Copies the patch as drawn, secrets masked; the label is a setting and an empty one hides the button. */
 function CopyDiff({ patch }: { readonly patch: string }): ReactElement {
@@ -184,6 +184,16 @@ export function Body(props: BodyProps): ReactElement | null {
   switch (kind) {
     case "read": {
       const path = str(args, "path", "file", "filePath", "file_path") || call.text;
+      const pdf = pdfListing(output);
+      if (pdf !== undefined) {
+        return (
+          <div className="flex flex-col">
+            <span className="text-subtle">{pdf.summary}</span>
+            <AddressLink path={path} />
+            {rows(pdf.lines, mono, false, config.tools.previewRows)}
+          </div>
+        );
+      }
       const folder = folderListing(output);
       if (folder !== undefined) {
         return (

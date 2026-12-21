@@ -92,6 +92,8 @@ describe("git segment", () => {
       untracked: 1,
       ahead: 2,
       behind: 1,
+      added: 0,
+      removed: 0,
     });
     expect(parseGit("## HEAD (no branch)\n")?.branch).toBe("detached");
     expect(parseGit("## No commits yet on trunk\n")?.branch).toBe("trunk");
@@ -108,6 +110,8 @@ describe("git segment", () => {
         untracked: 0,
         ahead: 1,
         behind: 2,
+        added: 0,
+        removed: 0,
       },
     });
     const t = await mount(fake, { statusline: { left: "git", right: "" } });
@@ -123,7 +127,17 @@ describe("git segment", () => {
 
   it("paints at once without a placeholder while the first read is out, then adds the segment", async () => {
     const fake = machine({
-      git: { branch: "slow", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 },
+      git: {
+        branch: "slow",
+        dirty: 0,
+        staged: 0,
+        unstaged: 0,
+        untracked: 0,
+        ahead: 0,
+        behind: 0,
+        added: 0,
+        removed: 0,
+      },
     });
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {
@@ -147,7 +161,17 @@ describe("git segment", () => {
   it("reads again when a run ends or the workspace changes, never on a timer, and not while hidden", async () => {
     const timers = watchMinuteTimers();
     const hidden = machine({
-      git: { branch: "main", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 },
+      git: {
+        branch: "main",
+        dirty: 0,
+        staged: 0,
+        unstaged: 0,
+        untracked: 0,
+        ahead: 0,
+        behind: 0,
+        added: 0,
+        removed: 0,
+      },
     });
     const off = await mount(hidden, { statusline: { left: "runtime", right: "" } });
     off.emit(
@@ -162,7 +186,17 @@ describe("git segment", () => {
     await off.view.unmount();
 
     const fake = machine({
-      git: { branch: "main", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 },
+      git: {
+        branch: "main",
+        dirty: 0,
+        staged: 0,
+        unstaged: 0,
+        untracked: 0,
+        ahead: 0,
+        behind: 0,
+        added: 0,
+        removed: 0,
+      },
     });
     const t = await mount(fake, { statusline: { left: "git", right: "" } });
     await vi.waitFor(() => expect(fake.calls.git).toBe(1));
@@ -174,6 +208,8 @@ describe("git segment", () => {
       untracked: 0,
       ahead: 0,
       behind: 0,
+      added: 0,
+      removed: 0,
     };
     t.emit(
       { sessionId: "a", seq: 1, type: "session.opened", title: "t" },

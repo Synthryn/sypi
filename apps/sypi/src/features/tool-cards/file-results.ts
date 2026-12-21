@@ -39,6 +39,26 @@ export function globMatches(output: string): GlobMatches | undefined {
   };
 }
 
+export interface PdfListing {
+  readonly lines: readonly string[];
+  /** One line saying which pages were read and how many page images came with them. */
+  readonly summary: string;
+}
+
+/** A PDF read: its text lines and a summary line; the page images' bytes are not shown here. */
+export function pdfListing(output: string): PdfListing | undefined {
+  const result = resultOf(output, "read-pdf");
+  const text = result?.["text"];
+  if (result === undefined || typeof text !== "string") return undefined;
+  const shown = Array.isArray(result["shown"]) ? result["shown"] : [];
+  const images = Array.isArray(result["images"]) ? result["images"].length : 0;
+  const note = typeof result["imageNote"] === "string" ? `; ${result["imageNote"]}` : "";
+  return {
+    lines: text.split("\n"),
+    summary: `PDF, ${String(result["pages"])} pages; read ${shown.length}${images > 0 ? `, ${images} page ${images === 1 ? "image" : "images"} attached` : ""}${note}`,
+  };
+}
+
 export interface FolderListing {
   readonly lines: readonly string[];
   readonly entries: number;

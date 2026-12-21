@@ -53,7 +53,7 @@ export const PRESETS: readonly Preset[] = [
     id: "full",
     name: "Full",
     values: {
-      left: "runtime,workspace,git,changes",
+      left: "runtime,workspace,git,diff,changes",
       center: "focus,clock",
       right:
         "mode,plan,subscription,context,cost,agents,jobs,notifications,model,versions,load,battery,run,host",

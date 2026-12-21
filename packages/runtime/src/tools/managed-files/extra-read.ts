@@ -1,10 +1,12 @@
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { lstat, open } from "node:fs/promises";
-import { extname } from "node:path";
+import { extname, resolve } from "node:path";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
 import { directoryTree } from "../directory-tree.ts";
 import { globWorkspace, type GlobInput } from "../glob.ts";
 import { imageMaxBytes, imageMimeType, imageMatchesType } from "../image-read.ts";
+import { splitSelectors, type RangePart } from "../../../../protocol/src/meta-address.ts";
+import { PdfError, readPdf } from "../pdf/read.ts";
 import { defaultSearchExcludes } from "../workspace-search.ts";
 import type { ManagedFileContext } from "./context.ts";
 import {
@@ -22,6 +24,9 @@ import {
   priorEffect,
 } from "./intent.ts";
 import type { ManagedFileResourceIdentity, ManagedFileToolResult } from "./types.ts";
+
+/** The largest PDF read. */
+const PDF_MAX_BYTES = 50 * 1024 * 1024;
 
 type Resource = { readonly path: string; readonly relativePath: string };
 
@@ -241,6 +246,73 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
     });
   }
 
+  /** A PDF's text and, per the pdf settings, its page images; a damaged or encrypted file is answered, not thrown. */
+  async function pdf(
+    input: { readonly callId: string },
+    resource: Resource,
+    identity: ManagedFileResourceIdentity,
+    parts: readonly RangePart[] | undefined,
+  ): Promise<ManagedFileToolResult> {
+    return journaled({
+      callId: input.callId,
+      resource,
+      identity,
+      kind: "managed-pdf-read",
+      extra: { parts: JSON.stringify(parts ?? null), maxBytes: imageMaxBytes() },
+      produce: async () => {
+        await checkPathComponents(root, resource.path);
+        if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
+          throw new Error("safe managed file open is unavailable");
+        const handle = await open(
+          resource.path,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        );
+        try {
+          const before = await handle.stat({ bigint: true });
+          if (!before.isFile() || !sameResource(resourceIdentity(before), identity))
+            throw new Error("managed file changed before read");
+          if (before.size > BigInt(PDF_MAX_BYTES))
+            return {
+              result: {
+                status: "rejected",
+                reason: `PDF is ${before.size} bytes, over the ${PDF_MAX_BYTES}-byte limit`,
+              },
+            };
+          const bytes = await handle.readFile();
+          const after = await handle.stat({ bigint: true });
+          if (
+            BigInt(bytes.length) !== before.size ||
+            after.mtimeNs !== before.mtimeNs ||
+            !sameResource(resourceIdentity(after), identity)
+          )
+            throw new Error("managed file changed during read");
+          let read;
+          try {
+            read = await readPdf(resource.path, bytes, parts, imageMaxBytes());
+          } catch (error) {
+            if (error instanceof PdfError)
+              return { result: { status: "rejected", reason: error.message } };
+            throw error;
+          }
+          const { images, ...summary } = read;
+          const kept = {
+            status: "completed",
+            operation: "read-pdf",
+            path: resource.relativePath,
+            ...summary,
+          } as const;
+          return {
+            result: images.length === 0 ? kept : { ...kept, images },
+            // The kept original holds the text; the page images can be rendered again.
+            original: kept,
+          };
+        } finally {
+          await handle.close();
+        }
+      },
+    });
+  }
+
   /**
    * A directory's tree or an image file, when `path` names one; undefined for everything else so
    * the plain file read answers (and refuses) as before.
@@ -250,12 +322,21 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
     readonly path: string;
     readonly range?: unknown;
   }): Promise<ManagedFileToolResult | undefined> {
+    let { path } = input;
+    let parts: readonly RangePart[] | undefined;
+    // `a.pdf:3-5` names pages; a file called exactly that is read as written.
+    if (/\.pdf:/iu.test(path) && !existsSync(resolve(root, path))) {
+      const split = splitSelectors(path);
+      if ("error" in split) return { status: "rejected", reason: split.error };
+      path = split.path;
+      parts = split.range?.parts;
+    }
     let resource: Resource;
     try {
       resource =
-        input.path === "." || input.path === "./"
+        path === "." || input.path === "./"
           ? { path: root, relativePath: "." }
-          : filePath(root, input.path);
+          : filePath(root, path);
     } catch {
       return undefined;
     }
@@ -266,6 +347,8 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
     const identity = resourceIdentity(stats);
     if (stats.isDirectory() && !stats.isSymbolicLink() && input.range === undefined)
       return directory(input, resource, identity);
+    if (stats.isFile() && /\.pdf$/iu.test(resource.path) && input.range === undefined)
+      return pdf(input, resource, identity, parts?.length ? parts : undefined);
     const mimeType = imageMimeType(extname(resource.path));
     if (stats.isFile() && mimeType && input.range === undefined)
       return image(input, resource, identity, mimeType);

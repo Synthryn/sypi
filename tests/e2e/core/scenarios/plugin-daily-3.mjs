@@ -179,17 +179,13 @@ export default [
   }),
   walk({
     id: "reader-formats",
-    title: "22.12 pdf.read and archive.list show their cards",
+    title: "22.12 archive.list shows its card",
     plugins: ["reader-formats"],
     setup: extras,
     scripts: scriptsFor({
-      "pdf.read": { path: "docs/paper.pdf" },
       "archive.list": { path: "bundle.tar" },
     }),
-    steps: [
-      tool("archive.list", /List archive/u),
-      tool("pdf.read", /Read PDF/u, { failOk: true, once: true }),
-    ],
+    steps: [tool("archive.list", /List archive/u)],
   }),
   walk({
     id: "screenshot",

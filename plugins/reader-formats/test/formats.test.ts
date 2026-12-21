@@ -4,12 +4,11 @@ import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { c } from "tar";
-import { openPdf } from "../src/pdf.ts";
 import { maxPagesOf } from "../src/settings.ts";
 import { queryJson, parseJson } from "../src/json.ts";
 import { checkSql, querySqlite, runQuery } from "../src/sqlite.ts";
-import { fit, parsePages, runTool, type Context, type Output } from "../src/tools.ts";
-import { makeZip, objectStreamPdf, samplePdf } from "./fixtures.ts";
+import { fit, runTool, type Context, type Output } from "../src/tools.ts";
+import { makeZip } from "./fixtures.ts";
 
 let root: string;
 let outside: string;
@@ -26,8 +25,6 @@ beforeAll(async () => {
   ctx = { workspace, queryEntry: "" };
   writeFileSync(outside, '{"secret":true}');
   symlinkSync(outside, join(workspace, "link.json"));
-  writeFileSync(join(workspace, "a.pdf"), samplePdf());
-  writeFileSync(join(workspace, "os.pdf"), objectStreamPdf());
   writeFileSync(
     join(workspace, "a.zip"),
     makeZip([
@@ -62,42 +59,6 @@ beforeAll(async () => {
   writeFileSync(join(workspace, "notes.txt"), gzipSync("not an archive").toString("latin1"));
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-describe("pdf.read", () => {
-  it("extracts lines, escapes, kerning gaps and ToUnicode text per page, with metadata", async () => {
-    const out = await run("pdf.read", { path: "a.pdf" });
-    expect(out.count).toBe(2);
-    expect(out.text).toBe(
-      "--- page 1 ---\nHello (PDF) world\nSecond line\n\n--- page 2 ---\nCabbc",
-    );
-    expect(out.meta).toContainEqual({ key: "Title", value: "Quarterly (draft)" });
-    expect(out.meta).toContainEqual({ key: "Author", value: "Ada" });
-  });
-
-  it("reads only the requested pages and rejects nonsense ranges", async () => {
-    expect((await run("pdf.read", { path: "a.pdf", pages: "2" })).text).toBe(
-      "--- page 2 ---\nCabbc",
-    );
-    await expect(run("pdf.read", { path: "a.pdf", pages: "9" })).rejects.toThrow(
-      "none of the requested pages",
-    );
-    await expect(run("pdf.read", { path: "a.pdf", pages: "x" })).rejects.toThrow(
-      "Invalid page range",
-    );
-    expect(parsePages("2-", 4)).toEqual([2, 3, 4]);
-  });
-
-  it("finds pages inside object streams", () => {
-    expect(openPdf(objectStreamPdf()).text(0)).toBe("From object stream");
-  });
-
-  it("refuses files that are not PDFs or are encrypted", async () => {
-    expect(() => openPdf(Buffer.from("hello"))).toThrow("Not a PDF");
-    expect(() => openPdf(Buffer.from("%PDF-1.4\ntrailer << /Encrypt 5 0 R >>"))).toThrow(
-      "Encrypted",
-    );
-  });
-});
 
 describe("archives", () => {
   it.each(["a.zip", "a.tar", "a.tgz"])("lists %s with sizes and directories", async (path) => {
@@ -170,12 +131,11 @@ describe("archives", () => {
       count: 0,
     });
     expect(refused(await run("archive.list", { path: "notes.txt" })).kind).toBe("unsupported");
-    expect(refused(await run("pdf.read", { path: "notes.txt" })).summary).toContain("Not a PDF");
     expect(refused(await run("json.query", { path: "notes.txt" })).summary).toContain(
       "Invalid JSON",
     );
     // A bad request is still an error: only the file is refused.
-    await expect(run("pdf.read", { path: "missing.pdf" })).rejects.toThrow("No such file");
+    await expect(run("json.query", { path: "missing.json" })).rejects.toThrow("No such file");
   });
 });
 
@@ -443,8 +403,6 @@ describe("document.read", () => {
     expect(capped.truncated).toBe(true);
     const all = await run("document.read", { path: "a.pptx", pages: "1-2" });
     expect(all.truncated).toBe(false);
-    const pdf = await runTool({ ...ctx, maxPages: 1 }, "pdf.read", { path: "a.pdf", pages: "1-2" });
-    expect(pdf.text).toBe("--- page 1 ---\nHello (PDF) world\nSecond line");
     expect(maxPagesOf('{"maxPages":7,"workspace":"w"}')).toBe(7);
     for (const bad of [undefined, "{", '{"maxPages":0}', '{"maxPages":"7"}', '{"maxPages":201}'])
       expect(maxPagesOf(bad)).toBe(50);

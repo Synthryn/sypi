@@ -421,10 +421,20 @@ export function decodeConversationRecord(record: StoredConversationRecord): Conv
 /** What a tool call and its result said, as text any provider can read. */
 export function toolResultText(content: unknown): string {
   // A read image's bytes are not text; the note that it was read stays.
-  const shown =
-    isPlainObject(content) && content["operation"] === "read-image"
+  const shown = !isPlainObject(content)
+    ? content
+    : content["operation"] === "read-image"
       ? Object.fromEntries(Object.entries(content).filter(([key]) => key !== "data"))
-      : content;
+      : content["operation"] === "read-pdf" && Array.isArray(content["images"])
+        ? {
+            ...content,
+            images: content["images"].map((image: unknown) =>
+              isPlainObject(image)
+                ? Object.fromEntries(Object.entries(image).filter(([key]) => key !== "data"))
+                : image,
+            ),
+          }
+        : content;
   return `[tool result] ${JSON.stringify(shown)}`;
 }
 

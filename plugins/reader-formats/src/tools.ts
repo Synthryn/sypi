@@ -4,21 +4,10 @@ import { listArchive, readMember } from "./archive.ts";
 import { parseJson, queryJson } from "./json.ts";
 import { openDocument } from "./office.ts";
 import { locate, Unsupported } from "./paths.ts";
-import { openPdf } from "./pdf.ts";
 import { LIST_TABLES, querySqlite, type QueryRequest, type QueryResult } from "./sqlite.ts";
 
 export interface Output {
-  kind:
-    | "pdf"
-    | "docx"
-    | "xlsx"
-    | "pptx"
-    | "zip"
-    | "tar"
-    | "tar.gz"
-    | "sqlite"
-    | "json"
-    | "unsupported";
+  kind: "docx" | "xlsx" | "pptx" | "zip" | "tar" | "tar.gz" | "sqlite" | "json" | "unsupported";
   path: string;
   size: number;
   /** Pages, entries, rows or characters, depending on the kind. */
@@ -48,7 +37,7 @@ const TEXT_CHARS = 16000;
 /** The host accepts at most 128 entries per array and 16384 UTF-8 bytes per string. */
 const ENTRIES = 128;
 export const DEFAULT_MAX_PAGES = 50;
-const DEFAULT_PDF_PAGES = 10;
+const DEFAULT_DOCUMENT_PAGES = 10;
 
 const blank = (kind: Output["kind"], path: string, size: number): Output => ({
   kind,
@@ -106,35 +95,6 @@ function decodeText(head: Buffer, partial: boolean): string {
   return partial ? text.replace(/\uFFFD$/u, "") : text;
 }
 
-async function pdfRead(ctx: Context, input: Record<string, unknown>): Promise<Output> {
-  const file = locate(ctx.workspace, input["path"], 50 * MB);
-  const spec = optionalString(input["pages"], "pages", 64);
-  const pdf = openPdf(readFileSync(file.abs));
-  const limit = ctx.maxPages ?? DEFAULT_MAX_PAGES;
-  const all = parsePages(spec ?? `1-${Math.min(DEFAULT_PDF_PAGES, limit)}`, pdf.pages.length);
-  const pages = all.slice(0, limit);
-  const out = blank("pdf", file.rel, file.size);
-  out.count = pdf.pages.length;
-  out.meta.push(
-    { key: "Pages", value: String(pdf.pages.length) },
-    { key: "PDF version", value: pdf.version },
-  );
-  for (const [key, value] of pdf.info) out.meta.push({ key, value });
-  const parts: string[] = [];
-  for (const page of pages)
-    parts.push(`--- page ${page} ---\n${pdf.text(page - 1) || "(no extractable text)"}`);
-  const joined = parts.join("\n\n");
-  out.text = joined.slice(0, TEXT_CHARS);
-  out.truncated =
-    joined.length > TEXT_CHARS ||
-    all.length > pages.length ||
-    (spec === undefined && pdf.pages.length > pages.length);
-  const first = pages[0];
-  const last = pages.at(-1);
-  out.summary = `PDF, ${pdf.pages.length} pages; read ${first === last ? `page ${first}` : `pages ${first}-${last}`}`;
-  return out;
-}
-
 async function documentRead(ctx: Context, input: Record<string, unknown>): Promise<Output> {
   const file = locate(ctx.workspace, input["path"], 200 * MB);
   const spec = optionalString(input["pages"], "pages", 64);
@@ -151,7 +111,7 @@ async function documentRead(ctx: Context, input: Record<string, unknown>): Promi
     return out;
   }
   const all = parsePages(
-    spec ?? `1-${Math.min(DEFAULT_PDF_PAGES, limit)}`,
+    spec ?? `1-${Math.min(DEFAULT_DOCUMENT_PAGES, limit)}`,
     doc.count,
     `${doc.unit}s`,
   );
@@ -291,7 +251,6 @@ export function fit(out: Output): Output {
 
 const handlers: Record<string, (ctx: Context, input: Record<string, unknown>) => Promise<Output>> =
   {
-    "pdf.read": pdfRead,
     "document.read": documentRead,
     "archive.list": archiveList,
     "archive.read": archiveRead,

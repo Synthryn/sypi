@@ -11,17 +11,16 @@ import { selectPluginTools } from "../../../packages/runtime/src/plugins/tools.t
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
-import { makeZip, samplePdf } from "./fixtures.ts";
+import { makeZip } from "./fixtures.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 
-it("installs through review and approval, then reads PDF, archive, SQLite and JSON inside the workspace under per-tool consent", async () => {
+it("installs through review and approval, then reads archive, SQLite and JSON inside the workspace under per-tool consent", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-reader-app-")));
   const workspace = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspace);
   mkdirSync(stateDirectory, { mode: 0o700 });
-  writeFileSync(join(workspace, "a.pdf"), samplePdf());
   writeFileSync(
     join(workspace, "a.zip"),
     makeZip([{ name: "docs/readme.txt", data: Buffer.from("zip body"), deflate: true }]),
@@ -147,7 +146,6 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
       "archive.read",
       "document.read",
       "json.query",
-      "pdf.read",
       "sqlite.query",
     ]);
     const tool = (id: string) => {
@@ -161,11 +159,6 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
       return result.output as ControlObject;
     };
 
-    expect(await ok("pdf.read", { path: "a.pdf", pages: "1" })).toMatchObject({
-      kind: "pdf",
-      count: 2,
-      text: "--- page 1 ---\nHello (PDF) world\nSecond line",
-    });
     expect(await ok("archive.list", { path: "a.zip" })).toMatchObject({
       kind: "zip",
       entries: [{ path: "docs/readme.txt", size: 8, dir: false }],
@@ -241,7 +234,7 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
       effects: "none",
       reason: expect.stringContaining("inside the workspace"),
     });
-    expect(approvals).toEqual(expect.arrayContaining(["pdf.read", "sqlite.query"]));
+    expect(approvals).toEqual(expect.arrayContaining(["archive.list", "sqlite.query"]));
   } finally {
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });

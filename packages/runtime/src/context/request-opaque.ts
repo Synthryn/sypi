@@ -160,23 +160,48 @@ export const TOOL_IMAGE_NOT_SENT = "not sent: this provider cannot receive image
 const TOOL_IMAGE_WITHHELD = "not sent: this profile withholds images (context.imageInput)";
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/u;
 
-/** The image a `read` of an image file returned, when this record is that result. */
-function toolImage(record: ConversationRecord): PromptImage | undefined {
+/** The images a `read` returned: an image file, or the page images of a PDF. */
+function toolImages(record: ConversationRecord): PromptImage[] {
   const content = record.content;
-  if (!isObject(content) || content["operation"] !== "read-image") return undefined;
-  const { path, mimeType, data } = content;
-  return typeof path === "string" &&
-    typeof mimeType === "string" &&
-    /^image\/(?:png|jpeg|webp)$/u.test(mimeType) &&
-    typeof data === "string" &&
-    BASE64.test(data)
-    ? { name: path, mimeType, data }
-    : undefined;
+  if (!isObject(content)) return [];
+  const { operation, path } = content;
+  const items =
+    operation === "read-image"
+      ? [content]
+      : operation === "read-pdf" && Array.isArray(content["images"])
+        ? content["images"]
+        : [];
+  return items.flatMap((item, index) => {
+    if (!isObject(item)) return [];
+    const { mimeType, data } = item;
+    return typeof path === "string" &&
+      typeof mimeType === "string" &&
+      /^image\/(?:png|jpeg|webp)$/u.test(mimeType) &&
+      typeof data === "string" &&
+      BASE64.test(data)
+      ? [
+          {
+            name:
+              operation === "read-pdf"
+                ? `${path} page ${typeof item["page"] === "number" ? item["page"] : index + 1}`
+                : path,
+            mimeType,
+            data,
+          },
+        ]
+      : [];
+  });
 }
 
 /** The record's content as the provider is told it: an image's bytes become a note about where they went. */
 function contentWithoutImage(record: ConversationRecord, image: string): ControlValue {
-  if (!toolImage(record) || !isObject(record.content)) return record.content;
+  if (toolImages(record).length === 0 || !isObject(record.content)) return record.content;
+  if (record.content["operation"] === "read-pdf") {
+    const images = (record.content["images"] as readonly Record<string, unknown>[]).map(
+      ({ data: _data, ...rest }) => rest,
+    );
+    return { ...record.content, images, image } as ControlValue;
+  }
   const { data: _data, ...rest } = record.content;
   return { ...rest, image };
 }
@@ -194,12 +219,12 @@ export function toolResultContent(
   format: PartFormat,
   images: ImageDelivery | undefined,
 ): string | ControlValue[] {
-  const image = toolImage(record);
-  if (!image) return encodedToolResult(record);
+  const attached = toolImages(record);
+  if (attached.length === 0) return encodedToolResult(record);
   if (images?.withhold === true) return encodedToolResult(record, TOOL_IMAGE_WITHHELD);
   return [
     format.text(encodedToolResult(record, "attached below")),
-    format.image(image, images?.files?.get(imageKey(image))),
+    ...attached.map((image) => format.image(image, images?.files?.get(imageKey(image)))),
   ];
 }
 

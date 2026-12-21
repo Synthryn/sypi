@@ -70,7 +70,7 @@ const statuslineRight = ids(
 );
 const statuslinePriority = ids(
   "priority",
-  "runtime,privacy,mode,plan,subscription,run,host,agents,jobs,notifications,git,context,model,clock,cost,profile,workspace,theme,versions,load,battery",
+  "runtime,privacy,mode,plan,subscription,run,host,agents,jobs,notifications,git,diff,context,model,clock,cost,profile,workspace,theme,versions,load,battery",
   "Segments from most to least important; on a narrow terminal the last ones drop first. The private and offline notice ranks high so it stays on a phone, and the host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine.",
   "Truncation priority",
 );

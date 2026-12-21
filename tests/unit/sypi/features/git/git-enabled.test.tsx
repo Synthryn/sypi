@@ -23,7 +23,17 @@ describe("git.enabled", () => {
     const sources: Sources = {
       git: async () => (
         reads++,
-        { branch: "feat/x", dirty: 0, staged: 0, unstaged: 0, untracked: 0, ahead: 0, behind: 0 }
+        {
+          branch: "feat/x",
+          dirty: 0,
+          staged: 0,
+          unstaged: 0,
+          untracked: 0,
+          ahead: 0,
+          behind: 0,
+          added: 0,
+          removed: 0,
+        }
       ),
       battery: async () => null,
       versions: async () => ({}),

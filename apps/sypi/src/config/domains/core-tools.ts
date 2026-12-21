@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  sensitive,
+  type SettingDefinition,
+} from "../registry.ts";
 
 const RESTART = " Read when the runtime starts.";
 const base = { scopes: ["global"], hot: false } as const;
@@ -38,6 +44,32 @@ const imageMaxBytes = intSetting({
   max: 675_000,
   description: `Largest png, jpg or webp image file a read returns to the model; a larger file is refused (a tool result must fit one 1 MiB conversation record, so the limit tops out at 675000). Images are returned only when the profile does not withhold images.${RESTART}`,
   ui: ui("Tools", "Image read size (bytes)"),
+  ...base,
+});
+const pdfPageImages = choiceSetting({
+  id: "pdf.pageImages",
+  default: "auto",
+  options: ["off", "auto", "always"],
+  description: `Whether reading a PDF also returns its pages as images (needs pdftoppm from poppler; the text is always read). off: text only. auto: images only for pages with no text layer, such as scans. always: the first pdf.maxImagePages pages. Images reach the model only when the provider takes images in tool results and the profile does not withhold them.${RESTART}`,
+  ui: ui("Tools", "PDF page images"),
+  ...base,
+});
+const pdfMaxImagePages = intSetting({
+  id: "pdf.maxImagePages",
+  default: 4,
+  min: 1,
+  max: 10,
+  description: `Most page images one PDF read returns. The images also share the read.imageMaxBytes limit; pages that do not fit are left out and the result says so.${RESTART}`,
+  ui: ui("Tools", "PDF image pages"),
+  ...base,
+});
+const pdfImageScale = intSetting({
+  id: "pdf.imageScale",
+  default: 150,
+  min: 25,
+  max: 300,
+  description: `Size of a PDF page image as a percentage of 72 dpi (150 renders at 108 dpi). A page that exceeds the image size limit is retried at half this size.${RESTART}`,
+  ui: ui("Tools", "PDF image scale (%)"),
   ...base,
 });
 const searchRegex = boolSetting({
@@ -115,6 +147,9 @@ export const CORE_TOOL_SETTINGS = [
   commandTimeoutMax,
   listMaxEntries,
   imageMaxBytes,
+  pdfPageImages,
+  pdfMaxImagePages,
+  pdfImageScale,
   searchRegex,
   searchGitignore,
   globMaxResults,
@@ -134,6 +169,9 @@ export function toolsTuning(
     commandTimeoutMax: get(commandTimeoutMax),
     listMaxEntries: get(listMaxEntries),
     imageMaxBytes: get(imageMaxBytes),
+    pdfPageImages: get(pdfPageImages),
+    pdfMaxImagePages: get(pdfMaxImagePages),
+    pdfImageScale: get(pdfImageScale),
     searchRegex: get(searchRegex),
     searchGitignore: get(searchGitignore),
     globMaxResults: get(globMaxResults),

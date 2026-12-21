@@ -241,7 +241,7 @@ it("fetch reports the response cap, passes JSON through and does not decode a PD
     await consumer(settings()).invoke("o", "web.fetch", { url: `${web.url}/pdf` }),
   ).toMatchObject({
     format: "pdf",
-    text: expect.stringContaining("pdf.read"),
+    text: expect.stringContaining("read tool"),
   });
 });
 

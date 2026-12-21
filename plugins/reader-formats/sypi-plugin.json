@@ -2,7 +2,6 @@
   "manifestVersion": 1,
   "displayName": "Reader formats",
   "toolTitles": {
-    "pdf.read": "Read PDF",
     "document.read": "Read Office document",
     "archive.list": "List archive",
     "archive.read": "Read archive file",
@@ -35,159 +34,6 @@
   "tools": [
     {
       "kind": "tool",
-      "contributionId": "pdf.read",
-      "description": "Read text, page count and metadata from a PDF in the workspace. Pages like 1-3,7 (default first 10).",
-      "handler": {
-        "id": "pdf.read",
-        "inputContract": "json-v1",
-        "outputContract": "json-v1"
-      },
-      "inputSchemaRevision": "json-v1",
-      "outputSchemaRevision": "json-v1",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string",
-            "maxLength": 4096
-          },
-          "pages": {
-            "type": "string",
-            "maxLength": 64
-          }
-        },
-        "required": ["path"],
-        "additionalProperties": false
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "pdf",
-              "docx",
-              "xlsx",
-              "pptx",
-              "zip",
-              "tar",
-              "tar.gz",
-              "sqlite",
-              "json",
-              "unsupported"
-            ]
-          },
-          "path": {
-            "type": "string",
-            "maxLength": 1024
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "summary": {
-            "type": "string",
-            "maxLength": 256
-          },
-          "text": {
-            "type": "string",
-            "maxLength": 16000
-          },
-          "truncated": {
-            "type": "boolean"
-          },
-          "meta": {
-            "type": "array",
-            "maxItems": 32,
-            "items": {
-              "type": "object",
-              "properties": {
-                "key": {
-                  "type": "string",
-                  "maxLength": 64
-                },
-                "value": {
-                  "type": "string",
-                  "maxLength": 512
-                }
-              },
-              "required": ["key", "value"],
-              "additionalProperties": false
-            }
-          },
-          "columns": {
-            "type": "array",
-            "maxItems": 64,
-            "items": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          "rows": {
-            "type": "array",
-            "maxItems": 128,
-            "items": {
-              "type": "array",
-              "maxItems": 64,
-              "items": {
-                "type": "string",
-                "maxLength": 512
-              }
-            }
-          },
-          "entries": {
-            "type": "array",
-            "maxItems": 128,
-            "items": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string",
-                  "maxLength": 1024
-                },
-                "size": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "dir": {
-                  "type": "boolean"
-                }
-              },
-              "required": ["path", "size", "dir"],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "kind",
-          "path",
-          "size",
-          "count",
-          "summary",
-          "text",
-          "truncated",
-          "meta",
-          "columns",
-          "rows",
-          "entries"
-        ],
-        "additionalProperties": false
-      },
-      "consent": {
-        "family": "plugin",
-        "capability": "tool.invoke",
-        "readOnly": true
-      }
-    },
-    {
-      "kind": "tool",
       "contributionId": "document.read",
       "description": "Read clean text from a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file in the workspace: pages, sheets or slides like 1-3,7 (default first 10; the reader.maxPages setting caps one read).",
       "handler": {
@@ -218,7 +64,6 @@
           "kind": {
             "type": "string",
             "enum": [
-              "pdf",
               "docx",
               "xlsx",
               "pptx",
@@ -371,7 +216,6 @@
           "kind": {
             "type": "string",
             "enum": [
-              "pdf",
               "docx",
               "xlsx",
               "pptx",
@@ -529,7 +373,6 @@
           "kind": {
             "type": "string",
             "enum": [
-              "pdf",
               "docx",
               "xlsx",
               "pptx",
@@ -687,7 +530,6 @@
           "kind": {
             "type": "string",
             "enum": [
-              "pdf",
               "docx",
               "xlsx",
               "pptx",
@@ -845,7 +687,6 @@
           "kind": {
             "type": "string",
             "enum": [
-              "pdf",
               "docx",
               "xlsx",
               "pptx",
@@ -1043,7 +884,7 @@
       "id": "maxPages",
       "kind": "integer",
       "label": "Pages per read",
-      "help": "Most PDF pages, document pages, spreadsheet sheets or presentation slides one read returns; ask again with a page range for the rest.",
+      "help": "Most document pages, spreadsheet sheets or presentation slides one read returns; ask again with a page range for the rest.",
       "min": 1,
       "max": 200,
       "default": 50

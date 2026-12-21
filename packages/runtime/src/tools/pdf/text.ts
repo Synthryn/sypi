@@ -1,4 +1,4 @@
-import { Reader, type V } from "./pdf-syntax.ts";
+import { Reader, type V } from "./syntax.ts";
 
 interface FontInfo {
   readonly map: Map<number, string> | undefined;

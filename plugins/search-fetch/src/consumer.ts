@@ -219,7 +219,7 @@ export class WebConsumer {
         format: "pdf",
         offset: 0,
         totalBytes: 0,
-        text: "PDF document. Its binary content cannot be read through this tool; download it into the workspace and read it with pdf.read.",
+        text: "PDF document. Its binary content cannot be read through this tool; download it into the workspace and read it with the read tool.",
       };
     const html = source === "page" && isHtml(type, page.body);
     if (!html && !(type === "" || TEXTUAL.test(type))) throw new Error("Unsupported content type");

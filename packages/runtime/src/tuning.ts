@@ -44,6 +44,7 @@ import { setCommandWrap } from "./commands/command-wrap.ts";
 import { setMaxLineChars } from "./tools/line-cap.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
+import { PDF_PAGE_IMAGES, setPdfOptions, type PdfPageImages } from "./tools/pdf/read.ts";
 import { setImageMaxBytes } from "./tools/image-read.ts";
 import { configureBackgroundModel } from "./plugins/background-model.ts";
 import { setCommandEnvSettings } from "./commands/command-env.ts";
@@ -118,6 +119,9 @@ export interface RuntimeTuning {
   readonly commandTimeoutMax?: number;
   readonly listMaxEntries?: number;
   readonly imageMaxBytes?: number;
+  readonly pdfPageImages?: PdfPageImages;
+  readonly pdfMaxImagePages?: number;
+  readonly pdfImageScale?: number;
   readonly searchRegex?: boolean;
   readonly searchGitignore?: boolean;
   readonly globMaxResults?: number;
@@ -151,6 +155,8 @@ const INTEGER_RANGES = {
   commandTimeoutMax: [1, 300],
   listMaxEntries: [10, 2000],
   imageMaxBytes: [16384, 675_000],
+  pdfMaxImagePages: [1, 10],
+  pdfImageScale: [25, 300],
   globMaxResults: [1, 1000],
   globTimeoutSeconds: [1, 60],
   maxLineChars: [80, 100_000],
@@ -228,20 +234,22 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
               ? (SANDBOX_MODES as readonly unknown[]).includes(entry)
               : key === "sandboxNetwork"
                 ? entry === "allow" || entry === "block"
-                : key === "networkProxy"
-                  ? typeof entry === "string" && proxySettingValid(entry)
-                  : key === "todoUsage"
-                    ? (TODO_USAGES as readonly unknown[]).includes(entry)
-                    : key === "personality"
-                      ? (PERSONALITIES as readonly unknown[]).includes(entry)
-                      : key === "appendInstructions" || key === "personalityText"
-                        ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
-                        : key === "basePrompt"
-                          ? typeof entry === "string" && entry !== ""
-                          : key === "toolDescriptions" &&
-                            entry !== null &&
-                            typeof entry === "object" &&
-                            !Array.isArray(entry);
+                : key === "pdfPageImages"
+                  ? (PDF_PAGE_IMAGES as readonly unknown[]).includes(entry)
+                  : key === "networkProxy"
+                    ? typeof entry === "string" && proxySettingValid(entry)
+                    : key === "todoUsage"
+                      ? (TODO_USAGES as readonly unknown[]).includes(entry)
+                      : key === "personality"
+                        ? (PERSONALITIES as readonly unknown[]).includes(entry)
+                        : key === "appendInstructions" || key === "personalityText"
+                          ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
+                          : key === "basePrompt"
+                            ? typeof entry === "string" && entry !== ""
+                            : key === "toolDescriptions" &&
+                              entry !== null &&
+                              typeof entry === "object" &&
+                              !Array.isArray(entry);
     if (!valid) throw new Error(`--tuning ${key} is invalid`);
   }
   const allow = record["allowTools"] as readonly string[] | undefined;
@@ -319,6 +327,11 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
   if (tuning.parallelReads !== undefined) setParallelReads(tuning.parallelReads);
   if (tuning.listMaxEntries !== undefined) setListMaxEntries(tuning.listMaxEntries);
   if (tuning.imageMaxBytes !== undefined) setImageMaxBytes(tuning.imageMaxBytes);
+  setPdfOptions({
+    ...(tuning.pdfPageImages !== undefined && { pageImages: tuning.pdfPageImages }),
+    ...(tuning.pdfMaxImagePages !== undefined && { maxImagePages: tuning.pdfMaxImagePages }),
+    ...(tuning.pdfImageScale !== undefined && { imageScale: tuning.pdfImageScale }),
+  });
   if (tuning.maxLineChars !== undefined) setMaxLineChars(tuning.maxLineChars);
   if (tuning.searchRegex !== undefined) setSearchDefaults({ regex: tuning.searchRegex });
   if (tuning.searchGitignore !== undefined)

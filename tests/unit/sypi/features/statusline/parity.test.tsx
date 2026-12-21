@@ -13,6 +13,8 @@ const sources: Sources = {
     untracked: 3,
     ahead: 1,
     behind: 0,
+    added: 0,
+    removed: 0,
   }),
   battery: async () => null,
   versions: async () => ({}),

@@ -8,6 +8,7 @@ import type { SegmentTone } from "./layout.ts";
 import {
   batterySegment,
   costSegment,
+  diffSegment,
   gitSegment,
   loadSegment,
   versionsSegment,
@@ -121,6 +122,7 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   clock: clockSegment,
   focus: focusSegment,
   git: gitSegment,
+  diff: diffSegment,
   cost: costSegment,
   load: loadSegment,
   battery: batterySegment,

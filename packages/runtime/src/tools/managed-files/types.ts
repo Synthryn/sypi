@@ -212,6 +212,23 @@ type ManagedFileResult =
       /** Base64 image bytes; a kept original holds only the fields above. */
       readonly data?: string;
     }
+  | {
+      readonly status: "completed";
+      readonly operation: "read-pdf";
+      readonly path: string;
+      readonly pages: number;
+      readonly shown: readonly number[];
+      readonly text: string;
+      readonly truncated: boolean;
+      readonly meta: Readonly<Record<string, string>>;
+      readonly imageNote?: string;
+      /** Page images as base64 PNG; a kept original holds only the fields above. */
+      readonly images?: readonly {
+        readonly page: number;
+        readonly mimeType: string;
+        readonly data: string;
+      }[];
+    }
   | { readonly status: "expired" }
   | {
       readonly status: "completed";

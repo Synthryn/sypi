@@ -1,13 +1,15 @@
-import { Reader, decodeStream, isDict, isName, type Dict, type Ref, type V } from "./pdf-syntax.ts";
-import { extractText, type Fonts } from "./pdf-text.ts";
-import { Unsupported } from "./paths.ts";
+import { Reader, decodeStream, isDict, isName, type Dict, type Ref, type V } from "./syntax.ts";
+import { extractText, type Fonts } from "./text.ts";
+
+/** A file that is not a readable PDF (wrong format, encrypted, damaged); answered to the model, not thrown past the tool. */
+export class PdfError extends Error {}
 
 interface PdfObject {
   readonly value: V;
   readonly raw?: string;
 }
 
-interface Pdf {
+export interface Pdf {
   readonly version: string;
   readonly pages: readonly Dict[];
   readonly info: ReadonlyMap<string, string>;
@@ -28,9 +30,9 @@ function textString(raw: string): string {
 export function openPdf(file: Buffer): Pdf {
   const s = file.toString("latin1");
   const header = /%PDF-(\d\.\d)/u.exec(s.slice(0, 1024));
-  if (!header) throw new Unsupported("Not a PDF file (missing %PDF header)");
+  if (!header) throw new PdfError("Not a PDF file (missing %PDF header)");
   if (/\/Encrypt\s*(?:\d+\s+\d+\s+R|<<)/u.test(s))
-    throw new Unsupported("Encrypted PDFs are not supported");
+    throw new PdfError("Encrypted PDFs are not supported");
   const objects = new Map<number, PdfObject>();
   const scan = /(\d+)\s+(\d+)\s+obj\b/gu;
   for (let m = scan.exec(s); m; m = scan.exec(s)) {
@@ -118,7 +120,7 @@ export function openPdf(file: Buffer): Pdf {
         const own = get(object.value.m.get("Resources"));
         inherited.set(object.value, isDict(own) ? own : undefined);
       }
-  if (pages.length === 0) throw new Unsupported("No pages found; the PDF may be damaged");
+  if (pages.length === 0) throw new PdfError("No pages found; the PDF may be damaged");
 
   const info = new Map<string, string>();
   const infoRef = [...s.matchAll(/\/Info\s+(\d+)\s+\d+\s+R/gu)].at(-1);

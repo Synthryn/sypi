@@ -42,3 +42,22 @@ it("leaves every other tool result as its plain JSON text", () => {
   expect(toolResultContent(read, imageParts.messages, undefined)).toBe(encodedToolResult(read));
   expect(encodedToolResult(read)).toBe(JSON.stringify(read.content));
 });
+
+it("sends each PDF page image as its own image part, keeping the text and dropping the base64 from the JSON", () => {
+  const pdf = record({
+    status: "completed",
+    operation: "read-pdf",
+    path: "a.pdf",
+    text: "--- page 1 ---\nhello",
+    images: [
+      { page: 1, mimeType: "image/png", data: DATA },
+      { page: 3, mimeType: "image/png", data: DATA },
+    ],
+  });
+  const content = toolResultContent(pdf, imageParts.messages, undefined);
+  const serialized = JSON.stringify(content);
+  expect(serialized.match(/"type":"image"/gu)).toHaveLength(2);
+  expect(serialized).toContain("hello");
+  expect(serialized.split(DATA)).toHaveLength(3);
+  expect(toolResultContent(pdf, imageParts.messages, { withhold: true })).not.toContain(DATA);
+});

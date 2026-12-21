@@ -42,7 +42,12 @@ export interface Readings {
 type Key = Exclude<keyof Readings, "timing">;
 
 /** Segments that read what another segment's key reads. */
-const READS_FOR: Readonly<Record<string, Key>> = { tokens: "cost", cache: "cost", rate: "cost" };
+const READS_FOR: Readonly<Record<string, Key>> = {
+  tokens: "cost",
+  cache: "cost",
+  rate: "cost",
+  diff: "git",
+};
 
 const MINUTE = 60_000;
 

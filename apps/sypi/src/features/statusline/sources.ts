@@ -14,6 +14,9 @@ export interface Git {
   readonly untracked: number;
   readonly ahead: number;
   readonly behind: number;
+  /** Lines added and removed in tracked text files against HEAD, staged and unstaged together. */
+  readonly added: number;
+  readonly removed: number;
 }
 export interface Battery {
   readonly percent: number;
@@ -59,7 +62,22 @@ export function parseGit(out: string): Git | null {
     untracked: changes.filter((line) => line.startsWith("??")).length,
     ahead: count("ahead"),
     behind: count("behind"),
+    added: 0,
+    removed: 0,
   };
+}
+
+/** `git diff --numstat HEAD`: `added<TAB>removed<TAB>path` per file; binary files print `-` and count nothing. */
+export function parseNumstat(out: string): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const line of out.split("\n")) {
+    const match = /^(\d+)\t(\d+)\t/u.exec(line);
+    if (match?.[1] === undefined || match[2] === undefined) continue;
+    added += Number(match[1]);
+    removed += Number(match[2]);
+  }
+  return { added, removed };
 }
 
 /** `pmset -g batt` on macOS: `-InternalBattery-0 (id=1)  82%; discharging; 4:21 remaining`. A desktop has no such line. */
@@ -98,8 +116,13 @@ const VERSION = /(\d+\.\d+(?:\.\d+)?)/u;
 
 export const realSources: Sources = {
   async git(workspace) {
-    const out = await run("git", ["status", "--porcelain=v1", "--branch"], workspace);
-    return out === null ? null : parseGit(out);
+    // One probe: the diff counts ride along with the status read; a repository without commits has no HEAD to diff.
+    const [out, numstat] = await Promise.all([
+      run("git", ["status", "--porcelain=v1", "--branch"], workspace),
+      run("git", ["diff", "--numstat", "HEAD"], workspace),
+    ]);
+    const git = out === null ? null : parseGit(out);
+    return git === null ? null : { ...git, ...parseNumstat(numstat ?? "") };
   },
   async battery() {
     if (process.platform === "darwin") {

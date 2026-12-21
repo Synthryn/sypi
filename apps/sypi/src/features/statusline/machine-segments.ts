@@ -29,6 +29,15 @@ export const gitSegment: SegmentRender = ({ readings: { git }, config }) => {
   return parts.length === 0 ? null : { text: parts.join(" "), tone: "accent" };
 };
 
+/** `+N \u2212M` (`-` in ASCII): lines added and removed against HEAD, from the git probe; hidden when none or outside a repository. */
+export const diffSegment: SegmentRender = ({ readings: { git }, config }) =>
+  git === undefined || git.added + git.removed === 0
+    ? null
+    : {
+        text: `+${git.added} ${config.appearance.ascii ? "-" : "\u2212"}${git.removed}`,
+        tone: "neutral",
+      };
+
 /** What the open session cost, from the runtime's receipts; tokens alone where no provider reported dollars. */
 export const costSegment: SegmentRender = ({ readings: { cost } }) => {
   if (cost === undefined) return null;

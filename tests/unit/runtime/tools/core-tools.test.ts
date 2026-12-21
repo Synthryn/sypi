@@ -11,6 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { setPdfOptions } from "../../../../packages/runtime/src/tools/pdf/read.ts";
+import { objectStreamPdf, samplePdf, scannedPdf } from "./pdf-fixtures.ts";
 import { createOriginalStore } from "../../../../packages/runtime/src/artifacts/originals.ts";
 import {
   callDeadlineMs,
@@ -35,6 +37,7 @@ const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   setMaxLineChars(2000);
   setImageMaxBytes(600_000);
+  setPdfOptions({ pageImages: "auto", maxImagePages: 4, imageScale: 150 });
   setListMaxEntries(200);
   setGlobLimits({ maxResults: 200, timeoutSeconds: 10 });
   setSearchDefaults({ regex: true, gitignore: true });
@@ -192,6 +195,81 @@ describe("image read", () => {
     expect(await big.read({ callId: bigId(), path: "big.png" })).toMatchObject({
       status: "rejected",
     });
+  });
+});
+
+const readPath = (w: Awaited<ReturnType<typeof workspace>>, path: string) =>
+  w.tools.read({ callId: w.id(), path });
+
+describe("pdf read", () => {
+  it("reads text and metadata, selects pages by a suffix, finds object streams", async () => {
+    setPdfOptions({ pageImages: "off" });
+    const w = await workspace({ "a.pdf": samplePdf(), "os.pdf": objectStreamPdf() });
+    expect(await readPath(w, "a.pdf")).toMatchObject({
+      status: "completed",
+      operation: "read-pdf",
+      pages: 2,
+      shown: [1, 2],
+      text: "--- page 1 ---\nHello (PDF) world\nSecond line\n\n--- page 2 ---\nCabbc",
+      meta: { Title: "Quarterly (draft)", Author: "Ada" },
+    });
+    expect(await readPath(w, "a.pdf:2")).toMatchObject({
+      shown: [2],
+      text: "--- page 2 ---\nCabbc",
+    });
+    expect(await readPath(w, "a.pdf:-1")).toMatchObject({ shown: [2] });
+    expect(await readPath(w, "a.pdf:9")).toMatchObject({ status: "rejected" });
+    expect(await readPath(w, "os.pdf")).toMatchObject({
+      text: "--- page 1 ---\nFrom object stream",
+    });
+  });
+
+  it("answers a file that is not a readable PDF instead of throwing", async () => {
+    const w = await workspace({
+      "bad.pdf": "hello",
+      "enc.pdf": "%PDF-1.4\ntrailer << /Encrypt 5 0 R >>",
+    });
+    expect(await readPath(w, "bad.pdf")).toMatchObject({
+      status: "rejected",
+      reason: expect.stringContaining("Not a PDF"),
+    });
+    expect(await readPath(w, "enc.pdf")).toMatchObject({
+      status: "rejected",
+      reason: expect.stringContaining("Encrypted"),
+    });
+  });
+
+  it("attaches page images per pdf.pageImages: none, scanned pages only, or the first pages", async () => {
+    const w = await workspace({ "a.pdf": samplePdf() });
+    setPdfOptions({ pageImages: "off" });
+    expect(await readPath(w, "a.pdf")).not.toHaveProperty("images");
+    // Both pages have text, so auto attaches nothing.
+    setPdfOptions({ pageImages: "auto" });
+    expect(await readPath(w, "a.pdf")).not.toHaveProperty("images");
+    setPdfOptions({ pageImages: "always", maxImagePages: 1 });
+    const one = await readPath(w, "a.pdf");
+    if (one.status !== "completed" || one.operation !== "read-pdf") throw new Error("not a pdf");
+    expect(one.images).toHaveLength(1);
+    expect(one.images?.[0]).toMatchObject({ page: 1, mimeType: "image/png" });
+    expect(
+      Buffer.from(one.images?.[0]?.data ?? "", "base64")
+        .subarray(1, 4)
+        .toString(),
+    ).toBe("PNG");
+  });
+
+  it("attaches a scanned page in auto mode, and leaves out a page image over the byte limit", async () => {
+    const w = await workspace({ "scan.pdf": scannedPdf() });
+    setPdfOptions({ pageImages: "auto" });
+    const scan = await readPath(w, "scan.pdf");
+    if (scan.status !== "completed" || scan.operation !== "read-pdf") throw new Error("not a pdf");
+    expect(scan.text).toContain("(no extractable text)");
+    expect(scan.images).toHaveLength(1);
+    setImageMaxBytes(16_384);
+    setPdfOptions({ imageScale: 300 });
+    const big = await readPath(w, "scan.pdf");
+    expect(big).not.toHaveProperty("images");
+    expect(big).toMatchObject({ imageNote: expect.stringContaining("left out") });
   });
 });
 

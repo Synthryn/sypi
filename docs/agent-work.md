@@ -297,6 +297,12 @@ bytes, data}` and the image reaches the model as an image part (Responses, Messa
   Gemini cannot carry an image in a tool result, so the model is told it was not sent. Files over
   `read.imageMaxBytes`, or whose bytes do not match the extension, are refused. Plugins that
   produce screenshots write them into the workspace and let the agent `read` them.
+- `read` of a `.pdf` returns `{operation: "read-pdf", pages, shown, text, meta}`: the text of the
+  first 10 pages, or the pages named by a suffix (`a.pdf:3`, `a.pdf:2-4,7`, `a.pdf:-2`; at most 50).
+  Per `pdf.pageImages` it also renders pages to PNG through `pdftoppm` (poppler) and attaches
+  them as image parts like an image read; the image limit `read.imageMaxBytes` is shared with the
+  text, and a missing `pdftoppm`, an over-size page or a withholding profile is reported in the
+  result (`imageNote`), never silently. Encrypted or damaged files are refused.
 - `workspace_search` takes `regex`, `caseInsensitive`, `contextBefore`, `contextAfter`,
   `gitignore` and `offset` (pagination: the result's `nextOffset`). A regular expression is
   refused when `search.regex` is off or the pattern does not compile; matching stops after 2 s.

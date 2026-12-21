@@ -161,7 +161,7 @@ The page request also sends `Accept: text/markdown` first. These are extra reque
 fetch destination, so its grant must cover them (a destination limited to one exact page does not);
 a refused, missing or HTML-looking answer is ignored and the page is converted as before. A result that
 came this way carries `source: "llms.txt"` or `"markdown-alternate"`. A PDF is detected and reported, not decoded
-(the host returns bodies as UTF-8 text); download it and use `pdf.read` from `reader-formats`.
+(the host returns bodies as UTF-8 text); download it and open it with the core `read` tool.
 
 A document is returned in pages of `maxBytes` (1024 to 32768, default 12000). The result carries
 `offset`, `totalBytes` and, when more remains, `nextOffset`; pass it as `offset` to continue.
