@@ -30,6 +30,19 @@ export const rowText = (frame: string, title: string, lines = 5): string => {
   return at < 0 ? "" : rows.slice(at, at + lines).join("\n");
 };
 
+/** Opens the selected choice row's menu and picks the option `steps` below the current one, a key at a time. */
+export async function pickOption(
+  m: { keys(input: string): Promise<void> },
+  steps: number,
+): Promise<void> {
+  await m.keys("{Enter}");
+  for (let step = 0; step < steps; step++) await m.keys("{ArrowDown}");
+  await m.keys("{Enter}");
+  // The page scrolls the row back into view a tick after the menu hands the focus back.
+  await new Promise((done) => setTimeout(done, 20));
+  await m.keys("");
+}
+
 export const CTRL_S = "{Control>}s{/Control}";
 export const CTRL_R = "{Control>}r{/Control}";
 export const CTRL_L = "{Control>}l{/Control}";

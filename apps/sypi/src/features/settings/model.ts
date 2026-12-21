@@ -251,3 +251,7 @@ export function describeSource(source: Provenance, parents: readonly string[] = 
   const name = parents.includes(source.file) ? source.file : basename(source.file);
   return `${source.layer} ${name}${source.line === undefined ? "" : `:${source.line}`}`;
 }
+
+/** A setting that is picked from a menu of its options. */
+export const isChoice = (definition: SettingDefinition): boolean =>
+  definition.type === "enum" && (definition.options?.length ?? 0) > 1;

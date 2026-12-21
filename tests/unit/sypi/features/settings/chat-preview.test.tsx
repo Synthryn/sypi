@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mountSettings } from "./harness.tsx";
+import { mountSettings, pickOption } from "./harness.tsx";
 
 const rows = (frame: string): string[] => frame.split("\n");
 const columnOf = (frame: string, text: string): number =>
@@ -23,8 +23,7 @@ describe("the live preview in Settings", () => {
     expect(m.frame()).toContain("Preview");
     const right = columnOf(m.frame(), "Rename the helper.");
     expect(right).toBeGreaterThan(60);
-    await m.keys("{Enter}");
-    await m.keys("{Enter}");
+    await pickOption(m, 2);
     expect(columnOf(m.frame(), "Rename the helper.")).toBeLessThan(right - 30);
     expect(m.read("global")).toBe("");
   });

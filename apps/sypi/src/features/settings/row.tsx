@@ -13,6 +13,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
 import { Switch } from "../../ui/fields.tsx";
+import { ChoiceMenu } from "../../ui/choice-menu.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
@@ -74,6 +75,7 @@ function ValueChip({
   const { config, theme } = useEnvironment();
   const cells = useCellCorners();
   const refocus = useContext(Refocus);
+  const choosing = useStore(page.state, (s) => s.choosing && s.selected === definition.id);
   // The value is the control: a click does what Enter does on its row.
   const press = (): void => {
     page.select(definition.id);
@@ -132,12 +134,10 @@ function ValueChip({
       ...(definition.options ?? []).map((option) => shownText(definition, option).length),
     );
     const width = `${Math.max(15, longest + 5)}ch`;
-    return cells ? (
+    const field = cells ? (
       <div
         className={`bg-raised text-ink rounded-control ${px(1)} shrink-0 flex flex-col min-w-0`}
         style={{ width }}
-        data-testid={testId}
-        onClick={press}
       >
         {box}
       </div>
@@ -147,11 +147,25 @@ function ValueChip({
         style={{ width }}
         bg="bg-raised"
         className={`text-ink ${theme.typography.chrome}`}
-        data-testid={testId}
-        onClick={press}
       >
         {box}
       </ValueBox>
+    );
+    return (
+      <ChoiceMenu
+        label={definition.ui.label}
+        testId={testId}
+        value={String(value)}
+        options={(definition.options ?? []).map((id) => ({ id, label: shownText(definition, id) }))}
+        open={choosing}
+        onOpenChange={(open) => {
+          if (open) page.select(definition.id);
+          page.choose(open);
+        }}
+        onChange={(id) => page.set(definition.id, id)}
+      >
+        {field}
+      </ChoiceMenu>
     );
   }
   return (

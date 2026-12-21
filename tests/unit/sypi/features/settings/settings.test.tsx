@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
-import { CTRL_L, CTRL_R, CTRL_S, mountSettings, rowText } from "./harness.tsx";
+import { CTRL_L, CTRL_R, CTRL_S, mountSettings, pickOption, rowText } from "./harness.tsx";
 
 const BACKSPACES = (n: number): string => "{Backspace}".repeat(n);
 
@@ -136,7 +136,7 @@ describe("settings page", () => {
       );
     };
     const before = gap();
-    await m.keys("{ArrowRight}");
+    await pickOption(m, 1);
     expect(gap()).toBeLessThan(before);
   });
 
@@ -145,7 +145,7 @@ describe("settings page", () => {
     await m.open("turns.clock");
     const row = rowText(m.frame(), "Time format");
     expect(row).toContain("12h");
-    await m.keys("{ArrowRight}");
+    await pickOption(m, 1);
     expect(rowText(m.frame(), "Time format")).toContain("24h");
   });
 
@@ -208,10 +208,10 @@ describe("settings page", () => {
     expect(m.config.get().palette.maxResults).toBe(16);
   });
 
-  it("cycles an enum and edits text, refusing an invalid integer", async () => {
+  it("picks an enum from its menu and edits text, refusing an invalid integer", async () => {
     const m = await mountSettings();
     await m.open("layout.density");
-    await m.keys("{Enter}");
+    await pickOption(m, 1);
     expect(m.frame()).toContain("compact");
     await m.open("palette.maxResults");
     await m.keys("{Enter}");

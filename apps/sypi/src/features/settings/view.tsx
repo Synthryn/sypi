@@ -102,6 +102,7 @@ export function SettingsView({
     tab: state.tab,
     move: `${state.tab}:${state.query}:${state.selected}`,
     form: `${editing}:${error ?? ""}`,
+    choosing: state.choosing,
     atTop: list[0]?.id === state.selected,
     indexOf: () =>
       items.findIndex((item) => item.kind === "slice" && item.rows.some((d) => d === selected)),

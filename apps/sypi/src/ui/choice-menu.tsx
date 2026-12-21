@@ -22,6 +22,8 @@ export function ChoiceMenu({
   children,
   width,
   testId,
+  open,
+  onOpenChange,
 }: {
   readonly label: string;
   readonly value: string;
@@ -32,11 +34,17 @@ export function ChoiceMenu({
   /** Width of the menu, as a CSS length; defaults to the widest option. */
   readonly width?: string;
   readonly testId?: string;
+  /** Controls whether the menu is open, for a page whose own keys open it. */
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
 }): ReactElement {
   const { theme } = useEnvironment();
   const widest = Math.max(...options.map((option) => option.label.length));
   return (
-    <MenuTrigger>
+    <MenuTrigger
+      {...(open === undefined ? {} : { isOpen: open })}
+      {...(onOpenChange === undefined ? {} : { onOpenChange })}
+    >
       <Button className="flex flex-col shrink-0" aria-label={label} data-testid={testId}>
         {children}
       </Button>
@@ -51,8 +59,13 @@ export function ChoiceMenu({
             <Menu
               aria-label={label}
               className="flex flex-col w-full"
-              onAction={(key) => {
-                if (String(key) !== value) onChange(String(key));
+              autoFocus
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={[value]}
+              onSelectionChange={(keys) => {
+                const [key] = keys === "all" ? [] : keys;
+                if (key !== undefined && String(key) !== value) onChange(String(key));
               }}
             >
               {options.map((option) => (

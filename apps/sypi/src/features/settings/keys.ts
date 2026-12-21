@@ -70,6 +70,8 @@ export function createSettingsKeyHandlers(opts: {
   };
 
   const onKeyDown = (event: SettingsKeyEvent): void => {
+    // An open choice menu owns the keys: arrows, Enter and Escape are its own.
+    if (state.choosing) return;
     const consume = (): void => {
       event.preventDefault();
       event.stopPropagation();

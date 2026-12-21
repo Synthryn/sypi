@@ -10,9 +10,9 @@ describe("the model picker's reasoning effort", () => {
     await m.view.user.press(m.view.getByText("auto"));
     await m.settle();
     expect(m.effortWrites).toEqual([]);
-    expect(m.view.getByRole("menuitem", { name: "default" })).toBeTruthy();
+    expect(m.view.getByRole("menuitemradio", { name: "default" })).toBeTruthy();
     expect(m.frame()).toContain("Choose model");
-    await m.view.user.press(m.view.getByRole("menuitem", { name: "default" }));
+    await m.view.user.press(m.view.getByRole("menuitemradio", { name: "default" }));
     await m.settle();
     expect(m.effortWrites).toEqual(["default"]);
     expect(m.frame()).toContain("default");
@@ -27,7 +27,7 @@ describe("the model picker's reasoning effort", () => {
     await m.view.user.keyboard("{Escape}");
     await m.settle();
     expect(m.effortWrites).toEqual([]);
-    expect(m.view.queryByRole("menuitem", { name: "default" })).toBeNull();
+    expect(m.view.queryByRole("menuitemradio", { name: "default" })).toBeNull();
     expect(m.frame()).toContain("Choose model");
   });
 });

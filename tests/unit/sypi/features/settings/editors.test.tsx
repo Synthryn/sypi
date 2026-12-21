@@ -5,6 +5,7 @@ import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { contrast } from "../../../../../apps/sypi/src/theme/color.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { pickOption } from "./harness.tsx";
 import { ALT, ALT_SHIFT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "../../../../../apps/sypi/src/features/settings/panels/keymap-model.ts";
 import { HOVER_SETTLE_MS } from "../../../../../apps/sypi/src/features/settings/panels/preview.ts";
@@ -365,7 +366,7 @@ describe("themes and appearance editor", () => {
     await m.open();
     await m.keys(ALT("t"));
     await m.keys(DOWN(themes.length));
-    await m.keys("{ArrowRight}");
+    await pickOption(m, 1);
     expect(m.config.get().density).toBe("compact");
     expect(m.saved()).toBe(SEED);
     await m.keys(CTRL_S);

@@ -2,13 +2,25 @@ import { describe, expect, it } from "vitest";
 import { mountSettings } from "./harness.tsx";
 
 describe("settings value chip", () => {
-  it("does what Enter does on its row: a choice steps to the next one", async () => {
+  it("opens its menu where it is shown, and a tap on an option picks it", async () => {
     const m = await mountSettings({}, [], { columns: 150, rows: 44 });
     await m.open("memory.whenFormat");
     expect(m.frame()).not.toContain("unsaved");
     await m.view.user.press(m.view.getByText("relative"));
     expect(m.frame()).toContain("absolute");
+    expect(m.frame()).not.toContain("unsaved");
+    await m.view.user.press(m.view.getByRole("menuitemradio", { name: "absolute" }));
+    await m.settle();
     expect(m.frame()).toContain("unsaved");
+  });
+
+  it("Escape closes the menu and leaves the value as it was", async () => {
+    const m = await mountSettings({}, [], { columns: 150, rows: 44 });
+    await m.open("memory.whenFormat");
+    await m.keys("{Enter}{ArrowDown}{Escape}");
+    expect(m.view.queryByRole("menuitemradio", { name: "absolute" })).toBeNull();
+    expect(m.frame()).not.toContain("unsaved");
+    expect(m.frame()).toContain("relative");
   });
 
   it("opens a number for editing where it is shown", async () => {

@@ -11,6 +11,7 @@ import {
   targetsOf,
   visibleSettings,
   editTextOf,
+  isChoice,
   type Pending,
 } from "./model.ts";
 
@@ -25,6 +26,8 @@ export interface PageState {
   readonly editing: string | undefined;
   /** The selected key binding waits for the chord that replaces it. */
   readonly capturing: boolean;
+  /** The selected choice's menu is open. */
+  readonly choosing: boolean;
   readonly pending: Readonly<Record<string, Pending>>;
   readonly notice: string | undefined;
   /** Closing was asked once with staged changes. */
@@ -60,6 +63,8 @@ export interface SettingsPage {
   nextTab(delta: number): void;
   selectTab(tab: string): void;
   select(id: string): void;
+  /** Open or close the selected choice's menu. */
+  choose(open: boolean): void;
   /** Show an editor panel (see `panels/`) in place of the list; `undefined` returns to the list. */
   openPanel(id: string | undefined): void;
   /** A setting's value as the page shows it: staged, else in effect. */
@@ -70,7 +75,7 @@ export interface SettingsPage {
   set(id: string, value: unknown): void;
   /** Drop a setting's staged change. */
   clear(id: string): void;
-  /** Enter: toggle, cycle, start editing text, or wait for a key chord. */
+  /** Enter: toggle, open a choice's menu, start editing text, or wait for a key chord. */
   activate(): void;
   /** The chord pressed while a key binding is capturing: stages it as the new value. */
   capture(chord: string): void;
@@ -97,6 +102,7 @@ const INITIAL: PageState = {
   touched: false,
   editing: undefined,
   capturing: false,
+  choosing: false,
   pending: {},
   notice: undefined,
   confirmDiscard: false,
@@ -236,7 +242,13 @@ export function createSettingsPage(
       if (list.length === 0) return;
       const at = list.findIndex((d) => d.id === state.get().selected);
       const next = list[(Math.max(at, 0) + delta + list.length) % list.length];
-      patch({ selected: next?.id, touched: true, editing: undefined, capturing: false });
+      patch({
+        selected: next?.id,
+        touched: true,
+        editing: undefined,
+        capturing: false,
+        choosing: false,
+      });
     },
     nextTab(delta) {
       const at = tabs.indexOf(state.get().tab);
@@ -260,7 +272,9 @@ export function createSettingsPage(
       const definition = registry.get(id);
       if (definition !== undefined) stage(definition, undefined);
     },
-    select: (id) => patch({ selected: id, touched: true, editing: undefined, capturing: false }),
+    select: (id) =>
+      patch({ selected: id, touched: true, editing: undefined, capturing: false, choosing: false }),
+    choose: (choosing) => patch({ choosing }),
     activate() {
       const definition = selectedDefinition();
       if (definition === undefined) return;
@@ -271,6 +285,10 @@ export function createSettingsPage(
       }
       if (definition.chord === true) {
         patch({ capturing: true });
+        return;
+      }
+      if (isChoice(definition)) {
+        patch({ choosing: true });
         return;
       }
       const next = stepValue(definition, current(definition), 1);
@@ -285,7 +303,7 @@ export function createSettingsPage(
     cancelCapture: () => patch({ capturing: false }),
     adjust(direction) {
       const definition = selectedDefinition();
-      if (definition === undefined) return;
+      if (definition === undefined || isChoice(definition)) return;
       const next = stepValue(definition, current(definition), direction);
       if (next !== undefined) stageValue(definition, next);
     },

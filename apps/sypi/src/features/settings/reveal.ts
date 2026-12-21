@@ -9,6 +9,7 @@ export function useReveal({
   tab,
   move,
   form,
+  choosing,
   atTop,
   indexOf,
 }: {
@@ -17,6 +18,8 @@ export function useReveal({
   readonly move: string;
   /** The row's own content: its field and its error line. */
   readonly form: string;
+  /** A choice menu is open. */
+  readonly choosing: boolean;
   /** The tab's first setting is the selected one. */
   readonly atTop: boolean;
   /** The feed index of the selected row, for one that is not mounted. */
@@ -62,8 +65,8 @@ export function useReveal({
     if (delta === 0) pending.current = false;
     else feed.current?.scrollBy(delta, "row");
   };
-  const now = useRef({ reveal, move, form });
-  now.current = { reveal, move, form };
+  const now = useRef({ reveal, move, form, indexOf });
+  now.current = { reveal, move, form, indexOf };
   // The effect that asked read the rect before a new field or error line was laid out, so that growth
   // asks again. A reflow (a resize, a remount laid out at height 0 first) grows the row with its form unchanged.
   const placed = useRef({ move: "", form: "", height: 0 });
@@ -79,5 +82,22 @@ export function useReveal({
     now.current.reveal();
   }, []);
   useEffect(reveal);
+  const rearm = useCallback(() => {
+    pending.current = true;
+    // The feed's own scroll is the truth: the row's handle can still answer with the rect it had before the list scrolled away.
+    const at = now.current.indexOf();
+    if (at >= 0) feed.current?.scrollToIndex(at, "nearest");
+    now.current.reveal();
+  }, []);
+  // A closed menu hands the focus back to the search field and the host scrolls the list to it, away from the row.
+  // That lands after this commit, and the row's handle can still answer with its old rect: ask the feed again.
+  const wasChoosing = useRef(false);
+  useEffect(() => {
+    const closed = wasChoosing.current && !choosing;
+    wasChoosing.current = choosing;
+    if (!closed) return;
+    const timer = setTimeout(rearm, 0);
+    return () => clearTimeout(timer);
+  }, [choosing, rearm]);
   return { body, feed, row, onPlaced };
 }
