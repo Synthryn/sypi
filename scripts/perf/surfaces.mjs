@@ -1,10 +1,9 @@
 // Interaction scenarios per layout and terminal: open a surface to its settled frame, close it,
 // type bursts, typing with tool cards. "Settled" = the last output burst of the reaction.
-import { median, percentile, scratch, sleep, stopRuntimes } from "./lib.mjs";
-import { stripped } from "./pty.mjs";
+import { median, percentile, scratch, sleep } from "./lib.mjs";
+import { react, session } from "./drive.mjs";
 import { context, echo, launch } from "./scenarios.mjs";
 
-const QUIET_MS = 60;
 const MOCKUP = ["--fixture-provider", "--fixture-scenario", "mockup"];
 // Each layout's palette and settings sheet draw different text; minimal's palette is its slash menu.
 const MARKERS = {
@@ -16,59 +15,6 @@ const CTRL_S = "\x13";
 const CTRL_O = "\x0f";
 const ESC = "\x1b";
 const ALT_O = "\x1bo";
-
-/** Sends `keys`; returns first-output and settled (last burst of the reaction) delays and checks `marker` was drawn. */
-async function react(pty, keys, marker) {
-  const sentAt = Date.now();
-  pty.send(keys);
-  const first = await pty
-    .waitFor(() => true, { after: sentAt, timeoutMs: 8000 })
-    .catch((error) => {
-      throw new Error(`no output after ${JSON.stringify(keys)}: ${error.message}`);
-    });
-  const drawn = () =>
-    marker === undefined ||
-    stripped(
-      pty.chunks
-        .filter((chunk) => chunk.t >= sentAt)
-        .map((chunk) => chunk.text)
-        .join(""),
-    ).includes(marker);
-  let last = first.t;
-  for (;;) {
-    await sleep(QUIET_MS / 2);
-    const newest = pty.chunks.at(-1).t;
-    if (newest !== last) last = newest;
-    else if (Date.now() - newest >= QUIET_MS && drawn()) break;
-    if (Date.now() - sentAt > 8000)
-      throw new Error(`"${marker}" not drawn after ${JSON.stringify(keys)}`);
-  }
-  return { firstMs: first.t - sentAt, settledMs: last - sentAt };
-}
-
-/** The client is up when its output has gone quiet after the first frame. */
-async function ready(pty, marker) {
-  await pty.waitFor((text) => (marker ? text.includes(marker) : true), { timeoutMs: 30000 });
-  let seen = -1;
-  while (seen !== pty.chunks.length) {
-    seen = pty.chunks.length;
-    await sleep(700);
-  }
-}
-
-async function session(extra, body) {
-  const dirs = scratch("surf");
-  const pty = launch(dirs, extra);
-  try {
-    await ready(pty);
-    await sleep(500);
-    return await body(pty);
-  } finally {
-    await pty.stop();
-    await stopRuntimes(dirs.state);
-    dirs.remove();
-  }
-}
 
 const med = (values) => median(values);
 /** Opens and closes one surface three times; the medians of the three. */

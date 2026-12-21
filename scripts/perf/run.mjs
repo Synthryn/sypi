@@ -7,6 +7,7 @@ import { loadavg, cpus } from "node:os";
 import { dirname, resolve } from "node:path";
 import { BUDGETS, INFO } from "./budgets.mjs";
 import { CLIENT, median, ROOT } from "./lib.mjs";
+import * as interactions from "./interactions.mjs";
 import * as scenarios from "./scenarios.mjs";
 import * as surfaces from "./surfaces.mjs";
 
@@ -34,6 +35,7 @@ const all = {
   tenThousand: scenarios.tenThousand,
   hotReload: scenarios.hotReload,
   ...surfaces,
+  ...interactions,
   inproc,
 };
 const chosen = Object.entries(all).filter(([name]) => only === undefined || only.includes(name));
@@ -72,7 +74,7 @@ const rows = Object.keys(samples).map((key) => {
   const row = known.find((candidate) => candidate.metric === metric) ?? {
     metric,
     label: metric,
-    unit: "ms",
+    unit: metric.endsWith("CpuPercent") ? "%" : metric.endsWith("RssMb") ? "MB" : "ms",
   };
   const value = median(samples[key]);
   return {

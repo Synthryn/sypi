@@ -4,10 +4,14 @@ import { bursts, CLIENT, percentile, ROOT, sample, scratch, sleep, stopRuntimes 
 
 export const COMPOSER = "Message SyPi";
 /** The axes of the run: `layout` is the real `ui.mode` setting, `term` is `kitty` (graphics) or `cells` (a silent legacy PTY). */
-export const context = { layout: "full", term: "kitty" };
+export const context = { layout: "full", term: "kitty", cols: 160, rows: 45 };
 const NODE = process.execPath;
 // What the launcher (the `bin` shebang and `pnpm run start`) passes to node.
-const NODE_FLAGS = ["--no-memory-reducer", "--max-semi-space-size=1"];
+const NODE_FLAGS = [
+  "--no-memory-reducer",
+  "--max-semi-space-size=1",
+  ...(process.env.PERF_NODE_FLAGS?.split(" ").filter(Boolean) ?? []),
+];
 
 export function launch(dirs, extra = [], env = {}) {
   const args = [
@@ -21,6 +25,8 @@ export function launch(dirs, extra = [], env = {}) {
   ];
   return startPty([NODE, ...NODE_FLAGS, CLIENT, ...args], {
     cwd: ROOT,
+    cols: context.cols,
+    rows: context.rows,
     silent: context.term === "cells",
     // A scratch home must not leave credentials in the OS keychain after it is deleted.
     env: { SYPI_HOME: dirs.home, SYPI_CREDENTIAL_STORE: "file", ...env },
