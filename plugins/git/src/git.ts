@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { settings } from "./config.ts";
+import { parseReferences, settings } from "./config.ts";
 
 /** A refusal or git failure; `effects` says whether the repository may already have changed. */
 export class GitError extends Error {
@@ -230,6 +230,34 @@ export function toolArguments(tool: string, input: Record<string, unknown>): str
   }
 }
 
+const REF_ADDRESS = /^@ref\/([^/]+)(?:\/(.*))?$/u;
+/** `git.ref`: a committed file or folder of a named repository from the `references` setting, never its working tree. */
+function refTarget(input: Record<string, unknown>): {
+  cwd: string;
+  args: string[];
+} {
+  only(input, ["address", "rev"]);
+  const address = input["address"];
+  const match = typeof address === "string" ? REF_ADDRESS.exec(address) : null;
+  if (!match) throw new GitError("Invalid address: use @ref/<name>/<path>");
+  const name = match[1] ?? "";
+  const known = parseReferences(settings().references);
+  const cwd = known.get(name);
+  if (cwd === undefined)
+    throw new GitError(
+      `No reference named ${name}; configured: ${[...known.keys()].join(", ") || "none"}`,
+    );
+  const path = (match[2] ?? "").replace(/\/+$/u, "");
+  return {
+    cwd,
+    args: [
+      "show",
+      ...NO_EXTERNAL,
+      `${revision(input["rev"] ?? "HEAD", "rev")}:${path === "" ? "" : relativePath(path)}`,
+    ],
+  };
+}
+
 const FRAME_BUDGET = 56_000;
 type ToolOutput = { text: string; truncated: boolean };
 /** Runs a model tool; the result always fits one host frame. */
@@ -238,14 +266,18 @@ export async function runTool(
   tool: string,
   input: Record<string, unknown>,
 ): Promise<ToolOutput> {
-  const args = toolArguments(tool, input);
-  const ran = await git(cwd, args);
+  const target = tool === "git.ref" ? refTarget(input) : { cwd, args: toolArguments(tool, input) };
+  const { args } = target;
+  const ran = await git(target.cwd, args);
   let text = ran.stdout;
   if (tool === "git.branch" && text.trim() === "" && args.includes("--show-current")) {
     const head = await run(cwd, ["rev-parse", "--short", "HEAD"]);
     text = head.code === 0 ? `(detached at ${head.stdout.trim()})\n` : "(no commits yet)\n";
   }
-  const output: ToolOutput = { text: text === "" ? "(no output)" : text, truncated: ran.truncated };
+  const output: ToolOutput = {
+    text: text === "" ? "(no output)" : text,
+    truncated: ran.truncated,
+  };
   // Multi-byte or escaped text can outgrow the 64 KiB frame even under the byte cap.
   while (Buffer.byteLength(JSON.stringify(output)) > FRAME_BUDGET && output.text.length > 0) {
     output.text = output.text.slice(0, Math.floor(output.text.length * 0.8));

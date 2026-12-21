@@ -19,9 +19,13 @@ Settings → Package settings → Git, read afresh for every call: `timeoutSecon
 
 ## Worktrees and child repositories
 
-`/wt` (alias `/worktree`) lists the repository's worktrees; `/wt new <branch> [base]` creates one at `<repo>-wt/<branch>` beside the repository (an existing branch is checked out as it is, a new one starts at `base` or HEAD) and `/wt rm <branch>` removes it, keeping the branch. Git refuses to remove a worktree with changes, and the main checkout can't be removed. A session can't move into the new folder; start sypi there. The command is hidden by default; remove `wt` from `pluginViews.hiddenCommands` to show it.
+`/wt` (alias `/worktree`) lists the repository's worktrees; `/wt new <branch> [base]` creates one at `<repo>-wt/<branch>` beside the repository (an existing branch is checked out as it is, a new one starts at `base` or HEAD) and `/wt rm <branch>` removes it, keeping the branch. Git refuses to remove a worktree with changes, and the main checkout can't be removed. `/wt move <branch>` does the same for your uncommitted changes (staged, unstaged and untracked): they are stashed, applied in the worktree of `<branch>` (created at HEAD when new) and dropped from this checkout only once that worked; an existing branch must be at this checkout's commit, and a linked worktree must have no changes of its own. The panel then offers **Move this session there**, which runs `/cd` into the worktree (with `/cd`'s usual confirmation). The command is hidden by default; remove `wt` from `pluginViews.hiddenCommands` to show it.
 
 `childRepoDiscovery` (on): when sypi starts in a folder that is not a git repository but holds exactly one repository directly below it, the git tools, `/commit` and `/wt` work in that repository. With two or more they refuse and name them.
+
+## Named repositories
+
+The `references` setting lists other repositories, as `name=/absolute/path` separated by `;`. The `git.ref` tool reads `@ref/<name>/<path>` from them: a file's committed content, or a folder's listing (`@ref/<name>` for the top), at `HEAD` or the given `rev`. Working-tree changes are never read and nothing is written.
 
 ## Staging screen
 
@@ -33,7 +37,7 @@ New, deleted, renamed, binary, mode-only and untracked files move whole (stage o
 
 ## Model tools (read-only)
 
-`git.status`, `git.diff` (`staged`, `stat`, `range`, `path`), `git.log` (`n`, `path`), `git.show` (`rev`, `path`), `git.blame` (`path`, `startLine`, `endLine`) and `git.branch` (`mode`: `list` or `current`). Each call needs the ordinary tool consent.
+`git.status`, `git.diff` (`staged`, `stat`, `range`, `path`), `git.log` (`n`, `path`), `git.show` (`rev`, `path`), `git.blame` (`path`, `startLine`, `endLine`) and `git.branch` (`mode`: `list` or `current`) and `git.ref` (`address`, `rev`; see Named repositories). Each call needs the ordinary tool consent.
 
 The package runs the locally installed `git` itself, in the workspace, with a fixed argv per tool (never a shell). Revisions and paths are validated (no option-like text, no absolute paths, no `..`). Repository config cannot run programs: external diff, textconv and fsmonitor are disabled, no pager, no prompts, inherited `GIT_*` variables are dropped, no optional locks. Output is capped (32 KB of git output by default, one host frame); a cut result is flagged `truncated`. Nothing is fetched, pushed or changed.
 

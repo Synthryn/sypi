@@ -149,6 +149,10 @@ describe("package buttons that ask the client", () => {
     expect(parseIntent("client:clipboard:grab")).toMatchObject({ verb: "clipboard", text: "grab" });
     expect(parseIntent("client:selection:grab")).toMatchObject({ verb: "selection", text: "grab" });
     expect(parseIntent("client:connect:api")).toMatchObject({ verb: "connect", text: "api" });
+    expect(parseIntent("client:cd:/work/repo-wt/x")).toMatchObject({
+      verb: "cd",
+      text: "/work/repo-wt/x",
+    });
     expect(parseIntent("client:send:hello")).toBeUndefined();
     expect(parseIntent("client:copy:")).toBeUndefined();
     expect(parseIntent("client:copy")).toBeUndefined();

@@ -20,6 +20,8 @@ const EDIT_ACTION = "panes.nvim.open";
 const ATTACH_ACTION = "images.attach";
 const FOCUS_ACTION = "composer.focus";
 const TOAST_ACTION = "toast.show";
+/** The `/cd` action; it takes the directory and keeps its own confirmation and running-turn checks. */
+const CD_ACTION = "workspace.cd";
 /**
  * The guided setup action `client:connect:<what>` opens: an HTTP API by default, a Git host API for
  * `git`. `<what>` may be followed by an address and a name (`api https://x.example/api x`) the HTTP form opens with.
@@ -40,6 +42,7 @@ export type Intent = {
     | "selection"
     | "open"
     | "connect"
+    | "cd"
     | "run";
   readonly text: string;
   readonly nodeId: string;
@@ -74,6 +77,7 @@ export function parseIntent(nodeId: string): Intent | undefined {
       verb !== "selection" &&
       verb !== "open" &&
       verb !== "connect" &&
+      verb !== "cd" &&
       verb !== "run")
   )
     return undefined;
@@ -109,6 +113,11 @@ export async function runIntent(
     const action = CONNECT_ACTIONS[what] ?? CONNECT_ACTIONS["api"] ?? "";
     if (actions.get(action) === undefined) return labels.intentRefusedText;
     const result = await actions.run(action, hint.length === 0 ? undefined : hint.join(" "));
+    return result.ok ? "" : result.reason;
+  }
+  if (intent.verb === "cd") {
+    if (actions.get(CD_ACTION) === undefined) return labels.intentRefusedText;
+    const result = await actions.run(CD_ACTION, intent.text);
     return result.ok ? "" : result.reason;
   }
   if (intent.verb === "open") return openAddress(intent, deps);
@@ -195,7 +204,9 @@ async function shareText(intent: Intent, deps: Parameters<typeof runIntent>[1]):
     return labels.clipboardRefusedText;
   if (mode === "ask" && deps.pending.current !== intent.nodeId) {
     deps.pending.current = intent.nodeId;
-    return fill(clipboard ? labels.clipboardAskText : labels.selectionAskText, { package: name });
+    return fill(clipboard ? labels.clipboardAskText : labels.selectionAskText, {
+      package: name,
+    });
   }
   deps.pending.current = undefined;
   const read = await deps.readText(clipboard ? "clipboard" : "primary");

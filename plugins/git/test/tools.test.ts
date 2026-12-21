@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { configure } from "../src/config.ts";
 import { GitError, runTool } from "../src/git.ts";
 import { makeRepo, sh, write, type TestRepo } from "../../../tests/helpers/git-repo.ts";
 
@@ -134,5 +135,25 @@ describe("read-only git tools on a real repository", () => {
     expect(truncated).toBe(true);
     expect(Buffer.byteLength(JSON.stringify({ text, truncated }))).toBeLessThan(60_000);
     expect(text.startsWith("diff --git a/big.txt")).toBe(true);
+  });
+});
+
+describe("git.ref", () => {
+  it("reads committed files and folders of a named repository and nothing else", async () => {
+    write(repo.root, "a.txt", "dirty working tree\n");
+    configure({ references: `lib=${repo.root}` });
+    try {
+      expect((await tool("git.ref", { address: "@ref/lib/a.txt" })).text).toBe("one\ntwo\nthree\n");
+      expect((await tool("git.ref", { address: "@ref/lib" })).text).toContain("a.txt");
+      await expect(tool("git.ref", { address: "@ref/other/a.txt" })).rejects.toThrow(
+        /No reference named other/u,
+      );
+      await expect(tool("git.ref", { address: "@ref/lib/../x" })).rejects.toThrow(GitError);
+      await expect(tool("git.ref", { address: "@ref/lib/a.txt", rev: "--help" })).rejects.toThrow(
+        GitError,
+      );
+    } finally {
+      configure({});
+    }
   });
 });

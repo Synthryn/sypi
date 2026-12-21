@@ -66,7 +66,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     contributionId: "wt",
     name: "wt",
     description:
-      "List, create (/wt new <branch> [base]) or remove (/wt rm <branch>) worktrees for parallel agents",
+      "List, create (/wt new <branch> [base]), move this session's changes into (/wt move <branch>) or remove (/wt rm <branch>) worktrees for parallel agents",
     handler: wtHandler,
     placement: { surface: "command-palette", position: 2 },
   },

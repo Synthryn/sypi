@@ -8,7 +8,7 @@ import type {
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { INTERACTIONS, root } from "./declarations.ts";
 import { settings } from "./config.ts";
-import { repoFor, worktreeCommand } from "./worktree.ts";
+import { moveToWorktree, repoFor, worktreeCommand } from "./worktree.ts";
 import { git, run, GitError } from "./git.ts";
 import { compose, prompt } from "./message.ts";
 import { condense } from "./mapreduce.ts";
@@ -43,6 +43,8 @@ interface Context {
   tree: string;
   /** The proposed split into several commits, once requested. */
   split?: { changes: Changes; groups: Group[] } | undefined;
+  /** A worktree the session can follow into, offered as a button after `/wt move`. */
+  moveTo?: string | undefined;
   /** The staging screen's state while `phase` is "staging". */
   staging?: Staging | undefined;
 }
@@ -139,7 +141,21 @@ export class CommitConsumer {
           children: stagingNodes(context.staging, context.message),
         },
       ];
-    return [status, { kind: "button" as const, nodeId: "staging", label: "Review changes" }];
+    const follow =
+      context.moveTo !== undefined && Buffer.byteLength(context.moveTo) <= 200
+        ? [
+            {
+              kind: "button" as const,
+              nodeId: `client:cd:${context.moveTo}`,
+              label: "Move this session there",
+            },
+          ]
+        : [];
+    return [
+      status,
+      ...follow,
+      { kind: "button" as const, nodeId: "staging", label: "Review changes" },
+    ];
   }
   private async publish(occurrenceId: string, scope: PluginHostScope, context: Context) {
     const children = this.nodes(context);
@@ -249,7 +265,12 @@ export class CommitConsumer {
       if (said !== undefined && said !== null && (typeof said !== "string" || said.length > 500))
         throw new GitError("Use /wt, /wt new <branch> [base] or /wt rm <branch>.");
       this.workspace = await repoFor(this.base);
-      context.status = await worktreeCommand(this.workspace, said ?? "");
+      const [verb, branch, ...rest] = (said ?? "").trim().split(/\s+/u);
+      if (verb === "move" && branch !== undefined && rest.length === 0) {
+        const moved = await moveToWorktree(this.workspace, branch);
+        context.status = moved.text;
+        context.moveTo = moved.path;
+      } else context.status = await worktreeCommand(this.workspace, said ?? "");
     } catch (error) {
       context.status = error instanceof Error ? error.message : String(error);
     }

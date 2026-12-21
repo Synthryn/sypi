@@ -21,6 +21,8 @@ describe("git package settings", () => {
     expect(() => settingsOf({ timeoutSeconds: 0 })).toThrow(/timeoutSeconds/u);
     expect(() => settingsOf({ commitDiffChars: 12000 })).toThrow(/commitDiffChars/u);
     expect(() => settingsOf({ commitHeaderLimit: 72.5 })).toThrow(/commitHeaderLimit/u);
+    expect(() => settingsOf({ references: "lib=relative/path" })).toThrow(/references/u);
+    expect(settingsOf({ references: "a=/x;b=/y" }).references).toBe("a=/x;b=/y");
     expect(() => settingsOf({ nothing: 1 })).toThrow(/unknown setting/u);
     expect(settingsOf(null).commitMapReduce).toBe(true);
     expect(settingsOf({ commitMapReduce: false }).commitMapReduce).toBe(false);

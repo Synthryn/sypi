@@ -22,6 +22,8 @@ export interface Settings {
   stagingHunksPerPage: number;
   /** Work in the single git repository below a folder that is not one itself. */
   childRepoDiscovery: boolean;
+  /** Other repositories the model may read as `@ref/<name>/<path>`, one `name=/absolute/path` per line or `;`. */
+  references: string;
 }
 
 export const DEFAULTS: Settings = {
@@ -36,10 +38,29 @@ export const DEFAULTS: Settings = {
   stagingView: "split",
   stagingHunksPerPage: 3,
   childRepoDiscovery: true,
+  references: "",
 };
+
+const REFERENCE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/u;
+/** The named repositories of the `references` setting; a malformed entry is refused, never skipped. */
+export function parseReferences(text: string): Map<string, string> {
+  const named = new Map<string, string>();
+  for (const entry of text.split(/[\n;]/u).map((part) => part.trim())) {
+    if (entry === "") continue;
+    const at = entry.indexOf("=");
+    const name = entry.slice(0, at);
+    const path = entry.slice(at + 1).trim();
+    if (at < 1 || !REFERENCE_NAME.test(name) || !path.startsWith("/") || path.includes("\0"))
+      throw new Error(
+        `Invalid git settings: references entry "${entry.slice(0, 80)}" must be name=/absolute/path`,
+      );
+    named.set(name, path);
+  }
+  return named;
+}
 // A host model turn takes 16384 characters; the diff and file list are bounded so the prompt fits.
 const RANGES: Record<
-  Exclude<keyof Settings, "commitMapReduce" | "stagingView" | "childRepoDiscovery">,
+  Exclude<keyof Settings, "commitMapReduce" | "stagingView" | "childRepoDiscovery" | "references">,
   readonly [number, number]
 > = {
   timeoutSeconds: [1, 120],
@@ -73,6 +94,13 @@ export function settingsOf(value: unknown): Settings {
     if (typeof flag !== "boolean")
       throw new Error(`Invalid git settings: ${key} must be true or false`);
     settings[key] = flag;
+  }
+  const references = given["references"];
+  if (references !== undefined) {
+    if (typeof references !== "string" || references.length > 1024)
+      throw new Error("Invalid git settings: references must be text of at most 1024 characters");
+    parseReferences(references);
+    settings.references = references;
   }
   for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
     const item = given[key];

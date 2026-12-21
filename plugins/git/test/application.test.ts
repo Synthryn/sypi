@@ -91,7 +91,15 @@ const sourceOf = (tool: string) => ({
   packageId: "git",
   contributionId: tool,
 });
-const TOOLS = ["git.status", "git.diff", "git.log", "git.show", "git.blame", "git.branch"];
+const TOOLS = [
+  "git.status",
+  "git.diff",
+  "git.log",
+  "git.show",
+  "git.blame",
+  "git.branch",
+  "git.ref",
+];
 
 it("installs, lets the model read the repo, stages a checklist, previews and commits only on approval, hooks included", async () => {
   const repo = makeRepo();

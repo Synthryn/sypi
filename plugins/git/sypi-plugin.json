@@ -7,7 +7,8 @@
     "git.log": "Show history",
     "git.show": "Show commit",
     "git.blame": "Blame file",
-    "git.branch": "List branches"
+    "git.branch": "List branches",
+    "git.ref": "Read a named repository"
   },
   "identity": {
     "origin": "local:sypi-git",
@@ -46,7 +47,7 @@
     {
       "id": "wt",
       "name": "wt",
-      "description": "List, create (/wt new <branch> [base]) or remove (/wt rm <branch>) worktrees for parallel agents",
+      "description": "List, create (/wt new <branch> [base]), move this session's changes into (/wt move <branch>) or remove (/wt rm <branch>) worktrees for parallel agents",
       "icon": "branch",
       "aliases": ["worktree"]
     }
@@ -339,6 +340,54 @@
         "capability": "tool.invoke",
         "readOnly": true
       }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "git.ref",
+      "description": "Read a file or list a folder from a repository the user named in the package settings, addressed as @ref/<name>/<path> (committed content at HEAD, or at rev). Read-only.",
+      "handler": {
+        "id": "git.ref",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 600,
+            "description": "@ref/<name>/<path>; @ref/<name> lists the top folder"
+          },
+          "rev": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": ["address"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
     }
   ],
   "loops": [],
@@ -462,6 +511,13 @@
       "label": "Use the single repository below this folder",
       "help": "When sypi starts in a folder that is not a git repository but holds exactly one, the git tools and /commit work in that repository. With two or more they refuse and name them.",
       "default": true
+    },
+    {
+      "id": "references",
+      "kind": "text",
+      "label": "Named repositories",
+      "help": "Repositories the model may read with git.ref as @ref/<name>/<path>: name=/absolute/path, separated by ; (committed content only).",
+      "maxLength": 1024
     }
   ]
 }
