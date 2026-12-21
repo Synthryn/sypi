@@ -19,7 +19,7 @@
     "acorn": "8.17.0",
     "esbuild": "0.28.1",
     "sypi": "file:../../.cache/package/sypi-0.5.0.tgz",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=22.23.2 <23"

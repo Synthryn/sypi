@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { describe, expect, it } from "vitest";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import { peerExtensions } from "../../../../apps/sypi/src/runtime/extensions-peer.ts";
@@ -103,7 +103,7 @@ const archive = (): string => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-collision-"));
   mkdirSync(join(dir, "pkg"));
   writeFileSync(join(dir, "pkg", "plugin-manifest.json"), "{}");
-  c({ sync: true, gzip: true, cwd: join(dir, "pkg"), file: join(dir, "clock.tgz") }, [
+  createSync({ gzip: true, cwd: join(dir, "pkg"), file: join(dir, "clock.tgz") }, [
     "plugin-manifest.json",
   ]);
   return join(dir, "clock.tgz");

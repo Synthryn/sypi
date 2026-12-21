@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { expect, it } from "vitest";
-import { t } from "tar";
+import { listSync } from "tar";
 import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
 import { createGrantService } from "../../../packages/runtime/src/service/grants.ts";
@@ -539,10 +539,9 @@ it("unconfigured search and unknown fetch options refuse before host effects", a
 
 it("packed core excludes the optional web package", () => {
   const entries: string[] = [];
-  t({
-    sync: true,
+  listSync({
     file: resolve(import.meta.dirname, "../../../.cache/package/sypi-0.5.0.tgz"),
-    onentry: (entry) => {
+    onEntry: (entry) => {
       entries.push(entry.path);
     },
   });

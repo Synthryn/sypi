@@ -602,19 +602,17 @@ export class ProviderAccounts {
       );
     if (agentProvider(provider) !== undefined) {
       const listed = await this.agent(provider).runtime.models(this.workspaceDirectory, signal);
-      return listed.models.map(
-        (model): ProviderModelInfo => ({
-          id: model.id,
-          name: model.name,
-          contextWindow: null,
-          maxOutputTokens: null,
-          tools: null,
-          vision: null,
-          reasoning: null,
-          pricing: null,
-          source: "provider-list",
-        }),
-      );
+      return listed.models.map((model): ProviderModelInfo => ({
+        id: model.id,
+        name: model.name,
+        contextWindow: null,
+        maxOutputTokens: null,
+        tools: null,
+        vision: null,
+        reasoning: null,
+        pricing: null,
+        source: "provider-list",
+      }));
     }
     const host = await listHostModels(this.auth, this.fetcher, id, provider, signal);
     if (host !== undefined) {

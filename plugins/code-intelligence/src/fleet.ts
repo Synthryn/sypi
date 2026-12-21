@@ -33,13 +33,11 @@ export function groupByFile(
 ): { groups: Group[]; left: number } {
   const byFile = new Map<string, Finding[]>();
   for (const item of items) byFile.set(item.path, [...(byFile.get(item.path) ?? []), item]);
-  const all = [...byFile].map(
-    ([path, found]): Group => ({
-      path,
-      findings: found,
-      weight: found.reduce((sum, f) => sum + WEIGHT[f.severity], 0),
-    }),
-  );
+  const all = [...byFile].map(([path, found]): Group => ({
+    path,
+    findings: found,
+    weight: found.reduce((sum, f) => sum + WEIGHT[f.severity], 0),
+  }));
   all.sort((a, b) => b.weight - a.weight || a.path.localeCompare(b.path));
   return { groups: all.slice(0, max), left: Math.max(0, all.length - max) };
 }

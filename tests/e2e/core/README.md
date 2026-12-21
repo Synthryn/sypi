@@ -33,7 +33,7 @@ On failure the runner writes `<out>/<run>/<scenario>/`: `error.txt` (failing ste
 ## Backends
 
 - **kitty** (real terminal): one Kitty OS window per run (per `--jobs` worker), `kitty --single-instance=no -o allow_remote_control=yes
---listen-on unix:<sock> --title sypi-e2e` with `--config=NONE`, so it looks the same on every machine. A scenario's client starts as a
+  --listen-on unix:<sock> --title sypi-e2e` with `--config=NONE`, so it looks the same on every machine. A scenario's client starts as a
   fresh overlay window inside it (fresh home), and the overlay closes when the scenario ends. The OS window is resized per scenario
   (`kitty @ resize-os-window`, exact cell grid; `app.resize()` does the same). Screenshots are macOS
   `screencapture -x -l <platform_window_id>` of that window: what Kitty really drew, never emulated. Inside the overlay runs

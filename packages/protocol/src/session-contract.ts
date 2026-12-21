@@ -124,13 +124,11 @@ export function parseControlValue(
         if (escape === 0x75) {
           for (let digit = 0; digit < 4; digit++) {
             const hex = source.charCodeAt(offset++);
-            if (
-              !(
-                (hex >= 0x30 && hex <= 0x39) ||
-                (hex >= 0x41 && hex <= 0x46) ||
-                (hex >= 0x61 && hex <= 0x66)
-              )
-            ) {
+            if (!(
+              (hex >= 0x30 && hex <= 0x39) ||
+              (hex >= 0x41 && hex <= 0x46) ||
+              (hex >= 0x61 && hex <= 0x66)
+            )) {
               return invalidFrame();
             }
           }

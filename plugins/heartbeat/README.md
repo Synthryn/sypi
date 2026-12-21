@@ -55,7 +55,7 @@ hides the notification. Posting is off by default; the address is only reached a
   for it and runs `/heartbeat beat` when it is due, with no client attached. The client holds no timer and nothing polls.
 - A check-in is `model.submit` with `admission: read-only`. A read that needs your approval waits like any run; nobody is
   attached to answer, so the turn ends at two minutes, is recorded as failed and raises the alert (`The check-in could
-not finish: …`). Keep the checklist to what the agent may read without asking.
+  not finish: …`). Keep the checklist to what the agent may read without asking.
 - **Unattended runs** (Settings > Grants > Scheduled and heartbeat runs): `Read only` (the default) is what this page
   describes. `Pre-approved` lets a check-in write, run commands or send only with the grants you list there ahead of
   time; anything else is refused instead of waiting for you, and is recorded in the check-in's result. The profile owns

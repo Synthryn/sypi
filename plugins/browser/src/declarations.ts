@@ -11,16 +11,14 @@ export const SETTLED = "browser-settled";
 export const STATUS = "browser-relay-status";
 // The host validates these declarations against the reviewed manifest before registration.
 export const declarations: readonly ContributionDescriptor[] = [
-  ...manifest.commands.map(
-    ({ id, name, description }): ContributionDescriptor => ({
-      kind: "command",
-      contributionId: id,
-      name,
-      description,
-      handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
-      placement: { surface: "command-palette", position: 0 },
-    }),
-  ),
+  ...manifest.commands.map(({ id, name, description }): ContributionDescriptor => ({
+    kind: "command",
+    contributionId: id,
+    name,
+    description,
+    handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
+    placement: { surface: "command-palette", position: 0 },
+  })),
   ...manifest.tools,
   {
     kind: "view",

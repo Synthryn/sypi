@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { describe, expect, it } from "vitest";
 import {
   BUNDLED_RUNTIME_CATALOG,
@@ -50,10 +50,7 @@ function tgz(entries: Record<string, string>, options: { preservePaths?: boolean
     else writeFileSync(full, content, { mode: path.startsWith("bin/") ? 0o755 : 0o644 });
   }
   const file = join(dir, "out.tgz");
-  c(
-    { gzip: true, file, cwd: source, sync: true, portable: true, ...options },
-    Object.keys(entries),
-  );
+  createSync({ gzip: true, file, cwd: source, portable: true, ...options }, Object.keys(entries));
   return readFileSync(file);
 }
 
@@ -191,7 +188,7 @@ describe("download adapter", () => {
           mkdirSync(join(dir, "sub"));
           writeFileSync(join(dir, "evil.txt"), "x");
           const file = join(dir, "t.tgz");
-          c({ gzip: true, file, cwd: join(dir, "sub"), sync: true, preservePaths: true }, [
+          createSync({ gzip: true, file, cwd: join(dir, "sub"), preservePaths: true }, [
             "../evil.txt",
           ]);
           return readFileSync(file);

@@ -166,9 +166,11 @@ function modulesOf(
   const usedBy = new Map<string, string[]>();
   for (const [path, file] of raw)
     for (const target of file.imports) usedBy.set(target, [...(usedBy.get(target) ?? []), path]);
-  const modules = [...raw].map(
-    ([path, file]): Module => ({ path, ...file, usedBy: usedBy.get(path) ?? [] }),
-  );
+  const modules = [...raw].map(([path, file]): Module => ({
+    path,
+    ...file,
+    usedBy: usedBy.get(path) ?? [],
+  }));
   return {
     modules,
     skipped,

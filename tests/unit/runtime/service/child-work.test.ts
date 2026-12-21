@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { c } from "tar";
+import { createSync } from "tar";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { expect, it, vi } from "vitest";
 import { pluginToolFixture, toolSelector } from "../../../helpers/plugin-tools.ts";
@@ -110,7 +110,7 @@ async function fixture(
         join(directory, name),
       );
     artifactPath = join(root, "children.tgz");
-    c({ cwd: directory, gzip: true, sync: true, file: artifactPath, portable: true }, [
+    createSync({ cwd: directory, gzip: true, file: artifactPath, portable: true }, [
       "plugin-manifest.json",
       "live-peer.mjs",
       "customization.mjs",

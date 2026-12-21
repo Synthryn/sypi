@@ -77,13 +77,11 @@ export async function readDetail(cwd: string, hash: string, maxFiles: number): P
     git(cwd, ["diff", ...FLAGS, "--numstat", "-z", ...range, "--"], { maxBytes: MAX_BYTES }),
   ]);
   const counts = parseNumstat(numstat.stdout);
-  const all = parseNameStatus(status.stdout).map(
-    (entry): Change => ({
-      ...entry,
-      added: counts.get(entry.path)?.[0] ?? null,
-      deleted: counts.get(entry.path)?.[1] ?? null,
-    }),
-  );
+  const all = parseNameStatus(status.stdout).map((entry): Change => ({
+    ...entry,
+    added: counts.get(entry.path)?.[0] ?? null,
+    deleted: counts.get(entry.path)?.[1] ?? null,
+  }));
   return {
     commit,
     base,

@@ -21,16 +21,14 @@ const COMMANDS = {
 export const declarations: readonly ContributionDescriptor[] = [
   // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
   ...(manifest.tools as ContributionDescriptor[]),
-  ...Object.entries(COMMANDS).map(
-    ([name, description], position): ContributionDescriptor => ({
-      kind: "command",
-      contributionId: name,
-      name,
-      description,
-      handler: handler(name),
-      placement: { surface: "command-palette", position },
-    }),
-  ),
+  ...Object.entries(COMMANDS).map(([name, description], position): ContributionDescriptor => ({
+    kind: "command",
+    contributionId: name,
+    name,
+    description,
+    handler: handler(name),
+    placement: { surface: "command-palette", position },
+  })),
   // The status view is second to last and the panel last: the consumer finds their registrations by position.
   {
     kind: "view",

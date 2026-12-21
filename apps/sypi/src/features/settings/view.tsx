@@ -167,15 +167,12 @@ export function SettingsView({
     ...(state.query === "" ? [{ kind: "section" } as const] : []),
     ...(list.length === 0 && searchInFeed ? [{ kind: "empty" } as const] : []),
     ...groups.flatMap((group) =>
-      Array.from(
-        { length: Math.ceil(group.length / slice) },
-        (_, at): Item => ({
-          kind: "slice",
-          rows: group.slice(at * slice, (at + 1) * slice),
-          first: at === 0,
-          last: (at + 1) * slice >= group.length,
-        }),
-      ),
+      Array.from({ length: Math.ceil(group.length / slice) }, (_, at): Item => ({
+        kind: "slice",
+        rows: group.slice(at * slice, (at + 1) * slice),
+        first: at === 0,
+        last: (at + 1) * slice >= group.length,
+      })),
     ),
   ];
 

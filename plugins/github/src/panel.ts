@@ -49,23 +49,21 @@ export async function publishPanel(
       : []),
     ...context.cards,
     ...(context.intent ? [context.intent] : []),
-    ...pending.map(
-      ([id, entry]): Node => ({
-        kind: "group",
-        nodeId: `write-${id}`,
-        label: `Approve: ${clipLine(entry.action, 200)}`,
-        children: [
-          { kind: "text", nodeId: `write-${id}-target`, text: entry.target },
-          { kind: "text", nodeId: `write-${id}-preview`, text: entry.preview },
-          {
-            kind: "button",
-            nodeId: `approve-${id}`,
-            label: entry.steps.every((step) => step.kind === "checkout") ? "Run" : "Post",
-          },
-          { kind: "button", nodeId: `discard-${id}`, label: "Discard" },
-        ],
-      }),
-    ),
+    ...pending.map(([id, entry]): Node => ({
+      kind: "group",
+      nodeId: `write-${id}`,
+      label: `Approve: ${clipLine(entry.action, 200)}`,
+      children: [
+        { kind: "text", nodeId: `write-${id}-target`, text: entry.target },
+        { kind: "text", nodeId: `write-${id}-preview`, text: entry.preview },
+        {
+          kind: "button",
+          nodeId: `approve-${id}`,
+          label: entry.steps.every((step) => step.kind === "checkout") ? "Run" : "Post",
+        },
+        { kind: "button", nodeId: `discard-${id}`, label: "Discard" },
+      ],
+    })),
   ];
   const delivery: ContributionDelivery = {
     kind: "panel",

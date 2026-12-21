@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import assert from "node:assert/strict";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { PluginHostInstance } from "../../packages/protocol/src/plugin-host-contract.ts";
@@ -262,10 +262,7 @@ export async function managedFixture(
     readFileSync(new URL("../fixtures/protocol-peer/live-peer.mjs", import.meta.url)),
   );
   const artifactPath = join(root, "managed.tgz");
-  c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
-    "plugin-manifest.json",
-    "peer.mjs",
-  ]);
+  createSync({ cwd: source, gzip: true, file: artifactPath }, ["plugin-manifest.json", "peer.mjs"]);
   const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
   mkdirSync(join(root, "state"), { mode: 0o700 });
   const journal = await openJournal(join(root, "state", "journal.sqlite"));
@@ -371,10 +368,7 @@ export async function managedFixture(
           }),
         );
         const next = join(root, `${packageId}-replacement.tgz`);
-        c({ cwd: source, gzip: true, sync: true, file: next }, [
-          "plugin-manifest.json",
-          "peer.mjs",
-        ]);
+        createSync({ cwd: source, gzip: true, file: next }, ["plugin-manifest.json", "peer.mjs"]);
         return {
           artifactPath: next,
           sha256: `sha256:${createHash("sha256").update(readFileSync(next)).digest("hex")}`,

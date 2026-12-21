@@ -73,16 +73,14 @@ const tool = (
 
 /** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
-  ...COMMANDS.map(
-    (name, position): ContributionDescriptor => ({
-      kind: "command",
-      contributionId: name,
-      name,
-      description: describe[name],
-      handler: { id: name, inputContract: "json-v1", outputContract: "json-v1" },
-      placement: { surface: "command-palette", position },
-    }),
-  ),
+  ...COMMANDS.map((name, position): ContributionDescriptor => ({
+    kind: "command",
+    contributionId: name,
+    name,
+    description: describe[name],
+    handler: { id: name, inputContract: "json-v1", outputContract: "json-v1" },
+    placement: { surface: "command-palette", position },
+  })),
   tool(
     "context-checkpoint",
     "Save a point in this conversation before exploratory work, with a short goal for the exploration. Finish it with rewind.",

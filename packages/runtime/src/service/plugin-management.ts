@@ -474,7 +474,7 @@ export class PrivatePluginManagement {
       this.reviews.delete(oldest);
     }
     // Archive code is needed for explicit review, not empty runtime readiness.
-    const [{ t }, { ARCHIVE_LIMITS, stageLocalArtifact }] = await Promise.all([
+    const [{ listSync }, { ARCHIVE_LIMITS, stageLocalArtifact }] = await Promise.all([
       import("tar"),
       import("../plugins/installer.ts"),
     ]);
@@ -505,26 +505,22 @@ export class PrivatePluginManagement {
     const bytes = gunzipSync(archive, {
       maxOutputLength: ARCHIVE_LIMITS.totalBytes + ARCHIVE_LIMITS.entries * 1024 + 1024,
     });
-    t({
-      sync: true,
+    listSync({
+      input: bytes,
       strict: true,
-      onReadEntry(entry) {
+      onEntry(entry) {
         if (entry.path !== "plugin-manifest.json") return;
         if (manifest || entry.type !== "File" || entry.size > 65536)
           throw new Error("invalid archive manifest");
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () => {
-          const content = Buffer.concat(chunks);
-          // Validate before any field is read, but review the archive's own JSON: extraction
-          // compares it deep-equal against the unpacked file, not against the normalized form.
-          parseCachedManifest(content);
-          const own: unknown = JSON.parse(content.toString("utf8"));
-          if (!isManifest(own)) throw new Error("invalid archive manifest");
-          manifest = own;
-        });
+        const content = Buffer.from(entry.bytes());
+        // Validate before any field is read, but review the archive's own JSON: extraction
+        // compares it deep-equal against the unpacked file, not against the normalized form.
+        parseCachedManifest(content);
+        const own: unknown = JSON.parse(content.toString("utf8"));
+        if (!isManifest(own)) throw new Error("invalid archive manifest");
+        manifest = own;
       },
-    }).end(bytes);
+    });
     if (!manifest) throw new Error("archive manifest missing");
     if (
       this.removed.get(JSON.stringify([manifest.identity.origin, manifest.identity.id]))?.state ===

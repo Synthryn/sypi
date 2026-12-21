@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { t } from "tar";
+import { listSync } from "tar";
 import {
   readBundleCatalog,
   type CatalogBundle,
@@ -69,12 +69,12 @@ export function readArchive(path: string): Omit<Archive, "entry"> {
   if (size > ARCHIVE_LIMITS.archiveBytes) throw new Error("the archive is larger than allowed");
   const bytes = readFileSync(path);
   const files: string[] = [];
-  t({
-    sync: true,
-    onReadEntry: (entry) => {
+  listSync({
+    input: bytes,
+    onEntry: (entry) => {
       if (entry.type === "File") files.push(entry.path.replace(/^\.\//u, ""));
     },
-  }).end(bytes);
+  });
   return {
     path,
     sha256: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,

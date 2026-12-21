@@ -311,22 +311,20 @@ export const HISTORY_LENGTH = 10_000;
 
 const history: FixtureScript = {
   history: (): FixtureEntry[] =>
-    Array.from(
-      { length: HISTORY_LENGTH },
-      (_, i): FixtureEntry =>
-        i % 2 === 0
-          ? {
-              id: `history-${i}`,
-              kind: "user",
-              status: "completed",
-              content: `Question ${i}: ${prose(8, i)}?`,
-            }
-          : {
-              id: `history-${i}`,
-              kind: "assistant",
-              status: "completed",
-              content: `Answer ${i}: ${prose(24, i)}.`,
-            },
+    Array.from({ length: HISTORY_LENGTH }, (_, i): FixtureEntry =>
+      i % 2 === 0
+        ? {
+            id: `history-${i}`,
+            kind: "user",
+            status: "completed",
+            content: `Question ${i}: ${prose(8, i)}?`,
+          }
+        : {
+            id: `history-${i}`,
+            kind: "assistant",
+            status: "completed",
+            content: `Answer ${i}: ${prose(24, i)}.`,
+          },
     ),
   async run(turn: FixtureTurn) {
     turn.begin("And one more question?");

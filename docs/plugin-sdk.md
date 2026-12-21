@@ -1194,7 +1194,7 @@ are absent from the captured hook set and cannot contribute a transform.
   replays as text, identified by stored sequence. It may change text but not ids,
   roles or order. Turns replayed from native provider history are sent as stored.
 - `message.before_request` may instead answer `{"status": "collapsed", "value": [{"after", "before",
-"report"}]}` (up to 16 runs, in order, not overlapping): the turns after message `after` and before
+  "report"}]}` (up to 16 runs, in order, not overlapping): the turns after message `after` and before
   message `before` (`null`: to the end), tool calls and results included, are replaced in that request
   by `report` as one message. `after` and `before` must be offered ids in order; a run may not hold the
   newest user message; a tool call and its result are never parted. It shapes the request only: stored
@@ -1204,7 +1204,7 @@ are absent from the captured hook set and cannot contribute a transform.
   `"includeResults": true` is given the request differently: `messages` is empty and `results` holds
   every text of the request (turns and stored tool results, strings only) as `{id, text}` pieces of up to
   4000 characters, a few pieces per call, joined again afterwards. It answers `{"status": "replaced",
-"value": {"messages": [], "results": [...]}}` with the same ids in the same order. The rewrite applies
+  "value": {"messages": [], "results": [...]}}` with the same ids in the same order. The rewrite applies
   to that provider-bound request only: stored results, originals and the transcript are untouched. A hook
   without the flag sees no `results` and no change in its input or output.
 - `tool.before_effect` receives each core tool call (read, search, edit, write,
@@ -1223,7 +1223,7 @@ are absent from the captured hook set and cannot contribute a transform.
   every MCP or plugin tool that is not read-only while a plan is being made.
 - Every `message.before_request`, `model.before_request` and `tool.before_effect`
   input carries `run`: `{ "kind": "root" }` for the user's run, or `{ "kind":
-"child", "owner": { origin, packageId, contributionId } }` for a child run and the
+  "child", "owner": { origin, packageId, contributionId } }` for a child run and the
   role contribution that owns it. It comes from the run's admission, so a hook never
   has to infer a child from the text it was asked.
 - A request hook (and a settle controller) may run `presentation.publish` for its own
@@ -1409,7 +1409,7 @@ with no `wake:` node cancels the one it had; each view of a package has its own 
 - A wake belongs to the profile that registered it and to the package origin (catalog or local path) it was published
   by; the key in `wakes.json` is `[profile, package, view, origin]`. It runs only while that profile is the one the
   runtime serves and the package of that origin offers the command; otherwise it is held with the reason (`profile <id>
-is not the open profile`) and runs when it is. The invoke names the wake's own profile and origin, so a profile switch
+  is not the open profile`) and runs when it is. The invoke names the wake's own profile and origin, so a profile switch
   between the due time and the invoke (even after the runtime attaches again) refuses it: it is never run under another
   profile or another origin's package. A wake saved by an older runtime, with no profile, is adopted by the
   profile the runtime serves when it starts and matches any origin.

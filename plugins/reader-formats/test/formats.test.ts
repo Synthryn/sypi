@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { c } from "tar";
+import { create } from "tar";
 import { maxPagesOf } from "../src/settings.ts";
 import { queryJson, parseJson } from "../src/json.ts";
 import { checkSql, querySqlite, runQuery } from "../src/sqlite.ts";
@@ -35,8 +35,10 @@ beforeAll(async () => {
   );
   writeFileSync(join(workspace, "pack/inner/note.txt"), "tar note ünï\n");
   writeFileSync(join(workspace, "pack/top.txt"), "x".repeat(40000));
-  await c({ cwd: workspace, file: join(workspace, "a.tar"), portable: true }, ["pack"]);
-  await c({ cwd: workspace, file: join(workspace, "a.tgz"), gzip: true, portable: true }, ["pack"]);
+  await create({ cwd: workspace, file: join(workspace, "a.tar"), portable: true }, ["pack"]);
+  await create({ cwd: workspace, file: join(workspace, "a.tgz"), gzip: true, portable: true }, [
+    "pack",
+  ]);
   writeFileSync(
     join(workspace, "data.json"),
     JSON.stringify({

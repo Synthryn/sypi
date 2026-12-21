@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { activateLocalGraph } from "../../packages/runtime/src/plugins/activation.ts";
 import { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
@@ -56,7 +56,7 @@ if (boundary === "migration" && !store.currentGraphRevisionForAdmission().packag
     readFileSync(new URL("./protocol-peer/live-peer.mjs", import.meta.url)),
   );
   const artifactPath = join(root, "plugin.tgz");
-  c({ cwd: directory, gzip: true, sync: true, file: artifactPath }, [
+  createSync({ cwd: directory, gzip: true, file: artifactPath }, [
     "plugin-manifest.json",
     "peer.mjs",
   ]);

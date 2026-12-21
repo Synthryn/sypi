@@ -140,15 +140,13 @@ export function allHosts(state: State, home = ""): Host[] {
   const taken = new Set(config.map((host) => host.alias));
   const added = state.added
     .filter((host) => !taken.has(host.alias))
-    .map(
-      (host): Host => ({
-        alias: host.alias,
-        source: "added",
-        destination: host.destination,
-        port: host.port,
-        target: targetOf(undefined, host.destination, host.port),
-      }),
-    );
+    .map((host): Host => ({
+      alias: host.alias,
+      source: "added",
+      destination: host.destination,
+      port: host.port,
+      target: targetOf(undefined, host.destination, host.port),
+    }));
   return [...config, ...added];
 }
 

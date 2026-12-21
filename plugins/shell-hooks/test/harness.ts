@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { expect, vi } from "vitest";
 import {
   startPrivateRuntimeApplication,
@@ -35,7 +35,7 @@ function pack(root: string): string {
     if (!existsSync(join(packageRoot, file)))
       throw new Error(`${file} is missing: run \`pnpm run build\` in plugins/shell-hooks`);
   const artifact = join(root, "shell-hooks.tgz");
-  c({ cwd: packageRoot, file: artifact, gzip: true, sync: true, portable: true }, [
+  createSync({ cwd: packageRoot, file: artifact, gzip: true, portable: true }, [
     "package.json",
     "sypi-plugin.json",
     "plugin-manifest.json",

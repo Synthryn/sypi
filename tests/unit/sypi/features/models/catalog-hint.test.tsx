@@ -40,10 +40,7 @@ const open = async (settings: { models?: object } = {}, models = LISTED) => {
 describe("catalog hint in the model picker", () => {
   it("shows by default, says what is fetched and from where, and fits a phone", async () => {
     const { m } = await open();
-    const flat = m
-      .frame()
-      .replace(/[▐▌│]/gu, " ")
-      .replace(/\s+/gu, " ");
+    const flat = m.frame().replace(/[▐▌│]/gu, " ").replace(/\s+/gu, " ");
     expect(flat).toContain("(models.dev, pi.dev, OpenRouter)");
     expect(flat).toContain("no keys or chat content are sent");
     const phone = await mountModels(
@@ -90,12 +87,9 @@ describe("catalog hint in the model picker", () => {
   it("explains a default-only provider even after dismissal", async () => {
     const { m } = await open({ models: { catalogHintDismissed: true } }, [ONLY_DEFAULT]);
     expect(m.frame()).not.toContain("Turn on catalogs");
-    expect(
-      m
-        .frame()
-        .replace(/[▐▌]/gu, " ")
-        .replace(/\s+/gu, " "),
-    ).toContain("Solo does not list its models, so only its default is shown.");
+    expect(m.frame().replace(/[▐▌]/gu, " ").replace(/\s+/gu, " ")).toContain(
+      "Solo does not list its models, so only its default is shown.",
+    );
   });
 
   it("does not claim a provider with several listed models is default-only", async () => {

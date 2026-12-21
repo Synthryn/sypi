@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { c } from "tar";
+import { createSync } from "tar";
 import { expect, it, vi } from "vitest";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import {
@@ -90,10 +90,7 @@ function fixture() {
   writeFileSync(join(workspaceDirectory, "plugin-manifest.json"), JSON.stringify(manifest));
   const artifactPath = join(root, "package.tgz");
   const pack = (files = ["plugin-manifest.json"]) => {
-    c(
-      { cwd: workspaceDirectory, gzip: true, sync: true, file: artifactPath, portable: true },
-      files,
-    );
+    createSync({ cwd: workspaceDirectory, gzip: true, file: artifactPath, portable: true }, files);
     return {
       sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
       manifest,
@@ -150,11 +147,10 @@ it("changed artifact or unsafe archive preserves the active graph", async () => 
       /entry count/,
     );
     // Tar's maintained writer produces a genuine traversal header, without a custom archive engine.
-    c(
+    createSync(
       {
         cwd: f.workspaceDirectory,
         gzip: true,
-        sync: true,
         file: f.artifactPath,
         preservePaths: true,
         prefix: "../escape",

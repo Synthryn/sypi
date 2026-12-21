@@ -18,7 +18,7 @@ import {
 import { join, posix } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
-import { t, x } from "tar";
+import { extractSync, listSync } from "tar";
 import { stagedPackageKey, type ReviewedArtifact } from "./install-receipts.ts";
 
 export const ARCHIVE_LIMITS = Object.freeze({
@@ -109,11 +109,11 @@ export function stageLocalArtifact(input: {
   const paths = new Set<string>();
   const components = new Map<string, { path: string; directory: boolean }>();
   let total = 0;
-  t({
-    sync: true,
+  listSync({
+    input: bytes,
     strict: true,
     maxMetaEntrySize: 64 * 1024,
-    onReadEntry(entry) {
+    onEntry(entry) {
       const path = safePath(entry.path);
       if (paths.has(path)) throw new Error("duplicate archive path");
       paths.add(path);
@@ -146,16 +146,16 @@ export function stageLocalArtifact(input: {
       total += entry.size;
       if (total > ARCHIVE_LIMITS.totalBytes) throw new Error("archive total size limit");
     },
-  }).end(bytes);
+  });
   mkdirSync(input.stagingDirectory, { recursive: true, mode: 0o700 });
   const temporary = mkdtempSync(join(input.stagingDirectory, ".stage-"));
   // macOS cannot rename a non-writable directory; publish its writable envelope instead.
   const packageDirectory = join(temporary, "package");
   try {
     mkdirSync(packageDirectory, { mode: 0o700 });
-    x({
+    extractSync({
+      input: bytes,
       cwd: packageDirectory,
-      sync: true,
       strict: true,
       chmod: false,
       noMtime: true,
@@ -168,7 +168,7 @@ export function stageLocalArtifact(input: {
         return true;
       },
       maxMetaEntrySize: 64 * 1024,
-    }).end(bytes);
+    });
     const manifest: unknown = JSON.parse(
       readFileSync(join(packageDirectory, "plugin-manifest.json"), "utf8"),
     );

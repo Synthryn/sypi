@@ -29,17 +29,15 @@ export const declarations: readonly ContributionDescriptor[] = [
     root: { kind: "text", nodeId: "text", text: "" },
     actionHandler: null,
   },
-  ...OBSERVED.map(
-    (phase): ContributionDescriptor => ({
-      kind: "observer",
-      contributionId: `spelling-${phase}`,
-      phase,
-      handler: {
-        id: "spelling-observe",
-        inputContract: "observer-v1",
-        outputContract: "observed-v1",
-      },
-      includeText: true as const,
-    }),
-  ),
+  ...OBSERVED.map((phase): ContributionDescriptor => ({
+    kind: "observer",
+    contributionId: `spelling-${phase}`,
+    phase,
+    handler: {
+      id: "spelling-observe",
+      inputContract: "observer-v1",
+      outputContract: "observed-v1",
+    },
+    includeText: true as const,
+  })),
 ];

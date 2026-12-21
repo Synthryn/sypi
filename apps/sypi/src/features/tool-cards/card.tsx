@@ -260,11 +260,10 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           <Collapse open={open}>
             <div className="flex flex-col rounded-b-card border-t border-hair">
               <div className={`flex flex-col ${flat ? "" : padX}`}>
-                {waiting &&
-                  kind === "edit" && (
-                    // Nothing to copy or open yet: the change is in the approval panel.
-                    <span className="text-subtle">{config.approvals.waiting}</span>
-                  )}
+                {waiting && kind === "edit" && (
+                  // Nothing to copy or open yet: the change is in the approval panel.
+                  <span className="text-subtle">{config.approvals.waiting}</span>
+                )}
                 {!(waiting && kind === "edit") && (
                   <Body
                     client={client}

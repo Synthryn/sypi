@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import { c, t, x } from "tar";
+import { createSync, extractSync, listSync } from "tar";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -84,7 +84,7 @@ const artifact = resolve(import.meta.dirname, "../sypi-subagents-0.1.0.tgz");
 function renamedPackage(directory: string, id: string): [string, string] {
   const source = join(directory, id);
   mkdirSync(source);
-  x({ file: artifact, cwd: source, sync: true });
+  extractSync({ file: artifact, cwd: source });
   const files = [
     "package.json",
     "sypi-plugin.json",
@@ -98,7 +98,7 @@ function renamedPackage(directory: string, id: string): [string, string] {
     writeFileSync(join(source, name), JSON.stringify(manifest));
   }
   const file = join(directory, `${id}.tgz`);
-  c({ file, cwd: source, gzip: true, sync: true, portable: true }, files);
+  createSync({ file, cwd: source, gzip: true, portable: true }, files);
   return [file, `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`];
 }
 
@@ -724,26 +724,27 @@ it("model tool requires consent and cannot invoke command-only delegation", asyn
   let refused = 0;
   // oxlint-disable-next-line typescript/unbound-method -- Call the original production ledger with its original receiver.
   const original = PluginEffectLedger.prototype.admit;
-  const spy = vi
-    .spyOn(PluginEffectLedger.prototype, "admit")
-    .mockImplementation(function (this: PluginEffectLedger, params) {
-      const { effect } = params;
-      if (effect.kind === "child.roles") {
-        expect(() =>
-          original.call(this, {
-            ...params,
-            effect: {
-              kind: "child.delegate",
-              parentRunId: effect.parentRunId,
-              roleId: "review",
-              task: "Forbidden model command",
-            },
-          }),
-        ).toThrow("not-authorized");
-        refused++;
-      }
-      return original.call(this, params);
-    });
+  const spy = vi.spyOn(PluginEffectLedger.prototype, "admit").mockImplementation(function (
+    this: PluginEffectLedger,
+    params,
+  ) {
+    const { effect } = params;
+    if (effect.kind === "child.roles") {
+      expect(() =>
+        original.call(this, {
+          ...params,
+          effect: {
+            kind: "child.delegate",
+            parentRunId: effect.parentRunId,
+            roleId: "review",
+            task: "Forbidden model command",
+          },
+        }),
+      ).toThrow("not-authorized");
+      refused++;
+    }
+    return original.call(this, params);
+  });
   try {
     expect(await (await f.submit("Use child model tool")).terminal).toMatchObject({
       params: { status: "completed" },
@@ -1009,10 +1010,9 @@ it("disabling during delegate waits for the admitted child before switching", as
 
 it("packed core omits subagents code and package dependencies", () => {
   const entries: string[] = [];
-  t({
-    sync: true,
+  listSync({
     file: resolve(import.meta.dirname, "../../../.cache/package/sypi-0.5.0.tgz"),
-    onReadEntry: (entry) => {
+    onEntry: (entry) => {
       entries.push(entry.path);
     },
   });

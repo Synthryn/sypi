@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import { t, c, x } from "tar";
+import { createSync, extractSync, listSync } from "tar";
 import { startPrivateRuntimeApplication } from "../../../packages/runtime/src/service/application.ts";
 import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
@@ -29,10 +29,9 @@ const digest = (path: string) =>
 
 it("packed core excludes optional memory code, schemas and dependencies", () => {
   const names: string[] = [];
-  t({
-    sync: true,
+  listSync({
     file: resolve(packageRoot, "../../.cache/package/sypi-0.5.0.tgz"),
-    onReadEntry: (entry) => {
+    onEntry: (entry) => {
       names.push(entry.path);
     },
   });
@@ -45,12 +44,10 @@ it("packed core excludes optional memory code, schemas and dependencies", () => 
   expect(manifest.dependencies).toEqual([]);
   // The installed-tools test runs the ignored packed artifact; a stale pack fails there opaquely.
   const packed: string[] = [];
-  t({
-    sync: true,
+  listSync({
     file: artifactPath,
-    onReadEntry: (entry) => {
-      if (entry.path !== "sypi-plugin.json") return entry.resume();
-      entry.on("data", (chunk: Buffer) => packed.push(chunk.toString("utf8")));
+    onEntry: (entry) => {
+      if (entry.path === "sypi-plugin.json") packed.push(entry.text());
     },
   });
   expect(
@@ -573,10 +570,10 @@ it("installed memory tools traverse application consent, isolate profiles and re
     await peer.selectProfile("a");
     const updateDir = join(root, "update");
     mkdirSync(updateDir);
-    x({ file: artifactPath, cwd: updateDir, sync: true });
+    extractSync({ file: artifactPath, cwd: updateDir });
     writeFileSync(join(updateDir, "README.md"), "Memory package update\n");
     const updated = join(root, "updated.tgz");
-    c({ file: updated, cwd: updateDir, portable: true, gzip: true, sync: true }, [
+    createSync({ file: updated, cwd: updateDir, portable: true, gzip: true }, [
       "package.json",
       "sypi-plugin.json",
       "plugin-manifest.json",

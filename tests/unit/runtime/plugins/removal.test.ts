@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { expect, it } from "vitest";
-import { c } from "tar";
+import { createSync } from "tar";
 import type { PluginHostInstance } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import type {
   ContributionDescriptor,
@@ -519,7 +519,7 @@ it("dependency withdrawal preserves a readable graph until dependents are remove
     };
     writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
     const artifactPath = join(directory, "package.tgz");
-    c({ cwd: directory, gzip: true, sync: true, file: artifactPath }, ["plugin-manifest.json"]);
+    createSync({ cwd: directory, gzip: true, file: artifactPath }, ["plugin-manifest.json"]);
     const review = {
       manifest,
       sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,

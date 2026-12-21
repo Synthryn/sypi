@@ -213,16 +213,14 @@ async function startWorker(databasePath: string): Promise<void> {
               decision: JournalApprovalReceipt["decision"];
               sequence: string;
             }[];
-            value = rows.map(
-              (row): JournalApprovalReceipt => ({
-                scope: message.scope,
-                admissionSequence: admission.admission_sequence,
-                approvalId: row.approval_id,
-                targetDigest: row.target_digest,
-                decision: row.decision,
-                sequence: row.sequence,
-              }),
-            );
+            value = rows.map((row): JournalApprovalReceipt => ({
+              scope: message.scope,
+              admissionSequence: admission.admission_sequence,
+              approvalId: row.approval_id,
+              targetDigest: row.target_digest,
+              decision: row.decision,
+              sequence: row.sequence,
+            }));
             break;
           }
           case "approval-decision":

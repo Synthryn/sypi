@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
-import { c } from "tar";
+import { createSync } from "tar";
 import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
 import { createGrantService } from "../../../packages/runtime/src/service/grants.ts";
@@ -222,7 +222,7 @@ it("installed language tools require separate consent, propose managed edits, an
       }),
     );
     const artifactPath = join(root, "code.tgz");
-    c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
+    createSync({ cwd: source, gzip: true, file: artifactPath }, [
       "package.json",
       "sypi-plugin.json",
       "plugin-manifest.json",

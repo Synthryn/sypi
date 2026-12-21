@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import {
   portableContributionMode,
   type ContributionDescriptor,
@@ -82,7 +82,7 @@ export function buildPackage(
     readFileSync(new URL("tests/fixtures/protocol-peer/live-peer.mjs", ROOT)),
   );
   const archive = join(root, `clock-${version}.tgz`);
-  c({ cwd: source, gzip: true, sync: true, file: archive }, ["plugin-manifest.json", "peer.mjs"]);
+  createSync({ cwd: source, gzip: true, file: archive }, ["plugin-manifest.json", "peer.mjs"]);
   return { archive, manifest };
 }
 export const packageArchive = (root: string, version: string): string =>

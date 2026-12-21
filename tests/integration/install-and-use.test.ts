@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
@@ -173,7 +173,7 @@ it("a pinned catalog package installs live without network, refuses changed byte
       };
       writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(manifest));
       const file = join(root, `${id}.tgz`);
-      c({ cwd: source, gzip: true, sync: true, file }, ["plugin-manifest.json"]);
+      createSync({ cwd: source, gzip: true, file }, ["plugin-manifest.json"]);
       return { file, digest: sha(readFileSync(file)) };
     };
     const clash = external("clash");

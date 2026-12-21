@@ -115,16 +115,14 @@ export function createHomeData(deps: {
         const rows = listed
           .filter((session) => !session.archived && session.id !== deps.active())
           .toSorted(byRecency)
-          .map(
-            (session): SessionRow => ({
-              id: session.id,
-              title: named(session),
-              pinned: session.pinned,
-              workspace: book[session.id]?.workspace,
-              messages: book[session.id]?.messages,
-              at: book[session.id]?.at,
-            }),
-          );
+          .map((session): SessionRow => ({
+            id: session.id,
+            title: named(session),
+            pinned: session.pinned,
+            workspace: book[session.id]?.workspace,
+            messages: book[session.id]?.messages,
+            at: book[session.id]?.at,
+          }));
         live(() => patch({ sessions: rows, sessionsError: undefined }));
       })();
     },

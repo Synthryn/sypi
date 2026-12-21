@@ -93,25 +93,23 @@ export function createFolderPermission(input: {
     // The first answer carries the "already asked" id, so it is found again by digest; a later
     // allow from the Plugins page (after a refusal) is a new offer.
     const first = answerOf(askedId(request)) === undefined;
-    const offers = request.capabilities.map(
-      (capability, index): ConsentOffer => ({
-        approvalId: index || !first ? randomUUID() : askedId(request),
-        consentId,
-        profileId: request.profileId,
-        workspaceId: request.folderIdentity,
-        incarnation: snapshot.incarnation,
-        expectedEpoch: snapshot.epoch,
-        userOrigin: "private-local-user",
-        executionId: consentId,
-        configRevision,
-        operationDigest: request.digest,
-        riskRevision: request.digest,
-        scope: { kind: "all-workspaces" },
-        selector: selector(request.origin, request.packageId, request.digest, capability),
-        grantId: randomUUID(),
-        highRiskConfirmed: true,
-      }),
-    );
+    const offers = request.capabilities.map((capability, index): ConsentOffer => ({
+      approvalId: index || !first ? randomUUID() : askedId(request),
+      consentId,
+      profileId: request.profileId,
+      workspaceId: request.folderIdentity,
+      incarnation: snapshot.incarnation,
+      expectedEpoch: snapshot.epoch,
+      userOrigin: "private-local-user",
+      executionId: consentId,
+      configRevision,
+      operationDigest: request.digest,
+      riskRevision: request.digest,
+      scope: { kind: "all-workspaces" },
+      selector: selector(request.origin, request.packageId, request.digest, capability),
+      grantId: randomUUID(),
+      highRiskConfirmed: true,
+    }));
     const createdAt = new Date().toISOString();
     if (choice === "allow") {
       await grants.approve(offers, createdAt);

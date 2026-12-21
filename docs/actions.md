@@ -158,17 +158,17 @@ open session and scrolls the transcript to the one you pick.
 
 ```toml
 [actions.commands."session.new"]
-rename = "fresh"            # canonical name becomes /fresh; /new stays as an alias
+rename = "fresh" # canonical name becomes /fresh; /new stays as an alias
 
 [actions.commands."workspace.cd"]
-aliases = ["go", "dir"]     # extra names
+aliases = ["go", "dir"] # extra names
 
 [actions.commands."help.open"]
-hidden = true               # out of the list and the palette; still works when typed
+hidden = true # out of the list and the palette; still works when typed
 
 [actions.commands."session.compact"]
-title = "Shrink context"    # its name in the palette, shortcut sheet, keymap and hints
-priority = 5                # ordering, and wins a name conflict
+title = "Shrink context" # its name in the palette, shortcut sheet, keymap and hints
+priority = 5 # ordering, and wins a name conflict
 ```
 
 Fields: `title`, `rename`, `aliases`, `hidden`, `priority`. A wrong type is reported with the

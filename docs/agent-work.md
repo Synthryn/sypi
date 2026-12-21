@@ -292,7 +292,7 @@ offers **Fork from last good message** beside **Start new session**.
 - `read` of a directory (or `.`) lists two levels, most recent first, with sizes, up to
   `tools.listMaxEntries`.
 - `read` of a png, jpg or webp inside the workspace returns `{operation: "read-image", mimeType,
-bytes, data}` and the image reaches the model as an image part (Responses, Messages and Bedrock).
+  bytes, data}` and the image reaches the model as an image part (Responses, Messages and Bedrock).
   A profile whose `context.imageInput` is `withhold` refuses the read; Chat Completions and
   Gemini cannot carry an image in a tool result, so the model is told it was not sent. Files over
   `read.imageMaxBytes`, or whose bytes do not match the extension, are refused. Plugins that

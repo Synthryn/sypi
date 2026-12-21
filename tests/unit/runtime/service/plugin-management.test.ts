@@ -4,7 +4,7 @@ import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
 import * as installationPlan from "../../../../packages/runtime/src/plugins/install-plan.ts";
 import { pluginManagementMethods } from "../../../../packages/client/src/plugins.ts";
 import { createHash } from "node:crypto";
-import { c } from "tar";
+import { createSync } from "tar";
 import { existsSync, renameSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -629,7 +629,7 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
       manifest.identity.id = "control";
       writeFileSync(manifestPath, JSON.stringify(manifest));
       const controlPath = join(source, "..", "control.tgz");
-      c({ cwd: source, gzip: true, sync: true, file: controlPath }, [
+      createSync({ cwd: source, gzip: true, file: controlPath }, [
         "plugin-manifest.json",
         "peer.mjs",
       ]);

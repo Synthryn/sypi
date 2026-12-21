@@ -15,16 +15,14 @@ export const VIEW_CONTRIBUTION = "screenshot-view";
 export const declarations: readonly ContributionDescriptor[] = [
   // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
   ...(manifest.tools as readonly ContributionDescriptor[]),
-  ...manifest.commands.map(
-    (command, position): ContributionDescriptor => ({
-      kind: "command",
-      contributionId: command.id,
-      name: command.name,
-      description: command.description,
-      handler: { id: command.id, inputContract: "json-v1", outputContract: "json-v1" },
-      placement: { surface: "command-palette", position },
-    }),
-  ),
+  ...manifest.commands.map((command, position): ContributionDescriptor => ({
+    kind: "command",
+    contributionId: command.id,
+    name: command.name,
+    description: command.description,
+    handler: { id: command.id, inputContract: "json-v1", outputContract: "json-v1" },
+    placement: { surface: "command-palette", position },
+  })),
   {
     kind: "view",
     contributionId: VIEW_CONTRIBUTION,

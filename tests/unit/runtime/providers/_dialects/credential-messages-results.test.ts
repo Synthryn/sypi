@@ -41,20 +41,17 @@ function fragmented(type: "thinking" | "tool_use", escaped: boolean): ControlObj
           ? { type, thinking: "", signature: "safe-signature" }
           : { type, id: "safe-call", name: "read", input: {} },
     },
-    ...fragments.map(
-      (fragment, index): ControlObject => ({
-        type: "content_block_delta",
-        index: 0,
-        delta:
-          type === "thinking"
-            ? { type: "thinking_delta", thinking: fragment }
-            : {
-                type: "input_json_delta",
-                partial_json:
-                  (index === 0 ? '{"path":"' : "") + fragment + (index === 1 ? '"}' : ""),
-              },
-      }),
-    ),
+    ...fragments.map((fragment, index): ControlObject => ({
+      type: "content_block_delta",
+      index: 0,
+      delta:
+        type === "thinking"
+          ? { type: "thinking_delta", thinking: fragment }
+          : {
+              type: "input_json_delta",
+              partial_json: (index === 0 ? '{"path":"' : "") + fragment + (index === 1 ? '"}' : ""),
+            },
+    })),
     { type: "content_block_stop", index: 0 },
   ];
 }

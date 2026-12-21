@@ -498,10 +498,10 @@ Session and handoff settings in the app:
 
 ```toml
 [appearance]
-ascii = true            # plain ASCII glyphs for terminals without symbol fonts
+ascii = true # plain ASCII glyphs for terminals without symbol fonts
 
 [transcript]
-style = "flat"          # chat, flat or compact
+style = "flat" # chat, flat or compact
 codeLineNumbers = true
 
 [composer]
@@ -509,7 +509,7 @@ shellPrefix = "!"
 historySize = 200
 
 [context]
-idleCompactMinutes = 15   # compact a conversation left idle at the profile's compaction threshold
+idleCompactMinutes = 15 # compact a conversation left idle at the profile's compaction threshold
 ```
 
 ## Session packs

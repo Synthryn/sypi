@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import { c } from "tar";
+import { createSync } from "tar";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -198,7 +198,7 @@ async function fixture(mode: "resume" | "provider" | "projection") {
     };
     writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
     artifact = join(root, "blocked.tgz");
-    c({ cwd: directory, file: artifact, gzip: true, sync: true, portable: true }, [
+    createSync({ cwd: directory, file: artifact, gzip: true, portable: true }, [
       "plugin-manifest.json",
       "peer.mjs",
     ]);

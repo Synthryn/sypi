@@ -6,16 +6,14 @@ import { VIEW, VIEW_CONTRIBUTION } from "./publish.ts";
 export const COMMAND = "autoresearch";
 
 export const declarations: readonly ContributionDescriptor[] = [
-  ...manifest.commands.map(
-    (command, position): ContributionDescriptor => ({
-      kind: "command",
-      contributionId: command.id,
-      name: command.name,
-      description: command.description,
-      handler: { id: command.id, inputContract: "json-v1", outputContract: "json-v1" },
-      placement: { surface: "command-palette", position },
-    }),
-  ),
+  ...manifest.commands.map((command, position): ContributionDescriptor => ({
+    kind: "command",
+    contributionId: command.id,
+    name: command.name,
+    description: command.description,
+    handler: { id: command.id, inputContract: "json-v1", outputContract: "json-v1" },
+    placement: { surface: "command-palette", position },
+  })),
   {
     kind: "view",
     contributionId: VIEW_CONTRIBUTION,

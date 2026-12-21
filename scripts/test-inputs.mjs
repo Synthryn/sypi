@@ -3,14 +3,12 @@
 // runtime tests: node test-inputs.mjs <out.json> [--plugins]. Run from the repository root.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 // scripts/test.mjs refuses a larger closure.
 const MAX_FILES = 5000;
 const SOURCE = /\.(?:[cm]?js|json|d\.ts)$/u;
 const ROOT_PACKAGES = ["yaml", "eventsource-parser", "tar", "smol-toml"];
-// pnpm hoists nothing, so tar's own dependencies are only reachable beside tar.
-const TAR_PACKAGES = ["@isaacs/fs-minipass", "chownr", "minipass", "minizlib", "yallist"];
 const WORKFLOW = ".forgejo/workflows/ci.yml";
 const PLUGIN_TEST = /--files plugins\/([a-z0-9-]+)\//gu;
 const SELECTED_TEST = /--files ((?:tests|apps|packages|plugins)\/\S+)/gu;
@@ -57,8 +55,6 @@ try {
 
   add(resolve("node_modules/vitest/dist/index.js"));
   for (const name of ROOT_PACKAGES) collect(realpathSync(resolve("node_modules", name)));
-  const tarModules = dirname(realpathSync(resolve("node_modules/tar")));
-  for (const name of TAR_PACKAGES) collect(realpathSync(join(tarModules, name)));
 
   if (withPlugins) {
     const catalog = JSON.parse(readFileSync("catalog/packages.json", "utf8"));

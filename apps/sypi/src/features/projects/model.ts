@@ -116,15 +116,13 @@ export function rowsOf(
     .split(/\s+/u)
     .filter((word) => word !== "");
   return ordered(list)
-    .map(
-      (project): ProjectRow => ({
-        ...project,
-        name: nameOf(project.path),
-        current: project.path === state.current,
-        sessions: state.counts.get(project.path) ?? 0,
-        info: state.info[project.path],
-      }),
-    )
+    .map((project): ProjectRow => ({
+      ...project,
+      name: nameOf(project.path),
+      current: project.path === state.current,
+      sessions: state.counts.get(project.path) ?? 0,
+      info: state.info[project.path],
+    }))
     .filter((row) => {
       const hay = `${row.name} ${row.path} ${row.info?.branch ?? ""}`.toLowerCase();
       return words.every((word) => hay.includes(word));

@@ -63,32 +63,30 @@ export function pluginEntries(
   sets: readonly PluginMenus[],
 ): readonly MenuEntry<unknown>[] {
   return sets.flatMap(({ package: pkg, items }) =>
-    items.map(
-      (item, at): MenuEntry<unknown> => ({
-        id: `plugin.${pkg}.${item.id}`,
-        target: item.target,
-        order: 100 + at,
-        group: `plugin.${pkg}`,
-        heading: (_, { config }) =>
-          fill(config.contextMenu.pluginHeading, { plugin: displayNameOf(pluginNames.get(), pkg) }),
-        label: () => item.label,
-        when: (_, { config }) =>
-          config.contextMenu.pluginItems &&
-          actions.get(commandActionId(pkg, item.command)) !== undefined,
-        async run(target, { config }) {
-          const text = argumentOf(client, item.target, target.payload);
-          if (item.prefill !== undefined) {
-            // A slash command must start the message, so it never overwrites text already typed.
-            const id = client.get().activeSessionId;
-            if (id !== undefined && selectDraft(client.get(), id).trim() !== "")
-              throw new Error(config.contextMenu.prefillBusy);
-            replaceDraft(client, actions, `/${item.command} ${item.prefill} ${text}`);
-            return;
-          }
-          const result = await actions.run(commandActionId(pkg, item.command), text);
-          if (!result.ok) throw new Error(result.reason);
-        },
-      }),
-    ),
+    items.map((item, at): MenuEntry<unknown> => ({
+      id: `plugin.${pkg}.${item.id}`,
+      target: item.target,
+      order: 100 + at,
+      group: `plugin.${pkg}`,
+      heading: (_, { config }) =>
+        fill(config.contextMenu.pluginHeading, { plugin: displayNameOf(pluginNames.get(), pkg) }),
+      label: () => item.label,
+      when: (_, { config }) =>
+        config.contextMenu.pluginItems &&
+        actions.get(commandActionId(pkg, item.command)) !== undefined,
+      async run(target, { config }) {
+        const text = argumentOf(client, item.target, target.payload);
+        if (item.prefill !== undefined) {
+          // A slash command must start the message, so it never overwrites text already typed.
+          const id = client.get().activeSessionId;
+          if (id !== undefined && selectDraft(client.get(), id).trim() !== "")
+            throw new Error(config.contextMenu.prefillBusy);
+          replaceDraft(client, actions, `/${item.command} ${item.prefill} ${text}`);
+          return;
+        }
+        const result = await actions.run(commandActionId(pkg, item.command), text);
+        if (!result.ok) throw new Error(result.reason);
+      },
+    })),
   );
 }

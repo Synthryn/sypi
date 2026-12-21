@@ -293,9 +293,11 @@ export class Consumer {
         notes: notes.map((note) => clip(note, 300)),
       };
     } catch (error) {
-      if (
-        !(error instanceof HttpError || error instanceof StoreError || error instanceof SyntaxError)
-      )
+      if (!(
+        error instanceof HttpError ||
+        error instanceof StoreError ||
+        error instanceof SyntaxError
+      ))
         throw error;
       return { status: "failed", summary: clip(error.message, 500), count: 0, notes: [] };
     }

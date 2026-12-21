@@ -50,18 +50,16 @@ export function listCatalogue(notices: readonly string[]): ProviderCatalogueEntr
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
     }),
   );
-  const agents = AGENT_PROVIDERS.map(
-    (provider): ProviderCatalogueEntry => ({
-      id: provider.id,
-      label: provider.label,
-      auth: "login",
-      envKeys: [],
-      status: provider.status,
-      quirks: [...notices, ...provider.quirks],
-      routable: true,
-      login: "agent",
-    }),
-  );
+  const agents = AGENT_PROVIDERS.map((provider): ProviderCatalogueEntry => ({
+    id: provider.id,
+    label: provider.label,
+    auth: "login",
+    envKeys: [],
+    status: provider.status,
+    quirks: [...notices, ...provider.quirks],
+    routable: true,
+    login: "agent",
+  }));
   return [...chat, ...native, ...agents, ...HAND_WRITTEN_ENTRIES];
 }
 

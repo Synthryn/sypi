@@ -75,19 +75,19 @@
     "react-reconciler": "0.34.0",
     "smol-toml": "1.9.1",
     "sytui": "file:./.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz",
-    "tar": "7.5.22",
+    "tar": "8.1.12",
     "yaml": "2.9.0"
   },
   "devDependencies": {
     "@types/node": "26.1.1",
     "@types/react": "19.3.0",
     "acorn": "8.17.0",
-    "oxfmt": "0.59.0",
+    "oxfmt": "0.83.0",
     "oxlint": "1.73.0",
     "oxlint-tsgolint": "7.0.2001",
     "rolldown": "1.2.19",
-    "typescript": "^7.0.2",
-    "vitest": "4.1.10"
+    "typescript": "^7.1.2",
+    "vitest": "4.1.12"
   },
   "bundleDependencies": [
     "eventsource-parser",

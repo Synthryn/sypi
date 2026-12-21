@@ -38,12 +38,12 @@ const stateText = (ui: ReceiptsConfig, state: SavedRequest["state"]): string =>
 
 const stateTone = (state: SavedRequest["state"]): Tone =>
   (
-    ({
+    {
       pending: "warning",
       "outcome-unknown": "danger",
       completed: "success",
       terminal: "muted",
-    }) as const
+    } as const
   )[state];
 
 const asciiLine = (text: string, ascii: boolean): string =>

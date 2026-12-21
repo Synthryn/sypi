@@ -26,24 +26,22 @@ export function withDefaultChildRoles(
     return stored;
   const files = readGrantIds.length > 0;
   const roles = suggestions.flatMap(({ contributionIds, tools, ...role }) =>
-    contributionIds.map(
-      (contributionId): ChildRoleBinding => ({
-        origin,
-        packageId,
-        contributionId,
-        roleId: role.roleId,
-        label: role.label,
-        instructions: role.instructions,
-        revision: "default-1",
-        credentialReference,
-        modelReference,
-        effort: null,
-        tools: tools
-          .filter((tool) => tool !== "read" || files)
-          .map((id) => ({ kind: "core" as const, id })),
-        fileGrantIds: files && tools.includes("read") ? [...readGrantIds] : [],
-      }),
-    ),
+    contributionIds.map((contributionId): ChildRoleBinding => ({
+      origin,
+      packageId,
+      contributionId,
+      roleId: role.roleId,
+      label: role.label,
+      instructions: role.instructions,
+      revision: "default-1",
+      credentialReference,
+      modelReference,
+      effort: null,
+      tools: tools
+        .filter((tool) => tool !== "read" || files)
+        .map((id) => ({ kind: "core" as const, id })),
+      fileGrantIds: files && tools.includes("read") ? [...readGrantIds] : [],
+    })),
   );
   return { ...base, roles: [...existing, ...roles] };
 }

@@ -214,16 +214,15 @@ export function buildKiroRequest(
 
   const current = turns.pop();
   if (current?.role !== "user") throw new Error("Kiro conversation must end on a user turn");
-  const history = turns.map(
-    (turn, index): KiroHistoryEntry =>
-      turn.role === "assistant"
-        ? {
-            assistantResponseMessage: {
-              content: turn.text,
-              ...(turn.toolUses.length > 0 ? { toolUses: turn.toolUses } : {}),
-            },
-          }
-        : { userInputMessage: userInput(turn, index === 0) },
+  const history = turns.map((turn, index): KiroHistoryEntry =>
+    turn.role === "assistant"
+      ? {
+          assistantResponseMessage: {
+            content: turn.text,
+            ...(turn.toolUses.length > 0 ? { toolUses: turn.toolUses } : {}),
+          },
+        }
+      : { userInputMessage: userInput(turn, index === 0) },
   );
 
   const tools: KiroToolSpec[] = input.tools.map((tool) => ({

@@ -109,21 +109,19 @@ function build(view: View, failures: number): Node[] {
       nodeId: "failed",
       label: `Failed tests (${failed.length})`,
       children: [
-        ...shown.map(
-          (test, at): Node => ({
-            kind: "group",
-            nodeId: `test:${at}`,
-            label: clip([...test.suite.slice(-2), test.name].join(" › "), 300),
-            children: [
-              // The group's label is the title line failureText starts with.
-              text(
-                `why:${at}`,
-                failureText(test, config.panelDetailLines).split("\n").slice(1).join("\n"),
-              ),
-              button(`run:test:${at}`, "Run this test"),
-            ],
-          }),
-        ),
+        ...shown.map((test, at): Node => ({
+          kind: "group",
+          nodeId: `test:${at}`,
+          label: clip([...test.suite.slice(-2), test.name].join(" › "), 300),
+          children: [
+            // The group's label is the title line failureText starts with.
+            text(
+              `why:${at}`,
+              failureText(test, config.panelDetailLines).split("\n").slice(1).join("\n"),
+            ),
+            button(`run:test:${at}`, "Run this test"),
+          ],
+        })),
         ...(failed.length > shown.length
           ? [text("more", `${failed.length - shown.length} more failed tests not listed.`)]
           : []),

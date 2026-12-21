@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { expect, it, vi } from "vitest";
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
@@ -137,7 +137,7 @@ it("installed request transforms shape the sent request and run the transformed 
   };
   writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
   const artifact = join(root, "transforms.tgz");
-  c({ cwd: directory, file: artifact, gzip: true, sync: true, portable: true }, [
+  createSync({ cwd: directory, file: artifact, gzip: true, portable: true }, [
     "plugin-manifest.json",
     "peer.mjs",
   ]);

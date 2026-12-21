@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import { t } from "tar";
+import { listSync } from "tar";
 import { declarations, handlers } from "../host/declarations.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginHostReservationModel } from "../../../packages/runtime/src/plugins/host-reservations.ts";
@@ -693,10 +693,9 @@ it("contribution notices outlive the authenticated subscription request", async 
 
 it("core packed archive contains no notifications code", () => {
   const entries: string[] = [];
-  t({
-    sync: true,
+  listSync({
     file: resolve(packageRoot, "../../.cache/package/sypi-0.5.0.tgz"),
-    onReadEntry: (entry) => {
+    onEntry: (entry) => {
       entries.push(entry.path);
     },
   });

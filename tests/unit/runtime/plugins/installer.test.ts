@@ -16,7 +16,7 @@ import fs, {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { c, Header } from "tar";
+import { Header, createSync } from "tar";
 import { expect, it } from "vitest";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { stageLocalArtifact } from "../../../../packages/runtime/src/plugins/installer.ts";
@@ -61,7 +61,7 @@ it("immutable staging reuses identical bytes and rejects duplicate paths beside 
   writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(manifest));
   const artifactPath = join(root, "package.tgz");
   const input = (files: string[]) => {
-    c({ cwd: source, file: artifactPath, gzip: true, sync: true }, files);
+    createSync({ cwd: source, file: artifactPath, gzip: true }, files);
     return {
       artifactPath,
       stagingDirectory: join(root, "staged"),
@@ -80,7 +80,7 @@ it("immutable staging reuses identical bytes and rejects duplicate paths beside 
       "links and special entries",
     );
     const synthetic = (names: string[]) => {
-      const blocks: Buffer[] = [];
+      const blocks: Uint8Array[] = [];
       for (const path of names) {
         const header = new Header({ path, type: "File", size: 0, mode: 0o600 });
         header.encode();

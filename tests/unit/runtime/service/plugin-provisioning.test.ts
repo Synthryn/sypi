@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { expect, it } from "vitest";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { parseRuntimeCatalog } from "../../../../packages/runtime/src/provisioning/catalog.ts";
@@ -16,7 +16,7 @@ function archive(content: string): Buffer {
   mkdirSync(join(source, "rg-14.1.1"), { recursive: true });
   writeFileSync(join(source, "rg-14.1.1/rg"), content, { mode: 0o755 });
   const file = join(dir, "rg.tgz");
-  c({ gzip: true, file, cwd: source, sync: true, portable: true }, ["rg-14.1.1"]);
+  createSync({ gzip: true, file, cwd: source, portable: true }, ["rg-14.1.1"]);
   return readFileSync(file);
 }
 

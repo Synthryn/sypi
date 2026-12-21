@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { expect, it, vi } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
@@ -416,7 +416,7 @@ function contributionArchive(root: string, id: string, declarations: ControlObje
   };
   writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
   const artifact = join(root, `${id}.tgz`);
-  c({ cwd: directory, file: artifact, gzip: true, sync: true, portable: true }, [
+  createSync({ cwd: directory, file: artifact, gzip: true, portable: true }, [
     "plugin-manifest.json",
     "peer.mjs",
     "customization.mjs",

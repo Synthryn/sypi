@@ -93,14 +93,14 @@ Two ways, both live (no restart):
 
 ```toml
 [actions.keymap."run.stop"]
-keys = ["ctrl+x"]        # replaces every default chord of the action
+keys = ["ctrl+x"] # replaces every default chord of the action
 
 [actions.keymap."sidebar.left.toggle"]
-keys = []                # an empty list unbinds it
+keys = [] # an empty list unbinds it
 
 [actions.keymap."palette.open"]
 keys = ["f1"]
-priority = 10            # wins a conflict
+priority = 10 # wins a conflict
 ```
 
 The ids are listed in [commands](actions.md). A `keys` that is not a list of names is reported

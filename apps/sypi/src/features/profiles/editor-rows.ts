@@ -231,15 +231,13 @@ export function rowsOf(
       contextRow("maxModelRequestsPerChild", labels.rowChildBudget, "text", false),
       contextRow("softRequestsPerChild", labels.rowSoftChildBudget, "text", false),
       contextRow("maxContinuationsPerTurn", labels.rowContinuations, "text", false),
-      ...RULE_FILE_SOURCES.map(
-        (name): Row => ({
-          id: `context.ruleFiles:${name}`,
-          kind: "toggle",
-          label: fill(labels.rowRuleFile, { name }),
-          value: parseRuleFileSetting(context.ruleFiles)?.includes(name) ? labels.on : labels.off,
-          section: "context",
-        }),
-      ),
+      ...RULE_FILE_SOURCES.map((name): Row => ({
+        id: `context.ruleFiles:${name}`,
+        kind: "toggle",
+        label: fill(labels.rowRuleFile, { name }),
+        value: parseRuleFileSetting(context.ruleFiles)?.includes(name) ? labels.on : labels.off,
+        section: "context",
+      })),
       contextRow("imageInput", labels.rowImageInput, "cycle", false),
       contextRow("extraRuleFiles", labels.rowExtraRules, "text", false),
       contextRow("ruleFileMaxBytes", labels.rowRuleMax, "text", false),

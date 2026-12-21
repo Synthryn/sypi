@@ -216,24 +216,23 @@ export function HomeView(props: HomeViewProps): ReactElement {
   );
   return (
     <div className="flex flex-1 min-h-0 flex-col items-center">
-      {landing &&
-        windowRows >= config.layout.condenseRows && (
-          // Straight under the composer and outside the scroller: the cards and suggestions give way before this line does.
-          <div
-            className="flex flex-col shrink-0 pt-row-1"
-            style={{ width: `${config.hero.composerWidth + 2 * page}ch`, maxWidth: "100%" }}
-          >
-            <HintLine
-              hints={fillActions(text.hints, label)}
-              width={Math.min(
-                columns - (sidebarDocked ? config.layout.leftSidebarWidth : 0) - 4,
-                config.hero.composerWidth + 2 * page,
-              )}
-              capitalize
-              separator={text.hintSeparator}
-            />
-          </div>
-        )}
+      {landing && windowRows >= config.layout.condenseRows && (
+        // Straight under the composer and outside the scroller: the cards and suggestions give way before this line does.
+        <div
+          className="flex flex-col shrink-0 pt-row-1"
+          style={{ width: `${config.hero.composerWidth + 2 * page}ch`, maxWidth: "100%" }}
+        >
+          <HintLine
+            hints={fillActions(text.hints, label)}
+            width={Math.min(
+              columns - (sidebarDocked ? config.layout.leftSidebarWidth : 0) - 4,
+              config.hero.composerWidth + 2 * page,
+            )}
+            capitalize
+            separator={text.hintSeparator}
+          />
+        </div>
+      )}
       <div
         ref={root}
         onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.height)}

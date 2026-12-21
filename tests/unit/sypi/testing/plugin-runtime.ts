@@ -99,26 +99,24 @@ export const memoryRoot = (
             ],
           } satisfies PublicClientNode,
         ]),
-    ...items.map(
-      (item, index): PublicClientNode => ({
-        kind: "group",
-        nodeId: `record-${index}`,
-        label: item.id,
-        children: [
-          { kind: "text", nodeId: `record-${index}-text`, text: item.text },
-          {
-            kind: "text",
-            nodeId: `record-${index}-source`,
-            text: `Source (package-supplied): ${item.source}`,
-          },
-          {
-            kind: "text",
-            nodeId: `record-${index}-by`,
-            text: `Saved ${new Date(item.writtenAt).toISOString().slice(0, 16).replace("T", " ")} UTC`,
-          },
-        ],
-      }),
-    ),
+    ...items.map((item, index): PublicClientNode => ({
+      kind: "group",
+      nodeId: `record-${index}`,
+      label: item.id,
+      children: [
+        { kind: "text", nodeId: `record-${index}-text`, text: item.text },
+        {
+          kind: "text",
+          nodeId: `record-${index}-source`,
+          text: `Source (package-supplied): ${item.source}`,
+        },
+        {
+          kind: "text",
+          nodeId: `record-${index}-by`,
+          text: `Saved ${new Date(item.writtenAt).toISOString().slice(0, 16).replace("T", " ")} UTC`,
+        },
+      ],
+    })),
   ],
 });
 

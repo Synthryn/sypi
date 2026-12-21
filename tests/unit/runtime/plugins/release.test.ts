@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   readBundledPackageCatalog,
@@ -59,7 +59,7 @@ function fixture(
   writeFileSync(join(root, "plugin-manifest.json"), JSON.stringify(manifest));
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@sypi/demo", scripts }));
   const archive = join(root, "sypi-demo-1.2.3.tgz");
-  c({ cwd: root, file: archive, gzip: true, sync: true, portable: true }, [
+  createSync({ cwd: root, file: archive, gzip: true, portable: true }, [
     "package.json",
     "plugin-manifest.json",
   ]);

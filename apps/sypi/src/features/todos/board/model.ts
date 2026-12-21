@@ -107,16 +107,14 @@ export function columnsFor(
     const stepsDone = phase.items.filter((item) => item.status === "done").length;
     return phase.items
       .filter((item) => item.status !== "done" || !cleared(phase.name, item.content))
-      .map(
-        (item): BoardCard => ({
-          content: item.content,
-          phase: phase.name,
-          status: item.status,
-          stepsDone,
-          stepsTotal: phase.items.length,
-          elapsedMs: elapsed(phase.name, item.content),
-        }),
-      );
+      .map((item): BoardCard => ({
+        content: item.content,
+        phase: phase.name,
+        status: item.status,
+        stepsDone,
+        stepsTotal: phase.items.length,
+        elapsedMs: elapsed(phase.name, item.content),
+      }));
   });
   return ORDER.filter((id) => id !== "dropped" || settings.showDropped).map((id) => ({
     id,

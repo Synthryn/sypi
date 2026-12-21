@@ -204,18 +204,16 @@ export function panelChildren(input: PanelInput): Node[] {
       kind: "group",
       nodeId: "progress",
       label: "Sub-questions",
-      children: progress.subs.slice(0, 30).map(
-        (sub): Node => ({
-          kind: "progress",
-          nodeId: `sub:${sub.id}`,
-          label: clip(
-            `${sub.id}. ${sub.question} (${sub.round > 1 ? "follow-up, " : ""}${WORD[sub.state]}${sub.note ? `: ${sub.note}` : ""})`,
-            180,
-          ),
-          value: VALUE[sub.state],
-          max: 2,
-        }),
-      ),
+      children: progress.subs.slice(0, 30).map((sub): Node => ({
+        kind: "progress",
+        nodeId: `sub:${sub.id}`,
+        label: clip(
+          `${sub.id}. ${sub.question} (${sub.round > 1 ? "follow-up, " : ""}${WORD[sub.state]}${sub.note ? `: ${sub.note}` : ""})`,
+          180,
+        ),
+        value: VALUE[sub.state],
+        max: 2,
+      })),
     });
   if (input.running) nodes.push({ kind: "button", nodeId: "stop", label: "Stop research" });
   const older = input.saved

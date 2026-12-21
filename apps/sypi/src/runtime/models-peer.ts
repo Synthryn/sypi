@@ -253,16 +253,14 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         const accountsOf = (id: string, billing: ProviderAccountStatus["billing"]) =>
           listed.accounts
             .filter((account) => account.provider === id && account.billing === billing)
-            .map(
-              (account): SignedInAccount => ({
-                credentialId: account.id,
-                accountId: account.accountId,
-                model: account.model,
-                billing: account.billing,
-                ...(account.id === activeCredential ? { active: true } : {}),
-                ...(account.confirmed === undefined ? {} : { confirmed: account.confirmed }),
-              }),
-            );
+            .map((account): SignedInAccount => ({
+              credentialId: account.id,
+              accountId: account.accountId,
+              model: account.model,
+              billing: account.billing,
+              ...(account.id === activeCredential ? { active: true } : {}),
+              ...(account.confirmed === undefined ? {} : { confirmed: account.confirmed }),
+            }));
         const providers: ProviderEntry[] = SUBSCRIPTIONS.map((entry) => ({
           id: entry.id,
           flow: "oauth",

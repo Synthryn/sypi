@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { c } from "tar";
+import { create } from "tar";
 import { ADDRESS_USAGE, readAddress } from "../src/address.ts";
 import { readMember } from "../src/archive.ts";
 import { runTool, type Context } from "../src/tools.ts";
@@ -80,7 +80,7 @@ beforeAll(async () => {
   const deep = join(workspace, "d".repeat(60), "e".repeat(60), "f".repeat(60));
   mkdirSync(deep, { recursive: true });
   writeFileSync(join(deep, "long.txt"), "long name body\n");
-  await c({ cwd: workspace, file: join(workspace, "a.tar"), portable: true }, [
+  await create({ cwd: workspace, file: join(workspace, "a.tar"), portable: true }, [
     "pack",
     "d".repeat(60),
   ]);
@@ -317,7 +317,7 @@ describe("@reader-formats closes the file when a read stops early", () => {
     );
     const tarPath = join(ctx.workspace, "noise.tar");
     writeFileSync(join(ctx.workspace, "noise.txt"), noise.toString("base64"));
-    await c({ cwd: ctx.workspace, file: tarPath, portable: true }, ["noise.txt"]);
+    await create({ cwd: ctx.workspace, file: tarPath, portable: true }, ["noise.txt"]);
     writeFileSync(join(ctx.workspace, "noise.tgz"), gzipSync(readFileSync(tarPath)));
     await settle();
     const before = openFiles();

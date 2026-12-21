@@ -16,7 +16,7 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/service/application/types.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
-import { c } from "tar";
+import { create } from "tar";
 import {
   peerExtensions,
   type ExtensionPolicy,
@@ -375,7 +375,7 @@ describe("extension catalog", () => {
     const folder = join(root, "plugins", "stale");
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "readme.txt"), "no manifest");
-    await c({ gzip: true, file: join(folder, "sypi-stale-1.0.0.tgz"), cwd: folder }, [
+    await create({ gzip: true, file: join(folder, "sypi-stale-1.0.0.tgz"), cwd: folder }, [
       "readme.txt",
     ]);
     const result = await source.review({ kind: "path", path: folder });

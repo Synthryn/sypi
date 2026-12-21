@@ -13,7 +13,7 @@ import {
 import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { c, t } from "tar";
+import { createSync, listSync } from "tar";
 import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/manifest.ts";
 import { archiveDrift, inlinedDrift, packEach, PinRefusal, report } from "./catalog-drift.mjs";
 
@@ -107,14 +107,10 @@ if (update) writeFileSync(indexPath, `${JSON.stringify(catalog, null, 2)}\n`);
 
 function scripts(archive) {
   const texts = [];
-  t({
+  listSync({
     file: archive,
-    sync: true,
-    onReadEntry(entry) {
-      if (!entry.path.endsWith(".js")) return entry.resume();
-      const chunks = [];
-      entry.on("data", (chunk) => chunks.push(chunk));
-      entry.on("end", () => texts.push(Buffer.concat(chunks).toString("utf8")));
+    onEntry(entry) {
+      if (entry.path.endsWith(".js")) texts.push(Buffer.from(entry.bytes()).toString("utf8"));
     },
   });
   return texts;
@@ -191,7 +187,7 @@ async function pack(entry, artifact, log) {
     ]),
   ].toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   // Stable headers and gzip bytes let users reproduce the exact unsigned artifact pin.
-  c(
+  createSync(
     {
       cwd,
       file: artifact,
@@ -199,7 +195,6 @@ async function pack(entry, artifact, log) {
       portable: true,
       mtime: new Date(0),
       noDirRecurse: true,
-      sync: true,
     },
     files,
   );

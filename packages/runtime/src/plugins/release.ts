@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { t } from "tar";
+import { listSync } from "tar";
 import { catalogManifestMatches, type CatalogEntry } from "./catalog.ts";
 import { parseCachedManifest } from "./manifest-cache.ts";
 import { isRecord, parseJsonObject } from "../../../protocol/src/value-guards.ts";
@@ -35,15 +35,12 @@ const SMALL_FILE = 1024 * 1024;
 
 function archiveFiles(path: string, names: ReadonlySet<string>): Map<string, Buffer> {
   const found = new Map<string, Buffer>();
-  t({
+  listSync({
     file: path,
-    sync: true,
-    onReadEntry(entry) {
+    onEntry(entry) {
       const name = entry.path.replace(/^\.\//u, "");
       if (!names.has(name) || entry.size > SMALL_FILE) return;
-      const chunks: Buffer[] = [];
-      entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-      entry.on("end", () => found.set(name, Buffer.concat(chunks)));
+      found.set(name, Buffer.from(entry.bytes()));
     },
   });
   return found;

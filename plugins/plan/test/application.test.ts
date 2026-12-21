@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import { t } from "tar";
+import { listSync } from "tar";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -81,38 +81,39 @@ it.each(["allow-once", "always-workspace"] as const)(
     let refusalCount = 0;
     // oxlint-disable-next-line typescript/unbound-method -- Preserve the real admission method; every use below supplies the production ledger via .call.
     const originalAdmit = PluginEffectLedger.prototype.admit;
-    const admission = vi
-      .spyOn(PluginEffectLedger.prototype, "admit")
-      .mockImplementation(function (this: PluginEffectLedger, params) {
-        if (params.effect.kind === "state.read") {
-          // Workspace writes are not a managed effect: the closed host schema refuses them.
-          expect(() =>
-            originalAdmit.call(this, {
-              ...params,
-              effect: {
-                kind: "file.write",
-                path: join(workspaceDirectory, "forbidden.txt"),
-                text: "not written",
-              },
-            } as unknown as Parameters<PluginEffectLedger["admit"]>[0]),
-          ).toThrow("invalid plugin host frame");
-          expect(() =>
-            originalAdmit.call(this, {
-              ...params,
-              effect: {
-                kind: "network.request",
-                destinationId: "forbidden",
-                destinationRevision: "1",
-                method: "POST",
-                headers: {},
-                body: "not sent",
-              },
-            }),
-          ).toThrow("not-authorized");
-          refusalCount++;
-        }
-        return originalAdmit.call(this, params);
-      });
+    const admission = vi.spyOn(PluginEffectLedger.prototype, "admit").mockImplementation(function (
+      this: PluginEffectLedger,
+      params,
+    ) {
+      if (params.effect.kind === "state.read") {
+        // Workspace writes are not a managed effect: the closed host schema refuses them.
+        expect(() =>
+          originalAdmit.call(this, {
+            ...params,
+            effect: {
+              kind: "file.write",
+              path: join(workspaceDirectory, "forbidden.txt"),
+              text: "not written",
+            },
+          } as unknown as Parameters<PluginEffectLedger["admit"]>[0]),
+        ).toThrow("invalid plugin host frame");
+        expect(() =>
+          originalAdmit.call(this, {
+            ...params,
+            effect: {
+              kind: "network.request",
+              destinationId: "forbidden",
+              destinationRevision: "1",
+              method: "POST",
+              headers: {},
+              body: "not sent",
+            },
+          }),
+        ).toThrow("not-authorized");
+        refusalCount++;
+      }
+      return originalAdmit.call(this, params);
+    });
     async function connect() {
       app = await startPrivateRuntimeApplication({
         stateDirectory,
@@ -540,10 +541,9 @@ it.each(["allow-once", "always-workspace"] as const)(
 
 it("packed core excludes the optional plan package", () => {
   const entries: string[] = [];
-  t({
-    sync: true,
+  listSync({
     file: resolve(packageRoot, "../../.cache/package/sypi-0.5.0.tgz"),
-    onReadEntry: (entry) => {
+    onEntry: (entry) => {
       entries.push(entry.path);
     },
   });

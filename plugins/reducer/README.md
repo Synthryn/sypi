@@ -63,7 +63,7 @@ The package setting `sourceOutlineLevel` (`default` or `aggressive`, default `de
 - No static or conditional instructions. One optional model tool, `original-read`,
   is disclosed in `sypi-plugin.json` with its complete input/output schemas. To
   offer it to a model, select `{ "origin": "local:sypi-reducer", "packageId":
-"reducer", "contributionId": "original-read" }` in the profile's supported
+  "reducer", "contributionId": "original-read" }` in the profile's supported
   `pluginConfiguration.hostSelections.tools` selection, retaining the chosen loop.
   Installation/enabling alone does not silently add it to the model tool list.
 - The tool requests `original.read`, under ordinary plugin tool/effect consent and

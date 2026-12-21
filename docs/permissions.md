@@ -109,7 +109,7 @@ reviewers and project configuration cannot choose a principal or mint an offer.
 - A file edit or replacing write whose change has several separate hunks can be answered
   change by change. The approval's `preview.patch` carries one `@@` block per hunk, in
   order; `preview.masked` lists hunks that hide a secret. `client.approval.review
-{approval, selection}` (`selection = {accepted: [hunk], edits: [{hunk, text}]}`, hunks
+  {approval, selection}` (`selection = {accepted: [hunk], edits: [{hunk, text}]}`, hunks
   zero-based, edits only on accepted hunks) returns `{digest, review}`: the runtime
   recomputes the hunks from the file at the approved revision, rejects a selection that does
   not fit (stray or repeated hunks, nothing kept, a rewrite of a masked hunk), keeps the
@@ -132,7 +132,7 @@ reviewers and project configuration cannot choose a principal or mint an offer.
 - `client.profile.grants.list {profileId}` returns incarnation, epoch, grants with
   exact selector/scope/status/revision, and disclosed legacy configured sources.
   `client.profile.grants.revoke {profileId, incarnation, expectedEpoch, grantId,
-expectedRevision}` compares the displayed identity and returns the committed
+  expectedRevision}` compares the displayed identity and returns the committed
   snapshot. Neither route switches the active run's profile.
 
 `RemoteProfilePeer` exposes `getApprovalOffers`, `getCommandApprovalOffers`,

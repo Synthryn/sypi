@@ -20,15 +20,17 @@ const panel = (above: number): PublicClientNode => ({
   label: "Try",
   children: [
     { kind: "button", nodeId: "first", label: "First" },
-    ...Array.from(
-      { length: above },
-      (_, i): PublicClientNode => ({ kind: "text", nodeId: `l${i}`, text: `row ${i}` }),
-    ),
+    ...Array.from({ length: above }, (_, i): PublicClientNode => ({
+      kind: "text",
+      nodeId: `l${i}`,
+      text: `row ${i}`,
+    })),
     { kind: "input", nodeId: "arg", label: "Label field", value: "", maxBytes: 100 },
-    ...Array.from(
-      { length: 30 },
-      (_, i): PublicClientNode => ({ kind: "text", nodeId: `b${i}`, text: `below ${i}` }),
-    ),
+    ...Array.from({ length: 30 }, (_, i): PublicClientNode => ({
+      kind: "text",
+      nodeId: `b${i}`,
+      text: `below ${i}`,
+    })),
   ],
 });
 

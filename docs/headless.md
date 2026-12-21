@@ -75,7 +75,7 @@ A headless run never approves anything on its own and never prompts (there may b
   operation, a package tool...).
 - **Critical commands** (see [permissions](permissions.md)) are never covered by `--allow`: a `--print`
   run refuses one with the critical reason (`critical command refused (command: ...): it writes
-directly to a device; ...`), and `--mode ndjson` sends it to the caller as an `approval_request`
+  directly to a device; ...`), and `--mode ndjson` sends it to the caller as an `approval_request`
   carrying `critical`, to be answered like any other.
 - **Refused calls:** a call the profile's policy, a deny pattern or a package refused never ran. The
   model is told why and the run goes on, but a `--print` run then exits `1` with

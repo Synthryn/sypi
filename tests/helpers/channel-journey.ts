@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -114,7 +114,7 @@ function packageFiles(root: string, url: string, marker: string) {
     join(directory, "channel-peer.mjs"),
   );
   const artifact = join(root, "chat.tgz");
-  c({ cwd: directory, file: artifact, gzip: true, sync: true, portable: true }, [
+  createSync({ cwd: directory, file: artifact, gzip: true, portable: true }, [
     "plugin-manifest.json",
     "channel-peer.mjs",
   ]);

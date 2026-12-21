@@ -14,32 +14,28 @@ export const HOOKS = ["observe-messages", "nudge"];
 const OBSERVED = ["approval.waiting", "run.settled", "message.committed"] as const;
 export const declarations: readonly ContributionDescriptor[] = [
   manifest.tools[0] as ContributionDescriptor,
-  ...manifest.commands.map(
-    (command, position): ContributionDescriptor => ({
-      kind: "command",
-      contributionId: command.id,
-      name: command.name,
-      description: command.description,
-      handler: json(command.id),
-      placement: { surface: "command-palette", position },
-    }),
-  ),
+  ...manifest.commands.map((command, position): ContributionDescriptor => ({
+    kind: "command",
+    contributionId: command.id,
+    name: command.name,
+    description: command.description,
+    handler: json(command.id),
+    placement: { surface: "command-palette", position },
+  })),
   viewDeclaration,
   hook("observe-messages", "message.before_request"),
   hook("nudge", "model.before_request"),
-  ...OBSERVED.map(
-    (phase): ContributionDescriptor => ({
-      kind: "observer",
-      contributionId: phase,
-      phase,
-      handler: {
-        id: "voice-observer",
-        inputContract: "observer-v1",
-        outputContract: "observed-v1",
-      },
-      // The committed reply is what /speak reads, so this one asks for the text.
-      ...(phase === "message.committed" ? { includeText: true as const } : {}),
-    }),
-  ),
+  ...OBSERVED.map((phase): ContributionDescriptor => ({
+    kind: "observer",
+    contributionId: phase,
+    phase,
+    handler: {
+      id: "voice-observer",
+      inputContract: "observer-v1",
+      outputContract: "observed-v1",
+    },
+    // The committed reply is what /speak reads, so this one asks for the text.
+    ...(phase === "message.committed" ? { includeText: true as const } : {}),
+  })),
 ];
 export const VIEW = 1 + manifest.commands.length;

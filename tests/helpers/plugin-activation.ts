@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import type {
   PluginHostInstance,
   PluginHostHandler,
@@ -98,7 +98,7 @@ export async function activatePluginFixture(
   };
   writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
   const artifactPath = join(directory, "fixture.tgz");
-  c({ cwd: directory, gzip: true, sync: true, file: artifactPath, portable: true }, [
+  createSync({ cwd: directory, gzip: true, file: artifactPath, portable: true }, [
     "plugin-manifest.json",
   ]);
   const review = {

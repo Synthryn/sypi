@@ -104,16 +104,14 @@ export function fleetChildren(rows: readonly Row[], notice: string): Node[] {
       nodeId: "status",
       text: notice || `Fixing ${String(rows.length)} files, ${String(waiting.length)} still open`,
     },
-    ...rows.map(
-      (row, index): Node => ({
-        kind: "group",
-        nodeId: `f${String(index)}`,
-        label: row.path,
-        children: [
-          { kind: "text", nodeId: `s${String(index)}`, text: `${row.phase}: ${row.detail}` },
-        ],
-      }),
-    ),
+    ...rows.map((row, index): Node => ({
+      kind: "group",
+      nodeId: `f${String(index)}`,
+      label: row.path,
+      children: [
+        { kind: "text", nodeId: `s${String(index)}`, text: `${row.phase}: ${row.detail}` },
+      ],
+    })),
   ];
 }
 

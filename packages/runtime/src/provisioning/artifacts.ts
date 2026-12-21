@@ -8,11 +8,11 @@ import {
   realpathSync,
 } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
-import { Readable, Transform } from "node:stream";
+import { compose, Readable, Transform } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import { x } from "tar";
+import { extract } from "tar";
 import { PROVISION_LIMITS } from "./plan.ts";
 
 const MAX_REDIRECTS = 5;
@@ -136,7 +136,8 @@ export async function extractTgz(
       else callback(null, chunk);
     },
   });
-  const extractor = x({
+  await extract({
+    input: compose(createReadStream(file), createGunzip(), counter),
     cwd: directory,
     strip: stripComponents,
     strict: true,
@@ -173,7 +174,6 @@ export async function extractTgz(
       return true;
     },
   });
-  await pipeline(createReadStream(file), createGunzip(), counter, extractor);
   if (violation) throw violation;
 }
 

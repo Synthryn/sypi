@@ -23,7 +23,7 @@ import { PluginEventPublisher } from "../../packages/runtime/src/plugins/hooks.t
 import { PluginHostReservationModel } from "../../packages/runtime/src/plugins/host-reservations.ts";
 import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
 import { activatePluginFixture, makePluginFixtureWritable } from "./plugin-activation.ts";
-import { c } from "tar";
+import { createSync } from "tar";
 import { createHash } from "node:crypto";
 import { createPluginRuntime } from "../../packages/runtime/src/plugins/runtime.ts";
 import { activateLocalGraph } from "../../packages/runtime/src/plugins/activation.ts";
@@ -338,7 +338,7 @@ export async function managedPluginToolFixture(
       join(directory, name === "live-peer.mjs" ? "peer.mjs" : name),
     );
   const artifactPath = join(directory, "fixture.tgz");
-  c({ cwd: directory, gzip: true, sync: true, file: artifactPath, portable: true }, [
+  createSync({ cwd: directory, gzip: true, file: artifactPath, portable: true }, [
     "plugin-manifest.json",
     "peer.mjs",
     "customization.mjs",

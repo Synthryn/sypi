@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { expect, it } from "vitest";
 import {
   connectPrivateLocalService,
@@ -124,7 +124,7 @@ it("preserves admitted generation and late state through update, profile switch 
         }),
       );
       const artifactPath = join(root, `${declarative ? "metadata" : "journey"}-${version}.tgz`);
-      c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
+      createSync({ cwd: source, gzip: true, file: artifactPath }, [
         "plugin-manifest.json",
         ...(declarative ? [] : ["peer.mjs"]),
       ]);

@@ -17,15 +17,13 @@ export const HAND_WRITTEN_ENTRIES: readonly ProviderCatalogueEntry[] = [
       ["gmi-cloud", "GMI Cloud", "GMI_API_KEY"],
       ["stepfun", "StepFun", "STEPFUN_API_KEY"],
     ] as const
-  ).map(
-    ([id, label, envKey]): ProviderCatalogueEntry => ({
-      id,
-      label,
-      auth: "api-key",
-      envKeys: [envKey],
-      status: "offline-tested",
-      quirks: ["the model id is whatever the host serves; type the one to use"],
-      routable: true,
-    }),
-  ),
+  ).map(([id, label, envKey]): ProviderCatalogueEntry => ({
+    id,
+    label,
+    auth: "api-key",
+    envKeys: [envKey],
+    status: "offline-tested",
+    quirks: ["the model id is whatever the host serves; type the one to use"],
+    routable: true,
+  })),
 ];

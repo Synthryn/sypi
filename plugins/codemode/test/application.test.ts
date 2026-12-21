@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { c } from "tar";
+import { createSync } from "tar";
 import { expect, it } from "vitest";
 import {
   startPrivateRuntimeApplication,
@@ -29,7 +29,7 @@ function pack(root: string): string {
     if (!existsSync(join(packageRoot, file)))
       throw new Error(`${file} is missing: run \`pnpm run build\` in plugins/codemode`);
   const artifact = join(root, "codemode.tgz");
-  c({ cwd: packageRoot, file: artifact, gzip: true, sync: true, portable: true }, [
+  createSync({ cwd: packageRoot, file: artifact, gzip: true, portable: true }, [
     "package.json",
     "sypi-plugin.json",
     "plugin-manifest.json",

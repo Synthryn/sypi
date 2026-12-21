@@ -183,14 +183,12 @@ async function loadPluginCatalog(source: PluginSources): Promise<readonly Settin
   const saved = profile === undefined ? undefined : await source.editor.savedPackages(profile);
   if (saved?.ok !== true) return [];
   return pluginCatalog(
-    eligible.map(
-      (item): PluginSettingsPackage => ({
-        packageId: item.id,
-        name: item.displayName ?? item.name,
-        fields: item.settings ?? [],
-        saved: savedOf(saved, item.origin as string, item.id),
-      }),
-    ),
+    eligible.map((item): PluginSettingsPackage => ({
+      packageId: item.id,
+      name: item.displayName ?? item.name,
+      fields: item.settings ?? [],
+      saved: savedOf(saved, item.origin as string, item.id),
+    })),
   );
 }
 

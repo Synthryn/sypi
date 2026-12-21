@@ -100,13 +100,11 @@ export function createCredentials(
     );
     if (mine !== requests) return;
     const refused = results.find(({ result }) => !result.ok)?.result;
-    const references = results.map(
-      ({ reference, destinations, result }): Reference => ({
-        reference,
-        destinations,
-        stored: result.ok ? result.stored : undefined,
-      }),
-    );
+    const references = results.map(({ reference, destinations, result }): Reference => ({
+      reference,
+      destinations,
+      stored: result.ok ? result.stored : undefined,
+    }));
     patch({
       status: refused === undefined ? "ready" : "failed",
       references: references.toSorted((a, b) => a.reference.localeCompare(b.reference)),

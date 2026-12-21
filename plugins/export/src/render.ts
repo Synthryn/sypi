@@ -28,17 +28,16 @@ function redactItems(items: readonly Item[]): { items: Item[]; redactions: numbe
     if (masked !== value) redactions++;
     return masked;
   };
-  const out = items.map(
-    (item): Item =>
-      item.kind === "message"
-        ? { ...item, text: clean(item.text) }
-        : {
-            ...item,
-            target: clean(item.target),
-            summary: clean(item.summary),
-            output: clean(item.output),
-            diff: clean(item.diff),
-          },
+  const out = items.map((item): Item =>
+    item.kind === "message"
+      ? { ...item, text: clean(item.text) }
+      : {
+          ...item,
+          target: clean(item.target),
+          summary: clean(item.summary),
+          output: clean(item.output),
+          diff: clean(item.diff),
+        },
   );
   return { items: out, redactions };
 }

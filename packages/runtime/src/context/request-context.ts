@@ -652,13 +652,11 @@ export async function captureProviderRequestContext(input: {
     // Canonical records are never rewritten.
     const asStored = new Set<string>();
     const offered = records.filter((record) => {
-      if (
-        !(
-          (record.kind === "user-message" || record.kind === "assistant-message") &&
-          isObject(record.content) &&
-          typeof record.content["text"] === "string"
-        )
-      )
+      if (!(
+        (record.kind === "user-message" || record.kind === "assistant-message") &&
+        isObject(record.content) &&
+        typeof record.content["text"] === "string"
+      ))
         return false;
       if (
         record.kind === "assistant-message" &&
