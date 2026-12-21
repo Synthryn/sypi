@@ -132,8 +132,8 @@ export function SettingsView({
     [searching, page.definitions, state.query],
   );
   const pad = px(useMetrics().page);
-  // A page beside the section list starts two cells past its divider.
-  const gutter = "pl-col-2 pr-2";
+  // A page beside the section list starts two cells past its divider and three short of its right edge.
+  const gutter = "pl-col-2 pr-col-3";
   const slice = cells ? SLICE : SLICE_GRAPHICS;
   const items: Item[] = [
     ...(state.query === "" ? [{ section: true } as const] : []),
@@ -287,7 +287,7 @@ export function SettingsView({
                 style={
                   capped
                     ? {
-                        maxWidth: `${ui.contentColumns - (config.ui.mode === "minimal" ? 4 : 0)}ch`,
+                        maxWidth: `${ui.contentColumns}ch`,
                       }
                     : undefined
                 }

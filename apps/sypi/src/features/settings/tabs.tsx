@@ -36,7 +36,7 @@ export function TopBar({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { frame, rule } = useBarRule();
-  const headPad = useGraphicsProven() ? "pt-row-1 pb-row-1" : "";
+  const headPad = useGraphicsProven() ? "pb-row-1" : "";
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
   const canReset = useStore(page.state, () => page.canReset());

@@ -37,6 +37,7 @@ export function ValueBox({
   bg,
   className,
   children,
+  style,
   ...box
 }: Omit<JSX.IntrinsicElements["div"], "className" | "children"> & {
   readonly frame: string;
@@ -50,7 +51,7 @@ export function ValueBox({
     <div
       {...box}
       className={`relative self-start flex flex-col justify-center ${frame}`}
-      style={{ height: "3rem" }}
+      style={{ height: "3rem", ...style }}
     >
       <div className={`absolute inset-0 border border-hair rounded-control ${bg}`} />
       <div className={`relative flex flex-row items-center min-w-0 ${px(1)} ${className}`}>

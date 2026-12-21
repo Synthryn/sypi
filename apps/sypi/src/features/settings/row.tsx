@@ -126,9 +126,16 @@ function ValueChip({
       </div>
     );
     const testId = `settings-value-${definition.id}`;
+    // As wide as its longest option plus the chevron's room, never under the design's 120px minimum.
+    const longest = Math.max(
+      text.length,
+      ...(definition.options ?? []).map((option) => shownText(definition, option).length),
+    );
+    const width = `${Math.max(15, longest + 5)}ch`;
     return cells ? (
       <div
-        className={`bg-raised text-ink rounded-control ${px(1)} w-[18ch] shrink-0 flex flex-col min-w-0`}
+        className={`bg-raised text-ink rounded-control ${px(1)} shrink-0 flex flex-col min-w-0`}
+        style={{ width }}
         data-testid={testId}
         onClick={press}
       >
@@ -136,7 +143,8 @@ function ValueChip({
       </div>
     ) : (
       <ValueBox
-        frame="w-[18ch] shrink-0"
+        frame="shrink-0"
+        style={{ width }}
         bg="bg-raised"
         className={`text-ink ${theme.typography.chrome}`}
         data-testid={testId}
@@ -216,7 +224,7 @@ export const SettingRow = memo(function SettingRow({
   // A phone has no width for a label, a value and its badges side by side: they stack.
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   // With graphics the card's border takes a cell each side: a selected row's tint spans it, as a rule does.
-  const inset = narrow ? "px-2" : cells ? "pr-col-2" : "-mx-[1ch] pl-[1ch] pr-col-3";
+  const inset = narrow ? "px-2" : cells ? "pr-[4ch]" : "-mx-[1ch] pl-[1ch] pr-[5ch]";
   const pending = useStore(page.state, (s) => s.pending[definition.id]);
   const editing = useStore(page.state, (s) => selected && s.editing !== undefined);
   const touched = useStore(page.state, (s) => s.touched);
@@ -242,7 +250,7 @@ export const SettingRow = memo(function SettingRow({
         <div className="flex flex-col flex-1 min-w-0 self-start">
           <div className="flex flex-row items-center gap-x-2">
             {marked && <span className="text-accent">{theme.icons.prompt}</span>}
-            <span className="flex-1 min-w-0 break-words text-ink">{definition.ui.label}</span>
+            <span className="min-w-0 break-words text-ink">{definition.ui.label}</span>
             {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
             {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
             {narrow && !editing && (
@@ -314,7 +322,7 @@ export function SettingCard({
   return (
     <>
       {first && (
-        <div className={`${theme.typography.footnote} ${theme.typography.strong}`} {...textPress}>
+        <div className={`${theme.typography.caption} font-medium`} {...textPress}>
           {title(definition)}
         </div>
       )}
