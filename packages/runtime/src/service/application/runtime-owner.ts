@@ -1,3 +1,4 @@
+import { withEffortMemory } from "../../providers/_shared/effort-support.ts";
 import { deliverChildResult } from "./child-delivery.ts";
 import type { HostScope } from "../../plugins/dispatch.ts";
 import { randomUUID } from "node:crypto";
@@ -143,11 +144,14 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     );
     return (
       account &&
-      withRequestTuning(
-        account,
-        ctx.requestTuning,
-        (model) => ctx.accounts.supportedWindow(model),
-        serviceTier,
+      withEffortMemory(
+        withRequestTuning(
+          account,
+          ctx.requestTuning,
+          (model) => ctx.accounts.supportedWindow(model),
+          serviceTier,
+        ),
+        ctx.stateDirectory,
       )
     );
   };
